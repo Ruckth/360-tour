@@ -23,6 +23,7 @@ import { currentStayRangeOffer } from './stayRange';
 import { applyGuestRule } from './guestLinks';
 import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { refuse } from '../../shared/refuse';
+import { chatGuestDetails, guestDetailFields } from '../../notifications/model';
 import type { HeardFrom } from '../../shared/heardFrom';
 
 /** A supported site language, or nothing (pages then fall back to English). */
@@ -62,6 +63,11 @@ export type BookingInput = StayInput & {
 	guestCustomerId?: Id<'customers'>;
 	/** Release 3a: untrusted browser capture; resolved by resolveMarketingAttribution. Ignored for admin bookings. */
 	marketing?: MarketingCapture;
+	/** The language to write to the guest in: the one staff chose, or a guest's when `termsAcceptance` doesn't say it. */
+	guestLocale?: string;
+	/** The guest browser's zone and WhatsApp tick (guest-facing callers only). */
+	guestTimeZone?: string;
+	whatsappUpdates?: boolean;
 	/** What the guest agreed to online; only guest-facing callers pass it (bookingTerms.ts). */
 	termsAcceptance?: Infer<typeof termsAcceptanceValidator>;
 	/** Staff New booking only: how the guest said they heard of us (shared/heardFrom). */
@@ -248,6 +254,13 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	if (invite && rules && offer?.couponStatus === 'applied') {
 		await assertInviteUse(ctx, { invite, guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits }, version: rules });
 	}
+	// What the caller says (a page's language, or staff's choice), else what the chat it came from tells.
+	const chat = input.chatSessionId ? await chatGuestDetails(ctx, input.chatSessionId) : {};
+	const details = await guestDetailFields(ctx, {
+		locale: input.guestLocale ?? (input.source === 'admin' ? undefined : input.termsAcceptance?.locale) ?? chat.locale,
+		timeZone: input.guestTimeZone ?? chat.timeZone,
+		whatsappUpdates: input.whatsappUpdates,
+	});
 	const createdAt = Date.now();
 	// The policy in force now: it sets the hold and is saved with the stay (its cancellation text stays this version).
 	const guestPolicy = await getGuestPolicy(ctx);
@@ -283,8 +296,8 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		createdBy: actor,
 		...(input.guestEmailsOff ? { guestEmailsOff: true } : {}),
 		...(input.termsAcceptance && input.source !== 'admin' ? { termsAcceptance: input.termsAcceptance } : {}),
-		// W1a: the language the guest booked in; pay pages order the ways to pay by it.
-		...(input.source !== 'admin' && guestLocaleOf(input.termsAcceptance?.locale) ? { guestLocale: guestLocaleOf(input.termsAcceptance?.locale) } : {}),
+		// The language the guest booked in (pay pages order the ways to pay by it), their zone and WhatsApp yes.
+		...details,
 		policySnapshot: policySnapshot(guestPolicy, createdAt),
 		createdAt,
 		unpaidHoldExpiresAt

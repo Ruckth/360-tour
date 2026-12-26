@@ -210,6 +210,10 @@ export const getForAdmin = adminQuery({
 			/** Started before today: corrections default to not emailing the guest. */
 			historical: isHistoricalStay(booking),
 			guestEmailsOff: booking.guestEmailsOff ?? false,
+			/** The language the guest is written to; absent reads as English. */
+			guestLocale: booking.guestLocale,
+			/** The guest's yes to booking updates on WhatsApp. */
+			whatsappUpdates: booking.whatsappUpdates,
 			/** The desk can offer a first guest confirmation while recording payment. */
 			confirmationEmailed: (guestDelivery ?? confirmationDeliveries[0]).status !== 'unsent',
 			confirmationDeliveries,

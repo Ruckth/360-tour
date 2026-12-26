@@ -35,7 +35,7 @@ const REASON_MAX = 500;
 /** Fields whose old and new values are kept in the history. */
 const TRACKED = [
 	'attendeeId', 'reportCustomerId', 'staffId', 'serviceId', 'start', 'end', 'blockedUntil', 'price', 'currency',
-	'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus', 'guestName', 'guestPhone', 'guestEmail', 'notes',
+	'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus', 'guestName', 'guestPhone', 'guestEmail', 'guestLocale', 'notes',
 	'staffNameSnapshot', 'serviceNameSnapshot', 'paidAt', 'paidBy', 'depositPaidAt', 'receiptNumber', 'refundedAt', 'cancelledAt', 'cancelledBy', 'cancellationReason'
 ] as const;
 
@@ -44,7 +44,7 @@ type Tracked = (typeof TRACKED)[number];
 export type AppointmentPatch = Partial<Pick<Appointment,
 	Tracked
 	| 'serviceDurationMin' | 'addOns' | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'
-	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt'
+	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt' | 'whatsappUpdates'
 	| 'checkoutAttempt' | 'checkoutRequest' | 'stripeCheckoutSessionId' | 'stripeCheckoutUrl' | 'stripeCheckoutExpiresAt' | 'stripeCheckoutAmount' | 'stripePaymentIntentId'
 >>;
 

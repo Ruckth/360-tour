@@ -7,6 +7,9 @@ import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
+import { chatGuestDetails, guestDetailFields } from '../../notifications/model';
+import type { MessageLanguage } from '../../shared/guestProfileOptions';
+import type { WhatsappUpdates } from '../../shared/notifications/types';
 import { requireAdmin } from '../../auth/model';
 import { demoCode } from '../../shared/codes';
 import { ensureLinkedOrder } from '../../pos/model';
@@ -299,6 +302,11 @@ export type AppointmentInput = {
 	attendeeId?: Id<'customers'>;
 	chatSessionId?: Id<'conversations'>;
 	rebookedFromId?: Id<'appointments'>;
+	/** The language to write to the guest in (staff choice); a chat booking takes the chat's. */
+	guestLocale?: MessageLanguage;
+	guestTimeZone?: string;
+	/** A yes the guest already gave. */
+	whatsappUpdates?: WhatsappUpdates;
 	source: Doc<'appointments'>['source'];
 	/** Who created it (an admin's email), recorded on its order. Defaults to the channel. */
 	actor?: string;
@@ -401,6 +409,8 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		})
 		: undefined;
 	const holdExpiresAt = rangeOffer && !completed ? now + APPOINTMENT_HOLD_MS : undefined;
+	const chat = input.chatSessionId ? await chatGuestDetails(ctx, input.chatSessionId) : {};
+	const details = await guestDetailFields(ctx, { locale: input.guestLocale ?? chat.locale, timeZone: input.guestTimeZone ?? chat.timeZone });
 	const appointmentId = await ctx.db.insert('appointments', {
 		...(status === 'completed' ? await deliveryCostVersion(ctx, service._id, end) : {}),
 		...(intake ? { intakeRevision: intake.revision } : {}),
@@ -415,6 +425,8 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		guestName,
 		guestPhone,
 		...(guestEmail ? { guestEmail } : {}),
+		...details,
+		...(input.whatsappUpdates ? { whatsappUpdates: input.whatsappUpdates } : {}),
 		guestPhoneDigits: lookup.guestPhoneDigits,
 		...(lookup.guestEmailNormalized ? { guestEmailNormalized: lookup.guestEmailNormalized } : {}),
 		...(input.bookingId ? { bookingId: input.bookingId } : {}),

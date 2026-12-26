@@ -13,6 +13,7 @@ import { createBookingRecord, guestStayRefusal, loadProperty, quoteBookableStay,
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
+import { guestDetailFields } from '../notifications/model';
 import { invalidatedServiceListPatch } from '../shared/serviceChatContact';
 import { assertSameProposal } from '../shared/chatWriteGuard';
 import { demoCode, signProposal, verifyProposal } from '../shared/codes';
@@ -124,7 +125,10 @@ export const create = publicMutation({
 		 * form showed when the guest agreed. When sent, the stay is written only under that same revision;
 		 * otherwise `policy_changed`. Older pages send none and are not checked.
 		 */
-		policyRevision: v.optional(v.number())
+		policyRevision: v.optional(v.number()),
+		/** The browser's zone and the WhatsApp tick. Older pages send neither. */
+		guestTimeZone: v.optional(v.string()),
+		whatsappUpdates: v.optional(v.boolean())
 	},
 	handler: async (ctx, { acceptedTerms, policyRevision, retryCredential, quotedTotal, ...args }) => {
     if (quotedTotal !== undefined && (!Number.isSafeInteger(quotedTotal) || quotedTotal < 0)) throw new ConvexError('Invalid displayed price.');
@@ -385,9 +389,25 @@ function bookedChatCoupon(booking: Doc<'bookings'>): ChatCouponSnapshot | undefi
     status: 'applied' as const, discount: promotion.discount, capped: false } : undefined;
 }
 
+/** A stay confirmed in chat and then opened on the proposal page: the page says where the guest is and takes their tick. */
+async function recordProposalPageDetails(ctx: MutationCtx, bookingId: Id<'bookings'>, guest: { guestLocale?: string; guestTimeZone?: string; whatsappUpdates?: boolean } | undefined) {
+	const booking = guest ? await ctx.db.get(bookingId) : null;
+	if (!guest || !booking) return;
+	const sent = await guestDetailFields(ctx, { locale: guest.guestLocale, timeZone: guest.guestTimeZone, whatsappUpdates: guest.whatsappUpdates });
+	const patch = {
+		// The chat's language stays; the browser knows the zone best.
+		...(booking.guestLocale || !sent.guestLocale ? {} : { guestLocale: sent.guestLocale }),
+		...(sent.guestTimeZone && sent.guestTimeZone !== booking.guestTimeZone ? { guestTimeZone: sent.guestTimeZone } : {}),
+		...(booking.whatsappUpdates || !sent.whatsappUpdates ? {} : { whatsappUpdates: sent.whatsappUpdates })
+	};
+	if (Object.keys(patch).length) await writeBooking(ctx, booking, patch, { actor: 'guest:web', kind: 'edited' });
+}
+
 async function confirmPreparedBooking(
 	ctx: MutationCtx,
-	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture; termsAcceptance?: TermsAcceptance }
+	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture; termsAcceptance?: TermsAcceptance;
+		/** What the proposal page sends about the guest. */
+		guest?: { guestLocale?: string; guestTimeZone?: string; whatsappUpdates?: boolean } }
 ) {
 	const session = await loadChatSession(ctx, args.sessionId);
 	// The guest pressing Confirm & pay is not an AI write, so a staff takeover does not block it.
@@ -403,6 +423,7 @@ async function confirmPreparedBooking(
 			refuse('refused', 'That booking has been cancelled. Prepare a new booking if the guest requests one.');
 		// Confirmed in chat first, then agreed on the proposal page: record it once; an earlier acceptance is kept.
 		await recordFirstTermsAcceptance(ctx, existing, args.termsAcceptance);
+		await recordProposalPageDetails(ctx, existing._id, args.guest);
 		return {
 			bookingId: existing._id,
 			accessToken: existing.accessToken ?? '',
@@ -458,6 +479,7 @@ async function confirmPreparedBooking(
 		source: chatSourceByChannel[session.channel],
 		chatSessionId: args.sessionId,
 		...(args.termsAcceptance ? { termsAcceptance: args.termsAcceptance } : {}),
+		...args.guest,
 		...(pending.coupon?.status === 'applied' ? { couponCode: pending.coupon.code } : {}),
 		// The confirming page's own capture beats the one the chat last saw.
 		marketing: session.channel === 'web' ? (args.marketing !== undefined ? cleanCapture(args.marketing) : session.marketingCapture) : undefined
@@ -579,13 +601,16 @@ export const confirmProposal = publicMutation({
 		/** Release 3a: this page's tab and consent; `{}` means none. Overrides the chat's last capture. */
 		marketing: v.optional(marketingCaptureValidator),
 		/** The terms version the page showed and the guest agreed to; without it nothing is recorded. */
-		acceptedTerms: v.optional(acceptedTermsInput)
+		acceptedTerms: v.optional(acceptedTermsInput),
+		guestTimeZone: v.optional(v.string()),
+		whatsappUpdates: v.optional(v.boolean())
 	},
 	handler: async (ctx, args) => {
 		const result = await loadConfirmProposal(ctx, args.token);
 		if (!result) throw new ConvexError({ code: 'PROPOSAL_UNAVAILABLE', message: 'This summary has expired. Ask in the chat for a new one.' });
 		const termsAcceptance = result.booking?.termsAcceptance ? undefined : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link', stayPolicyText(result.booking));
-		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing, termsAcceptance });
+		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing, termsAcceptance,
+			guest: { guestLocale: args.acceptedTerms?.locale, guestTimeZone: args.guestTimeZone, whatsappUpdates: args.whatsappUpdates } });
 	}
 });
 
