@@ -226,6 +226,8 @@ test("a frame that never comes leaves the steps as text, and trying again works"
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto(COUNTS);
   await page.getByRole("button", { name: "How to" }).click();
+  // The window's own file comes late on a busy machine, and its patience starts when it opens.
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Play" })).toBeVisible();
   await page.clock.runFor(11_000);
   await expect(page.getByRole("dialog").getByText(plainStep(guide.steps[4])).locator("visible=true").first()).toBeVisible();
   await page.unroute("**/guide-stage/**");
