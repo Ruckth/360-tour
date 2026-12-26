@@ -192,6 +192,115 @@ describe('several on one day are one message', () => {
 	});
 });
 
+describe('a cancellation and the confirmation before it', () => {
+	const subjects = (list: { subject: string; text: string }[]) => list.map((mail) => [mail.subject.includes('cancelled') ? 'off' : 'booked', mail.text.match(/Time: \d\d:\d\d/g)]);
+
+	it('cancelled while the confirmation is tried again: it lists only what is still booked, and no cancellation follows', async () => {
+		const { desk, cancel, until, provider, mails, messages } = await spa({});
+		const first = await desk(2, '10:00');
+		await desk(2, '13:00');
+		provider.does = 'busy';
+		await until(Date.now() + 5.5 * 60_000, []);
+		await cancel(first);
+		provider.does = 'accept';
+		await until(Date.now() + 60 * 60_000, []);
+		expect(subjects(mails())).toEqual([['booked', ['Time: 13:00']]]);
+		expect(await messages()).toContain('dropped skipped never_told');
+	});
+
+	it('the only one, cancelled while its confirmation is tried again: nothing at all', async () => {
+		const { desk, cancel, until, provider, mails } = await spa({});
+		const only = await desk(2, '10:00');
+		provider.does = 'busy';
+		await until(Date.now() + 5.5 * 60_000, []);
+		await cancel(only);
+		provider.does = 'accept';
+		await until(Date.now() + 60 * 60_000, []);
+		expect(mails()).toEqual([]);
+	});
+
+	it('the one listed second, cancelled after the gathering and before its confirmation could go', async () => {
+		const { desk, cancel, until, provider, mails } = await spa({});
+		await desk(2, '10:00');
+		const second = await desk(2, '13:00');
+		provider.does = 'busy';
+		await until(Date.now() + 5.5 * 60_000, []);
+		await cancel(second);
+		provider.does = 'accept';
+		await until(Date.now() + 60 * 60_000, []);
+		expect(subjects(mails())).toEqual([['booked', ['Time: 10:00']]]);
+	});
+
+	it('a try whose answer was lost may have arrived: then the cancellation is sent, after it', async () => {
+		const { desk, cancel, until, provider, mails } = await spa({});
+		const only = await desk(2, '10:00');
+		provider.does = 'lose';
+		await until(Date.now() + 5.5 * 60_000, []);
+		await cancel(only);
+		provider.does = 'accept';
+		await until(Date.now() + 2 * 60 * 60_000, []);
+		expect(subjects(mails()).map(([kind]) => kind)).toEqual(['booked', 'off']);
+	});
+});
+
+describe('the engine’s rules, for appointments', () => {
+	const remind = (n: number, at: string, id = 'first') => config({ remind: { on: true, times: [{ id, n, unit: 'day', at }] } });
+
+	it('a time the owner changes after the reminder went sends no second one', async () => {
+		const { t, desk, until, mails } = await spa({ config: remind(1, '10:00') });
+		await desk(2, '14:00');
+		await until(at(1, '10:30'));
+		await t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, { config: remind(1, '09:30', 'added') }); });
+		await until(at(1, '13:00'), [11, 12]);
+		expect(mails().filter((mail) => mail.subject.startsWith('Reminder'))).toHaveLength(1);
+	});
+
+	it('a reminder left out because its stay was not told opens again when it is', async () => {
+		const { t, admin, book, desk, until, pause, resume, settle, mails, messages } = await spa({ config: remind(1, '10:00') });
+		const bookingId = await book({ status: 'confirmed', checkIn: day(1), checkOut: day(5), nights: 4, guestEmailsOff: false });
+		await desk(3, '14:00', { bookingId });
+		await until(Date.now() + 20 * 60_000, []);
+		const mute = (guestEmailsOff: boolean) => t.run((ctx) => ctx.db.patch(bookingId, { guestEmailsOff }));
+		await pause();
+		await until(at(2, '10:30'));
+		await mute(true);
+		await resume();
+		const { held } = await admin.query(api.notifications.admin.problems, { seenOn });
+		// The muted stay's message is not on the list; sending what is held ends it for that reason.
+		await admin.mutation(api.notifications.admin.decideHeld, { ids: held.length ? held.map((row) => row.id) : (await t.run((ctx) => ctx.db.query('notificationJobs').collect())).filter((job) => job.state === 'held').map((job) => job._id), send: true });
+		await settle();
+		expect(await messages()).toContain('remind skipped messages_off');
+		await mute(false);
+		await until(at(2, '13:00'), [11, 12]);
+		expect(mails().filter((mail) => mail.subject.startsWith('Reminder'))).toHaveLength(1);
+		expect(await messages()).toContain('remind sent');
+	});
+
+	it('a second confirmation for the same day is not held back by the hours between two messages', async () => {
+		const { desk, gathered, sent } = await spa({});
+		await desk(2, '10:00');
+		await gathered();
+		await desk(2, '15:00');
+		await gathered();
+		expect(sent().map((line) => line.split(' ')[1])).toEqual(['12:05', '12:25']);
+	});
+
+	it('a reminder that never went in time ends on the list with when to call', async () => {
+		const { t, admin, desk, gathered, lose, tick, jobs } = await spa({ config: remind(1, '10:00') });
+		await desk(2, '14:00');
+		await gathered();
+		vi.setSystemTime(at(1, '10:00'));
+		await t.mutation(internal.notifications.run.tick, { page: { phase: 'appointment', cursor: null } });
+		await lose();
+		vi.setSystemTime(at(2, '14:30'));
+		await tick();
+		const job = (await jobs()).find((row) => row.message === 'remind')!;
+		expect([job.state, job.reason, job.contactAt !== undefined, job.tries]).toEqual(['failed', 'too_late', true, []]);
+		const { failed } = await admin.query(api.notifications.admin.problems, { seenOn });
+		expect(failed.map((row) => [row.message, row.phone])).toEqual([['remind', '+66810000001']]);
+	});
+});
+
 describe('who gets nothing', () => {
 	it('a walk-in without contact, a visit written down afterwards, and one that has begun', async () => {
 		const { desk, gathered, until, jobs, mails } = await spa({});
@@ -293,6 +402,24 @@ describe('the guest’s clock, stay and language', () => {
 		expect(sent().filter((line) => line.includes('Reminder'))).toEqual(['6 10:00 Reminder: your appointment on Tue, Nov 10, 2026', '7 12:00 Reminder: your appointment on Tue, Nov 10, 2026']);
 		// The villa, its dates and its total are the stay confirmation's to say.
 		for (const mail of texts) for (const part of ['Villa Sample', 'Check-in', '฿30,000']) expect(mail.text.split('Sample Resort')[0]).not.toContain(part);
+	});
+
+	it.each([
+		['the appointment’s own chosen', { guestLocale: 'ja', noticedLocale: 'ko' }, { guestLocale: 'de' }, 'ja'],
+		['the appointment’s own noticed', { noticedLocale: 'ko' }, { guestLocale: 'de' }, 'ko'],
+		['the stay’s chosen', {}, { guestLocale: 'de', noticedLocale: 'ru' }, 'de'],
+		['the stay’s noticed', {}, { noticedLocale: 'ru' }, 'ru'],
+		['the customer’s saved', {}, {}, 'fr'],
+		['English', {}, undefined, 'en'],
+	] as const)('one step of the language: %s', async (_step, own, stay, expected) => {
+		const { t, book, desk, gathered, jobs } = await spa({});
+		const customerId = await t.run((ctx) => ctx.db.insert('customers', { name: 'Saved Guest', revision: 0, createdBy: 'desk@example.com', createdAt: 1, updatedAt: 1 }));
+		await t.run((ctx) => ctx.db.insert('guestStayPreferences', { customerId, messageLanguage: 'fr', revision: 1, updatedAt: 1, updatedBy: 'desk@example.com' }));
+		const bookingId = stay ? await book({ status: 'confirmed', checkIn: day(1), checkOut: day(9), nights: 8, customerId, guestEmailsOff: false, ...stay }) : undefined;
+		const id = await desk(2, '10:00', bookingId ? { bookingId } : {});
+		await t.run((ctx) => ctx.db.patch(id, own));
+		await gathered();
+		expect((await jobs()).find((job) => job.subjectType === 'appointment')?.locale).toBe(expected);
 	});
 
 	it('writes in the appointment’s language, else the stay’s, else the one the customer saved, else English', async () => {

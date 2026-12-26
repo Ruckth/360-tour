@@ -1,6 +1,5 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { maintenancePaused } from '../../lib/maintenance';
 import { getGuestPolicy } from '../../settings/model';
 import { addDaysIso } from '../../shared/dates';
 import type { GuestPolicy } from '../../shared/guestPolicy';
@@ -9,7 +8,7 @@ import { fromResortClock, resortClock, zoneAhead } from '../../shared/notificati
 import { schedule, type Happening, type Row } from '../../shared/notifications/rules';
 import { messageRules, timingRules, type NotificationConfig } from '../../shared/notifications/types';
 import { phoneZone } from '../../shared/notifications/zones';
-import { DAY_MS, resortDateTime, resortMidnight, resortTodayIso } from '../../shared/time';
+import { DAY_MS, resortDateTime, resortMidnight } from '../../shared/time';
 import { appointmentBlocker, appointmentCustomer, appointmentLanguage, appointmentStay, confirmation, coveredNow, isAppointmentMessage, isUntouched, jobByKey, jobKey, opensAgain, personOf, scheduleStep, subjectJobs } from '../model';
 import type { Person } from './people';
 import { safely } from './safely';

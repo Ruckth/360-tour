@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
+import { spa } from '../testing/appointments.test-support';
 import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
 
 beforeEach(openResort);
@@ -167,6 +168,14 @@ describe('a test message', () => {
 		await expect(admin.action(desk.sendTest, { message: 'after' })).rejects.toThrow();
 		vi.advanceTimersByTime(61_000);
 		expect(await admin.action(desk.sendTest, { message: 'after', locale: 'th' })).toEqual({ ok: true, code: null });
+	});
+
+	it('sends a sample of each appointment message too, with nobody’s data', async () => {
+		const { admin, mails } = await spa({ config: config() });
+		const messages = ['booked', 'remind', 'thanks', 'moved', 'dropped'] as const;
+		for (const message of messages) expect(await admin.action(desk.sendTest, { message })).toEqual({ ok: true, code: null });
+		expect(mails().map((mail) => [String(mail.to), mail.subject.startsWith('[Test] '), mail.text.includes('Sample Guest')])).toEqual(messages.map(() => ['desk@example.com', true, true]));
+		expect(mails()[0].text).toContain('Service: Thai massage');
 	});
 
 	it('says so when email is not set up or the provider refuses, without the provider’s words', async () => {

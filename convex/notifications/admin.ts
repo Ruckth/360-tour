@@ -13,7 +13,7 @@ import { seenOnArg } from '../shared/customerToday';
 import { guestPolicyFrom } from '../shared/guestPolicy';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { fromResortClock } from '../shared/notifications/clock';
-import { STAY_MESSAGES, type StayMessage } from '../shared/notifications/types';
+import { APPOINTMENT_MESSAGES, STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
 import { coveredNow, jobAppointment, jobRefusal, jobStay, scheduleStep, settingsRow, STUCK, subjectJobs } from './model';
@@ -192,20 +192,20 @@ export const decideHeld = adminMutation({
 });
 
 const TESTS_A_MINUTE = 5;
-const stayMessage = v.union(...STAY_MESSAGES.map((id) => v.literal(id)));
+const testMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
 
 export const prepareTest = internalMutation({
-	args: { message: stayMessage, locale: messageLanguage, to: v.string() },
+	args: { message: testMessage, locale: messageLanguage, to: v.string() },
 	returns: v.union(v.null(), v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string(), text: v.string(), replyTo: v.optional(v.string()) })),
 	handler: async (ctx, { message, locale, to }) => {
 		await enforceRateLimit(ctx, `notification-test:${to}`, TESTS_A_MINUTE, 60_000);
-		return await sampleEmail(ctx, message as StayMessage, locale, to);
+		return await sampleEmail(ctx, message as StayMessage | AppointmentMessage, locale, to);
 	},
 });
 
 /** Sends the signed-in person a sample of one message, to their own email only. */
 export const sendTest = adminAction({
-	args: { message: stayMessage, locale: v.optional(messageLanguage) },
+	args: { message: testMessage, locale: v.optional(messageLanguage) },
 	returns: v.object({ ok: v.boolean(), code: v.union(v.null(), v.literal('not_set_up'), v.literal('not_sent')) }),
 	handler: async (ctx, { message, locale }): Promise<{ ok: boolean; code: 'not_set_up' | 'not_sent' | null }> => {
 		const envelope = await ctx.runMutation(internal.notifications.admin.prepareTest, { message, locale: locale ?? 'en', to: ctx.admin.email });
