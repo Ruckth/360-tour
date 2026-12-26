@@ -17,7 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { TimePicker } from "@/components/ui/time-picker";
 import { errorText } from "@/shared/format/errors";
 import { AppMark, AppOrder } from "./AppOrder";
-import { anchorWords, appsWords, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, usedApps, whenWords, type Ready } from "./words";
+import { anchorWords, APP_NAMES, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, usedApps, whenWords, type Ready } from "./words";
 
 export type Change = (config: NotificationConfig) => NotificationConfig;
 type Props = { config: NotificationConfig; ready: Ready; readOnly: boolean; onChange: (change: Change) => void };
@@ -47,9 +47,8 @@ export function MessagesCard({ config, ready, readOnly, onChange }: Props) {
                   <span className="grid min-w-0 flex-1 gap-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-center sm:gap-4">
                     <span className="break-words font-medium">{MESSAGE_NAMES[id]}</span>
                     <span className="break-words text-[13px] text-muted-foreground">{whenWords(id, setting)}</span>
-                    <span className="flex items-center gap-1.5 text-muted-foreground" title={appsWords(used.every, used.turn)}>
-                      {apps.length ? apps.map((app) => <AppMark key={app} app={app} />) : <span className="text-[13px]">No app</span>}
-                      <span className="sr-only">{appsWords(used.every, used.turn)}</span>
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground sm:justify-end">
+                      {apps.length ? apps.map((app) => <span key={app} className="flex items-center gap-1"><AppMark app={app} />{APP_NAMES[app]}</span>) : <span>No app</span>}
                     </span>
                   </span>
                 </button>

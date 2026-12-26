@@ -14,7 +14,7 @@ const waitWords = (minutes: number) => !minutes ? "Only if sending fails" : `Aft
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1 basis-40">
         <span className="block font-medium">{label}</span>
         {hint ? <span className="block text-[13px] text-muted-foreground">{hint}</span> : null}
       </span>

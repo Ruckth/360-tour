@@ -26,12 +26,20 @@ export function AppOrder({ plan, allowed, ready, onChange, label }: {
   const [dragged, setDragged] = useState<App | null>(null);
   const [said, setSaid] = useState("");
 
+  // The window's listeners of a drag outlive the render they started in.
+  const latest = useRef({ plan, onChange });
+  useEffect(() => { latest.current = { plan, onChange }; });
+  const endDrag = useRef<() => void>(undefined);
+  useEffect(() => () => endDrag.current?.(), []);
+
   const move = (app: App, to: number) => {
-    const from = plan.order.indexOf(app);
-    if (to < 0 || to >= plan.order.length || to === from) return false;
-    const order = plan.order.filter((other) => other !== app);
+    const { plan: now, onChange: change } = latest.current;
+    const from = now.order.indexOf(app);
+    if (to < 0 || to >= now.order.length || to === from) return false;
+    const order = now.order.filter((other) => other !== app);
     order.splice(to, 0, app);
-    onChange({ ...plan, order });
+    latest.current = { plan: { ...now, order }, onChange: change };
+    change({ ...now, order });
     setSaid(`${APP_NAMES[app]} is now number ${to + 1} of ${order.length}.`);
     return true;
   };
@@ -46,10 +54,25 @@ export function AppOrder({ plan, allowed, ready, onChange, label }: {
     button?.focus();
   });
 
-  const drag = (app: App, y: number) => {
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-app]") ?? [])];
-    const over = rows.findIndex((row) => { const box = row.getBoundingClientRect(); return y >= box.top && y <= box.bottom; });
-    if (over >= 0) move(app, over);
+  // Listens on the window: the row moves under the finger, which would end a capture on its handle.
+  const startDrag = (app: App) => {
+    endDrag.current?.();
+    setDragged(app);
+    const over = (event: PointerEvent) => {
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-app]") ?? [])];
+      const to = rows.findIndex((row) => { const box = row.getBoundingClientRect(); return event.clientY >= box.top && event.clientY <= box.bottom; });
+      if (to >= 0) move(app, to);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", over);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      setDragged(null);
+    };
+    window.addEventListener("pointermove", over);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    endDrag.current = end;
   };
 
   return (
@@ -58,31 +81,22 @@ export function AppOrder({ plan, allowed, ready, onChange, label }: {
         {plan.order.map((app, index) => {
           const off = !ready[app] ? "Not set up yet" : !allowed[app] ? "Turned off under General rules" : "";
           return (
-            <li key={app} data-app={app} className={`flex min-w-0 flex-wrap items-center gap-2 border-b border-border p-2 last:border-b-0 ${dragged === app ? "bg-muted" : ""}`}>
+            <li key={app} data-app={app} className={`grid min-w-0 grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border p-2 last:border-b-0 ${dragged === app ? "bg-muted" : ""}`}>
               <span
                 aria-hidden
                 data-testid={`drag-${app}`}
-                className="grid size-11 shrink-0 cursor-grab touch-none place-items-center text-muted-foreground"
-                onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDragged(app); }}
-                onPointerMove={(event) => { if (dragged === app) drag(app, event.clientY); }}
-                onPointerUp={() => setDragged(null)}
-                onPointerCancel={() => setDragged(null)}
+                className="grid size-11 cursor-grab touch-none place-items-center text-muted-foreground"
+                onPointerDown={(event) => { event.preventDefault(); startDrag(app); }}
               >
                 <GripVertical className="size-4" />
               </span>
-              <span className="w-4 shrink-0 text-sm font-semibold">{index + 1}</span>
+              <span className="w-4 text-sm font-semibold">{index + 1}</span>
               <AppMark app={app} />
-              <span className="min-w-24 flex-1">
+              <span className="min-w-0">
                 <span className="block font-medium">{APP_NAMES[app]}</span>
                 {off ? <span className="block text-xs text-muted-foreground">{off}</span> : null}
               </span>
-              <span className="ml-auto flex items-center gap-1">
-                {ready[app] ? (
-                  <Select value={plan.use[app]} onValueChange={(use) => onChange({ ...plan, use: { ...plan.use, [app]: use as Use } })}>
-                    <SelectTrigger aria-label={`How to use ${APP_NAMES[app]}`} className="min-h-11 w-36"><SelectValue /></SelectTrigger>
-                    <SelectContent>{USES.map(([use, words]) => <SelectItem key={use} value={use} className="pointer-coarse:min-h-11">{words}</SelectItem>)}</SelectContent>
-                  </Select>
-                ) : null}
+              <span className="flex items-center gap-1">
                 <Button type="button" variant="ghost" size="icon" className="size-11" data-way={-1} disabled={index === 0} aria-label={`Move ${APP_NAMES[app]} earlier`} onClick={() => { if (move(app, index - 1)) focus.current = { app, way: -1 }; }}>
                   <ChevronUp aria-hidden className="size-4" />
                 </Button>
@@ -90,6 +104,14 @@ export function AppOrder({ plan, allowed, ready, onChange, label }: {
                   <ChevronDown aria-hidden className="size-4" />
                 </Button>
               </span>
+              {ready[app] ? (
+                <span className="col-start-4 col-end-6 pt-1">
+                  <Select value={plan.use[app]} onValueChange={(use) => onChange({ ...plan, use: { ...plan.use, [app]: use as Use } })}>
+                    <SelectTrigger aria-label={`How to use ${APP_NAMES[app]}`} className="min-h-11 w-full max-w-48"><SelectValue /></SelectTrigger>
+                    <SelectContent>{USES.map(([use, words]) => <SelectItem key={use} value={use} className="pointer-coarse:min-h-11">{words}</SelectItem>)}</SelectContent>
+                  </Select>
+                </span>
+              ) : null}
             </li>
           );
         })}

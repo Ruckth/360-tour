@@ -195,7 +195,7 @@ function HeldList({ paused, readOnly }: { paused: boolean; readOnly: boolean }) 
       {!readOnly ? (
         <div className="flex flex-wrap gap-2">
           {!paused ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void choose(held.map((job) => job.id), true)}>Send all {held.length}</Button> : null}
-          <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void choose(held.map((job) => job.id), false)}>Don&apos;t send any</Button>
+          <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void choose(held.map((job) => job.id), false)}>Don&apos;t send any</Button>
         </div>
       ) : null}
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
@@ -209,7 +209,7 @@ function HeldList({ paused, readOnly }: { paused: boolean; readOnly: boolean }) 
             {!readOnly ? (
               <span className="flex gap-2">
                 {!paused ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Send now: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], true)}>Send now</Button> : null}
-                <Button type="button" variant="ghost" className="min-h-11" disabled={busy} aria-label={`Don't send: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], false)}>Don&apos;t send</Button>
+                <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Don't send: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], false)}>Don&apos;t send</Button>
               </span>
             ) : null}
           </li>

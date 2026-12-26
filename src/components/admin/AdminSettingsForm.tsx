@@ -432,10 +432,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
               {todaysEmails ? (
                 <section className="grid gap-3 border-b border-border pb-4" aria-label="Today's emails">
-                  <div>
-                    <h3 className="text-[15px] font-semibold">Today&apos;s emails</h3>
-                    <p className="mt-1 text-[13px] leading-5 text-muted-foreground">These count until you start sending guest messages.</p>
-                  </div>
+                  <h3 className="text-[15px] font-semibold">Today&apos;s emails, until you start sending</h3>
                   <div className="grid gap-4 sm:grid-cols-2">{TODAYS_EMAIL_FIELDS.map(renderField)}</div>
                 </section>
               ) : null}

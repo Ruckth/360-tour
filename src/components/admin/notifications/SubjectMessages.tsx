@@ -41,18 +41,25 @@ export function SubjectMessages({ subjectType, subjectId }: { subjectType: "stay
               <p className="break-words text-muted-foreground">Email {EMAIL_STATES[email.state as keyof typeof EMAIL_STATES] ?? email.state} · {staffDateTime(email.at)}</p>
             </li>
           ))}
-          {messages.map((job) => (
-            <li key={job.id} className="min-w-0">
-              <p className="font-medium">{MESSAGE_NAMES[job.message]}</p>
-              <p className={`break-words ${job.state === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
-                {STATES[job.state]}
-                {job.state === "skipped" && job.reason ? `: ${reasonWords(job.reason)}` : ""}
-                {job.contacted ? " · guest contacted" : ""}
-              </p>
-              {job.tries.length ? job.tries.map((item, index) => <p key={index} className="break-words text-muted-foreground">{tryWords(item)}</p>)
-                : <p className="text-muted-foreground">Due {staffDateTime(job.at)}</p>}
-            </li>
-          ))}
+          {messages.map((job) => {
+            // Once it has ended on an app, the line of that try says it all.
+            const told = job.tries.length > 0 && (job.state === "sent" || job.state === "unsure" || job.state === "failed");
+            const tone = job.state === "failed" ? "text-destructive" : "text-muted-foreground";
+            return (
+              <li key={job.id} className="min-w-0">
+                <p className="font-medium">{MESSAGE_NAMES[job.message]}</p>
+                {told ? null : (
+                  <p className={`break-words ${tone}`}>
+                    {STATES[job.state]}
+                    {job.state === "skipped" && job.reason ? `: ${reasonWords(job.reason)}` : ""}
+                    {job.state === "due" || job.state === "held" ? ` · due ${staffDateTime(job.at)}` : ""}
+                  </p>
+                )}
+                {job.tries.map((item, index) => <p key={index} className={`break-words ${told ? tone : "text-muted-foreground"}`}>{tryWords(item)}</p>)}
+                {job.contacted ? <p className="text-muted-foreground">Guest contacted {staffDateTime(job.contacted.at)}</p> : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {next.length ? (
