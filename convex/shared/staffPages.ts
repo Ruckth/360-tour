@@ -78,6 +78,7 @@ export function staffPageAt(href: string): StaffPage | undefined {
   const exact = STAFF_PAGES.find(page => page.href === href);
   if (exact) return exact;
   const path = href.split('?')[0];
+  if (!path.startsWith('/admin/')) return undefined;
   const nested = STAFF_PAGES.flatMap(page => [page.href, page.under ?? []].flat().map(root => ({ page, root })))
     .filter(({ root }) => path === root || path.startsWith(`${root}/`))
     .sort((a, b) => b.root.length - a.root.length)[0]?.page;

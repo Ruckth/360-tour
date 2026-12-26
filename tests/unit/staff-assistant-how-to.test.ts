@@ -7,7 +7,7 @@ import { runAssistantLoop } from "../../convex/concierge/staffAssistantLoop";
 import { staffAssistantSystemPrompt } from "../../convex/concierge/staffAssistantPrompt";
 import { assistantToolsFor, HOW_TO_TOOL, howToFor, readHowTo, stillShown } from "../../convex/concierge/staffTasks/tools";
 
-/* Ask AI's show_how_to: what it offers, what it costs, what it shows,. */
+/* Ask AI's show_how_to: what it offers, what it costs, what it shows. */
 
 const person = (role: StaffRole, companyScope = true) => ({ role, capabilities: staffCapabilities(role), companyScope });
 const owner = person("owner"), guides = Object.values<Guide>(GUIDES);

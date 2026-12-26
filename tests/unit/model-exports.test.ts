@@ -28,6 +28,8 @@ function inspect() {
     const source = parse(file);
     const exported = models.get(file.slice(0, -3));
     const visit = (node: ts.Node) => {
+      // `export *` hides its names from this test, so it counts as a name nobody uses.
+      if (exported && ts.isExportDeclaration(node) && !(node.exportClause && ts.isNamedExports(node.exportClause))) exported.add(node.getText());
       if (exported && ts.isExportDeclaration(node) && node.exportClause && ts.isNamedExports(node.exportClause)) node.exportClause.elements.forEach((element) => exported.add(element.name.text));
       if (exported && node.parent === source && ts.canHaveModifiers(node) && ts.getModifiers(node)?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword)) {
         if (ts.isVariableStatement(node)) node.declarationList.declarations.forEach((declaration) => exported.add(declaration.name.getText()));

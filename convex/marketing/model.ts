@@ -1,4 +1,4 @@
-
+// Backend marketing interface: actual plain helpers, never registrations.
 export { resolveMarketingAttribution } from './attribution';
 export { couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption, syncCouponRedemption, quoteCouponBooking, repriceCouponBooking, consumeOrderCoupon, syncOrderCouponRedemption } from './couponRedemptions';
 export { applyAffiliatePayout, captureAffiliateSnapshot, snapshotRefers, syncAffiliateCredit } from './affiliateCredits';
