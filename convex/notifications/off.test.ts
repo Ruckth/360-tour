@@ -5,6 +5,8 @@ import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
+import { configFrom } from '../shared/notifications/types';
+import { BOOKING_RULE_DEFAULTS } from '../shared/siteSettings';
 import { DAY_MS } from '../shared/time';
 import { insertFixture } from '../testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
@@ -69,7 +71,11 @@ async function setup(off: Off) {
 			bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
 		});
 	});
-	void off;
+	// Stopped again after it ran, with settings of its own.
+	if (off === 'stopped') await t.run(async (ctx) => {
+		const config = configFrom(undefined, { ...BOOKING_RULE_DEFAULTS, preArrivalDaysBefore: 1, reviewDaysAfter: 5 });
+		await ctx.db.insert('notificationSettings', { key: 'default', on: false, since: start - DAY_MS, config, revision: 4, updatedAt: start, updatedBy: 'desk@example.com' });
+	});
 	const book = (fields: Partial<Doc<'bookings'>> = {}) => t.run((ctx) => insertFixture(ctx, 'bookings', {
 		propertyId, guestName: 'Sample Guest', guestEmail: 'guest@example.com', guestPhone: '+66810000001', checkIn: day(10), checkOut: day(13),
 		guests: 2, nights: 3, subtotal: 3_000_000, discountAmount: 0, total: 3_000_000, currency: 'THB', paymentStatus: 'pending', status: 'pending',
@@ -86,10 +92,13 @@ async function setup(off: Off) {
 	const morning = async (offset: number) => {
 		vi.setSystemTime(Date.parse(`${day(offset)}T02:00:00Z`));
 		for (const kind of ['preArrival', 'review'] as const) await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind });
+		await t.mutation(internal.notifications.run.tick, {});
 		await wait();
 	};
 	const revision = async (bookingId: Id<'bookings'>) => (await t.run((ctx) => ctx.db.get(bookingId)))!.revision ?? 0;
-	return { t, admin, propertyId, mails, book, wait, morning, revision };
+	/** The engine itself did nothing at all. */
+	const idle = async () => expect(await t.run((ctx) => ctx.db.query('notificationJobs').collect())).toEqual([]);
+	return { t, admin, propertyId, mails, book, wait, morning, revision, idle };
 }
 
 const rangeOffer = {
@@ -100,7 +109,7 @@ const rangeOffer = {
 
 /** One stay from booking to review, then a second one cancelled, through the real staff commands. */
 async function wholeStay(locale: MessageLanguage | undefined, off: Off) {
-	const { admin, propertyId, mails, book, wait, morning, revision } = await setup(off);
+	const { admin, propertyId, mails, book, wait, morning, revision, idle } = await setup(off);
 	const stay = { propertyId, guestName: 'Sample Guest', guestPhone: '+66810000001', guestEmail: 'guest@example.com' };
 	const bookingId = await book({ guestLocale: locale });
 	await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'markPaid' });
@@ -115,6 +124,7 @@ async function wholeStay(locale: MessageLanguage | undefined, off: Off) {
 	await wait(HOUR);
 	await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId: second, action: 'cancel', reason: 'Asked to' });
 	await wait();
+	await idle();
 	return mails;
 }
 
@@ -126,8 +136,9 @@ it('a stay without a language gets English', async () => {
 	expect(await wholeStay(undefined, 'no row')).toMatchSnapshot();
 });
 
-it.each(['en', 'de', 'th'] as const)('a stay with a price range keeps its price, pay link and refund lines (%s)', async (guestLocale) => {
-	const { t, mails, book, wait } = await setup('no row');
+/** Stays with a price range: open, final, and cancelled with the money back. */
+async function rangedStays(guestLocale: MessageLanguage, off: Off) {
+	const { t, mails, book, wait, idle } = await setup(off);
 	const ranged = { guestLocale, rangeOffer, accessToken: 'pay-token', status: 'confirmed', amountPaid: 500_000 } as const;
 	const open = await book({ ...ranged });
 	await t.mutation(internal.bookings.emails.sendBookingUpdated, { bookingId: open });
@@ -140,11 +151,17 @@ it.each(['en', 'de', 'th'] as const)('a stay with a price range keeps its price,
 	});
 	await t.mutation(internal.bookings.emails.sendCancellation, { bookingId: refunded });
 	await wait();
-	expect(mails).toMatchSnapshot();
+	await idle();
+	return mails;
+}
+
+it.each(['en', 'de', 'th'] as const)('a stay with a price range keeps its price, pay link and refund lines (%s)', async (guestLocale) => {
+	expect(await rangedStays(guestLocale, 'no row')).toMatchSnapshot();
 });
 
-it('a booking made late, moved, reopened or told not to email behaves as today', async () => {
-	const { admin, propertyId, mails, book, wait, morning, revision } = await setup('no row');
+/** A stay moved after its email, one booked late and reopened, and one entered without telling the guest. */
+async function oddStays(off: Off) {
+	const { admin, propertyId, mails, book, wait, morning, revision, idle } = await setup(off);
 	const stay = { propertyId, guestName: 'Sample Guest', guestPhone: '+66810000001', guestEmail: 'guest@example.com', guests: 2 };
 	// Moved after the pre-arrival email went: today no second one follows.
 	const moved = await book({ checkIn: day(3), checkOut: day(5), nights: 2, status: 'confirmed' });
@@ -168,5 +185,24 @@ it('a booking made late, moved, reopened or told not to email behaves as today',
 	await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId: quiet, action: 'markPaid' });
 	await wait();
 	for (const offset of [17, 18, 23]) await morning(offset);
-	expect(mails).toMatchSnapshot();
+	await idle();
+	return mails;
+}
+
+it('a booking made late, moved, reopened or told not to email behaves as today', async () => {
+	expect(await oddStays('no row')).toMatchSnapshot();
+});
+
+it.each<[string, (off: Off) => Promise<unknown[]>]>([
+	...(['en', 'de', 'th'] as const).flatMap((locale): [string, (off: Off) => Promise<unknown[]>][] => [
+		[`a whole stay (${locale})`, (off) => wholeStay(locale, off)], [`price ranges (${locale})`, (off) => rangedStays(locale, off)],
+	]),
+	['late, moved and reopened', oddStays],
+])('with the engine stopped and settings saved, the very same emails: %s', async (_name, run) => {
+	const today = await run('no row');
+	vi.useRealTimers();
+	vi.useFakeTimers();
+	vi.setSystemTime(start);
+	expect(today.length).toBeGreaterThan(0);
+	expect(await run('stopped')).toEqual(today);
 });

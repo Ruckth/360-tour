@@ -34,7 +34,7 @@ Use Bun 1.4.5 with Node 22. Run `bun check` to type-check the app, tests and Con
 | `convex/messaging` | Conversations/messages, guest credentials, durable channel ingress and delivery |
 | `convex/concierge` | Turn orchestration, context, prompts, model/tool execution |
 | `convex/visits` | Customer visit page: visits and their steps, forms and answers, body maps, care notes, warnings, private files, consent and health results. Papers and customer companies stay in `convex/pos`. |
-| `convex/notifications` | What bookings keep for guest messages, and (next) when and how those messages go |
+| `convex/notifications` | Messages to guests: the owner's settings, which message is due when and on which app, one job per message and date, and what bookings keep for it. `model.ts` stays light (bookings imports it); the engine in `private/` uses the models of bookings, services and visits and starts only through `run.ts`, `settings.ts` and `admin.ts`. Email goes through the outbox of `convex/bookings`. While `notificationSettings` says off, or has no row, the app sends today's emails. |
 | `convex/settings` | Configuration, cashier rules, configuration and record history |
 
 Each domain owns `tables.ts`, endpoint registrations and its ctx implementations. Other backend domains import **only `model.ts`**, including for types. A model is a small, named interface over actual plain implementations; private implementation files may compose useful internal seams. Do not add forwarding endpoints or a generic architecture framework. Registrations belong to their domain, never a new root or `lib` file. Maintenance scripts/seed scenarios live under `convex/maintenance`; focused tests and harnesses may cross private seams intentionally. Production never imports tests.

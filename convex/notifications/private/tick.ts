@@ -92,15 +92,20 @@ export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessag
 	return !since.some((row) => changed(row, message === 'before' ? 'checkIn' : 'checkOut'));
 }
 
-async function makeJob(ctx: MutationCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number) {
+/** Many messages are due at nine: the email provider takes ten a second from all of the app, so they start one by one. */
+const APART_MS = 250;
+
+/** True when this made a job: the `made`th of its page. */
+async function makeJob(ctx: MutationCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number, made: number): Promise<boolean> {
 	const message = row.m.id, version = stayDateOf(message, stay), key = jobKey(message, 'stay', stay._id, row.i, version);
 	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
-	if (now > last || stayRefusal(message, version, stay) || await jobByKey(ctx, key) || await saidByToday(ctx, stay, message)) return;
+	if (now > last || stayRefusal(message, version, stay) || await jobByKey(ctx, key) || await saidByToday(ctx, stay, message)) return false;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
 		locale: languageOf(config.language, stay.guestLocale), due, last, state: 'due', tries: [], nextAt: now, createdAt: now,
 	});
-	await scheduleStep(ctx, jobId, now, now);
+	await scheduleStep(ctx, jobId, now + made * APART_MS, now);
+	return true;
 }
 
 /** One page of one phase; what to look at next, or null when this tick is done. */
@@ -113,8 +118,9 @@ export async function tickPage(ctx: MutationCtx, { phase, cursor }: { phase: Pha
 	const page = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
 	if (page.page.length) {
 		const given = { config, policy: guestPolicyFrom(site), since: row.since, booked: await recentlyBooked(ctx, phase, now) };
+		let made = 0;
 		for (const stay of page.page) {
-			for (const due of await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))) if (due.m.on && isNow(due.due, now)) await makeJob(ctx, stay, due, config, now);
+			for (const due of await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))) if (due.m.on && isNow(due.due, now) && await makeJob(ctx, stay, due, config, now, made)) made++;
 		}
 	}
 	return page.isDone ? next : { phase, cursor: page.continueCursor };

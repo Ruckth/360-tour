@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
+import { tickPage } from './private/tick';
 import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
 
 beforeEach(openResort);
@@ -227,7 +228,7 @@ describe('never wrong', () => {
 		expect(await states()).toEqual(['confirmed sent email:sent', 'changed skipped replaced', 'changed sent email:sent']);
 	});
 
-	it('messages turned off on the stay, a deleted booking and an erased customer get nothing more', async () => {
+	it('messages turned off on the stay: nothing more goes', async () => {
 		const off = await waiting();
 		await off.t.run((ctx) => ctx.db.patch(off.stay, { guestEmailsOff: true }));
 		await off.until(at(12, '12:00'));
@@ -286,12 +287,37 @@ describe('when email does not work', () => {
 	});
 });
 
-it('goes through 250 stays page by page', async () => {
+it('a tick reads the stays a message can be due for, and nothing else; off, one row', async () => {
+	const world = await resort({}), { t, villa, book, guest } = world;
+	const dates = [day(-2), day(-1), day(0), day(1), day(3), day(5), day(8), day(40), day(80)];
+	for (let i = 0; i < 200; i++) {
+		const checkIn = dates[i % dates.length], nights = 3, checkOut = new Date(Date.parse(checkIn) + nights * 86_400_000).toISOString().slice(0, 10);
+		await book({ propertyId: i < 3 ? await villa(`villa-${i}`) : guest.propertyId, status: 'confirmed', guestEmail: `guest${i}@example.com`, guestPhone: '', checkIn, checkOut, nights, createdAt: at(-60, '10:00') });
+	}
+	const reads = async (phase: 'arrival' | 'departure') => await t.run(async (ctx) => {
+		let used = 0, cursor: string | null = null;
+		for (;;) {
+			const before = await ctx.meta.getTransactionMetrics(), next: Awaited<ReturnType<typeof tickPage>> = await tickPage(ctx, { phase, cursor }, at(0, '05:00'));
+			used += (await ctx.meta.getTransactionMetrics()).documentsRead.used - before.documentsRead.used;
+			if (next?.phase !== phase) return used;
+			cursor = next.cursor;
+		}
+	});
+	const measured = { arrival: await reads('arrival'), departure: await reads('departure'), off: 0 };
+	await t.run(async (ctx) => { const row = await ctx.db.query('notificationSettings').first(); await ctx.db.patch(row!._id, { on: false }); });
+	measured.off = await reads('arrival');
+	expect(measured).toEqual({ arrival: 114, departure: 48, off: 1 });
+});
+
+it('goes through 120 stays page by page, a few emails a second', async () => {
 	const { t, book, until, tick, mails } = await resort({});
-	for (let i = 0; i < 250; i++) await book({ status: 'confirmed', guestEmail: `guest${i}@example.com`, guestPhone: `+6681${String(1_000_000 + i)}`, checkIn: day(3 + (i % 5)), checkOut: day(9), nights: 3 });
+	for (let i = 0; i < 120; i++) await book({ status: 'confirmed', guestEmail: `guest${i}@example.com`, guestPhone: `+6681${String(1_000_000 + i)}`, checkIn: day(3 + (i % 5)), checkOut: day(9), nights: 3 });
 	await until(at(0, '18:00'), []);
 	await tick();
+	await until(at(0, '18:05'), []);
+	const seconds = new Map<number, number>();
+	for (const mail of mails()) seconds.set(Math.floor(mail.at / 1000), (seconds.get(Math.floor(mail.at / 1000)) ?? 0) + 1);
+	expect(Math.max(...seconds.values())).toBeLessThan(10);
 	expect(new Set(mails().map((mail) => String(mail.to))).size).toBe(mails().length);
-	const jobs = await t.run((ctx) => ctx.db.query('notificationJobs').collect());
-	expect(jobs).toHaveLength(250);
-});
+	expect((await t.run((ctx) => ctx.db.query('notificationJobs').collect())).map((job) => job.state)).toEqual(Array(120).fill('sent'));
+}, 20_000);
