@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -80,6 +80,7 @@ if (JSON.stringify(selected) !== JSON.stringify(ids.sort())) {
 }
 console.error(`Component shard ${shard}/${total}: ${ids.length} tests`);
 const report = join(tmpdir(), `component-shard-${shard}.json`);
+rmSync(report, { force: true });
 const result = spawnSync("bun", [...command, "--reporter=dot,json", ...filters, ...process.argv.slice(4)], {
   stdio: "inherit",
   env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
@@ -110,5 +111,7 @@ function reportRun() {
   } catch (error) {
     // The exit code below decides whether the tests passed; this list never does.
     console.error(`No component report: ${error instanceof Error ? error.message : error}`);
+  } finally {
+    rmSync(report, { force: true });
   }
 }
