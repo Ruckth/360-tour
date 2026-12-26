@@ -10,7 +10,7 @@ import type { Row } from '../../shared/notifications/rules';
 import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
 import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
-import { guestLanguage, isErased, jobKey, languageOf, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
+import { guestLanguage, isErased, jobKey, languageOf, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
 import { endJob, readConfig, stopJob } from './engine';
 import { safely } from './safely';
 import { flightQuestion, stayRows, stayTimes } from './subjects';
@@ -95,9 +95,12 @@ export async function madeFor(ctx: QueryCtx, stay: Stay, message: StayMessage): 
 	return (await subjectJobs(ctx, 'stay', stay._id)).filter((job) => job.message === message && job.version === version);
 }
 
-/** Whether this time of a message had its turn: it has a job, or one for the same date came due as late or later, before the owner changed the times. */
+/**
+ * Whether this time of a message had its turn: it has a job, or one for the same date came due as late or later,
+ * before the owner changed the times. One that can be opened again has not.
+ */
 export const hadTurn = (made: readonly Job[], stay: Stay, row: Row<TimedMessage>) =>
-	made.some((job) => job.key === keyOf(stay, row) || (row.due !== null && job.due >= fromResortClock(row.due)));
+	made.some((job) => !opensAgain(job) && (job.key === keyOf(stay, row) || (row.due !== null && job.due >= fromResortClock(row.due))));
 
 /** Whether the app's own daily email already said this for the date the stay has now. */
 export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessage, made: readonly Job[]): Promise<boolean> {
@@ -112,16 +115,22 @@ export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessag
 /** Many messages are due at nine: the email provider takes ten a second from all of the app, so they start one by one. */
 const APART_MS = 250;
 
-/** The job for a message of this stay that is due now; null when it must not go, or had its turn. */
-async function newJob(ctx: QueryCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number): Promise<WithoutSystemFields<Job> | null> {
+/** The job for a message of this stay that is due now, with the skipped one it opens again if any; null when it must not go, or had its turn. */
+async function newJob(ctx: QueryCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number): Promise<{ job: WithoutSystemFields<Job>; again?: Job['_id'] } | null> {
 	const message = row.m.id, version = stayDateOf(message, stay);
 	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
 	if (now > last || stayRefusal(message, version, stay)) return null;
 	const mine = await madeFor(ctx, stay, message);
 	if (hadTurn(mine, stay, row) || await saidByToday(ctx, stay, message, mine)) return null;
+	const key = keyOf(stay, row), skipped = mine.find((job) => job.key === key);
 	return {
-		key: keyOf(stay, row), message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
-		locale: languageOf(config.language, stay), due, last, state: 'due', tries: [], nextAt: now, createdAt: now,
+		again: skipped?._id,
+		job: {
+			key, message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
+			locale: languageOf(config.language, stay), due, last, state: 'due', reason: undefined, nextAt: now, createdAt: now,
+			// Each try keeps its place: the email outbox knows it by that.
+			tries: skipped?.tries.map((item) => item.state === 'skipped' ? { ...item, code: 'reopened' } : item) ?? [],
+		},
 	};
 }
 
@@ -141,7 +150,10 @@ export async function tickPage(ctx: MutationCtx, { phase, cursor }: { phase: Pha
 				const rows = (await phaseRows(ctx, phase, stay, given, (at) => isNow(at, now))).filter((row) => row.m.on && isNow(row.due, now));
 				return await Promise.all(rows.map((row) => newJob(ctx, stay, row, config, now)));
 			});
-			for (const job of jobs ?? []) if (job) await scheduleStep(ctx, await ctx.db.insert('notificationJobs', job), now + made++ * APART_MS, now);
+			for (const found of jobs ?? []) if (found) {
+				if (found.again) await ctx.db.patch(found.again, found.job);
+				await scheduleStep(ctx, found.again ?? await ctx.db.insert('notificationJobs', found.job), now + made++ * APART_MS, now);
+			}
 		}
 	}
 	return page.isDone ? next : { phase, cursor: page.continueCursor };

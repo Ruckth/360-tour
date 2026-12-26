@@ -135,9 +135,14 @@ export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, r
 	return row?.on && row.paused ? 'paused' : null;
 }
 
-/** Codes of a try that says nothing about the app: it went nowhere, so the same app may be tried again. */
-const AGAIN = new Set(['recipient_changed', 'paused']);
-export const counts = (item: Job['tries'][number]) => item.state !== 'failed' || !AGAIN.has(item.code ?? '');
+/** Codes of a try that says nothing about the app: it went nowhere, so the same app may be tried again. `reopened`: left out before the message was opened again. */
+const AGAIN = new Set(['recipient_changed', 'paused', 'reopened']);
+export const counts = (item: Job['tries'][number]) => (item.state !== 'failed' && item.state !== 'skipped') || !AGAIN.has(item.code ?? '');
+
+/** Why a message was skipped that can change back: how the stay was then, or the message being off. */
+const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'messages_off', 'off']);
+/** Whether a skipped message goes after all when it is due again: nobody decided against it, and no app ever tried it. */
+export const opensAgain = (job: Job) => job.state === 'skipped' && PASSING.has(job.reason ?? '') && !job.tries.some((item) => counts(item) && item.state !== 'skipped');
 
 const REACHED: Partial<Record<TryState, number>> = { unsure: 1, sent: 2, delivered: 3, read: 4 };
 
