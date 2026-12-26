@@ -461,7 +461,8 @@ export function RefundDialog({ booking, data, initialTarget, onClose, quickReaso
   const thaiQr = paidByThaiQr(data);
   // A Thai QR stay starts with no method, so staff say how the money went back; never "Stripe".
   const [picked, setPicked] = useState<RefundMethod | null>(null);
-  const method = picked ?? (thaiQr ? null : chosen?.method ?? "cash");
+  // A retry sends what was sent: it shows that, whatever is left of the payment by now.
+  const method = attempt?.method ?? picked ?? (thaiQr ? null : chosen?.method ?? "cash");
   const giveBack = thaiQr ? THAI_QR_REFUND_NOTE : "Recording does not return money: give it back first (for Stripe payments, refund in the Stripe dashboard).";
   const [reason, setReason] = useState("");
   const when = useEffectiveTime();
