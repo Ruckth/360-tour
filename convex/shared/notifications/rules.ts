@@ -10,7 +10,8 @@ export const DAY = 24 * HOUR;
 export type Quiet = { on: boolean; from: string; to: string };
 /** `clock`: whose clock a set time is on while the guest isn't here. `gap`: hours between two messages to one person. */
 export type TimingRules = { clock: 'guest' | 'resort'; gap: number; quiet: Quiet };
-export type MessageTime = { n: number; unit: 'day' | 'hour'; at?: string };
+/** `id`: which of the message's times this is, for good. */
+export type MessageTime = { id?: string; n: number; unit: 'day' | 'hour'; at?: string };
 /** Hours the guest's clock is ahead of the resort's; a function when summer time changes it. */
 export type Zone = number | ((resortClock: number) => number);
 
@@ -47,7 +48,7 @@ export type Happening = {
 };
 
 export type Send = { due: number | null; planned?: number; last: number; off: number; note?: Note };
-export type Row<Id extends string = string> = Send & { key: string; m: MessageRule<Id>; i: number; ev: Happening & { until?: number }; maybe?: true; /** The message that goes instead. */ by?: Id; need?: string };
+export type Row<Id extends string = string> = Send & { key: string; m: MessageRule<Id>; i: number; /** The id of its time; '0' for a message that has none. */ time: string; ev: Happening & { until?: number }; maybe?: true; /** The message that goes instead. */ by?: Id; need?: string };
 
 /** Moved reminders go this long before quiet hours, so the backup apps still have time. */
 const ROOM = 2 * HOUR;
@@ -151,7 +152,7 @@ export function schedule<Id extends string>(msgs: readonly MessageRule<Id>[], ev
 	const rows: Row<Id>[] = [];
 	parts.forEach((part, p) => msgs.forEach(m => {
 		const add = (i: number, s: Partial<Row<Id>>) => {
-			const row: Row<Id> = { key: `${m.id}:${p}:${i}`, m, i, ev: part, last: Infinity, off: 0, due: null, ...s }, none = m.need?.(part);
+			const row: Row<Id> = { key: `${m.id}:${p}:${i}`, m, i, time: m.times?.[i].id ?? '0', ev: part, last: Infinity, off: 0, due: null, ...s }, none = m.need?.(part);
 			if (none) Object.assign(row, { planned: row.due ?? row.planned, due: null, note: 'nothing_to_say', need: none });
 			else if (row.due !== null && !row.maybe && ev.since && row.due < ev.since) Object.assign(row, { planned: row.due, due: null, note: 'before_start' });
 			rows.push(row);

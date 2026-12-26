@@ -9,7 +9,7 @@ import type { Row } from '../../shared/notifications/rules';
 import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
 import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
-import { guestLanguage, isErased, jobByKey, jobKey, languageOf, personOf, scheduleStep, settingsRow } from '../model';
+import { guestLanguage, isErased, jobKey, languageOf, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
 import { endJob, readConfig, stopJob } from './engine';
 import { flightQuestion, stayRows, stayTimes } from './subjects';
 
@@ -19,6 +19,7 @@ import { flightQuestion, stayRows, stayTimes } from './subjects';
  * job when it is due; the job's key keeps a second tick, or two at once, from making it again.
  */
 type Stay = Doc<'bookings'>;
+type Job = Doc<'notificationJobs'>;
 const PHASES = { arrival: ['pay', 'trip', 'before', 'arrive'], departure: ['leave', 'after'] } as const satisfies Record<string, readonly StayMessage[]>;
 export type Phase = keyof typeof PHASES;
 type TimedMessage = (typeof PHASES)[Phase][number];
@@ -84,13 +85,24 @@ export async function phaseRows(ctx: QueryCtx, phase: Phase, stay: Stay, given: 
 	return phase === 'arrival' && guestLanguage(stay) === 'th' ? stayRows<TimedMessage>(PHASES[phase], stay, { ...input, flight: await flightQuestion(ctx, stay) }) : rows;
 }
 
+const keyOf = (stay: Stay, row: Row<TimedMessage>) => jobKey(row.m.id, 'stay', stay._id, row.time, stayDateOf(row.m.id, stay));
+
+/** This message's jobs for the date the stay has now. */
+export async function madeFor(ctx: QueryCtx, stay: Stay, message: StayMessage): Promise<Job[]> {
+	const version = stayDateOf(message, stay);
+	return (await subjectJobs(ctx, 'stay', stay._id)).filter((job) => job.message === message && job.version === version);
+}
+
+/** Whether this time of a message had its turn: it has a job, or one for the same date came due as late or later, before the owner changed the times. */
+export const hadTurn = (made: readonly Job[], stay: Stay, row: Row<TimedMessage>) =>
+	made.some((job) => job.key === keyOf(stay, row) || (row.due !== null && job.due >= fromResortClock(row.due)));
+
 /** Whether the app's own daily email already said this for the date the stay has now. */
-export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessage): Promise<boolean> {
+export async function saidByToday(ctx: QueryCtx, stay: Stay, message: StayMessage, made: readonly Job[]): Promise<boolean> {
 	const at = message === 'before' ? stay.preArrivalEmailQueuedAt : message === 'after' ? stay.reviewEmailQueuedAt : undefined;
 	if (at === undefined) return false;
-	const version = stayDateOf(message, stay);
-	// The mark is this engine's own when it has a job for this date: then each of its times goes.
-	for (const index of [0, 1, 2]) if (await jobByKey(ctx, jobKey(message, 'stay', stay._id, index, version))) return false;
+	// The mark is this engine's own when it tried to send one for this date: then each of its times goes.
+	if (made.some((job) => job.tries.some((item) => item.state !== 'skipped'))) return false;
 	const since = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', stay._id).gt('recordedAt', at)).take(100);
 	return !since.some((row) => changed(row, message === 'before' ? 'checkIn' : 'checkOut'));
 }
@@ -100,11 +112,13 @@ const APART_MS = 250;
 
 /** True when this made a job: the `made`th of its page. */
 async function makeJob(ctx: MutationCtx, stay: Stay, row: Row<TimedMessage>, config: NotificationConfig, now: number, made: number): Promise<boolean> {
-	const message = row.m.id, version = stayDateOf(message, stay), key = jobKey(message, 'stay', stay._id, row.i, version);
+	const message = row.m.id, version = stayDateOf(message, stay);
 	const due = fromResortClock(row.due!), last = row.last === Infinity ? due + THANKS_MS : fromResortClock(row.last);
-	if (now > last || stayRefusal(message, version, stay) || await jobByKey(ctx, key) || await saidByToday(ctx, stay, message)) return false;
+	if (now > last || stayRefusal(message, version, stay)) return false;
+	const mine = await madeFor(ctx, stay, message);
+	if (hadTurn(mine, stay, row) || await saidByToday(ctx, stay, message, mine)) return false;
 	const jobId = await ctx.db.insert('notificationJobs', {
-		key, message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
+		key: keyOf(stay, row), message, audience: 'guest', subjectType: 'stay', subjectId: stay._id, version, person: personOf(stay, `stay:${stay._id}`),
 		locale: languageOf(config.language, stay), due, last, state: 'due', tries: [], nextAt: now, createdAt: now,
 	});
 	await scheduleStep(ctx, jobId, now + made * APART_MS, now);

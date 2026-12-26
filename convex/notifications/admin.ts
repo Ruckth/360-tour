@@ -19,7 +19,7 @@ import { DAY_MS, resortTodayIso } from '../shared/time';
 import { jobRefusal, jobStay, scheduleStep, settingsRow, subjectJobs } from './model';
 import { endJob, readConfig } from './private/engine';
 import { sampleEmail } from './private/sample';
-import { phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
+import { hadTurn, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
 /**
  * What goes out, went out and didn't, for the bookings desk. Nothing here returns a message, a link or a
@@ -36,10 +36,14 @@ async function comingRows(ctx: QueryCtx, about: Phase, stay: Doc<'bookings'>, gi
 	const now = Date.now(), at = (clock: number | null | undefined) => typeof clock === 'number' ? fromResortClock(clock) : null;
 	const wanted = (clock: number | null | undefined) => { const time = at(clock); return time !== null && time > now && time <= until; };
 	const rows = (await phaseRows(ctx, about, stay, given, wanted)).filter((row) => row.m.on && (wanted(row.due) || wanted(row.planned)));
-	return await Promise.all(rows.map(async (row) => {
-		const said = row.due !== null && await saidByToday(ctx, stay, row.m.id);
+	const coming = await Promise.all(rows.map(async (row) => {
+		const made = await madeFor(ctx, stay, row.m.id);
+		// It has its own line among what went out.
+		if (hadTurn(made, stay, row)) return null;
+		const said = row.due !== null && await saidByToday(ctx, stay, row.m.id, made);
 		return { message: row.m.id, at: said ? null : at(row.due), planned: at(row.planned) ?? at(row.due), note: said ? 'already_sent' as const : row.note ?? null, instead: row.by ?? null };
 	}));
+	return coming.filter((row) => row !== null);
 }
 
 /** Who gets what in the next 7 days, a page of stays at a time: those that arrive, or those that leave. Works before Start too, as a preview. */

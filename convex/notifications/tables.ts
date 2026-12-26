@@ -24,7 +24,7 @@ export const notificationsTables = {
 	 * (`reason`). `held`: it came due during a pause and waits for staff.
 	 */
 	notificationJobs: defineTable({
-		/** `<message>:<subject type>:<subject id>:<time index>:<date or revision>`: the same event never makes a second job. */
+		/** `<message>:<subject type>:<subject id>:<time id>:<date or revision>`: the same event never makes a second job. */
 		key: v.string(),
 		message: messageId,
 		audience: v.union(v.literal('guest'), v.literal('staff')),
