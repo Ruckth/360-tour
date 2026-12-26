@@ -85,6 +85,13 @@ it('one that was due and never went in time ends on the list, with when to conta
 	expect(before.contactAt).toBe(at(5, '14:00'));
 	const view = (await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(7) }))!;
 	expect(view.messages.map(({ message, reason }) => [message, reason])).toEqual([['trip', null], ['before', 'too_late'], ['arrive', 'too_late'], ['leave', 'too_late']]);
+	// Not for someone who cancelled meanwhile.
+	const gone = await book({ status: 'confirmed', propertyId: await world.villa('gone'), guestEmail: 'gone@example.com', guestPhone: '', checkIn: day(9), checkOut: day(11), nights: 2 });
+	breakIt(gone);
+	await until(at(7, '19:00'), [18]);
+	await world.t.run((ctx) => ctx.db.patch(gone, { status: 'cancelled' }));
+	await until(at(9, '20:00'), [18, 19]);
+	expect((await jobs()).filter((job) => job.subjectId === gone).map(({ message, state, reason }) => [message, state, reason])).toEqual([['before', 'skipped', 'cancelled']]);
 	vi.setSystemTime(at(5, '20:00'));
 	expect((await problems(world)).failed).toMatchObject([{ message: 'before', bookingId: stay, reason: 'too_late', contactAt: at(5, '14:00') }]);
 });

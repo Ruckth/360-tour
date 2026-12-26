@@ -54,8 +54,12 @@ export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'>
  * stopped sending, the guest still hears what happened to their booking, by today's email.
  */
 export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: number) {
-	// The answer of a try on its way still comes, or the time for it runs out: it ends then.
-	if (job.tries.some((item) => item.state === 'sending')) return;
+	// The answer of a try on its way still comes, or the time for it runs out: it ends then. One that already waits
+	// for that is left alone, so that Stop, which goes through them all page by page, meets each only once.
+	if (job.tries.some((item) => item.state === 'sending')) {
+		if (job.nextAt <= now) await ctx.db.patch(job._id, { nextAt: now + TRY_LIMIT_MS, restarts: undefined });
+		return;
+	}
 	const came = outcome(job.tries, tells), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	if (came !== 'failed') return await endJob(ctx, job, { state: came, tries: job.tries }, now);

@@ -13,6 +13,8 @@ import { asTestOwner, seedTestBranch } from './staff.test-support';
 /** A resort with one villa, a clock that runs everything the server and its crons would, and a mail provider that only writes down what it is given. */
 
 const modules = import.meta.glob('/convex/**/*.ts');
+// Weeks of ticks and crons take some seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 /** 12:00 at the resort, a Tuesday. */
 export const start = Date.UTC(2026, 10, 3, 5);
 export const HOUR = 3_600_000;

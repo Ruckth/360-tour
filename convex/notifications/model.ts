@@ -114,11 +114,12 @@ export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<stri
 	const stay = await jobStay(ctx, job);
 	if (!stay || !isStayMessage(job.message)) return 'gone';
 	if (await isErased(ctx, stay)) return 'erased';
-	if (job.last !== undefined && now > job.last) return 'too_late';
 	const refusal = stayRefusal(job.message, job.version, stay);
-	if (refusal || job.message !== 'changed') return refusal;
+	if (refusal) return refusal;
 	// Two changes in a row: the later message has the details of both.
-	return (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'changed' && other._creationTime > job._creationTime) ? 'replaced' : null;
+	if (job.message === 'changed' && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'changed' && other._creationTime > job._creationTime)) return 'replaced';
+	// Last: being late is a reason to call them only when they should have heard of it.
+	return job.last !== undefined && now > job.last ? 'too_late' : null;
 }
 
 /**
