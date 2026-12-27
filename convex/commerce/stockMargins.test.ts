@@ -70,7 +70,7 @@ async function setup() {
       await ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, revision: 1, changedBy: 'seed', changedAt: now });
     }
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
     const productId = await ctx.db.insert('products', {
       categoryId, name: 'Spa stock', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 2, sort: 0, revision: 0,
@@ -106,13 +106,12 @@ async function setup() {
   }
 
   /** A real card payment of an order at Beach: the till, the attempt, the leg and the settle. */
-  let till: { tillId: Id<'tills'>; load: { tillId: Id<'tills'>; deviceKey: string; loadedMode: 'attempts'; loadedRevision: number } } | undefined;
+  let till: { tillId: Id<'tills'>; load: { tillId: Id<'tills'>; deviceKey: string } } | undefined;
   async function pay(orderId: Id<'orders'>) {
-    const loadedRevision = (await t.run(ctx => ctx.db.query('commerceSettings').first()))!.revision;
-    if (till?.load.loadedRevision !== loadedRevision) {
-      const deviceKey = key(`device-${loadedRevision}`);
-      const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision });
-      till = { tillId, load: { tillId, deviceKey, loadedMode: 'attempts', loadedRevision } };
+    if (!till) {
+      const deviceKey = key('device');
+      const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+      till = { tillId, load: { tillId, deviceKey } };
     }
     const { tillId, load } = till;
     const order = (await t.run(ctx => ctx.db.get(orderId)))!;
@@ -693,7 +692,7 @@ describe('losses', () => {
     await fx.t.run(async ctx => {
       const now = Date.now();
       for (let index = 0; index < 1501; index++) {
-        await ctx.db.insert('stockMovements', {
+        await ctx.db.insert('stockMovements', { fingerprint: 'seed',
           branchId: fx.beach, variantId: fx.shampoo, delta: -1, before: 0, after: -1, kind: 'adjust', reasonCode: 'lost',
           sourceKey: `bulk-${index}`, actor: 'test', createdAt: now,
         });

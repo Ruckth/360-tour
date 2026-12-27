@@ -1,3 +1,5 @@
+import { useMutation } from "convex/react";
+import { api } from "convex/_generated/api";
 import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -10,7 +12,7 @@ import { NumberField } from "@/components/admin/marketing/MarketingBits";
 import { cn } from "@/lib/utils";
 import { t } from "./checkout-rules-copy";
 import { ReasonDialog } from "./ReasonDialog";
-import { useRulesCommands, type Terms } from "./use-checkout-rules";
+import type { Terms } from "./use-checkout-rules";
 
 type Choice = { id: string; kind: "choice"; copy: string; options: readonly (readonly [string, string])[]; read: (terms: Terms) => string; write: (value: string) => Partial<Terms>; loyalty?: boolean };
 type Count = { id: string; kind: "count"; copy: string; unit: "days" | "months"; min: number; read: (terms: Terms) => number | null; write: (value: number, terms: Terms) => Partial<Terms>; loyalty?: boolean };
@@ -80,7 +82,7 @@ const sameTerms = (a: Terms, b: Terms) => JSON.stringify(draftOf(a)) === JSON.st
  * a draft is open, the draft is kept and Load current rules starts again from the saved ones.
  */
 export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyChange }: { terms: Terms; revision: number; readOnly?: boolean; onSaved: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
-  const { updateRules } = useRulesCommands();
+  const updateRules = useMutation(api.commerce.settings.updateRules);
   const [base, setBase] = useState({ terms, revision });
   const [draft, setDraft] = useState(() => draftOf(terms));
   const [confirming, setConfirming] = useState(false);

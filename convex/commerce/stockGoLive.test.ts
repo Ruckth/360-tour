@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 /**
- * A shop that is ready to go live: new payments on one reloaded till, an owner who leads stock at
+ * A shop that is ready to go live: one till that has loaded checkout, an owner who leads stock at
  * both branches, a hat with opening stock and a cost at both, and a robe nobody stocked (two warnings).
  */
 async function fixture() {
@@ -52,11 +52,11 @@ async function fixture() {
     const robeId = await variant('Spa robe', 'ROBE-1');
     const settings = resolveCommerceSettings(null);
     await ctx.db.insert('commerceSettings', {
-      key: 'default', ...settings, paymentsMode: 'attempts', cutover: { pausedAt: 1, activatedAt: 2, actor: 'seed', revision: 0 },
+      key: 'default', ...settings,
     });
     return { resortId, beachId, hatId, robeId, ownerGrantId: ownerGrant._id };
   });
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: 'golive-payment-device-01', loadedMode: 'attempts', loadedRevision: 0 });
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey: 'golive-payment-device-01' });
   for (const branchId of [data.resortId, data.beachId]) {
     await owner.mutation(stock.postOperation, {
       branchId, kind: 'opening', operationKey: `opening-${branchId}`,
@@ -103,7 +103,6 @@ it('passes every blocker in a ready shop and lists the warnings, which do not bl
   const report = await fx.checks();
   expect(report.checks.filter(row => row.severity === 'blocker')).toEqual([]);
   expect(report.checks).toEqual(expect.arrayContaining([
-    { id: 'newPayments', severity: 'ok', fix: { kind: 'checkoutRules' } },
     { id: 'stockLead', severity: 'ok', branchId: fx.resortId, count: 1, fix: { kind: 'stockRoles' } },
     { id: 'activeProducts', severity: 'ok', count: 2, fix: { kind: 'products' } },
     { id: 'lotsMatch', severity: 'ok', branchId: fx.beachId, count: 0, fix: { kind: 'lots' } },
@@ -116,12 +115,6 @@ it('passes every blocker in a ready shop and lists the warnings, which do not bl
     .toEqual(expect.arrayContaining([['main-resort', 'warn', false, 0], ['beach-shop', 'warn', false, 0]]));
 
   await expect(fx.owner.mutation(stock.goLive, await fx.start('golive-1'))).resolves.toMatchObject({ status: 'live', products: 'managers' });
-});
-
-it('refuses go-live while new payments are not on every till', async () => {
-  const fx = await fixture();
-  await fx.t.run(ctx => ctx.db.patch(fx.tillId, { paymentRollout: undefined }));
-  await expectBlocked(fx, 'newPayments');
 });
 
 it('refuses go-live while a selling branch has no stock lead', async () => {
@@ -386,14 +379,6 @@ it('blocks go-live without an active selling branch, keeping the one go-live unu
   expect((await fx.settings()).stockGoLive).toBeUndefined();
 });
 
-it('says when there are more tills waiting than it counts', async () => {
-  const fx = await fixture();
-  await fx.t.run(async ctx => {
-    for (let index = 0; index < 33; index++) await ctx.db.insert('tills', { key: 'payment' });
-  });
-  expect((await fx.checks()).checks.find(row => row.id === 'newPayments')).toMatchObject({ severity: 'blocker', count: 32, atLeast: true });
-});
-
 it('takes costs from opening stock at any branch and from purchase receipt lines', async () => {
   const fx = await fixture();
   const noCost = async () => (await fx.checks()).checks.find(row => row.id === 'noCost');
@@ -401,7 +386,7 @@ it('takes costs from opening stock at any branch and from purchase receipt lines
   const suspendedId = await fx.t.run(async ctx => {
     const branchId = await seedTestBranch(ctx, 'old-kiosk');
     await ctx.db.patch(branchId, { state: 'suspended' });
-    const movementId = await ctx.db.insert('stockMovements', {
+    const movementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId, variantId: fx.robeId, delta: 2, before: 0, after: 2, kind: 'opening', sourceKey: 'kiosk-opening', actor: 'seed', createdAt: 1,
     });
     await ctx.db.insert('stockOperations', {

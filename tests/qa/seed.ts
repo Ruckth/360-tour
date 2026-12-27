@@ -8,8 +8,8 @@ import { addDaysIso } from "../../convex/shared/dates";
 import { resortTodayIso } from "../../convex/shared/time";
 import { localBackend, localBackendAs } from "../e2e/backend";
 import { authStatePath, privateDirectory } from "./personas";
+import { takePayment } from "../../convex/testing/takePayment.test-support";
 
-const SEED_DEVICE_KEY = "persona-qa-seed-device";
 
 type SeedRole = "owner" | "cashier";
 const directClients: Partial<Record<SeedRole, ConvexHttpClient>> = {};
@@ -111,27 +111,15 @@ export async function seedStay(browser: Browser, desk: "cashier" | "owner", repe
 
 type CheckoutSeedMeta = {
   serviceId: Id<"services">;
-  attempts?: { tillId: Id<"tills">; loadedRevision: number };
 };
 let cachedCheckoutMeta: CheckoutSeedMeta | undefined;
 
 async function checkoutSeedMeta(cashier: ConvexHttpClient): Promise<CheckoutSeedMeta> {
   if (cachedCheckoutMeta) return cachedCheckoutMeta;
-  const [catalog, access] = await Promise.all([
-    cashier.query(api.pos.catalog.stableCatalog, {}),
-    cashier.query(api.commerce.settings.getAccess, { deviceKey: SEED_DEVICE_KEY }),
-  ]);
+  const catalog = await cashier.query(api.pos.catalog.stableCatalog, {});
   const service = catalog.services[0];
   if (!service) throw new Error("The local seed must provide a checkout service");
-  let attempts: CheckoutSeedMeta["attempts"];
-  if (access.paymentsMode === "attempts") {
-    const loadedRevision = access.cutoverRevision ?? 0;
-    const { tillId } = await cashier.mutation(api.commerce.paymentCutover.acknowledge, {
-      deviceKey: SEED_DEVICE_KEY, loadedMode: "attempts", loadedRevision,
-    });
-    attempts = { tillId, loadedRevision };
-  }
-  cachedCheckoutMeta = { serviceId: service._id, attempts };
+  cachedCheckoutMeta = { serviceId: service._id };
   return cachedCheckoutMeta;
 }
 
@@ -146,31 +134,11 @@ export async function seedRefundApproval(browser: Browser, repeat: number) {
     cashier.query(api.pos.orders.getOrder, { orderId }),
   ]);
   if (!view) throw new Error("The seeded refund order could not be read");
-  if (meta.attempts) {
-    const { tillId, loadedRevision } = meta.attempts;
-    const tabKey = `persona-qa-seed-${crypto.randomUUID()}`;
-    const load = { tillId, deviceKey: SEED_DEVICE_KEY, loadedMode: "attempts" as const, loadedRevision };
-    const started = await cashier.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
-      orderId, tillId, tabKey, load, clientKey: crypto.randomUUID(),
-      expectedRevision: view.order.revision, expectedDue: view.totals.due,
-      businessDate: resortTodayIso(), customers: [], vouchers: [],
-      legs: [{ key: "cash-1", method: "cash", amount: view.totals.due }],
-    });
-    if (started.status !== "ready") throw new Error(`Could not start QA payment attempt (${started.status})`);
-    const attempt = { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId, tabKey };
-    const armed = await cashier.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey: "cash-1" });
-    if (armed.status !== "instruct") throw new Error(`Could not arm QA cash leg (${armed.status})`);
-    await cashier.mutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg, {
-      ...attempt, legKey: "cash-1", outcome: "taken", received: view.totals.due,
-    });
-    const settled = await cashier.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, attempt);
-    if (settled.status !== "settled") throw new Error(`Could not settle QA payment attempt (${settled.status})`);
-  } else {
-    await cashier.mutation(api.pos.commands.settleOrder.settleOrder, {
-      orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due,
-      tenders: [{ method: "cash", amount: view.totals.due }], idempotencyKey: crypto.randomUUID(),
-    });
-  }
+  // The same calls, over HTTP to the seeded backend.
+  await takePayment(cashier as unknown as Parameters<typeof takePayment>[0], {
+    orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due,
+    tenders: [{ method: "cash", amount: view.totals.due }], idempotencyKey: crypto.randomUUID(),
+  });
   // Requests expire after five minutes. Open this repeat's request just before the manager reviews it.
   const reason = `Persona QA cash refund ${repeat + 1}`;
   await cashier.mutation(api.pos.staffApprovals.create, {

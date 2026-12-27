@@ -181,7 +181,6 @@ const refusals: { [C in CommerceRefusalCode]: Extract<CommerceRefusal, { code: C
   PAYMENT_IN_PROGRESS: { code: "PAYMENT_IN_PROGRESS", attemptId: id("fxatt"), tillLabel: "Till 1", staffName: "Ploy" },
   PAYMENT_HANDED_OVER: { code: "PAYMENT_HANDED_OVER" },
   CHECK_PREVIOUS_PAYMENT: { code: "CHECK_PREVIOUS_PAYMENT", method: "card", amount: 490000, at: 0 },
-  CHECKOUT_PAUSED: { code: "CHECKOUT_PAUSED" },
   TILL_NEEDS_RELOAD: { code: "TILL_NEEDS_RELOAD" },
   PRICE_CHANGED: { code: "PRICE_CHANGED" },
   RETURN_IN_PROGRESS: { code: "RETURN_IN_PROGRESS", returnId: id("fxret") },

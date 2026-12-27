@@ -7,6 +7,7 @@ import { insertBranch, PRIMARY_BRANCH } from "../../convex/branches/model";
 import { resolveCommerceSettings } from "../../convex/commerce/validators";
 import { seedProperties } from "../../convex/maintenance/seeds/properties";
 import { resortTodayIso } from "../../convex/shared/time";
+import { takePayment } from "../../convex/testing/takePayment.test-support";
 import type schema from "../../convex/schema";
 import { jobIsOpen, type StockClock } from "./stock-clock";
 import { VISIT_NOW, VISIT_PEOPLE, type VisitGrant, type VisitPerson, type VisitScenario } from "./visit-people";
@@ -134,7 +135,7 @@ export async function seedVisit(t: Test, clock: StockClock, scenario: VisitScena
   async function pay(orderId: Id<"orders">, who: Who) {
     const view = (await read(api.pos.orders.getOrder, { orderId }))!;
     const row = (await t.run((ctx) => ctx.db.get(people[who])))!;
-    await run(api.pos.commands.settleOrder.settleOrder, {
+    await takePayment(owner(), {
       orderId, idempotencyKey: key(), expectedDue: view.order.due, expectedRevision: view.order.revision,
       expectedCustomerRevision: row.revision ?? 0, tenders: [{ method: "card", amount: view.order.due }], notifyGuest: false,
     });
@@ -273,8 +274,7 @@ export async function seedVisit(t: Test, clock: StockClock, scenario: VisitScena
   // From here the till takes payments as it does in production, through payment attempts.
   await t.run(async (ctx) => {
     await ctx.db.insert("commerceSettings", {
-      key: "default", ...resolveCommerceSettings(null), paymentsMode: "attempts",
-      cutover: { pausedAt: clock.now, activatedAt: clock.now, actor: "system:seed", revision: 0 },
+      key: "default", ...resolveCommerceSettings(null),
     });
   });
   await settle();

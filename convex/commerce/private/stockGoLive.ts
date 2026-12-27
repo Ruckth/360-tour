@@ -9,7 +9,7 @@ import { STOCK_MODE_REASON_MAX, type StockSellMode } from '../../shared/commerce
 import { sha256 } from '../../shared/displayTokens';
 import type { CommerceSettings } from '../validators';
 import { readCommerceSettings, settingsDocument } from './readSettings';
-import { assertSaleSwitchRaise, paymentRolloutState, raisesSwitch } from './saleSwitchRaise';
+import { assertSaleSwitchRaise, raisesSwitch } from './saleSwitchRaise';
 import { editCommerceSettings } from './settings';
 import { sellModeOf } from './stockAccess';
 import { stockError, stockRead } from './stockLedger';
@@ -31,8 +31,8 @@ export const GO_LIVE_LIMITS = {
 export const GO_LIVE_RESERVE = { documents: 500, ranges: 100, bytes: 1024 * 1024 };
 
 export type GoLiveCheckId =
-  | 'sellingBranch' | 'newPayments' | 'productSearch' | 'stockLead' | 'activeProducts' | 'lotsMatch' | 'neverStocked' | 'noCost';
-export type GoLiveFix = 'branches' | 'checkoutRules' | 'stockRoles' | 'products' | 'lots' | 'openingStock' | 'costs';
+  | 'sellingBranch' | 'productSearch' | 'stockLead' | 'activeProducts' | 'lotsMatch' | 'neverStocked' | 'noCost';
+export type GoLiveFix = 'branches' | 'stockRoles' | 'products' | 'lots' | 'openingStock' | 'costs';
 export type GoLiveCheck = {
   id: GoLiveCheckId;
   severity: 'blocker' | 'warning' | 'ok';
@@ -98,12 +98,6 @@ async function collectGoLive(ctx: QueryCtx, actor: StaffActor, current: Commerce
 
   // Blockers.
   await check('sellingBranch', 'blocker', 'branches', async () => ({ failed: branches.length === 0, count: branches.length }));
-  await check('newPayments', 'blocker', 'checkoutRules', async () => {
-    // Three till ranges of at most 33 rows each (paymentTillsAtRevision).
-    if (!room(3 * 33, 2 * 1024, 3)) throw new LimitReached();
-    const rollout = await paymentRolloutState(ctx, current);
-    return { failed: !rollout.ready, ...(rollout.pending ? { count: rollout.pending } : {}), ...(rollout.more ? { atLeast: true as const } : {}) };
-  });
   if (current.saleSwitches.products !== 'everyone') {
     // Go-live raises Products, which needs the catalog search backfill finished (assertSaleSwitchRaise).
     await check('productSearch', 'blocker', 'products', async () => {

@@ -15,6 +15,7 @@ import { classifyReceipt } from './pos/private/orderNet';
 import { CLAWBACK_MS, lifecycleFor, marginScore, mergeTiers, nextTier, retentionScore, revenueScore, scoreToday, stayState, tierBasis, tierForSpend, valueScore, valueToday } from './shared/customerValue';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+import { takePayment } from './testing/takePayment.test-support';
 
 // Convex hides _handler from its public declaration; tests call it with a real local DB to watch its reads.
 function handler<A extends Record<string, unknown>, R>(fn: RegisteredQuery<'public', A, R> | RegisteredMutation<'internal', A, R>): (ctx: QueryCtx | MutationCtx, args: A) => R {
@@ -78,7 +79,7 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 	};
 	const settle = async (orderId: Id<'orders'>, extra: Record<string, unknown> = {}) => {
 		const view = (await owner.query(api.pos.orders.getOrder, { orderId }))!;
-		await owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: `pay:${orderId}`, expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'card', amount: view.totals.due }], ...extra });
+		await takePayment(owner, { orderId, idempotencyKey: `pay:${orderId}`, expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'card', amount: view.totals.due }], ...extra });
 		return view.totals.due;
 	};
 	return { t, owner, manager, propertyId, create, refresh, row, summary, stay, book, settle };
@@ -428,7 +429,7 @@ describe('queueing a recompute', () => {
 		const current = await view();
 		const scheduled = () => t.run(async ctx => (await ctx.db.system.query('_scheduled_functions').collect()).filter(job => job.name.includes('customerValue') && job.state.kind === 'pending').length);
 		const before = await scheduled();
-		await owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: `pay:${orderId}`, expectedDue: current.totals.due, expectedRevision: current.order.revision, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: current.totals.due }] });
+		await takePayment(owner, { orderId, idempotencyKey: `pay:${orderId}`, expectedDue: current.totals.due, expectedRevision: current.order.revision, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: current.totals.due }] });
 		expect(await stale()).toBe(true);
 		expect(await scheduled()).toBe(before + 1);
 		await clear();
@@ -440,7 +441,7 @@ describe('queueing a recompute', () => {
 			const sale = await owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
 			await owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: sale.orderId, customerId });
 			const due = (await owner.query(api.pos.orders.getOrder, { orderId: sale.orderId }))!;
-			await owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: sale.orderId, idempotencyKey: `pay:${sale.orderId}`, expectedDue: due.totals.due, expectedRevision: due.order.revision, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: due.totals.due }] });
+			await takePayment(owner, { orderId: sale.orderId, idempotencyKey: `pay:${sale.orderId}`, expectedDue: due.totals.due, expectedRevision: due.order.revision, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: due.totals.due }] });
 			return sale.orderId;
 		})();
 		await clear();

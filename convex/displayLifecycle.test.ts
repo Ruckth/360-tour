@@ -7,6 +7,7 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { sha256 } from './shared/displayTokens';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 /**
  * Bug-hunt 2026-11 POS area 1, PR2: the customer display shows an open order only while the
@@ -171,7 +172,7 @@ describe('H1-03: the display shows an open order only while its checkout is live
 		const { admin, current, orderId, show, release, wait } = await driving();
 		await show(LEASE_A);
 		const { order, totals, customer } = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-		await admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		await takePayment(admin, {
 			orderId, expectedRevision: order.revision, expectedDue: totals.due, idempotencyKey: 'lease-paid-0001', tenders: [{ method: 'cash', amount: totals.due }],
 			...(customer && 'revision' in customer && typeof customer.revision === 'number' ? { expectedCustomerRevision: customer.revision } : {})
 		});

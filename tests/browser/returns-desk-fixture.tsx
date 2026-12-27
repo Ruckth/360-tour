@@ -24,8 +24,7 @@ import { notifyFixtureStore, registerFixtureBackend, registerFixtureFunctions } 
  *                          voucher since expired, ฿250 each on two expired vouchers, attached or linked visit), or a ฿0
  *                          visit covered by a package session, instead of Gold Wellness
  *   refundRule=cashier     the Team Refund rule granted to cashiers (D14)
- *   page=settings          a manager's fresh Settings tab: header only, on the live access reader, on a
- *                          device already admitted at checkout (payments on attempts since revision 1)
+ *   page=settings          a manager's fresh Settings tab: header only, on a device that is a till already
  * The session is kept for this tab, so a reload reopens the same database: what a till sees after a refresh.
  */
 
@@ -88,27 +87,12 @@ async function write<T>(name: string, args: unknown): Promise<T> {
   }
 }
 
-// A Settings tab opened after this device was admitted at checkout: its till is remembered, and
-// this page load has pinned nothing yet.
+// This device opened Checkout before, so it is a till already.
 const settingsPage = params.get("page") === "settings";
-if (settingsPage) {
-  await call("attempts", []);
-  const { cutoverRevision } = await call<{ cutoverRevision: number }>("query", [role, "commerce/settings:getAccess", {}]);
-  const ack = await call<{ tillId: Id<"tills"> }>("mutation", [role, "commerce/paymentCutover:acknowledge", { deviceKey: deviceKey(), loadedMode: "attempts", loadedRevision: cutoverRevision }]);
-  rememberTill(ack.tillId);
-}
-// Checkout's reads (the receipt, approvals, returns) come from the same database; the business is
-// named here. Commerce receipts exist only after the payments cutover: a Settings tab reads its
-// access from the database (and acknowledges there), the checkout's is already admitted.
-registerFixtureBackend({ handles: (name) => name.startsWith("pos/") || (settingsPage && /^commerce\/(settings|paymentCutover):/.test(name)), read, write });
-registerFixtureFunctions({ queries: {
-  "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove Retreat" }),
-  ...(settingsPage ? {} : { "commerce/settings:getAccess": () => ({
-    settingsRevision: 0, switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" },
-    canSell: { products: false, vouchers: false, sessionPackages: false, mixedPackages: false },
-    paymentsMode: "attempts", paused: false, tillReady: true, cutoverRevision: null,
-  }) }),
-} });
+rememberTill((await call<{ tillId: Id<"tills"> }>("mutation", [role, "commerce/tills:acknowledge", { deviceKey: deviceKey() }])).tillId);
+// Checkout's reads (the receipt, approvals, returns, this till) come from the same database; the business is named here.
+registerFixtureBackend({ handles: (name) => name.startsWith("pos/") || /^commerce\/(settings|tills):/.test(name), read, write });
+registerFixtureFunctions({ queries: { "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove Retreat" }) } });
 
 const access: StaffAccessView = {
   email: EMAILS[role], role, pendingInvitation: null, companyScope: false, branches: [], marketingInvitation: null, marketingRole: null,

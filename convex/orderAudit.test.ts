@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 import { localDateTimeUtc } from './services/model';
+import { takePayment, testTill } from './testing/takePayment.test-support';
+import { resortTodayIso } from './shared/time';
 
 const api = anyApi;
 const modules = import.meta.glob('./**/*.ts');
@@ -52,7 +54,7 @@ async function setup() {
     return { propertyId, bookingId, appointmentId };
   });
   const view = async (orderId: Id<'orders'>) => (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-  const review = async (orderId: Id<'orders'>, key = 'audit-attempt-0001') => {
+  const review = async (orderId: Id<'orders'>, key = `audit-attempt-${orderId}`) => {
     const data = await view(orderId);
     // The customer revision is part of what the cashier reviewed (customers.ts assertCustomerReviewed).
     const customerRevision = data.customer && 'revision' in data.customer ? data.customer.revision : undefined;
@@ -74,8 +76,8 @@ describe('Independent order audit: identity, customer and settlement', () => {
     expect(initial.source).toBeNull();
     vi.setSystemTime(new Date('2026-10-30T03:00:00Z'));
     const args = await review(orderId);
-    expect(await admin.mutation(api.pos.commands.settleOrder.settleOrder, args)).toMatchObject({ replayed: false });
-    expect(await admin.mutation(api.pos.commands.settleOrder.settleOrder, args)).toMatchObject({ replayed: true });
+    expect(await takePayment(admin, args)).toMatchObject({ replayed: false });
+    expect(await takePayment(admin, args)).toMatchObject({ replayed: true });
     const paid = await view(orderId);
     expect(paid.order).toMatchObject({ orderNumber: 1, state: 'paid', due: 0 });
     expect(paid.receiptCustomer).toBeNull();
@@ -107,13 +109,13 @@ describe('Independent order audit: identity, customer and settlement', () => {
     const stale = await review(orderId);
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: c1 });
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: other.orderId, customerId: c1 });
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, stale)).rejects.toThrow('changed');
+    await expect(takePayment(admin, stale)).rejects.toThrow('changed');
     expect((await admin.query(api.pos.customers.listCustomerOrders, { customerId: c1, paginationOpts: { numItems: 20, cursor: null } })).page).toHaveLength(2);
     expect((await t.run(ctx => ctx.db.get(bookingId)))?.guestName).toBe('Booking guest');
     const number = (await view(orderId)).order.orderNumber;
     const linkedReview = await review(orderId);
     await admin.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId });
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, linkedReview)).rejects.toThrow('changed');
+    await expect(takePayment(admin, linkedReview)).rejects.toThrow('changed');
     expect((await view(orderId)).order.orderNumber).toBe(number);
     await t.run(ctx => ctx.db.delete(c2));
     await expect(admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: c2 })).rejects.toThrow('Customer not found');
@@ -124,7 +126,7 @@ describe('Independent order audit: identity, customer and settlement', () => {
     const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Original payer', phone: '0811111111' });
     const { orderId, lineId } = await extra();
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, await review(orderId));
+    await takePayment(admin, await review(orderId));
     const paid = await view(orderId);
     await admin.mutation(api.pos.customers.updateCustomer, { customerId, name: 'New payer name', phone: '0999999999' });
     expect((await view(orderId)).receiptCustomer).toEqual({ name: 'Original payer', phone: '0811111111' });
@@ -146,14 +148,14 @@ describe('Independent order audit: identity, customer and settlement', () => {
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
     const reviewed = await review(orderId);
     await admin.mutation(api.pos.customers.updateCustomer, { customerId, name: 'Different payer details' });
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, reviewed)).rejects.toThrow(/changed|review/i);
+    await expect(takePayment(admin, reviewed)).rejects.toThrow(/changed|review/i);
   });
 
   it('REGRESSION COVERAGE: a paid receipt keeps the therapist name it was issued with', async () => {
     const { admin, serviceId, staffId, view, review } = await setup();
     const { orderId, lineId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
     await admin.mutation(api.pos.commands.updateLine.updateLine, { lineId, staffId });
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, await review(orderId));
+    await takePayment(admin, await review(orderId));
     const before = await view(orderId);
     expect(before.lines[0].staffName).toBe('Audit therapist');
     await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, name: 'Renamed therapist' });
@@ -167,7 +169,7 @@ describe('Independent order audit: identity, customer and settlement', () => {
     const list = (filter: string) => admin.query(api.pos.orders.listOrders, { filter, paginationOpts: { numItems: 50, cursor: null } });
     expect((await list('unpaid')).page).toMatchObject([{ _id: orderId, due: 2000000 }]);
     const standalone = await extra();
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, await review(standalone.orderId));
+    await takePayment(admin, await review(standalone.orderId));
     expect((await list('paid')).page).toMatchObject([{ _id: standalone.orderId, due: 0 }]);
     await admin.mutation(api.pos.commands.voidOrder.voidOrder, { orderId: standalone.orderId, reason: 'Audit void' });
     expect((await list('paid')).page).toHaveLength(0);
@@ -178,12 +180,13 @@ describe('Independent order audit: identity, customer and settlement', () => {
     const { admin, extra, review, view } = await setup();
     const { orderId } = await extra();
     const args = await review(orderId);
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, expectedDue: 9100 })).rejects.toThrow('changed');
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, tenders: [{ method: 'card', amount: 4000 }] })).rejects.toThrow();
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, tenders: [{ method: 'cash', amount: 4000, received: 10000 }, { method: 'promptpay', amount: 5000 }] });
+    await expect(takePayment(admin, { ...args, expectedDue: 9100, tenders: [{ method: 'cash', amount: 9100 }] })).rejects.toThrow('The order changed. Check the total and pay again.');
+    await expect(takePayment(admin, { ...args, expectedDue: 9100 })).rejects.toThrow('Payments add up to 90, but 91 is due');
+    await expect(takePayment(admin, { ...args, tenders: [{ method: 'card', amount: 4000 }] })).rejects.toThrow();
+    await takePayment(admin, { ...args, tenders: [{ method: 'cash', amount: 4000, received: 10000 }, { method: 'promptpay', amount: 5000 }] });
     expect((await view(orderId)).payments).toHaveLength(2);
     const free = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Complimentary', price: 0 } });
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, await review(free.orderId))).resolves.toMatchObject({ replayed: false });
+    await expect(takePayment(admin, await review(free.orderId))).resolves.toMatchObject({ replayed: false });
   });
 });
 
@@ -231,7 +234,7 @@ describe('Independent order audit: booking/source integrity', () => {
     const args = await review(orderId);
     await t.run(ctx => ctx.db.patch(bookingId, patch));
     expect((await view(orderId)).lines[0].sourceIssue).not.toBeNull();
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, args)).rejects.toThrow();
+    await expect(takePayment(admin, args)).rejects.toThrow();
     expect((await view(orderId)).payments).toHaveLength(0);
     expect((await view(orderId)).order.status).toBe('draft');
   });
@@ -243,8 +246,8 @@ describe('Independent order audit: booking/source integrity', () => {
     await t.run(ctx => ctx.db.patch(bookingId, { amountPaid: 1500000 }));
     await admin.mutation(api.pos.commands.updateSourceLine.updateSourceLine, { lineId: (await view(orderId)).lines[0]._id });
     expect((await view(orderId)).totals.due).toBe(1500000);
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, stale)).rejects.toThrow('changed');
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, await review(orderId));
+    await expect(takePayment(admin, stale)).rejects.toThrow('changed');
+    await takePayment(admin, await review(orderId));
     expect(await t.run(ctx => ctx.db.get(bookingId))).toMatchObject({ paymentStatus: 'paid', amountPaid: 3000000 });
   });
 
@@ -257,20 +260,20 @@ describe('Independent order audit: booking/source integrity', () => {
       await ctx.db.patch(appointmentId, change === 'price' ? { price: 130000 } : change === 'start' ? { start: a.start + 3600000 } : change === 'cancelled' ? { status: 'cancelled' } : { paymentStatus: 'paid' });
     });
     expect((await view(orderId)).lines[0].sourceIssue).not.toBeNull();
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, stale)).rejects.toThrow();
+    await expect(takePayment(admin, stale)).rejects.toThrow();
   });
 
   it('uses a linked additional order for an extended paid stay without rewriting the original receipt', async () => {
     const { t, admin, bookingId, view, review } = await setup();
     const original = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, await review(original.orderId));
+    await takePayment(admin, await review(original.orderId));
     const before = await view(original.orderId);
     await t.run(ctx => ctx.db.patch(bookingId, { total: 4000000, nights: 4, checkOut: '2026-11-05' }));
     const later = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
     expect(later.orderId).not.toBe(original.orderId);
     expect((await view(later.orderId)).order.parentOrderId).toBe(original.orderId);
     expect((await view(later.orderId)).totals).toMatchObject({ total: 4000000, deposit: 3000000, due: 1000000 });
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, await review(later.orderId, 'audit-attempt-0002'));
+    await takePayment(admin, await review(later.orderId, 'audit-attempt-0002'));
     expect((await view(original.orderId)).order).toEqual(before.order);
     expect((await view(original.orderId)).lines).toEqual(before.lines);
     expect((await view(original.orderId)).payments).toEqual(before.payments);
@@ -374,6 +377,12 @@ describe('Independent order audit: authorization', () => {
     const { t, admin, extra, bookingId } = await setup();
     const { orderId, lineId } = await extra();
     const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Private payer' });
+    // A payment under way, so its later steps are asked about a real one.
+    const { at, load } = await testTill(admin);
+    const started = await admin.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, { orderId, ...at, load, clientKey: 'authorized-key', expectedDue: 9000, expectedRevision: 1,
+      businessDate: resortTodayIso(), customers: [], vouchers: [], legs: [{ key: 'card-1', method: 'card', amount: 9000 }] });
+    if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+    const attempt = { ...at, attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision };
     const queries = [
       [api.pos.catalog.stableCatalog, {}], [api.pos.orders.getOrder, { orderId }], [api.pos.orders.listOrders, { filter: 'unpaid', paginationOpts: { numItems: 10, cursor: null } }],
       [api.pos.orders.findOrderByNumber, { orderNumber: 1 }], [api.pos.orders.ordersForBooking, { bookingId }], [api.pos.sourceReads.listAttachable, { orderId }],
@@ -384,7 +393,11 @@ describe('Independent order audit: authorization', () => {
       [api.pos.commands.attach.attach, { orderId, bookingId }], [api.pos.commands.updateLine.updateLine, { lineId, qtyChange: 1 }],
       [api.pos.commands.overrideLinePrice.overrideLinePrice, { lineId, price: 100, note: 'Unauthorized' }], [api.pos.commands.removeLine.removeLine, { lineId }], [api.pos.commands.updateSourceLine.updateSourceLine, { lineId }],
       [api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId }], [api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }], [api.pos.commands.clearOrder.clearOrder, { orderId }],
-      [api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'unauthorized-key', expectedDue: 9000, expectedRevision: 1, tenders: [{ method: 'card', amount: 9000 }] }],
+      [api.pos.commands.startPaymentAttempt.startPaymentAttempt, { orderId, ...at, load, clientKey: 'unauthorized-key', expectedDue: 9000, expectedRevision: 1, businessDate: resortTodayIso(),
+        customers: [], vouchers: [], legs: [{ key: 'card-2', method: 'card', amount: 9000 }] }],
+      [api.pos.commands.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey: 'card-1' }], [api.pos.commands.recordPaymentLeg.recordPaymentLeg, { ...attempt, legKey: 'card-1', outcome: 'taken' }],
+      [api.pos.commands.settleOrder.settlePaymentAttempt, attempt], [api.pos.commands.cancelPaymentAttempt.cancelPaymentAttempt, attempt],
+      [api.commerce.tills.acknowledge, { deviceKey: load.deviceKey }],
       [api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'Unauthorized' }], [api.pos.customers.createCustomer, { name: 'Unauthorized' }],
       [api.pos.customers.updateCustomer, { customerId, name: 'Unauthorized' }]
     ] as const;

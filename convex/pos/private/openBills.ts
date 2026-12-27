@@ -3,11 +3,10 @@ import { catalogueCollectionIssue } from './catalogueCollection';
 import { ConvexError } from 'convex/values';
 import type { QueryCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
-import { cutoverStarted, readCommerceSettings, type CommerceSettings } from '../../commerce/model';
+import { readCommerceSettings, type CommerceSettings } from '../../commerce/model';
 import { inGroups, readBudget, whileRoom } from '../../lib/readBudget';
 import { orderTitle, stillToCollect } from '../../shared/orderMath';
 import { resortMidnight } from '../../shared/time';
-import { directPanelsHold, orderDirectPanels } from './directPanels';
 import { receiptTotals } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { isSourceRow, orderReads, sourceIssue, type JoinTable, type OrderReads } from './orderModel';
@@ -21,8 +20,7 @@ import { pendingApproval } from './staffApprovalState';
 /**
  * Where an open bill stands for the Customers Unpaid amount. Only `due` and `paying` are added up:
  * - `checkPayment`: Checkout would ask staff to check or recover a payment first (a part whose outcome
- *   isn't known, a refused or recovering payment, or, from the payments cutover on, a registered
- *   direct pay panel: directPanelsHold), so what is left can't be known from here;
+ *   isn't known, or a refused or recovering payment), so what is left can't be known from here;
  * - `awaitingApproval`: a manager request is still pending (pendingApproval), so payment is refused;
  * - `couponReview`: the coupon no longer fits, or its saving changed (couponCheck, or the problem
  *   stored on the order), so payment is refused until staff check it;
@@ -33,11 +31,8 @@ import { pendingApproval } from './staffApprovalState';
  */
 export type BillState = 'due' | 'paying' | 'checkPayment' | 'awaitingApproval' | 'couponReview' | 'reviewRows' | 'unchecked';
 
-/**
- * What a bill's checks depend on, read once per call: the commerce settings (and whether the payments
- * cutover started, or attempts take payments), the staff member asking, and their resort date.
- */
-export type BillSettings = { commerce: CommerceSettings; cutover: boolean; attempts: boolean; actor: StaffActor; today: string };
+/** What a bill's checks depend on, read once per call: the commerce settings, the staff member asking, and their resort date. */
+export type BillSettings = { commerce: CommerceSettings; actor: StaffActor; today: string };
 
 /**
  * The sale review's refusals that mean a row must change before payment, so the bill's amount isn't
@@ -73,9 +68,8 @@ export function countedReads(ctx: QueryCtx): OrderReads {
  * the totals getOrder returns: discounts, the coupon's row shares and deposits paid elsewhere), less
  * what a payment in progress has taken (stillToCollect, Checkout's still to collect), and whether
  * Checkout would take payment on it as it stands (the same checks it runs, read-only).
- * Reads: the bill's rows (one range of at most 100), its attempt or direct panels (one get or one
- * range of at most 16), its pending requests (at most 201), its coupon, and each source row's joins
- * through `reads`, all within the read budget.
+ * Reads: the bill's rows (one range of at most 100), its attempt (one get), its pending requests (at
+ * most 201), its coupon, and each source row's joins through `reads`, all within the read budget.
  */
 /**
  * Whether the sale review that starts a payment (prepareCommercePayment, planning, read-only: its
@@ -130,8 +124,6 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 			// catalogue were reviewed then), so only a manager request still waiting can hold it.
 			if (attempt.legs.some(leg => leg.state !== 'planned')) return { due: still, state: 'paying' };
 			paying = true;
-		} else if (settings.cutover && directPanelsHold(true, await orderDirectPanels(ctx, order._id))) {
-			return { due, state: 'checkPayment' };
 		} else if (await pendingApproval(ctx, order._id)) return { due: still, state: 'awaitingApproval' };
 		try {
 			await checkMembershipPayment(ctx, order, lines, settings.commerce, settings.today);
@@ -142,10 +134,10 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 		if (order.promotion) {
 			// The coupon and its versions: up to three reads, counted here.
 			budget.range(); budget.range(); budget.range();
-			if (order.promotion.problem || await couponCheck(ctx, order, lines, settings.attempts, reads.booking, settings.today)) return { due: still, state: 'couponReview' };
+			if (order.promotion.problem || await couponCheck(ctx, order, lines, reads.booking, settings.today)) return { due: still, state: 'couponReview' };
 		}
 		if (await catalogueCollectionIssue(lines, reads)) return { due: still, state: 'reviewRows' };
-		if (settings.attempts && lines.some(isCommerceLine) && await saleRowsChanged(ctx, order, lines, settings, due)) return { due: still, state: 'reviewRows' };
+		if (lines.some(isCommerceLine) && await saleRowsChanged(ctx, order, lines, settings, due)) return { due: still, state: 'reviewRows' };
 		const sources = lines.filter(isSourceRow);
 		for (let from = 0; from < sources.length; from += ROWS_AT_ONCE) {
 			if (budget.exhausted) return { due: still, state: 'unchecked' };
@@ -164,8 +156,7 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 
 /** What every bill's checks read once per call, for `actor` (planned at manager level) on the resort date `today`. */
 export async function billSettings(ctx: QueryCtx, actor: StaffActor, today: string): Promise<BillSettings> {
-	const commerce = await readCommerceSettings(ctx);
-	return { commerce, cutover: cutoverStarted(commerce), attempts: commerce.paymentsMode === 'attempts', actor, today };
+	return { commerce: await readCommerceSettings(ctx), actor, today };
 }
 
 /** Open bills priced for Unpaid; more makes it partial ("20+ open bills"). */

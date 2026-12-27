@@ -19,19 +19,16 @@ import "@/app.css";
 
 /*
  * Settings › Checkout rules in the admin shell, on an in-memory server that refuses the way
- * convex/commerce/settings.ts and paymentCutover.ts do. Query parameters:
+ * convex/commerce/settings.ts and tills.ts do. Query parameters:
  *   role=owner|manager         who is signed in (owner by default)
- *   stage=before|paused|open|switched|ready   the cutover: not started (default), checkout paused,
- *                              paused with a pay panel still open, switched with the till waiting,
- *                              switched with every till reloaded
+ *   tills=none                 no device has opened Checkout yet (two have, by default; this is the first)
  *   theme=dark                 dark app theme
- * window.fixture: closePanel() finishes the open pay panel; otherScreen() saves a rule change from
- * another screen; ackTill() reloads the till.
+ * window.fixture: openPayment(on) starts or finishes a payment on the second till; otherScreen()
+ * saves a rule change from another screen.
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const role = params.get("role") === "manager" ? "manager" : "owner";
-const stage = params.get("stage") ?? "before";
 const now = Date.UTC(2026, 10, 21, 3, 30);
 
 const access: StaffAccessView = {
@@ -44,21 +41,20 @@ const access: StaffAccessView = {
 };
 
 type Switch = "off" | "managers" | "everyone";
-const rank = { off: 0, managers: 1, everyone: 2 } as const;
 type Plan = PlanTerms & { _id: string; archived: boolean };
 const plans: Plan[] = [{
   _id: "plan-gold", name: "Gold", price: 250000, durationMonths: 12, discountPercent: 1000, categories: ["services"], archived: false,
 }];
 let planSequence = 0;
 const server = {
-  revision: stage === "before" ? 0 : 2,
+  revision: 2,
   terms: { ...DEFAULT_TERMS },
   switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off", credit: "off", memberships: "off" } as Record<string, Switch>,
-  mode: (stage === "switched" || stage === "ready" ? "attempts" : "direct") as "direct" | "attempts",
-  paused: stage !== "before",
-  cutoverAt: stage === "switched" || stage === "ready" ? now - 600_000 : null as number | null,
-  panels: stage === "open" ? [{ panelKey: "panel-1", orderId: "order-0042", actor: "token", openedAt: now - 240_000, tillId: "till-1", tillKey: "default" }] : [],
-  acknowledgedAt: stage === "ready" ? now - 300_000 : null as number | null,
+  tills: params.get("tills") === "none" ? [] : [
+    { tillId: "till-desk", label: "Till DESK0001", since: now - 300_000 },
+    { tillId: "till-pool", label: "Till POOL0002", since: now - 600_000 },
+  ],
+  payingOn: null as string | null,
   keys: new Map<string, string>(),
   history: [] as HistoryRow[],
 };
@@ -71,8 +67,8 @@ function changesOf(before: Record<string, unknown>, patch: Record<string, unknow
     : before[field] === value ? [] : [{ field: `${prefix}${field}`, before: before[field] as Scalar, after: value as Scalar }]);
 }
 
-function refuse(code: string, message: string, extra: Record<string, unknown> = {}): never {
-  throw new ConvexError({ code, message, ...extra });
+function refuse(code: string, message: string): never {
+  throw new ConvexError({ code, message });
 }
 /** The shared checks of every settings edit: request key, reason and revision. */
 function edit(args: { expectedRevision: number; clientKey: string; reason: string }, payload: unknown, apply: () => void) {
@@ -84,12 +80,11 @@ function edit(args: { expectedRevision: number; clientKey: string; reason: strin
   }
   if (!args.reason.trim()) refuse("INVALID_ADJUSTMENT_REASON", "Choose a reason and describe it when selecting Other.");
   if (args.expectedRevision !== server.revision) refuse("STALE_ADJUSTMENT_REVISION", "This record changed. Review the edit again.");
-  const before = { terms: { ...server.terms }, switches: { ...server.switches }, mode: server.mode };
+  const before = { terms: { ...server.terms }, switches: { ...server.switches } };
   apply();
-  const { terms, switches, paused } = (payload ?? {}) as { terms?: Record<string, unknown>; switches?: Record<string, unknown>; paused?: boolean };
-  const fact = server.mode !== before.mode ? "paymentsSwitched" : paused !== undefined ? (paused ? "checkoutPaused" : "checkoutResumed") : "rulesChanged";
+  const { terms, switches } = (payload ?? {}) as { terms?: Record<string, unknown>; switches?: Record<string, unknown> };
   server.history.unshift({
-    entryId: `adj-${server.revision + 1}`, at: Date.now(), fact: { key: fact }, balance: null,
+    entryId: `adj-${server.revision + 1}`, at: Date.now(), fact: { key: "rulesChanged" }, balance: null,
     staff: { actorName: access.email ?? "", reason: "other", reasonText: args.reason },
     changes: [...changesOf(before.terms, terms ?? {}), ...changesOf(before.switches, switches ?? {}, "saleSwitches.")],
   });
@@ -97,9 +92,6 @@ function edit(args: { expectedRevision: number; clientKey: string; reason: strin
   server.keys.set(args.clientKey, fingerprint);
   return { status: "applied", revision: server.revision, adjustmentId: `adj-${server.revision}` };
 }
-const tills = () => server.mode === "attempts"
-  ? { acknowledged: server.acknowledgedAt ? [{ tillId: "till-1", key: "default", at: server.acknowledgedAt }] : [], pending: server.acknowledgedAt ? [] : [{ tillId: "till-1", key: "default" }] }
-  : { acknowledged: [], pending: [] };
 
 registerFixtureFunctions({
   queries: {
@@ -107,7 +99,7 @@ registerFixtureFunctions({
     "settings/settings:setupChecklist": () => undefined,
     "pos/staffApprovals:pending": () => ({ count: 0, list: [] }),
     "commerce/settings:getRules": () => ({
-      revision: server.revision, terms: server.terms, switches: server.switches, paymentsMode: server.mode,
+      revision: server.revision, terms: server.terms, switches: server.switches,
       canEdit: role === "owner", settingsId: server.revision ? "settings-1" : null,
     }),
     "pos/loyalty:program": () => ({ program: null, canEdit: role === "owner" }),
@@ -117,13 +109,9 @@ registerFixtureFunctions({
     }),
     "commerce/history:staffPage": () => [...server.history],
     "commerce/settings:getAccess": () => ({
-      settingsRevision: server.revision, switches: server.switches, canSell: {}, paymentsMode: server.mode,
-      paused: server.paused && server.mode === "direct", tillReady: false, cutoverRevision: null,
+      settingsRevision: server.revision, switches: server.switches, canSell: {}, branches: [], till: { tillId: "till-desk", retired: false },
     }),
-    "commerce/paymentCutover:status": () => ({
-      mode: server.mode, settingsRevision: server.revision, paused: server.paused && server.mode === "direct", cutoverAt: server.cutoverAt,
-      cutoverRevision: server.mode === "attempts" ? 2 : null, ...tills(),
-    }),
+    "commerce/tills:list": () => ({ tills: [...server.tills], more: false }),
   },
   mutations: {
     "pos/memberships:createPlan": (draft: PlanTerms) => {
@@ -141,40 +129,27 @@ registerFixtureFunctions({
     },
     "commerce/settings:updateRules": ({ terms, switches, ...args }: { expectedRevision: number; clientKey: string; reason: string; terms?: object; switches?: Record<string, Switch> }) =>
       edit(args, { terms, switches }, () => {
-        const next = { ...server.switches, ...switches };
-        const raising = Object.keys(next).some((kind) => rank[next[kind]] > rank[server.switches[kind]]);
-        const { acknowledged, pending } = tills();
-        if (raising && (server.mode !== "attempts" || !acknowledged.length || pending.length)) {
-          refuse("PAYMENT_ROLLOUT_PENDING", "Switch to new payments and reload every till before enabling sales.");
-        }
         server.terms = { ...server.terms, ...terms };
-        server.switches = next;
+        server.switches = { ...server.switches, ...switches };
       }),
-    "commerce/paymentCutover:setPaused": ({ paused, ...args }: { expectedRevision: number; clientKey: string; reason: string; paused: boolean }) =>
-      edit(args, { paused }, () => {
-        if (server.mode === "attempts") refuse("PAYMENTS_ALREADY_SWITCHED", "New payments are already on.");
-        server.paused = paused;
-      }),
-    "commerce/paymentCutover:activate": (args: { expectedRevision: number; clientKey: string; reason: string }) =>
-      edit(args, {}, () => {
-        if (server.mode === "attempts") refuse("PAYMENTS_ALREADY_SWITCHED", "New payments are already on.");
-        if (!server.paused) refuse("PAYMENT_PAUSE_REQUIRED", "Pause checkout before switching to new payments.");
-        if (server.panels.length) refuse("PAYMENTS_STILL_OPEN", "Finish or reconcile open payments before switching.", { panels: server.panels, attempts: [], moreAttempts: false });
-        server.mode = "attempts";
-        server.cutoverAt = Date.now();
-      }),
+    "commerce/tills:retire": ({ tillId, reason }: { tillId: string; reason: string }) => {
+      if (!reason.trim()) refuse("INVALID_ADJUSTMENT_REASON", "Enter a reason (1–500 characters).");
+      if (server.payingOn === tillId) refuse("PAYMENTS_STILL_OPEN", "Finish this till’s open payments before retiring it.");
+      server.tills = server.tills.filter((till) => till.tillId !== tillId);
+      return null;
+    },
   },
 });
 
 Object.assign(window, {
   fixture: {
-    closePanel() { server.panels = []; notifyFixtureStore(); },
+    openPayment(on: boolean) { server.payingOn = on ? "till-pool" : null; },
     otherScreen() { server.terms = { ...server.terms, voucherValidityDays: 90 }; server.revision += 1; notifyFixtureStore(); },
-    ackTill() { server.acknowledgedAt = Date.now(); notifyFixtureStore(); },
     switches() { return server.switches; },
   },
 });
 
+localStorage.setItem("checkout.tillId", "till-desk");
 enableLiveNavigation();
 createRoot(document.getElementById("root")!).render(
   <StaffAccessProvider access={access}>

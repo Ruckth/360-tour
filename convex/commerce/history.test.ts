@@ -11,7 +11,7 @@ const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.parse('2026-11-19T04:00:00Z');
 const DAY = 86_400_000;
 const firstPage = { numItems: 20, cursor: null };
-const { saleSwitches, paymentsMode, revision, ...terms } = resolveCommerceSettings(null);
+const { saleSwitches, revision, ...terms } = resolveCommerceSettings(null);
 const PRIVATE = 'Private note and code GV-ABCD-WXYZ';
 
 afterEach(() => {
@@ -50,7 +50,7 @@ async function setup() {
     await entry(1, 'issue', 0, 60000);
     await entry(2, 'spend', 60000, 40000);
     await entry(3, 'edit', 40000, 40000, [0, 10000]);
-    const settingsId = await ctx.db.insert('commerceSettings', { ...terms, key: 'default', revision, paymentsMode, saleSwitches });
+    const settingsId = await ctx.db.insert('commerceSettings', { ...terms, key: 'default', revision, saleSwitches });
     const log = { before: {}, after: {}, paidLiabilityDelta: 0, goodwillFaceValueDelta: 0, quantityDelta: 0, actor: 'owner',
       actorLabel: 'Owner', requesterKey: 'owner', fingerprint: 'f', recordedAt: now, businessDate: '2026-11-19' };
     await ctx.db.insert('commerceAdjustments', { ...log, targetType: 'settings', targetId: settingsId, kind: 'updateSettings',
@@ -112,6 +112,23 @@ it('opens a receipt or settings History only for staff who may see it', async ()
   expect((await history('cashier', { targetType: 'order', targetId: yesterday })).page).toEqual([]);
   expect((await history('manager', { targetType: 'order', targetId: yesterday })).page).toHaveLength(1);
   await expect(as('stranger').query(api.commerce.history.staffPage, { target: settings, paginationOpts: firstPage })).rejects.toThrow('Not authorized');
+});
+
+it('keeps the words for settings rows saved while the payment switch existed', async () => {
+  const { t, as, settingsId } = await setup();
+  await t.run(async ctx => {
+    const row = {
+      targetType: 'settings' as const, targetId: settingsId, kind: 'updateSettings' as const, paidLiabilityDelta: 0, goodwillFaceValueDelta: 0, quantityDelta: 0,
+      actor: 'owner', actorLabel: 'Owner', requesterKey: 'owner', fingerprint: 'f', recordedAt: now, businessDate: '2026-11-19', reasonCode: 'other' as const, reasonText: 'Announced desk update',
+    };
+    const paused = { cutover: { pausedAt: 1, actor: 'owner' } };
+    await ctx.db.insert('commerceAdjustments', { ...row, clientKey: 'pause', revisionBefore: 1, revisionAfter: 2, before: { cutover: null, cutoverStartedAt: null }, after: { ...paused, cutoverStartedAt: 1 } });
+    await ctx.db.insert('commerceAdjustments', { ...row, clientKey: 'resume', revisionBefore: 2, revisionAfter: 3, before: paused, after: { cutover: null } });
+    await ctx.db.insert('commerceAdjustments', { ...row, clientKey: 'activate', revisionBefore: 3, revisionAfter: 4, before: { paymentsMode: 'direct' }, after: { paymentsMode: 'attempts', cutover: { pausedAt: 1, activatedAt: 2, actor: 'owner' } } });
+  });
+  const page = await as('manager').query(api.commerce.history.staffPage, { target: { targetType: 'settings', targetId: settingsId }, paginationOpts: firstPage });
+  expect(page.page.map(entry => entry.fact)).toEqual([{ key: 'paymentsSwitched' }, { key: 'checkoutResumed' }, { key: 'checkoutPaused' }, { key: 'rulesChanged' }]);
+  expect(page.page.slice(0, 3).map(entry => entry.changes)).toEqual([[], [], []]);
 });
 
 it('refuses a page over 20 rows', async () => {
@@ -257,7 +274,7 @@ it('reads one branch\'s stock History through its own index', async () => {
     const grant = await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'cashier@example.com')).unique();
     await ctx.db.patch(grant!._id, { branchIds: [here] });
     for (const [branchId, createdAt] of [[here, 1], [there, 2], [here, 3]] as const) {
-      await ctx.db.insert('stockMovements', { branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: `s${createdAt}`, actor: 'ploy', createdAt });
+      await ctx.db.insert('stockMovements', { fingerprint: 'seed', branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: `s${createdAt}`, actor: 'ploy', createdAt });
     }
     return ctx.db.insert('stockLevels', { branchId: here, productId, variantId, onHand: 2, revision: 1 });
   });

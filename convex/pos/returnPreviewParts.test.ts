@@ -43,7 +43,7 @@ it.each([[50000, 479300], [20000, 449300]])(
         minPrice: 129000, maxPrice: 129000, variantCount: 1, sort: 0, revision: 0,
       });
       const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Gold robe', price: 129000, status: 'active', revision: 0 });
-      const stockMovementId = await ctx.db.insert('stockMovements', {
+      const stockMovementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
         branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: 'gold-robe', actor: 'owner', createdAt: now,
       });
       await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 2, revision: 1 });

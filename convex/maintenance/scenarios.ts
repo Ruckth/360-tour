@@ -79,11 +79,9 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
   const now = Date.now();
   const branch = primaryBranch ? { ...PRIMARY_BRANCH, ...cleanBranchProfile(primaryBranch) } : PRIMARY_BRANCH;
   const samui = await insertBranch(ctx, branch, 'system:seed');
-  // This database was proven empty above. Pin the activation revision so editing sale rules never invalidates its tills.
-  await ctx.db.insert('commerceSettings', {
-    key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts', revision: 1,
-    cutover: { actor: 'system:seed', pausedAt: now, activatedAt: now, revision: 1 },
-  });
+  await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), revision: 1 });
+  // No earlier orders to mark here, so Returned reads its own index from the first sale.
+  await ctx.db.insert('listBackfills', { name: 'returnedOrders' });
   if (name === 'new-resort') return { scenario: name, counts: await scenarioCounts(ctx), bookings: [], conversation: null };
   if (name === 'two-branch') await seedSecondBranch(ctx, samui, now, demoAccess);
   const properties = await seedProperties(ctx);

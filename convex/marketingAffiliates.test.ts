@@ -8,6 +8,7 @@ import schema from "./schema";
 import { RAW_MARKETING_RETENTION_MS } from "./shared/marketingPolicy";
 import type { Id } from "./_generated/dataModel";
 import { creditMoney, syncAffiliateCredit } from './marketing/affiliateCredits';
+import { takePayment } from './testing/takePayment.test-support';
 const modules = import.meta.glob("./**/*.ts");
 beforeEach(() => {
   vi.stubEnv("SITE_URL", "https://example.com");
@@ -173,7 +174,7 @@ async function lateLinkSale() {
   await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: "SPA100" });
   const view = (await s.admin.query(api.pos.orders.getOrder, { orderId }))!;
   expect(view.totals.due).toBe(290000);
-  await s.admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+  await takePayment(s.admin, {
     orderId,
     idempotencyKey: "late-link-payment",
     expectedDue: view.totals.due,
@@ -844,8 +845,8 @@ it("freezes POS settlement and excludes stay money from order credit, then rever
     expectedDue: view.totals.due,
     tenders: [{ method: "cash" as const, amount: view.totals.due }],
   };
-  await s.admin.mutation(api.pos.commands.settleOrder.settleOrder, args);
-  await s.admin.mutation(api.pos.commands.settleOrder.settleOrder, args);
+  await takePayment(s.admin, args);
+  await takePayment(s.admin, args);
   const rows = (await s.admin.query(api.marketing.affiliates.listCredits, {}))
     .rows;
   expect(rows).toHaveLength(2);
@@ -1091,7 +1092,7 @@ it("keeps zero-cash coupon-covered service orders as zero-net reporting credit w
     code: "SPA1000",
   });
   const view = (await s.admin.query(api.pos.orders.getOrder, { orderId }))!;
-  await s.admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+  await takePayment(s.admin, {
     orderId,
     idempotencyKey: "zero-cash-order",
     expectedRevision: view.order.revision,

@@ -44,7 +44,7 @@ async function fixture(initialQuantity: number, { tracked = false } = {}) {
     const variantId = await variant('Natural', 'HAT-N');
     const otherVariantId = await variant('Black', 'HAT-B');
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     const lotReceipt = tracked ? { code: '2026-A', expiresAt: Date.now() + 30 * 86_400_000 } : undefined;
     if (tracked) await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: Date.now() });
     if (initialQuantity) {
@@ -53,8 +53,8 @@ async function fixture(initialQuantity: number, { tracked = false } = {}) {
     }
     return { branchId, variantId, otherVariantId };
   });
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+  const load = { tillId, deviceKey };
   return { t, owner, ...data, tillId, load };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -945,4 +945,23 @@ it('the sale path reads only the open-round marker when no round pauses the item
   await fx.owner.mutation(api.commerce.stockCount.cancelCount, { branchId, sessionId: other, reason: 'This item too' });
   await startRound(fx, { kind: 'items', variantIds: [variantId] }, 'reads-paused');
   expect(await salePath()).toEqual(['stockCountLines', 'stockCountOpenRounds']);
+});
+
+it('a product goes on no bill while product sales are off, or kept to managers for a cashier', async () => {
+  const { t, owner, branchId, variantId } = await fixture(5);
+  await t.run(ctx => ctx.db.insert('staffGrants', { branchIds: [branchId], role: 'cashier', email: 'till@example.com', tokenIdentifier: 'till', createdAt: 1, updatedAt: 1, updatedByEmail: OWNER }));
+  const cashier = t.withIdentity({ email: 'till@example.com', tokenIdentifier: 'till', emailVerified: true });
+  const sell = (who: typeof cashier, key: string) => who.mutation(retail.add, { branchId, variantId, quantity: 1, expectedPrice: 30000, clientKey: `switched-off-${key}` });
+  const products = (value: 'off' | 'managers' | 'everyone') => t.run(async ctx => {
+    const row = (await ctx.db.query('commerceSettings').first())!;
+    await ctx.db.patch(row._id, { saleSwitches: { ...row.saleSwitches, products: value } });
+  });
+  const refused = { data: expect.objectContaining({ code: 'sale_disabled' }) };
+  await products('off');
+  await expect(sell(owner, 'owner')).rejects.toMatchObject(refused);
+  await products('managers');
+  await expect(sell(cashier, 'cashier')).rejects.toMatchObject(refused);
+  await expect(sell(owner, 'owner-managers')).resolves.toMatchObject({ orderId: expect.any(String) });
+  await products('everyone');
+  await expect(sell(cashier, 'cashier-everyone')).resolves.toMatchObject({ orderId: expect.any(String) });
 });

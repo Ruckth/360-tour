@@ -1,7 +1,7 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TONES } from "@/components/admin/status-tones";
 import { CircleAlert, CloudOff, RefreshCw, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,9 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { parseMoneyInput } from "@/lib/money-input";
 import { satangToBaht } from "convex/shared/money";
 import { cn } from "@/lib/utils";
-import { errorText } from "@/shared/format/errors";
-import type { Id } from "convex/_generated/dataModel";
-import type { DirectPanelPrevious, LegOutcome, OrderId, OrderView, PaymentAttemptView, PaymentLeg } from "./types";
+import type { LegOutcome, OrderView, PaymentAttemptView, PaymentLeg } from "./types";
 import { amountInput } from "./checkout-ui";
 import { payProblem, type Problem } from "./pay-desk-problem";
 import { methodName, payCopy, payRefusalText } from "./pay-desk-copy";
@@ -20,7 +18,7 @@ import { useConnected, useHandoverTills, usePayActions } from "./pay-desk-backen
 
 /*
  * Recovery layers for the attempt flow (v27 Paying, D18): check a previous instruction, another
- * till's payment, money taken but the sale not saved, the checkout pause and the reload screen.
+ * till's payment, money taken but the sale not saved, and the reload screen.
  * Each offers one next step and never a fresh instruction for money that may already be taken.
  */
 
@@ -32,7 +30,7 @@ export function DeskButton({ busy, disabled, onClick, children, variant = "defau
   busy?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode; variant?: "default" | "outline"; className?: string; "aria-label"?: string; "data-testid"?: string;
 }) {
   return (
-    <Button variant={variant} className={cn("h-14 min-h-14 w-full whitespace-normal text-base font-sans tabular-nums", variant === "outline" && "h-12 min-h-12 bg-transparent", className)} disabled={busy || disabled} onClick={onClick} {...rest}>
+    <Button variant={variant} className={cn("h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums", variant === "outline" && "min-h-12! bg-transparent", className)} disabled={busy || disabled} onClick={onClick} {...rest}>
       {busy ? <Spinner className="text-current" /> : null}
       {children}
     </Button>
@@ -67,10 +65,9 @@ export function ConnectionNotice({ lost, busy, onRetry }: { lost: boolean; busy:
   );
 }
 
-/** A refusal in place: the pause and reload screens for the cutover's two, a sentence otherwise. */
+/** A refusal in place: the reload screen when the till isn't admitted, a sentence otherwise. */
 export function ProblemNotice({ problem }: { problem: Problem | null }) {
   if (!problem || "lost" in problem) return null;
-  if (problem.refusal.code === "CHECKOUT_PAUSED") return <CheckoutPaused />;
   if (problem.refusal.code === "TILL_NEEDS_RELOAD") return <TillReload />;
   return <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{payRefusalText(problem.refusal)}</p>;
 }
@@ -249,133 +246,9 @@ export function InProgressElsewhere({ attempt, compact, onTakenOver }: { attempt
   );
 }
 
-/** The direct panel couldn't register: Retry after a lost answer, another till's panel, or the refusal; Back to order either way. */
-export function DirectPanelProblem({ error, orderId, onRetry, onBack }: { error: unknown; orderId: OrderId; onRetry: () => void; onBack: () => void }) {
-  const problem = payProblem(error);
-  const data = (error as { data?: unknown } | null)?.data;
-  const elsewhere = problem && "refusal" in problem && problem.refusal.code === "SERVER" && problem.refusal.reason === "PAY_PANEL_ELSEWHERE"
-    ? data as { tillKey?: string; openedAt?: number; tillId?: Id<"tills">; panelKey?: string } : null;
-  return (
-    <div className="grid gap-3 px-4 py-3">
-      {elsewhere ? <DirectPanelElsewhere {...elsewhere} orderId={orderId} onTakenOver={onRetry} /> : "lost" in problem ? (
-        <>
-          <p role="alert" className="text-sm text-destructive">{t("pay.panelDidNotOpen")}</p>
-          <Button className="h-12" onClick={onRetry}>{t("pay.retry")}</Button>
-        </>
-      ) : <ProblemNotice problem={problem} />}
-      <Button variant="outline" className="h-12 bg-transparent" onClick={onBack}>{t("pay.backToOrder")}</Button>
-    </div>
-  );
-}
-
-/**
- * Another till or tab holds this order's open direct panel (from the cutover's first pause on). A
- * manager can take it over here after checking the terminal and drawer; this till then checks it.
- */
-function DirectPanelElsewhere({ orderId, tillKey, openedAt, tillId, panelKey, onTakenOver }: {
-  orderId: OrderId; tillKey?: string; openedAt?: number; tillId?: Id<"tills">; panelKey?: string; onTakenOver: () => void;
-}) {
-  const actions = usePayActions();
-  const manager = useStaffAccess().capabilities.approve && tillId !== undefined && panelKey !== undefined;
-  const [stopped, setStopped] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const id = useId();
-  async function takeOver() {
-    setBusy(true);
-    setProblem(null);
-    try {
-      const { claimTabKey } = await import("./pay-desk-tab");
-      await actions.takeOverDirectPanel({ orderId, tillId: tillId!, panelKey: panelKey!, tabKey: await claimTabKey(), stoppedPreviousOperator: stopped });
-      onTakenOver();
-    } catch (err) {
-      setProblem(payProblem(err));
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="grid gap-2" data-testid="payment-elsewhere">
-      <Notice title={t("pay.inProgressOn", { till: tillKey || t("pay.anotherTill"), staff: "" }).replace(/ · $/, "")}>
-        {openedAt !== undefined ? <p className="text-sm">Opened at {payCopy.time(openedAt)}</p> : null}
-        {manager ? null : <p>{t("pay.managerTakesOver")}</p>}
-      </Notice>
-      {manager ? (
-        <>
-          <label htmlFor={`${id}-stopped`} className="flex min-h-11 items-center gap-3 text-sm">
-            <input id={`${id}-stopped`} type="checkbox" className="size-5" checked={stopped} onChange={(e) => setStopped(e.target.checked)} />
-            {t("pay.operatorStopped", { staff: tillKey || t("pay.anotherTill") })}
-          </label>
-          <Button variant="outline" className="h-12 bg-transparent" disabled={busy || !stopped} onClick={() => void takeOver()}>{busy ? <Spinner className="text-current" /> : null}{t("pay.takeOver")}</Button>
-        </>
-      ) : null}
-      <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} onRetry={() => void takeOver()} />
-      <ProblemNotice problem={problem} />
-    </div>
-  );
-}
-
-/**
- * Check previous payment for a direct panel this tab left unrecorded: its instruction may have been
- * paid, so nothing is charged from here. It names what was asked for. Taken records exactly that
- * (also while checkout is paused); Not taken opens the usual panel, or during the pause leaves the
- * panel to a manager. Anything else (another method or amount, an order changed since, or an
- * instruction that wasn't saved) goes to a manager.
- */
-export function DirectCheckPrevious({ previous, paused, manager, busy, onChecked, onBack }: {
-  previous: DirectPanelPrevious; paused: boolean; manager: boolean; busy: boolean;
-  onChecked: (outcome: "taken" | "notTaken" | "manager") => void; onBack: () => void;
-}) {
-  const id = useId();
-  const root = useRef<HTMLElement>(null);
-  // Focus starts inside the panel, on the first answer.
-  useEffect(() => { root.current?.querySelector("button")?.focus({ preventScroll: true }); }, [manager]);
-  const { instruction, matches } = previous;
-  if (manager) {
-    return (
-      <section ref={root} data-testid="pay-panel" className="grid flex-1 content-start gap-3 px-4 py-3">
-        {paused ? <CheckoutPaused /> : null}
-        <Notice tone="info" title={t("pay.askManagerReconcile")} />
-        <Button variant="outline" className="h-12 bg-transparent" onClick={onBack}>{t("pay.backToOrder")}</Button>
-      </section>
-    );
-  }
-  const time = payCopy.time(instruction?.at ?? previous.openedAt);
-  return (
-    <section ref={root} aria-labelledby={`${id}-title`} data-testid="pay-panel" className="grid flex-1 content-start gap-3 px-4 py-3">
-      <div data-testid="check-previous" className="grid gap-1 rounded-xl border border-amber-300/80 bg-amber-50 p-3 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
-        <h3 id={`${id}-title`} className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert aria-hidden className="size-4 shrink-0" />{t("pay.checkPreviousPayment")}</h3>
-        {instruction?.tenders.length ? instruction.tenders.map((tender, index) => (
-          <p key={index} className="pl-6 text-[15px] font-medium tabular-nums">{t("pay.previousLeg", { method: methodName(tender.method), amount: money(tender.amount), time })}</p>
-        )) : <p className="pl-6 text-[15px] font-medium tabular-nums">{t("pay.previousPanel", { time })}</p>}
-        <p className="pl-6 text-sm">{t("pay.previousPanelHint")}</p>
-        {!matches ? <p data-testid="previous-unmatched" className="pl-6 text-sm">{t(instruction ? "pay.orderChangedSinceShown" : "pay.instructionNotSaved")} {t("pay.askManagerReconcile")}</p> : null}
-      </div>
-      {matches ? <DeskButton busy={busy} data-testid="previous-taken" onClick={() => onChecked("taken")}>{t("pay.legTaken")}</DeskButton> : null}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onChecked("notTaken")}>{t("pay.notTaken")}</Button>
-        <Button variant="outline" className="h-12 bg-transparent" disabled={busy} data-testid="previous-other" onClick={() => onChecked("manager")}>{t(matches ? "pay.differentOrUnsure" : "buttons.askManager")}</Button>
-      </div>
-    </section>
-  );
-}
-
-/** Above the direct panel while it records an earlier panel's payment. */
-export function DirectRecordPrevious() {
-  return <Notice tone="info" testId="record-previous" title={t("pay.recordPrevious")} />;
-}
-
-/** Recording a recovered direct payment: the server records it as received at settlement. */
-export function DirectReceivedNow() {
-  return <>{t("pay.receivedNow")}</>;
-}
-
-/** "Checkout paused for update": open panels finish; new payments wait for the switch. */
-export function CheckoutPaused() {
-  return <Notice testId="checkout-paused" title={t("pay.pausedForUpdate")}><p>{t("pay.pausedBody")}</p></Notice>;
-}
-
-/** The till loaded before the cutover: it reloads before it can take payments again. */
-export function TillReload() {
+/** This till can't take payment: its admission failed, or a manager retired it (a reload would not help). */
+export function TillReload({ retired = false }: { retired?: boolean }) {
+  if (retired) return <Notice testId="till-retired" title={t("pay.tillRetired")}><p>{t("pay.tillRetiredBody")}</p></Notice>;
   return (
     <div className="grid gap-2" data-testid="till-reload">
       <Notice title={t("pay.reloadToContinue")}><p>{t("pay.reloadBody")}</p></Notice>
@@ -399,23 +272,6 @@ export function PaymentLock({ view, attempt, onResume }: { view: OrderView; atte
     <div className="grid gap-2" data-testid="payment-lock">
       {refused ? <Notice tone="danger" title={t("buttons.moneyTakenSaleNotSaved")} /> : null}
       <DeskButton onClick={onResume}>{t("pay.resumePayment")}</DeskButton>
-    </div>
-  );
-}
-
-/** An instruction waiting to be saved on the panel's registration, or one that wasn't saved, with Try again. */
-export function InstructionSaving({ failed, onRetry }: { failed: unknown; onRetry: () => void }) {
-  if (!failed) {
-    return (
-      <p role="status" data-testid="instruction-saving" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner className="size-4" label="Saving" /> {t("pay.savingPayment")}
-      </p>
-    );
-  }
-  return (
-    <div role="alert" data-testid="instruction-unsaved" className="grid gap-3 text-sm">
-      <p className="text-destructive [overflow-wrap:anywhere]">{errorText(failed, t("pay.paymentNotSavedYet"))}</p>
-      <Button variant="outline" className="h-12" onClick={onRetry}>{t("pay.tryAgain")}</Button>
     </div>
   );
 }

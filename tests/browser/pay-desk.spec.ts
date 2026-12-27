@@ -57,7 +57,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
   const touch = width !== "desktop";
   test.use({ hasTouch: touch, isMobile: touch });
   test(`Card in two taps from the order, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts");
+    await open(page, width, "");
     const taps = new Taps(page);
     const panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -65,6 +65,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
     const confirm = panel.getByRole("button", { name: "Confirm ฿1,200" });
     await expect(confirm).toBeFocused();
     expect(await inView(page, confirm)).toBe(true);
+    expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(56);
     if (touch) expect(await targets(panel.getByTestId("pay-panel"))).toEqual([]);
     await shot(page, "card-instruction");
     await taps.tap(confirm, "Confirm ฿1,200");
@@ -76,7 +77,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
   });
 
   test(`cash received keeps Confirm above the keyboard, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts");
+    await open(page, width, "");
     const taps = new Taps(page);
     const panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: /^Cash/ }).first(), "Cash");
@@ -85,6 +86,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
     await expect(panel.getByTestId("cash-change")).toHaveText("฿300");
     const confirm = panel.getByRole("button", { name: "Confirm · ฿1,200 cash received" });
     expect(await inView(page, confirm)).toBe(true);
+    expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(56);
     await shot(page, "cash-keyboard");
     await taps.tap(confirm, "Confirm cash");
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
@@ -93,7 +95,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
 });
 
 test("reload after the terminal approved shows Check previous payment, never a second charge", async ({ page }) => {
-  await open(page, "landscape", "mode=attempts");
+  await open(page, "landscape", "");
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -112,7 +114,7 @@ test("reload after the terminal approved shows Check previous payment, never a s
 });
 
 test("a lost answer after Confirm, then a reload, settles the same payment once", async ({ page }) => {
-  await open(page, "landscape", "mode=attempts");
+  await open(page, "landscape", "");
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -126,7 +128,7 @@ test("a lost answer after Confirm, then a reload, settles the same payment once"
 });
 
 test("offline: the banner shows, nothing is lost, and Retry sends the same step", async ({ page, context }) => {
-  await open(page, "landscape", "mode=attempts");
+  await open(page, "landscape", "");
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "PromptPay", exact: true }), "PromptPay");
@@ -142,7 +144,7 @@ test("offline: the banner shows, nothing is lost, and Retry sends the same step"
 });
 
 test("split payment across parts survives a reload, and the untouched rest changes method", async ({ page }) => {
-  await open(page, "phone", "mode=attempts&scenario=big");
+  await open(page, "phone", "scenario=big");
   const taps = new Taps(page);
   let panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Split payment" }), "Split");
@@ -166,7 +168,7 @@ test("split payment across parts survives a reload, and the untouched rest chang
 });
 
 test("Pay the room first splits the stay before any instruction, then charges the room", async ({ page }) => {
-  await open(page, "landscape", "mode=attempts&scenario=room");
+  await open(page, "landscape", "scenario=room");
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -187,23 +189,16 @@ test("Pay the room first splits the stay before any instruction, then charges th
 });
 
 test("another till's payment locks the order and shows who is taking it", async ({ page }) => {
-  await open(page, "landscape", "mode=attempts&role=cashier");
+  await open(page, "landscape", "role=cashier");
   const orderId = await page.evaluate(() => sessionStorage.getItem("pay-desk-fixture-order"));
   await page.evaluate(async (id) => {
-    type Row = { revision: number; _id: string; paymentRollout?: { acknowledged?: { revision: number } } };
-    const desk = (window as unknown as { payDesk: { runFixtureMutation(n: string, a: object): Promise<{ attempt: { attemptId: string } }>; fixtureRows(t: string): Promise<Row[]>; insertFixtureRows(rows: object[]): Promise<void> } }).payDesk;
+    type Row = { revision: number; _id: string };
+    const desk = (window as unknown as { payDesk: { runFixtureMutation(n: string, a: object): Promise<{ attempt: { attemptId: string } }>; fixtureRows(t: string): Promise<Row[]> } }).payDesk;
     const [row] = (await desk.fixtureRows("orders")).filter((o) => o._id === id);
-    // The other till acknowledged the new panel too (start admission refuses any other till).
-    let acknowledged: { revision: number } | undefined;
-    for (let i = 0; i < 50 && !acknowledged; i++) {
-      acknowledged = (await desk.fixtureRows("tills")).find((till) => till.paymentRollout?.acknowledged)?.paymentRollout?.acknowledged;
-      if (!acknowledged) await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    if (!acknowledged) throw new Error("This till never acknowledged the new panel");
-    // The other till is another browser: its own device key, admitted by its own acknowledgement.
+    // The other till is another browser: its own device key, made a till by its own first visit.
     const deviceKey = "other-till-device-key-0001";
-    const { tillId: till } = await desk.runFixtureMutation("commerce/paymentCutover:acknowledge", { deviceKey, loadedMode: "attempts", loadedRevision: acknowledged.revision }) as unknown as { tillId: string };
-    const own = { tillId: till, tabKey: "other-till-tab-key-000001", load: { tillId: till, deviceKey, loadedMode: "attempts", loadedRevision: acknowledged.revision } };
+    const { tillId: till } = await desk.runFixtureMutation("commerce/tills:acknowledge", { deviceKey }) as unknown as { tillId: string };
+    const own = { tillId: till, tabKey: "other-till-tab-key-000001", load: { tillId: till, deviceKey } };
     const started = await desk.runFixtureMutation("pos/commands/startPaymentAttempt:startPaymentAttempt", {
       orderId: id, ...own,
       clientKey: "other-till", expectedRevision: row.revision, expectedDue: 120000, businessDate: "2026-11-19", customers: [], vouchers: [], legs: [{ key: "card-1", method: "card", amount: 120000 }],
@@ -221,16 +216,23 @@ test("another till's payment locks the order and shows who is taking it", async 
   }
 });
 
-test("the pause and reload screens replace the pay buttons", async ({ page }) => {
-  await open(page, "landscape", "paused=1");
+/** Answers the page's requests to one function with no connection until released. */
+async function cutOff(page: Page, name: string) {
+  let off = true;
+  await page.route("**/__checkout-fixture", (route) => off && (route.request().postData() ?? "").includes(`"${name}"`) ? route.abort() : route.continue());
+  return () => { off = false; };
+}
+const tillId = (page: Page) => page.evaluate(() => localStorage.getItem("checkout.tillId"));
+
+test("a device that couldn't become a till keeps the order and asks for a reload before payment", async ({ page }) => {
+  const restore = await cutOff(page, "commerce/tills:acknowledge");
+  await open(page, "landscape", "");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await expect(panel.getByTestId("checkout-paused")).toContainText("Checkout paused for update");
-  await expect(panel.getByRole("button", { name: "Card", exact: true })).toHaveCount(0);
-  await shot(page, "paused");
-  // The manager switches to new payments while this till still has the direct panel loaded.
-  await page.evaluate(() => (window as unknown as { payDesk: { setCommerceSettings(p: object): Promise<void> } }).payDesk.setCommerceSettings({ paymentsMode: "attempts", paused: false }));
   await expect(panel.getByTestId("till-reload")).toContainText("Reload this till to take payments again");
+  await expect(panel.getByRole("button", { name: "Card", exact: true })).toHaveCount(0);
+  await expect(panel.getByText("Thai tea set")).toBeVisible();
   await shot(page, "reload");
+  restore();
   await panel.getByRole("button", { name: "Reload" }).click();
   await page.locator("[data-fixture-ready]").waitFor();
   const taps = new Taps(page);
@@ -238,14 +240,17 @@ test("the pause and reload screens replace the pay buttons", async ({ page }) =>
   await expect(page.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
 });
 
-test("before the cutover the direct panel is unchanged", async ({ page }) => {
+test("a till retired in Settings can't take payment, and a reload doesn't change that", async ({ page }) => {
   await open(page, "landscape", "");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByRole("button", { name: "Confirm ฿1,200 card" })).toBeVisible();
-  await expect(page.locator("[data-pay-desk]")).toHaveCount(0);
-  await panel.getByRole("button", { name: "Confirm ฿1,200 card" }).click();
-  await expect(page.getByTestId("receipt-screen")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeEnabled();
+  await page.evaluate(async (id) => (window as unknown as { payDesk: Desk }).payDesk.runFixtureMutation("commerce/tills:retire", { tillId: id!, reason: "Tablet replaced" }), await tillId(page));
+  for (const step of ["at once", "after a reload"] as const) {
+    if (step === "after a reload") { await page.reload(); await page.locator("[data-fixture-ready]").waitFor(); }
+    await expect(panel.getByTestId("till-retired"), step).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Card", exact: true }), step).toHaveCount(0);
+  }
+  await shot(page, "retired");
 });
 
 // ─── Audit round 1 (PR #92): astra B2, M4, M5, M6, m7, m8 and sol B1 ────────────────────────────
@@ -261,7 +266,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
   test.use({ hasTouch: touch, isMobile: touch });
 
   test(`a reload during a give-back reconciles it and never repeats the refund, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts&scenario=tote");
+    await open(page, width, "scenario=tote");
     const taps = new Taps(page);
     let panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -290,7 +295,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
   });
 
   test(`a split reloads exactly as planned and the rest can change method, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts&scenario=big");
+    await open(page, width, "scenario=big");
     const taps = new Taps(page);
     let panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Split payment" }), "Split");
@@ -322,7 +327,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
   });
 
   test(`Check previous cash after a reload shows what was handed over and the change, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts&scenario=big");
+    await open(page, width, "scenario=big");
     const taps = new Taps(page);
     let panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: /^Cash/ }).first(), "Cash");
@@ -346,7 +351,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
   });
 
   test(`offline before the first method keeps the order and starts nothing, at ${width}`, async ({ page, context }) => {
-    await open(page, width, "mode=attempts");
+    await open(page, width, "");
     const taps = new Taps(page);
     const panel = await order(page, taps);
     // The order is open and the till admitted; then the connection drops (auditor's cold disconnect).
@@ -367,7 +372,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
 });
 
 test("a second tab's Charge on the same part shows Check previous payment, not a fresh charge (sol B1)", async ({ page }) => {
-  await open(page, "landscape", "mode=attempts&scenario=big");
+  await open(page, "landscape", "scenario=big");
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Split payment" }), "Split");
@@ -384,7 +389,7 @@ test("a second tab's Charge on the same part shows Check previous payment, not a
 });
 
 test("offline after an instruction: Confirm waits, the banner says to retry, Retry sends the same step once", async ({ page, context }) => {
-  await open(page, "landscape", "mode=attempts");
+  await open(page, "landscape", "");
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "PromptPay", exact: true }), "PromptPay");
@@ -400,7 +405,7 @@ test("offline after an instruction: Confirm waits, the banner says to retry, Ret
 });
 
 test("a duplicated tab sees the payment as another tab's, and only the first tab's instruction stands", async ({ page, context }) => {
-  await open(page, "landscape", "mode=attempts");
+  await open(page, "landscape", "");
   const taps = new Taps(page);
   const first = await order(page, taps);
   await taps.tap(first.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -410,7 +415,7 @@ test("a duplicated tab sees the payment as another tab's, and only the first tab
   expect(copied["checkout.tabKey"]).toMatch(/^[A-Za-z0-9_-]{20,128}$/);
   const second = await context.newPage();
   await second.addInitScript((entries) => { if (!sessionStorage.length) for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v); }, copied);
-  await open(second, "landscape", "mode=attempts");
+  await open(second, "landscape", "");
   const other = second.getByRole("complementary", { name: "Order", exact: true });
   await expect(other.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till [A-Z0-9]{8}/);
   await expect(other.getByText(/on the terminal/)).toHaveCount(0);
@@ -429,7 +434,7 @@ test("a duplicated tab sees the payment as another tab's, and only the first tab
 });
 
 test("Swap that removes the last row keeps the money reachable: give it all back from an empty cart", async ({ page }) => {
-  await open(page, "landscape", "mode=attempts&scenario=tote");
+  await open(page, "landscape", "scenario=tote");
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -450,23 +455,8 @@ test("Swap that removes the last row keeps the money reachable: give it all back
   expect(await payments(page)).toHaveLength(0);
 });
 
-
-test("returning to Order after a direct Card instruction leaves its admission open", async ({ page }) => {
-  await open(page, "landscape", "mode=direct");
-  const panel = await order(page, new Taps(page));
-  await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByText(/Charge the amount on the card terminal/)).toBeVisible();
-  await panel.getByRole("button", { name: "Order", exact: true }).click();
-  await expect(panel.getByTestId("pay-panel")).toHaveCount(0);
-  const panels = await page.evaluate(() => (window as unknown as {
-    payDesk: { fixtureRows(table: string): Promise<unknown[]> };
-  }).payDesk.fixtureRows("directPaymentPanels"));
-  expect(panels).toHaveLength(1);
-  expect(await payments(page)).toEqual([]);
-});
-
 test("a refused second split leg exposes give-back and lets the cashier cancel after verification", async ({ page }) => {
-  await open(page, "landscape", "mode=attempts&scenario=tote");
+  await open(page, "landscape", "scenario=tote");
   const taps = new Taps(page);
   let panel = await order(page, taps);
   await panel.getByRole("button", { name: "Split payment" }).click();
@@ -493,52 +483,46 @@ test("a refused second split leg exposes give-back and lets the cashier cancel a
   expect(await payments(page)).toEqual([]);
 });
 
-// ─── Audit round 3 (PR #92): approved direct Card across the pause, cash corrected twice, focus ──
-const pause = (page: Page, paused: boolean) => page.evaluate((value) => (window as unknown as {
-  payDesk: { setCommerceSettings(p: object): Promise<void> };
-}).payDesk.setCommerceSettings({ paused: value }), paused);
-const directPanels = (page: Page) => page.evaluate(() => (window as unknown as {
-  payDesk: { fixtureRows(table: string): Promise<unknown[]> };
-}).payDesk.fixtureRows("directPaymentPanels"));
-const CARD_HINT = "Charge the amount on the card terminal, then confirm here.";
-
-async function expectRegisteredCard(page: Page, panel: Locator) {
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
-  // Before cutover, a non-stay card panel can appear while its registration is still in flight.
-  await expect.poll(() => directPanels(page)).toMatchObject([{ instruction: { tenders: [{ method: "card", amount: 120000 }] } }]);
-}
-
+// ─── Audit round 3 (PR #92): an instructed Card can't be left behind, cash corrected twice ──
 for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${width}`, () => {
   const touch = width !== "desktop";
   test.use({ hasTouch: touch, isMobile: touch });
 
-  test(`an approved direct Card left before Confirm is recorded during the pause under its first registration, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=direct");
+  test(`an instructed Card holds the panel until staff say what the terminal did, at ${width}`, async ({ page }) => {
+    await open(page, width, "");
     const taps = new Taps(page);
     const panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-    await expectRegisteredCard(page, panel);
-    // The terminal approves; the cashier taps Order before Confirm, then checkout pauses.
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    // The terminal may already have the money: no other method, no way back to the order.
+    const tenders = panel.getByRole("group", { name: "Take payment by" });
+    for (const tender of await tenders.getByRole("button").all()) await expect(tender).toBeDisabled();
+    await expect(panel.getByRole("button", { name: "Order", exact: true })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    if (WIDTHS[width].width >= 1024) await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    else {
+      // Below 1024 px Escape closes the order sheet, as its Close does. The payment stays out, and the sheet asks about it.
+      await expect(panel).toHaveCount(0);
+      await order(page, taps);
+      await expect(panel.getByTestId("check-previous")).toBeVisible();
+      await expect(panel.getByText("Charge ฿1,200 on the terminal")).toHaveCount(0);
+    }
+    await expect.poll(() => liveAttempt(page)).toMatchObject({ status: "collecting" });
+    await shot(page, "r3-card-held");
+    // Nothing was taken: every method opens again, and leaving gives the order back to all tills.
+    await taps.tap(panel.getByRole("button", { name: "Not taken", exact: true }), "Not taken");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toHaveCount(0);
+    await expect(panel.getByTestId("check-previous")).toHaveCount(0);
+    await expect(tenders.getByRole("button", { name: "PromptPay", exact: true })).toBeEnabled();
     await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
-    await pause(page, true);
-    await expect(panel.getByTestId("checkout-paused")).toBeVisible();
-    await taps.tap(panel.getByRole("button", { name: "Check previous payment" }), "Check previous payment");
-    const check = panel.getByTestId("check-previous");
-    await expect(check).toContainText("Check previous payment");
-    await expect(check).toContainText(/Card ฿1,200 · \d\d:\d\d/);
-    await expect(panel.getByText(CARD_HINT)).toHaveCount(0);
-    await shot(page, "r3-direct-check-previous-paused");
-    await taps.tap(panel.getByRole("button", { name: "Taken", exact: true }), "Taken");
-    await expect(panel.getByTestId("record-previous")).toContainText("Record the payment that was taken");
-    await expect(panel.getByText(CARD_HINT)).toHaveCount(0);
-    await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200 card" }), "Confirm");
-    await expect(page.getByTestId("receipt-screen")).toBeVisible();
-    expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
-    expect(await directPanels(page)).toEqual([]);
+    await expect(panel.getByTestId("pay-panel")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeEnabled();
+    await expect.poll(() => liveAttempt(page)).toBeNull();
+    expect(await payments(page)).toEqual([]);
   });
 
   test(`a second cash correction survives a second reload and is what Taken records, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts&scenario=big");
+    await open(page, width, "scenario=big");
     const taps = new Taps(page);
     let panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: /^Cash/ }).first(), "Cash");
@@ -559,112 +543,27 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     expect(await payments(page)).toMatchObject([{ method: "cash", amount: 500000, received: 560000 }]);
   });
 
-  test(`Escape and Order leave Check previous payment during the pause with focus back on it, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=direct");
-    const panel = await order(page, new Taps(page));
-    await panel.getByRole("button", { name: "Card", exact: true }).click();
-    await expectRegisteredCard(page, panel);
-    await panel.getByRole("button", { name: "Order", exact: true }).click();
-    await pause(page, true);
-    const entry = panel.getByRole("button", { name: "Check previous payment" });
-    for (const leave of ["Escape", "Order"] as const) {
-      await entry.click();
-      await expect(panel.getByRole("button", { name: "Taken", exact: true })).toBeFocused();
-      if (leave === "Escape") await page.keyboard.press("Escape");
-      else await panel.getByRole("button", { name: "Order", exact: true }).click();
-      await expect(panel.getByTestId("check-previous")).toHaveCount(0);
-      await expect(entry).toBeFocused();
-    }
-    expect(await directPanels(page)).toHaveLength(1);
-  });
-
-  test(`Order straight after Split, or after changing tender, returns focus to that tender, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=direct");
-    const panel = await order(page, new Taps(page));
-    await panel.getByRole("button", { name: "Split payment", exact: true }).click();
-    await panel.getByRole("button", { name: "Order", exact: true }).click();
-    await expect(panel.getByRole("button", { name: "Split payment", exact: true })).toBeFocused();
-    // After changing tender inside the panel, Order returns to the one now pressed.
-    await panel.getByRole("button", { name: "Card", exact: true }).click();
-    const pay = panel.getByTestId("pay-panel");
-    const tenders = pay.getByRole("group", { name: "Take payment by" });
-    await tenders.getByRole("button", { name: "PromptPay", exact: true }).click();
-    await panel.getByRole("button", { name: "Order", exact: true }).click();
-    await expect(pay).toHaveCount(0);
-    await expect(panel.getByRole("button", { name: "PromptPay", exact: true })).toBeFocused();
-  });
 });
 
-test("unpaused, reopening a direct Card the cashier left shows Check previous payment, never a fresh instruction", async ({ page }) => {
-  await open(page, "landscape", "mode=direct");
+test("Escape leaves the panel only while nothing is out", async ({ page }) => {
+  await open(page, "landscape", "");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expectRegisteredCard(page, panel);
-  await panel.getByRole("button", { name: "Order", exact: true }).click();
-  await pause(page, true);
-  // During the pause, Not taken leaves the panel to a manager: no instruction either.
-  await panel.getByRole("button", { name: "Check previous payment" }).click();
-  await panel.getByRole("button", { name: "Not taken", exact: true }).click();
-  await expect(panel.getByTestId("checkout-paused")).toBeVisible();
-  await expect(panel.getByText("Ask a manager to reconcile this pay panel.")).toBeVisible();
-  await expect(panel.getByText(CARD_HINT)).toHaveCount(0);
-  await panel.getByRole("button", { name: "Back to order" }).click();
-  await pause(page, false);
-  await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByTestId("check-previous")).toContainText("Check previous payment");
-  await expect(panel.getByText(CARD_HINT)).toHaveCount(0);
-  await shot(page, "r3-direct-check-previous-unpaused");
-  // Nothing was taken: the usual instruction, still under the one registration.
-  await panel.getByRole("button", { name: "Not taken", exact: true }).click();
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
-  expect(await directPanels(page)).toHaveLength(1);
-  await panel.getByRole("button", { name: "Confirm ฿1,200 card" }).click();
-  await expect(page.getByTestId("receipt-screen")).toBeVisible();
-  expect(await payments(page)).toHaveLength(1);
-  expect(await directPanels(page)).toEqual([]);
-});
-
-test("Escape and Order leave Check previous payment with focus back on the tender", async ({ page }) => {
-  await open(page, "landscape", "mode=direct");
-  const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expectRegisteredCard(page, panel);
-  await panel.getByRole("button", { name: "Order", exact: true }).click();
-  // The cutover window: a pause has started (and been lifted).
-  await pause(page, true);
-  await pause(page, false);
-  await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByRole("button", { name: "Taken", exact: true })).toBeFocused();
+  await panel.getByRole("button", { name: "Split payment", exact: true }).click();
+  await panel.getByLabel("Payment 1 amount").fill("700");
   await page.keyboard.press("Escape");
-  await expect(panel.getByTestId("check-previous")).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeFocused();
+  await expect(panel.getByTestId("pay-panel")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeEnabled();
+  // A card checked after a reload is money that may be out: Escape keeps the question on screen.
   await panel.getByRole("button", { name: "Card", exact: true }).click();
+  await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+  await page.reload();
+  await page.locator("[data-fixture-ready]").waitFor();
+  await expect(panel.getByTestId("check-previous")).toContainText(/Card ฿1,200 · \d\d:\d\d/);
+  await panel.getByRole("button", { name: "Taken", exact: true }).focus();
+  await page.keyboard.press("Escape");
   await expect(panel.getByTestId("check-previous")).toBeVisible();
-  await panel.getByRole("button", { name: "Order", exact: true }).click();
-  await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeFocused();
-  expect(await directPanels(page)).toHaveLength(1);
-});
-
-test("before any pause, reopening a direct panel left open is today's panel: no check, one registration", async ({ page }) => {
-  await open(page, "landscape", "mode=direct");
-  const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  const taps = new Taps(page);
-  await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
-  await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
-  await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeFocused();
-  await expect.poll(() => directPanels(page)).toHaveLength(1);
-  await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
-  await expect(panel.getByTestId("check-previous")).toHaveCount(0);
-  await expect(panel.getByTestId("record-previous")).toHaveCount(0);
-  expect(await directPanels(page)).toHaveLength(1);
-  await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200 card" }), "Confirm");
-  await expect(page.getByTestId("receipt-screen")).toBeVisible();
-  expect(taps.taps, taps.log.join("\n")).toBe(4);
-  expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
-  // The one registration was released by the sale.
-  expect(await directPanels(page)).toEqual([]);
+  await expect(panel.getByRole("button", { name: "Order", exact: true })).toBeDisabled();
+  expect(await payments(page)).toEqual([]);
 });
 
 // ─── PR #93 round 3 (astra B1, B2) ──────────────────────────────────────────────────────────────
@@ -675,18 +574,11 @@ type Desk = {
 };
 type OtherTill = { tillId: string; label: string; deviceKey: string; load: object };
 
-/** Another admitted till (another browser): its own device key, acknowledged at this cutover. */
+/** Another till (another browser): its own device key, made a till by its own first visit. */
 const otherTill = (page: Page) => page.evaluate(async () => {
-  const desk = (window as unknown as { payDesk: Desk }).payDesk;
-  let revision: number | undefined;
-  for (let i = 0; i < 50 && revision === undefined; i++) {
-    revision = (await desk.fixtureRows("tills") as { paymentRollout?: { acknowledged?: { revision: number } } }[]).find((till) => till.paymentRollout?.acknowledged)?.paymentRollout?.acknowledged?.revision;
-    if (revision === undefined) await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  if (revision === undefined) throw new Error("This till never acknowledged the new panel");
   const deviceKey = "other-till-device-key-0001";
-  const { tillId } = await desk.runFixtureMutation("commerce/paymentCutover:acknowledge", { deviceKey, loadedMode: "attempts", loadedRevision: revision }) as unknown as { tillId: string };
-  return { tillId, label: `Till ${tillId.slice(-8).toUpperCase()}`, deviceKey, load: { tillId, deviceKey, loadedMode: "attempts", loadedRevision: revision } } satisfies OtherTill;
+  const { tillId } = await (window as unknown as { payDesk: Desk }).payDesk.runFixtureMutation("commerce/tills:acknowledge", { deviceKey }) as unknown as { tillId: string };
+  return { tillId, label: `Till ${tillId.slice(-8).toUpperCase()}`, deviceKey, load: { tillId, deviceKey } } satisfies OtherTill;
 });
 
 /** The collecting attempt on this page's order, as stored. */
@@ -721,7 +613,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`PR 93 round 3
   test.use({ hasTouch: touch, isMobile: touch });
 
   test(`B1: a card payment handed A → B → A shows Check previous payment on the still-open original, never a second charge, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts&role=cashier");
+    await open(page, width, "role=cashier");
     const taps = new Taps(page);
     const panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -752,7 +644,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`PR 93 round 3
   });
 
   test(`B2: a checked booking email survives a reload and is queued at settlement, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts&scenario=stay");
+    await open(page, width, "scenario=stay");
     const taps = new Taps(page);
     const panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -773,7 +665,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`PR 93 round 3
   });
 
   test(`B2: the till a checked booking payment is handed to shows the choice and sends it, at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=attempts&scenario=stay&role=cashier");
+    await open(page, width, "scenario=stay&role=cashier");
     const taps = new Taps(page);
     const panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -807,119 +699,68 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`PR 93 round 3
   });
 });
 
-
-// ─── Audit round 4 (PR #92): today's direct panel before any pause, the instruction across it ──
-const isOpenPanel = (body: string | null) => (body ?? "").includes("paymentCutover:openDirectPanel");
-
-test("before any pause, a failed registration leaves today's Card panel and its two taps", async ({ page }) => {
-  await open(page, "landscape", "mode=direct");
-  await page.route("**/__checkout-fixture", (route) => isOpenPanel(route.request().postData()) ? route.abort() : route.continue());
-  const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  const taps = new Taps(page);
-  await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
-  await expect(panel.getByText("The pay panel didn't open")).toHaveCount(0);
-  await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200 card" }), "Confirm");
-  await expect(page.getByTestId("receipt-screen")).toBeVisible();
-  expect(taps.taps).toBe(2);
-  expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
-});
-
-test("before any pause, a registration with no answer yet never holds up today's panel", async ({ page }) => {
-  await open(page, "landscape", "mode=direct");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/__checkout-fixture", async (route) => {
-    if (isOpenPanel(route.request().postData())) await held;
-    await route.continue();
-  });
-  const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Confirm ฿1,200 card" })).toBeEnabled();
-  release();
-  await panel.getByRole("button", { name: "Confirm ฿1,200 card" }).click();
-  await expect(page.getByTestId("receipt-screen")).toBeVisible();
-  expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
-});
-
-test("during the pause a verified PromptPay is recorded as PromptPay, with no tender to change", async ({ page }) => {
-  await open(page, "landscape", "mode=direct");
-  const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await panel.getByRole("button", { name: "PromptPay", exact: true }).click();
-  await expect.poll(() => directPanels(page)).toMatchObject([{ instruction: { tenders: [{ method: "promptpay", amount: 120000 }] } }]);
-  await panel.getByRole("button", { name: "Order", exact: true }).click();
-  await pause(page, true);
-  await panel.getByRole("button", { name: "Check previous payment" }).click();
-  await expect(panel.getByTestId("check-previous")).toContainText(/PromptPay ฿1,200 · \d\d:\d\d/);
-  await panel.getByRole("button", { name: "Taken", exact: true }).click();
-  await expect(panel.getByTestId("record-previous")).toBeVisible();
-  await expect(panel.getByRole("group", { name: "Take payment by" })).toHaveCount(0);
-  await shot(page, "r4-direct-record-promptpay-paused");
-  await panel.getByRole("button", { name: /^Confirm ฿1,200/ }).click();
-  await expect(page.getByTestId("receipt-screen")).toBeVisible();
-  expect(await payments(page)).toMatchObject([{ method: "promptpay", amount: 120000 }]);
-  expect(await directPanels(page)).toEqual([]);
-});
-
-// ─── Audit round 5 (PR #92): the registration holds exactly the instruction the panel shows ──
+// ─── Audit rounds 4 and 5 (PR #92): what is recorded is the instruction the panel showed last ──
 for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 5 at ${width}`, () => {
   const touch = width !== "desktop";
   test.use({ hasTouch: touch, isMobile: touch });
 
-  test(`a bill left on Card and reopened as PromptPay is recorded as PromptPay, never Card (astra r5 blocker 1), at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=direct");
+  test(`a bill tried on Card and paid by PromptPay is recorded as PromptPay, never Card (astra r5 blocker 1), at ${width}`, async ({ page }) => {
+    await open(page, width, "");
     const taps = new Taps(page);
-    const panel = await order(page, taps);
+    let panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-    await expect(panel.getByText(CARD_HINT)).toBeVisible();
-    // The cashier leaves Card without charging, reopens the same bill as PromptPay and receives the transfer.
-    await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    // The guest changes their mind before the terminal is used, and the till reloads after the transfer.
+    await taps.tap(panel.getByRole("button", { name: "Not taken", exact: true }), "Not taken");
     await taps.tap(panel.getByRole("button", { name: "PromptPay", exact: true }), "PromptPay");
-    await expect(panel.getByRole("button", { name: /^Confirm ฿1,200/ })).toBeEnabled();
-    await expect.poll(() => directPanels(page)).toMatchObject([{ instruction: { tenders: [{ method: "promptpay", amount: 120000 }] } }]);
-    await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
-    await pause(page, true);
-    await taps.tap(panel.getByRole("button", { name: "Check previous payment" }), "Check previous payment");
+    await expect(panel.getByText("Request ฿1,200 by PromptPay")).toBeVisible();
+    panel = await reopen(page, taps);
     await expect(panel.getByTestId("check-previous")).toContainText(/PromptPay ฿1,200 · \d\d:\d\d/);
     await expect(panel.getByTestId("check-previous")).not.toContainText("Card");
+    await shot(page, "r5-promptpay-check");
     await taps.tap(panel.getByRole("button", { name: "Taken", exact: true }), "Taken");
-    await shot(page, "r5-reopened-promptpay-record");
-    await taps.tap(panel.getByRole("button", { name: /^Confirm ฿1,200/ }), "Confirm");
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
     expect(await payments(page)).toMatchObject([{ method: "promptpay", amount: 120000 }]);
     expect(await payments(page)).toHaveLength(1);
-    expect(await directPanels(page)).toEqual([]);
   });
 
-  test(`after Not taken the fresh Card instruction is saved, so the next check records it (astra r5 major), at ${width}`, async ({ page }) => {
-    await open(page, width, "mode=direct");
+  test(`after Not taken a second Card is its own instruction, so the next check records it once (astra r5 major), at ${width}`, async ({ page }) => {
+    await open(page, width, "");
     const taps = new Taps(page);
-    const panel = await order(page, taps);
-    await pause(page, true);
-    await pause(page, false);
-    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-    await expect(panel.getByText(CARD_HINT)).toBeVisible();
-    await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
-    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-    await taps.tap(panel.getByRole("button", { name: "Not taken", exact: true }), "Not taken");
-    await expect(panel.getByText(CARD_HINT)).toBeVisible();
-    await expect.poll(() => directPanels(page)).toMatchObject([{ instruction: { tenders: [{ method: "card", amount: 120000 }] } }]);
-    // The terminal approves; the cashier leaves before Confirm and checkout pauses.
-    await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
-    await pause(page, true);
-    await taps.tap(panel.getByRole("button", { name: "Check previous payment" }), "Check previous payment");
+    let panel = await order(page, taps);
+    for (const approved of [false, true]) {
+      await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+      await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+      if (!approved) await taps.tap(panel.getByRole("button", { name: "Not taken", exact: true }), "Not taken");
+    }
+    // The second try is approved; the till reloads before Confirm.
+    panel = await reopen(page, taps);
     await expect(panel.getByTestId("check-previous")).toContainText(/Card ฿1,200 · \d\d:\d\d/);
     await taps.tap(panel.getByRole("button", { name: "Taken", exact: true }), "Taken");
-    await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200 card" }), "Confirm");
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
     expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
-    expect(await directPanels(page)).toEqual([]);
+    expect(await payments(page)).toHaveLength(1);
   });
 });
 
+test("the instruction waits for the server: no answer shows none, and one that never arrived is asked again", async ({ page }) => {
+  await open(page, "landscape", "");
+  const panel = page.getByRole("complementary", { name: "Order", exact: true });
+  await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeEnabled();
+  const restore = await cutOff(page, ARM);
+  await panel.getByRole("button", { name: "Card", exact: true }).click();
+  await expect(panel.getByTestId("pay-offline")).toContainText("No answer from the server");
+  await expect(panel.getByTestId("pay-instruction")).toHaveCount(0);
+  restore();
+  await panel.getByRole("button", { name: "Retry" }).click();
+  await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+  await panel.getByRole("button", { name: "Confirm ฿1,200" }).click();
+  await expect(page.getByTestId("receipt-screen")).toBeVisible();
+  expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+});
+
 test("a product shortage is confirmed in the Products box before any payment instruction", async ({ page }) => {
-  await open(page, "phone", "mode=attempts&scenario=tote&shortage=1");
+  await open(page, "phone", "scenario=tote&shortage=1");
   const panel = await order(page, new Taps(page));
   await panel.getByRole("button", { name: "Card", exact: true }).click();
   // Warn: the Products box shows the shortage and keeps the instruction back until the cashier ticks it.
@@ -938,7 +779,7 @@ test("a product shortage is confirmed in the Products box before any payment ins
 
 test("reviews a Thai product deposit and collects it with a fixed product", async ({ page }) => {
   await page.setViewportSize(WIDTHS.landscape);
-  await page.goto("/tests/browser/pay-desk.html?mode=attempts&scenario=range");
+  await page.goto("/tests/browser/pay-desk.html?scenario=range");
   await page.locator("[data-fixture-ready]").waitFor();
 
   const panel = page.getByRole("complementary", { name: "Order", exact: true });

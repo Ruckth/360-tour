@@ -9,6 +9,7 @@ import { assertCustomerReviewed, mergeCustomerRecords } from './pos/private/cust
 import { assertCustomerCanLink } from './pos/private/customerAccess';
 import type { FunctionReturnType } from 'convex/server';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const firstPage = { numItems: 20, cursor: null };
@@ -154,7 +155,7 @@ describe('customer corrections', () => {
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
     const before = (await admin.query(api.pos.orders.getOrder, { orderId }))!.order.revision;
     await admin.mutation(api.pos.customers.updateCustomer, { customerId, name: 'Corrected', expectedRevision: 0 });
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, expectedDue: 10000, expectedRevision: before, expectedCustomerRevision: 0, idempotencyKey: 'payment-01', tenders: [{ method: 'cash', amount: 10000 }] })).rejects.toThrow('The customer changed');
+    await expect(takePayment(admin, { orderId, expectedDue: 10000, expectedRevision: before, expectedCustomerRevision: 0, idempotencyKey: 'payment-01', tenders: [{ method: 'cash', amount: 10000 }] })).rejects.toThrow('The customer changed');
   });
 
   it('paginates order and history readers, with truthful recent-orders metadata', async () => {
@@ -223,7 +224,7 @@ describe('reviewed duplicate merge and bounded durable continuation', () => {
     const remaining = await t.run(async ctx => (await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', sourceId)).take(1))[0]);
     await t.run(ctx => insertFixture(ctx, 'orderLines', { orderId: remaining._id, kind: 'extra', name: 'Water', unitPrice: 10000, currency: 'THB', qty: 1, createdAt: 1 }));
     await expect(admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: remaining._id, customerId: sourceId })).rejects.toThrow('merged');
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: remaining._id, expectedDue: 10000, expectedRevision: 3, expectedCustomerRevision: 0, idempotencyKey: 'stale-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).rejects.toThrow('merged');
+    await expect(takePayment(admin, { orderId: remaining._id, expectedDue: 10000, expectedRevision: 3, expectedCustomerRevision: 0, idempotencyKey: 'stale-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).rejects.toThrow('merged');
     const next = await create('Next');
     await expect(admin.mutation(api.pos.customers.mergeCustomers, { ...mergeArgs(destinationId, next), sourceRevision: 1 })).rejects.toThrow('in-progress');
     // Replay the original start without advancing or duplicating anything, then resume manually.
@@ -247,8 +248,8 @@ describe('reviewed duplicate merge and bounded durable continuation', () => {
     }
     expect((await admin.query(api.pos.customers.listCustomerOrders, { customerId: sourceId, paginationOpts: firstPage })).page).toEqual([]);
     const current = (await admin.query(api.pos.orders.getOrder, { orderId: remaining._id }))!;
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: remaining._id, expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 0, idempotencyKey: 'new-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).rejects.toThrow('customer changed');
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: remaining._id, expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 1, idempotencyKey: 'new-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).resolves.toMatchObject({ replayed: false });
+    await expect(takePayment(admin, { orderId: remaining._id, expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 0, idempotencyKey: 'new-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).rejects.toThrow('customer changed');
+    await expect(takePayment(admin, { orderId: remaining._id, expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 1, idempotencyKey: 'new-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).resolves.toMatchObject({ replayed: false });
   });
 
   it('enables public merge and rejects archived/merged new links while allowing reviewed archived existing links', async () => {
@@ -259,12 +260,12 @@ describe('reviewed duplicate merge and bounded durable continuation', () => {
     await admin.mutation(api.pos.customers.setCustomerArchived, { customerId: sourceId, archived: true, expectedRevision: 0 });
     await expect(admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: sourceId })).rejects.toThrow('Restore');
     const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-    const payment = { orderId, expectedDue: 10000, expectedRevision: view.order.revision, expectedCustomerRevision: 1, idempotencyKey: 'archived-paid-01', tenders: [{ method: 'cash' as const, amount: 10000 }] };
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...payment, expectedCustomerRevision: undefined })).rejects.toThrow('customer changed');
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, payment);
+    const payment = { orderId, expectedDue: 10000, expectedRevision: view.order.revision, expectedCustomerId: sourceId, expectedCustomerRevision: 1, idempotencyKey: 'archived-paid-01', tenders: [{ method: 'cash' as const, amount: 10000 }] };
+    await expect(takePayment(admin, { ...payment, expectedCustomerRevision: undefined })).rejects.toThrow('customer_changed');
+    await takePayment(admin, payment);
     await admin.mutation(api.pos.customers.mergeCustomers, { ...mergeArgs(sourceId, destinationId), sourceRevision: 1 });
     // Payment replay wins over profile edits/merge and all stale revision checks.
-    await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, payment)).resolves.toMatchObject({ replayed: true });
+    await expect(takePayment(admin, payment)).resolves.toMatchObject({ replayed: true });
     await expect(admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { customerId: sourceId })).rejects.toThrow('merged');
   });
 

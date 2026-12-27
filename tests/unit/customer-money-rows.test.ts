@@ -161,7 +161,7 @@ describe('one row for one thing', () => {
       const packageId = await ctx.db.insert('packages', { name: 'Spa 10', status: 'active', sort: 0, revision: 0 });
       const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Spa 10', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
       const { revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
-      for (const key of ['saleSwitches', 'paymentsMode']) delete (terms as Record<string, unknown>)[key];
+      delete (terms as Record<string, unknown>).saleSwitches;
       const expiresAt = NOON + 100 * 86_400_000;
       const grantId = await ctx.db.insert('sessionGrants', {
         ownerId: customerId, packageVersionId, branchId: s.base.branchId, orderId: sold.orderId, lineId: sold._id, contentKey: 'massage', total: 10, used: 1, paidUnits: 10, goodwillUnits: 0,

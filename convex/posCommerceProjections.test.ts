@@ -16,7 +16,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-19T03:00:00Z');
 const businessDate = '2026-11-19';
-const { revision, saleSwitches, paymentsMode, cutover, ...terms } = resolveCommerceSettings(null);
+const { revision, saleSwitches, ...terms } = resolveCommerceSettings(null);
 const rawCode = 'GOLD-X17L-V54Z';
 const codeMask = '•••• V54Z';
 
@@ -112,8 +112,6 @@ it('preserves pre-commerce receipt and display VAT with absent or unrecognized V
 
 it('reads Gold Wellness at the D1 split and ฿418.69 VAT, with issued terms and masked codes', async () => {
   expect(saleSwitches).toEqual({ products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' });
-  expect(paymentsMode).toBe('direct');
-  expect(cutover).toBeUndefined();
   const { t, view, display } = await setup();
   const { orderId, draftId, voucherExpiry, grantExpiry, handoverId } = await t.run(async ctx => {
     const { branchId, productId, variantId } = await retail(ctx);
@@ -151,7 +149,7 @@ it('reads Gold Wellness at the D1 split and ฿418.69 VAT, with issued terms and
     ] }, DEFAULT_COMMERCE_SETTINGS);
     const bases = freezePackageVatBases(shares, DEFAULT_COMMERCE_SETTINGS);
     const counts = { quantity: 1, withGuest: 0, backSellable: 1, backDamaged: 0, unpaid: 0, paid: 1 };
-    const movementId = await ctx.db.insert('stockMovements', { branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: 'robe', actor: 'owner', createdAt: now });
+    const movementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed', branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: 'robe', actor: 'owner', createdAt: now });
     const handoverId = await ctx.db.insert('handovers', {
       orderId, lineId, kind: 'recollect', status: 'closed', unitPrice: 113251, ...counts,
       contents: [{ contentKey: 'robe', variantId, originalMovementId: movementId, allocatedPrice: 113251, ...counts }],

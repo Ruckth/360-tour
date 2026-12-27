@@ -40,7 +40,7 @@ const addRows = ({ t, branchId, variantId }: Fixture, rows: { actor: string; lab
   t.run(async ctx => {
     const ids: Id<'stockMovements'>[] = [];
     for (const [index, row] of rows.entries()) {
-      ids.push(await ctx.db.insert('stockMovements', {
+      ids.push(await ctx.db.insert('stockMovements', { fingerprint: 'seed',
         branchId, variantId, kind: row.kind ?? 'sale', delta: -1, before: 9, after: 8, sourceKey: `sale:rows:${index}`,
         actor: row.actor, actorLabel: row.label, reasonCode: row.reasonCode, itemLabel: 'Linen robe · Medium', createdAt: 1_000 + index,
       }));
@@ -79,7 +79,9 @@ it('looks past the first page of rows for a staff, reason or item and type match
     }
     return pages;
   };
-  for (const filter of [{ actor: 'desk' }, { reasonCode: 'damaged' }, { variantId: f.variantId, kind: 'adjust' as const }]) {
+  // A reason alone starts at its index, so the match is in the first step.
+  expect((await steps({ reasonCode: 'damaged' })).map(result => result.page.length)).toEqual([1]);
+  for (const filter of [{ actor: 'desk' }, { variantId: f.variantId, kind: 'adjust' as const }]) {
     const pages = await steps(filter);
     // The match is row 151, so the fourth step of 50 rows finds it.
     expect(pages.map(result => result.page.length)).toEqual([0, 0, 0, 1]);

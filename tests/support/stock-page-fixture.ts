@@ -41,7 +41,7 @@ export async function seedStockPages(ctx: MutationCtx) {
   for (const branchId of branchIds) await ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, revision: 1, changedBy: 'seed', changedAt: NOW });
   const settings = resolveCommerceSettings(null);
   await ctx.db.insert('commerceSettings', {
-    key: 'default', ...settings, paymentsMode: 'attempts',
+    key: 'default', ...settings,
     stockCosting: { method: 'fifo', startedAt: NOW - 90 * DAY, startedBy: 'seed' },
   });
   await ctx.db.insert('stockValuationBackfill', { state: 'done', throughCreationTime: NOW, variantsDone: 120, oversizedCount: 0, startedAt: NOW - 90 * DAY, doneAt: NOW - 89 * DAY });
@@ -90,7 +90,7 @@ export async function seedStockPages(ctx: MutationCtx) {
     const kind = kinds[i % kinds.length];
     const lost = kind === 'write_off' || kind === 'adjust' || kind === 'sale';
     const actor = i % 3 === 0 ? 'somchai@example.com' : 'full@example.com';
-    movements.push(await ctx.db.insert('stockMovements', {
+    movements.push(await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId: hot, variantId: variants[i % 40], delta: lost ? -1 : 1, before: 10, after: lost ? 9 : 11, kind,
       ...(kind === 'write_off' || kind === 'adjust' ? { reasonCode: i % 2 ? 'damaged' : 'expired' } : {}),
       sourceKey: `hist:${i}`, actor: `test|${actor}`, actorLabel: actor, itemLabel: names[i % 40], sku: `SKU-${String(i % 40).padStart(4, '0')}`,

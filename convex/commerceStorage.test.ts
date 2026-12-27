@@ -176,13 +176,13 @@ it('defaults missing cashier policies and keeps new settings when old clients sa
   expect(await get()).toMatchObject({ revision: 4, sessionWaive: 'cashier', benefitEdit: 'cashier' });
 });
 
-it('resolves the D20 defaults and independently stores rollout and attempt cutover', async () => {
+it('resolves the D20 defaults, stores the switches one by one and ignores the fields of the old payment switch', async () => {
   const t = createHarness(convexTest);
   await t.run(async ctx => {
     const read = async () => resolveCommerceSettings(await ctx.db.query('commerceSettings')
       .withIndex('by_key', q => q.eq('key', 'default')).unique());
     const defaults = {
-      ...terms, revision: 0, paymentsMode: 'direct',
+      ...terms, revision: 0,
       saleSwitches: { products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' },
     };
     expect(await read()).toEqual(defaults);
@@ -191,17 +191,18 @@ it('resolves the D20 defaults and independently stores rollout and attempt cutov
     for (const { value: state } of saleSwitch.members) {
       const saleSwitches = { products: state, vouchers: state, sessionPackages: state, mixedPackages: state };
       await ctx.db.patch(id, { saleSwitches });
-      expect(await read()).toMatchObject({ saleSwitches, paymentsMode: 'direct' });
+      expect(await read()).toMatchObject({ saleSwitches });
     }
     await ctx.db.patch(id, {
       revision: 1, preserveExpiredPackageValue: false, unusedFullRefundDays: 9, refundDueDays: { cashOrTransfer: 20, card: 50 },
       packageValidityDays: 90, voucherValidityDays: 180, allowSessionTransfer: false, packageSplit: 'normalPrice',
       packageVatTiming: 'atUse', pointsVatTreatment: 'payment', pointsExpiryMonths: 24,
       saleSwitches: { products: 'managers', vouchers: 'off', sessionPackages: 'everyone', mixedPackages: 'off' },
-      paymentsMode: 'attempts', cutover: { pausedAt: now, activatedAt: now + 1, actor },
+      // As stored on an installation that switched ways to pay: still valid, never read.
+      paymentsMode: 'attempts', cutoverStartedAt: now, cutover: { pausedAt: now, activatedAt: now + 1, actor },
     });
     expect(await read()).toMatchObject({
-      revision: 1, packageSplit: 'normalPrice', packageVatTiming: 'atUse', pointsVatTreatment: 'payment', paymentsMode: 'attempts',
+      revision: 1, packageSplit: 'normalPrice', packageVatTiming: 'atUse', pointsVatTreatment: 'payment',
       saleSwitches: { products: 'managers', vouchers: 'off', sessionPackages: 'everyone', mixedPackages: 'off' },
     });
   });
@@ -213,10 +214,9 @@ it('freezes D20 Off and unlimited from stored settings and uses them in refund a
   const frozen = await t.run(async ctx => {
     await ctx.db.patch(settingsId, { revision: 1, unusedFullRefundDays: null, voucherValidityDays: null });
     const settings = (await ctx.db.get(settingsId))!;
-    const { revision, saleSwitches, paymentsMode } = settings;
-    const terms = omit(settings, ['_id', '_creationTime', 'key', 'revision', 'saleSwitches', 'paymentsMode', 'cutover']);
+    const { revision, saleSwitches } = settings;
+    const terms = omit(settings, ['_id', '_creationTime', 'key', 'revision', 'saleSwitches']);
     expect(saleSwitches).toEqual({ products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' });
-    expect(paymentsMode).toBe('direct');
     await ctx.db.patch(voucherId, { settingsRevision: revision, terms });
     await ctx.db.patch(grantId, { settingsRevision: revision, terms });
     await ctx.db.patch(lineId, { saleSnapshot: {
@@ -290,7 +290,7 @@ it('round-trips stock, session and voucher ledger discriminators and covered app
       packageVoucherId, replacementVoucherId, packageVersionId, settingsRevision, terms, templateId } = await commerceRecords(ctx);
     const ledger = { before: { paid: 2, goodwill: 1 }, after: { paid: 1, goodwill: 1 }, actor, createdAt: now, guestFact: 'Session activity' };
     for (const { value: kind } of stockMovementKind.members) {
-      const id = await ctx.db.insert('stockMovements', {
+      const id = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
         branchId, variantId, delta: -1, before: 3, after: 2, kind, sourceKey: 'stock-' + kind, actor, createdAt: now,
       });
       expect(await ctx.db.get(id)).toMatchObject({ kind, delta: -1 });

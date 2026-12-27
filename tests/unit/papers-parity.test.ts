@@ -9,6 +9,7 @@ import { emptyFilters } from '../../convex/shared/profitability';
 import { commissionSetup, resetCommission } from '../../convex/testing/staffCommission.test-support';
 import { onClock, type StockClock } from '../support/stock-clock';
 import { seedVisit, visitIdentity } from '../support/visit-seed';
+import { takePayment } from '../../convex/testing/takePayment.test-support';
 
 /**
  * One full history (sales, stays, visits, deposits, refunds, a return, a void, corrections) and what every table
@@ -46,8 +47,6 @@ it('keeps every total, VAT, value, report and record as it was before papers wer
   await onClock(clock, async () => {
     const t = convexTest(schema, modules);
     await seedVisit(t, clock, 'day');
-    // The till's direct payments, which the scenario uses, as they were before the cutover.
-    await t.run(async ctx => { for (const row of await ctx.db.query('commerceSettings').collect()) await ctx.db.patch(row._id, { paymentsMode: 'direct', cutover: undefined }); });
     const owner = t.withIdentity(visitIdentity('owner'));
     const people = await t.run(ctx => ctx.db.query('customers').collect());
     const customer = (name: string) => people.find(row => row.name.startsWith(name))!;
@@ -65,7 +64,7 @@ it('keeps every total, VAT, value, report and record as it was before papers wer
       const { order } = await view(orderId);
       const payer = order.customerId ? await t.run(ctx => ctx.db.get(order.customerId!)) : null;
       const first = split ? Math.floor(order.due / 3) : order.due;
-      await owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+      await takePayment(owner, {
         orderId, idempotencyKey: key('settle'), expectedDue: order.due, expectedRevision: order.revision!, notifyGuest: false,
         ...(payer ? { expectedCustomerRevision: payer.revision ?? 0 } : {}),
         tenders: [{ method: 'cash', amount: first }, ...(split ? [{ method: 'card' as const, amount: order.due - first }] : [])],
@@ -118,7 +117,7 @@ it('keeps every total, VAT, value, report and record as it was before papers wer
       const productId = await ctx.db.insert('products', { categoryId, name: 'Robe', status: 'active', vatProfile: 'standard', options: [], minPrice: 90000, maxPrice: 90000, variantCount: 1, sort: 0, revision: 0 });
       const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Robe', price: 90000, status: 'active', revision: 0 });
       await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 2, revision: 1 });
-      const stockMovementId = await ctx.db.insert('stockMovements', { branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: 'sale', actor: 'cashier', createdAt: Date.now() });
+      const stockMovementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed', branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: 'sale', actor: 'cashier', createdAt: Date.now() });
       const orderId = await insertFixture(ctx, 'orders', { receiptNumber: 900, currency: 'THB', status: 'paid', itemCount: 1, hasItems: true, total: 90000, due: 0, revision: 1, paidAt: Date.now(), createdBy: 'cashier', createdAt: Date.now(), updatedAt: Date.now(), vatVersion: 2 });
       const share = { paidShare: 90000, vatBase: 90000, returnedAmount: 0, returnedUnits: 0, tenderCells: [{ kind: 'external' as const, amount: 90000 }] };
       const lineId = await insertFixture(ctx, 'orderLines', {

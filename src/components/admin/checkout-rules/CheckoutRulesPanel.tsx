@@ -7,18 +7,18 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
 import { t } from "./checkout-rules-copy";
-import { PaymentsCutover } from "./PaymentsCutover";
 import { RulesHistory } from "./RulesHistory";
 import { SaleSwitches } from "./SaleSwitches";
 import { LoyaltyProgram } from "./LoyaltyProgram";
 import { MembershipPlans } from "./MembershipPlans";
 import { TermsForm } from "./TermsForm";
-import { salesUnlocked, useCheckoutRules } from "./use-checkout-rules";
+import { Tills } from "./Tills";
+import { useCheckoutRules } from "./use-checkout-rules";
 
 /**
- * Settings › Checkout rules (D20): the payments cutover, what checkout can sell, and the rules that
- * depend on law, tax or accounting. The owner changes everything; a manager runs the cutover and
- * sees the switches. Cashiers never reach Settings.
+ * Settings › Checkout rules (D20): what checkout can sell, its tills, and the rules that depend on
+ * law, tax or accounting. The owner changes everything; a manager retires tills and sees the rest.
+ * Cashiers never reach Settings.
  */
 export function CheckoutRulesPanel({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const access = useStaffAccess();
@@ -26,10 +26,6 @@ export function CheckoutRulesPanel({ onDirtyChange }: { onDirtyChange: (dirty: b
   const view = useCheckoutRules(access.capabilities.approve);
   const toast = useToast();
   if (!access.capabilities.approve) return null;
-
-  const cutover = view ? <PaymentsCutover view={view} onSaved={toast.show} /> : null;
-  // Until the cutover is finished it comes first; then what checkout can sell leads.
-  const cutoverFirst = !view || !salesUnlocked(view);
 
   return (
     <section role="region" aria-label={t("admin.checkoutRules")} className="grid gap-5" data-testid="checkout-rules">
@@ -53,9 +49,8 @@ export function CheckoutRulesPanel({ onDirtyChange }: { onDirtyChange: (dirty: b
         <div className="grid place-items-center py-10"><Spinner label={t("rules.loading")} className="size-5" /></div>
       ) : (
         <>
-          {cutoverFirst ? cutover : null}
           <SaleSwitches view={view} onSaved={toast.show} />
-          {cutoverFirst ? null : cutover}
+          <Tills onSaved={toast.show} />
           <MembershipPlans onSaved={toast.show} />
           <LoyaltyProgram onSaved={toast.show} />
           <TermsForm terms={view.terms} revision={view.revision} readOnly={!view.canEdit} onSaved={toast.show} onDirtyChange={onDirtyChange} />
