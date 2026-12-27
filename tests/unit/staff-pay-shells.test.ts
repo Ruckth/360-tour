@@ -106,9 +106,9 @@ const REFUSED = "Pay isn’t available";
 
 describe("Staff pay navigation and access", () => {
   it("shows Pay under Staff bookings only to an owner with staff pay on; never to a manager or cashier", () => {
-    expect(staffTabs("owner")).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons"]);
-    expect(staffTabs("owner", true)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Pay"]);
-    expect(staffTabs("manager")).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons"]);
+    expect(staffTabs("owner")).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Packages & vouchers"]);
+    expect(staffTabs("owner", true)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Packages & vouchers", "Pay"]);
+    expect(staffTabs("manager")).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Packages & vouchers"]);
     expect(staffTabs("cashier")).toBeUndefined();
     expect(staffTabs(null)).toBeUndefined();
   });
@@ -180,7 +180,7 @@ describe("Staff bookings tab strip", () => {
   it("shows Pay last only with staff pay", async () => {
     state.segment = "calendar";
     await strip(true);
-    expect(tabs().map((tab) => tab.textContent)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Pay"]);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Packages & vouchers", "Pay"]);
     state.segment = "pay";
     await strip(true);
     expect(tabs().find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent).toBe("Pay");

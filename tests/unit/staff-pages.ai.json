@@ -8,6 +8,7 @@
  "therapists": "/admin/staff/staff",
  "services": "/admin/staff/services",
  "spa-addons": "/admin/staff/addons",
+ "vouchers": "/admin/staff/packages",
  "pay": "/admin/staff/pay",
  "checkout": "/admin/checkout",
  "guest-transfers": "/admin/transfers",

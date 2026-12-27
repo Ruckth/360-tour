@@ -117,6 +117,12 @@ export const posTables = {
 		 * spends credit; branch access checks use it as they use `stockBranchId`, which takes precedence.
 		 */
 		creditBranchId: v.optional(v.id('branches')),
+		/**
+		 * Gift vouchers whose code staff entered on this open bill (pos/vouchers enterCode), at most two.
+		 * Payment spends only these, and only while that code is still the voucher's own: a voucher id
+		 * alone never spends one, and a new code takes the old one off every bill.
+		 */
+		enteredVouchers: v.optional(v.array(v.object({ voucherId: v.id('vouchers'), codeId: v.id('voucherCodes') }))),
 
 		orderNumber: v.number(),
 		activeAttemptId: v.optional(v.id('paymentAttempts')),
@@ -682,6 +688,14 @@ export const posTables = {
 		 * payer's credit at the selling branch instead of issuing a gift voucher.
 		 */
 		topUp: v.optional(v.literal(true)),
+		/**
+		 * A gift voucher sale, on a `voucher` row: the product it came from (absent for a custom amount),
+		 * how many days it lasts, and who it is for: a guest, only a name, or (both absent) the bill's guest.
+		 */
+		voucherSale: v.optional(v.object({
+			templateId: v.optional(v.id('voucherTemplates')), validityDays: v.optional(v.number()),
+			customerId: v.optional(v.id('customers')), name: v.optional(v.string()),
+		})),
 		/** A membership sale (Customers Phase 4d), on an `extra` row: paying it starts the plan for the payer. */
 		membershipPlanId: v.optional(v.id('membershipPlans')),
 		/**

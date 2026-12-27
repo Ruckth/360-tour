@@ -143,7 +143,7 @@ export async function writeOrderPayment(
 		// A membership sold here starts now, for the payer (Customers Phase 4d).
 		await issueMemberships(ctx, order, lines, admin, now);
 		await ctx.db.patch(order._id, {
-			status: 'paid', affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
+			status: 'paid', enteredVouchers: undefined, affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
 			paymentEffectiveAt: effectiveAt, ...(tripBookingCode ? { tripBookingCode } : {}), ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);

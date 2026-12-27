@@ -760,7 +760,7 @@ describe("Edit · History", () => {
     await until(() => document.querySelector('[data-testid="history-changes"]') !== null);
     const changes = [...document.querySelectorAll('[data-testid="history-changes"] li')].map((li) => li.textContent);
     expect(changes).toEqual([
-      "Price: ฿1,000 → ฿1,200", "Validity days: 180 → 365", "Allow transfer: On → Off", "Refund due days · Card: 45 → 30",
+      "Price: ฿1,000 → ฿1,200", "Days valid: 180 → 365", "Allow transfer: On → Off", "Refund due days · Card: 45 → 30",
       "Contents: — → B", "Note: GV-••••-Q9XD → GV-••••-H3LN", "Ends: — → 30 Dec 2026",
     ]);
     expect(document.querySelector('[data-testid="history-staff"]')?.textContent).toContain("By Ploy · Health pause or extension · Owner asked");

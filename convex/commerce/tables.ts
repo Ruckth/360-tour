@@ -221,7 +221,7 @@ export const commerceTables = {
   voucherTemplates: defineTable({
     name: v.string(), faceValue: v.number(), validityDays: v.number(),
     status: catalogueStatus, sort: v.number(), revision: v.number(),
-  }),
+  }).index('by_status_and_sort', ['status', 'sort']),
 
   vouchers: defineTable({
     faceValue: v.number(), paidBalance: v.number(), goodwillBalance: v.number(),
@@ -234,7 +234,9 @@ export const commerceTables = {
   // A customer's vouchers by status and end (the profile's Packages & vouchers reads usable ones first).
   }).index('by_customerId_and_status_and_effectiveExpiresAt', ['customerId', 'status', 'effectiveExpiresAt'])
     // A customer's prepaid credit account at a branch (one per customer and branch; a merge can leave two).
-    .index('by_customerId_and_sourceKind_and_branchId', ['customerId', 'source.kind', 'branchId']),
+    .index('by_customerId_and_sourceKind_and_branchId', ['customerId', 'source.kind', 'branchId'])
+    // The nightly expiry reads the active ones whose last day has passed.
+    .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt']),
 
   voucherCodes: defineTable({
     voucherId: v.id('vouchers'), code: v.string(), mask: v.string(), status: voucherCodeStatus,
@@ -244,9 +246,13 @@ export const commerceTables = {
     voucherId: v.id('vouchers'), kind: voucherEntryKind, sourceKey: v.string(),
     before: benefitBalances, after: benefitBalances, guestFact: ledgerGuestFact, actor: v.string(),
     ...reasonFields,
+    // An end that took paid value: the last day's end it belongs to, however late it was written, and the branch.
+    lostPaid: v.optional(v.object({ branchId: v.id('branches'), endedAt: v.number() })),
     adjustmentId: v.optional(v.id('commerceAdjustments')), ...editChanges, createdAt: v.number(),
   }).index('by_voucherId_and_createdAt', ['voucherId', 'createdAt']).index('by_sourceKey', ['sourceKey'])
     .index('by_voucherId_and_kind', ['voucherId', 'kind'])
+    // "Expired, unused" for a branch's month.
+    .index('by_lostPaid', ['lostPaid.branchId', 'lostPaid.endedAt'])
     .index('by_createdAt', ['createdAt']),
 
   commerceAdjustments: defineTable(v.union(

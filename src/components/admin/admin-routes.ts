@@ -26,7 +26,7 @@ export type AdminNavLink = { href: AdminHref; label: string; keywords?: readonly
  */
 export type AdminNavItem = AdminNavLink & { icon: LucideIcon; shortLabel?: string; tabBar?: true; children?: readonly AdminNavLink[] };
 
-export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services", "addons", "pay"] as const;
+export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services", "addons", "packages", "pay"] as const;
 export type AdminStaffTab = (typeof ADMIN_STAFF_TABS)[number];
 
 export const ADMIN_STAFF_TAB_LABELS: Record<AdminStaffTab, string> = {
@@ -35,6 +35,7 @@ export const ADMIN_STAFF_TAB_LABELS: Record<AdminStaffTab, string> = {
   staff: label("/admin/staff/staff"),
   services: label("/admin/staff/services"),
   addons: label("/admin/staff/addons"),
+  packages: label("/admin/staff/packages"),
   pay: label("/admin/staff/pay"),
 };
 
@@ -44,6 +45,7 @@ const STAFF_TAB_KEYWORDS: Record<AdminStaffTab, readonly string[]> = {
   staff: ["staff", "people", "profiles"],
   services: ["treatments", "activities"],
   addons: ["extras", "upgrades", "hot stones"],
+  packages: ["gift voucher", "gift card", "code", "expired"],
   pay: ["pay", "salary", "commission", "levels"],
 };
 

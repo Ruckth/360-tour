@@ -1,5 +1,5 @@
 // invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
-import { orderSellingBranch } from '../../shared/branchTypes';
+import { holdsCreditBranch, orderSellingBranch } from '../../shared/branchTypes';
 import { quoteMemberShares, writeMemberShares } from './membershipModel';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { markOrderChaseStale } from './customerChaseQueue';
@@ -280,6 +280,8 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	}
 	const totals = orderTotals(lines);
 	assertOrderSize(totals);
+	// An emptied bill is for the next guest: a voucher entered for the last one goes with its rows.
+	const enteredVouchers = lines.length ? order.enteredVouchers : undefined;
 	// An explicit booking-owned order keeps its identity when emptied. A link acquired only
 	// by attaching a row lasts as long as at least one row still belongs to that source.
 	let releaseSource = order?.implicitSourceLink === true;
@@ -295,8 +297,9 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	await ctx.db.patch(orderId, {
 		...(releaseSource ? { bookingId: undefined, appointmentId: undefined, implicitSourceLink: undefined } : {}),
 		...(order.stockBranchId && !lines.some(line => line.kind === 'product' || line.kind === 'package' || line.retailRange) ? { stockBranchId: undefined } : {}),
-		// A prepaid credit branch lasts while a top-up row or a payment (which may spend credit) holds it.
-		...(order.creditBranchId && !order.activeAttemptId && !lines.some(line => line.topUp) ? { creditBranchId: undefined } : {}),
+		// A credit branch lasts while a voucher or top-up row, an entered voucher or a payment (which may spend credit) holds it.
+		...(order.creditBranchId && !order.activeAttemptId && !holdsCreditBranch({ enteredVouchers }, lines) ? { creditBranchId: undefined } : {}),
+		enteredVouchers,
 		itemCount: lines.reduce((n, line) => n + line.qty, 0),
 		total: totals.total,
 		due: totals.due,

@@ -21,6 +21,8 @@ import { resortTodayIso } from '../shared/time';
 import { refuse } from '../shared/refuse';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 import { appendRecordHistory } from '../audit/model';
+import { executeApprovedAdjustment } from '../commerce/model';
+import { giftVoucher, voucherWriter } from './private/voucherEdits';
 
 function cleanReason(reason: string) {
   const value = reason.trim();
@@ -51,6 +53,21 @@ async function resolve(ctx: MutationCtx, request: CheckoutApprovalRequest, statu
   await markOrderChaseStale(ctx, await ctx.db.get(request.orderId));
   await appendRecordHistory(ctx, { entityType: 'staffApproval', entityId: request.orderId, actor, kind: status, reason: reason ?? request.reason,
     after: { requestId: request._id, kind: request.kind, requesterEmail: request.requesterEmail, payload: request.payload } });
+}
+
+type VoucherRequest = Extract<ApprovalRequest, { kind: 'adjustment' }>;
+/** An asked-for change to a sold voucher, decided here. Other edits to an item aren't decided from this queue yet. */
+const isVoucherRequest = (request: ApprovalRequest): request is VoucherRequest => request.kind === 'adjustment' && request.payload.target.targetType === 'voucher';
+
+/** Closes a voucher request without the change. The voucher's own history holds changes only, so nothing is written there. */
+async function closeVoucherRequest(ctx: MutationCtx, actor: StaffActor, request: VoucherRequest, closed: 'rejected' | 'cancelled', reason?: string) {
+  const { target } = request.payload;
+  if (target.targetType === 'voucher') await giftVoucher(ctx, actor, target.targetId);
+  if (request.status !== 'pending') return { status: request.status };
+  const status = Date.now() >= request.expiresAt ? 'expired' as const : closed;
+  reserveWrites(ctx, 1);
+  await ctx.db.patch(request._id, { status, resolvedAt: Date.now(), ...(reason ? { resolutionReason: reason } : {}) });
+  return { status };
 }
 
 export const create = staffMutation({
@@ -92,6 +109,11 @@ export const approve = staffMutation({
   const request = await ctx.db.get(args.requestId);
   if (!request) throw new ConvexError('Request not found');
   if (isOwnApproval(actor, request)) throw new ConvexError('You cannot approve your own request.');
+  if (canReviewApproval(actor, request) && isVoucherRequest(request)) {
+    const replayed = request.status !== 'pending';
+    const { status } = await executeApprovedAdjustment(ctx, actor, request._id, voucherWriter);
+    return { status, replayed };
+  }
   if (!canReviewApproval(actor, request) || !isCheckoutApproval(request) || !canAccessApprovalBranch(actor, request)) {
     throw new ConvexError('Request not found');
   }
@@ -126,6 +148,7 @@ export const approve = staffMutation({
 export const cancel = staffMutation({ capability: 'checkout', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, args) => {
   const actor = ctx.staff;
   const request = await ctx.db.get(args.requestId);
+  if (request && isVoucherRequest(request) && request.requesterTokenIdentifier === actor.tokenIdentifier) return await closeVoucherRequest(ctx, actor, request, 'cancelled');
   if (!request || !isCheckoutApproval(request) || request.requesterTokenIdentifier !== actor.tokenIdentifier ||
       !canAccessApprovalBranch(actor, request)) refuse('not_authorized', 'Not authorized');
   if (request.status !== 'pending') return { status: request.status };
@@ -139,6 +162,9 @@ export const reject = staffMutation({
   capability: 'approve', args: { requestId: v.id('staffApprovalRequests'), reason: v.optional(v.string()) }, handler: async (ctx, args) => {
   const actor = ctx.staff;
   const request = await ctx.db.get(args.requestId);
+  if (request && canReviewApproval(actor, request) && isVoucherRequest(request)) {
+    return await closeVoucherRequest(ctx, actor, request, 'rejected', args.reason === undefined ? undefined : cleanReason(args.reason));
+  }
   if (!request || !canReviewApproval(actor, request) || !isCheckoutApproval(request) ||
       !canAccessApprovalBranch(actor, request)) throw new ConvexError('Request not found');
   if (request.status !== 'pending') return { status: request.status };

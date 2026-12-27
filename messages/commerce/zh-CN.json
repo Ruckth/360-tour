@@ -160,7 +160,34 @@
       "print": "打印",
       "showCodeAtCheckout": "结账时请出示此券码",
       "newCodeFromReturn": "新礼券 {code} · {amount} · 90 天有效",
-      "noExpiry": "永久有效"
+      "noExpiry": "永久有效",
+      "use": "使用礼券",
+      "codeLabel": "礼券券码",
+      "useCode": "使用",
+      "checking": "正在核对券码…",
+      "cancel": "取消",
+      "takeOff": "移除",
+      "onOrder": "礼券 {code}",
+      "staysOn": "券内剩余 {amount}",
+      "nothingLeft": "券内已无余额",
+      "notNeeded": "此订单无需使用",
+      "creditOff": "使用两张礼券时不能再用余额。",
+      "scanTitle": "扫描礼券",
+      "scanHint": "将凭条上的二维码对准摄像头。",
+      "addToOrder": "加入订单",
+      "amount": "金额",
+      "validDays": "有效期 {days} 天",
+      "amountRule": "请输入 {min} 至 {max} 的整数金额。",
+      "nameHint": "输入姓名，或在下方选择客人。",
+      "chooseGuest": "选择 {name}",
+      "loading": "正在加载礼券…",
+      "loadFailed": "礼券未能加载。请检查网络后重试。",
+      "unavailable": "无法在此打开这张礼券。",
+      "statusHeld": "退货处理中",
+      "unusedAtEnd": "到期时未使用 {amount}",
+      "soldOn": "售出日期 {date}",
+      "useAt": "使用门店：{branch}",
+      "newSlip": "旧券码已失效。请将新凭条交给客人。"
     },
     "packages": {
       "sessionsLeft": "{name} · 剩 {count} 次",
@@ -532,7 +559,20 @@
         "lost": "遗失",
         "returnedToStock": "退回库存"
       },
-      "notYet": "编辑功能将在后续更新中开放。历史记录已是最新。"
+      "notYet": "编辑功能将在后续更新中开放。历史记录已是最新。",
+      "extend": "延长",
+      "goodwillTitle": "添加赠送",
+      "newLastDay": "新的最后有效日",
+      "bringBack": "未使用的 {amount} 将作为赠送恢复，不能退现金。",
+      "reissueHelp": "旧券码立即失效。",
+      "disableHelp": "在发放新券码之前无人可用。",
+      "pauseHelp": "暂停期间无人可用。暂停的天数会顺延到有效期末。",
+      "pausedDayMoves": "暂停期间，此日期会继续顺延。之前暂停的天数不再计入。",
+      "goodwillHelp": "度假村赠送，不能退现金。",
+      "goodwillAmount": "赠送金额",
+      "agreement": "客人如何同意",
+      "back": "返回",
+      "failed": "未保存。请重试。"
     },
     "history": {
       "title": "记录",
@@ -597,7 +637,10 @@
         "goodwillBalance": "赠送额度",
         "paidBalance": "已付金额",
         "contents": "内容",
-        "services": "服务"
+        "services": "服务",
+        "validityDays": "有效天数",
+        "onSale": "在售",
+        "code": "礼券券码"
       }
     },
     "customer": {
@@ -683,7 +726,9 @@
       "stayNotCheckedIn": "仅已入住的住宿可以挂房账。",
       "itemWithGuest": "客人仍持有此商品。请使用“收回”。",
       "keyConflict": "此请求已以不同内容提交。请重新开始。",
-      "receiptTooOld": "仅经理可以打开以前日期的收据。"
+      "receiptTooOld": "仅经理可以打开以前日期的收据。",
+      "voucherReplaced": "礼券 {code} 已换新券码。请向客人索取最新凭条。",
+      "voucherTries": "错误券码次数过多。请等一分钟后重试。"
     },
     "receipt": {
       "voucherTender": "礼券 {code}",
@@ -743,7 +788,9 @@
         "moveRoomCharge": "转到其他房间",
         "amendPayment": "更正付款",
         "updateSettings": "更改结账规则"
-      }
+      },
+      "newLastDay": "新的最后有效日：{date}",
+      "goodwill": "赠送：{amount}"
     },
     "rules": {
       "ownerOnly": "仅限店主",

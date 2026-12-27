@@ -160,7 +160,34 @@
       "print": "Stampa",
       "showCodeAtCheckout": "Mostra questo codice alla cassa",
       "newCodeFromReturn": "Nuovo buono {code} · {amount} · valido 90 giorni",
-      "noExpiry": "Senza scadenza"
+      "noExpiry": "Senza scadenza",
+      "use": "Usa un buono",
+      "codeLabel": "Codice del buono regalo",
+      "useCode": "Usa",
+      "checking": "Verifica del codice…",
+      "cancel": "Annulla",
+      "takeOff": "Rimuovi",
+      "onOrder": "Buono {code}",
+      "staysOn": "Restano {amount} sul buono",
+      "nothingLeft": "Sul buono non resta nulla",
+      "notNeeded": "Non serve per questo ordine",
+      "creditOff": "Non puoi usare il credito con due buoni.",
+      "scanTitle": "Scansiona un buono regalo",
+      "scanHint": "Metti il QR code del biglietto regalo davanti alla fotocamera.",
+      "addToOrder": "Aggiungi all’ordine",
+      "amount": "Importo",
+      "validDays": "Valido {days, plural, one {# giorno} other {# giorni}}",
+      "amountRule": "Inserisci un importo intero da {min} a {max}.",
+      "nameHint": "Scrivi un nome o scegli un ospite qui sotto.",
+      "chooseGuest": "Scegli {name}",
+      "loading": "Caricamento dei buoni…",
+      "loadFailed": "I buoni non sono stati caricati. Controlla la connessione e riprova.",
+      "unavailable": "Questo buono non si può aprire qui.",
+      "statusHeld": "In un reso",
+      "unusedAtEnd": "{amount} non usati alla scadenza",
+      "soldOn": "Venduto il {date}",
+      "useAt": "Da usare presso {branch}",
+      "newSlip": "Il vecchio codice non vale più. Dai all’ospite questo nuovo biglietto."
     },
     "packages": {
       "sessionsLeft": "{name} · residue: {count}",
@@ -532,7 +559,20 @@
         "lost": "Smarrito",
         "returnedToStock": "Rientrato in magazzino"
       },
-      "notYet": "La modifica arriverà con un prossimo aggiornamento. La cronologia è aggiornata."
+      "notYet": "La modifica arriverà con un prossimo aggiornamento. La cronologia è aggiornata.",
+      "extend": "Prolunga",
+      "goodwillTitle": "Aggiungi omaggio",
+      "newLastDay": "Nuovo ultimo giorno",
+      "bringBack": "I {amount} non usati tornano come omaggio. Non si possono rimborsare in denaro.",
+      "reissueHelp": "Il vecchio codice smette subito di funzionare.",
+      "disableHelp": "Nessuno può usarlo finché non emetti un nuovo codice.",
+      "pauseHelp": "Nessuno può usarlo mentre è sospeso. I giorni di sospensione si aggiungono alla fine.",
+      "pausedDayMoves": "Finché resta sospeso, questo giorno si sposta in avanti. I giorni già sospesi non si aggiungono.",
+      "goodwillHelp": "Un regalo del resort. Non si può rimborsare in denaro.",
+      "goodwillAmount": "Importo omaggio",
+      "agreement": "Come ha accettato l’ospite",
+      "back": "Indietro",
+      "failed": "Non salvato. Riprova."
     },
     "history": {
       "title": "Cronologia",
@@ -597,7 +637,10 @@
         "goodwillBalance": "Cortesia",
         "paidBalance": "Valore pagato",
         "contents": "Contenuto",
-        "services": "Servizi"
+        "services": "Servizi",
+        "validityDays": "Giorni di validità",
+        "onSale": "In vendita",
+        "code": "Codice del buono"
       }
     },
     "customer": {
@@ -683,7 +726,9 @@
       "stayNotCheckedIn": "Solo un soggiorno con check-in effettuato può ricevere addebiti in camera.",
       "itemWithGuest": "L’ospite ha ancora questo articolo. Usa Ritira.",
       "keyConflict": "Questa richiesta è già stata inviata con dati diversi. Ricomincia.",
-      "receiptTooOld": "Solo un responsabile può aprire scontrini di giorni precedenti."
+      "receiptTooOld": "Solo un responsabile può aprire scontrini di giorni precedenti.",
+      "voucherReplaced": "Il buono {code} ha un nuovo codice. Chiedi all’ospite il biglietto più recente.",
+      "voucherTries": "Troppi codici errati. Aspetta un minuto e riprova."
     },
     "receipt": {
       "voucherTender": "Buono regalo {code}",
@@ -743,7 +788,9 @@
         "moveRoomCharge": "spostare su un’altra camera",
         "amendPayment": "correggere il pagamento",
         "updateSettings": "cambiare le regole di cassa"
-      }
+      },
+      "newLastDay": "Nuovo ultimo giorno: {date}",
+      "goodwill": "Omaggio: {amount}"
     },
     "rules": {
       "ownerOnly": "Solo titolare",

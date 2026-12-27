@@ -6,7 +6,7 @@ export { assertAttemptPaymentAdmission, paymentTillLoad } from './private/paymen
 export { bumpOrderCommerceRevision } from './private/orderRevision';
 export { insertVoucherCode } from './private/voucherCodes';
 export {
-  adjust, catalogueFields, catalogueRevision, recordCatalogueEdit,
+  adjust, adjustmentRoute, catalogueFields, catalogueRevision, executeApprovedAdjustment, recordCatalogueEdit,
   type AdjustmentChange, type AdjustmentWriter,
 } from './private/adjustments';
 export { writeStockMovement } from './private/stockLedger';

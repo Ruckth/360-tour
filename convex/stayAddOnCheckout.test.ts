@@ -5,7 +5,7 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
-import { resolveCommerceSettings, writeStockMovement } from './commerce/model';
+import { commerceTermsOf, resolveCommerceSettings, writeStockMovement } from './commerce/model';
 import { termsOf } from './pos/private/paymentCommerce';
 import { MAX_TRIP_STAY_ORDERS } from './pos/private/orderModel';
 import { projectOrderSale } from './shared/tenderProjection';
@@ -634,6 +634,16 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       orderId: stayOrder.orderId,
       item: { kind: 'stay_addon', stayAddOnId: s.bbqId, qty: 1 },
     });
+    // A gift voucher entered before the stay joined the bill: neither part belongs to anyone but the stay, so it goes.
+    await s.t.run(async ctx => {
+      const terms = commerceTermsOf(resolveCommerceSettings(null)), branchId = (await ctx.db.query('branches').first())!._id;
+      const voucherId = await ctx.db.insert('vouchers', {
+        faceValue: 100_00, paidBalance: 100_00, goodwillBalance: 0, issuedExpiresAt: null, effectiveExpiresAt: null,
+        status: 'active', branchId, source: { kind: 'credit' }, revision: 0, settingsRevision: 1, terms,
+      });
+      const codeId = await ctx.db.insert('voucherCodes', { voucherId, code: 'GV-7K2M-Q9XD', mask: 'GV-••••-Q9XD', status: 'active' });
+      await ctx.db.patch(stayOrder.orderId, { enteredVouchers: [{ voucherId, codeId }], creditBranchId: branchId });
+    });
     const beforeSplit = await s.getOrder(stayOrder.orderId);
     const split = await s.owner.mutation(api.pos.commands.splitStayPayment.splitStayPayment, {
       orderId: stayOrder.orderId,
@@ -646,6 +656,7 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     const shopBill = await s.getOrder(split.shopOrderId);
     expect(roomBill.lines.map((l) => l.kind)).toEqual(['booking']);
     expect(shopBill.lines.map((l) => l.kind)).toEqual(['stay_addon']);
+    for (const { order } of [roomBill, shopBill]) expect([order.enteredVouchers, order.creditBranchId]).toEqual([undefined, undefined]);
   });
 
   it('v2 settles a mixed stay_addon + spa order with an addon-only coupon, leaving spa untouched and freezing vat/vatExempt/vatBase/projectOrderSale', async () => {

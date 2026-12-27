@@ -160,7 +160,34 @@
       "print": "Drucken",
       "showCodeAtCheckout": "Diesen Code an der Kasse vorzeigen",
       "newCodeFromReturn": "Neuer Gutschein {code} · {amount} · 90 Tage gültig",
-      "noExpiry": "Ohne Ablaufdatum"
+      "noExpiry": "Ohne Ablaufdatum",
+      "use": "Gutschein einlösen",
+      "codeLabel": "Gutscheincode",
+      "useCode": "Einlösen",
+      "checking": "Code wird geprüft…",
+      "cancel": "Abbrechen",
+      "takeOff": "Entfernen",
+      "onOrder": "Gutschein {code}",
+      "staysOn": "{amount} bleiben darauf",
+      "nothingLeft": "Danach ist nichts mehr darauf",
+      "notNeeded": "Für diese Bestellung nicht nötig",
+      "creditOff": "Guthaben geht nicht zusammen mit zwei Gutscheinen.",
+      "scanTitle": "Geschenkgutschein scannen",
+      "scanHint": "Halten Sie den QR-Code des Geschenkbelegs vor die Kamera.",
+      "addToOrder": "Zur Bestellung hinzufügen",
+      "amount": "Betrag",
+      "validDays": "{days, plural, one {# Tag} other {# Tage}} gültig",
+      "amountRule": "Geben Sie einen ganzen Betrag von {min} bis {max} ein.",
+      "nameHint": "Namen eingeben oder unten einen Gast wählen.",
+      "chooseGuest": "{name} wählen",
+      "loading": "Gutscheine werden geladen…",
+      "loadFailed": "Gutscheine wurden nicht geladen. Verbindung prüfen und erneut versuchen.",
+      "unavailable": "Dieser Gutschein kann hier nicht geöffnet werden.",
+      "statusHeld": "In einer Rückgabe",
+      "unusedAtEnd": "Bei Ablauf waren {amount} ungenutzt",
+      "soldOn": "Verkauft am {date}",
+      "useAt": "Einlösbar bei {branch}",
+      "newSlip": "Der alte Code gilt nicht mehr. Geben Sie dem Gast diesen neuen Beleg."
     },
     "packages": {
       "sessionsLeft": "{name} · noch {count}",
@@ -532,7 +559,20 @@
         "lost": "Verloren",
         "returnedToStock": "Zurück ins Lager"
       },
-      "notYet": "Bearbeiten kommt mit einem späteren Update. Der Verlauf ist aktuell."
+      "notYet": "Bearbeiten kommt mit einem späteren Update. Der Verlauf ist aktuell.",
+      "extend": "Verlängern",
+      "goodwillTitle": "Kulanz hinzufügen",
+      "newLastDay": "Neuer letzter Tag",
+      "bringBack": "Die ungenutzten {amount} kommen als Kulanz zurück. Sie werden nicht ausgezahlt.",
+      "reissueHelp": "Der alte Code gilt sofort nicht mehr.",
+      "disableHelp": "Niemand kann ihn nutzen, bis Sie einen neuen Code ausstellen.",
+      "pauseHelp": "Während der Pause kann ihn niemand nutzen. Die Pausentage werden am Ende angehängt.",
+      "pausedDayMoves": "Solange die Pause dauert, verschiebt sich dieser Tag. Bisherige Pausentage kommen nicht dazu.",
+      "goodwillHelp": "Ein Geschenk des Resorts. Es wird nicht ausgezahlt.",
+      "goodwillAmount": "Kulanzbetrag",
+      "agreement": "Wie der Gast zugestimmt hat",
+      "back": "Zurück",
+      "failed": "Nicht gespeichert. Bitte erneut versuchen."
     },
     "history": {
       "title": "Verlauf",
@@ -597,7 +637,10 @@
         "goodwillBalance": "Kulanz",
         "paidBalance": "Bezahlter Wert",
         "contents": "Inhalt",
-        "services": "Leistungen"
+        "services": "Leistungen",
+        "validityDays": "Gültigkeit in Tagen",
+        "onSale": "Im Verkauf",
+        "code": "Gutscheincode"
       }
     },
     "customer": {
@@ -683,7 +726,9 @@
       "stayNotCheckedIn": "Nur ein eingecheckter Aufenthalt kann Zimmerbelastungen annehmen.",
       "itemWithGuest": "Der Gast hat diesen Artikel noch. Zurücknehmen verwenden.",
       "keyConflict": "Dies wurde bereits mit anderen Angaben gesendet. Neu beginnen.",
-      "receiptTooOld": "Nur ein Manager kann Belege von früheren Tagen öffnen."
+      "receiptTooOld": "Nur ein Manager kann Belege von früheren Tagen öffnen.",
+      "voucherReplaced": "Gutschein {code} hat einen neuen Code. Bitten Sie den Gast um den neuesten Beleg.",
+      "voucherTries": "Zu viele falsche Codes. Warten Sie eine Minute und versuchen Sie es erneut."
     },
     "receipt": {
       "voucherTender": "Geschenkgutschein {code}",
@@ -743,7 +788,9 @@
         "moveRoomCharge": "auf ein anderes Zimmer umbuchen",
         "amendPayment": "die Zahlung korrigieren",
         "updateSettings": "die Kassenregeln ändern"
-      }
+      },
+      "newLastDay": "Neuer letzter Tag: {date}",
+      "goodwill": "Kulanz: {amount}"
     },
     "rules": {
       "ownerOnly": "Nur Inhaber",

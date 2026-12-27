@@ -3,8 +3,8 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { Package, Ticket, TriangleAlert, Wallet } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { History, Package, Ticket, TriangleAlert, Wallet } from "lucide-react";
+import { lazy, Suspense, useId, useRef, useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,11 +15,14 @@ import { CreditAdjustForm } from "./CreditAdjust";
 import { ledgerText, type LedgerItem } from "./customer-history";
 import { TOUCH } from "./customer-ui";
 
+const EditHistory = lazy(() => import("@/components/checkout/EditHistory"));
+
 /**
  * Packages, vouchers and credit this customer owns, including ones still on profiles merged into it:
  * what is left, when each ends, when it was last used. Usable ones come first, soonest end first;
  * those ending within 30 days are marked. Balances are the ones Checkout spends from.
- * `canAdjust`: a manager or owner may add or remove credit with a reason (Adjust credit).
+ * `canAdjust`: a manager or owner may add or remove credit with a reason (Adjust credit). A gift voucher opens for them
+ * too, so a guest who lost the slip gets a new code.
  */
 export function CustomerLedger({ customerId, className, canAdjust = false, onSaved, visitPage = false, inDialog = false }: {
   customerId: Id<"customers">; className?: string; canAdjust?: boolean; onSaved?: (message: string) => void;
@@ -60,6 +63,7 @@ function LedgerRow({ item, creditUsable }: { item: LedgerItem; creditUsable: boo
   const text = ledgerText(item, creditUsable);
   const Icon = item.kind === "credit" ? Wallet : item.kind === "voucher" ? Ticket : Package;
   const usable = item.state === "active";
+  const [open, setOpen] = useState(false);
   return (
     <li className={cn("grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-3 text-sm", !usable && "text-muted-foreground")}>
       <Icon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
@@ -72,6 +76,8 @@ function LedgerRow({ item, creditUsable }: { item: LedgerItem; creditUsable: boo
         <span className={cn("tabular-nums", usable && "font-medium")}>{text.left}</span>
         <span className="text-xs">{text.ends} · {text.used}{item.branch ? ` · ${item.branch}` : ""}</span>
         {item.from ? <span><Badge variant="muted">From merged profile {item.from}</Badge></span> : null}
+        {item.voucherId ? <Button type="button" variant="outline" className={cn(TOUCH, "mt-1 justify-self-start")} aria-label={`Edit · History: ${item.label}`} onClick={() => setOpen(true)}><History aria-hidden className="size-4" />Edit · History</Button> : null}
+        {open && item.voucherId ? <Suspense fallback={null}><EditHistory target={{ targetType: "voucher", targetId: item.voucherId }} title={item.label} onClose={() => setOpen(false)} /></Suspense> : null}
       </div>
     </li>
   );

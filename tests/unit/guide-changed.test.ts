@@ -7,7 +7,7 @@ import { guidesToPlay, scriptOf } from "../guides/changed";
 const guides = Object.values<Guide>(GUIDES), all = guides.map(({ id }) => id);
 const played = (...changed: string[]) => guidesToPlay(changed, guides).map(({ id }) => id);
 /** One of each part of the app, whatever changed. */
-const OTHER_PARTS = ["marketing.coupon", "team.invite", "roster.change"];
+const OTHER_PARTS = ["marketing.coupon", "team.invite", "roster.change", "checkout.sell_voucher"];
 const ONE_EACH = ["stock.write_off", ...OTHER_PARTS];
 
 describe("which guides a pull request plays", () => {
@@ -22,8 +22,8 @@ describe("which guides a pull request plays", () => {
   it("adds the guides whose script or screen changed", () => {
     expect(played("convex/shared/guides/stockCount.ts")).toEqual(["stock.count", ...OTHER_PARTS]);
     expect(played("src/components/stock/CountSheet.tsx")).toEqual(["stock.count", ...OTHER_PARTS]);
-    expect(played("src/components/admin/AdminSettingsForm.tsx")).toEqual(["stock.write_off", "marketing.coupon", "roster.change", "settings.phone"]);
-    // Only the stock screens read these words; the other parts still play one each.
+    expect(played("src/components/admin/AdminSettingsForm.tsx")).toEqual(["stock.write_off", "marketing.coupon", "roster.change", "settings.phone", "checkout.sell_voucher"]);
+    // Only the stock screens and Checkout read these words; the other parts still play one each.
     expect(played("messages/commerce/th.json")).toEqual([...all.filter((id) => id.startsWith("stock.")), ...OTHER_PARTS]);
   });
 

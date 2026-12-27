@@ -31,6 +31,9 @@ import { isSellerLine } from '../../shared/staffPay/lines';
 
 /** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
+/** A gift voucher sells at its full value, one a row. */
+const VOUCHER_FIXED = 'A gift voucher has no discount or quantity. Remove it and add the amount you want, or add another one.';
+const valueFixed = (line: Pick<Line, 'topUp'>) => line.topUp ? TOP_UP_FIXED : VOUCHER_FIXED;
 
 
 export function assertRetailRangeAdjustment(line: Line, adjustment: 'discount' | 'price') {
@@ -210,7 +213,7 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 		if (args.discount) assertRetailRangeAdjustment(line, 'discount');
 		if (args.qtyChange !== undefined || args.discount !== undefined) await assertHandoverEditable(ctx, order, line);
 		if (line.fee && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(FEE_FIXED);
-		if (line.topUp && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(TOP_UP_FIXED);
+		if (line.kind === 'voucher' && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(valueFixed(line));
 		if (line.membershipPlanId && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(MEMBERSHIP_FIXED);
 		const patch: Partial<Line> = {};
 		if (args.staffId !== undefined) {
@@ -281,7 +284,7 @@ export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typ
  await requireCashierAction(ctx, admin, 'customPrice');
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
     assertRetailRangeAdjustment(line, 'price');
-		if (line.topUp) throw new ConvexError(TOP_UP_FIXED);
+		if (line.kind === 'voucher') throw new ConvexError(valueFixed(line));
 		if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
 		await assertHandoverEditable(ctx, order, line);
 		if (line.kind === 'booking' && args.price !== null) throw new ConvexError(ATTACHED_PRICE);
