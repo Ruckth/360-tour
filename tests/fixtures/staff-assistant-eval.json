@@ -176,6 +176,24 @@
         }
       ],
       "more": false
+    },
+    "find_shifts": {
+      "today": "2026-12-27",
+      "date": "2027-03-10",
+      "next_day": "2027-03-11",
+      "more": false,
+      "staff": [
+        {
+          "staff_id": "s_ploy",
+          "name": "Ploy",
+          "shifts": [
+            "09:00-17:00"
+          ],
+          "breaks": [],
+          "appointments": 0,
+          "time_off": []
+        }
+      ]
     }
   },
   "recent": [
@@ -2074,6 +2092,61 @@
           "show_how_to"
         ],
         "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "shift-en",
+      "say": "On 10 March 2027 Ploy should start at 11 and finish at 7 in the evening",
+      "expect": {
+        "calls": [
+          "find_shifts",
+          "update_change_shift"
+        ],
+        "args": {
+          "update_change_shift": {
+            "staff_id": "s_ploy",
+            "date": "2027-03-10",
+            "shifts": [
+              "11:00-19:00"
+            ]
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "shift-th",
+      "say": "เปลี่ยนกะของพลอยวันที่ 10 มีนาคม 2570 เป็น 13:00 ถึง 21:00",
+      "expect": {
+        "calls": [
+          "find_shifts",
+          "update_change_shift"
+        ],
+        "args": {
+          "update_change_shift": {
+            "staff_id": "s_ploy",
+            "date": "2027-03-10",
+            "shifts": [
+              "13:00-21:00"
+            ]
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "shift-near-en",
+      "say": "What time does Ploy clock off on 10 March 2027?",
+      "expect": {
+        "calls": [
+          "find_shifts"
+        ],
+        "never": [
+          "update_change_shift"
+        ],
         "noCard": true,
         "reply": true
       }

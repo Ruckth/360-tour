@@ -2780,6 +2780,11 @@
           "title": "Abwesenheit eintragen",
           "description": "Urlaub oder ein paar Stunden weg, damit dann nicht gebucht wird.",
           "domain": "Personal"
+        },
+        "change_shift": {
+          "title": "Schicht ändern",
+          "description": "Die Zeiten einer Person an einem Tag, oder frei.",
+          "domain": "Dienstplan"
         }
       },
       "forms": {
@@ -2888,6 +2893,11 @@
           "endTime": "Ende",
           "timesHint": "Für ganze Tage beide Zeiten leer lassen.",
           "reasonPlaceholder": "z. B. Jahresurlaub"
+        },
+        "shift": {
+          "first": "Erste Schicht",
+          "second": "Zweite Schicht",
+          "noBreaks": "Keine Pausen"
         }
       },
       "ops": {
@@ -2967,7 +2977,11 @@
         "lastDay": "Letzter freier Tag",
         "hours": "Uhrzeit",
         "appointmentsInWay": "Termine im Weg",
-        "timeOffState": "Abwesenheit"
+        "timeOffState": "Abwesenheit",
+        "shiftDay": "Tag",
+        "shiftHours": "Zeiten",
+        "shiftBreaks": "Pausen",
+        "shiftOverTimeOff": "Dann abwesend"
       },
       "values": {
         "none": "keine",
@@ -3018,7 +3032,8 @@
           "reopened": "Wieder offen",
           "blocked": "Gesperrt",
           "removed": "Entfernt",
-          "allDay": "Ganztägig"
+          "allDay": "Ganztägig",
+          "dayOff": "Frei"
         }
       },
       "badges": {
@@ -3105,7 +3120,8 @@
           "make_tracking_link": "Rückgängig 10 Min. lang möglich, bis jemand den Link öffnet",
           "request_stock": "Rücknahme möglich, solange sie wartet",
           "set_reorder_point": "Rücknahme möglich, solange niemand sie geändert hat",
-          "draft_transfer": "Rücknahme storniert den unveränderten Entwurf"
+          "draft_transfer": "Rücknahme storniert den unveränderten Entwurf",
+          "change_shift": "Rückgängig stellt den Tag wieder her, solange niemand ihn geändert hat"
         }
       },
       "irreversible": {
@@ -3199,7 +3215,12 @@
         "dates_have_import": "Diese Nächte sind in einem verbundenen Kalender belegt.",
         "dates_unchecked": "Zu viele Sperren zum Prüfen. Nutzen Sie den Kalender.",
         "range_too_long": "Das ist mehr als ein Jahr. Prüfen Sie die Daten oder wählen Sie einen kürzeren Zeitraum.",
-        "staff_has_appointments": "Erst die Termine in dieser Zeit verschieben oder absagen."
+        "staff_has_appointments": "Erst die Termine in dieser Zeit verschieben oder absagen.",
+        "shifts_overlap": "Zwei Schichten überschneiden sich. Nichts wurde geändert.",
+        "shift_end_before_start": "Eine Schicht muss am selben Tag nach ihrem Beginn enden. Nichts wurde geändert.",
+        "break_outside_shift": "Eine Pause läge außerhalb der Zeiten. Pause ändern oder entfernen. Nichts wurde geändert.",
+        "shift_has_appointments": "Ein Termin läge außerhalb dieser Zeiten. Erst im Kalender verschieben oder absagen. Nichts wurde geändert.",
+        "shift_unchanged": "Das sind an dem Tag schon die Zeiten."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
@@ -3290,7 +3311,8 @@
         "dates_have_stay": "Überschneidung mit einer Buchung: Nächte {from} bis {to}.",
         "dates_have_block": "Überschneidung mit einer anderen Sperre: Nächte {from} bis {to}.",
         "dates_have_import": "In einem verbundenen Kalender belegt: {from} bis {to}.",
-        "staff_has_appointments": "{count, plural, one {# Termin liegt im Weg. Erst verschieben oder absagen.} other {# Termine liegen im Weg. Erst verschieben oder absagen.}}"
+        "staff_has_appointments": "{count, plural, one {# Termin liegt im Weg. Erst verschieben oder absagen.} other {# Termine liegen im Weg. Erst verschieben oder absagen.}}",
+        "shift_has_appointments": "Termine außerhalb dieser Zeiten: {count} ({times}). Erst im Kalender verschieben oder absagen. Nichts wurde geändert."
       }
     },
     "couponScan": {

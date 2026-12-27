@@ -2780,6 +2780,11 @@
           "title": "Enregistrer un congé",
           "description": "Un congé ou quelques heures d’absence, sans réservation pendant ce temps.",
           "domain": "Équipe"
+        },
+        "change_shift": {
+          "title": "Modifier un horaire",
+          "description": "Les heures d’une personne un jour donné, ou un jour de repos.",
+          "domain": "Planning"
         }
       },
       "forms": {
@@ -2888,6 +2893,11 @@
           "endTime": "Fin",
           "timesHint": "Laissez les deux heures vides pour des journées entières.",
           "reasonPlaceholder": "p. ex. congés annuels"
+        },
+        "shift": {
+          "first": "Premier service",
+          "second": "Second service",
+          "noBreaks": "Aucune pause"
         }
       },
       "ops": {
@@ -2967,7 +2977,11 @@
         "lastDay": "Dernier jour d’absence",
         "hours": "Horaires",
         "appointmentsInWay": "Rendez-vous en conflit",
-        "timeOffState": "Congé"
+        "timeOffState": "Congé",
+        "shiftDay": "Jour",
+        "shiftHours": "Heures",
+        "shiftBreaks": "Pauses",
+        "shiftOverTimeOff": "Absence à ce moment"
       },
       "values": {
         "none": "aucun",
@@ -3018,7 +3032,8 @@
           "reopened": "Rouverte",
           "blocked": "Bloqué",
           "removed": "Retiré",
-          "allDay": "Toute la journée"
+          "allDay": "Toute la journée",
+          "dayOff": "Repos"
         }
       },
       "badges": {
@@ -3105,7 +3120,8 @@
           "make_tracking_link": "Annulation possible pendant 10 min, jusqu’à ce que quelqu’un ouvre le lien",
           "request_stock": "Annulable tant qu’elle attend",
           "set_reorder_point": "Annulable tant que personne ne l’a modifié",
-          "draft_transfer": "Annuler supprime le brouillon s’il n’a pas changé"
+          "draft_transfer": "Annuler supprime le brouillon s’il n’a pas changé",
+          "change_shift": "Annuler rétablit le jour tant que personne ne l’a modifié"
         }
       },
       "irreversible": {
@@ -3199,7 +3215,12 @@
         "dates_have_import": "Ces nuits sont prises dans un calendrier connecté.",
         "dates_unchecked": "Trop de blocages à vérifier ici. Utilisez le calendrier.",
         "range_too_long": "Cela dépasse un an. Vérifiez les dates ou choisissez une période plus courte.",
-        "staff_has_appointments": "Réattribuez ou annulez d’abord les rendez-vous de cette période."
+        "staff_has_appointments": "Réattribuez ou annulez d’abord les rendez-vous de cette période.",
+        "shifts_overlap": "Deux services se chevauchent. Rien n’a changé.",
+        "shift_end_before_start": "Un service doit finir après son début, le même jour. Rien n’a changé.",
+        "break_outside_shift": "Une pause serait hors des heures. Modifiez ou retirez la pause. Rien n’a changé.",
+        "shift_has_appointments": "Un rendez-vous serait hors de ces heures. Déplacez-le ou annulez-le d’abord dans le calendrier. Rien n’a changé.",
+        "shift_unchanged": "Ce sont déjà les heures de ce jour."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."
@@ -3290,7 +3311,8 @@
         "dates_have_stay": "Chevauche un séjour réservé : nuits du {from} au {to}.",
         "dates_have_block": "Chevauche un autre blocage : nuits du {from} au {to}.",
         "dates_have_import": "Pris dans un calendrier connecté : du {from} au {to}.",
-        "staff_has_appointments": "{count, plural, one {# rendez-vous est en conflit. Réattribuez-le ou annulez-le d’abord.} other {# rendez-vous sont en conflit. Réattribuez-les ou annulez-les d’abord.}}"
+        "staff_has_appointments": "{count, plural, one {# rendez-vous est en conflit. Réattribuez-le ou annulez-le d’abord.} other {# rendez-vous sont en conflit. Réattribuez-les ou annulez-les d’abord.}}",
+        "shift_has_appointments": "Rendez-vous hors de ces heures : {count} ({times}). Déplacez-les ou annulez-les d’abord dans le calendrier. Rien n’a changé."
       }
     },
     "couponScan": {

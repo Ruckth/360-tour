@@ -2780,6 +2780,11 @@
           "title": "Registra un’assenza",
           "description": "Ferie o qualche ora di assenza, così non viene prenotato.",
           "domain": "Personale"
+        },
+        "change_shift": {
+          "title": "Cambiare un turno",
+          "description": "Le ore di una persona in un giorno, o riposo.",
+          "domain": "Turni"
         }
       },
       "forms": {
@@ -2888,6 +2893,11 @@
           "endTime": "Fine",
           "timesHint": "Lascia vuoti entrambi gli orari per giorni interi.",
           "reasonPlaceholder": "es. ferie annuali"
+        },
+        "shift": {
+          "first": "Primo turno",
+          "second": "Secondo turno",
+          "noBreaks": "Nessuna pausa"
         }
       },
       "ops": {
@@ -2967,7 +2977,11 @@
         "lastDay": "Ultimo giorno di assenza",
         "hours": "Orario",
         "appointmentsInWay": "Appuntamenti in conflitto",
-        "timeOffState": "Assenza"
+        "timeOffState": "Assenza",
+        "shiftDay": "Giorno",
+        "shiftHours": "Ore",
+        "shiftBreaks": "Pause",
+        "shiftOverTimeOff": "Assenza in quell’orario"
       },
       "values": {
         "none": "nessuno",
@@ -3018,7 +3032,8 @@
           "reopened": "Di nuovo aperta",
           "blocked": "Bloccato",
           "removed": "Rimosso",
-          "allDay": "Tutto il giorno"
+          "allDay": "Tutto il giorno",
+          "dayOff": "Riposo"
         }
       },
       "badges": {
@@ -3105,7 +3120,8 @@
           "make_tracking_link": "Annullabile per 10 min, finché qualcuno non apre il link",
           "request_stock": "Si può ritirare finché è in attesa",
           "set_reorder_point": "Si può annullare finché nessuno l’ha modificato",
-          "draft_transfer": "Annulla la bozza se non è cambiata"
+          "draft_transfer": "Annulla la bozza se non è cambiata",
+          "change_shift": "Annulla ripristina il giorno finché nessuno lo ha modificato"
         }
       },
       "irreversible": {
@@ -3199,7 +3215,12 @@
         "dates_have_import": "Quelle notti risultano occupate in un calendario collegato.",
         "dates_unchecked": "Troppi blocchi da controllare qui. Usa il calendario.",
         "range_too_long": "È più di un anno. Controlla le date o scegli un periodo più breve.",
-        "staff_has_appointments": "Prima riassegna o annulla gli appuntamenti in quel periodo."
+        "staff_has_appointments": "Prima riassegna o annulla gli appuntamenti in quel periodo.",
+        "shifts_overlap": "Due turni si sovrappongono. Nulla è cambiato.",
+        "shift_end_before_start": "Un turno deve finire dopo l’inizio, nello stesso giorno. Nulla è cambiato.",
+        "break_outside_shift": "Una pausa sarebbe fuori orario. Cambia o togli la pausa. Nulla è cambiato.",
+        "shift_has_appointments": "Un appuntamento sarebbe fuori da queste ore. Spostalo o annullalo prima dal calendario. Nulla è cambiato.",
+        "shift_unchanged": "Sono già le ore di quel giorno."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."
@@ -3290,7 +3311,8 @@
         "dates_have_stay": "Si sovrappone a un soggiorno: notti dal {from} al {to}.",
         "dates_have_block": "Si sovrappone a un altro blocco: notti dal {from} al {to}.",
         "dates_have_import": "Occupato in un calendario collegato: dal {from} al {to}.",
-        "staff_has_appointments": "{count, plural, one {C’è # appuntamento in conflitto. Prima riassegnalo o annullalo.} other {Ci sono # appuntamenti in conflitto. Prima riassegnali o annullali.}}"
+        "staff_has_appointments": "{count, plural, one {C’è # appuntamento in conflitto. Prima riassegnalo o annullalo.} other {Ci sono # appuntamenti in conflitto. Prima riassegnali o annullali.}}",
+        "shift_has_appointments": "Appuntamenti fuori da queste ore: {count} ({times}). Spostali o annullali prima dal calendario. Nulla è cambiato."
       }
     },
     "couponScan": {

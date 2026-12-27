@@ -2780,6 +2780,11 @@
           "title": "Registrar ausencia",
           "description": "Vacaciones o unas horas fuera, para que no se le reserve entonces.",
           "domain": "Personal"
+        },
+        "change_shift": {
+          "title": "Cambiar un turno",
+          "description": "El horario de una persona en un día, o día libre.",
+          "domain": "Turnos"
         }
       },
       "forms": {
@@ -2888,6 +2893,11 @@
           "endTime": "Termina a las",
           "timesHint": "Deja ambas horas vacías para días completos.",
           "reasonPlaceholder": "p. ej. vacaciones"
+        },
+        "shift": {
+          "first": "Primer turno",
+          "second": "Segundo turno",
+          "noBreaks": "Sin descansos"
         }
       },
       "ops": {
@@ -2967,7 +2977,11 @@
         "lastDay": "Último día libre",
         "hours": "Horario",
         "appointmentsInWay": "Citas en conflicto",
-        "timeOffState": "Ausencia"
+        "timeOffState": "Ausencia",
+        "shiftDay": "Día",
+        "shiftHours": "Horario",
+        "shiftBreaks": "Descansos",
+        "shiftOverTimeOff": "Ausencia en ese horario"
       },
       "values": {
         "none": "ninguno",
@@ -3018,7 +3032,8 @@
           "reopened": "Abierta de nuevo",
           "blocked": "Bloqueado",
           "removed": "Quitado",
-          "allDay": "Todo el día"
+          "allDay": "Todo el día",
+          "dayOff": "Día libre"
         }
       },
       "badges": {
@@ -3105,7 +3120,8 @@
           "make_tracking_link": "Se puede deshacer durante 10 min, hasta que alguien abra el enlace",
           "request_stock": "Se puede retirar mientras siga pendiente",
           "set_reorder_point": "Se puede deshacer si nadie lo ha cambiado",
-          "draft_transfer": "Deshacer cancela el borrador si no ha cambiado"
+          "draft_transfer": "Deshacer cancela el borrador si no ha cambiado",
+          "change_shift": "Deshacer restaura el día mientras nadie lo haya cambiado"
         }
       },
       "irreversible": {
@@ -3199,7 +3215,12 @@
         "dates_have_import": "Esas noches están ocupadas en un calendario conectado.",
         "dates_unchecked": "Hay demasiados bloqueos para revisarlos aquí. Usa el calendario.",
         "range_too_long": "Es más de un año. Revisa las fechas o elige un periodo más corto.",
-        "staff_has_appointments": "Primero reasigna o cancela las citas de ese tiempo."
+        "staff_has_appointments": "Primero reasigna o cancela las citas de ese tiempo.",
+        "shifts_overlap": "Dos turnos se solapan. No se cambió nada.",
+        "shift_end_before_start": "Un turno debe terminar después de empezar, el mismo día. No se cambió nada.",
+        "break_outside_shift": "Un descanso quedaría fuera del horario. Cambie o quite el descanso. No se cambió nada.",
+        "shift_has_appointments": "Una cita quedaría fuera de este horario. Muévala o cancélela antes en el calendario. No se cambió nada.",
+        "shift_unchanged": "Ese ya es el horario de ese día."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -3290,7 +3311,8 @@
         "dates_have_stay": "Coincide con una reserva: noches del {from} al {to}.",
         "dates_have_block": "Coincide con otro bloqueo: noches del {from} al {to}.",
         "dates_have_import": "Ocupado en un calendario conectado: del {from} al {to}.",
-        "staff_has_appointments": "{count, plural, one {Hay # cita en conflicto. Reasígnala o cancélala primero.} other {Hay # citas en conflicto. Reasígnalas o cancélalas primero.}}"
+        "staff_has_appointments": "{count, plural, one {Hay # cita en conflicto. Reasígnala o cancélala primero.} other {Hay # citas en conflicto. Reasígnalas o cancélalas primero.}}",
+        "shift_has_appointments": "Citas fuera de este horario: {count} ({times}). Muévalas o cancélelas antes en el calendario. No se cambió nada."
       }
     },
     "couponScan": {

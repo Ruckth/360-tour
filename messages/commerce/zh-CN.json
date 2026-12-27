@@ -2780,6 +2780,11 @@
           "title": "记录休假",
           "description": "休假或外出几小时，期间不会被预约。",
           "domain": "团队"
+        },
+        "change_shift": {
+          "title": "更改班次",
+          "description": "某人某一天的工作时间，或设为休息。",
+          "domain": "排班"
         }
       },
       "forms": {
@@ -2888,6 +2893,11 @@
           "endTime": "结束时间",
           "timesHint": "整天休假请将两个时间留空。",
           "reasonPlaceholder": "例如：年假"
+        },
+        "shift": {
+          "first": "第一个班次",
+          "second": "第二个班次",
+          "noBreaks": "无休息时段"
         }
       },
       "ops": {
@@ -2967,7 +2977,11 @@
         "lastDay": "休假末日",
         "hours": "时间",
         "appointmentsInWay": "冲突的预约",
-        "timeOffState": "休假"
+        "timeOffState": "休假",
+        "shiftDay": "日期",
+        "shiftHours": "工作时间",
+        "shiftBreaks": "休息时段",
+        "shiftOverTimeOff": "该时段的请假"
       },
       "values": {
         "none": "无",
@@ -3018,7 +3032,8 @@
           "reopened": "重新待回答",
           "blocked": "已关闭",
           "removed": "已移除",
-          "allDay": "全天"
+          "allDay": "全天",
+          "dayOff": "休息"
         }
       },
       "badges": {
@@ -3105,7 +3120,8 @@
           "make_tracking_link": "10 分钟内、在有人打开链接之前可撤销",
           "request_stock": "审批前可撤回",
           "set_reorder_point": "之后无人修改时可撤销",
-          "draft_transfer": "草稿未改动时，撤销即取消"
+          "draft_transfer": "草稿未改动时，撤销即取消",
+          "change_shift": "在无人再改动之前，撤销会恢复当天"
         }
       },
       "irreversible": {
@@ -3199,7 +3215,12 @@
         "dates_have_import": "这些晚上在已连接的日历中已被占用。",
         "dates_unchecked": "关闭记录过多，无法在此检查。请使用日历。",
         "range_too_long": "超过一年了。请检查日期，或选择更短的时间。",
-        "staff_has_appointments": "请先改派或取消该时段的预约。"
+        "staff_has_appointments": "请先改派或取消该时段的预约。",
+        "shifts_overlap": "两个班次重叠。未做任何更改。",
+        "shift_end_before_start": "班次须在同一天内、开始之后结束。未做任何更改。",
+        "break_outside_shift": "休息时段会落在工作时间之外。请修改或删除该休息时段。未做任何更改。",
+        "shift_has_appointments": "有预约会落在这个时间之外。请先在日历中移动或取消。未做任何更改。",
+        "shift_unchanged": "当天已经是这个时间。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"
@@ -3290,7 +3311,8 @@
         "dates_have_stay": "与已预订的入住重叠：{from} 至 {to}。",
         "dates_have_block": "与其他关闭日期重叠：{from} 至 {to}。",
         "dates_have_import": "已连接日历中已占用：{from} 至 {to}。",
-        "staff_has_appointments": "有 {count} 个预约冲突，请先改派或取消。"
+        "staff_has_appointments": "有 {count} 个预约冲突，请先改派或取消。",
+        "shift_has_appointments": "这个时间之外的预约：{count} 个（{times}）。请先在日历中移动或取消。未做任何更改。"
       }
     },
     "couponScan": {

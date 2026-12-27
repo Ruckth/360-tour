@@ -2780,6 +2780,11 @@
           "title": "Record time off",
           "description": "Leave or a few hours away, so the person isn’t booked then.",
           "domain": "Team"
+        },
+        "change_shift": {
+          "title": "Change a shift",
+          "description": "One person’s hours on one day, or a day off.",
+          "domain": "Roster"
         }
       },
       "forms": {
@@ -2888,6 +2893,11 @@
           "endTime": "Ends at",
           "timesHint": "Leave both times empty for whole days.",
           "reasonPlaceholder": "e.g. Annual leave"
+        },
+        "shift": {
+          "first": "First shift",
+          "second": "Second shift",
+          "noBreaks": "No breaks"
         }
       },
       "ops": {
@@ -2967,7 +2977,11 @@
         "lastDay": "Last day off",
         "hours": "Hours",
         "appointmentsInWay": "Booked appointments in the way",
-        "timeOffState": "Time off"
+        "timeOffState": "Time off",
+        "shiftDay": "Day",
+        "shiftHours": "Hours",
+        "shiftBreaks": "Breaks",
+        "shiftOverTimeOff": "Time off then"
       },
       "values": {
         "none": "none",
@@ -3018,7 +3032,8 @@
           "reopened": "Open again",
           "blocked": "Blocked",
           "removed": "Removed",
-          "allDay": "All day"
+          "allDay": "All day",
+          "dayOff": "Day off"
         }
       },
       "badges": {
@@ -3105,7 +3120,8 @@
           "make_tracking_link": "Undo available for 10 min, until someone opens the link",
           "request_stock": "Undo takes it back while it still waits",
           "set_reorder_point": "Undo puts it back while nobody has changed it since",
-          "draft_transfer": "Undo cancels the draft while it is unchanged"
+          "draft_transfer": "Undo cancels the draft while it is unchanged",
+          "change_shift": "Undo puts the day back while nobody has changed it since"
         }
       },
       "irreversible": {
@@ -3199,7 +3215,12 @@
         "dates_have_import": "Those nights are taken on a connected calendar.",
         "dates_unchecked": "There are too many blocks to check here. Use the calendar.",
         "range_too_long": "That is more than a year. Check the dates, or choose a shorter time.",
-        "staff_has_appointments": "Reassign or cancel the appointments in that time first."
+        "staff_has_appointments": "Reassign or cancel the appointments in that time first.",
+        "shifts_overlap": "Two shifts overlap. Nothing was changed.",
+        "shift_end_before_start": "A shift must end after it starts, on the same day. Nothing was changed.",
+        "break_outside_shift": "A break would fall outside the hours. Change or remove the break. Nothing was changed.",
+        "shift_has_appointments": "A booked appointment would be outside these hours. Move or cancel it on the calendar first. Nothing was changed.",
+        "shift_unchanged": "Those are already the hours that day."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."
@@ -3290,7 +3311,8 @@
         "dates_have_stay": "Those nights overlap a booked stay: {from} to {to}.",
         "dates_have_block": "Those nights overlap another date block: {from} to {to}.",
         "dates_have_import": "Taken on a connected calendar: {from} to {to}.",
-        "staff_has_appointments": "{count, plural, one {# booked appointment is in the way. Reassign or cancel it first.} other {# booked appointments are in the way. Reassign or cancel them first.}}"
+        "staff_has_appointments": "{count, plural, one {# booked appointment is in the way. Reassign or cancel it first.} other {# booked appointments are in the way. Reassign or cancel them first.}}",
+        "shift_has_appointments": "Booked appointments outside these hours: {count} ({times}). Move or cancel them on the calendar first. Nothing was changed."
       }
     },
     "couponScan": {
