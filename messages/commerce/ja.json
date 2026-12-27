@@ -160,7 +160,33 @@
       "print": "印刷",
       "showCodeAtCheckout": "お会計時にこのコードをご提示ください",
       "newCodeFromReturn": "新しいギフト券 {code} · {amount} · 90日間有効",
-      "noExpiry": "有効期限なし"
+      "noExpiry": "有効期限なし",
+      "use": "ギフト券を使う",
+      "codeLabel": "ギフト券コード",
+      "useCode": "使う",
+      "checking": "コードを確認中…",
+      "cancel": "キャンセル",
+      "takeOff": "外す",
+      "onOrder": "ギフト券 {code}",
+      "staysOn": "{amount} が残ります",
+      "notNeeded": "この注文では不要です",
+      "creditOff": "ギフト券2枚とクレジットは併用できません。",
+      "scanTitle": "ギフト券をスキャン",
+      "scanHint": "スリップのQRコードをカメラにかざしてください。",
+      "addToOrder": "注文に追加",
+      "amount": "金額",
+      "validDays": "有効期間 {days}日",
+      "amountRule": "{min}～{max}の整数で入力してください。",
+      "nameHint": "名前を入力するか、下からゲストを選んでください。",
+      "chooseGuest": "{name}を選ぶ",
+      "loading": "ギフト券を読み込み中…",
+      "loadFailed": "ギフト券を読み込めませんでした。接続を確認してもう一度お試しください。",
+      "unavailable": "このギフト券はここでは開けません。",
+      "statusHeld": "返品処理中",
+      "unusedAtEnd": "期限切れ時の未使用額 {amount}",
+      "soldOn": "{date} 販売",
+      "useAt": "利用店舗：{branch}",
+      "newSlip": "以前のコードは使えません。この新しいスリップをお渡しください。"
     },
     "packages": {
       "sessionsLeft": "{name} · 残り{count}回",
@@ -532,7 +558,19 @@
         "lost": "紛失",
         "returnedToStock": "在庫に戻す"
       },
-      "notYet": "編集は今後のアップデートで使えるようになります。履歴は最新です。"
+      "notYet": "編集は今後のアップデートで使えるようになります。履歴は最新です。",
+      "extend": "延長",
+      "goodwillTitle": "無償分を追加",
+      "newLastDay": "新しい最終日",
+      "bringBack": "未使用の{amount}は無償分として戻ります。現金での返金はできません。",
+      "reissueHelp": "以前のコードはすぐに使えなくなります。",
+      "disableHelp": "新しいコードを発行するまで誰も使えません。",
+      "pauseHelp": "一時停止中は使えません。停止した日数は期限に加算されます。",
+      "goodwillHelp": "リゾートからの贈り物です。現金での返金はできません。",
+      "goodwillAmount": "無償分の金額",
+      "agreement": "ゲストの同意方法",
+      "back": "戻る",
+      "failed": "保存できませんでした。もう一度お試しください。"
     },
     "history": {
       "title": "履歴",
@@ -597,7 +635,10 @@
         "goodwillBalance": "サービス分",
         "paidBalance": "支払済み額",
         "contents": "内容",
-        "services": "サービス"
+        "services": "サービス",
+        "validityDays": "有効日数",
+        "onSale": "販売中",
+        "code": "ギフト券コード"
       }
     },
     "customer": {
@@ -683,7 +724,9 @@
       "stayNotCheckedIn": "ルームチャージはチェックイン済みの宿泊のみ可能です。",
       "itemWithGuest": "この商品はまだお客様が持っています。「回収」を使ってください。",
       "keyConflict": "異なる内容ですでに送信されています。最初からやり直してください。",
-      "receiptTooOld": "前日以前のレシートを開けるのはマネージャーのみです。"
+      "receiptTooOld": "前日以前のレシートを開けるのはマネージャーのみです。",
+      "voucherReplaced": "ギフト券 {code} には新しいコードがあります。最新のスリップをご提示いただいてください。",
+      "voucherTries": "コードの間違いが続きました。1分待ってからお試しください。"
     },
     "receipt": {
       "voucherTender": "ギフト券 {code}",
@@ -743,7 +786,9 @@
         "moveRoomCharge": "別の客室への移動",
         "amendPayment": "支払いの修正",
         "updateSettings": "会計ルールの変更"
-      }
+      },
+      "newLastDay": "新しい最終日：{date}",
+      "goodwill": "無償分：{amount}"
     },
     "rules": {
       "ownerOnly": "オーナーのみ",

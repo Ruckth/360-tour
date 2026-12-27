@@ -277,6 +277,35 @@ describe('the last day', () => {
     expect(await s.pay(orderId, [{ voucherId, paid: 0, goodwill: 300_00 }])).toMatchObject({ status: 'settled' });
   });
 
+  it('adds up what guests paid and never used, in the month of the last day', async () => {
+    const s = await voucherDesk();
+    const figures = (who = s.manager) => who.query(api.pos.vouchers.expiredUnused, {});
+    const none = { paid: 0, count: 0, more: false };
+    const product = async (days: number) =>
+      (await s.manager.mutation(api.commerce.vouchers.saveProduct, { name: `${days} days`, amount: 1_000_00, days, onSale: true })).templateId;
+    // Last days: 31 December (its end is stored as 1 January, 00:00), and 1 January.
+    const december = await s.sell({ item: { templateId: await product(4) } });
+    const january = await s.sell({ item: { templateId: await product(5) } });
+    await s.sell({ item: { templateId: await product(4) }, branchId: s.branches.town });
+    const orderId = await s.bill(300_00);
+    await s.enter(orderId, december.code);
+    await s.pay(orderId, [{ voucherId: december.voucherId, paid: 300_00, goodwill: 0 }]);
+    await s.change(december.voucherId, { kind: 'addGoodwill', input: { amount: 50_00 } });
+    expect(await figures()).toEqual({ thisMonth: none, lastMonth: none });
+
+    // The same before and after the nightly run; a manager sees only their own branch, and only money that was paid.
+    s.at(bangkok('2027-01-02T00:00:00'));
+    const ended = { thisMonth: { ...none, paid: 1_000_00, count: 1 }, lastMonth: { ...none, paid: 700_00, count: 1 } };
+    expect(await figures()).toEqual(ended);
+    await s.t.mutation(expireVouchers, {});
+    expect(await figures()).toEqual(ended);
+    expect((await figures(s.owner)).lastMonth).toEqual({ ...none, paid: 1_700_00, count: 2 });
+
+    await s.change(january.voucherId, { kind: 'extend', input: { lastDay: '2027-03-31' } });
+    expect((await figures()).thisMonth).toEqual(none);
+    await expect(figures(s.cashier)).rejects.toThrow();
+  });
+
   it('moves later by the days a voucher was paused', async () => {
     const s = await voucherDesk();
     const { voucherId, code } = await s.sell();

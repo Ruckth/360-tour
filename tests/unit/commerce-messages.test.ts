@@ -164,6 +164,8 @@ const refusals: { [C in CommerceRefusalCode]: Extract<CommerceRefusal, { code: C
   VOUCHER_WRONG_BRANCH: { code: "VOUCHER_WRONG_BRANCH", maskedCode: "GV-••••-Q9XD", branchName: "Beach spa" },
   VOUCHER_NOT_ALLOWED: { code: "VOUCHER_NOT_ALLOWED", reason: "roomStay" },
   VOUCHER_LIMIT: { code: "VOUCHER_LIMIT", max: 2 },
+  VOUCHER_REPLACED: { code: "VOUCHER_REPLACED", maskedCode: "GV-••••-Q9XD" },
+  VOUCHER_TRIES: { code: "VOUCHER_TRIES" },
   PAYMENT_ROWS_LIMIT: { code: "PAYMENT_ROWS_LIMIT", max: 3 },
   STOCK_CONFIRM_NEEDED: { code: "STOCK_CONFIRM_NEEDED", variantId: id("fxvar"), variantLabel: "Blue / M", onHand: 0, quantity: 1 },
   STOCK_SHORT: { code: "STOCK_SHORT", sellable: 1 },

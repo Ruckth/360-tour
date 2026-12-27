@@ -57,18 +57,15 @@ export async function writeVoucherExpiry(ctx: MutationCtx, voucher: Voucher, now
     before, after, guestFact: { key: 'expired' }, actor: 'system', createdAt: now,
   });
   await markChaseStale(ctx, [voucher.customerId]);
-  return { paid: before.paid - after.paid, goodwill: before.goodwill - after.goodwill };
 }
 
 /** What an ended voucher lost: from its last end if that is written down, else what the end takes. */
-export async function lostValue(ctx: QueryCtx, voucher: Voucher) {
-  if (voucher.status !== 'expired') {
-    const before = balances(voucher), after = keptAfterEnd(voucher);
-    return before.paid - after.paid + before.goodwill - after.goodwill;
-  }
+export async function lostValue(ctx: QueryCtx, voucher: Voucher): Promise<Balances> {
+  const lost = (before: Balances, after: Balances) => ({ paid: before.paid - after.paid, goodwill: before.goodwill - after.goodwill });
+  if (voucher.status !== 'expired') return lost(balances(voucher), keptAfterEnd(voucher));
   const last = await readOrderProjection(ctx, () => ctx.db.query('voucherEntries')
     .withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'expire')).order('desc').first());
-  return last ? last.before.paid - last.after.paid + last.before.goodwill - last.after.goodwill : 0;
+  return last ? lost(last.before, last.after) : { paid: 0, goodwill: 0 };
 }
 
 type Edit = {
@@ -130,7 +127,7 @@ export const voucherWriter: AdjustmentWriter = {
             return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end }, fact: { key: 'extended', args: { date: end } } };
           }
           // The lost value comes back as goodwill: nobody paid for it again, so it can never be refunded.
-          const lost = await lostValue(ctx, voucher);
+          const taken = await lostValue(ctx, voucher), lost = taken.paid + taken.goodwill;
           const base = keptAfterEnd(voucher);
           return {
             base,

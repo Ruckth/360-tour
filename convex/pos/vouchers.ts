@@ -7,8 +7,9 @@ import { adjustmentRoute, bumpOrderCommerceRevision, readCommerceSettings } from
 import { readBudget, reserveWrites } from '../lib/readBudget';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { COMMERCE_LIMITS, isCredit, isVoucherAmount, voucherBlock, VOUCHER_SALE } from '../shared/commerce';
+import { addDays } from '../shared/dates';
 import { refuse } from '../shared/refuse';
-import { resortTodayIso } from '../shared/time';
+import { resortMidnight, resortTodayIso } from '../shared/time';
 import { containsVoucherCode } from '../shared/voucherCode';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { coversBranch, creditBranchId } from './private/creditSpend';
@@ -204,6 +205,7 @@ export const detail = staffQuery({
     const guest = customer && await reachReader(ctx, ctx.staff).customer(customer._id) ? { customerId: customer._id, name: customer.name } : null;
     const now = Date.now();
     const ended = voucherEnded(voucher, now);
+    const lost = ended ? await lostValue(ctx, voucher) : { paid: 0, goodwill: 0 };
     const stopped = voucher.status === 'disabled' || voucher.status === 'revoked';
     const live = !ended && !stopped;
     const fits: Record<(typeof EDITS)[number], boolean> = {
@@ -221,7 +223,7 @@ export const detail = staffQuery({
       voucherId: voucher._id, revision: voucher.revision, maskedCode: await voucherMask(ctx, voucher), branchName: branch?.name ?? '', state,
       faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt,
       name, guest,
-      lost: ended ? await lostValue(ctx, voucher) : 0,
+      lost: lost.paid + lost.goodwill,
       slip: live && !!code && canOpenSlip(ctx.staff, code, now), edits,
     };
   },
@@ -243,6 +245,35 @@ export const openSlip = staffMutation({
       code: code.code, amount: voucher.paidBalance + voucher.goodwillBalance, expiresAt: voucher.effectiveExpiresAt,
       name: (await voucherReceiver(ctx, voucher)).name, branchName: (await ctx.db.get(voucher.branchId))?.name ?? '',
     };
+  },
+});
+
+/** Ended vouchers one month's figure adds up; past it the figure says "more". */
+const MONTH_ROWS = 300;
+const month = v.object({ paid: v.number(), count: v.number(), more: v.boolean() });
+
+/**
+ * "Expired, unused": what guests paid for vouchers whose last day was in this month, or in the last one, and never
+ * used. One brought back counts no longer. It is a figure of its own: no VAT is written for it (docs/commerce/vouchers.md).
+ */
+export const expiredUnused = staffQuery({
+  capability: 'operations',
+  args: {},
+  returns: v.object({ thisMonth: month, lastMonth: month }),
+  handler: async ctx => {
+    const now = Date.now(), today = resortTodayIso(now);
+    const first = `${today.slice(0, 7)}-01`, before = `${addDays(first, -1).slice(0, 7)}-01`;
+    // A voucher ends at 00:00 after its last day, so the month's own first midnight belongs to the month before.
+    const endedIn = async (from: string, through: number) => {
+      const rows = (await Promise.all((['expired', 'active'] as const).map(status => ctx.db.query('vouchers')
+        .withIndex('by_status_and_effectiveExpiresAt', q => q.eq('status', status).gt('effectiveExpiresAt', resortMidnight(from)).lte('effectiveExpiresAt', through))
+        .take(MONTH_ROWS + 1)))).flat();
+      const paid = await Promise.all(rows.slice(0, MONTH_ROWS)
+        .filter(voucher => coversBranch(ctx.staff, voucher.branchId) && voucherEnded(voucher, now)).map(async voucher => (await lostValue(ctx, voucher)).paid));
+      const unused = paid.filter(amount => amount > 0);
+      return { paid: unused.reduce((sum, amount) => sum + amount, 0), count: unused.length, more: rows.length > MONTH_ROWS };
+    };
+    return { thisMonth: await endedIn(first, now), lastMonth: await endedIn(before, resortMidnight(first)) };
   },
 });
 
