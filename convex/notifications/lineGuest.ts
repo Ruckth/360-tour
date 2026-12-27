@@ -6,7 +6,7 @@ import type { QueryCtx } from '../_generated/server';
 import { internalAction, internalMutation, publicMutation, publicQuery, staffAction, staffQuery } from '../auth/model';
 import { stayByCapability, type GuestCapability } from '../bookings/model';
 import { runtimeEnv } from '../lib/env';
-import { enforceRateLimit, fetchLinePushQuota } from '../messaging/model';
+import { enforceRateLimit, fetchLinePushQuota, rateLimitReached } from '../messaging/model';
 import { getEffectiveSettings } from '../settings/model';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { lineCodeUrl } from '../shared/notifications/staff';
@@ -18,7 +18,7 @@ import { resendAfterBlock, stayLine } from './private/line/guest';
 import { bookingLink, contactChangedSince, createGuestCode, guestLineAllowed, lineAccountReady, lineBlocked } from './private/line/links';
 
 /** New codes one booking may have in an hour. */
-const CODES_AN_HOUR = 6;
+const CODES_AN_HOUR = 6, CODES_A_DAY = 10;
 
 const capability = v.union(v.object({ bookingId: v.string(), accessToken: v.string() }), v.object({ token: v.string() }));
 
@@ -55,7 +55,10 @@ export const makeCode = publicMutation({
 	handler: async (ctx, { page, locale }) => {
 		const found = await offered(ctx, page);
 		if (!found) refuse('refused', 'LINE updates are not available for this booking.');
+		const day = `line-code-day:${found.stay._id}`;
+		if (await rateLimitReached(ctx, day, CODES_A_DAY)) refuse('line_codes_day', 'No more codes for this booking today. Please try again tomorrow, or write to us.');
 		await enforceRateLimit(ctx, `line-code:${found.stay._id}`, CODES_AN_HOUR, 60 * 60_000);
+		await enforceRateLimit(ctx, day, CODES_A_DAY, 24 * 60 * 60_000);
 		const { text } = await createGuestCode(ctx, found.stay, locale);
 		return { url: lineCodeUrl(found.lineId, text), code: text };
 	},

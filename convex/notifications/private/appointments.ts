@@ -14,7 +14,7 @@ import {
 	appointmentBlocker, appointmentCustomer, appointmentLanguage, appointmentStay, coveredNow, isAppointmentMessage, isAppointmentNews, isLook, jobAppointment, jobByKey, jobKey, lookAgain,
 	newsOf, noteKnown, noteTold, opensAgain, personOf, scheduleStep, subjectJobs, tellings, wasTried,
 } from '../model';
-import type { Person } from './people';
+import { linkedApp, type Person } from './people';
 import { safely } from './safely';
 import { stayTimes } from './subjects';
 
@@ -52,11 +52,13 @@ async function daysAppointments(ctx: QueryCtx, appointment: Appointment, days?: 
 }
 
 export async function appointmentPerson(ctx: QueryCtx, appointment: Appointment, stay: Stay | null): Promise<Person> {
+	// The guest's own appointment on their stay: what they linked to the stay is theirs for it too.
+	const linked = stay && sameGuest(appointment, { guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, attendeeId: stay.customerId }) ? await linkedApp(ctx, stay) : undefined;
 	return {
 		name: appointment.guestName.trim(), phone: appointment.guestPhone.trim() || undefined, email: appointment.guestEmail?.trim() || undefined,
 		customerId: appointmentCustomer(appointment, stay), locale: await appointmentLanguage(ctx, appointment, stay),
 		zone: appointment.guestTimeZone ?? stay?.guestTimeZone ?? phoneZone(appointment.guestPhone),
-		own: appointment.source === 'whatsapp' || appointment.source === 'line' ? appointment.source : undefined,
+		own: linked ?? (appointment.source === 'whatsapp' || appointment.source === 'line' ? appointment.source : undefined),
 	};
 }
 

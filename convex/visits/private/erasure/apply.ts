@@ -1,6 +1,7 @@
 /** Changing one row: everything the rule names on the person's own rows, only their words on a row the owner ticked. */
 import type { Doc, Id, TableNames } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
+import { eraseGuestLine } from '../../../notifications/model';
 import { unlinkTag } from '../../../pos/model';
 import { answersLeftBy, askedAgain } from '../../../services/model';
 import { dropUnownedBytes } from '../fileRules';
@@ -152,6 +153,8 @@ export async function eraseWords(ctx: MutationCtx, subject: Subject, table: Tabl
   // Its number is how a chat is found again; the chat itself stays whose it is.
   if (table === 'conversations' && next.visitorId !== row.visitorId) next.visitorId = `erased:${row._id}`;
   if (whole && owner.is !== 'other' && (table === 'bookings' || table === 'appointments') && next.accessToken !== undefined) next.accessToken = `erased-${row._id}`;
+	// The stay was theirs after all: so is the LINE that was linked to it. One that stays somebody else's keeps it.
+	if (whole && owner.is !== 'other' && table === 'bookings') await eraseGuestLine(ctx, row._id);
   return save(ctx, subject, table, row, next);
 }
 

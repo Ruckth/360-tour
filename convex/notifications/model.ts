@@ -18,7 +18,7 @@ import { isKnownZone } from '../shared/notifications/zones';
 import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
-import { removeGuestLine } from './private/line/links';
+import { bookingLink, forgetLine, removeGuestLine } from './private/line/links';
 import { settingsRow } from './private/settingsRow';
 import { staffRefusal } from './private/staff/refusal';
 import { endEmailStop, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
@@ -28,6 +28,12 @@ import { whatsappReady } from './private/whatsappReady';
 export { notifyStaff, staffTold } from './private/staff/events';
 export { answerLinkCode } from './private/staff/webhook';
 export { forgetLine, lineStop } from './private/line/links';
+/** An erased guest's stay: its LINE link and codes go, and a stop noted for that LINE alone. */
+export async function eraseGuestLine(ctx: MutationCtx, bookingId: string) {
+	const link = await bookingLink(ctx, bookingId);
+	if (link) await forgetLine(ctx, link.lineUserId, link._id);
+	await removeGuestLine(ctx, bookingId);
+}
 export { lineReply } from './private/line/reply';
 export { whatsappAnswer, whatsappReady, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout };
 

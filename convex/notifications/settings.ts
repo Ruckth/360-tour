@@ -67,9 +67,10 @@ export const start = staffMutation({
 	capability: 'manageTeam', args: revision, returns: v.null(),
 	handler: async (ctx, { expectedRevision }) => {
 		const current = await settingsRow(ctx), { allowed } = await readConfig(ctx, current);
-		// With no app to send through, every message would fail and its guest land on the contact list.
-		const ready = await Promise.all(APPS.filter((id) => allowed[id]).map(async (id) => (await ADAPTERS[id]?.ready(ctx))?.ok));
-		if (!current?.on && !ready.includes(true)) refuse('no_app_ready', 'No app that is allowed is set up, so no message could be sent.');
+		// With no app to send through, every message would fail and its guest land on the contact list. LINE
+		// doesn't count: it only reaches guests who linked it.
+		const ready = await Promise.all(APPS.filter((id) => allowed[id] && id !== 'line').map(async (id) => (await ADAPTERS[id]?.ready(ctx))?.ok));
+		if (!current?.on && !ready.includes(true)) refuse('no_app_ready', 'Email or WhatsApp has to be set up and turned on first.');
 		return await write(ctx, expectedRevision, 'started', (row, now) => {
 			if (row?.on) refuse('refused', 'Sending is already on.');
 			return { on: true, since: now, paused: undefined };

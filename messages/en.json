@@ -1276,7 +1276,8 @@
       "qrLabel": "QR code to get updates on LINE",
       "typed": "Or send this code to us in LINE:",
       "once": "It works once, for 24 hours.",
-      "failed": "That didn’t work. Please try again in a moment."
+      "failed": "That didn’t work. Please try again in a moment.",
+      "limit": "No more codes for this booking today. Please try again tomorrow, or write to us."
     },
     "checkInLabel": "Check-in",
     "checkOutLabel": "Check-out",

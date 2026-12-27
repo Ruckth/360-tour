@@ -1,5 +1,6 @@
 import { api } from "convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { MessageCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
@@ -42,7 +43,7 @@ function LineCard({ page, linked, linkedAt, className }: { page: LinePage; linke
   // The button they pressed is gone: a keyboard or screen reader goes on from what took its place.
   useEffect(() => { if (made) panel.current?.focus(); }, [made]);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"failed" | "limit" | null>(null);
   // Their code arrived in our chat: the code has done its work.
   if (made && linked && (!made.whileLinked || linkedAt !== made.since)) {
     setMade(null);
@@ -52,13 +53,14 @@ function LineCard({ page, linked, linkedAt, className }: { page: LinePage; linke
   async function press() {
     if (busy) return;
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const next = await makeCode({ page, locale });
       setSwitched(false);
       setMade({ ...next, whileLinked: linked, since: linkedAt });
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      const code = err instanceof ConvexError ? (err.data as { code?: string }).code : undefined;
+      setFailed(code === "line_codes_day" ? "limit" : "failed");
     } finally {
       setBusy(false);
     }
@@ -91,7 +93,7 @@ function LineCard({ page, linked, linkedAt, className }: { page: LinePage; linke
           {t(linked ? "another" : "button")}
         </Button>
       )}
-      {failed ? <p role="alert" className="mt-3 text-sm text-destructive">{t("failed")}</p> : null}
+      {failed ? <p role="alert" className="mt-3 text-sm text-destructive">{t(failed)}</p> : null}
     </section>
   );
 }

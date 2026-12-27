@@ -839,3 +839,75 @@ describe('appointments', () => {
 		expect(pushes.map((push) => push.text)).toEqual([expect.stringContaining('cancelled')]);
 	}, 60_000);
 });
+
+describe('a LINE linked to the booking is the guest’s own app', () => {
+	const usual = config();
+	const newDates = async (world: Pick<World, 'admin' | 'read' | 'settle' | 'guest'>, bookingId: Id<'bookings'>) => {
+		await world.admin.mutation(api.bookings.commands.editBooking.editBooking, {
+			bookingId, ...world.guest, guestName: 'Emma Sample', guestEmail: 'guest@example.com', checkIn: day(5), checkOut: day(10), expectedRevision: (await world.read(bookingId)).revision ?? 0,
+		});
+		await world.settle();
+	};
+	/** The shipped order: WhatsApp, then email, then LINE. */
+	const shipped = (ownFirst: boolean) => config({ confirmed: { on: true }, changed: { on: true }, booked: { on: true }, moved: { on: true } }, {
+		allowed: { whatsapp: false, email: true, line: true }, ownFirst,
+		usual: { ...usual.usual, guest: { order: ['whatsapp', 'email', 'line'], use: { whatsapp: 'turn', email: 'turn', line: 'turn' } } },
+	});
+
+	it.each([[true, 2, 0], [false, 0, 2]] as const)('own app first %s: new dates and a moved massage, %i on LINE and %i by email', async (ownFirst, onLine, byEmail) => {
+		const made = await spa({ config: shipped(ownFirst) }), world = { ...made, ...fakeLine(), ...guests(made) }, { stay, link, confirm, pushes, mails } = world;
+		const mine = await stay({ guestEmail: 'guest@example.com', checkIn: day(5), checkOut: day(9) });
+		await confirm(mine.id);
+		await link(mine.page, 'Ua');
+		const massage = await world.desk(6, '14:00', { bookingId: mine.id, guestName: 'Emma Sample' });
+		await later(world);
+		const before = [pushes.length, mails().length];
+		await newDates(world, mine.id);
+		await world.settle();
+		await world.move(massage, 6, '16:00');
+		await later(world);
+		expect([pushes.length - before[0], mails().length - before[1]]).toEqual([onLine, byEmail]);
+	}, 60_000);
+
+	it('passes to email only when LINE does not take it, and ends with the link', async () => {
+		const world = await setup({ config: shipped(true) }), { stay, link, confirm, pushes, mails, line, t } = world;
+		const mine = await stay({ guestEmail: 'guest@example.com', checkIn: day(5), checkOut: day(9) });
+		await link(mine.page, 'Ua');
+		line.does = ['refuse'];
+		await confirm(mine.id);
+		await later(world);
+		expect([pushes.length, mails().length]).toEqual([1, 1]);
+		await t.run(async (ctx) => { for (const row of await ctx.db.query('lineLinks').collect()) await ctx.db.patch(row._id, { endedAt: Date.now() }); });
+		await newDates(world, mine.id);
+		await later(world);
+		expect([pushes.length, mails().length]).toEqual([1, 2]);
+	}, 60_000);
+});
+
+describe('one booking page cannot use up the month', () => {
+	it('tells the LINE that lost the updates at most once a day', async () => {
+		const world = await setup(), { stay, link, confirm, pushes, t } = world;
+		const mine = await stay();
+		await confirm(mine.id);
+		const moved = () => pushes.filter((push) => push.text.includes('another LINE')).length;
+		for (const who of ['Ua', 'Ub', 'Ua']) await link(mine.page, who);
+		expect(moved()).toBe(1);
+		// A day later.
+		await t.run(async (ctx) => { for (const row of await ctx.db.query('lineLinks').collect()) if (row.movedNoticeAt) await ctx.db.patch(row._id, { movedNoticeAt: row.movedNoticeAt - 25 * 60 * 60_000 }); });
+		await link(mine.page, 'Ub');
+		expect(moved()).toBe(2);
+	});
+
+	it('makes at most ten codes a day for it', async () => {
+		const world = await setup(), { stay, code } = world;
+		const mine = await stay();
+		for (let made = 0; made < 10; made++) {
+			if (made === 6) vi.setSystemTime(Date.now() + 61 * 60_000);
+			await code(mine.page);
+		}
+		vi.setSystemTime(Date.now() + 61 * 60_000);
+		await expect(code(mine.page)).rejects.toMatchObject({ data: { code: 'line_codes_day' } });
+		vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+		await code(mine.page);
+	});
+});

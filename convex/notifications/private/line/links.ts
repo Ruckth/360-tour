@@ -151,8 +151,10 @@ export async function redeemGuestCode(ctx: MutationCtx, code: string, chat: { li
 	await ctx.db.patch(row._id, { usedAt: now });
 	if (!await messagesGo(ctx, stay)) return { text: words.off };
 	const holder = await holderOf(ctx, stay);
+	// Links of the last day, this one included: whether the LINE before was already told.
+	const lately = [await bookingLink(ctx, row.ownerId), ...await ctx.db.query('lineLinks').withIndex('by_owner', (q) => q.eq('ownerType', 'booking').eq('ownerId', row.ownerId).gt('endedAt', now - DAY_MS)).take(RECENT)];
 	for (let link = await bookingLink(ctx, row.ownerId); link; link = await bookingLink(ctx, row.ownerId)) await ctx.db.patch(link._id, { endedAt: now });
-	await ctx.db.insert('lineLinks', {
+	const linkId = await ctx.db.insert('lineLinks', {
 		ownerType: 'booking', ownerId: row.ownerId, lineUserId: chat.lineUserId, ...(chat.accountId ? { accountId: chat.accountId } : {}),
 		linkedAt: now, contact: row.contact, locale: row.locale,
 	});
@@ -164,6 +166,9 @@ export async function redeemGuestCode(ctx: MutationCtx, code: string, chat: { li
 	if (!holder || holder.lineUserId === chat.lineUserId) return { text: words.linked };
 	const stopped = await stopOf(ctx, 'line', holder.lineUserId);
 	if (stopped && stopped.at >= holder.yes) return { text: words.linked };
+	// Told once a day at most: whoever takes turns with two LINE accounts can't use up the month's messages.
+	if (lately.some((link) => (link?.movedNoticeAt ?? 0) > now - DAY_MS)) return { text: words.linked };
+	await ctx.db.patch(linkId, { movedNoticeAt: now });
 	const text = LINE_ANSWERS[holder.locale ?? stay.guestLocale ?? row.locale ?? 'en'].moved;
 	return { text: words.linked, moved: { to: holder.lineUserId, ...(holder.accountId ? { accountId: holder.accountId } : {}), text } };
 }
