@@ -20,6 +20,9 @@ crons.interval('expire pending staff approvals', { minutes: 1 }, internal.pos.st
 crons.cron('queue pre-arrival emails', '0 2 * * *', internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival' });
 crons.cron('queue review emails', '0 2 * * *', internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review' });
 crons.interval('recover messaging turns', { minutes: 1 }, internal.messaging.worker.recover, {});
+// 00:02 Asia/Bangkok, before the nightly jobs that read balances: gift vouchers whose last day was yesterday end, in the ledger too.
+// Checkout refuses an ended voucher from midnight on its own, so a late run never lets one be spent.
+crons.cron('expire gift vouchers', '2 17 * * *', internal.pos.vouchers.expireVouchers, {});
 // 00:15 Asia/Bangkok: queued customer value rows, rows whose held stay ended, and the 100 least recently computed.
 crons.cron('refresh customer value', '15 17 * * *', internal.pos.customerValue.refreshNightly, {});
 // 00:20 Asia/Bangkok: queued To chase rows, rows whose package or voucher entered the 14-day window or ended, and the 100 least recently computed.
