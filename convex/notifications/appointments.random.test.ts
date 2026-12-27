@@ -96,7 +96,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 	const clock = (at: number) => new Date(at + 7 * 3_600_000).toISOString().slice(8, 16).replace('T', ' ');
 	const note = (text: string) => log.push(`${clock(Date.now())} ${text}`);
 	const fail = (text: string) => { wrong.push(text); note(`!! ${text}`); };
-	const reminders = chance(0.25), seen = { mails: world.mails().length, jobs: new Set<string>() };
+	const reminders = chance(0.25), seen = { takes: provider.takes.length, jobs: new Set<string>() };
 	const people = {
 		guest: { guestName: 'Sample Guest', guestPhone: '+66810000001', guestEmail: 'guest@example.com' },
 		other: { guestName: 'Other Person', guestPhone: '+66810000002', guestEmail: 'other@example.com' },
@@ -118,8 +118,12 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 				marks: { customer: row.attendeeId, phone: row.guestPhone.replace(/\D/g, ''), email: row.guestEmail ?? '' },
 			});
 		}
-		for (const mail of world.mails().slice(seen.mails)) read(mail);
-		seen.mails = world.mails().length;
+		for (const { mail, again } of provider.takes.slice(seen.takes)) {
+			// Asked once more, as no answer came: one email, but what it says is said to whoever has the visit by then.
+			if (again) for (const line of listed(mail.text)) for (const visit of visits) { if (visit.service === line.service) visit.facts.push({ on: kindOf(mail.subject) !== 'dropped', at: line.at, marks: visit.marks }); }
+			else read(mail);
+		}
+		seen.takes = provider.takes.length;
 		// The owner sends no confirmation: they know of it from booking it.
 		for (const { job, id } of off) {
 			const visit = visits.find((item) => item.id === id);

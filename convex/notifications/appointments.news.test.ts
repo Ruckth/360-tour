@@ -295,6 +295,20 @@ describe('a contact that changes while the email is on its way', () => {
 		expect(heard()).toEqual(['booked 14:00']);
 	});
 
+	it('a customer linked after the attempt that may have arrived has not heard it through that one', async () => {
+		const { desk, details, link, provider, wait, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		provider.does = 'lose';
+		await wait(5);
+		provider.does = 'busy';
+		await link(id, 'Saved Guest');
+		await wait(30);
+		provider.does = 'accept';
+		await details(id, other);
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'booked other@example.com 14:00']);
+	});
+
 	it('Send again turns out to be for somebody else by then: they get their own', async () => {
 		const { desk, move, details, again, provider, wait, gathered, heard } = await world({});
 		const id = await desk(2, '14:00');

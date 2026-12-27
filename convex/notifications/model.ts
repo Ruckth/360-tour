@@ -159,9 +159,6 @@ export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, r
 const AGAIN = new Set(['recipient_changed', 'paused', 'reopened', 'rewrite']);
 export const counts = (item: Job['tries'][number]) => (item.state !== 'failed' && item.state !== 'skipped') || !AGAIN.has(item.code ?? '');
 
-/** Codes of a try that ended before its app was asked once more: what it had said by then is all it said. */
-const UNASKED = new Set([...AGAIN, 'stay_ineligible']);
-
 /** Whether an app really took it, or was asked to. */
 export const wasTried = (job: Job) => job.tries.some((item) => counts(item) && item.state !== 'skipped');
 
@@ -187,7 +184,6 @@ export async function finishTry(
 	if (!job || !current || !isNews(current.state, result.state)) return;
 	const tries = job.tries.map((item, i) => i === index ? { app: item.app, at: item.at, ...result } : item);
 	const arrived = result.state === 'sent' || result.state === 'delivered' || result.state === 'read';
-	if (job.told && current.state === 'sending' && !UNASKED.has(result.code ?? '')) await ctx.db.patch(jobId, { told: await asReached(ctx, job.told, index) });
 	// `unsure` and then failed: it did not arrive after all, so another app may still tell them. Not after staff
 	// sent an ended message once more (`sending` in an ended job): that was only that one.
 	if (job.state === 'trying' || (job.state === 'unsure' && result.state === 'failed' && current.state !== 'sending')) {
@@ -399,11 +395,20 @@ export async function noteTold(ctx: MutationCtx, jobId: Id<'notificationJobs'>, 
 	await ctx.db.patch(jobId, { told: [...before, ...told] });
 }
 
-/** Who a try reached: its app was asked until now, so a contact put right or a customer linked since it started is still the same guest. */
-const asReached = async (ctx: Read, told: readonly Told[], by: number) => await Promise.all(told.map(async (item): Promise<Told> => {
-	const appointment = item.by === by ? await ctx.db.get(item.id) : null, who = appointment ? guestMarks(appointment) : [];
-	return isSamePerson(item.who ?? [], who) ? { ...item, who } : item;
-}));
+/**
+ * What the last attempt of a try came to, for an app that is asked more than once: with a `lost` answer it may have
+ * arrived, otherwise it did not. When it is asked `again` it tells whoever has the appointment by now.
+ */
+export async function noteAttempt(ctx: MutationCtx, jobId: Id<'notificationJobs'>, by: number, { lost, again }: { lost: boolean; again: boolean }, now: number) {
+	const job = await ctx.db.get(jobId);
+	if (!job?.told) return;
+	const told = await Promise.all(job.told.map(async (item): Promise<Told[]> => {
+		if (item.by !== by || item.heard) return [item];
+		const appointment = again ? await ctx.db.get(item.id) : null;
+		return [...(lost ? [{ ...item, heard: true }] : []), ...(appointment ? [{ ...item, who: guestMarks(appointment), told: now }] : [])];
+	}));
+	await ctx.db.patch(jobId, { told: told.flat() });
+}
 
 /** They booked it themselves, so with no message to say so they still know: as written down here, unless they were told something else before. */
 export async function noteKnown(ctx: MutationCtx, jobId: Id<'notificationJobs'>, covers: readonly Cover[], now: number) {
