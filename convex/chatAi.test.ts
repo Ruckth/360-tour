@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import { askedOf, claudeSays, stubClaude } from "./testing/claude.test-support";
 import { getResortRealityDisclosure } from "./shared/conciergeCopy";
+import { handoffAcceptedReply } from "./shared/handoffCopy";
 import { resortTodayLine } from "./concierge/prompt";
 import schema from "./schema";
 
@@ -77,6 +78,23 @@ describe("reply outcome evidence", () => {
 });
 
 describe("concierge without AI credentials", () => {
+  it("a key Claude refuses: the guest reads a plain sentence and the team gets the chat", async () => {
+    stubClaude();
+    const fetchMock = vi.fn(async () => Response.json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const t = convexTest(schema, modules);
+      const sessionId = await createWebSession(t);
+      const result = await respondTest(t, { guestToken: fixtureGuestToken, sessionId, userMessage: "Do you have Wi-Fi?" });
+      expect(result).toMatchObject({ outcome: "needs_staff", response: handoffAcceptedReply("en", null) });
+      expect((await t.run(ctx => ctx.db.get(sessionId)))?.inboxState).toBe("needs_staff");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(["line", "facebook", "instagram", "whatsapp"] as const)("[%s] admits missing verified information and cannot claim a committed booking", async channel => {
     vi.stubEnv("ANTHROPIC_API_KEY", "");
     try {
