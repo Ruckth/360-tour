@@ -34,6 +34,10 @@ Stock › Valuation › Margins reads a monthly rollup that a one-time backfill 
 
 Orders › Returned starts at the orders marked as returned or refunded. Orders from before the mark have none, so after the deploy that added it run the internal `pos/returnedOrders:backfill` mutation once with `{}`. It goes through every order in batches, schedules its own next batch and only adds marks, so it is safe while people work and safe to run again. Until it has finished, Returned reads the orders as before and shows the same rows.
 
+## Marking low stock
+
+Stock › Low stock and Today's low-stock number read the reorder points marked low. Points saved before the mark have none, so after the deploy that added it run the internal `commerce/stockLowMarks:backfill` mutation once with `{}`. It goes through every reorder point in batches, schedules its own next batch and is safe while people work and safe to run again. A branch keeps checking every point, as before, until all of its points are marked. A Low stock list that is open at that moment starts again from its first page.
+
 ## Imported staff names
 
 New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. Stock can still find a grant by email when it has no name.

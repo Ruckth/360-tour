@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
+import { reorderAlert } from '../../shared/commerce/stock';
 import { readBinPositions } from './stockAvailability';
 import { addNewStockToOpenCount } from './stockCountLines';
 import { prepareStockExpansionMovement } from './stockExpansionLedger';
@@ -68,6 +69,21 @@ export async function readIncomingUnits(ctx: QueryCtx, branchId: Id<'branches'>,
 export function readReorderPoint(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
   return stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
     q.eq('branchId', branchId).eq('variantId', variantId)).unique());
+}
+
+/** Low stock's rule: a set reorder point, a balance row and units at or under the point (out and below zero too). */
+export function isLowAt(onHand: number | undefined, reorderPoint: number | undefined) {
+  return onHand !== undefined && reorderPoint !== undefined && reorderAlert(onHand, reorderPoint) !== null;
+}
+
+/** Keeps the point's Low stock mark; call in the mutation that writes the balance's units. */
+export async function markLowStock(ctx: MutationCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>, onHand: number) {
+  const point = await readReorderPoint(ctx, branchId, variantId);
+  if (!point) return;
+  const low = isLowAt(onHand, point.quantity);
+  if (point.low === low) return;
+  reserveWrites(ctx, 1);
+  await ctx.db.patch(point._id, { low });
 }
 
 export function normalizeStockFilter(value: string | undefined, max: number, label: string) {
@@ -165,6 +181,7 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
     reserveWrites(ctx, 1);
     if (stock) await ctx.db.patch(stock._id, patch);
     else await ctx.db.insert('stockLevels', { branchId, variantId, productId, ...patch });
+    if (delta || !stock) await markLowStock(ctx, branchId, variantId, after);
   }
 
   const actorLabel = stockActorLabel(actor, input.actorLabel);

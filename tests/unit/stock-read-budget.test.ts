@@ -470,35 +470,36 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     const duringCount = await untrackedReceipt('COUNT');
     const trackedDuringCount = await trackedReceipt('B');
 
-    // Full 50-line receipt budget proof (<= 350 docs read, <= 275 ranges, <= 350 writes). Each line that adds stock
-    // checks for an open count round at the branch (1 range, no document when none is open), hence 225 + 50 ranges.
+    // Full 50-line receipt budget proof (<= 350 docs read, <= 325 ranges, <= 350 writes). Each line that adds stock
+    // checks for an open count round at the branch (1 range, no document when none is open) and reads the item's
+    // reorder point to keep its Low stock mark (1 range), hence 225 + 50 + 50 ranges.
     expect(receiptStats.documents, '50-line receipt docs read').toBeLessThanOrEqual(350);
-    expect(receiptStats.ranges, '50-line receipt ranges').toBeLessThanOrEqual(275);
+    expect(receiptStats.ranges, '50-line receipt ranges').toBeLessThanOrEqual(325);
     expect(receiptStats.writes, '50-line receipt writes').toBeLessThanOrEqual(350);
 
     // 50 tracked lines, one new lot each, with tracking on and every lot recorded. Each lot entry adds a bounded core cost
     // (tracking/lot reads, lot, lot balance and lot movement writes); PURCHASING_MAX_RECEIPT_LOTS caps entries at 100.
-    // Documented bound: the untracked gate (350 docs, 275 ranges, 350 writes) plus 5 ranges and 3 writes per lot entry,
-    // rounded: <= 350 docs read, <= 550 ranges, <= 500 writes.
+    // Documented bound: the untracked gate (350 docs, 325 ranges, 350 writes) plus 5 ranges and 3 writes per lot entry,
+    // rounded: <= 350 docs read, <= 600 ranges, <= 500 writes.
     expect(trackedStats.lotMovements, 'every tracked line keeps its lot evidence').toBeGreaterThanOrEqual(50);
     expect(trackedStats.documents, '50-line tracked receipt docs read').toBeLessThanOrEqual(350);
-    expect(trackedStats.ranges, '50-line tracked receipt ranges').toBeLessThanOrEqual(550);
+    expect(trackedStats.ranges, '50-line tracked receipt ranges').toBeLessThanOrEqual(600);
     expect(trackedStats.writes, '50-line tracked receipt writes').toBeLessThanOrEqual(500);
 
     // While a whole-branch count is open, each line also reads the branch's open-round marker (never the round document,
     // which counters write) and looks up its count line (+1 range, +2 docs). Items the round already lists write nothing
-    // more. Bound: <= 450 docs, <= 325 ranges, <= 350 writes. Measured: 308 docs, 312 ranges, 309 writes.
+    // more. Bound: <= 450 docs, <= 375 ranges, <= 350 writes. Measured: 308 docs, 362 ranges, 309 writes.
     expect(duringCount.documents, '50-line receipt during a count docs read').toBeLessThanOrEqual(450);
-    expect(duringCount.ranges, '50-line receipt during a count ranges').toBeLessThanOrEqual(325);
+    expect(duringCount.ranges, '50-line receipt during a count ranges').toBeLessThanOrEqual(375);
     expect(duringCount.writes, '50-line receipt during a count writes').toBeLessThanOrEqual(350);
 
     // Worst case: every line is a new lot of a new item, so each one also reads the marker, its lot movement, its lot's
     // line, the item's found lots and the lot balance, and adds a pending count line; the round is never written
-    // (+5 ranges, +4 docs, +1 write per line). Bound: the tracked gate plus that: <= 550 docs, <= 800 ranges, <= 550 writes.
-    // Measured: 458 docs, 762 ranges, 509 writes.
+    // (+5 ranges, +4 docs, +1 write per line). Bound: the tracked gate plus that: <= 550 docs, <= 850 ranges, <= 550 writes.
+    // Measured: 458 docs, 812 ranges, 509 writes.
     expect(trackedDuringCount.pendingCountLines, 'every new lot joins the open whole-branch round').toBe(trackedStats.pendingCountLines + 50);
     expect(trackedDuringCount.documents, '50-line tracked receipt during a count docs read').toBeLessThanOrEqual(550);
-    expect(trackedDuringCount.ranges, '50-line tracked receipt during a count ranges').toBeLessThanOrEqual(800);
+    expect(trackedDuringCount.ranges, '50-line tracked receipt during a count ranges').toBeLessThanOrEqual(850);
     expect(trackedDuringCount.writes, '50-line tracked receipt during a count writes').toBeLessThanOrEqual(550);
 
     // One scheduled prepare run: at most 100 source rows and about 100 lines (one item's lots can carry it past).
@@ -595,10 +596,10 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       const after = (await ctx.db.get(postStats.sessionId))!;
       return { ...stats, posted: after.postedLines - before.postedLines, budgetRanges: readBudget(wrapped).ranges };
     });
-    // The untracked receipt gate plus about 1 range and 2 writes per line. Measured: 260 docs, 314 ranges, 409 writes
-    // (off: 207, 263, 309). Bound: <= 400 docs, <= 350 ranges, <= 450 writes.
+    // The untracked receipt gate plus about 1 range and 2 writes per line. Measured: 260 docs, 364 ranges, 409 writes
+    // (off: 207, 313, 309). Bound: <= 400 docs, <= 400 ranges, <= 450 writes.
     expect(valuedReceipt.documents, 'valued 50-line receipt docs read').toBeLessThanOrEqual(400);
-    expect(valuedReceipt.ranges, 'valued 50-line receipt ranges').toBeLessThanOrEqual(350);
+    expect(valuedReceipt.ranges, 'valued 50-line receipt ranges').toBeLessThanOrEqual(400);
     expect(valuedReceipt.writes, 'valued 50-line receipt writes').toBeLessThanOrEqual(450);
     // Reads stay inside the plain page gate, far from the page's stop (1,000 ranges); each count movement writes 2 more.
     // Measured: 29 lines in 381 ranges, 284 docs, 190 writes. Bound: <= 600 ranges, <= 500 docs, <= 300 writes.

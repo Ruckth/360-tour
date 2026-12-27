@@ -24,6 +24,7 @@ import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared
 import { BARCODE_MAX_LENGTH, looksLikeBarcode, normalizeBarcode, sameBarcode } from '../shared/commerce/barcode';
 import { duplicateBarcode, findVariantsByBarcode, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
 import { activeStockVariants, byCodeOrder, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
+import { lowStockMarked } from './private/stockToday';
 import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { writeReorderPoint } from './private/reorderPoint';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
@@ -177,8 +178,11 @@ export const listBalances = staffQuery({
       stockError('STOCK_FILTER_CONFLICT', 'Choose item search, Low stock or Needs recount.');
     }
     if (lowOnly) {
-      const result = budgetPage(ctx, await ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
-        q.eq('branchId', branchId)).paginate(options));
+      // Only the low items, once every point carries its mark; the row checks below stay for archived items.
+      const points = ctx.db.query('stockReorderPoints');
+      const result = budgetPage(ctx, await (await lowStockMarked(ctx, branchId)
+        ? points.withIndex('by_branchId_and_low_and_variantId', q => q.eq('branchId', branchId).eq('low', true))
+        : points.withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId))).paginate(options));
       const page = await Promise.all(result.page.map(async reorderPoint => {
         if (reorderPoint.quantity === undefined) return null;
         const balance = await readStockLevel(ctx, branchId, reorderPoint.variantId);
