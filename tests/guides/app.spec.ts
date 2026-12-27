@@ -340,7 +340,18 @@ for (const [name, size] of Object.entries({ computer: { width: 1280, height: 800
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Take broken or lost items out of stock" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog", { name: "Take broken or lost items out of stock" })).toBeVisible();
+    const guide = page.getByRole("dialog", { name: "Take broken or lost items out of stock" });
+    await expect(guide).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await guide.getByRole("button", { name: "Close" }).click();
+    await expect(button).toBeFocused();
+    // A press elsewhere, Tab and a second press on the button all put the list away.
+    for (const leave of [() => page.mouse.click(5, size.height - 5), () => page.keyboard.press("Tab"), () => button.click()]) {
+      await button.click();
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      await leave();
+      await expect(menu).toHaveCount(0);
+    }
   });
 }
 

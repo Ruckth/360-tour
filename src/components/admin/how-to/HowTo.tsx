@@ -1,5 +1,5 @@
 import { CirclePlay } from "lucide-react";
-import { useRef, useState, type ComponentType, type RefObject } from "react";
+import { useCallback, useRef, useState, type ComponentType, type RefObject } from "react";
 import { guidesOn, type GuideId } from "convex/shared/guides/list";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { warmFrame } from "./frame-files";
 
 type DialogProps = { guide: string; start?: number; onClose: () => void };
-type MenuProps = { guides: GuideId[]; button: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; onPick: (guide: GuideId) => void };
+type MenuProps = { guides: GuideId[]; button: RefObject<HTMLButtonElement | null>; onClose: () => void; onPick: (guide: GuideId) => void };
 let loaded: ComponentType<DialogProps> | undefined, loadedMenu: ComponentType<MenuProps> | undefined;
 /** The player, its guides and the locked frame all arrive when somebody first wants them: the page carries this button only. */
 const load = () => import("./HowToDialog").then(({ default: Loaded }) => { loaded = Loaded; });
@@ -27,6 +27,7 @@ export function HowTo({ page }: { page: string }) {
 export function HowToButton({ guides }: { guides: GuideId[] }) {
   const { howTo } = useStaffAccess(), [state, setState] = useState<"closed" | "loading" | "open" | "failed">("closed");
   const [guide, setGuide] = useState(guides[0]!), [listed, setListed] = useState(false), [, setArrived] = useState(false), pressed = useRef<HTMLButtonElement>(null);
+  const unlist = useCallback(() => setListed(false), []);
   if (!howTo) return null;
   const several = guides.length > 1;
   const open = (id: GuideId) => {
@@ -51,7 +52,7 @@ export function HowToButton({ guides }: { guides: GuideId[] }) {
         onClick={(event) => { event.currentTarget.focus(); if (several) toggleList(); else open(guides[0]!); }}>
         {state === "loading" ? <Spinner aria-hidden className="size-4" /> : <CirclePlay aria-hidden className="size-4" />}How to
       </Button>
-      {Menu && listed ? <Menu guides={guides} button={pressed} open={listed} onOpenChange={setListed} onPick={open} /> : null}
+      {Menu && listed ? <Menu guides={guides} button={pressed} onClose={unlist} onPick={open} /> : null}
       {Loaded ? <Loaded guide={guide} start={0} onClose={() => setState("closed")} /> : null}
     </>
   );

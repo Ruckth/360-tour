@@ -1,7 +1,7 @@
 import type { SceneMaker } from "./scene";
 
 /** The message files a screen reads its words from (messages/<name>/en.json and th.json). Screens with fixed English need none. */
-export type TextFile = "commerce";
+type TextFile = "commerce";
 type Entry = { texts: readonly TextFile[]; load: () => Promise<SceneMaker> };
 const stock = (load: Entry["load"]): Entry => ({ texts: ["commerce"], load });
 
