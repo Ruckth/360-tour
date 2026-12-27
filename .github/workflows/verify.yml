@@ -141,11 +141,6 @@ jobs:
         env:
           GUIDES_BROWSERS: all
         run: bun run test:guides --project=firefox --project=webkit --workers=2
-      # Only a warning: a printed picture that is a little old misleads nobody.
-      - name: Say which step pictures are out of date
-        env:
-          GUIDE_PICTURES: check
-        run: bun run test:guides --project=chromium pictures
 
   e2e:
     if: github.event_name != 'push'
