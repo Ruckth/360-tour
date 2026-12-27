@@ -64,4 +64,5 @@ it("every model export has a user in another domain", () => {
   const found = inspect();
   expect(found.length).toBeGreaterThan(5);
   expect(found.filter(({ unused }) => unused.length)).toEqual([]);
-});
+  // Reads every backend file, 3 to 4 seconds alone: on a busy machine that passes the usual limit.
+}, 30_000);

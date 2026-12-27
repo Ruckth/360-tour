@@ -1,8 +1,8 @@
 import { defaultLocale, locales, type Locale } from "../i18n/routing";
 
 /**
- * Public pages every visitor sees the same way, kept on Vercel's CDN so a visit never waits for a server
- * to start. Nothing is shared by default. A loader marks its answer (SHARED_ANSWER_HEADER) once every read
+ * Public pages every visitor sees the same way, and the empty staff shell, kept on Vercel's CDN so a visit
+ * never waits for a server to start. Nothing is shared by default. A loader marks its answer (SHARED_ANSWER_HEADER) once every read
  * behind it succeeded, and `sharedResponses` (server.ts, around the whole server entry) turns the mark into
  * caching headers only for a plain 200 to a listed page, or to a server function a listed page calls.
  * Everything else keeps `private, no-store`.
@@ -27,14 +27,21 @@ const PAGE = "/(?:services|experiences|terms|privacy|trip|rooms/[a-z0-9-]+)";
 const SHARED_PATH = `^(?:/(?:${translated.join("|")}))?(?:/|${PAGE})?$`;
 const sharedPath = new RegExp(SHARED_PATH);
 
+/**
+ * A staff page's server HTML holds no one's data: Clerk's server check is skipped for it (start.ts), so it
+ * is the same empty shell for everybody, and the browser finds the session. A redirect or a missing page is
+ * not a 200, so it is never stored.
+ */
+const sharedShell = /^\/admin(?:\/[^/]+)*$/;
+
 /** Whether a path belongs to a listed page, in any language. */
 export const sharedPathname = (pathname: string) => sharedPath.test(pathname);
 
-/** A listed page without a query. A query can change the page, or carry something personal. */
+/** A listed page or staff shell without a query. A query can change the page, or carry something personal. */
 export function isSharedPageRequest(request: Request): boolean {
   if (request.method !== "GET" && request.method !== "HEAD") return false;
   const url = URL.parse(request.url);
-  return url !== null && url.search === "" && sharedPathname(url.pathname);
+  return url !== null && url.search === "" && (sharedPathname(url.pathname) || sharedShell.test(url.pathname));
 }
 
 /** The browser's own call to a server function; any other caller gets a different answer format. */
@@ -71,6 +78,8 @@ function sharedHeaders(content: string, clearable: boolean): Record<string, stri
   };
 }
 
+const TRACE_TAGS = /<meta name="(?:sentry-trace|baggage)" content="[^"]*"\/>/g;
+
 type Fetch<A extends unknown[]> = (request: Request, ...rest: A) => Response | Promise<Response>;
 
 /** Wraps the whole server entry, so it judges the final answer: its status and any cookie set on the way. */
@@ -85,12 +94,18 @@ export function sharedResponses<A extends unknown[]>(entry: { fetch: Fetch<A> },
       const shared = response.status === 200 && SHARED_CONTENT.includes(content) &&
         !headers.has("set-cookie") && !request.headers.has("authorization") &&
         (isSharedPageRequest(request) || isSharedDataRequest(request));
+      let body: BodyInit | null = response.body;
       if (shared) {
+        // With error reporting on, each answer names its own trace (Sentry). A stored shell names none.
+        if (sharedShell.test(URL.parse(request.url)!.pathname)) {
+          body = (await response.text()).replace(TRACE_TAGS, "");
+          headers.delete("content-length");
+        }
         // Clerk notes each caller's sign-in state on server-function answers.
         for (const name of [...headers.keys()]) if (name.startsWith("x-clerk-")) headers.delete(name);
         for (const [name, value] of Object.entries(sharedHeaders(content, options.clearable()))) headers.set(name, value);
       }
-      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+      return new Response(body, { status: response.status, statusText: response.statusText, headers });
     },
   };
 }

@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { maskContact, type MaskedContact } from "convex/shared/phone";
+import { maskContact, type MaskedContact } from "convex/shared/phoneText";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import { SearchBox, useDebounced } from "@/components/admin/admin-bulk";
