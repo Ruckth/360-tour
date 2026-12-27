@@ -50,8 +50,12 @@ function dice(seed: number) {
 }
 
 type Marks = { customer?: string; phone: string; email: string };
-/** The guest who was told is still the one who has it: one of the three is the same, and they are not two customers. */
-const isSame = (a: Marks, b: Marks) => !(a.customer && b.customer && a.customer !== b.customer) && (a.customer !== undefined && a.customer === b.customer || a.phone === b.phone || a.email !== '' && a.email === b.email);
+/** The guest who was told is still the one who has it: the same phone and email, or one of the three is the same and they are not two customers. `kept`: what is left of a customer after the merges. */
+function isSame(a: Marks, b: Marks, kept: (customer: string) => string) {
+	if (a.phone === b.phone && a.email === b.email) return true;
+	if (a.customer && b.customer) return kept(a.customer) === kept(b.customer);
+	return a.phone === b.phone || a.email !== '' && a.email === b.email;
+}
 /** What a guest knows of an appointment from one moment on: on at this start, or off. `text`: from this WhatsApp message. */
 type Fact = { on: boolean; at: number; marks: Marks; text?: Text };
 /** A WhatsApp message, the job it is for, and what Meta said of it since. */
@@ -81,11 +85,7 @@ async function newWorld(onBoth: boolean) {
 		const ranged = name === DEPOSIT ? { rangedPrice: { minimum: price, maximum: price + 10_000, deposit: 30_000, conditions: 'Oil.' } } : {};
 		services.push(await made.service(name.toLowerCase().replace(' ', '-'), name, { price, ...ranged }));
 	}
-	const customers = await made.t.run(async (ctx) => {
-		const customer = (name: string) => ctx.db.insert('customers', { name, revision: 0, createdBy: 'desk@example.com', createdAt: 1, updatedAt: 1 });
-		return [await customer('Saved Guest'), await customer('Saved Guest Two')];
-	});
-	return { ...made, whatsapp, services, customers };
+	return { ...made, whatsapp, services };
 }
 
 /** One run. Returns what went wrong, with every step, and counts which exceptions applied. */
@@ -108,7 +108,7 @@ async function run(world: World, seed: number, begin: number, met: Map<string, n
 }
 
 async function steps(world: World, seed: number, begin: number, met: Map<string, number>, log: string[], wrong: string[]) {
-	const { t, admin, provider, whatsapp, services, customers, staffId, otherStaffId } = world;
+	const { t, admin, provider, whatsapp, services, staffId, otherStaffId } = world;
 	const { under, chance, pick } = dice(seed);
 	const visits: Visit[] = [], texts: Text[] = [], stops = new Map<string, number>();
 	const clock = (at: number) => new Date(at + 7 * 3_600_000).toISOString().slice(8, 16).replace('T', ' ');
@@ -120,13 +120,18 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		guest: { guestName: 'Sample Guest', guestPhone: '+66810000001', guestEmail: whatsapp && chance(0.25) ? '' : 'guest@example.com' },
 		other: { guestName: 'Other Person', guestPhone: '+66810000002', guestEmail: 'other@example.com' },
 	};
+	// Their own for each run: a merge is for good.
+	const customers = await t.run((ctx) => Promise.all(['One', 'Two', 'Three'].map((name) => ctx.db.insert('customers', { name: `Saved Guest ${name}`, revision: 0, createdBy: 'desk@example.com', createdAt: 1, updatedAt: 1 }))));
+	const merged = new Map<string, Id<'customers'>>();
+	const open = () => customers.filter((id) => !merged.has(id));
+	const kept = (customer: string): string => { const into = merged.get(customer); return into ? kept(into) : customer; };
 	const settings = (change: (row: Awaited<ReturnType<typeof world.settings>>) => object) => t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, change(row)); });
 	const switchBooked = (on: boolean) => settings(({ config }) => ({ config: { ...config, messages: { ...config.messages, booked: { ...config.messages.booked, on } } } }));
 
 	/** `without`: as if this message had not come. `then`: as far as anyone knew at that moment, before some turned out to have failed. */
 	const heard = (visit: Visit, without?: Text, then = Infinity) => {
 		// Email repeats it to whoever the text was for: staff may have corrected the email before it and the phone since.
-		const was = without && visit.facts.find((fact) => fact.text === without)?.marks, same = (marks: Marks) => isSame(marks, visit.marks) || was !== undefined && isSame(was, visit.marks) && isSame(marks, was);
+		const was = without && visit.facts.find((fact) => fact.text === without)?.marks, same = (marks: Marks) => isSame(marks, visit.marks, kept) || was !== undefined && isSame(was, visit.marks, kept) && isSame(marks, was, kept);
 		return [...visit.facts].reverse().find((fact) => same(fact.marks) && !(fact.text?.came?.as === 'failed' && fact.text.came.at < then) && !(without && fact.text === without));
 	};
 	/** Reads each visit as it is now, then every mail that came since: nothing about a visit changes in between. */
@@ -277,6 +282,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		const row = await world.appointment(visit.id);
 		await admin.mutation(commands.updateAppointmentDetails.updateAppointmentDetails, { ...fresh(visit), guestName: row.guestName, guestPhone: row.guestPhone, guestEmail: row.guestEmail, notes: '', ...change });
 	});
+	const link = (visit: Visit, customerId: Id<'customers'> | null) => command(`link ${visit.service} to ${customerId ? `profile ${customers.indexOf(customerId) + 1}` : 'nobody'}`, () => admin.mutation(commands.setAppointmentAttendee.setAppointmentAttendee, { ...fresh(visit), customerId, reason: 'Known guest' }));
 	const off = (visit: Visit) => visit.status === 'cancelled';
 	/** How often each is tried, and what it does; false when there is nothing for it to do. */
 	const choices: [number, (visit: Visit) => Promise<boolean> | boolean][] = [
@@ -287,7 +293,21 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		[6, async (visit) => { const at = slot(chance(0.15)); return await command(`${off(visit) ? 'correct the time of' : 'move'} ${visit.service} to ${clock(at)}`, () => admin.mutation(commands.rescheduleAppointment.rescheduleAppointment, { ...fresh(visit), start: at, staffId: pick([staffId, otherStaffId]) })); }],
 		[2, (visit) => details(visit, 'correct the phone', { guestPhone: pick(['+66810000011', '+66810000012']) })],
 		[2, (visit) => details(visit, 'correct the email', { guestEmail: pick(['guest2@example.com', 'guest3@example.com']) })],
-		[1, (visit) => command(`link ${visit.service}`, () => admin.mutation(commands.setAppointmentAttendee.setAppointmentAttendee, { ...fresh(visit), customerId: pick([...customers, null]), reason: 'Known guest' }))],
+		[2, (visit) => link(visit, pick([...open(), null]))],
+		// To another profile, while the phone and email stay.
+		[3, (visit) => { const others = open().filter((id) => id !== visit.marks.customer); return visit.marks.customer !== undefined && others.length > 0 && link(visit, pick(others)); }],
+		// Its profile turns out to be another's double. Staff may put it on the one that is left, at once or later.
+		[4, async (visit) => {
+			const source = open().find((id) => id === visit.marks.customer), others = open().filter((id) => id !== source);
+			if (!source || !others.length) return false;
+			const destination = pick(others), at = customers.indexOf(source) + 1;
+			await command(`merge profile ${at} into ${customers.indexOf(destination) + 1}`, async () => {
+				const [from, into] = await t.run((ctx) => Promise.all([source, destination].map((id) => ctx.db.get(id))));
+				await admin.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: destination, sourceRevision: from!.revision ?? 0, destinationRevision: into!.revision ?? 0, reason: 'Same guest', idempotencyKey: `merge-${source}` });
+				merged.set(source, destination);
+			});
+			return chance(0.3) || await link(visit, destination);
+		}],
 		[2, (visit) => details(visit, 'hand over', visit.name === people.guest.guestName ? people.other : people.guest)],
 		[2, async (visit) => {
 			const payment = await t.run((ctx) => ctx.db.query('appointmentPayments').filter((q) => q.and(q.eq(q.field('appointmentId'), visit.id), q.eq(q.field('status'), 'recorded'))).first());
@@ -364,7 +384,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 				// Without this text they still know it: what a later one said never arrived.
 				if (!last || !text || text.came || !news(heard(visit, text), { on: visit.status !== 'cancelled', start: visit.start })) continue;
 				const next = text.at + WAIT, atThatTime = (item: Visit) => [...item.was].reverse().find((was) => was.from <= next), then = atThatTime(visit);
-				if (!then || then.on !== last.on || last.on && then.start !== last.at || then.unpaid || then.marks.email === '' || !isSame(then.marks, last.marks)) continue;
+				if (!then || then.on !== last.on || last.on && then.start !== last.at || then.unpaid || then.marks.email === '' || !isSame(then.marks, last.marks, kept)) continue;
 				// One of several in the text had another phone or email than the rest by then: email went to the rest only.
 				if (visits.some((item) => item.facts.some((fact) => fact.text === text) && (atThatTime(item)?.marks.phone !== then.marks.phone || atThatTime(item)?.marks.email !== then.marks.email))) continue;
 				const listed = (['booked', 'moved', 'dropped'] as const).some((kind) => open(kind, last.at));

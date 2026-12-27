@@ -11,7 +11,7 @@ import { refuse } from '../../shared/refuse';
 export const CUSTOMER_ID_LIMIT = 150;
 
 /** The profile this one was merged into, at the end of every merge; itself when it wasn't. */
-export async function keptProfile(ctx: QueryCtx, customerId: Id<'customers'>): Promise<Doc<'customers'> | null> {
+export async function keptProfile(ctx: Pick<QueryCtx, 'db'>, customerId: Id<'customers'>): Promise<Doc<'customers'> | null> {
 	let customer = await ctx.db.get(customerId);
 	for (let step = 0; customer?.mergedInto; step++) {
 		if (step >= CUSTOMER_ID_LIMIT) refuse('too_many_profiles', 'This customer has too many merged profiles to open safely. Contact support.');
