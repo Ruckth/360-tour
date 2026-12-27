@@ -27,7 +27,6 @@ import { cn } from "@/lib/utils";
 
 /** Auth gates and navigation for every `/admin/*` page. Pages render only once the admin is connected. */
 export function AdminShell({ children }: { children: ReactNode }) {
-  const convexAuth = useConvexAuth();
   const { isLoaded, isSignedIn, user } = useUser();
 
   if (!isLoaded) {
@@ -54,6 +53,20 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </div>
     );
   }
+
+  // Keyed: a session that changes without signing out starts the next person from nothing.
+  return <AdminAccessGate key={user.id} userEmail={user.primaryEmailAddress?.emailAddress}>{children}</AdminAccessGate>;
+}
+
+/**
+ * Waits for the server to confirm the sign-in. The access question is asked here already, so it goes out with
+ * the sign-in token instead of after it: Convex holds every question back until the token is there. Its answer
+ * is read only by `AdminAccess`, which starts after the confirmation. Until then this one may still hold the
+ * answer for nobody, or for the person signed in before.
+ */
+function AdminAccessGate({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
+  const convexAuth = useConvexAuth();
+  useQuery(api.auth.staffAccess.myAccess, {});
 
   if (convexAuth.isLoading) {
     return (
@@ -84,8 +97,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
-  // Keyed: a session that changes without signing out starts the next person from nothing.
-  return <AdminAccessGate key={user.id} userEmail={user.primaryEmailAddress?.emailAddress}>{children}</AdminAccessGate>;
+  return <AdminAccess userEmail={userEmail}>{children}</AdminAccess>;
 }
 
 /**
@@ -93,7 +105,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
  * admin. A person with no admin access, including one whose access is removed mid-session, gets
  * "No access" with Sign out instead of the frame.
  */
-function AdminAccessGate({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
+function AdminAccess({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
   const pathname = usePathname();
   const access = useQuery(api.auth.staffAccess.myAccess, {});
   const syncName = useMutation(api.auth.staffAccess.syncMyDisplayName);

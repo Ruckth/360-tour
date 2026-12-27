@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
-import { configFrom, type MessageId, type MessageSetting, type NotificationConfig } from '../shared/notifications/types';
+import { configFrom, withTimeIds, type MessageId, type NotificationConfig, type SentMessageSetting } from '../shared/notifications/types';
 import { BOOKING_RULE_DEFAULTS } from '../shared/siteSettings';
 import type { CustomerPermission } from '../shared/customerPermissions';
 import { DAY_MS, resortTodayIso } from '../shared/time';
@@ -13,6 +13,8 @@ import { asTestOwner, seedTestBranch } from './staff.test-support';
 /** A resort with one villa, a clock that runs everything the server and its crons would, and a mail provider that only writes down what it is given. */
 
 const modules = import.meta.glob('/convex/**/*.ts');
+// Weeks of ticks and crons take some seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 /** 12:00 at the resort, a Tuesday. */
 export const start = Date.UTC(2026, 10, 3, 5);
 export const HOUR = 3_600_000;
@@ -38,9 +40,10 @@ export function closeResort() {
 
 type SettingsRow = Doc<'notificationSettings'>;
 /** The settings in force before the owner changes any, with these messages changed. */
-export function config(messages: Partial<Record<MessageId, MessageSetting>> = {}, change: Partial<NotificationConfig> = {}): NotificationConfig {
+export function config(messages: Partial<Record<MessageId, SentMessageSetting>> = {}, change: Partial<NotificationConfig> = {}): NotificationConfig {
 	const usual = configFrom(undefined, BOOKING_RULE_DEFAULTS);
-	return { ...usual, ...change, messages: { ...usual.messages, ...messages } };
+	let made = 0;
+	return withTimeIds({ ...usual, ...change, messages: { ...usual.messages, ...messages } }, usual, () => `time-${++made}`, 0);
 }
 
 export type Mail = { at: number; to: string; subject: string; text: string; html: string; reply_to?: string; key: string };

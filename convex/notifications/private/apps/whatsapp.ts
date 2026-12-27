@@ -3,7 +3,7 @@ import type { QueryCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
 import { guestSiteBase } from '../../../bookings/model';
 import { TELLS } from '../../../shared/notifications/types';
-import { appointmentStay, jobAppointment, jobStay } from '../../model';
+import { appointmentStay, coveredNow, jobAppointment, jobStay } from '../../model';
 import { whatsappAddress } from '../stops';
 import { textApproved } from '../whatsapp/approved';
 import { whatsappKeys, whatsappSetup } from '../whatsapp/setup';
@@ -17,11 +17,17 @@ import type { AppAdapter } from './adapter';
  */
 type Job = Doc<'notificationJobs'>;
 
-/** The number of a job's guest, if they may be written to there. */
-export async function guestNumber(ctx: QueryCtx, job: Job) {
+/** The number of a job's guest, if they may be written to there: with a yes for every appointment the message lists, not only the first. */
+export async function guestNumber(ctx: QueryCtx, job: Job, now = Date.now()) {
 	if (job.subjectType !== 'appointment') return await whatsappAddress(ctx, await jobStay(ctx, job));
-	const appointment = await jobAppointment(ctx, job);
-	return await whatsappAddress(ctx, appointment, appointment && await appointmentStay(ctx, appointment));
+	const listed = (await coveredNow(ctx, job, now)).map((item) => item.appointment);
+	const [first, ...others] = await Promise.all((listed.length ? listed : [await jobAppointment(ctx, job)])
+		.map(async (appointment) => await whatsappAddress(ctx, appointment, appointment && await appointmentStay(ctx, appointment))));
+	for (const other of others) {
+		if (!other.ok) return other;
+		if (first.ok && other.to !== first.to) return { ok: false as const, code: 'no_yes' as const };
+	}
+	return first;
 }
 
 /** A stay whose price is still open, or whose deposit went back, needs words and a page that only the email has. */

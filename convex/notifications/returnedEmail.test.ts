@@ -1,6 +1,8 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
+import type { Doc } from '../_generated/dataModel';
+import type { MutationCtx } from '../_generated/server';
 import { at, closeResort, day, openResort, resort } from '../testing/notifications.test-support';
 import { both, whatsappResort, yes } from '../testing/whatsapp.test-support';
 
@@ -93,20 +95,22 @@ describe('a returned email', () => {
 });
 
 describe('the My trip link in it', () => {
-	/** The link from the confirmation works, until an email a week before arrival brings a newer one. */
-	async function replaced(settings = emailFirst()) {
+	type Since = (ctx: MutationCtx) => Promise<Partial<Doc<'bookings'>>>;
+	/** The link from the confirmation works, until an email a week before arrival brings a newer one. `since`: what changed on the stay between the two. */
+	async function replaced(settings = emailFirst(), since?: Since, booked: Partial<Doc<'bookings'>> = {}) {
 		const world = await whatsappResort({ config: settings }), { t } = world;
-		const stay = await world.book({ whatsappUpdates: yes });
+		const stay = await world.book({ whatsappUpdates: yes, ...booked });
 		await world.confirm(stay);
 		await world.receipt(0, 'delivered');
+		if (since) await t.run(async (ctx) => await ctx.db.patch(stay, await since(ctx)));
 		await world.until(at(3, '09:31'), [9]);
 		const links = world.mails().map((mail) => /\/trip\/([\w-]+)/.exec(mail.text)![1]);
 		const open = async () => await Promise.all([...new Set(links)].map(async (token) => (await t.query(api.bookings.trip.view, { token })).state));
 		expect([links.length, await open()]).toEqual([2, ['unavailable', 'trip']]);
 		/** News about the last email this guest got, or an earlier one. */
-		const last = async (event: Event = 'bounced', earlier = 0) => {
+		const last = async (event: Event = 'bounced', earlier = 0, why: Record<string, unknown> = permanent) => {
 			const rows = (await t.run((ctx) => ctx.db.query('guestEmailDeliveries').collect())).filter((row) => row.kind === 'notification').sort((a, b) => b.sentAt! - a.sentAt!);
-			await tell(world, event, rows[earlier].providerId!, permanent);
+			await tell(world, event, rows[earlier].providerId!, why);
 			return rows[earlier]._id;
 		};
 		return { ...world, stay, links, open, last };
@@ -119,6 +123,48 @@ describe('the My trip link in it', () => {
 		expect([world.texts()[1], await world.open()]).toEqual(['3 09:31 stay_trip_pickup_v1 en', ['trip', 'unavailable']]);
 		await world.receipt(1, 'delivered');
 		expect([await world.open(), (await world.states())[1]]).toEqual([['trip', 'unavailable'], 'trip sent email:returned whatsapp:delivered']);
+	});
+
+	const others: [string, Since, Partial<Doc<'bookings'>>?][] = [
+		['staff corrected the email address since', async () => ({ guestEmail: 'right@example.com' }), { guestEmail: 'stranger@example.com' }],
+		['staff corrected the phone number since', async () => ({ guestPhone: '+66810000009' })],
+		['the stay went to another guest since', async () => ({ guestName: 'Other Guest', guestEmail: 'other@example.com', guestPhone: '+66810000009' })],
+		['the stay went to another customer with the same email and phone', async (ctx) => ({ customerId: await ctx.db.insert('customers', { name: 'Other Guest', createdBy: 'test', createdAt: 1, updatedAt: 1 }) })],
+	];
+	it.each(others)('%s: the older one went to somebody else, so it stays closed', async (_name, since, booked) => {
+		const world = await replaced(emailFirst(), since, booked);
+		await world.last();
+		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
+		// Nor later, when the contact is the old one again.
+		await world.t.run((ctx) => ctx.db.patch(world.stay, { ...world.guest, ...booked, customerId: undefined }));
+		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
+	});
+
+	it('the address is the same and its mailbox was only full: it opens again', async () => {
+		const world = await replaced();
+		await world.last('bounced', 0, temporary);
+		expect(await world.open()).toEqual(['trip', 'unavailable']);
+	});
+
+	it('one made before we noted whom a link went to stays closed; what we note is not readable', async () => {
+		const world = await replaced(), grants = () => world.t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
+		for (const grant of await grants()) expect(grant.sentTo).toMatch(/^[0-9a-f]{64}$/);
+		expect(new Set((await grants()).map((grant) => grant.sentTo)).size).toBe(2);
+		await world.t.run(async (ctx) => { for (const grant of await ctx.db.query('tripLinkGrants').collect()) await ctx.db.patch(grant._id, { sentTo: undefined }); });
+		await world.last();
+		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
+	});
+
+	it('the contact is corrected while a message still waits: the email brings a link of its own, and the first one closes', async () => {
+		const settings = both(), world = await whatsappResort({ config: { ...settings, messages: { ...settings.messages, confirmed: { on: true, plan: settings.usual.guest } } } });
+		const stay = await world.book({ whatsappUpdates: yes });
+		await world.confirm(stay);
+		const [{ suffix }] = world.sent, token = /([\w-]{43})/.exec(suffix!)![1], state = async (link: string) => (await world.t.query(api.bookings.trip.view, { token: link })).state;
+		expect([world.sentMail(), await state(token)]).toEqual([[], 'trip']);
+		await world.t.run((ctx) => ctx.db.patch(stay, { guestPhone: '+66810000009', guestEmail: 'right@example.com' }));
+		await world.until(at(0, '12:31'), []);
+		const [mail] = world.mails(), newer = /\/trip\/([\w-]+)/.exec(mail.text)![1];
+		expect([mail.to, newer === token, await state(token), await state(newer)]).toEqual(['right@example.com', false, 'unavailable', 'trip']);
 	});
 
 	it('also when WhatsApp had told them before: nothing more goes, and the link works', async () => {
@@ -152,13 +198,13 @@ describe('the My trip link in it', () => {
 		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 	});
 
-	it('staff sent it again and that one comes back: the link they had before both opens', async () => {
+	it.each([['had arrived: its own link works again', 'delivered', ['unavailable', 'trip']], ['had come back too: the link they had before both works again', 'bounced', ['trip', 'unavailable']]] as const)('staff sent it again and only then that copy comes back; the first %s', async (_name, first, links) => {
 		const world = await replaced();
-		await world.admin.mutation(api.bookings.guestEmailDelivery.resend, { id: await world.last('delivered') });
+		await world.admin.mutation(api.bookings.guestEmailDelivery.resend, { id: await world.last(first) });
 		await world.settle();
 		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 		await world.last();
-		expect(await world.open()).toEqual(['trip', 'unavailable']);
+		expect(await world.open()).toEqual(links);
 	});
 
 	it('marked as spam: it arrived, so its link stays', async () => {

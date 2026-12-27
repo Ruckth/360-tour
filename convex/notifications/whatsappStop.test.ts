@@ -181,7 +181,7 @@ describe('a new yes', () => {
 		await until(at(7, '09:00'));
 		await receipt(0, 'delivered');
 		await until(at(13, '09:00'));
-		expect(texts()).toEqual(['7 09:00 stay_before_pickup_v1 en', '10 09:00 stay_arrive_v1 en', '12 18:00 stay_leave_v1 en', '13 09:00 stay_trip_pickup_v1 en']);
+		expect(texts()).toEqual(['7 09:00 stay_before_pickup_v1 en', '10 09:00 stay_arrive_v1 en', '12 18:00 stay_leave_late_v1 en', '13 09:00 stay_trip_pickup_v1 en']);
 		expect((await read(second)).whatsappUpdates?.at).toBe(at(1, '13:00'));
 	});
 

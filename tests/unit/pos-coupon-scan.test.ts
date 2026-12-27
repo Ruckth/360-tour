@@ -5,7 +5,7 @@ import { IntlProvider } from "use-intl";
 import { createElement, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import messages from "../../messages/en.json";
+import messages from "../../messages/commerce/en.json";
 import type { OrderId } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
@@ -27,7 +27,7 @@ vi.mock("qr-scanner", () => ({
   },
 }));
 
-const text = messages.PosCouponScan;
+const text = messages.Commerce.couponScan;
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
 let root: Root;
 

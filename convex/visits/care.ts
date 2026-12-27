@@ -4,9 +4,9 @@ import type { MutationCtx } from '../_generated/server';
 import { usableGrants } from '../pos/model';
 import { pressureAllowed } from '../shared/massagePressure';
 import { refuse } from '../shared/refuse';
-import {
-  ensureVisit, finishSteps, gentleRuns, isRepeat, operationOf, requireCustomerSubject, requireVisitSubject, requireVisitWrite, saveVisit, type VisitSubject,
-} from './model';
+import { requireCustomerSubject } from './model';
+import { ensureVisit, finishSteps, isRepeat, operationOf, requireVisitSubject, requireVisitWrite, saveVisit, type VisitSubject } from './private/visits';
+import { gentleRuns } from './private/gate';
 import {
   askedChoices, bodyMapOf, careHistory, careNoteOf, cleanNote, cleanSpots, cleanText, keepBefore, mapBefore, pressureNow, scentChoices, type Pressure,
 } from './private/care';

@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";
 import { GuestLanguageField } from "./GuestLanguageField";
+import { SubjectMessages } from "@/components/admin/notifications/SubjectMessages";
 import { WhatsappYesRow } from "./WhatsappYesRow";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSource";
@@ -476,7 +477,8 @@ function BookingDetails({
           </Detail>
         ) : null}
         <Detail label="Booking terms"><BookingTermsAccepted booking={booking} /></Detail>
-      </dl><WhatsappYesRow record={{ bookingId: booking._id }} /></Card>
+        <WhatsappYesRow record={{ bookingId: booking._id }} />
+      </dl></Card>
 
       {staffAccess.capabilities.guestRegistration ? (
         <InlineErrorBoundary resetKey={booking._id} message="Couldn’t load staying guests.">
@@ -488,6 +490,10 @@ function BookingDetails({
           />
         </InlineErrorBoundary>
       ) : null}
+
+      <InlineErrorBoundary resetKey={booking._id} message="Couldn't load the messages.">
+        <SubjectMessages subjectType="stay" subjectId={booking._id} />
+      </InlineErrorBoundary>
 
       {showCustomer ? (
         <Card className="grid gap-2 p-4 shadow-none">
@@ -578,8 +584,8 @@ export function EditBookingDialog({
   const [villaReason, setVillaReason] = useState("");
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
   // What the guest is written to today; only a change is saved.
-  const [language, setLanguage] = useState<MessageLanguage>(booking.guestLocale ?? "en");
-  const languageChanged = language !== (original.guestLocale ?? "en");
+  const [language, setLanguage] = useState<MessageLanguage | undefined>(booking.guestLocale);
+  const languageChanged = language !== original.guestLocale;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -720,7 +726,7 @@ export function EditBookingDialog({
             <Input id="eb-email" type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} />
           </div>
           </>}
-          <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} disabled={saving} />
+          <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} emails disabled={saving} />
 
           {!booking.rangeOffer && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">

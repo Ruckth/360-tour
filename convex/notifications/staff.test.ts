@@ -377,7 +377,12 @@ describe('your work tomorrow', () => {
 		await world.to18();
 		expect(world.pushes.map((push) => `${push.to} ${push.text.split('\n').slice(0, 3).join(' | ')}`)).toEqual(['Umali Your work tomorrow: | 10:00 Thai massage, Lukas | 14:00 Thai massage, Emma']);
 		await world.choose({ tomorrow: ['mali', 'dao'] });
-		await world.t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; row.config.messages.tomorrow!.times = [{ n: 0, unit: 'day', at: '19:00' }]; await ctx.db.patch(row._id, { config: row.config }); });
+		// Moved to 19:00 the way the settings page saves it: the time keeps its id, and the day is not told twice.
+		const current = await world.admin.query(api.notifications.settings.get, {});
+		const moved = structuredClone(current.config), [time] = moved.messages.tomorrow!.times!;
+		moved.messages.tomorrow!.times = [{ ...time!, at: '19:00' }];
+		await world.admin.mutation(api.notifications.settings.save, { expectedRevision: current.revision, config: moved });
+		expect((await world.admin.query(api.notifications.settings.get, {})).config.messages.tomorrow!.times).toMatchObject([{ id: time!.id, at: '19:00' }]);
 		await world.until(at(0, '19:30'), []);
 		await world.tick();
 		expect(world.pushes).toHaveLength(1);
@@ -561,7 +566,7 @@ it('“your work tomorrow” has one time, outside the quiet hours', async () =>
 	const current = await world.admin.query(api.notifications.settings.get, {});
 	const save = (...times: string[]) => {
 		const settings = structuredClone(current.config);
-		settings.messages.tomorrow!.times = times.map((time) => ({ n: 0, unit: 'day' as const, at: time }));
+		settings.messages.tomorrow!.times = times.map((time, index) => ({ id: `time${index}`, n: 0, unit: 'day' as const, at: time }));
 		return world.admin.mutation(api.notifications.settings.save, { expectedRevision: current.revision, config: settings });
 	};
 	await expect(save('21:30')).rejects.toThrow('outside the quiet hours');

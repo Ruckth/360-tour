@@ -8,7 +8,6 @@ import { runtimeEnv } from '../lib/env';
 import { enforceRateLimit, graphSend, graphUrl } from '../messaging/model';
 import { refuse } from '../shared/refuse';
 import { DAY_MS } from '../shared/time';
-import { settingsRow } from './model';
 import { stopOf, whatsappNumber } from './private/stops';
 import { textApproved } from './private/whatsapp/approved';
 import { sendCode } from './private/whatsapp/codes';
@@ -159,19 +158,22 @@ export const overview = staffQuery({
 	capability: 'manageTeam',
 	args: {},
 	handler: async (ctx) => {
-		const keys = whatsappKeys(), setup = await whatsappSetup(ctx), row = await settingsRow(ctx), site = guestSiteBase();
+		const keys = whatsappKeys(), setup = await whatsappSetup(ctx), site = guestSiteBase();
 		const own = keys.ok ? await setupRow(ctx, keys.account) : null;
 		const known = keys.ok ? await ctx.db.query('whatsappTexts').withIndex('by_account_and_name_and_language', (q) => q.eq('account', keys.account)).take(TEXT_ROWS) : [];
 		const byKey = new Map(known.map((text) => [`${text.name} ${text.language}`, text]));
+		// Without the site's https address, a text with a page of ours can't be asked for.
+		const rows = ALL_TEXTS.map(({ id, language: locale }) => ({ id, locale, saved: byKey.get(`${textName(id)} ${locale}`), wording: ourWording(id, locale, site) }));
 		return {
-			ready: setup.ok, code: setup.ok ? null : setup.code, keys: keys.ok, turnedOn: row?.on === true && row.config.allowed.whatsapp,
-			askedAt: own?.askedAt ?? null, readAt: own?.readAt ?? null, readCode: own?.code ?? null,
-			texts: ALL_TEXTS.map(({ id, language: locale }) => {
-				const text: Text = TEXTS[id], saved = byKey.get(`${textName(id)} ${locale}`), wording = ourWording(id, locale, site), values = sampleValues(id, locale).values;
-				const current = saved && saved.wording === wording;
+			code: setup.ok ? null : setup.code, keys: keys.ok,
+			/** `readAt`: when Meta last told us where the texts stand. `checkedAt`: when we last heard anything, also a no. */
+			askedAt: own?.askedAt ?? null, readAt: own?.readAt ?? null, checkedAt: own?.updatedAt ?? null, readCode: own?.code ?? null,
+			/** How many the owner's button would send now: those Meta doesn't have, or did not take. */
+			missing: rows.filter(({ saved, wording }) => wording !== null && (!saved || saved.code?.startsWith('meta_'))).length,
+			texts: rows.map(({ id, locale, saved, wording }) => {
+				const text: Text = TEXTS[id], values = sampleValues(id, locale).values, current = saved && saved.wording === wording;
 				return {
 					id, language: locale, name: textName(id),
-					// Without the site's https address, a text with a page of ours can't be asked for.
 					state: wording === null ? 'no_site' as const : !saved ? 'not_sent' as const : current ? saved.state : 'changed' as const, code: current ? saved.code ?? null : null,
 					body: text.body[locale].replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values[name]), footer: FOOTER[locale], button: text.button ? BUTTONS[text.button][locale] : null,
 				};
@@ -191,7 +193,8 @@ export const askApproval = staffMutation({
 		const keys = whatsappKeys(), now = Date.now();
 		if (!keys.ok) refuse('refused', 'Set up WhatsApp first.');
 		const row = await setupRow(ctx, keys.account);
-		if (row?.askedAt !== undefined && now - row.askedAt < ASK_AGAIN_MS) refuse('refused', 'The texts are on their way to Meta. Try again in 5 minutes.');
+		// A code: the last press ended early, so what is left can go now.
+		if (row?.askedAt !== undefined && row.code === undefined && now - row.askedAt < ASK_AGAIN_MS) refuse('refused', 'The texts are on their way to Meta. Try again in 5 minutes.');
 		await saveSetup(ctx, keys.account, { askedAt: now, code: undefined }, now);
 		await ctx.scheduler.runAfter(0, internal.notifications.whatsapp.askTexts, {});
 		return null;

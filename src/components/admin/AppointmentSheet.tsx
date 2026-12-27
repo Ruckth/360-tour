@@ -35,6 +35,8 @@ import { AppointmentFinancials, AppointmentMoneyBlock } from "@/components/admin
 import { AppointmentHistory } from "@/components/admin/AppointmentHistory";
 import { BookingOrders } from "@/components/admin/BookingOrders";
 import { CancelAppointmentDialog } from "@/components/admin/CancelAppointmentDialog";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { SubjectMessages } from "@/components/admin/notifications/SubjectMessages";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -50,7 +52,7 @@ import { Dialog as Modal, DialogContent, DialogDescription, DialogHeader, Dialog
 import { Sheet, SheetClose, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DeskSheetContent as SheetContent } from "./DeskSheetContent";
 import { displayDate } from "./admin-bookings-shared";
-import { BookingSheet } from "./BookingSheet";
+import { LazyBookingSheet } from "./lazy-booking-sheet";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Spinner } from "@/components/ui/spinner";
 import { endTime, timeRange } from "@/lib/schedule-changes";
@@ -335,12 +337,14 @@ export function AppointmentSheet({
                   {appointment.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${appointment.guestPhone}`}>{appointment.guestPhone}</a></Detail> : null}
                   {appointment.guestEmail ? <Detail label="Email"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${appointment.guestEmail}`}>{appointment.guestEmail}</a></Detail> : null}
                   {appointment.notes ? <Detail label="Notes"><span className="whitespace-pre-wrap">{appointment.notes}</span></Detail> : null}
-                  {appointment.bookingId ? <Detail label="Villa stay"><Button variant="link" className="-my-3 h-auto min-h-11 pointer-coarse:min-h-11 w-full max-w-full justify-between whitespace-normal px-0 text-left font-normal text-foreground" disabled={!stay} onClick={() => setStayOpen(true)}><span className="sr-only">Open stay · </span><span className="grid min-w-0"><span className="truncate">{stay ? stay.propertyName : "Loading stay…"}</span>{stay ? <span className="text-sm text-muted-foreground"><span className="sr-only"> · </span>until {displayDate(stay.checkOut)}</span> : null}</span><ChevronRight aria-hidden className="size-4 shrink-0" /></Button></Detail> : null}
+                  {appointment.bookingId ? <Detail label="Villa stay"><Button variant="link" className="-my-3 h-auto min-h-11 pointer-coarse:min-h-11 w-full max-w-full justify-between whitespace-normal px-0 text-left font-normal text-foreground" disabled={!stay} onPointerEnter={LazyBookingSheet.preload} onFocus={LazyBookingSheet.preload} onTouchStart={LazyBookingSheet.preload} onClick={() => setStayOpen(true)}><span className="sr-only">Open stay · </span><span className="grid min-w-0"><span className="truncate">{stay ? stay.propertyName : "Loading stay…"}</span>{stay ? <span className="text-sm text-muted-foreground"><span className="sr-only"> · </span>until {displayDate(stay.checkOut)}</span> : null}</span><ChevronRight aria-hidden className="size-4 shrink-0" /></Button></Detail> : null}
                   {appointment.rebookedFromId ? <Detail label="Booked again">{originalReference === undefined ? "Loading original reference…" : originalReference ? `From ${originalReference}` : "Original appointment unavailable"}</Detail> : null}
                   <Detail label="Source">
                     {sourceLabel(appointment.source)}
                   </Detail>
-                </dl><WhatsappYesRow record={{ appointmentId: appointment._id }} /></Card>
+                  <WhatsappYesRow record={{ appointmentId: appointment._id }} />
+                </dl></Card>
+                <InlineErrorBoundary resetKey={appointment._id} message="Couldn't load the messages."><SubjectMessages subjectType="appointment" subjectId={appointment._id} /></InlineErrorBoundary>
                 {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} onDirtyChange={setIntakeDirty} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
                   <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>
@@ -400,7 +404,7 @@ export function AppointmentSheet({
             onClose={() => setDialog(null)}
           />
         ) : null}
-        {stayOpen && appointment?.bookingId ? <BookingSheet bookingId={appointment.bookingId} properties={[]} onClose={() => setStayOpen(false)} /> : null}
+        {stayOpen && appointment?.bookingId ? <LazyBookingSheet bookingId={appointment.bookingId} properties={[]} onClose={() => setStayOpen(false)} /> : null}
       </SheetContent>
     </Sheet>
   );

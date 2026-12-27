@@ -6,6 +6,7 @@ import { EmptyState, pluralize, SkeletonRows, STACKED_TABLE, useDebounced } from
 import { DirectoryFilters } from "./DirectoryFilters";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { lazySheet } from "@/components/admin/lazy-sheet";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { looksLikePhone } from "convex/shared/phone";
+import { looksLikePhone } from "convex/shared/phoneText";
 import { Failure } from "./customer-parts";
 import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type ChaseFilter, type DirectorySort, type ValueView } from "./customer-ui";
 import { allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
@@ -37,10 +38,10 @@ import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useCustomerLens } from "./use-customer-lens";
 import { useForToday } from "./use-for-today";
 import { MANAGE_TAGS_PATH } from "./TagPicker";
-import { CustomerQuickView } from "./CustomerQuickView";
 import { withSearch } from "@/platform/href";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
+const CustomerQuickView = lazySheet(() => import("./CustomerQuickView").then((m) => m.CustomerQuickView));
 
 type SearchResult = FunctionReturnType<typeof api.pos.customers.listCustomers>;
 type ValueResult = FunctionReturnType<typeof api.pos.customerValue.listCustomerValues>;
@@ -479,7 +480,7 @@ function CustomerRow({ row, today, money, selected, onQuickView }: { row: Row; t
     },
   } : {};
   return (
-    <tr data-return-id={row._id} data-selected={selected || undefined} className={cn(STACKED_TABLE.row, selected && "bg-muted/60", "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
+    <tr data-return-id={row._id} data-selected={selected || undefined} {...(onQuickView ? { onPointerEnter: CustomerQuickView.preload, onFocus: CustomerQuickView.preload, onTouchStart: CustomerQuickView.preload } : {})} className={cn(STACKED_TABLE.row, selected && "bg-muted/60", "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
       <td className={cn(STACKED_TABLE.cell, "max-sm:col-span-3")}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>

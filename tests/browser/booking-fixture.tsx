@@ -75,6 +75,13 @@ if (params.get("mode") === "service") registerFixtureFunctions({
   },
 });
 
+// ?mode=edit&whatsappUpdates: a guest who said yes to WhatsApp on the booking page; staff can remove it and record a new one.
+let whatsappSaid = { is: "yes", at: Date.UTC(2025, 0, 8, 5), byGuest: true, ofStay: false };
+if (params.has("whatsappUpdates")) registerFixtureFunctions({
+  queries: { "notifications/booking:whatsappSaid": () => whatsappSaid },
+  mutations: { "bookings/commands/setWhatsappUpdates:setWhatsappUpdates": ({ on }: { on: boolean }) => { whatsappSaid = { is: on ? "yes" : "no", at: Date.UTC(2025, 0, 9, 5), byGuest: false, ofStay: false }; } },
+});
+
 // Static server answers; the real hotel calendar owns selection and resort-day policy.
 const hotelData = { properties, bookings: [], dateBlocks: [], blocks: [], complete: true };
 if (params.get("mode") === "hotel-calendar") registerFixtureFunctions({

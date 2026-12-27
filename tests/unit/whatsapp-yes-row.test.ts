@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Id } from '../../convex/_generated/dataModel';
+import { ConfirmProvider } from '../../src/components/admin/ConfirmDialog';
 import { WhatsappYesRow } from '../../src/components/admin/WhatsappYesRow';
 
 type Said = { is: 'yes' | 'no' | 'stopped' | 'none'; at: number | null; byGuest: boolean; ofStay: boolean };
@@ -17,7 +18,7 @@ vi.mock('convex/react', () => ({
 }));
 
 const at = Date.UTC(2026, 10, 3, 5), none: Said = { is: 'none', at: null, byGuest: false, ofStay: false };
-const render = (said?: Said | null) => { answers.said = said; return renderToStaticMarkup(createElement(WhatsappYesRow, { record: { appointmentId: 'a1' as Id<'appointments'> } })); };
+const render = (said?: Said | null) => { answers.said = said; return renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(WhatsappYesRow, { record: { appointmentId: 'a1' as Id<'appointments'> } }))); };
 beforeEach(() => Object.assign(answers, { ready: true, asked: [] }));
 
 it('shows nothing and asks nothing more while WhatsApp isn’t ready', () => {

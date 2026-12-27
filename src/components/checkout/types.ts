@@ -3,7 +3,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import type { commerceRefusalCodes, editReasons, stockReasons, systemEditReasons } from "convex/shared/commerce/reasons";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
-import type { MaskedContact } from "convex/shared/phone";
+import type { MaskedContact } from "convex/shared/phoneText";
 
 /** The checkout's shapes: the Convex functions' own, from convex/pos/ and convex/pos/customers.ts. */
 
