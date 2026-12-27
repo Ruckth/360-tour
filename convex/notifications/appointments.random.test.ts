@@ -140,7 +140,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 			sends: await ctx.db.query('whatsappSends').collect(), emails: await ctx.db.query('guestEmailDeliveries').collect(),
 			rows: await Promise.all(visits.map((visit) => ctx.db.get(visit.id))),
 			off: (await ctx.db.query('notificationJobs').collect()).filter((job) => job.message === 'booked').flatMap((job) => job.state === 'skipped' && job.reason === 'off' ? [{ job: job._id, id: String(job.subjectId) }]
-				: job.state === 'failed' && job.contactAt === undefined && job.tries.every((item) => item.state === 'skipped' || item.app === 'whatsapp' && !counts(item)) ? (job.covers ?? []).map((item) => ({ job: `${job._id} ${item.id}`, id: String(item.id) })) : []),
+				: job.state === 'failed' && job.tries.every((item) => item.state === 'skipped' || item.app === 'whatsapp' && !counts(item)) ? (job.covers ?? []).filter(({ id }) => job.contactAt === undefined || job.told?.some((item) => item.id === id && item.by === undefined && item.heard === undefined)).map((item) => ({ job: `${job._id} ${item.id}`, id: String(item.id) })) : []),
 		}));
 		for (const [index, visit] of visits.entries()) {
 			const row = rows[index]!;
@@ -163,7 +163,8 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		}
 		seen.takes = provider.takes.length;
 		seen.texts = whatsapp?.sent.length ?? 0;
-		// The owner sends no confirmation, or no app could be asked: they know of it from booking it.
+		// The owner sends no confirmation, or no app could be asked: they know of it from booking it. Not of one in the same
+		// message that puts right what they heard before: staff call them about that.
 		for (const { job, id } of off) {
 			const visit = visits.find((item) => item.id === id);
 			if (seen.jobs.has(job) || !visit) continue;
