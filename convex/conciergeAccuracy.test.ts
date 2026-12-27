@@ -31,9 +31,10 @@ function modelReply(content: string | null, name?: string, argumentsText = '{}',
 	return new Response(JSON.stringify({ choices: [{ finish_reason: finishReason, message: { content, ...(name ? { tool_calls: [{ id: 'call-1', type: 'function', function: { name, arguments: argumentsText } }] } : {}) } }] }));
 }
 
+/** The model's answers in order; it says the last one again when it is asked to write it anew. */
 function modelSequence(responses: Response[]) {
 	vi.stubEnv('AI_API_KEY', 'test-key');
-	vi.stubGlobal('fetch', vi.fn(async () => responses.shift() ?? modelReply('Please clarify the request.')));
+	vi.stubGlobal('fetch', vi.fn(async () => (responses.length > 1 ? responses.shift()! : responses[0].clone())));
 }
 
 describe('authoritative facts and capability routing', () => {
@@ -141,8 +142,21 @@ describe('tool inputs and honest outcomes', () => {
 		await generateTestReply(t, { sessionId, userMessage: 'yes' });
 		const logged = lines.mock.calls.map(([line]) => String(line));
 		lines.mockRestore();
-		expect(logged.find(line => line.includes('"concierge_context"'))).toContain('"refused":"booking_claim"');
+		expect(logged.find(line => line.includes('"concierge_context"'))).toMatch(/"refused":"booking_claim"(?!.*"rewritten")/);
 		expect(logged.join('\n')).not.toContain('terrace');
+	});
+
+	it('gives the guest the second answer when the first was refused, and logs the check', async () => {
+		const { t, sessionId } = await setup();
+		const lines = vi.spyOn(console, 'info').mockImplementation(() => {});
+		modelSequence([modelReply('Your booking is confirmed, see you on the terrace!'), modelReply('Which dates would you like? [[AWAITING_GUEST]]')]);
+		const reply = await generateTestReply(t, { sessionId, userMessage: 'yes' });
+		const logged = lines.mock.calls.map(([line]) => String(line));
+		lines.mockRestore();
+		expect(reply).toMatchObject({ response: 'Which dates would you like?', outcome: 'awaiting_guest' });
+		expect(logged.find(line => line.includes('"concierge_context"'))).toMatch(/"status":"answered","rewritten":"booking_claim"/);
+		expect(logged.join('\n')).not.toContain('terrace');
+		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 
 	it('blocks a model confirmation without explicit guest consent', async () => {
@@ -164,20 +178,20 @@ describe('tool inputs and honest outcomes', () => {
 	});
 
 	it.each([
-		{ model: 'openai/gpt-6-luna', truncated: false },
-		{ model: 'openai/gpt-6.1-sol', truncated: false },
-		{ model: 'openai/gpt-6-luna', truncated: true },
-		{ model: 'openai/gpt-6.1-sol', truncated: true }
-	])('rejects the $model batch while invalidating the replaced draft (truncated: $truncated)', async ({ model, truncated }) => {
+		{ provider: 'OpenRouter', model: 'openrouter:openai/gpt-6-luna', truncated: false },
+		{ provider: 'OpenAI', model: 'openai:gpt-6.1-sol', truncated: false },
+		{ provider: 'OpenRouter', model: 'openrouter:openai/gpt-6-luna', truncated: true },
+		{ provider: 'OpenAI', model: 'openai:gpt-6.1-sol', truncated: true }
+	])('rejects the $provider batch while invalidating the replaced draft (truncated: $truncated)', async ({ provider, model, truncated }) => {
 		const { t, sessionId, stay } = await setup();
 		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		vi.stubEnv('AI_API_KEY', 'test-key');
-		vi.stubEnv('AI_SIMPLE_MODEL', model);
+		vi.stubEnv(`${provider.toUpperCase()}_API_KEY`, 'test-key');
+		vi.stubEnv('AI_GUEST_MODEL', model);
 		const calls = [
 			{ id: 'call-1', type: 'function', function: { name: 'confirm_booking', arguments: '{}' } },
 			{ id: 'call-2', type: 'function', function: { name: 'prepare_booking', arguments: truncated ? '{}' : '{broken' } }
 		];
-		const envelope = model === 'openai/gpt-6.1-sol'
+		const envelope = provider === 'OpenAI'
 			? { status: truncated ? 'incomplete' : 'completed', output: calls.map(call => ({ type: 'function_call', call_id: call.id, ...call.function })) }
 			: { choices: [{ finish_reason: truncated ? 'length' : 'tool_calls', message: { content: null, tool_calls: calls } }] };
 		const fetchMock = vi.fn(async () => new Response(JSON.stringify(envelope)));

@@ -5,7 +5,6 @@ import { staffCapabilities } from '../../convex/shared/staffTypes';
 import { TASKS } from '../../convex/concierge/staffTasks/registry';
 import { assistantToolsFor, buildToolset, toolTask, writeToolName } from '../../convex/concierge/staffTasks/tools';
 import type { ChatMessage, LlmResponse } from '../../convex/concierge/llm';
-import { assistantOutputTokens } from '../../convex/concierge/ai';
 import { ASSISTANT_LIMITS, runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
 import { staffAssistantSystemPrompt } from '../../convex/concierge/staffAssistantPrompt';
 
@@ -154,13 +153,15 @@ describe('Ask AI chat tools', () => {
       expect(imports.filter(spec => /_generated\/(api|server)|convex\/server|\bmodel\b.*\b(internal|api)\b/.test(spec)), path).toEqual([]);
       expect(readFileSync(path, 'utf8'), path).not.toMatch(/ctx\.|runMutation|runQuery|runAction|makeFunctionReference|anyApi/);
     }
-    // Asking the AI may start only the action that asks Claude, and that one may only save the words the owner sees meanwhile.
-    const ai = backendReferences('convex/concierge/ai.ts');
-    expect([ai.roots, ai.calls, ai.loose]).toEqual([['internal'], [], ['internal.concierge.claude.request']]);
-    expect(readFileSync('convex/concierge/ai.ts', 'utf8')).not.toMatch(/runMutation|runQuery|scheduler|makeFunctionReference|anyApi/);
-    const claude = backendReferences('convex/concierge/claude.ts');
-    expect([claude.roots, claude.calls, claude.loose]).toEqual([['internal'], ['runMutation internal.concierge.liveWords.save'], []]);
-    expect(readFileSync('convex/concierge/claude.ts', 'utf8').replace('ctx.runMutation(internal.concierge.liveWords.save,', '')).not.toMatch(/ctx\.|makeFunctionReference|anyApi/);
+    // Asking an AI may start only the action that asks Claude, and save only the words the owner sees meanwhile.
+    const saveWords = 'runMutation internal.concierge.liveWords.save';
+    for (const [path, loose] of [['convex/concierge/ai.ts', ['internal.concierge.claude.request']], ['convex/concierge/claude.ts', []]] as const) {
+      const { roots, calls, loose: others } = backendReferences(path);
+      expect([roots, calls, others], path).toEqual([['internal'], [saveWords], loose]);
+      const rest = readFileSync(path, 'utf8').replace('ctx.runMutation(internal.concierge.liveWords.save,', '').replace('ctx.runAction(internal.concierge.claude.request,', '');
+      expect(rest, path).not.toMatch(/ctx\.|makeFunctionReference|anyApi/);
+    }
+    for (const path of ['convex/concierge/aiCall.ts', 'convex/concierge/openai.ts', 'convex/concierge/chatCompletions.ts']) expect(readFileSync(path, 'utf8'), path).not.toMatch(/_generated\/(api|server)|ctx\.|anyApi/);
     const words = readFileSync('convex/concierge/liveWords.ts', 'utf8');
     expect(words.match(/ctx\.(runMutation|scheduler)|ctx\.db\.(insert|patch|replace|delete)\([^,)]+/g)).toEqual(['ctx.db.patch(row._id', "ctx.db.insert('staffAssistantWords'"]);
   });
@@ -189,14 +190,6 @@ describe('Ask AI chat tools', () => {
     ]);
     const undo = sections.find(section => section.startsWith('prepareUndoForThread '))!;
     expect(undo).toMatch(/return await prepareUndo\(ctx, actor, \{ changeId: id, threadId, source: 'assistant' \}\)/);
-  });
-});
-
-describe('Ask AI reply length', () => {
-  it('caps Chat Completions replies short, and gives Responses models room, because their reasoning counts', () => {
-    expect(assistantOutputTokens('openai/gpt-6-luna')).toBe(600);
-    expect(assistantOutputTokens('openai/gpt-6.1-sol')).toBe(4096);
-    expect(assistantOutputTokens('openai/gpt-6.2-sol')).toBe(4096);
   });
 });
 

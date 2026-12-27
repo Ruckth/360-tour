@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aiFor } from '../../convex/concierge/ai';
 import { callCost, callRow, spendOf } from '../../convex/concierge/aiPrices';
 import { askClaude } from '../../convex/concierge/claude';
-import type { ChatMessage, ClaudeRequest, LlmCallTrace, ToolDef } from '../../convex/concierge/llm';
+import type { AiQuestion, ChatMessage, LlmCallTrace, ToolDef } from '../../convex/concierge/llm';
 import { CONVERSATION_MARK } from '../../convex/concierge/prompt';
 import { runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
 import { TODAY_MARK } from '../../convex/concierge/staffAssistantPrompt';
@@ -118,16 +118,17 @@ afterEach(async () => {
 const tool = (name: string): ToolDef => ({ type: 'function', function: { name, description: `Runs ${name}.`, parameters: { type: 'object', properties: { q: { type: 'string' } } } } });
 const tools = [tool('list_services'), tool('prepare_booking'), tool('confirm_booking')];
 const system = (rest: string) => `You answer guests.${CONVERSATION_MARK}${rest}`;
-const question = (over: Partial<ClaudeRequest> = {}): ClaudeRequest => ({
+const question = (over: Partial<AiQuestion> = {}): AiQuestion => ({
   model: 'claude-haiku-5-5', messages: [{ role: 'system', content: system('Today is Monday.') }, { role: 'user', content: 'Hello' }], tools, noTools: false,
   changesAfter: CONVERSATION_MARK, effort: 'low', maxTokens: 4096, timeoutMs: 5_000, ...(streamed ? { stream: true } : {}), ...over,
 });
 /** The action ctx of a turn: its one Claude action, run here instead of in Convex. */
 const ctx = {
   runAction: (async (_ref: unknown, { json }: { json: string }) => {
-    const asked = JSON.parse(json) as ClaudeRequest;
+    const asked = JSON.parse(json) as AiQuestion;
     return JSON.stringify(await askClaude(streamed ? { ...asked, stream: true } : asked));
   }) as never,
+  runMutation: vi.fn() as never,
 };
 
 async function guestTurn(messages: ChatMessage[], options: { hard?: boolean; lookups?: { name: string; args: Record<string, unknown> }[] } = {}) {
@@ -352,7 +353,7 @@ describe('the words of an answer while it is written', () => {
   const LONG = 'The Thai massage is sixty minutes, and the oil massage is ninety minutes. Both are at the spa.';
   beforeEach(() => { streamed = true; });
   /** Asks, and collects what the owner would have seen at each save. */
-  const watch = async (over: Partial<ClaudeRequest> = {}, goOn = true) => {
+  const watch = async (over: Partial<AiQuestion> = {}, goOn = true) => {
     const seen: string[] = [];
     const answer = await askClaude(question(over), async words => { seen.push(words.trim()); return goOn; });
     return { answer, seen };
@@ -425,54 +426,6 @@ describe('the words of an answer while it is written', () => {
     const showIn = { threadId: 't', messageId: 'm' } as never;
     for (const use of ['guest', 'staff'] as const) await aiFor(ctx, use, { showIn })!.request(question().messages, tools, { timeoutMs: 5_000 });
     expect(bodies.map(body => body.stream)).toEqual([undefined, true]);
-  });
-});
-
-describe('which AI answers', () => {
-  const runAction = vi.fn();
-  const fetched = vi.fn();
-  const ask = async (kind: 'guest' | 'staff', hard = false) => {
-    runAction.mockReset().mockResolvedValue(JSON.stringify({ response: { content: 'Claude' } }));
-    fetched.mockReset().mockImplementation(async (url: string) => new Response(JSON.stringify(url.endsWith('/responses')
-      ? { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Today' }] }] }
-      : { choices: [{ message: { content: 'Today' } }] })));
-    vi.stubGlobal('fetch', fetched);
-    const ai = aiFor({ runAction } as never, kind, { hard });
-    if (!ai) return null;
-    await ai.request(question().messages, tools, { timeoutMs: 5_000 });
-    expect(runAction.mock.calls.length + fetched.mock.calls.length).toBe(1);
-    return `${runAction.mock.calls.length ? 'claude' : String(fetched.mock.calls[0][0]).split('/')[2]} ${ai.model}`;
-  };
-  const env = (values: Record<string, string>) => { for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value); };
-  const live = { AI_API_KEY: 'k', AI_API_BASE_URL: 'https://today.test/v1', AI_SIMPLE_MODEL: 'gpt-6-luna', AI_COMPLEX_MODEL: 'gpt-6.2-sol' };
-  beforeEach(() => { for (const name of ['AI_API_KEY', 'AI_API_BASE_URL', 'AI_SIMPLE_MODEL', 'AI_COMPLEX_MODEL', 'AI_GUEST_MODEL', 'AI_STAFF_MODEL']) vi.stubEnv(name, ''); });
-  afterEach(() => { vi.unstubAllGlobals(); });
-
-  it('a stored Claude key alone changes nothing', async () => {
-    const all = async () => [await ask('guest'), await ask('guest', true), await ask('staff')];
-    env({ ...live, ANTHROPIC_API_KEY: '' });
-    const before = await all();
-    expect(before).toEqual(['today.test gpt-6-luna', 'today.test gpt-6.2-sol', 'today.test gpt-6-luna']);
-    env({ ANTHROPIC_API_KEY: 'claude-key' });
-    expect(await all()).toEqual(before);
-    // Without today's key there is still no AI, instead of a silent switch.
-    env({ AI_API_KEY: '' });
-    expect(await all()).toEqual([null, null, null]);
-  });
-
-  it('each use switches on its own', async () => {
-    env({ ...live, AI_GUEST_MODEL: 'claude-haiku-5-5' });
-    expect([await ask('guest'), await ask('guest', true), await ask('staff')]).toEqual(['claude claude-haiku-5-5', 'claude claude-haiku-5-5', 'today.test gpt-6-luna']);
-    env({ AI_GUEST_MODEL: '', AI_STAFF_MODEL: 'claude-opus-5-6' });
-    expect([await ask('guest'), await ask('staff')]).toEqual(['today.test gpt-6-luna', 'claude claude-opus-5-6']);
-    env({ ANTHROPIC_API_KEY: '' });
-    expect([await ask('guest'), await ask('staff')]).toEqual(['today.test gpt-6-luna', null]);
-  });
-
-  it("any other name goes to today's provider", async () => {
-    env({ ...live, AI_GUEST_MODEL: 'gpt-6.1-sol', AI_STAFF_MODEL: 'anthropic/claude-opus-5-6' });
-    expect([await ask('guest'), await ask('guest', true)]).toEqual(['today.test gpt-6.1-sol', 'today.test gpt-6.1-sol']);
-    expect(await ask('staff')).toBe('today.test anthropic/claude-opus-5-6');
   });
 });
 
