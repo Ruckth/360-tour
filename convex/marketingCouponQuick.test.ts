@@ -8,6 +8,7 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { markBookingPaid } from './bookings/model';
 import { listResultsRange, summarizeListResults } from './shared/marketingResults';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const rules = { benefit: { kind: 'percent' as const, percent: 1500 }, scope: 'accommodation' as const, minNights: 2, usageLimit: 40, terms: 'Two nights or more.' };
@@ -20,7 +21,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 async function setup() {
-	const t = convexTest(schema, modules);
+	const t = await reportsOn(convexTest(schema, modules));
 	const admin = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
 	await t.run(ctx => ctx.db.insert('properties', {
 		slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB',
@@ -160,7 +161,7 @@ describe('listResults coupons', () => {
 		const throughToday = await admin.query(api.marketing.report.getReport, { from: '2026-11-21', to: '2026-12-21', basis: 'cohort' });
 		expect(throughToday.sales.filter(sale => sale.coupon?.couponId === couponId && sale.paid)).toHaveLength(2);
 		expect(result).toEqual({
-			from: '2026-11-21', to: '2026-12-20', truncated: false,
+			from: '2026-11-21', to: '2026-12-20', truncated: false, ready: true, behind: 0,
 			campaigns: [], links: [],
 			coupons: [{ id: couponId, bookings: 1, net: sales.reduce((sum, sale) => sum + sale.collected - sale.refunded, 0) }],
 		});
