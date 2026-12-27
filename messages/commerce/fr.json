@@ -914,7 +914,8 @@
         "label": "TVA sur les forfaits",
         "sale": "À la vente",
         "use": "À chaque utilisation",
-        "hint": "Quand la TVA est exigible sur les séances d’un forfait. Les produits sont taxés à la vente, la valeur du bon lorsqu’elle est dépensée. Demandez à votre comptable avant de choisir cette option.",
+        "hint": "Quand la TVA est exigible sur les séances d’un forfait. Les produits sont taxés à la vente, la valeur du bon lorsqu’elle est dépensée.",
+        "useNote": "Demandez à votre comptable avant de choisir cette option.",
         "affects": "les factures fiscales et les déclarations de TVA"
       },
       "points": {

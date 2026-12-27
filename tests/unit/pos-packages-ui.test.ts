@@ -160,6 +160,7 @@ describe("selling a package", () => {
     await type("Who uses the sessions?", "Maya");
     await tap("Choose Maya Lin");
     await tap("Add to order · ฿5,400");
+    expect(document.activeElement?.textContent).toBe("Packages");
     const { order, lines } = await desk.view(orderId);
     expect(order.customerId).toBe(maya);
     expect(lines.map((line) => line.kind)).toEqual(["extra", "package"]);
@@ -188,10 +189,14 @@ describe("a session on a visit's bill", () => {
     expect(button("Cash ฿1,200")).toBeTruthy();
     await tap("Use 1 session: Thai 5");
     expect(part("session-used")!.textContent).toContain("Thai 5 pays for this visit5 left → 4 left");
+    // The button pressed is gone: the keyboard goes on from what took its place.
+    expect(document.activeElement).toBe(part("session-used"));
     expect(button("Cash ฿1,200")).toBeUndefined();
     await act(async () => [...part("session-used")!.querySelectorAll("button")][0].click());
     await settle();
     expect(button("Cash ฿1,200")).toBeTruthy();
+    expect(document.activeElement?.contains(part("session-options"))).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
     // Taking it off uses nothing: the ledger still has all five.
     expect((await desk.grant(grantId)).paidUnits).toBe(5);
     await tap("Use 1 session: Thai 5");
@@ -316,5 +321,22 @@ describe("changing a sold package", () => {
     await tap(buttons().find((item) => item.textContent?.startsWith("Authorize ฿5,400"))!.textContent!.trim());
     const [saved] = await desk.t.run((ctx) => ctx.db.query("orderReturns").collect());
     expect(JSON.stringify(saved)).toContain("Ton called the desk");
+  }, LIMIT);
+});
+
+describe("the last day of a paused package", () => {
+  it("offers only days after the end Resume would give today, and names that end", async () => {
+    const { grantId } = await desk.sellPackage(maya, { days: 10 });
+    await desk.edit(grantId, { kind: "pause", input: {} });
+    // Paused for 20 days: its old end, 6 Jan, has passed, and it would end on 26 Jan now.
+    vi.setSystemTime(NOON + 20 * 86_400_000);
+    await sheet(grantId);
+    await until(() => button("Extend"));
+    expect(text()).toContain("26 Jan 2027");
+    await tap("Extend");
+    await act(async () => field("New last day").click());
+    await settle();
+    const day = (date: number) => [...document.querySelectorAll<HTMLButtonElement>('[role="gridcell"] button, td button')].find((item) => item.textContent === String(date) && !item.closest("[data-outside]"));
+    expect([17, 25, 26, 27, 31].map((date) => day(date)?.disabled ?? null), text()).toEqual([true, true, true, false, false]);
   }, LIMIT);
 });

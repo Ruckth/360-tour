@@ -914,7 +914,8 @@
         "label": "IVA de los paquetes",
         "sale": "En la venta",
         "use": "En cada uso",
-        "hint": "Cuándo se devenga el IVA de las sesiones de un paquete. Los productos tributan en la venta y el valor del vale cuando se gasta. Consulta a tu contable antes de elegir esto.",
+        "hint": "Cuándo se devenga el IVA de las sesiones de un paquete. Los productos tributan en la venta y el valor del vale cuando se gasta.",
+        "useNote": "Consulta a tu contable antes de elegir esto.",
         "affects": "facturas fiscales e informes de IVA"
       },
       "points": {

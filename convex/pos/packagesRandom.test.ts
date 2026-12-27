@@ -157,9 +157,11 @@ it.each([3, 11, 24, 35])('keeps every session and every satang through random st
       expect(sold.vatBase, `${step}: no VAT at the sale`).toBe(0);
       if (grant.returnedUnits !== sold.returnedUnits) continue; // voided
       const restored = uses.filter(use => use.grantId === grant._id && use.kind === 'restore').length;
+      // At most about a quarter of the number of sessions, in satang, once for the package (docs/commerce/packages.md).
+      const gap = Math.max(1, Math.ceil(grant.total / 4));
       const share = grant.paidShare * (paidUses.length + grant.returnedUnits) / grant.total;
-      expect(Math.abs(counted + sold.returnedAmount - share), `${step}: VAT follows the sessions`).toBeLessThanOrEqual(1);
-      // One case can miss it by a satang: a refund counts from the first session on, also where a later one came back and is the free one.
+      expect(Math.abs(counted + sold.returnedAmount - share), `${step}: VAT follows the sessions`).toBeLessThanOrEqual(gap);
+      // A refund counts from the first session on, also where a later one came back and is the free one: then it can miss.
       if (paidUses.length + grant.returnedUnits === grant.total && !(restored && grant.returnedUnits)) expect(counted + sold.returnedAmount, `${step}: to the satang`).toBe(grant.paidShare);
     }
     // A visit is paid once: with a session on a ฿0 row, or with money.

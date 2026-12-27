@@ -914,7 +914,8 @@
         "label": "VAT on packages",
         "sale": "At sale",
         "use": "At each use",
-        "hint": "When VAT is due on a package's sessions. Products are taxed at the sale, voucher value when it is spent. Ask your accountant before you choose this.",
+        "hint": "When VAT is due on a package's sessions. Products are taxed at the sale, voucher value when it is spent.",
+        "useNote": "Ask your accountant before you choose this.",
         "affects": "tax invoices and VAT reports"
       },
       "points": {

@@ -10,7 +10,7 @@ import type { paperSource } from '../paperTables';
 import { fundedAmounts } from './creditSpend';
 import { customerIdSet } from './customerIds';
 import { openOrderCharging } from './orderLinks';
-import { draftVat } from './draftVat';
+import { draftVat } from '../../commerce/model';
 import { orderLines } from './orderLines';
 import { billVat, earlierOf, orderPaperLines, paperBranch, stayDates, stayLine, visitLine, type PartLine } from './paperSnapshots';
 import type { TaxDocument } from './taxPapers';

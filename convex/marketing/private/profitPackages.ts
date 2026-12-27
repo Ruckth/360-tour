@@ -8,6 +8,7 @@ import type { ReportDoc } from '../../shared/reportSources';
 import type { profitReceiptReader } from './profitReceipt';
 
 type UseId = Id<'sessionUses'>;
+/** When the money moved. The report counts it on that day or on the visit's, whichever is later (profitRows visitLines). */
 export type ProfitEvent = { id: string; at: number; revenue: number; kind: 'Refund' | 'Settlement' };
 export async function packageTimeline(
   ctx: QueryCtx,
@@ -71,14 +72,14 @@ export async function packageTimeline(
     if (i > 0)
       events.push({
         id: 'redeem-' + item.id,
-        at: Math.max(visit.end, item.createdAt),
+        at: item.createdAt,
         revenue: item.revenue,
         kind: 'Settlement',
       });
     if (item.restoredAt !== null)
       events.push({
         id: 'restore-' + item.id,
-        at: Math.max(visit.end, item.restoredAt),
+        at: item.restoredAt,
         revenue: -item.revenue,
         kind: 'Refund',
       });
@@ -90,7 +91,7 @@ export async function packageTimeline(
     const tax = (await receipts.visitTax(visit)) ?? includedServiceVat(visit.amountPaid);
     events.push({
       id: 'recollection-' + visit._id,
-      at: Math.max(visit.end, visit.paidAt),
+      at: visit.paidAt,
       revenue: visit.amountPaid - tax,
       kind: 'Settlement',
     });

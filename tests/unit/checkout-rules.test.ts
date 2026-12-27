@@ -106,6 +106,11 @@ describe("Settings › Checkout rules, owner", () => {
     expect(document.querySelector<HTMLInputElement>("#rules-fullRefund")!.value).toBe("7");
     expect(document.querySelector('[data-testid="rule-split"]')!.textContent).toContain("Default: Voucher at face value.");
     expect(document.querySelector('[data-testid="rule-vat"]')!.textContent).toContain("Affects tax invoices and VAT reports.");
+    // Said at the choice it is about, not about the whole rule.
+    const vat = document.querySelector('[data-testid="rule-vat"]')!;
+    expect(vat.querySelector("#rules-vat-note")!.textContent).toBe("At each use: Ask your accountant before you choose this.");
+    expect(vat.querySelector("#rules-vat-hint")!.textContent).not.toContain("accountant");
+    expect(document.querySelectorAll('[id$="-note"][id^="rules-"]')).toHaveLength(1);
     // Off · Managers only · Everyone, all Off, and each can be raised at once.
     const products = row("products");
     expect([...products.querySelectorAll("button")].map((node) => [node.textContent, node.disabled])).toEqual([["Off", false], ["Managers only", false], ["Everyone", false]]);

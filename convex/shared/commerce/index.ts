@@ -11,6 +11,7 @@
  * apportionMoney / allocateSalePayments / allocateGoodwillDiscount — deterministic sale allocations.
  * splitPackagePrice — freeze D1 content values and shares after staff discount.
  * freezeRowVatBase / freezePackageVatBases / receiptVat — frozen v2 bases and pre-commerce (v1) VAT.
+ * packageContentVariant — the variant a package's product part takes from stock.
  * packageShares / packageRules — a package's split and VAT, the same at payment and on the open bill.
  * incrementalShare / quoteSessionReturn / quotePackageVoucherReturn — cumulative reversal math.
  * assertStandaloneVoucherPrice / quoteStandaloneVoucherReturn — D8 pricing and mistaken-sale exception.
@@ -33,6 +34,7 @@ export {
   benefitExpiresAt, benefitState, canTransferSessions, DEFAULT_COMMERCE_SETTINGS, isProtectedUnusedRefund,
   pointsExpireOn, refundDueOn, splitPointsSpend, type BenefitState, type CommerceSettings,
 } from './settings';
+export { packageContentVariant } from './packageParts';
 export { lastUsableAt } from './validity';
 export {
   endToday, isVoucherAmount, isVoucherDays, PACKAGE_SALE, packageSwitch, VOUCHER_SALE, voucherBlock, voucherEnd, voucherUse, WRONG_CODES, type EnteredVoucher,

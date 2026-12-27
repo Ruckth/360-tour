@@ -14,6 +14,9 @@ A voucher inside a package follows [the voucher rules](./vouchers.md), with the 
   Checkout rules of that day. Changing the package makes a new version for later sales and changes nothing sold. The
   editor says so.
 
+- **It can always go off sale**, whatever happened to what is inside. The editor names a service or product that is gone,
+  so it can be taken out. To go back on sale, everything inside has to be there again.
+
 Packages are made in Staff bookings › Packages & vouchers, also while selling is off. A new resort starts with none.
 
 ## Selling
@@ -25,6 +28,8 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - Not on a stay's bill, and a stay can't be added to a bill with a package.
 - A discount comes off the sessions and products. The voucher inside keeps its full value, so a percentage is refused on
   a package with one.
+- Checkout doesn't offer, add or take payment for a package with sessions nobody can book any more, or with a product
+  that is gone. When only some services of a part are gone, it is sold for the others. What was sold keeps its terms.
 - If the package was changed after it went on the bill, payment is refused until it is added again.
 - VAT is counted at the sale, on everything but the voucher inside, unless the owner chose otherwise (below).
 
@@ -42,6 +47,10 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - A session used by mistake goes back with "Return items" on that visit's receipt. The visit can then be paid with money
   or with another session; it counts on the day of the visit either way. A goodwill session given back after the last day is
   gone: a gift ends with the package.
+- **The receipt of a visit a session paid for can't be voided.** That would leave a visit nobody paid for and a session
+  that is gone. The session goes back with "Return items", and the screen says so where Void stands.
+- A session used before the package was passed on can't be given back, not even after it is passed back: it belonged to
+  the guest who used it. Staff are told so before they pass a package on.
 - A missed visit uses no session. Its no-show fee is charged as for any other visit.
 
 ## Last day
@@ -53,26 +62,35 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
   extending the package brings them back as goodwill. That unused money is not in the "Expired, unused" figure either.
 - Each package follows the choice it was sold with.
 - A paused package waits, and its last day moves by the days it was paused. So does one held by an open return.
+- While it is paused, its last day is where Resume would put it today. Every screen shows that day, and Extend and Shorten
+  compare with it: Extend can only add days. A day chosen then counts the days paused so far and moves on only by those still
+  to come. Past its old last day it is still "Paused", never "Ended", on every screen.
 
 ## VAT
 
 - **At sale** is the default: all VAT counts when the package is paid, and none when a session is used.
 - **At each use** can be chosen in Settings › Checkout rules, which says to ask an accountant first. Products still count
   at the sale. A paid session counts its share of the price when it is used, on that visit's ฿0 bill; a goodwill session
-  counts nothing. What was used and what was paid back always add up to the price.
+  counts nothing.
 - Each package follows the choice it was sold with.
+- **Before payment** the open bill, the guest's display and an invoice work out the VAT exactly as payment will: the same
+  split, the same choice, nothing on a voucher inside. While that can't be known (a part has no price now), they say
+  "Not known yet", and an invoice waits.
 - The visit's bill stays ฿0 without VAT, because nothing is paid. The receipt of the package says its VAT counts with
   each visit, and the receipt of the visit names the VAT that counts there. Marketing's money report counts it that day.
 - A session given back takes its VAT back on the day it goes back. If the visit is then paid with money, that payment has
   its own VAT.
 - A refund paper takes back the VAT of the part that goes back, not a share of the whole package.
 - Each used session keeps its number in the package, and with it its share of the price and its VAT. Uses take the last
-  free one and refunds count from the first. In Profitability a session earns that share less its VAT; what the sessions
-  earned, their VAT and what was paid back are the price. One rare case can miss a satang: a session came back, and more
-  were then refunded than came before the ones still used.
+  free one and refunds count from the first. In Profitability a session earns that share less its VAT.
+- What was used and what was paid back add up to the price, with one exception. Under "At each use", when sessions came back and
+  more were then refunded than came before the ones still used, the VAT values named on the papers can differ from it,
+  once for each package, by at most about a quarter of the number of sessions in satang (12 sessions: 3 satang). Money taken,
+  money paid back and the balances are always exact.
 - Every visit a package pays for has its VAT worked out by itself, on its receipt, in Marketing and in Profitability.
 - Money taken for a visit after its session was given back counts once in Profitability, on the day of the visit or
   later, also when the payment is dated before the giving back.
+- Commission is worked out without VAT. The seller earns the same on a package whichever choice it was sold with.
 - Sessions nobody used by the last day count no VAT. The app makes no tax invoice for a ฿0 visit.
 
 ## Changing a sold package

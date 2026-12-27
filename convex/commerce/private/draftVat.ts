@@ -1,10 +1,10 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { readCommerceSettings, sessionWorthAlone } from '../../commerce/model';
-import { packageRules, packageShares, type PackageContent } from '../../shared/commerce';
+import { draftExemptVariants, readOrderProjection, type DraftVat, type PackageVat } from '../../pos/model';
+import { packageContentVariant, packageRules, packageShares, type PackageContent } from '../../shared/commerce';
 import { isExemptSaleContent, lineNet, linePrice } from '../../shared/orderMath';
-import { draftExemptVariants, readOrderProjection, type DraftVat, type PackageVat } from './orderLifecycle';
-import { packageContentVariant } from './stockDemand';
+import { sessionWorthAlone } from './packageContents';
+import { readCommerceSettings } from './readSettings';
 
 /**
  * The VAT an open bill can't read off its rows: products without VAT, and packages, whose VAT follows from their split
@@ -42,7 +42,7 @@ export async function draftVat(ctx: QueryCtx, lines: readonly Doc<'orderLines'>[
     return {
       base: shares.reduce((sum, share) => sum + share.vatBase, 0),
       exempt: shares.reduce((sum, share, index) => sum + (isExemptSaleContent({ contentKey: parts[index].content.contentKey, vatProfile: parts[index].vatExempt ? 'exempt' : 'standard' }) ? share.paidShare : 0), 0),
-      later: shares.some(share => share.deferredVatBase > 0),
+      later: shares.reduce((sum, share) => sum + share.deferredVatBase, 0),
     };
   }
   return { exemptVariants, packages: new Map(await Promise.all(rows.map(async line => [line._id, await packageVat(line)] as const))) };

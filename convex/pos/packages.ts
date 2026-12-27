@@ -4,7 +4,7 @@ import type { MutationCtx } from '../_generated/server';
 import { canAccessResortDesk, requireListed, staffMutation, staffQuery } from '../auth/model';
 import { adjustmentRoute, packagePart, packageReader, partGone, readCommerceSettings } from '../commerce/model';
 import { appointmentRevision } from '../shared/appointmentWindow';
-import { COMMERCE_LIMITS, PACKAGE_SALE, packageSwitch, stayRowsBlock, voucherBlock } from '../shared/commerce';
+import { COMMERCE_LIMITS, PACKAGE_SALE, packageContentVariant, packageSwitch, stayRowsBlock, voucherBlock } from '../shared/commerce';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { seenOnArg } from '../shared/customerToday';
 import { refuse } from '../shared/refuse';
@@ -23,7 +23,7 @@ import { assertRoom, CURRENCY, editableLine, lineSnapshot, logOrder, orderForWri
 import { assertRetailQuantity } from './private/retailStock';
 import { coversVisit, grantEnded, packageName, packagesFor, sessionProblem, sessionRefusal, sessionsLeft, usedOnBill, type SessionRefusal } from './private/sessionDesk';
 import { assertNoPendingApprovals } from './private/staffApprovalState';
-import { packageContentVariant, readOrderStockDemand } from './private/stockDemand';
+import { readOrderStockDemand } from './private/stockDemand';
 import { chosenVariant } from './validators';
 
 /**
@@ -202,7 +202,9 @@ export const useSession = staffMutation({
     const owner = await keptProfile(ctx, grant.ownerId);
     if (!owner || !coversVisit(grant, visit) || visit.coverage) refuse('SESSION_UNAVAILABLE', 'This package is not for this treatment.');
     if (visit.attendeeId && !await samePerson(ctx, visit.attendeeId, owner._id)) refuse('ATTENDEE_MISMATCH', 'This package belongs to another guest.', { ownerName: owner.name });
-    const problem = await sessionProblem(ctx, grant, await packageName(ctx, grant), await creditBranchId(ctx, order, preferred), sessionsLeft(grant) - usedOnBill(lines, grantId, line._id), Date.now());
+    // Without its branch in reach there is no desk to use it at.
+    const deskId = coversBranch(ctx.staff, grant.branchId) ? await creditBranchId(ctx, order, preferred) : undefined;
+    const problem = await sessionProblem(ctx, grant, await packageName(ctx, grant), deskId, sessionsLeft(grant) - usedOnBill(lines, grantId, line._id), Date.now());
     if (problem) refuse(problem.code, SAID[problem.code], problem);
     if (!visit.attendeeId) {
       if (!confirmGuest) refuse('SESSION_CONFIRM_GUEST', 'Confirm who this visit is for.', { ownerName: owner.name });

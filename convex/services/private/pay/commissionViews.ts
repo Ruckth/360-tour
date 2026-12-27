@@ -1,6 +1,7 @@
 import { includedServiceVat } from '../../../shared/serviceVat';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { QueryCtx } from '../../../_generated/server';
+import { draftVat } from '../../../commerce/model';
 import { reportHealth } from '../../../marketing/model';
 import { lineNet, lineVatBase } from '../../../shared/orderMath';
 import { saleTypeOfLine } from '../../../shared/staffPay/lines';
@@ -19,7 +20,9 @@ export async function billCommission(ctx: QueryCtx, order: Doc<'orders'>, tokenI
   const lines: BillLine[] = [];
   const totals = new Map<Id<'staff'>, Person>();
   const draft = order.status === 'draft' ? { now: Date.now(), sellerId: (await staffForLogin(ctx, { tokenIdentifier }))?._id } : undefined;
-  for (const line of await orderRows(ctx, order._id)) {
+  const rows = await orderRows(ctx, order._id);
+  const packages = draft && (await draftVat(ctx, rows)).packages;
+  for (const line of rows) {
     const appointmentId = await linkedVisit(ctx, line);
     const type = appointmentId ? (line.coverage ? 'session' : 'service') : saleTypeOfLine(line);
     if (!type) continue;
@@ -27,7 +30,8 @@ export async function billCommission(ctx: QueryCtx, order: Doc<'orders'>, tokenI
     const rule = await sourceRule(ctx, sourceKey);
     const rows = [];
     if (draft) {
-      let source = await lineSource(ctx, order, line, draft);
+      const sold = packages?.get(line._id);
+      let source = await lineSource(ctx, order, line, { ...draft, ...(sold ? { packageVatBase: sold.base + sold.later } : {}) });
       if (appointmentId) {
         const visit = await ctx.db.get(appointmentId);
         if (visit) {

@@ -629,6 +629,24 @@ describe('changes to a sold package', () => {
     await expect(s.edit(grantId, { kind: 'pause', input: {} }, s.manager)).rejects.toMatchObject(refusal('ADJUSTMENT_TARGET_MISSING'));
   });
 
+  it('is neither used nor read by staff of another branch, also when the screen names no branch', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { grantId, voucherId } = await s.sellPackage(mia, { price: 6_000_00, contents: [{ kind: 'session', units: 5, serviceIds: [s.services.thai], durationMins: [60] }, { kind: 'voucher', faceValue: 500_00 }] });
+    await s.t.run(ctx => ctx.db.insert('staffGrants', { branchIds: [s.branches.town], role: 'manager', email: 'town@example.com', tokenIdentifier: 'town', createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' }));
+    const town = s.t.withIdentity({ email: 'town@example.com', tokenIdentifier: 'town', emailVerified: true });
+    const row = await s.visitBill(await s.visit(mia), undefined, town);
+    await expect(s.use(row.lineId, grantId, {}, town)).rejects.toMatchObject({ data: { code: 'SESSION_WRONG_BRANCH', packageName: 'Thai 5', branchName: expect.any(String) } });
+    expect(await s.t.run(ctx => ctx.db.get(row.orderId))).not.toHaveProperty('creditBranchId');
+    const paginationOpts = { numItems: 20, cursor: null };
+    for (const target of [{ targetType: 'grant' as const, targetId: grantId }, { targetType: 'voucher' as const, targetId: voucherId! }]) {
+      for (const read of [api.commerce.history.staffPage, api.commerce.history.guestPage]) {
+        expect((await s.manager.query(read, { target, paginationOpts })).page, target.targetType).toHaveLength(1);
+        expect((await town.query(read, { target, paginationOpts })).page, target.targetType).toEqual([]);
+      }
+    }
+  });
+
   it('leaves a paused or used package alone at night: only vouchers have a nightly end', async () => {
     const s = await packageDesk();
     const { grantId } = await s.sellPackage(await s.guest('Mia'));

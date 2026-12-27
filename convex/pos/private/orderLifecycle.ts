@@ -110,8 +110,8 @@ export function lineGoodwillDiscount(line: Doc<'orderLines'>) {
 	return line.saleSnapshot?.goodwillDiscounts.reduce((sum, discount) => sum + discount.amount, 0) ?? 0;
 }
 
-/** What of an open package's price has VAT now, what is exempt, and whether more VAT counts at each visit. */
-export type PackageVat = { base: number; exempt: number; later: boolean };
+/** What of an open package's price has VAT now, what is exempt, and what has its VAT counted at each visit. */
+export type PackageVat = { base: number; exempt: number; later: number };
 /** VAT facts of an open bill's rows (pos/private/draftVat). A package without a figure yet is null. */
 export type DraftVat = { exemptVariants: ReadonlySet<Id<'productVariants'>>; packages: ReadonlyMap<Id<'orderLines'>, PackageVat | null> };
 

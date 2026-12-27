@@ -4,6 +4,10 @@ import { packageDesk } from '../../tests/support/package-desk-fixture';
 import { NOON } from '../../tests/support/voucher-desk-fixture';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
+import { refreshOrderMargins } from '../commerce/private/stockMargins';
+import { feeLines } from '../marketing/private/profitRows';
+import { lineSource } from '../services/private/pay/ledger';
+import { PAY_DEFAULTS, type Group } from '../shared/staffPay/programme';
 import { resortTodayIso } from '../shared/time';
 import { displayOrderState } from './private/displayView';
 
@@ -80,6 +84,23 @@ describe('at each use', () => {
     const last = await s.giveBack(orderId, [{ kind: 'content', lineId, contentKey: 'part-1', units: 1 }]);
     expect([back + used + last, used]).toEqual([1_000_00, 333_33]);
     for (const paper of (await papers(s, orderId)).filter(row => row.kind === 'refund')) expect(paper.totals).toMatchObject({ vatBase: 0, vat: 0 });
+  });
+
+  it('misses the price by at most a quarter of the sessions, in satang, when others go back than were refunded', { timeout: 30_000 }, async () => {
+    const s = await packageDesk();
+    await s.settings({ packageVatTiming: 'atUse' });
+    const mia = await s.guest('Mia');
+    const { orderId, lineId, grantId } = await s.sellPackage(mia, { price: 1_000_00, contents: [{ kind: 'session', units: 12, serviceIds: [s.services.thai], durationMins: [60] }] });
+    const rows = [];
+    for (let unit = 1; unit <= 12; unit++) rows.push(await s.useOne(grantId, mia));
+    // The worst case of twelve: 2, 5, 8 and 11 stay used, the other eight come back, and the refund counts from the first.
+    const back = rows.filter((_, index) => index % 3 !== 1);
+    for (const row of back) await s.giveBack(row.orderId, [{ kind: 'restoreSession', lineId: row.lineId, useId: (await s.visitRow(row.appointmentId)).coverage!.useId }]);
+    const paid = await s.giveBack(orderId, [{ kind: 'content', lineId, contentKey: 'part-1', units: 8 }]);
+    const used = await Promise.all(rows.filter(row => !back.includes(row)).map(row => vatOf(s, row.lineId)));
+    // The money itself is exact; only what the papers name as counted is 3 satang over.
+    expect(paid).toBe(666_67);
+    expect(paid + used.reduce((sum, base) => sum + base, 0)).toBe(1_000_03);
   });
 
   it('takes the VAT back with a session given back, on that day, and charges the visit on its own', async () => {
@@ -187,5 +208,58 @@ describe('before payment', () => {
     expect((await s.view(orderId)).totals).toMatchObject({ vatUnknown: true, vat: 0, total: 5_400_00 });
     expect(await display(s, orderId)).toMatchObject({ state: 'order', vatUnknown: true });
     await expect(invoice(s, mia, orderId)).rejects.toMatchObject({ data: { message: expect.stringContaining("its VAT isn't known") } });
+  });
+});
+
+describe('what else is worked out without VAT', () => {
+  /** Sessions with a robe and a voucher inside, or sessions alone. */
+  const kinds = (s: Desk) => [three(s), { price: 3_000_00, contents: [...three(s).contents, { kind: 'product' as const, units: 1, variantId: s.robe.small }, { kind: 'voucher' as const, faceValue: 500_00 }] }];
+  it('pays the seller the same whenever the VAT counts, on the open bill and after payment', async () => {
+    vi.stubEnv('STAFF_PAY_ENABLED', 'true');
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { owner } = s;
+    await owner.mutation(api.services.intake.setFulfillmentAccount, { staffId: s.therapist, email: 'owner@example.com' });
+    const none = { kind: 'none' as const }, group: Group = { id: 'desk', name: 'Desk', overrides: [], rates: { service: none, product: none, session: none, stayAddon: none, package: { kind: 'percent', bps: 5_000 } } };
+    await owner.mutation(api.services.pay.programme.save, { expectedVersion: 0, expectedInForce: 0, expectedScheduled: [], programme: { ...PAY_DEFAULTS, groups: [group, ...PAY_DEFAULTS.groups] }, reason: 'Opening rates' });
+    await owner.mutation(api.services.pay.plans.set, { staffId: s.therapist, expectedLatestRowId: null, change: { group: { groupId: 'desk' } }, effectiveFrom: '2026-12-01', reason: 'Starting plan' });
+    const earned: number[][] = [];
+    for (const packageVatTiming of ['atSale', 'atUse'] as const) {
+      await s.settings({ packageVatTiming });
+      for (const [index, product] of kinds(s).entries()) {
+        const { packageId } = await s.make({ ...product, name: `${packageVatTiming} ${index}` });
+        const { orderId, lineId } = await s.add(packageId, { customerId: mia });
+        const asked = await owner.query(api.services.pay.commission.forOrder, { orderId });
+        const open = 'totals' in asked ? asked.totals[0].amount : 0;
+        await s.pay(orderId);
+        const paid = await s.t.run(async ctx => (await lineSource(ctx, (await ctx.db.get(orderId))!, (await ctx.db.get(lineId))!))!.base);
+        // The rate is half of what counts.
+        expect(Math.round(paid / 2), `${packageVatTiming} ${index}: open and paid`).toEqual(open);
+        (earned[index] ??= []).push(paid);
+      }
+    }
+    expect(earned[0]).toEqual([934_58, 934_58]);
+    expect(earned[1][1]).toBe(earned[1][0]);
+    vi.unstubAllEnvs();
+  });
+
+  it('leaves the VAT of a session out of what a product and a fee on the same bill earned', async () => {
+    const s = await packageDesk();
+    await s.settings({ packageVatTiming: 'atUse', saleSwitches: { products: 'everyone' } });
+    const mia = await s.guest('Mia');
+    const { grantId } = await s.sellPackage(mia, three(s));
+    // At ฿300.00 beside ฿333.33 a share-out over both is a satang off the ฿19.63 on the receipt.
+    await s.t.run(ctx => ctx.db.patch(s.robe.small, { price: 300_00 }));
+    const row = await s.visitBill(await s.visit(mia));
+    await s.owner.mutation(api.pos.retail.add, { branchId: s.branches.main, orderId: row.orderId, variantId: s.robe.small, quantity: 1, expectedPrice: 300_00, clientKey: 'robe-beside-session' });
+    await s.use(row.lineId, grantId);
+    await s.pay(row.orderId);
+    expect((await papers(s, row.orderId))[0].totals).toMatchObject({ total: 300_00, vat: 19_63 });
+    await s.t.run(ctx => refreshOrderMargins(ctx, row.orderId));
+    expect(await s.t.run(ctx => ctx.db.query('stockMarginLines').collect())).toMatchObject([{ entries: [{ revenue: 300_00 - 19_63 }] }]);
+    const lines = await s.t.run(ctx => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', row.orderId)).collect());
+    const bill = (await s.t.run(ctx => ctx.db.get(row.orderId)))!;
+    const fees = lines.map(item => item.coverage ? item : { ...item, fee: { kind: 'no_show' as const, by: 'desk', at: NOON } });
+    expect(feeLines(bill, '2026-12-27', fees, [])).toMatchObject([{ line: { kind: 'Fee', revenue: 300_00 - 19_63 } }]);
   });
 });

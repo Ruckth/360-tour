@@ -13,6 +13,7 @@ import {
   addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
   benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezeRowVatBase, packageRules, packageShares,
   packageSwitch, quotePackageVoucherReturn, nextSessionUnit, sessionShare, splitBenefitUse, stayRowsBlock, type PackageContent, type TenderCells,
+  packageContentVariant,
 } from '../../shared/commerce';
 import { skuVariantName } from '../../shared/commerce/skuRepair';
 import { recordAppointmentChange } from '../../services/model';
@@ -21,7 +22,7 @@ import { serviceMinutes } from '../../shared/appointmentWindow';
 import { MAX_PRICE, isLineVatExempt, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
-import { handoverLineId, packageContentVariant, sumStockDemand } from './stockDemand';
+import { handoverLineId, sumStockDemand } from './stockDemand';
 import { decideStock, packedLots, paymentSellsAt } from './stockDecision';
 import { grantUsable } from './benefitUse';
 import { keptProfile, samePerson } from './customerIds';
