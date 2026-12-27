@@ -1,13 +1,14 @@
 import { v } from 'convex/values';
-import { cancelCostMethodChange, changeCostMethod, costChangeProblem, findWaiting, pendingCostChange, readStockCosting, type CostChangeProblem } from '../../../commerce/model';
 import {
   COST_CHANGE_APPROVAL_REF_MAX, COST_CHANGE_REASON_MAX, methodAt, stockCostMethod, type CostMethod,
 } from '../../../shared/commerce/stockCost';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts, resortMidnight } from '../../../shared/time';
-import { defineStaffTask, READ_FLAGS, type StaffReadTool, type TaskPreview, type TaskReadCtx, writeOptions } from '../task';
-import type { StaffTaskUndo } from '../validators';
+import {
+  defineStaffTask, READ_FLAGS, type StaffReadTool, type StaffTaskUndo, type TaskPreview, type TaskReadCtx, writeOptions,
+} from '../../../concierge/aiTaskContract';
+import { cancelCostMethodChange, changeCostMethod, costChangeProblem, findWaiting, pendingCostChange, readStockCosting, type CostChangeProblem } from '../costMethodChange';
 
 /**
  * Change the company's stock cost method (FIFO ↔ weighted average) from the 1st of a future month, after the Revenue

@@ -7,11 +7,9 @@ import { typedForm, type CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts } from '../../../shared/time';
 import { businessFactText, resolveReportWithFact, saveBusinessFact, setBusinessFactStatus } from '../../businessFacts';
 import { reopenUnknownQuestion } from '../../knowledge';
-import { scrubValue } from '../../metrics';
-import { refuseChangedSince } from '../lifecycle';
-import { defineStaffTask, READ_FLAGS, readOnlyCtx, type StaffReadTool, type TaskReadCtx } from '../task';
-import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { choice, storedId, text } from '../cardValues';
+import {
+  choice, defineStaffTask, READ_FLAGS, readOnlyCtx, refuseChangedSince, scrubValue, type StaffReadTool, type StaffTaskUndo, storedId, type TaskExpect, type TaskReadCtx, text,
+} from '../../aiTaskContract';
 
 /**
  * Ask AI task: teach guest chat a business fact. It saves an approved fact through the Business facts screen's own save,

@@ -1,11 +1,10 @@
 import { v } from 'convex/values';
-import { checkReorderPointTask, writeReorderPoint } from '../../../commerce/model';
 import type { Id } from '../../../_generated/dataModel';
 import type { CardRow } from '../../../shared/staffTasks';
 import { refuse } from '../../../shared/refuse';
-import { refuseChangedSince } from '../lifecycle';
-import { defineStaffTask } from '../task';
-import type { StaffTaskUndo } from '../validators';
+import { defineStaffTask, refuseChangedSince, type StaffTaskUndo } from '../../../concierge/aiTaskContract';
+import { writeReorderPoint } from '../reorderPoint';
+import { checkReorderPointTask } from '../stockTasks';
 import { BRANCH_PARAMETER, ITEM_PARAMETER, row, STOCK_TASK_FLAGS, undoTargetOf, UNITS_PARAMETER } from './stockParts';
 
 /**

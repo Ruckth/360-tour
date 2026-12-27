@@ -176,6 +176,20 @@ This example adds a bounded admin-only note list to **catalog**. It is documenta
 
 4. Validate and capture evidence. Include desktop/mobile, loading/empty/error, keyboard/focus, pending and successful save states for a changed UI. For protected screens use the actual local Clerk session; component actors are separate focused test tools. Keep authenticated artifacts private.
 
+## Guest chat and Ask AI
+
+Both use one loop, `convex/concierge/loop.ts`: ask the model, run its calls, ask again. It keeps the time and tool limits, runs neighbouring look-ups together and gives every call one result, in order. What differs is in the rules each brings: guest chat (`turn.ts`: nothing without the guest's own yes, checked words only) and Ask AI (`staffAssistantLoop.ts`: one card per message, a question or a guide ends the turn). Their tools stay apart. `tests/unit/ai-loops.test.ts` holds every way a turn can end.
+
+Ask AI's words show while they are written (`liveWords.ts`): at most five saves a second into one row per chat, apart from the messages, so a save re-runs one small query and not the chat. The row goes in the same write that stores the reply. Words before a look-up show; its arguments and the AI's reasoning never do. A guest sees an answer only after its checks, so guest chat does not stream.
+
+A new Ask AI job:
+
+1. Write it in the module that owns the work: `convex/<module>/private/aiTasks/<job>.ts`, with `defineStaffTask` from `concierge/aiTaskContract` (what the card shows, what Confirm runs, Undo). It calls that module's own code. An endpoint only the job needs goes in `convex/<module>/aiTasks.ts`.
+2. Write its form in `src/components/admin/ask-ai/forms/` and its words under `assistant.taskInfo` in `messages/commerce`.
+3. List it: one line in `convex/<module>/aiTasks.ts` and one in `forms/task-forms.ts` (form and icon). A module's first job also adds its list to `convex/aiTasks.ts`.
+
+The AI's tools, the prepare request, the menu and the card follow from the list. A test names a job without a form or words.
+
 ## How-to guides
 
 A guide teaches one job on the app's own screens. One script (`convex/shared/guides/<job>.ts`, plain data) is played by the pointer, practised by the reader, printed, photographed and checked in CI. It plays in a locked frame (`src/guides/stage`, built by `scripts/guide-stage.ts` into `public/guide-stage/`): `<iframe sandbox="allow-scripts allow-forms">` with a stand-in router, login and Convex client, so it has no origin, no storage and no way to a server. The page around it (`src/components/admin/how-to`) loads only when somebody presses How to, or Ask AI shows a guide; no admin page may import a guide.
@@ -197,9 +211,13 @@ Ask AI shows guides with one tool, `show_how_to` (`convex/concierge/staffTasks/t
 
 ## Which AI answers
 
-The turn loops ask through one interface, `Ai.request(messages, tools, options)` from `aiFor(ctx, 'guest' | 'staff')` (`convex/concierge/ai.ts`). It picks the model and provider from the settings: Claude only when that use's own setting names a `claude-…` model, else the provider behind `AI_API_BASE_URL` (`llm.ts`). Within a turn, messages are only ever added, never changed, and the tools stay the same (`noTools` for the last call): Claude refuses its own reasoning back after an earlier part changed, and both providers cache by prefix. Text that changes per day or guest comes after the mark in each prompt (`CONVERSATION_MARK`, `TODAY_MARK`).
+The turn loops ask through one interface, `Ai.request(messages, tools, options)` from `aiFor(ctx, 'guest' | 'staff')` (`convex/concierge/ai.ts`). The loops, the checks, the jobs and the screens know no provider. `convex/settings/aiProviders.ts` reads from the settings who answers: Anthropic, OpenAI and OpenRouter stand side by side, each with its own key, and each use names its own model (`AI_GUEST_MODEL`, `AI_STAFF_MODEL`) as `<provider>:<model>`. A use whose model nobody can answer is off; `aiOverview` says why, for Settings and the setup checklist. A turn stays with one provider from start to end. Within it, messages are only ever added, never changed, and the tools stay the same (`noTools` for the last call): a provider refuses its own reasoning back after an earlier part changed, and all of them cache by prefix. Text that changes per day or guest comes after the mark in each prompt (`CONVERSATION_MARK`, `TODAY_MARK`).
 
-Claude's SDK is loaded only by `convex/concierge/claude.ts`, an internal action the turn calls, because a Convex function loads every file its code can reach. `tests/unit/claude-sdk-scope.test.ts` keeps it so. Costs come from `aiPrices.ts`, the one price table, into the turn logs and both evals.
+One small file per way of asking: `claude.ts` (Anthropic's SDK), `openai.ts` (the Responses API), `chatCompletions.ts` (OpenRouter and any service that copies it). `aiCall.ts` holds what they share: the time limit, one second try, the words shown while they come, and a log line that never repeats a provider's words. `tests/unit/ai-adapters.test.ts` holds the same rules against each. One more OpenAI-style service is one line in `PROVIDERS`, its name in the privacy text (a test asks for it) and its key in the environment.
+
+A guest sees an answer only after its checks (`turn.ts`). One that sounds as if something was booked, paid or cancelled goes back to the AI once, to be written again without tools inside the same time limit; if the second one fails too, a person takes over. The check reads words, so it also stops honest prices and policies: keep it strict and let the second answer deal with those. The logs name the check (`rewritten`, `refused`), never the words.
+
+Claude's SDK is loaded only by `claude.ts`, an internal action the turn calls, because a Convex function loads every file its code can reach. `tests/unit/claude-sdk-scope.test.ts` keeps it so. Costs come from `aiPrices.ts`, the one price table, or from OpenRouter's own figure, into the turn logs and both evals.
 
 ## Tour room limits
 

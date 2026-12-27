@@ -5,7 +5,7 @@ import schema from '../schema';
 import { insertChangeId, seedDuplicateSku, seedHolders } from '../testing/skuRepair.test-support';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { checkSkuRestore, clearDuplicateSku, findSkuConflicts, restoreClearedSku, type SkuUndo } from './model';
+import { checkSkuRestore, clearDuplicateSku, findSkuConflicts, restoreClearedSku, type SkuUndo } from './private/skuRepair';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const OWNER = { tokenIdentifier: 'issuer|owner', email: 'owner@example.com' };

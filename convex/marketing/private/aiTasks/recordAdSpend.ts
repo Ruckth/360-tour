@@ -1,17 +1,16 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, StaffActor } from '../../../auth/model';
-import { deleteSpendEntry, saveSpendEntry } from '../../../marketing/model';
 import { MAX_SPEND_AMOUNT, validateSpend } from '../../../shared/marketingReport';
 import { bahtToSatang } from '../../../shared/money';
 import { refuse } from '../../../shared/refuse';
 import { spendChipRange } from '../../../shared/spendRanges';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortTodayIso } from '../../../shared/time';
-import { refuseChangedSince } from '../lifecycle';
-import { defineStaffTask, readOnlyCtx, type RunMeta, type TaskReadCtx } from '../task';
-import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { choice, date, money, storedId, text } from '../cardValues';
+import {
+  choice, date, defineStaffTask, money, readOnlyCtx, refuseChangedSince, type RunMeta, type StaffTaskUndo, storedId, type TaskExpect, type TaskReadCtx, text,
+} from '../../../concierge/aiTaskContract';
+import { deleteSpendEntry, saveSpendEntry } from '../../spendEntries';
 import { askAiOrigin, campaignRows, findCampaignsTool, marketingActorFor, openCampaign } from './marketingParts';
 
 /**

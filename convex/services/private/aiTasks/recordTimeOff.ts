@@ -1,19 +1,16 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../../_generated/dataModel';
-import {
-  assertTimeOffRange, createTimeOff, deleteTimeOff, required, TIME_OFF_LOOKBACK, timeOffConflicts, timeOffSnapshot,
-} from '../../../services/model';
 import { isIsoDate } from '../../../shared/dates';
 import { refuse } from '../../../shared/refuse';
 import { isScheduleTime } from '../../../shared/serviceSchedule';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts } from '../../../shared/time';
-import { MAX_TIME_OFF_DAYS, timeOffInput, timeOffRange } from '../../../shared/timeOff';
-import { scrubValue } from '../../metrics';
-import { createdRecord } from '../createdRecord';
-import { defineStaffTask, READ_FLAGS, type StaffReadTool, type TaskReadCtx } from '../task';
-import type { TaskExpect } from '../validators';
-import { choice, count, date, storedId, text } from '../cardValues';
+import { assertTimeOffRange, MAX_TIME_OFF_DAYS, timeOffInput, timeOffRange } from '../../../shared/timeOff';
+import {
+  choice, count, createdRecord, date, defineStaffTask, READ_FLAGS, scrubValue, type StaffReadTool, storedId, type TaskExpect, type TaskReadCtx, text,
+} from '../../../concierge/aiTaskContract';
+import { createTimeOff, deleteTimeOff, required, timeOffConflicts, timeOffSnapshot } from '../administration';
+import { TIME_OFF_LOOKBACK } from '../serviceSlots';
 
 /**
  * Ask AI task: record a staff member's time off, as the Staff screen does: whole days, or with a start and end time. Like

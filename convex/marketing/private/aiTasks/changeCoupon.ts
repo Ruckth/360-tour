@@ -1,13 +1,14 @@
 import { v } from 'convex/values';
 import type { Doc } from '../../../_generated/dataModel';
 import type { StaffActor } from '../../../auth/model';
-import { changeCouponEndFor, getMarketingRecord, planCouponEnd, setCouponStatusFor, type MarketingActor } from '../../../marketing/model';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
-import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
-import type { TaskExpect } from '../validators';
+import { choice, defineStaffTask, readOnlyCtx, type TaskExpect, type TaskReadCtx, text } from '../../../concierge/aiTaskContract';
+import type { MarketingActor } from '../../accessPolicy';
+import { getOrThrow as getMarketingRecord } from '../../catalogModel';
+import { changeCouponEndFor, planCouponEnd } from '../../commands/changeCouponEnd';
+import { setCouponStatusFor } from '../../commands/setCouponStatus';
 import { bookToUndo, couponReverse, lastDay, statusUndo } from './couponUndo';
-import { choice, text } from '../cardValues';
 import { askAiOrigin, COUPON_TOOLS, findCouponsTool, marketingActorFor } from './marketingParts';
 
 /**

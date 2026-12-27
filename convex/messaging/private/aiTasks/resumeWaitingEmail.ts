@@ -1,11 +1,11 @@
 import { v } from 'convex/values';
 import { internal } from '../../../_generated/api';
-import { internalMutation, maintenancePaused } from '../../../auth/model';
-import { countWaitingEmail, emailInboundEnabled, resumeWaitingEmailBatch } from '../../../messaging/model';
+import type { Id } from '../../../_generated/dataModel';
+import { maintenancePaused, type MutationCtx } from '../../../auth/model';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
-import { failRunning, finishRunning, recordProgress, runningStep } from '../lifecycle';
-import { defineStaffTask, READ_FLAGS, type StaffReadTool } from '../task';
+import { defineStaffTask, failRunning, finishRunning, READ_FLAGS, recordProgress, runningStep, type StaffReadTool } from '../../../concierge/aiTaskContract';
+import { countWaitingEmail, emailInboundEnabled, resumeWaitingEmailBatch } from '../../staffInbox';
 
 /**
  * Pilot task: restart inbound emails left waiting while inbound email was off or maintenance was on.
@@ -82,7 +82,7 @@ export const resumeWaitingEmail = defineStaffTask({
     const until = Date.now();
     const batch = await resumeWaitingEmailBatch(ctx, { until, cursor: null });
     if (batch.isDone) return { result: { rows: resumedRows(batch.resumed) } };
-    await ctx.scheduler.runAfter(batch.nextPageAfterMs, internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step: 1 });
+    await ctx.scheduler.runAfter(batch.nextPageAfterMs, internal.messaging.aiTasks.continueResume, { changeId, step: 1 });
     return {
       result: { rows: resumedRows(batch.resumed) },
       continuing: { state: { until, cursor: batch.continueCursor, resumed: batch.resumed } },
@@ -91,27 +91,23 @@ export const resumeWaitingEmail = defineStaffTask({
 });
 
 /** One more page of the same resume (same `until`, next cursor). A stale or repeated step does nothing. */
-export const continueResume = internalMutation({
-  args: { changeId: v.id('staffTaskChanges'), step: v.number() },
-  returns: v.null(),
-  handler: async (ctx, { changeId, step }) => {
-    const change = await runningStep(ctx, changeId, step, KIND);
-    if (!change?.progress) return null;
-    if (maintenancePaused()) { await failRunning(ctx, change, 'maintenance_on'); return null; }
-    if (!emailInboundEnabled()) { await failRunning(ctx, change, 'inbound_off'); return null; }
-    const { until, cursor, resumed } = change.progress.state;
-    if (typeof until !== 'number' || typeof cursor !== 'string' || typeof resumed !== 'number') {
-      await failRunning(ctx, change, 'progress_lost');
-      return null;
-    }
-    const batch = await resumeWaitingEmailBatch(ctx, { until, cursor });
-    const total = resumed + batch.resumed;
-    if (batch.isDone) {
-      await finishRunning(ctx, change, { result: { rows: resumedRows(total) } });
-      return null;
-    }
-    const next = await recordProgress(ctx, change, { rows: resumedRows(total), state: { until, cursor: batch.continueCursor, resumed: total } });
-    await ctx.scheduler.runAfter(batch.nextPageAfterMs, internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step: next });
+export async function resumeNextPage(ctx: MutationCtx, changeId: Id<'staffTaskChanges'>, step: number) {
+  const change = await runningStep(ctx, changeId, step, KIND);
+  if (!change?.progress) return null;
+  if (maintenancePaused()) { await failRunning(ctx, change, 'maintenance_on'); return null; }
+  if (!emailInboundEnabled()) { await failRunning(ctx, change, 'inbound_off'); return null; }
+  const { until, cursor, resumed } = change.progress.state;
+  if (typeof until !== 'number' || typeof cursor !== 'string' || typeof resumed !== 'number') {
+    await failRunning(ctx, change, 'progress_lost');
     return null;
-  },
-});
+  }
+  const batch = await resumeWaitingEmailBatch(ctx, { until, cursor });
+  const total = resumed + batch.resumed;
+  if (batch.isDone) {
+    await finishRunning(ctx, change, { result: { rows: resumedRows(total) } });
+    return null;
+  }
+  const next = await recordProgress(ctx, change, { rows: resumedRows(total), state: { until, cursor: batch.continueCursor, resumed: total } });
+  await ctx.scheduler.runAfter(batch.nextPageAfterMs, internal.messaging.aiTasks.continueResume, { changeId, step: next });
+  return null;
+}

@@ -1,18 +1,17 @@
 import { v } from 'convex/values';
 import type { Doc } from '../../../_generated/dataModel';
 import type { StaffActor } from '../../../auth/model';
-import {
-  getMarketingRecord, normalizeRuleTargets, requireFreeCouponCode, saveCouponFor, setCouponStatusFor, validatedCouponCode, validateRules,
-} from '../../../marketing/model';
 import { percentMeansBaht } from '../../../shared/couponDiscount';
 import { isIsoDate } from '../../../shared/dates';
 import { bahtToSatang, percentToBasisPoints } from '../../../shared/money';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortTodayIso } from '../../../shared/time';
-import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
+import { choice, defineStaffTask, readOnlyCtx, type TaskReadCtx, text } from '../../../concierge/aiTaskContract';
+import { getOrThrow as getMarketingRecord, normalizeRuleTargets, validatedCouponCode, validateRules } from '../../catalogModel';
+import { requireFreeCouponCode, saveCouponFor } from '../../commands/saveCoupon';
+import { setCouponStatusFor } from '../../commands/setCouponStatus';
 import { couponReverse, lastDay, takeDownUndo } from './couponUndo';
-import { choice, text } from '../cardValues';
 import { askAiOrigin, campaignRows, COUPON_TOOLS, discountValue, findCampaignsTool, marketingActorFor, openCampaign } from './marketingParts';
 
 /**

@@ -1,9 +1,8 @@
 import type { Doc } from '../../../_generated/dataModel';
-import type { SkuUndo } from '../../../commerce/model';
 import { skuVariantName } from '../../../shared/commerce/skuRepair';
 import type { CardRow } from '../../../shared/staffTasks';
-import { refuseChangedSince } from '../lifecycle';
-import type { TaskReadCtx } from '../task';
+import { refuseChangedSince, type TaskReadCtx } from '../../../concierge/aiTaskContract';
+import type { SkuUndo } from '../skuRepair';
 
 /** The "Clear a duplicate SKU" task's card rows: structured values only, translated in the browser. */
 

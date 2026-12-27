@@ -1,4 +1,5 @@
 import { asTestOwner } from './testing/staff.test-support';
+import { AI_KINDS } from './testing/ai.test-support';
 import { generateTestReply, respondTest } from './testing/turn.test-support';
 // @vitest-environment edge-runtime
 
@@ -7,6 +8,7 @@ import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.tes
 import { describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import { getResortRealityDisclosure } from "./shared/conciergeCopy";
+import { handoffAcceptedReply } from "./shared/handoffCopy";
 import { resortTodayLine } from "./concierge/prompt";
 import schema from "./schema";
 
@@ -14,29 +16,28 @@ const modules = import.meta.glob("./**/*.ts");
 const adminEmail = "admin@example.com";
 
 describe('concierge model routing', () => {
+  const ordinary = 'Which villa is best for 4 adults?';
+  const planning = 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.';
+  const openRouter = { AI_API_KEY: 'test-key' }, openAi = { AI_API_KEY: 'test-key', AI_API_BASE_URL: 'https://api.openai.com/v1' };
   it.each([
-    { message: 'Which villa is best for 4 adults?', simple: '', complex: '', model: 'openai/gpt-6-luna', endpoint: '/chat/completions' },
-    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: '', complex: '', model: 'openai/gpt-6-luna', endpoint: '/chat/completions' },
-    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: 'z-ai/glm-5.3-flash', complex: '  ', model: 'z-ai/glm-5.3-flash', endpoint: '/chat/completions' },
-    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: '', complex: ' openai/gpt-6.1-sol ', model: 'openai/gpt-6.1-sol', endpoint: '/responses' },
-    { message: 'Which villa is best for 4 adults?', simple: '', complex: 'openai/gpt-6.1-sol', model: 'openai/gpt-6-luna', endpoint: '/chat/completions' },
-    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: 'gpt-6-luna', complex: 'gpt-6.2-sol', model: 'gpt-6.2-sol', endpoint: '/responses' },
-    { message: 'Which villa is best for 4 adults?', simple: 'gpt-6-luna', complex: 'gpt-6.2-sol', model: 'gpt-6-luna', endpoint: '/chat/completions' },
-  ])('selects $model with complex override "$complex" for $message', async ({ message, simple, complex, model, endpoint }) => {
-    vi.stubEnv('AI_API_KEY', 'test-key');
-    vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
-    vi.stubEnv('AI_SIMPLE_MODEL', simple);
-    vi.stubEnv('AI_COMPLEX_MODEL', complex);
-    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => new Response(JSON.stringify(endpoint === '/responses'
-      ? { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'The host can help with your villa choices.' }] }] }
-      : { choices: [{ message: { content: 'The host can help with your villa choices.' } }] })));
+    { message: ordinary, env: openRouter, model: 'openai/gpt-6-luna', url: 'https://openrouter.ai/api/v1/chat/completions' },
+    { message: planning, env: { ...openRouter, AI_SIMPLE_MODEL: 'z-ai/glm-5.3-flash', AI_COMPLEX_MODEL: '  ' }, model: 'z-ai/glm-5.3-flash', url: 'https://openrouter.ai/api/v1/chat/completions' },
+    { message: planning, env: { ...openRouter, AI_COMPLEX_MODEL: ' openai/gpt-6.1-sol ' }, model: 'openai/gpt-6.1-sol', url: 'https://openrouter.ai/api/v1/chat/completions' },
+    { message: ordinary, env: { ...openAi, AI_SIMPLE_MODEL: 'gpt-6-luna', AI_COMPLEX_MODEL: 'gpt-6.2-sol' }, model: 'gpt-6-luna', url: 'https://api.openai.com/v1/responses' },
+    { message: planning, env: { ...openAi, AI_SIMPLE_MODEL: 'gpt-6-luna', AI_COMPLEX_MODEL: 'gpt-6.2-sol' }, model: 'gpt-6.2-sol', url: 'https://api.openai.com/v1/responses' },
+    { message: planning, env: { ...openAi, AI_COMPLEX_MODEL: 'gpt-6.2-sol', OPENROUTER_API_KEY: 'k', AI_GUEST_MODEL: 'openrouter:z-ai/glm-5.3-flash' }, model: 'z-ai/glm-5.3-flash', url: 'https://openrouter.ai/api/v1/chat/completions' },
+    { message: planning, env: { ...openAi, AI_COMPLEX_MODEL: 'gpt-6.2-sol', ANTHROPIC_API_KEY: 'k', AI_GUEST_MODEL: 'claude-haiku-5-5' }, model: 'claude-haiku-5-5', url: 'https://api.anthropic.com/v1/messages' },
+  ])('$model answers "$message"', async ({ message, env, model, url }) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const said = { text: 'The host can help with your villa choices.' };
+    const fetchMock = vi.fn(async (asked: string | URL, init?: RequestInit) => AI_KINDS.find(kind => kind.url === String(asked))!.says(said, JSON.parse(String(init?.body))));
     vi.stubGlobal('fetch', fetchMock);
     try {
       const t = convexTest(schema, modules);
       const sessionId = await createWebSession(t);
       const result = await generateTestReply(t, { sessionId, userMessage: message });
       expect(result.model).toBe(model);
-      expect(fetchMock.mock.calls[0]?.[0]).toBe(`https://ai.example.test/v1${endpoint}`);
+      expect(fetchMock.mock.calls.map(([asked]) => String(asked))).toEqual([url]);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
@@ -90,6 +91,24 @@ describe("reply outcome evidence", () => {
 });
 
 describe("concierge without AI credentials", () => {
+  it.each(AI_KINDS)("a key $name refuses: the guest reads a plain sentence and the team gets the chat", async ({ setting, key }) => {
+    vi.stubEnv("AI_GUEST_MODEL", setting);
+    vi.stubEnv(key, "test-key");
+    const fetchMock = vi.fn(async () => Response.json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const t = convexTest(schema, modules);
+      const sessionId = await createWebSession(t);
+      const result = await respondTest(t, { guestToken: fixtureGuestToken, sessionId, userMessage: "Do you have Wi-Fi?" });
+      expect(result).toMatchObject({ outcome: "needs_staff", response: handoffAcceptedReply("en", null) });
+      expect((await t.run(ctx => ctx.db.get(sessionId)))?.inboxState).toBe("needs_staff");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(["line", "facebook", "instagram", "whatsapp"] as const)("[%s] admits missing verified information and cannot claim a committed booking", async channel => {
     vi.stubEnv("AI_API_KEY", "");
     try {
