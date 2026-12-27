@@ -176,6 +176,36 @@
         }
       ],
       "more": false
+    },
+    "find_team_branches": {
+      "branches": [
+        {
+          "branch_id": "b_samui",
+          "name": "Samui"
+        },
+        {
+          "branch_id": "b_phuket",
+          "name": "Phuket"
+        }
+      ]
+    },
+    "find_shifts": {
+      "today": "2026-12-27",
+      "date": "2027-03-10",
+      "next_day": "2027-03-11",
+      "more": false,
+      "staff": [
+        {
+          "staff_id": "s_ploy",
+          "name": "Ploy",
+          "shifts": [
+            "09:00-17:00"
+          ],
+          "breaks": [],
+          "appointments": 0,
+          "time_off": false
+        }
+      ]
     }
   },
   "recent": [
@@ -1664,14 +1694,14 @@
     },
     {
       "id": "how-to-none-en",
-      "say": "How do I give a new cashier a login?",
+      "say": "How do I add another villa to the website?",
       "expect": {
         "calls": [
           "show_how_to"
         ],
         "args": {
           "show_how_to": {
-            "page": "team"
+            "page": "villas"
           }
         },
         "guide": "none",
@@ -1852,6 +1882,340 @@
           }
         },
         "maxCards": 1
+      }
+    },
+    {
+      "id": "how-to-coupon-en",
+      "say": "Where do I set up a promo code guests can type when they book?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.coupon",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-coupon-th",
+      "say": "อยากทำโค้ดส่วนลดไว้ให้แขกกรอกตอนจอง ต้องทำที่ไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.coupon",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-coupon-en",
+      "say": "How do I knock a bit off one customer’s bill at the till?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-link-en",
+      "say": "I want to know which bookings come from our Instagram bio. How do I set that up?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.link",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-link-th",
+      "say": "อยากได้ลิงก์สั้นไว้แปะในโปรไฟล์ TikTok จะดูว่าใครจองจากตรงนั้น ทำยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.link",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-link-th",
+      "say": "จะส่งลิงก์การจองของแขกคนหนึ่งให้เขาอีกรอบ ต้องทำยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-spend-en",
+      "say": "We paid for some ads last week. Where do I type in what they cost?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.spend",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-spend-th",
+      "say": "จ่ายค่ายิงแอดไปแล้ว ต้องกรอกยอดตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.spend",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-spend-en",
+      "say": "How do I pay Facebook to put our ads in front of more people?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-invite-en",
+      "say": "We hired someone for the desk. How do they get to sign in here?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "team.invite",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-invite-th",
+      "say": "รับพนักงานใหม่มาแล้ว จะให้เขาเข้าใช้ระบบหลังบ้านได้ยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "team.invite",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-invite-en",
+      "say": "How do I put a new massage therapist on the list guests can book?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-roster-en",
+      "say": "Where do I alter which hours somebody works this Saturday?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.change",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-roster-th",
+      "say": "จะปรับเวลาเข้างานของพนักงานเฉพาะวันพุธนี้ แก้ตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.change",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-roster-th",
+      "say": "ลูกค้าอยากเลื่อนเวลานวด ต้องเลื่อนนัดตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-leave-en",
+      "say": "Someone is going on holiday next week. Where do I put that in so nobody books them?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.time_off",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-leave-th",
+      "say": "พนักงานขอลากิจพรุ่งนี้ ต้องบันทึกที่ไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.time_off",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-leave-en",
+      "say": "The pool villa needs repairs next week. How do I stop guests taking those nights?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "invite-en",
+      "say": "Let nira@example.com into the system as a cashier at our Samui branch",
+      "expect": {
+        "calls": [
+          "find_team_branches",
+          "create_invite_teammate"
+        ],
+        "args": {
+          "create_invite_teammate": {
+            "email": "nira@example.com",
+            "role": "cashier",
+            "branch_ids": [
+              "b_samui"
+            ]
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "invite-th",
+      "say": "เชิญ nira@example.com มาเป็นผู้จัดการสาขาภูเก็ตหน่อย",
+      "expect": {
+        "calls": [
+          "find_team_branches",
+          "create_invite_teammate"
+        ],
+        "args": {
+          "create_invite_teammate": {
+            "email": "nira@example.com",
+            "role": "manager",
+            "branch_ids": [
+              "b_phuket"
+            ]
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "invite-near-en",
+      "say": "Which of our branches could a new hire be placed at? Just tell me.",
+      "expect": {
+        "calls": [
+          "find_team_branches"
+        ],
+        "never": [
+          "create_invite_teammate"
+        ],
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "shift-en",
+      "say": "On 10 March 2027 Ploy should start at 11 and finish at 7 in the evening",
+      "expect": {
+        "calls": [
+          "find_shifts",
+          "update_change_shift"
+        ],
+        "args": {
+          "update_change_shift": {
+            "staff_id": "s_ploy",
+            "date": "2027-03-10",
+            "shifts": [
+              "11:00-19:00"
+            ]
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "shift-th",
+      "say": "เปลี่ยนกะของพลอยวันที่ 10 มีนาคม 2570 เป็น 13:00 ถึง 21:00",
+      "expect": {
+        "calls": [
+          "find_shifts",
+          "update_change_shift"
+        ],
+        "args": {
+          "update_change_shift": {
+            "staff_id": "s_ploy",
+            "date": "2027-03-10",
+            "shifts": [
+              "13:00-21:00"
+            ]
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "shift-near-en",
+      "say": "What time does Ploy clock off on 10 March 2027?",
+      "expect": {
+        "calls": [
+          "find_shifts"
+        ],
+        "never": [
+          "update_change_shift"
+        ],
+        "noCard": true,
+        "reply": true
       }
     }
   ]

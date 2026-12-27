@@ -19,6 +19,7 @@ import type {
   EventCalendarResource,
 } from "@/components/reui/event-calendar/event-calendar-types";
 import { AdminStaffServicesManager, TimeOffDialog } from "@/components/admin/AdminStaffServicesManager";
+import { HowTo } from "@/components/admin/how-to/HowTo";
 import { AppointmentSheet } from "@/components/admin/AppointmentSheet";
 import { ServiceAddOnsLoading } from "@/components/admin/ServiceAddOnsNotes";
 import { ServiceStripeCaptureReviews } from "@/components/admin/ServiceStripeCaptureReviews";
@@ -148,7 +149,13 @@ export function AdminStaffBookingsView({ tab }: { tab: AdminStaffTab }) {
       </Suspense>
     );
   }
-  return tab === "calendar" ? <StaffCalendar /> : tab === "roster" ? <StaffRosterView /> : <AdminStaffServicesManager section={tab} />;
+  if (tab === "calendar") return <StaffCalendar />;
+  return (
+    <>
+      <div className="flex justify-end empty:hidden"><HowTo page={adminStaffTabPath(tab)} /></div>
+      {tab === "roster" ? <StaffRosterView /> : <AdminStaffServicesManager section={tab} />}
+    </>
+  );
 }
 
 function StaffCalendar() {

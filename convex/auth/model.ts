@@ -147,6 +147,7 @@ export { requireAdmin, requireOwner } from './private/adminAuth';
 export { accessForIdentity, actorOfGrant, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, worksAtResort, type StaffAccess, type StaffActor, type StaffCapability } from './private/staffAccess';
 
 export { canCustomer, cashierRulesOf, customerActor, customerFeatureOn, requireCustomerFeature, requireCustomerPermission, requireListed, type CustomerActor, type CustomerCtx, type CustomerRequirement } from './private/customerAccess';
+export { reviewNewInvite, saveStaffGrant } from './private/saveStaffGrant';
 export { inviteVisitTeam, readGrantLists, readOtherAccess, saveGrantList } from './private/visitTeam';
 export { manualReduction } from '../shared/staffDiscount';
 export { readStockGrant, readStockPolicy } from './private/stockGrants';
