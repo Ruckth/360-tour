@@ -15,7 +15,6 @@ export { DAY, MINUTE, hour, rest, staffStatus, serviceStatus, appointmentStatus,
 export { resortTodayIso as rosterDate } from '../shared/time';
 
 export { MAX_STAY_APPOINTMENTS, readStayAppointments } from './private/stayAppointments';
-export { needsPagedProfitSource, profitVisitPage, profitVisits, visitRecognizedRevenue } from './private/profitVisits';
 
 export { staffForLogin } from './private/staffLogin';
 export { scheduleOrderCommission } from './private/pay/ledger';

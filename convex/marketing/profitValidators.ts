@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { reportHealthValidator } from '../shared/marketingReport';
 
 const amount = v.union(v.number(), v.null());
 const costs = v.object({ staff: v.number(), materials: v.number(), tools: v.number() });
@@ -27,6 +28,8 @@ const row = v.object({
 });
 export const profitReportResult = v.object({
   asOf: v.number(),
+  /** Whether the figures are complete and checked. The UI must show what this says. */
+  health: reportHealthValidator,
   summary: v.object({
     ...total,
     net: amount,

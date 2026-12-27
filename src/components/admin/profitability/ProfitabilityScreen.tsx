@@ -16,7 +16,10 @@ import { withSearch } from '@/platform/href';
 import { isoMonthShort, staffDateTime } from '@/shared/format/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { EmptyState } from '../admin-bulk';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
+import { Callout } from '../marketing/MarketingBits';
+import { healthNotes, NOT_READY } from '../report-health';
 import { formatMoney } from '@/shared/format';
 import { errorText } from '@/shared/format/errors';
 import { FinanceInputs, type FinanceInputsHandle } from './FinanceInputs';
@@ -28,6 +31,7 @@ declare module '@tanstack/react-router' {
     profitSearch?: { owner: string; text: string };
   }
 }
+const READ_AGAIN_MS = 5_000;
 function ReportScreen({ detailPage }: { detailPage: boolean }) {
   const convex = useConvex(),
     router = useStartRouter(),
@@ -85,7 +89,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
   const viewKey = JSON.stringify([access.email, canWrite, from, to, revision]);
   const [view, setView] = useState<{
     key: string;
-    id?: Request['viewId'];
+    /** None: past visits are still being added up. */
+    id?: Request['viewId'] | null;
     error?: string;
   }>();
   const days = reportDayCount(from, to),
@@ -109,12 +114,11 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       active = false;
     };
   }, [openView, from, to, revision, valid, invalidRules, viewKey]);
-  const openedViewId = view?.key === viewKey ? view.id : undefined;
+  const opened = view?.key === viewKey ? view.id : undefined;
+  const notReady = opened === null, openedViewId = opened ?? undefined;
   const sourceStatus = useQuery(api.marketing.profitViews.sourceStatus, openedViewId ? { id: openedViewId } : 'skip');
   const viewId = sourceStatus === 'ready' ? openedViewId : undefined;
-  const sourceError = sourceStatus === 'failed'
-    ? 'Could not open the full source snapshot. Try a shorter period.'
-    : sourceStatus === 'expired' ? 'The report view expired. Refresh the report.' : null;
+  const sourceError = sourceStatus === 'expired' ? 'The report view expired. Refresh the report.' : null;
   const category = params.get('category') ?? '';
   const request: Request = useMemo(
     () => ({
@@ -255,10 +259,23 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
     else navigate();
   }
   const report = valid && !invalidRules && state?.key === key && !state.error ? state.data : undefined;
+  // Visits that were being added at that moment are in a few seconds later: read once more, so the note goes by itself.
+  // Not in the transactions, where someone may be typing in a row.
+  const updating = !detailPage && (report?.health.updating ?? 0) > 0;
+  const readAgain = useRef<number | null>(null);
+  useEffect(() => {
+    if (!updating || readAgain.current === revision) return;
+    const timer = window.setTimeout(() => {
+      readAgain.current = revision + 1;
+      setRevision(revision + 1);
+    }, READ_AGAIN_MS);
+    return () => window.clearTimeout(timer);
+  }, [updating, revision]);
   const options = state?.data ?? { services: [], sources: [] };
   const loading =
     valid &&
     !invalidRules &&
+    !notReady &&
     state?.key !== key &&
     !preparationError && !sourceError &&
     !(view?.key === viewKey && view.error);
@@ -486,9 +503,14 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       </section>
       {!valid && <p role="alert">Choose a period of 1–92 days.</p>}
       {loading && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {sourceStatus === 'building' ? 'Building the profitability snapshot…' : 'Updating report…'}
-        </p>
+        <p role="status" className="text-sm text-muted-foreground">Updating report…</p>
+      )}
+      {valid && !invalidRules && notReady && (
+        <div className={box}>
+          <EmptyState action={<Button size="sm" variant="outline" onClick={() => setRevision((n) => n + 1)}>Check again</Button>}>
+            <strong className="font-medium text-foreground">{NOT_READY.title}.</strong> {NOT_READY.text}
+          </EmptyState>
+        </div>
       )}
       {(sourceError || preparationError || (view?.key === viewKey && view.error) || (state?.key === key && state.error)) && (
         <div role="alert" className={box + ' p-4'}>
@@ -508,6 +530,12 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           aria-busy={loading}
           inert={!report}
         >
+          {healthNotes(shown.health).map(({ key: name, title, text, lines, warning }) => (
+            <Callout key={name} tone={warning ? 'warning' : 'info'} role="status" title={title}>
+              {text}
+              {lines && <ul className="mt-1 grid gap-0.5 tabular-nums">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>}
+            </Callout>
+          ))}
           {detailPage ? (
             <Details
               registerCorrectionGuard={registerCorrectionGuard}

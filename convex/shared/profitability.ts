@@ -54,6 +54,21 @@ export type ProfitLine = {
   actualVersion?: number;
   costBasis?: 'Actual' | 'Commission' | 'Scheduled' | 'Historical estimate';
 };
+export const zeroCosts: DirectCosts = { staff: 0, materials: 0, tools: 0 };
+const directCosts = v.object({ staff: v.number(), materials: v.number(), tools: v.number() });
+/** A `ProfitLine` as it is stored (`profitLines`): only what a change of the visit or bill itself makes different. */
+export const storedProfitLineValidator = v.object({
+  id: v.string(), ref: v.string(), kind: v.union(v.literal('Service'), v.literal('Refund'), v.literal('Fee'), v.literal('Settlement')),
+  service: v.string(), serviceId: v.string(), source: v.string(), revenue: v.number(),
+  /** Absent on a fee, which has no cost and no customer. */
+  visit: v.optional(v.object({
+    end: v.number(), basis: v.union(v.literal('Actual'), v.literal('Scheduled'), v.literal('Historical estimate')),
+    commission: v.optional(v.number()),
+    // On the delivery itself only.
+    costs: v.optional(directCosts), version: v.optional(v.number()), linkable: v.optional(v.boolean()), paid: v.optional(v.boolean()),
+  })),
+});
+export type StoredProfitLine = Infer<typeof storedProfitLineValidator>;
 export type CustomerHistory = { id: string; name: string; lifetime: number; firstDay: string | null };
 export type Expense = {
   id: string;

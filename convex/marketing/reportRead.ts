@@ -215,7 +215,7 @@ export async function readMarketingReport(
 		}
 	}
 
-	const ready = filled(await readState(ctx));
+	const ready = filled(await readState(ctx), 'marketing');
 	try {
 		if (full) await readNames();
 		if (full) await readVoucherAndGoodwill();

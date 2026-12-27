@@ -334,6 +334,10 @@ import type * as marketing_private_guestCredit from "../marketing/private/guestC
 import type * as marketing_private_inviteFriends from "../marketing/private/inviteFriends.js";
 import type * as marketing_private_ledgerLines from "../marketing/private/ledgerLines.js";
 import type * as marketing_private_partnerOwed from "../marketing/private/partnerOwed.js";
+import type * as marketing_private_profitFacts from "../marketing/private/profitFacts.js";
+import type * as marketing_private_profitPackages from "../marketing/private/profitPackages.js";
+import type * as marketing_private_profitReceipt from "../marketing/private/profitReceipt.js";
+import type * as marketing_private_profitRows from "../marketing/private/profitRows.js";
 import type * as marketing_private_profitViews from "../marketing/private/profitViews.js";
 import type * as marketing_private_programme from "../marketing/private/programme.js";
 import type * as marketing_private_reportHealth from "../marketing/private/reportHealth.js";
@@ -594,8 +598,6 @@ import type * as pos_private_paymentCommerce from "../pos/private/paymentCommerc
 import type * as pos_private_paymentCorrections from "../pos/private/paymentCorrections.js";
 import type * as pos_private_paymentRecovery from "../pos/private/paymentRecovery.js";
 import type * as pos_private_paymentReview from "../pos/private/paymentReview.js";
-import type * as pos_private_profitFees from "../pos/private/profitFees.js";
-import type * as pos_private_profitReceipt from "../pos/private/profitReceipt.js";
 import type * as pos_private_putPayer from "../pos/private/putPayer.js";
 import type * as pos_private_receiptLinkModel from "../pos/private/receiptLinkModel.js";
 import type * as pos_private_referralCredit from "../pos/private/referralCredit.js";
@@ -687,9 +689,6 @@ import type * as services_private_pay_plans from "../services/private/pay/plans.
 import type * as services_private_pay_profile from "../services/private/pay/profile.js";
 import type * as services_private_pay_programme from "../services/private/pay/programme.js";
 import type * as services_private_photos from "../services/private/photos.js";
-import type * as services_private_profitHistory from "../services/private/profitHistory.js";
-import type * as services_private_profitPackages from "../services/private/profitPackages.js";
-import type * as services_private_profitVisits from "../services/private/profitVisits.js";
 import type * as services_private_rosterCells from "../services/private/rosterCells.js";
 import type * as services_private_rosterHistory from "../services/private/rosterHistory.js";
 import type * as services_private_serviceCatalog from "../services/private/serviceCatalog.js";
@@ -1309,6 +1308,10 @@ declare const fullApi: ApiFromModules<{
   "marketing/private/inviteFriends": typeof marketing_private_inviteFriends;
   "marketing/private/ledgerLines": typeof marketing_private_ledgerLines;
   "marketing/private/partnerOwed": typeof marketing_private_partnerOwed;
+  "marketing/private/profitFacts": typeof marketing_private_profitFacts;
+  "marketing/private/profitPackages": typeof marketing_private_profitPackages;
+  "marketing/private/profitReceipt": typeof marketing_private_profitReceipt;
+  "marketing/private/profitRows": typeof marketing_private_profitRows;
   "marketing/private/profitViews": typeof marketing_private_profitViews;
   "marketing/private/programme": typeof marketing_private_programme;
   "marketing/private/reportHealth": typeof marketing_private_reportHealth;
@@ -1569,8 +1572,6 @@ declare const fullApi: ApiFromModules<{
   "pos/private/paymentCorrections": typeof pos_private_paymentCorrections;
   "pos/private/paymentRecovery": typeof pos_private_paymentRecovery;
   "pos/private/paymentReview": typeof pos_private_paymentReview;
-  "pos/private/profitFees": typeof pos_private_profitFees;
-  "pos/private/profitReceipt": typeof pos_private_profitReceipt;
   "pos/private/putPayer": typeof pos_private_putPayer;
   "pos/private/receiptLinkModel": typeof pos_private_receiptLinkModel;
   "pos/private/referralCredit": typeof pos_private_referralCredit;
@@ -1662,9 +1663,6 @@ declare const fullApi: ApiFromModules<{
   "services/private/pay/profile": typeof services_private_pay_profile;
   "services/private/pay/programme": typeof services_private_pay_programme;
   "services/private/photos": typeof services_private_photos;
-  "services/private/profitHistory": typeof services_private_profitHistory;
-  "services/private/profitPackages": typeof services_private_profitPackages;
-  "services/private/profitVisits": typeof services_private_profitVisits;
   "services/private/rosterCells": typeof services_private_rosterCells;
   "services/private/rosterHistory": typeof services_private_rosterHistory;
   "services/private/serviceCatalog": typeof services_private_serviceCatalog;

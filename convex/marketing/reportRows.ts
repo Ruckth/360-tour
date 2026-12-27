@@ -3,19 +3,19 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { internalMutation } from '../auth/model';
-import { REPORT_RULES, type ReportSource } from '../shared/reportSources';
+import { PROFIT_RULES, REPORT_RULES, type ReportSource } from '../shared/reportSources';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { reportGapSource } from '../shared/marketingReport';
+import { reportGapSource, reportSource as source } from '../shared/marketingReport';
 import { filled, NOTE_MS, readState } from './private/reportHealth';
 import { expand, listFailed, remakeSource, type Difference } from './private/reportRows';
 
 /**
- * Work on the stored report rows that people don't start. `remake` runs inside the mutation that changed a bill, stay
- * or visit (auth/private/reportSources), as a nested mutation, so a failure undoes the rows alone and the money stands.
+ * Work on the stored report rows that people don't start. `remake` runs inside the mutation that changed a bill, stay,
+ * visit or customer (auth/private/reportSources), as a nested mutation, so a failure undoes the rows alone and the money stands.
  * What it can't make waits in `reportGaps`. `fill` makes everything once; `check` runs every night.
  */
-const source = v.union(v.id('orders'), v.id('bookings'), v.id('appointments'));
-const difference = v.object({ sourceId: source, report: v.union(v.literal('marketing'), v.literal('missingSeller')), was: v.number(), now: v.number() });
+const REPORTS = ['marketing', 'missingSeller', 'profit'] as const;
+const difference = v.object({ sourceId: source, report: v.union(...REPORTS.map(name => v.literal(name))), was: v.number(), now: v.number() });
 
 export const remake = internalMutation({
   args: { sources: v.array(source) },
@@ -78,31 +78,31 @@ const FILL_LOST_MS = 30 * 60_000;
 
 /**
  * Makes the rows of every bill, stay and visit, a page at a time. Operator command after the deploy that adds the
- * tables or raises REPORT_RULES; the nightly check starts it too when nobody did. Safe while people work and safe to
- * run again. Until its last page the reports show no figures.
+ * tables or raises REPORT_RULES or PROFIT_RULES; the nightly check starts it too when nobody did. Safe while people work
+ * and safe to run again. Until its last page the reports whose rows were not made by today's rules show no figures.
  */
 export const fill = internalMutation({
-  args: { next: v.optional(v.object({ rules: v.number(), table, cursor: v.union(v.null(), v.string()) })) },
+  args: { next: v.optional(v.object({ rules: v.number(), profitRules: v.number(), table, cursor: v.union(v.null(), v.string()) })) },
   returns: v.null(),
   handler: async (ctx, { next }): Promise<null> => {
     // Begun by other rules than these: the night, or the command, starts a new one.
-    if (next && next.rules !== REPORT_RULES) return null;
-    const at = next ?? { rules: REPORT_RULES, table: TABLES[0], cursor: null };
-    const state = await readState(ctx), started = { rules: REPORT_RULES, fillStartedAt: Date.now() };
-    const stateId = state?._id ?? await ctx.db.insert('reportState', started);
+    const rules = { rules: REPORT_RULES, profitRules: PROFIT_RULES };
+    if (next && (next.rules !== REPORT_RULES || next.profitRules !== PROFIT_RULES)) return null;
+    const at = next ?? { ...rules, table: TABLES[0], cursor: null };
+    const stateId = (await readState(ctx))?._id ?? await ctx.db.insert('reportState', {});
     const page = await ctx.db.query(at.table).paginate({ numItems: PAGE, cursor: at.cursor });
     for (const row of page.page) await tryRemake(ctx, row._id);
     const following = page.isDone ? TABLES[TABLES.indexOf(at.table) + 1] : at.table;
     if (following) {
-      await ctx.db.patch(stateId, { ...started, ...(next ? {} : { filledAt: undefined }) });
-      await ctx.scheduler.runAfter(0, internal.marketing.reportRows.fill, { next: { rules: REPORT_RULES, table: following, cursor: page.isDone ? null : page.continueCursor } });
-    } else await ctx.db.patch(stateId, { rules: REPORT_RULES, filledAt: Date.now(), fillStartedAt: undefined });
+      await ctx.db.patch(stateId, { fillStartedAt: Date.now() });
+      await ctx.scheduler.runAfter(0, internal.marketing.reportRows.fill, { next: { ...rules, table: following, cursor: page.isDone ? null : page.continueCursor } });
+    } else await ctx.db.patch(stateId, { ...rules, filledAt: Date.now(), fillStartedAt: undefined });
     return null;
   },
 });
 
 const LOOK_BACK_MS = 35 * DAY_MS, OLDER_PAGES = 1000 / PAGE;
-const STEPS = ['orders', 'orderRefunds', 'returnPayouts', 'bookings', 'bookingPayments', 'bookingRefunds', 'visitPayments', 'visitRefunds', 'stored', 'older'] as const;
+const STEPS = ['orders', 'orderRefunds', 'returnPayouts', 'bookings', 'bookingPayments', 'bookingRefunds', 'visitPayments', 'visitRefunds', 'visits', 'stored', 'storedLines', 'older'] as const;
 const step = v.union(...STEPS.map(name => v.literal(name)));
 
 /**
@@ -115,14 +115,14 @@ export const check = internalMutation({
   returns: v.null(),
   handler: async (ctx, { next }): Promise<null> => {
     const state = await readState(ctx), now = Date.now();
-    if (!state || !filled(state)) {
-      if (!state?.fillStartedAt || state.fillStartedAt < now - FILL_LOST_MS || state.rules !== REPORT_RULES) await ctx.scheduler.runAfter(0, internal.marketing.reportRows.fill, {});
+    if (!state || !REPORTS.every(report => filled(state, report))) {
+      if (!state?.fillStartedAt || state.fillStartedAt < now - FILL_LOST_MS) await ctx.scheduler.runAfter(0, internal.marketing.reportRows.fill, {});
       return null;
     }
     if (!next) {
       // What is on the list first, each in its own transaction, then a moment for it to finish.
       for (const gap of await ctx.db.query('reportGaps').take(200)) await ctx.scheduler.runAfter(0, internal.marketing.reportRows.makeGap, { gapId: gap._id });
-      for (const report of ['marketing', 'missingSeller'] as const)
+      for (const report of REPORTS)
         for (const old of await ctx.db.query('reportFixes').withIndex('by_report_and_at', q => q.eq('report', report).lt('at', now - NOTE_MS)).take(200)) await ctx.db.delete(old._id);
       await ctx.scheduler.runAfter(60_000, internal.marketing.reportRows.check, { next: { step: STEPS[0], cursor: null, since: now - LOOK_BACK_MS, pages: 0 } });
       return null;
@@ -160,7 +160,9 @@ async function recentPage(ctx: MutationCtx, name: Exclude<typeof STEPS[number], 
     case 'bookingRefunds': return of(await ctx.db.query('bookingRefunds').withIndex('by_recordedAt', q => q.gte('recordedAt', since)).paginate(opts), row => [row.bookingId]);
     case 'visitPayments': return of(await ctx.db.query('appointmentPayments').withIndex('by_effectiveAt', q => q.gte('effectiveAt', since)).paginate(opts), row => [row.appointmentId]);
     case 'visitRefunds': return of(await ctx.db.query('appointmentRefunds').withIndex('by_recordedAt', q => q.gte('recordedAt', since)).paginate(opts), row => [row.appointmentId, row.orderId]);
-    // Rows whose record is gone or no longer a sale.
+    case 'visits': return of(await ctx.db.query('appointments').withIndex('by_status_and_end', q => q.eq('status', 'completed').gte('end', since)).paginate(opts), row => [row._id]);
+    // Rows whose record is gone or no longer a sale or a delivery.
+    case 'storedLines': return of(await ctx.db.query('profitLines').withIndex('by_day', q => q.gte('day', from)).paginate(opts), row => [row.sourceId]);
     case 'stored': return of(await ctx.db.query('reportSales').withIndex('by_day', q => q.gte('day', from)).paginate(opts), row => [row.sourceId]);
   }
 }
