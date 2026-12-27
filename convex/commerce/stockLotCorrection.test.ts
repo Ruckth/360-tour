@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { api, internal } from '../_generated/api';
+import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { resortMidnight, resortTodayIso } from '../shared/time';
@@ -357,32 +357,6 @@ it('replays the same key without a second correction, and refuses the key with o
   expect(await t.run(async ctx => (await ctx.db.query('stockLotCorrections').collect()).length)).toBe(1);
   await expect(nok.mutation(lots.correctLot, { ...request, changes: { expiresAt: Date.now() + 101 * day } }))
     .rejects.toMatchObject({ data: { code: 'STOCK_KEY_CONFLICT' } });
-});
-
-it('fills the arrival of an older lot corrected before the backfill, when the correction left the arrival alone', async () => {
-  const { t, nok, receive, details, lot, branchId } = await setup();
-  const lotId = await receive('OLD-1', Date.now() + 100 * day, 5);
-  const receipt = await t.run(async ctx => (await ctx.db.query('stockMovements').collect()).find(row => row.kind === 'direct_receipt')!);
-  // A lot made before arrival dates were recorded.
-  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: undefined }));
-  await nok.mutation(lots.correctLot, {
-    branchId, lotId, operationKey: 'code-only', expected: await details(lotId), changes: { code: 'OLD-1A' }, reasonCode: 'typed_wrong',
-  });
-  await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor: null } });
-  expect((await lot(lotId)).receivedAt).toBe(receipt.createdAt);
-});
-
-it('keeps a corrected arrival when the backfill runs again', async () => {
-  const { t, nok, receive, details, lot, branchId } = await setup();
-  const lotId = await receive('L-0412', Date.now() + 100 * day, 6);
-  const arrived = resortMidnight(resortTodayIso(Date.now() - 2 * day));
-  await nok.mutation(lots.correctLot, {
-    branchId, lotId, operationKey: 'arrival', expected: await details(lotId), changes: { receivedAt: arrived }, reasonCode: 'typed_wrong',
-  });
-  // The receipt is later than the corrected arrival, so only the arrival correction keeps it.
-  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: arrived }));
-  await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor: null } });
-  expect((await lot(lotId)).receivedAt).toBe(arrived);
 });
 
 it('previews what a date fix touches: other branches, free units here and holds', async () => {

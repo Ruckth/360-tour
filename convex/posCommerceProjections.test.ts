@@ -149,7 +149,7 @@ it('reads Gold Wellness at the D1 split and ฿418.69 VAT, with issued terms and
     ] }, DEFAULT_COMMERCE_SETTINGS);
     const bases = freezePackageVatBases(shares, DEFAULT_COMMERCE_SETTINGS);
     const counts = { quantity: 1, withGuest: 0, backSellable: 1, backDamaged: 0, unpaid: 0, paid: 1 };
-    const movementId = await ctx.db.insert('stockMovements', { branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: 'robe', actor: 'owner', createdAt: now });
+    const movementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed', branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: 'robe', actor: 'owner', createdAt: now });
     const handoverId = await ctx.db.insert('handovers', {
       orderId, lineId, kind: 'recollect', status: 'closed', unitPrice: 113251, ...counts,
       contents: [{ contentKey: 'robe', variantId, originalMovementId: movementId, allocatedPrice: 113251, ...counts }],

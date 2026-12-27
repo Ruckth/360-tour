@@ -159,9 +159,10 @@ export function StockActivityView() {
     loadMore: loadMoreMovements,
   } = usePaginatedQuery(api.commerce.stock.listActivity, queryArgs, { initialNumItems: STOCK_PAGE_SIZE });
 
-  // Staff, reason, and item with a type are matched row by row on the server, a bounded number of rows a step. The list
+  // Staff, and any two of item, type and reason, are matched row by row on the server, a bounded number of rows a step. The list
   // keeps stepping until its page is full or it ends; many steps in a row with nothing new stop it at "Keep looking".
-  const matched = Boolean(staff || reasonCodeFilter || (selectedVariant && kindFilter !== "all"));
+  const narrowed = [selectedVariant, kindFilter !== "all", reasonCodeFilter].filter(Boolean).length;
+  const matched = Boolean(staff) || narrowed > 1;
   const search = JSON.stringify(queryArgs);
   const newSearch = { search, wanted: STOCK_PAGE_SIZE, size: movements.length, status: movementStatus, empty: 0 };
   const [steps, setSteps] = useState(newSearch);

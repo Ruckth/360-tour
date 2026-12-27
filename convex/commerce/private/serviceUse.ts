@@ -4,7 +4,7 @@ import { reserveWrites } from '../../lib/readBudget';
 import type { StockSellMode } from '../../shared/commerce/stock';
 import { readSellMode } from './stockAccess';
 import { stockAvailability, type StockScope } from './stockAvailability';
-import { readStockLevel, stockError, stockRead, writeStockMovement } from './stockLedger';
+import { readStockLevel, stockError, stockRead, writeStockMovement, markLowStock } from './stockLedger';
 
 /** How the supplies editor, picker and appointment sheet name an item and its unit. */
 export function supplyItem(variant: Doc<'productVariants'> | null, product: Doc<'products'> | null) {
@@ -37,6 +37,7 @@ async function flagRecount(ctx: MutationCtx, scope: StockScope, stock: Doc<'stoc
   const variant = await stockRead(ctx, () => ctx.db.get(scope.variantId));
   if (!variant) stockError('STOCK_VARIANT_NOT_FOUND', 'This stock item no longer exists.');
   await ctx.db.insert('stockLevels', { ...scope, productId: variant.productId, onHand: 0, revision: 1, needsRecount: true, recountSince });
+  await markLowStock(ctx, scope.branchId, scope.variantId, 0);
 }
 
 type ServiceUseLine = Doc<'appointmentSupplyUses'>['lines'][number];

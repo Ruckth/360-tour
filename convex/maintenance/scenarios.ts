@@ -80,6 +80,8 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
   const branch = primaryBranch ? { ...PRIMARY_BRANCH, ...cleanBranchProfile(primaryBranch) } : PRIMARY_BRANCH;
   const samui = await insertBranch(ctx, branch, 'system:seed');
   await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), revision: 1 });
+  // No earlier orders to mark here, so Returned reads its own index from the first sale.
+  await ctx.db.insert('listBackfills', { name: 'returnedOrders' });
   if (name === 'new-resort') return { scenario: name, counts: await scenarioCounts(ctx), bookings: [], conversation: null };
   if (name === 'two-branch') await seedSecondBranch(ctx, samui, now, demoAccess);
   const properties = await seedProperties(ctx);

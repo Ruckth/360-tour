@@ -367,3 +367,19 @@ it('moves the recount time on a second shortage that posts nothing, so lots coun
   expect((await f.level(variantId))!.needsRecount).toBe(false);
   expect((await f.movements()).map(row => row.kind)).toEqual(['count', 'count', 'count']);
 });
+
+it('lists an item as low when a write-off that posts nothing makes its first balance', async () => {
+  const f = await setup();
+  const { branchId, t, lead } = f;
+  const variantId = await t.run(async ctx => {
+    const category = await ctx.db.insert('productCategories', { name: 'Lots', sort: 2 });
+    return seedCountItem(ctx, branchId, category, { name: 'Cream', tracked: [] });
+  });
+  await lead.mutation(api.commerce.stock.setReorderPoint, { branchId, variantId, quantity: 2, expectedRevision: 0 });
+  await f.save([{ variantId, quantity: 3 }]);
+  const appointmentId = await f.book();
+  await f.complete(appointmentId);
+  expect((await f.level(variantId))?.onHand).toBe(0);
+  const list = await lead.query(api.commerce.stock.listBalances, { branchId, lowOnly: true, paginationOpts });
+  expect(list.page).toMatchObject([{ variantId }]);
+});

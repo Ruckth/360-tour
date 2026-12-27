@@ -26,13 +26,17 @@ Stock uses a trimmed, Unicode-normalized, case-insensitive SKU for lookup and un
 
 If a batch reports duplicate SKUs, inspect both reported variants. Choose which variant keeps the code. Read the other variant’s exact stored SKU and its parent product’s current revision. Run the internal `commerce/stock:clearConflictingSku` mutation on the same deployment with `{variantId, keepVariantId, expectedSku, expectedProductRevision}`, where `variantId` identifies the variant to clear. The command checks the collision, records the cleared SKU in catalog history and increments the edited variant and product revisions. It also works for archived products and imports with more than 50 variants. Retry the failed batch from the same cursor. If the command reports stale data, inspect both variants and the product again before retrying.
 
-## Backfilling lot arrival dates
-
-Expired-lot review flags a lot as "Likely typed wrong" when its expiry is less than 7 days after the day it arrived. Lots created before arrival dates were recorded have none. After the deploy that adds them, run the internal `commerce/stockLots:backfillLotArrival` mutation once with `{"paginationOpts":{"numItems":25,"cursor":null},"continueBatches":true}`. It schedules its own next page until every lot movement has been read. It takes each lot's earliest receipt (purchase-order receipt, receipt without an order, or opening stock). Lots with no receipt, such as converted lots, stay without a date and are never flagged. It never changes an arrival date a person corrected, and a second run reports zero updates on every page.
-
 ## Backfilling retail margins
 
 Stock › Valuation › Margins reads a monthly rollup that a one-time backfill fills from past receipts. On a deployment where valuation was started before margins shipped, run the internal `commerce/stockMargins:backfill` mutation once after the deploy with `{"restart":true}`. It schedules its own next page until every paid and voided receipt has been read; running it again recomputes the same totals. Until it finishes, Margins says earlier sales are still being added. If a run fails, Margins shows that adding past sales has stopped and the owner can resume it from that page. Where valuation has not been started yet, nothing needs to be run: the backfill starts by itself when valuing existing stock finishes.
+
+## Marking orders that came back
+
+Orders › Returned starts at the orders marked as returned or refunded. Orders from before the mark have none, so after the deploy that added it run the internal `pos/returnedOrders:backfill` mutation once with `{}`. It goes through every order in batches, schedules its own next batch and only adds marks, so it is safe while people work and safe to run again. Until it has finished, Returned reads the orders as before and shows the same rows.
+
+## Marking low stock
+
+Stock › Low stock and Today's low-stock number read the reorder points marked low. Points saved before the mark have none, so after the deploy that added it run the internal `commerce/stockLowMarks:backfill` mutation once with `{}`. It goes through every reorder point in batches, schedules its own next batch and is safe while people work and safe to run again. A branch keeps checking every point, as before, until all of its points are marked. A Low stock list that is open at that moment starts again from its first page.
 
 ## Imported staff names
 

@@ -692,7 +692,7 @@ describe('losses', () => {
     await fx.t.run(async ctx => {
       const now = Date.now();
       for (let index = 0; index < 1501; index++) {
-        await ctx.db.insert('stockMovements', {
+        await ctx.db.insert('stockMovements', { fingerprint: 'seed',
           branchId: fx.beach, variantId: fx.shampoo, delta: -1, before: 0, after: -1, kind: 'adjust', reasonCode: 'lost',
           sourceKey: `bulk-${index}`, actor: 'test', createdAt: now,
         });
