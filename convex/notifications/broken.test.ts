@@ -80,11 +80,12 @@ it('one that was due and never went in time ends on the list, with when to conta
 	await until(at(2, '08:00'));
 	breakIt(stay);
 	await until(at(7, '12:00'), [8, 9, 11, 14, 18]);
-	expect(await states()).toEqual(['trip sent email:sent', 'before failed too_late', 'arrive skipped too_late', 'leave skipped too_late']);
-	const before = (await jobs()).find(({ message }) => message === 'before')!;
-	expect(before.contactAt).toBe(at(5, '14:00'));
+	expect(await states()).toEqual(['trip sent email:sent', 'before skipped other_goes', 'arrive failed too_late', 'leave skipped too_late']);
+	// The arrival message took the place of "coming up", so staff are asked in its name.
+	const arrive = (await jobs()).find(({ message }) => message === 'arrive')!;
+	expect(arrive.contactAt).toBe(at(5, '14:00'));
 	const view = (await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(7) }))!;
-	expect(view.messages.map(({ message, reason }) => [message, reason])).toEqual([['trip', null], ['before', 'too_late'], ['arrive', 'too_late'], ['leave', 'too_late']]);
+	expect(view.messages.map(({ message, reason, instead }) => [message, reason, instead])).toEqual([['trip', null, null], ['before', 'other_goes', 'arrive'], ['arrive', 'too_late', null], ['leave', 'too_late', null]]);
 	// Not for someone who cancelled meanwhile.
 	const gone = await book({ status: 'confirmed', propertyId: await world.villa('gone'), guestEmail: 'gone@example.com', guestPhone: '', checkIn: day(9), checkOut: day(11), nights: 2 });
 	breakIt(gone);
@@ -93,5 +94,5 @@ it('one that was due and never went in time ends on the list, with when to conta
 	await until(at(9, '20:00'), [18, 19]);
 	expect((await jobs()).filter((job) => job.subjectId === gone).map(({ message, state, reason }) => [message, state, reason])).toEqual([['before', 'skipped', 'cancelled']]);
 	vi.setSystemTime(at(5, '20:00'));
-	expect((await problems(world)).failed).toMatchObject([{ message: 'before', bookingId: stay, reason: 'too_late', contactAt: at(5, '14:00') }]);
+	expect((await problems(world)).failed).toMatchObject([{ message: 'arrive', bookingId: stay, reason: 'too_late', contactAt: at(5, '14:00') }]);
 });

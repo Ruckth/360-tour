@@ -105,13 +105,13 @@ export type SentMessageSetting = NonNullable<SentConfig['messages'][MessageId]>;
 export type NotificationConfig = SavedConfig & { messages: Record<MessageId, MessageSetting> };
 
 /** What a message is, which the owner can't change. `call`: staff contact the guest when no app works. */
-type MessageKind = Pick<MessageRule, 'kind' | 'change' | 'anchor' | 'late' | 'night'> & { audience: 'guest' | 'staff'; call: boolean };
+type MessageKind = Pick<MessageRule, 'kind' | 'change' | 'anchor' | 'late' | 'order' | 'night'> & { audience: 'guest' | 'staff'; call: boolean };
 export const MESSAGE_KINDS: Record<MessageId, MessageKind> = {
 	confirmed: { kind: 'now', night: 'send', audience: 'guest', call: true },
 	pay: { kind: 'before', late: 'skip', night: 'move', audience: 'guest', call: true },
-	trip: { kind: 'before', late: 'soon', night: 'move', audience: 'guest', call: true },
-	before: { kind: 'before', late: 'soon', night: 'move', audience: 'guest', call: true },
-	arrive: { kind: 'before', late: 'soon', night: 'move', audience: 'guest', call: false },
+	trip: { kind: 'before', late: 'soon', order: 1, night: 'move', audience: 'guest', call: true },
+	before: { kind: 'before', late: 'soon', order: 2, night: 'move', audience: 'guest', call: true },
+	arrive: { kind: 'before', late: 'soon', order: 3, night: 'move', audience: 'guest', call: false },
 	leave: { kind: 'before', anchor: 'end', late: 'skip', night: 'move', audience: 'guest', call: false },
 	after: { kind: 'after', night: 'move', audience: 'guest', call: false },
 	changed: { kind: 'if', change: true, night: 'send', audience: 'guest', call: true },

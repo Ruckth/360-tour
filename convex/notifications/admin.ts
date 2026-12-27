@@ -16,13 +16,13 @@ import { fromResortClock } from '../shared/notifications/clock';
 import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { coveredNow, jobAppointment, jobRefusal, jobStay, scheduleStep, settingsRow, STUCK, subjectJobs } from './model';
+import { coveredNow, jobAppointment, jobRefusal, jobStay, laterArrivals, scheduleStep, settingsRow, STUCK, subjectJobs } from './model';
 import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
 import { safely } from './private/safely';
 import { previewContent, sampleEmail } from './private/sample';
 import { goesAt } from './private/subjects';
-import { isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
+import { isLeftOut, isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
 /**
  * What goes out, went out and didn't, for the bookings desk. Nothing here returns a message, a link or a
@@ -39,10 +39,10 @@ async function comingRows(ctx: QueryCtx, about: Phase, stay: Doc<'bookings'>, gi
 	const { config } = given, now = Date.now(), at = (clock: number | null | undefined) => typeof clock === 'number' ? fromResortClock(clock) : null;
 	const ahead = (clock: number | null | undefined) => { const time = at(clock); return time !== null && time > now && time <= until; };
 	// Those that had their turn have a line of their own among what went out.
-	const { rows, jobs } = await phaseRows(ctx, about, stay, given, (row) => row.m.on && (isNow(row, now) || ahead(row.due) || ahead(row.planned)), now);
+	const { rows, jobs } = await phaseRows(ctx, about, stay, given, (row) => row.m.on && (isNow(row, now) || isLeftOut(row, now) || ahead(row.due) || ahead(row.planned)), now);
 	const coming = await Promise.all(rows.map(async (row) => {
-		const said = row.due !== null && await saidByToday(ctx, stay, row.m.id, madeFor(jobs, stay, row.m.id)), next = isNow(row, now), goes = next ? goesAt(row, stay, config, now) : at(row.due);
-		if (next && (said || goes === null)) return null;
+		const made = madeFor(jobs, stay, row.m.id), said = row.due !== null && await saidByToday(ctx, stay, row.m.id, made), next = isNow(row, now), goes = next ? goesAt(row, stay, config, now) : at(row.due);
+		if ((next && (said || goes === null)) || (row.note === 'other_goes' && made.some((job) => job.reason === 'other_goes'))) return null;
 		return { message: row.m.id, at: said || goes === null ? null : Math.max(goes, now), planned: at(row.planned) ?? at(row.due), note: said ? 'already_sent' as const : row.note ?? null, instead: row.by ?? null };
 	}));
 	return coming.filter((row) => row !== null);
@@ -93,7 +93,7 @@ export const forSubject = adminQuery({
 			const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
 			return {
 				on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay?.guestEmailsOff === true,
-				messages: (await subjectJobs(ctx, subjectType, appointment._id)).map(jobView), emails: [],
+				messages: (await subjectJobs(ctx, subjectType, appointment._id)).map((job) => ({ ...jobView(job), instead: null })), emails: [],
 				coming: row?.on ? await safely('notification_appointment_failed', appointment._id, () => appointmentComing(ctx, appointment, { config, policy: guestPolicyFrom(site), since: row.since }, now, Infinity)) : [],
 			};
 		}
@@ -104,9 +104,11 @@ export const forSubject = adminQuery({
 		const coming = !row?.on || stay.status !== 'confirmed' ? [] : await safely('notification_stay_failed', stay._id, async () => (await Promise.all((['arrival', 'departure'] as const).map(async (about) =>
 			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now, stay._id) }, Infinity)))).flat());
 		const emails = await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', stay._id)).take(LISTED);
+		const jobs = await subjectJobs(ctx, subjectType, stay._id);
 		return {
 			on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay.guestEmailsOff === true,
-			messages: (await subjectJobs(ctx, subjectType, stay._id)).map(jobView),
+			/** `instead`: the message that went or goes in place of one left out (`other_goes`). */
+			messages: jobs.map((job) => ({ ...jobView(job), instead: job.reason === 'other_goes' ? laterArrivals(jobs, job.message, job.version)[0]?.message ?? null : null })),
 			emails: emails.filter((email) => email.kind !== 'notification' && email.kind !== 'owner_confirmed').map(({ kind, state, sentAt, createdAt }) => ({ kind, state, at: sentAt ?? createdAt })),
 			coming,
 		};

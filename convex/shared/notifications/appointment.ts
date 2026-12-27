@@ -27,7 +27,8 @@ export const wasVisited = (appointment: Pick<Appointment, 'status'>) =>
 export function appointmentEvent(before: State, after: State): AppointmentEvent | null {
 	const was = isBooked(before), is = isBooked(after);
 	if (!was && is) return 'booked';
-	if (was && after.status === 'cancelled') return 'dropped';
+	// Also one whose payment has gone since: whoever was told it is on has to hear that it is off.
+	if (after.status === 'cancelled' && (before.status === 'booked' || before.status === 'arrived' || before.status === 'in_service')) return 'dropped';
 	return was && is && before.start !== after.start ? 'moved' : null;
 }
 

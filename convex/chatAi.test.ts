@@ -6,7 +6,8 @@ import { convexTest } from "convex-test";
 import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.test-support";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
-import { getResortRealityDisclosure, resortTodayLine } from "./concierge/model";
+import { getResortRealityDisclosure } from "./shared/conciergeCopy";
+import { resortTodayLine } from "./concierge/prompt";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -291,6 +292,36 @@ describe("retired question-bank routing", () => {
 
       expect(result.model).toBe("unknown_fallback");
       expect(unknownRows.groups[0]?.latest.userQuestion).toBe("Is helicopter transfer included?");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("a guest question with Claude", () => {
+  const claude = (stop: string, content: unknown[]) => vi.fn<(url: string) => Promise<Response>>(async () => new Response(JSON.stringify({
+    id: "msg_1", type: "message", role: "assistant", model: "claude-haiku-5-5", content, stop_reason: stop, stop_sequence: null, stop_details: null, usage: { input_tokens: 10, output_tokens: 5 },
+  }), { headers: { "content-type": "application/json" } }));
+
+  it.each([
+    { stop: "end_turn", content: [{ type: "text", text: "Yes, by request. [[ANSWERED]]" }], model: "claude-haiku-5-5", asked: undefined },
+    // Refused by Claude's safety check: handed to a person, like a question the AI has no answer to.
+    { stop: "refusal", content: [], model: "unknown_fallback", asked: "Is helicopter transfer included?" },
+  ])("$stop: answered by $model", async ({ stop, content, model, asked }) => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-claude-key");
+    vi.stubEnv("AI_GUEST_MODEL", "claude-haiku-5-5");
+    const fetchMock = claude(stop, content);
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const t = convexTest(schema, modules);
+      const sessionId = await createWebSession(t);
+      const result = await respondTest(t, { guestToken: fixtureGuestToken, sessionId, userMessage: "Is helicopter transfer included?" });
+      expect(result.model).toBe(model);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe("https://api.anthropic.com/v1/messages");
+      const unknown = await (await adminTest(t)).query(api.concierge.knowledge.adminListUnknownGroups, { status: "new" });
+      expect(unknown.groups[0]?.latest.userQuestion).toBe(asked);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

@@ -9,7 +9,11 @@ import { HEALTH_CONSENT_VERSION } from '../shared/healthConsent';
 import { checkValues, METRICS, metricByKey } from '../shared/healthResults';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { consentStanding, readVisitSource, recordCareRead, requireCareRead, requireCustomerSubject, requireCustomerToStop } from './model';
+import { requireCustomerSubject } from './model';
+import { consentStanding } from './private/gate';
+import { readVisitSource } from './private/visits';
+import { recordCareRead, requireCareRead } from './private/careReads';
+import { requireCustomerToStop } from './private/customerSubject';
 import {
   checkedDate, completeHealthStep, currentGoals, currentResults, isCorrected, isReplaced, latestReview, liveLinks, openRules, repeated, RULE_TEXT, requireHealthConsent, resultTokenInput, stopLinks, visitOfCustomer,
 } from './private/health';

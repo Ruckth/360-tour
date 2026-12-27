@@ -87,7 +87,7 @@ function useSetupChecklist(): { items: Item[]; loading: boolean } {
       id: "ai",
       label: "AI key set",
       done: facts.aiKey,
-      detail: "Set AI_API_KEY in the Convex dashboard (Settings, Environment variables).",
+      detail: "Set AI_API_KEY (ANTHROPIC_API_KEY for Claude) in the Convex dashboard (Settings, Environment variables).",
       href: "/admin/settings?tab=channels",
       linkLabel: "Backend services",
     },

@@ -2,6 +2,7 @@ import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { formatMoney, fill, GUEST_EMAIL_COPY, stayDate, type EmailBlock } from '../../bookings/model';
 import { appointmentIntake } from '../../services/model';
+import { addDaysIso } from '../../shared/dates';
 import { serviceMinutes } from '../../shared/appointmentWindow';
 import { appointmentStay } from '../model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
@@ -25,11 +26,16 @@ type Appointment = Doc<'appointments'>;
 const agreed = (appointment: Appointment) =>
 	appointment.coverage || (appointment.rangeOffer && !appointment.rangeFinal) ? 0 : appointmentTotalPrice(appointment);
 
-/** A ride from the airport: its flight number, or that we still need it. */
+/** The flight number of a ride from the airport, or that we still need it. */
 async function flightOf(ctx: QueryCtx, appointment: Appointment): Promise<{ number?: string; ask: boolean }> {
 	const intake = await appointmentIntake(ctx, appointment), answers = { ...intake?.bookingAnswers, ...intake?.beforeServiceAnswers };
 	const number = typeof answers.flight === 'string' ? answers.flight.trim() : '';
-	return answers.airport === false ? { ask: false } : number ? { number, ask: false } : { ask: true };
+	if (answers.airport === false) return { ask: false };
+	if (number) return { number, ask: false };
+	if (answers.airport === true) return { ask: true };
+	// Nothing says which way: only around the arrival, and never on the day they check out.
+	const stay = await appointmentStay(ctx, appointment), date = resortLocalParts(appointment.start).date;
+	return { ask: stay !== null && date !== stay.checkOut && date >= addDaysIso(stay.checkIn, -1) && date <= addDaysIso(stay.checkIn, 1) };
 }
 
 /** Whether this person may read the times as their own clock's: then the message says whose they are. */

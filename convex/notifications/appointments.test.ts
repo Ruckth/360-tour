@@ -411,7 +411,8 @@ describe('who gets nothing', () => {
 	it('a package session counts as paid: covering a held appointment books it', () => {
 		const held = { status: 'booked', start: at(2, '10:00'), amountPaid: 0, rangeOffer: {} } as unknown as Parameters<typeof appointmentEvent>[0];
 		expect(appointmentEvent(held, { ...held, coverage: {} as never })).toBe('booked');
-		expect(appointmentEvent(held, { ...held, status: 'cancelled' })).toBeNull();
+		// Whether the guest of a lapsed hold hears anything depends on whether they were ever told: the test above.
+		expect(appointmentEvent(held, { ...held, status: 'cancelled' })).toBe('dropped');
 	});
 
 	it('payment, refund and staff notes send nothing new', async () => {

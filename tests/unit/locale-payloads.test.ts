@@ -410,7 +410,6 @@ describe("route-scoped loader message payloads", () => {
     "HostedPay",
     "Pay",
     "PayTrust",
-    "PosCouponScan",
     "Rooms",
     "ServiceCatalog",
     "ServicePayment",
@@ -549,7 +548,6 @@ describe("route-scoped loader message payloads", () => {
     const accounted = new Set<string>([
       ...SHARED_GUEST_NAMESPACES,
       ...Object.values(ROUTE_SCOPED_NAMESPACES).flat(),
-      "PosCouponScan",
     ]);
     expect(Object.keys(enFull).sort()).toEqual([...accounted].sort());
 

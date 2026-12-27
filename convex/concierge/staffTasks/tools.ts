@@ -3,6 +3,7 @@ import { flags } from '../../lib/env';
 import { guideById, GUIDES } from '../../shared/guides';
 import type { Guide } from '../../shared/guides/types';
 import { MAX_CHOICE_CHARS, MAX_CHOICES, NO_GUIDE, type HowToShown } from '../../shared/staffAssistant';
+import { opensStaffPage, STAFF_PAGES } from '../../shared/staffPages';
 import type { StaffTaskOp } from '../../shared/staffTasks';
 import type { ToolDef } from '../llm';
 import { TASKS, tasksFor, type AnyStaffTask } from './registry';
@@ -113,42 +114,21 @@ const FIXED_TOOLS: ToolDef[] = [
 
 // ---------- show_how_to ----------
 
-/**
- * The menu's pages, by the word the AI picks one with. The server cannot read the menu (src/components/admin/admin-routes.ts):
- * tests/unit/staff-assistant-how-to.test.ts holds this list to it. Ask AI itself is left out: they are there.
- */
-export const MENU_PAGES: Readonly<Record<string, string>> = {
-  today: '/admin/today', chats: '/admin/chats', hotel: '/admin/hotel', 'stay-addons': '/admin/hotel/stay-addons',
-  calendar: '/admin/staff/calendar', roster: '/admin/staff/roster', therapists: '/admin/staff/staff', services: '/admin/staff/services',
-  'spa-addons': '/admin/staff/addons', pay: '/admin/staff/pay',
-  checkout: '/admin/checkout', 'guest-transfers': '/admin/transfers', customers: '/admin/customers',
-  balances: '/admin/stock/balances', counts: '/admin/stock/counts', activity: '/admin/stock/activity', valuation: '/admin/stock/valuation',
-  products: '/admin/stock/products', purchasing: '/admin/stock/purchasing', 'stock-lots': '/admin/stock/expansion',
-  facts: '/admin/questions', villas: '/admin/properties', leads: '/admin/leads',
-  marketing: '/admin/marketing/dashboard', profit: '/admin/marketing/profitability', campaigns: '/admin/marketing/campaigns',
-  links: '/admin/marketing/links', coupons: '/admin/marketing/coupons', affiliates: '/admin/marketing/affiliates',
-  business: '/admin/settings', 'booking-rules': '/admin/settings?tab=bookingRules', 'checkout-rules': '/admin/settings?tab=checkoutRules',
-  'guest-payments': '/admin/settings?tab=guestPayments', website: '/admin/settings?tab=website', ai: '/admin/settings?tab=ai',
-  notifications: '/admin/settings?tab=notifications', channels: '/admin/settings?tab=channels', team: '/admin/settings?tab=team', branches: '/admin/settings?tab=branches',
-};
+/** The menu's pages, by the word the AI picks one with. */
+export const MENU_PAGES: Readonly<Record<string, string>> = Object.fromEntries(STAFF_PAGES.flatMap(({ ai, href }) => (ai ? [[ai, href]] : [])));
 
 export type PageAccess = Pick<StaffActor, 'capabilities' | 'companyScope'>;
 
 /**
- * Whether this person opens a page of the menu: adminPageAllowed (src/components/admin/admin-access.ts) as far as the server
- * needs it, compared with the menu in tests/unit/staff-assistant-how-to.test.ts. A cashier's stock role, a Marketing grant, a
- * customer list and work at the resort's own branch are not on the actor, so those pages stay closed here; the browser
- * asks its own rule again (useMayOpen).
+ * Whether this person opens a page (shared/staffPages). A cashier's stock role, a Marketing grant, a customer list
+ * and work at the resort's own branch are not on the actor, so those pages stay closed here; the browser asks the
+ * same rule again with what it knows (useMayOpen).
  */
 export function opensPage({ capabilities: can, companyScope }: PageAccess, href: string): boolean {
-  const [path, tab] = href.split('?tab='), section = path.split('/')[2];
-  if (path === '/admin/staff/pay') return can.manageTeam && flags.staffPay();
-  if (section === 'marketing' || (tab && ['team', 'branches', 'guestPayments', 'website'].includes(tab))) return can.manageTeam;
-  if (section === 'checkout' || section === 'transfers') return can.checkout;
-  if (section === 'customers') return can.customers && companyScope;
-  if (section === 'chats') return can.chats && companyScope;
-  if (section === 'leads') return can.chats;
-  return section === 'hotel' ? can.bookings && companyScope : can.operations;
+  const page = STAFF_PAGES.find(listed => listed.href === href);
+  return !!page && opensStaffPage(page, {
+    can: { ...can, marketing: can.manageTeam, staffPay: can.manageTeam && flags.staffPay() }, companyScope, resortDesk: companyScope,
+  });
 }
 
 function howToTool(access: PageAccess, all: readonly Guide[]): { def: ToolDef; tool: Extract<AssistantTool, { type: 'howTo' }> } {

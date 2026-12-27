@@ -12,12 +12,14 @@ const anonymousAdminPaths = [
   "/admin/settings", "/admin/staff/calendar",
 ] as const;
 
-test("anonymous admin documents omit commerce messages and preserve route status", async ({ request }) => {
+test("admin documents are the empty shell: no admin words, and the route status is kept", async ({ request }) => {
   test.setTimeout(90_000);
   for (const path of anonymousAdminPaths) {
     const response = await request.get(path, { maxRedirects: 0 });
     expect(response.status(), path).toBe(200);
-    expect(response.headers()["cache-control"], path).toContain("no-store");
+    // One stored copy for everybody (shared-pages.ts), so it must name nobody and hold no words.
+    expect(response.headers()["cache-control"], path).toBe("public, max-age=0, must-revalidate");
+    expect(response.headers()["set-cookie"], path).toBeUndefined();
     const html = await response.text();
     expect(html, path).not.toContain("Money taken · sale not saved");
     expect(html, path).not.toContain("Owners and managers can sell these, for a rehearsal at the desk.");
@@ -34,23 +36,27 @@ async function openSignInGate(page: Page, path: string) {
   await expect(page).toHaveURL((url) => url.pathname === path);
 }
 
-test("the same checkout pathname loads commerce on modal sign-in and clears it on sign-out", async ({ page }) => {
+test("checkout opens on modal sign-in, survives a reload, and closes on sign-out", async ({ page }) => {
   test.setTimeout(90_000);
   try {
     await openSignInGate(page, "/admin/checkout");
-    const [commerce] = await Promise.all([
-      page.waitForResponse(async (response) =>
-        new URL(response.url()).pathname.startsWith("/_serverFn") &&
-        (await response.text().catch(() => "")).includes("Money taken · sale not saved"),
-      ),
-      clerk.signIn({ page, emailAddress: process.env.E2E_CASHIER_EMAIL! }),
-    ]);
-    expect(commerce.headers()["cache-control"]).toBe("private, no-store");
+    await clerk.signIn({ page, emailAddress: process.env.E2E_CASHIER_EMAIL! });
     await expect(page).toHaveURL((url) => url.pathname === "/admin/checkout");
     await expect(page.getByRole("complementary", { name: "Order", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Frequent", exact: true })).toBeVisible();
     // Clerk's programmatic fixture sets the session without completing the modal's UI.
     await page.evaluate(() => window.Clerk?.closeSignIn());
+    // A reload opens the same stored shell, and the browser finds the session again: never "No access" on the way.
+    const refused: string[] = [];
+    await page.exposeFunction("noteRefusal", () => refused.push("No access"));
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.body?.textContent?.includes("No access")) (window as unknown as { noteRefusal(): void }).noteRefusal();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.reload();
+    await expect(page.getByRole("complementary", { name: "Order", exact: true })).toBeVisible();
+    expect(refused).toEqual([]);
     // A cashier's account menu is in the till's bar.
     await page.getByRole("button", { name: "Account menu", exact: true }).click();
     await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();

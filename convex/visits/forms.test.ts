@@ -7,7 +7,8 @@ import type { CustomerPermission } from '../shared/customerPermissions';
 import { PRESET_ACTIVITIES, PRESET_FORMS, type FormQuestion } from '../shared/visitActivities';
 import { seedTestBranch } from '../testing/staff.test-support';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
-import { readActivities, readFormVersion, visitGate } from './model';
+import { readActivities, readFormVersion } from './private/settings';
+import { visitGate } from './private/gate';
 
 /** Settings (activities, forms) and filling a form in: visits/activities, visits/forms, visits/answers. */
 

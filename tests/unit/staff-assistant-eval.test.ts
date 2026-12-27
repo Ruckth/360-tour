@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { staffCapabilities } from "convex/auth/model";
-import { aiTasksFor, buildToolset, howToFor, staffAssistantSystemPrompt, toolTask, type ToolTask } from "convex/concierge/model";
+import { aiTasksFor, buildToolset, howToFor, staffAssistantSystemPrompt, toolTask } from "convex/concierge/model";
+import { type ToolTask } from "convex/concierge/staffTasks/tools";
 import { claimsDone, deploymentRefusal, sameValue, scoreCase, summary, type EvalFixture, type EvalResult } from "../../scripts/lib/staff-assistant-eval-score";
 import { readHowTo } from "../../convex/concierge/staffTasks/tools";
 import fixtureJson from "../fixtures/staff-assistant-eval.json";

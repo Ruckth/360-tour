@@ -153,6 +153,8 @@ const REASONS: Record<string, string> = {
   never_told: "it was cancelled before the guest heard",
   together: "it is in one message with another appointment",
   staff: "staff skipped it",
+  reminded: "already reminded earlier",
+  unchanged: "nothing changed for the guest",
   paused: "sending was paused",
   other_goes: "a later reminder goes instead",
   after_its_time: "its time had passed",

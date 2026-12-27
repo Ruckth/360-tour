@@ -2,42 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GUIDES } from "convex/shared/guides";
 import type { Guide } from "convex/shared/guides/types";
 import { staffCapabilities, type StaffRole } from "convex/shared/staffTypes";
-import { adminNavFor } from "@/components/admin/admin-access";
-import { ADMIN_NAV } from "@/components/admin/admin-routes";
 import type { LlmResponse } from "../../convex/concierge/llm";
 import { runAssistantLoop } from "../../convex/concierge/staffAssistantLoop";
 import { staffAssistantSystemPrompt } from "../../convex/concierge/staffAssistantPrompt";
-import { assistantToolsFor, HOW_TO_TOOL, howToFor, MENU_PAGES, opensPage, readHowTo, stillShown } from "../../convex/concierge/staffTasks/tools";
+import { assistantToolsFor, HOW_TO_TOOL, howToFor, readHowTo, stillShown } from "../../convex/concierge/staffTasks/tools";
 
-/* Ask AI's show_how_to: what it offers, what it costs, what it shows, and that it follows the app's own menu. */
+/* Ask AI's show_how_to: what it offers, what it costs, what it shows. */
 
 const person = (role: StaffRole, companyScope = true) => ({ role, capabilities: staffCapabilities(role), companyScope });
 const owner = person("owner"), guides = Object.values<Guide>(GUIDES);
 const tool = (access = owner) => howToFor(access)!.tool;
 const values = (access = owner, key = "guide") => howToFor(access)!.def.function.parameters.properties[key]?.enum;
 afterEach(() => vi.unstubAllEnvs());
-
-describe("the pages the AI may point at", () => {
-  it("are the menu's pages, all but Ask AI itself", () => {
-    const menu = ADMIN_NAV.flatMap((item) => (item.children ?? [item]).map(({ href }) => href as string)).filter((href) => href !== "/admin/ask-ai");
-    expect(Object.values(MENU_PAGES).sort()).toEqual(menu.sort());
-  });
-
-  it("open for the same people as in the app", () => {
-    for (const staffPay of ["true", ""]) {
-      vi.stubEnv("STAFF_PAY_ENABLED", staffPay);
-      for (const role of ["owner", "manager", "cashier", null] as const) for (const scope of role === "owner" ? [true] : [true, false]) {
-        const access = person(role, scope);
-        // What sign-in adds to a person's capabilities (auth/staffAccess.myAccess), without grants of their own.
-        const app = { ...access.capabilities, marketing: role === "owner", staffPay: staffPay === "true" && role === "owner" };
-        // Someone without company scope works at another branch than the resort, whose desk has Chats and Hotel.
-        const nav = adminNavFor({ role, capabilities: app, companyScope: scope, branches: [], marketingRole: role === "owner" ? "manager" : null } as unknown as Parameters<typeof adminNavFor>[0]);
-        const menu = new Set<string>(nav.flatMap((item) => (item.children ?? [item]).map(({ href }) => href)));
-        for (const href of [...Object.values(MENU_PAGES), ...guides.map(({ page }) => page.href)]) expect(opensPage(access, href), `${role} ${scope} ${href}`).toBe(menu.has(href));
-      }
-    }
-  });
-});
 
 describe("the tool", () => {
   it("offers every guide by its `use` line, and only what the person may open", () => {

@@ -6,7 +6,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
 import { makeFunctionReference } from 'convex/server';
 import { api } from './_generated/api';
-import * as concierge from './concierge/model';
+import { getGuardrailReply } from './concierge/generation';
 import * as chatEval from './maintenance/chatEval';
 import { recordUnknownQuestion } from './concierge/knowledge';
 import { asAdmin, createHarness, fixedClock, guestSession } from './testing/harness';
@@ -35,7 +35,7 @@ it('rejects assistant messages from the browser', async () => {
 	// convex-test permits invoking internal refs, so verify the exported visibility too.
 	expect(chatEval.writeMessage.isInternal).toBe(true);
 	expect(recordUnknownQuestion.isInternal).toBe(true);
-	expect(concierge.getGuardrailReply).not.toHaveProperty('isPublic');
+	expect(getGuardrailReply).not.toHaveProperty('isPublic');
 	await expect(t.action(makeFunctionReference<'action'>('chatAi:generateReply'), {})).rejects.toThrow();
 	await expect(t.mutation(api.messaging.chat.sendMessage, { ...forged, clientMessageId: crypto.randomUUID() } as unknown as import('convex/server').FunctionArgs<typeof api.messaging.chat.sendMessage>)).rejects.toThrow();
 	expect(await t.query(api.messaging.chat.getMessages, guest)).toEqual([]);
