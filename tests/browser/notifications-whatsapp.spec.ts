@@ -247,23 +247,22 @@ test.describe("desktop", () => {
     test(`a second press ${gap} ms later does not mark the next guest as contacted, nor one of the next list`, async ({ page }) => {
       await open(page, "&view=bookings&state=on&whatsapp=on&unsure=1");
       const contacts = page.getByRole("region", { name: "Contact these guests" }), unsure = page.getByRole("region", { name: "We can't tell if this arrived" });
-      /** Both presses are made in the page, so a slow machine can't stretch the time between them; the second one hits what is there by then. */
-      const twice = async (button: Locator) => {
-        await button.scrollIntoViewIfNeeded();
-        const box = (await button.boundingBox())!;
-        await page.evaluate(async ({ x, y, wait }) => {
-          const press = () => document.elementFromPoint(x, y)?.closest("button")?.click();
-          press();
+      /** Both presses are made in the page, so a slow machine can't stretch the time between them. The second one is on the next guest's own button, wherever that is by then. */
+      const thenOn = async (button: Locator, next: Locator) => {
+        await button.evaluate(async (first, { second, wait }) => {
+          (first as HTMLButtonElement).click();
           await new Promise((done) => setTimeout(done, wait));
-          press();
-        }, { x: box.x + box.width / 2, y: box.y + box.height / 2, wait: gap });
+          (second as HTMLButtonElement).click();
+        }, { second: await next.elementHandle(), wait: gap });
         await page.waitForTimeout(600);
       };
-      await twice(contacts.getByRole("button", { name: "I contacted Ari Lane" }));
+      const mia = unsure.getByRole("button", { name: "I contacted Mia Laurent" }), jonas = unsure.getByRole("button", { name: "I contacted Jonas Berg" });
+      await thenOn(contacts.getByRole("button", { name: "I contacted Ari Lane" }), mia);
       expect([await contacts.getByRole("listitem").count(), await unsure.getByRole("listitem").count()]).toEqual([3, 2]);
-      await twice(unsure.getByRole("button", { name: "I contacted Mia Laurent" }));
+      await thenOn(mia, jonas);
       await expect(unsure.getByRole("listitem")).toHaveCount(1);
-      await expect(unsure).toContainText("Jonas Berg");
+      await jonas.click();
+      await expect(unsure).toHaveCount(0);
     });
   }
 
