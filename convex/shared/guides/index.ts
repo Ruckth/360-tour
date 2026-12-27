@@ -1,3 +1,4 @@
+import { marketingCoupon } from "./marketingCoupon";
 import { settingsPhone } from "./settingsPhone";
 import type { GuideId } from "./list";
 import { stockAddProduct } from "./stockAddProduct";
@@ -18,6 +19,7 @@ export const GUIDES = {
   "stock.add_product": stockAddProduct,
   "stock.receive_delivery": stockReceiveDelivery,
   "stock.send_transfer": stockSendTransfer,
+  "marketing.coupon": marketingCoupon,
   "settings.phone": settingsPhone,
 } as const satisfies Record<GuideId, Guide>;
 export type { GuideId };
