@@ -1,6 +1,7 @@
 // invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 import { asksAboutCoupon, hasUnverifiedOfferClaim, mentionsCoupon, rememberDirectOffer, unverifiedCouponReply } from '../shared/chatCouponCopy';
-import { bookingStatusReply, committedReply, hasTransactionCompletionClaim, proposalReply, replyLocale, toolFailureReply } from '../shared/conciergeCopy';
+import { hasTransactionCompletionClaim } from '../shared/completionClaim';
+import { bookingStatusReply, committedReply, proposalReply, replyLocale, toolFailureReply } from '../shared/conciergeCopy';
 import { carriesOutCancellation, confirmsBooking, confirmsCancellation, isCancellationRequest } from '../shared/guestIntent';
 import { InvalidAiResponseError, type LlmResponse } from './llm';
 import type { Lookup } from './lookups';
@@ -15,7 +16,10 @@ const GUEST_LIMITS = { rounds: 3, toolCalls: 12, callMs: 15_000 } as const;
  * After an answer that sounds as if something was booked. The check reads words, so it also stops honest prices and
  * policies, most of all in Thai and Korean: the AI writes its answer once more, and the new one goes through the same checks.
  */
-const WRITE_AGAIN = `The guest did not get your last answer, because it can be read as saying that something was done. Nothing was booked, paid, changed, cancelled or refunded in this message. Write the same answer again in the same language, without saying or suggesting that. Prices and policies may stay. Next to a word for booking, payment or cancellation, leave out แล้ว, เรียบร้อย and สำเร็จ in Thai and 완료 in Korean, also when you mean a price or a condition.`;
+const WRITE_AGAIN = {
+  booking_claim: `The guest did not get your last answer, because it can be read as saying that something was done. Nothing was booked, paid, changed, cancelled or refunded in this message. Write the same answer again in the same language, without saying or suggesting that. Prices and policies may stay. If a villa is taken on some dates, say that it is not available then. Next to a word for booking, payment or cancellation, leave out แล้ว, เรียบร้อย and สำเร็จ in Thai and 완료 in Korean, also when you mean a price or a condition.`,
+  offer_claim: `The guest did not get your last answer, because it named a discount, saving, offer or code that no look-up in this conversation has shown. Write the same answer again in the same language without it. Prices, taxes, deposits and discounts that a look-up has shown may stay, with exactly its numbers. Do not ask for a coupon code.`,
+} as const;
 
 const succeeded = (result: string) => { const value = JSON.parse(result) as { error?: unknown; ok?: unknown }; return !value.error && value.ok !== false; };
 
@@ -70,7 +74,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
   let proposal: string | null = null;
   let status: string | null = null;
   /** Set once the AI was asked to write its answer again; that happens one time in a turn. */
-  let rewriting: Refusal | undefined;
+  let rewriting: keyof typeof WRITE_AGAIN | undefined;
   let requestCount = 0;
   /** What was read in this turn, by tool and arguments: the same question is not asked twice until something is written. */
   const reads = new Map<string, Promise<string>>();
@@ -90,11 +94,17 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
     if (response.finishReason === 'length') return { end: fail('cut_short') };
     if (response.tool_calls?.length) return { end: fail('tools_after_limit') };
     if (hasTransactionCompletionClaim(content)) {
-      if (rewriting) return { end: fail(rewriting) };
+      if (rewriting) return { end: fail('booking_claim') };
       rewriting = 'booking_claim';
-      return { again: WRITE_AGAIN };
+      return { again: WRITE_AGAIN.booking_claim };
     }
-    if (asksAboutCoupon(message) || mentionsCoupon(content) || hasUnverifiedOfferClaim(message, content, directOfferEvidence)) return { end: { content: unverifiedCouponReply(replyLocale(message)), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' } };
+    const asksForCoupon = asksAboutCoupon(message);
+    if (asksForCoupon || mentionsCoupon(content) || hasUnverifiedOfferClaim(message, content, directOfferEvidence)) {
+      // A guest who asks about a coupon is asked for its code at once.
+      if (asksForCoupon || rewriting) return { end: { content: unverifiedCouponReply(replyLocale(message)), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' } };
+      rewriting = 'offer_claim';
+      return { again: WRITE_AGAIN.offer_claim };
+    }
     return { end: { content: response.content, failed: false, ...(rewriting ? { rewritten: rewriting } : {}) } };
   };
 
