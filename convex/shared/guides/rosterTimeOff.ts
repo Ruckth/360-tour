@@ -33,7 +33,7 @@ export const rosterTimeOff: Guide = {
     {
       id: "why",
       do: { en: "Choose why, such as {1}.", th: "เลือกเหตุผล เช่น {1}" },
-      why: { en: "From and To start on today. Change them for other days, and leave the times empty for whole days.", th: "ช่อง From และ To ตั้งเป็นวันนี้ไว้ เปลี่ยนได้ถ้าเป็นวันอื่น ถ้าหยุดทั้งวันไม่ต้องใส่เวลา" },
+      why: { en: "From starts on today. Leave To empty for one day, and the times empty for whole days.", th: "ช่อง From ตั้งเป็นวันนี้ไว้ ถ้าหยุดวันเดียวไม่ต้องใส่ To ถ้าหยุดทั้งวันไม่ต้องใส่เวลา" },
       moves: [{ act: "tap", on: sick }],
       expect: { on: sick, checked: true },
     },
