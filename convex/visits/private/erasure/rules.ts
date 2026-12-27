@@ -79,7 +79,7 @@ export const ERASURE_RULES = {
   lineLinks: { parents: [['ownerId', 'bookings']], drop: true },
   lineLinkCodes: { parents: [['ownerId', 'bookings']], drop: true },
   // Who it was for can be a phone or an email; what went out and when stays.
-  notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments']], erase: ['person', 'tripLink'] },
+  notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments'], ['subjectId', 'conversations']], erase: ['person', 'tripLink'] },
   tripLinkGrants: { ...byBooking, drop: true },
 
   customerFiles: { ...byCustomer, drop: true },

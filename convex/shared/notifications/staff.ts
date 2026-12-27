@@ -14,8 +14,11 @@ export const LINK_CODE_MS = 24 * 60 * 60_000;
 /** Letters and digits that are not read for one another. */
 export const LINK_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const LINK_CODE_LENGTH = 10;
-/** Anywhere in a message, so a code with a word around it still never reaches the chat. */
-export const LINK_CODE_PATTERN = /(?<![A-Z0-9])LINK-([A-Z0-9]{10})(?![A-Z0-9])/i;
+/**
+ * Anywhere in a message, so a code with a word around it still never reaches the chat. Only in the form we
+ * make it (capitals, our alphabet); one mistyped by a letter or two is taken too, and refused.
+ */
+export const LINK_CODE_PATTERN = new RegExp(`(?<![A-Za-z0-9])LINK-([${LINK_CODE_ALPHABET}]{${LINK_CODE_LENGTH - 2},${LINK_CODE_LENGTH + 2}})(?![A-Za-z0-9])`);
 
 /** The LINE chat with our account, the code already typed. */
 export const lineCodeUrl = (lineId: string, text: string) => `https://line.me/R/oaMessage/${encodeURIComponent(lineId)}/?${encodeURIComponent(text)}`;
@@ -29,6 +32,10 @@ export const staffAbout = v.object({
 	conversationId: v.optional(v.id('conversations')),
 	/** The therapist a message about an appointment or a day of work is for. */
 	staffId: v.optional(v.id('staff')),
+	/** A new booking: this person stands for the owner's inbox, so its email is not sent beside theirs. */
+	standsIn: v.optional(v.boolean()),
+	/** Their own email is that inbox. */
+	inbox: v.optional(v.boolean()),
 	/** The resort day of "Your work tomorrow". */
 	day: v.optional(v.string()),
 	/** What the therapist knew of the appointment before the first change they have not been told of. */

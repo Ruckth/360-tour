@@ -53,6 +53,8 @@ export async function sendStaffEmail(
   message: StaffEmail | readonly StaffEmail[],
   label: string,
   idempotencyKey?: string,
+  /** Called when Resend says no for good to a single email, so trying again is of no use. */
+  onRefusal?: () => void,
 ): Promise<StaffDelivery> {
   const apiKey = readEnv('RESEND_API_KEY');
   const from = readEnv('EMAIL_FROM');
@@ -66,6 +68,9 @@ export async function sendStaffEmail(
     if (!isBatch(message)) {
       const { error } = await resend.emails.send({ from: sender, ...message }, idempotencyKey ? { idempotencyKey } : undefined);
       if (!error) return 'sent';
+      // 409: the same key is still being sent; 429: too fast. Both get better.
+      const status = error.statusCode ?? 0;
+      if (status >= 400 && status < 500 && status !== 409 && status !== 429) onRefusal?.();
       console.error(`Failed to send ${label}: ${failureKind(error)}`);
       return 'failed';
     }

@@ -8,7 +8,7 @@ import { getEffectiveSettings } from '../settings/model';
 import { resolveLineAccount } from '../shared/socialAccounts';
 import { lineCodeUrl, staffOwnerType } from '../shared/notifications/staff';
 import { refuse } from '../shared/refuse';
-import { activeLink, createLinkCode, unlinkOwner } from './private/staff/links';
+import { createLinkCode, newestLink, samePerson, unlinkOwner } from './private/staff/links';
 
 const owner = { ownerType: staffOwnerType, ownerId: v.string() };
 
@@ -28,7 +28,7 @@ export const status = staffQuery({
 	capability: 'manageTeam', args: owner,
 	returns: v.object({ linkedAt: v.union(v.number(), v.null()), ready: v.boolean() }),
 	handler: async (ctx, args) => ({
-		linkedAt: (await activeLink(ctx, args))?.linkedAt ?? null,
+		linkedAt: (await newestLink(ctx, await samePerson(ctx, args)))?.linkedAt ?? null,
 		ready: resolveLineAccount(undefined, runtimeEnv()).ok,
 	}),
 });

@@ -13,6 +13,7 @@ import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { aboutJob, type About } from './about';
 import { staffEnded } from './staff/fallback';
+import { cannotWait } from './staff/refusal';
 import { type Content } from './content';
 import type { Person } from './people';
 
@@ -128,13 +129,14 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	const zone = zoneAhead(person.zone), last = job.last === undefined ? undefined : resortClock(job.last), clock = resortClock(now);
 	const tries: Tries = [...job.tries], plan = setting.plan ?? config.usual[job.audience];
 	let link: Pick<Job, 'tripGrantId' | 'tripLink'> = { tripGrantId: job.tripGrantId, tripLink: job.tripLink }, content: Content | null = null, gathered: Job | null = null;
+	const night = job.audience === 'staff' && await cannotWait(ctx, job, { quiet: config.quiet, checkInTime: site.checkInTime }, now) ? 'send' : kind.night;
 	const wait = async (nextAt: number) => await ctx.db.patch(jobId, { ...link, locale, tries, state: tries.some(counts) ? 'trying' : 'due', nextAt });
 	const skip = (app: App, code: string) => tries.push({ app, at: now, state: 'skipped', code });
 
 	// Each turn starts one app, leaves one out, or stops: at most two turns for each of the few apps.
 	for (;;) {
 		const move: Move<App> = nextMove(plan, tries.filter(counts).map((item) => ({ ...item, at: resortClock(item.at) })), {
-			allowed: config.allowed, own: person.own, ownFirst: config.ownFirst, wait: config.waitMinutes, tells, quiet: config.quiet, night: kind.night, tz: zone, last,
+			allowed: config.allowed, own: person.own, ownFirst: config.ownFirst, wait: config.waitMinutes, tells, quiet: config.quiet, night, tz: zone, last,
 		}, clock);
 		if (move.do === 'skip') { skip(move.app, move.code); continue; }
 		if (move.do === 'end') break;
@@ -154,7 +156,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 			if (told) break;
 			return await ctx.db.patch(jobId, { ...link, tries, state: 'held', reason: 'paused', nextAt: job.last ?? now + LISTED_MS });
 		}
-		if (kind.night === 'move' && !tries.some((item) => counts(item) && item.state !== 'skipped')) {
+		if (night === 'move' && !tries.some((item) => counts(item) && item.state !== 'skipped')) {
 			const good = await goodTime(ctx, job, about, config, now);
 			if (good === null) return await stopJob(ctx, { ...job, tries }, 'too_late', now);
 			if (good > now) {

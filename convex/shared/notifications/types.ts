@@ -1,6 +1,6 @@
 import { v, type Infer } from 'convex/values';
 import { BOOKING_RULE_DEFAULTS } from '../siteSettings';
-import type { MessageRule, MessageTime, Plan, TimingRules } from './rules';
+import { isQuiet, type MessageRule, type MessageTime, type Plan, type TimingRules } from './rules';
 
 // ---------------------------------------------------------------------------------------------
 // What a booking or appointment keeps about the guest, so later messages reach them.
@@ -169,6 +169,12 @@ export function configProblem(config: SavedConfig): string | null {
 			if (unit === 'day' ? at === undefined || !CLOCK.test(at) : at !== undefined) return 'Set a time of day for each day.';
 		}
 		if ((message.people?.length ?? 0) > 100) return 'Choose at most 100 people.';
+		if (id === 'tomorrow') {
+			const [first, ...more] = message.times ?? [];
+			if (more.length) return '“Your work tomorrow” has one time.';
+			// It is never sent at night, and by morning tomorrow is today.
+			if (message.on && first?.at && isQuiet(Date.parse(`1970-01-01T${first.at}:00Z`), config.quiet)) return 'Choose a time outside the quiet hours for “Your work tomorrow”.';
+		}
 	}
 	for (const { order } of [config.usual.guest, config.usual.staff, ...MESSAGES.flatMap((id) => config.messages[id]?.plan ?? [])]) {
 		if (order.length !== APPS.length || !APPS.every((app) => order.includes(app))) return 'Put every app in the order once.';

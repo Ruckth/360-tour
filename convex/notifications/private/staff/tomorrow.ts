@@ -12,12 +12,12 @@ export async function tomorrowJobs(ctx: MutationCtx, now = Date.now()) {
 	const on = await staffConfig(ctx), setting = on?.config.messages.tomorrow;
 	if (!on || !setting?.on) return;
 	const today = resortTodayIso(now), day = addDaysIso(today, 1);
-	const at = (setting.times ?? []).map((time) => time.at ?? '18:00').sort()[0];
+	const at = setting.times?.[0]?.at;
 	if (!at) return;
 	const due = resortDateTime(today, at);
 	// Missed until the night: it would be read on the day itself.
 	if (now < due || due < on.since || isQuiet(resortClock(now), on.config.quiet)) return;
-	for (const one of await chosen(ctx, setting.people)) {
+	for (const one of await chosen(ctx, setting.people, { ownWords: true })) {
 		if (!one.staffId || !canReach(on.config, 'tomorrow', one) || !(await workOn(ctx, one.staffId, day)).length) continue;
 		await makeStaffJob(ctx, {
 			subject: `tomorrow:${day}`, key: `${day}:${one.staffId}`, message: 'tomorrow', about: { to: one.ref, staffId: one.staffId, day },

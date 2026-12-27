@@ -63,7 +63,8 @@ export const notificationsTables = {
 		.index('by_key', ['key'])
 		.index('by_state_and_nextAt', ['state', 'nextAt'])
 		.index('by_subjectType_and_subjectId', ['subjectType', 'subjectId'])
-		.index('by_person_and_due', ['person', 'due']),
+		.index('by_person_and_due', ['person', 'due'])
+		.index('by_audience_and_state', ['audience', 'state', 'createdAt']),
 
 	/**
 	 * Who gets nothing more on an app: a number that wrote STOP (or told WhatsApp so), an email address that no

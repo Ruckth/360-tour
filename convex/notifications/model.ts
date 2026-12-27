@@ -96,8 +96,10 @@ export async function stayConfirmation(ctx: Read, bookingId: Id<'bookings'>): Pr
 
 /** Deletes a deleted booking's messages; a step already on its way finds nothing. */
 export async function removeNotifications(ctx: MutationCtx, subjectType: SubjectType, subjectId: string) {
-	for (const job of await subjectJobs(ctx, subjectType, subjectId)) {
+	// Staff messages about it are `day` subjects under the same id.
+	for (const job of [...await subjectJobs(ctx, subjectType, subjectId), ...await subjectJobs(ctx, 'day', subjectId)]) {
 		for (const send of await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(10)) await ctx.db.delete(send._id);
+		for (const send of await ctx.db.query('staffSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(20)) await ctx.db.delete(send._id);
 		await ctx.db.delete(job._id);
 	}
 }

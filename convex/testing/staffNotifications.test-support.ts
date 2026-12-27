@@ -16,11 +16,14 @@ export async function staffResort(row?: Parameters<typeof spa>[0]) {
 	const { t, settle, staffId, otherStaffId } = world;
 	const pushes: Push[] = [], replies: { token: string; text: string }[] = [];
 	const line = { does: 'accept' as LineDoes, quotaUsed: 0, language: 'en' };
+	/** A status the email provider answers with instead of taking the email; 0 takes it. */
+	const resend = { status: 0 };
 	const mail = globalThis.fetch;
 	vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
 		const url = String(input instanceof Request ? input.url : input);
-		if (!url.startsWith('https://api.line.me/')) return await mail(input, init);
 		const answer = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+		if (resend.status && url.startsWith('https://api.resend.com/')) return answer(resend.status, { name: 'application_error', message: 'No', statusCode: resend.status });
+		if (!url.startsWith('https://api.line.me/')) return await mail(input, init);
 		if (url.endsWith('/quota')) return answer(200, { type: 'limited', value: 300 });
 		if (url.endsWith('/consumption')) return answer(200, { totalUsage: line.quotaUsed });
 		if (url.includes('/profile/')) return answer(200, { displayName: 'Sample', language: line.language });
@@ -65,5 +68,5 @@ export async function staffResort(row?: Parameters<typeof spa>[0]) {
 	/** Past every wait and retry of the next minutes. */
 	const later = (minutes = 45) => world.until(Date.now() + minutes * 60_000, []);
 	const off = (date: number) => t.run(async (ctx) => { await ctx.db.insert('staffDays', { staffId: staffId as Id<'staff'>, date: new Date(at(date, '12:00')).toISOString().slice(0, 10), shifts: [], breaks: [], updatedAt: Date.now() }); });
-	return { ...world, pushes, replies, line, refs, says, code, link, links, choose, staffJobs, inbox, ownerMails, later, off };
+	return { ...world, pushes, replies, line, resend, refs, says, code, link, links, choose, staffJobs, inbox, ownerMails, later, off };
 }

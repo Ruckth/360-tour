@@ -124,7 +124,7 @@ export const accept = internalMutation({
       const now = Date.now();
       const row = { channel, ...event, arrivedAt: now, status: 'ignored' as const, processingStartedAt: now, createdAt: now, updatedAt: now, attempts: 0, nextAttemptAt: now };
       // A code that links a staff LINE is not chat: it is answered here, and its words are not kept.
-      if (channel === 'line' && event.eventType === 'message' && await answerLinkCode(ctx, { text: event.messageText, lineUserId: event.recipient, accountId: event.accountId, replyToken: event.replyToken })) {
+      if (channel === 'line' && event.eventType === 'message' && await answerLinkCode(ctx, { text: event.messageText, sourceType: event.sourceType, lineUserId: event.recipient, accountId: event.accountId, replyToken: event.replyToken })) {
         await insertChannelEvent(ctx, { ...row, messageText: undefined, replyToken: undefined, replyMode: 'ignored' });
         accepted++;
         continue;

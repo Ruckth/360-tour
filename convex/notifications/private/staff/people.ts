@@ -1,7 +1,7 @@
 /** Who staff messages go to, read again every time: somebody who left gets nothing. */
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { QueryCtx } from '../../../_generated/server';
-import { activeLink } from './links';
+import { newestLink, samePerson } from './links';
 
 type Read = Pick<QueryCtx, 'db'>;
 
@@ -11,6 +11,8 @@ export type Recipient = {
 	/** Every way the owner may have chosen them. */
 	refs: string[];
 	name: string;
+	/** An owner of the resort. */
+	owner: boolean;
 	email?: string;
 	line?: Doc<'lineLinks'>;
 	staffId?: Id<'staff'>;
@@ -21,10 +23,9 @@ const grantByToken = (ctx: Read, token: string) => ctx.db.query('staffGrants').w
 
 async function person(ctx: Read, grant: Doc<'staffGrants'> | null, staff: Doc<'staff'> | null): Promise<Recipient> {
 	const refs = [...(grant ? [`staffGrant:${grant._id}`] : []), ...(staff ? [`staff:${staff._id}`] : [])];
-	const line = (staff && await activeLink(ctx, { ownerType: 'staff', ownerId: staff._id }))
-		|| (grant && await activeLink(ctx, { ownerType: 'staffGrant', ownerId: grant._id })) || undefined;
+	const line = await newestLink(ctx, await samePerson(ctx, grant ? { ownerType: 'staffGrant', ownerId: grant._id } : { ownerType: 'staff', ownerId: staff!._id }));
 	return {
-		ref: refs[0], refs, name: grant?.displayName || staff?.name || grant?.email || '', ...(grant ? { email: grant.email } : {}),
+		ref: refs[0], refs, name: grant?.displayName || staff?.name || grant?.email || '', owner: grant?.role === 'owner', ...(grant ? { email: grant.email } : {}),
 		...(line ? { line } : {}), ...(staff?.status === 'active' ? { staffId: staff._id } : {}), locale: line?.language ?? 'en',
 	};
 }
@@ -52,14 +53,17 @@ export async function recipient(ctx: Read, ref: string): Promise<Recipient | nul
 	return await person(ctx, grant, staff);
 }
 
-/** The people the owner chose who are still here, each once. */
-export async function chosen(ctx: Read, people: readonly string[] | undefined): Promise<Recipient[]> {
+/**
+ * The people the owner chose who are still here, each once. `ownWords`: each gets different words (their
+ * own work), so two who share a chat both get one.
+ */
+export async function chosen(ctx: Read, people: readonly string[] | undefined, { ownWords = false } = {}): Promise<Recipient[]> {
 	const found = new Map<string, Recipient>(), seen = new Set<string>();
 	for (const ref of people ?? []) {
 		const one = await recipient(ctx, ref);
 		if (!one || found.has(one.ref)) continue;
 		// One LINE chat or one inbox is one person, however they were entered.
-		const reach = [one.line?.lineUserId, one.email].filter((key) => key !== undefined);
+		const reach = ownWords ? [] : [one.line?.lineUserId, one.email].filter((key) => key !== undefined);
 		if (reach.length && reach.every((key) => seen.has(key))) continue;
 		for (const key of reach) seen.add(key);
 		found.set(one.ref, one);

@@ -43,10 +43,12 @@ export const run = internalAction({
 		let result: SendOutcome;
 		if (send.app === 'line') {
 			// A guest who needs help can't wait for next month's messages; everyday news goes by email instead.
-			result = await pushLine(send, { everyday: message !== 'help' });
+			// The first attempt decides: a later one may only be asking about a push LINE already has.
+			result = await pushLine(send, { everyday: message !== 'help' && send.attempts === 1 });
 		} else {
-			const delivered = await sendStaffEmail(await loadSettings(ctx), { to: send.to, subject: send.subject ?? '', html: send.html ?? '' }, 'staff notification email', `staff-notification/${send.retryKey}`);
-			result = delivered === 'sent' ? { state: 'sent' } : delivered === 'skipped' ? { state: 'failed', code: 'not_set_up' } : { state: 'retry' };
+			let refused = false;
+			const delivered = await sendStaffEmail(await loadSettings(ctx), { to: send.to, subject: send.subject ?? '', html: send.html ?? '' }, 'staff notification email', `staff-notification/${send.retryKey}`, () => { refused = true; });
+			result = delivered === 'sent' ? { state: 'sent' } : delivered === 'skipped' ? { state: 'failed', code: 'not_set_up' } : refused ? { state: 'failed', code: 'refused' } : { state: 'retry' };
 		}
 		await ctx.runMutation(internal.notifications.staffSend.finish, { sendId, attempt: send.attempts, outcome: result });
 		return null;

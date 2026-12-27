@@ -12,6 +12,9 @@ import { isBooked } from '../../../shared/notifications/appointment';
 import { configFrom, type MessageId, type NotificationConfig } from '../../../shared/notifications/types';
 import type { StaffAbout } from '../../../shared/notifications/staff';
 import { BOOKING_RULE_DEFAULTS } from '../../../shared/siteSettings';
+import { ownerNotificationEmail } from '../../../lib/email';
+import { getEffectiveSettings } from '../../../settings/model';
+import { normalizeEmail } from '../../../shared/validation';
 import { resolveLineAccount } from '../../../shared/socialAccounts';
 import { DAY_MS } from '../../../shared/time';
 import { settingsRow } from '../settingsRow';
@@ -55,11 +58,9 @@ export async function makeStaffJob(ctx: MutationCtx, { subject, key, message, ab
 const subjectJobs = (ctx: Pick<QueryCtx, 'db'>, subject: string) =>
 	ctx.db.query('notificationJobs').withIndex('by_subjectType_and_subjectId', (q) => q.eq('subjectType', 'day').eq('subjectId', subject)).take(200);
 
-export const staySubjectId = (bookingId: Id<'bookings'>) => `stay:${bookingId}`;
-
-/** Whether the chosen people were told of this stay (or are about to be), instead of the owner's email. */
+/** Whether someone who stands for the owner's inbox was told of this stay (or is about to be), instead of its email. */
 export async function staffTold(ctx: Pick<QueryCtx, 'db'>, bookingId: Id<'bookings'>) {
-	return (await subjectJobs(ctx, staySubjectId(bookingId))).some((job) => job.message === 'newb');
+	return (await subjectJobs(ctx, bookingId)).some((job) => job.message === 'newb' && job.staff?.standsIn);
 }
 
 /** The people who can be told this message now. */
@@ -70,15 +71,20 @@ async function audience(ctx: MutationCtx, config: NotificationConfig, message: M
 
 async function stayBooked(ctx: MutationCtx, config: NotificationConfig, bookingId: Id<'bookings'>, now: number) {
 	const stay = await ctx.db.get(bookingId), people = stay ? await audience(ctx, config, 'newb') : [];
+	const address = normalizeEmail(ownerNotificationEmail(await getEffectiveSettings(ctx)) ?? '');
+	let replaces = false;
 	for (const one of people) {
-		await makeStaffJob(ctx, { subject: staySubjectId(bookingId), key: `stay:${bookingId}:${stay!.revision ?? 0}`, message: 'newb', about: { to: one.ref, bookingId }, locale: one.locale, last: now + 2 * DAY_MS }, now);
+		const inbox = one.email !== undefined && normalizeEmail(one.email) === address;
+		const standsIn = one.owner || inbox;
+		replaces ||= standsIn;
+		await makeStaffJob(ctx, { subject: bookingId, key: `stay:${bookingId}:${stay!.revision ?? 0}`, message: 'newb', about: { to: one.ref, bookingId, standsIn, inbox }, locale: one.locale, last: now + 2 * DAY_MS }, now);
 	}
-	return people.length > 0;
+	return replaces;
 }
 
 /** Tells the therapists concerned what changed for them. Changes before they heard are told as one. */
 async function therapists(ctx: MutationCtx, config: NotificationConfig, appointment: Doc<'appointments'>, before: Doc<'appointments'> | null, now: number) {
-	const told = new Set<string>(), setting = config.messages.smoved, subject = `appointment:${appointment._id}`;
+	const told = new Set<string>(), setting = config.messages.smoved, subject: string = appointment._id;
 	if (!setting.on) return told;
 	const jobs = await subjectJobs(ctx, subject);
 	for (const staffId of new Set([...(before ? [before.staffId] : []), appointment.staffId])) {
@@ -112,7 +118,7 @@ async function appointmentChanged(ctx: MutationCtx, config: NotificationConfig, 
 	for (const one of await audience(ctx, config, 'newb')) {
 		// Their own "new for you" already says it.
 		if (told.has(one.ref)) continue;
-		await makeStaffJob(ctx, { subject: `appointment:${id}`, key: `appointment:${id}`, message: 'newb', about: { to: one.ref, appointmentId: id }, locale: one.locale, last: now + DAY_MS }, now);
+		await makeStaffJob(ctx, { subject: id, key: `appointment:${id}`, message: 'newb', about: { to: one.ref, appointmentId: id }, locale: one.locale, last: now + DAY_MS }, now);
 	}
 	return true;
 }
@@ -123,7 +129,7 @@ async function needsHelp(ctx: MutationCtx, config: NotificationConfig, conversat
 	for (const one of people) {
 		// The shared staff LINE gets today's alert already.
 		if (one.line?.lineUserId === readEnv('STAFF_LINE_USER_ID')?.trim() && !one.email) continue;
-		await makeStaffJob(ctx, { subject: `chat:${conversationId}`, key: `${conversationId}:${now}`, message: 'help', about: { to: one.ref, conversationId }, locale: one.locale, last: now + DAY_MS }, now);
+		await makeStaffJob(ctx, { subject: conversationId, key: `${conversationId}:${now}`, message: 'help', about: { to: one.ref, conversationId }, locale: one.locale, last: now + DAY_MS }, now);
 	}
 	return people.length > 0;
 }

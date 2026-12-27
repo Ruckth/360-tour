@@ -2,6 +2,9 @@
 import type { Doc } from '../../../_generated/dataModel';
 import type { QueryCtx } from '../../../_generated/server';
 import { isBooked } from '../../../shared/notifications/appointment';
+import { fromResortClock, resortClock } from '../../../shared/notifications/clock';
+import { contactAt, type Quiet } from '../../../shared/notifications/rules';
+import { resortDateTime } from '../../../shared/time';
 import { configFrom, type MessageId } from '../../../shared/notifications/types';
 import { BOOKING_RULE_DEFAULTS } from '../../../shared/siteSettings';
 import { settingsRow } from '../settingsRow';
@@ -38,4 +41,19 @@ export async function staffRefusal(ctx: Pick<QueryCtx, 'db'>, job: Job, now: num
 	const appointment = about.appointmentId ? await ctx.db.get(about.appointmentId) : null;
 	if (job.message === 'newb') return !appointment ? 'gone' : isBooked(appointment) ? null : 'cancelled';
 	return about.staffId && about.known && staffChange(about.known, appointment, about.staffId) ? null : 'nothing_new';
+}
+
+/**
+ * Whether waiting for the morning would bring news of a booking when its start is here or past: then it goes
+ * at once, at night too. Of the old and the new start, the earlier one still to come counts.
+ */
+export async function cannotWait(ctx: Pick<QueryCtx, 'db'>, job: Job, { quiet, checkInTime }: { quiet: Quiet; checkInTime: string }, now: number) {
+	const about = job.staff;
+	if (!about || (job.message !== 'newb' && job.message !== 'smoved')) return false;
+	const stay = about.bookingId ? await ctx.db.get(about.bookingId) : null;
+	const appointment = about.appointmentId ? await ctx.db.get(about.appointmentId) : null;
+	const starts = [...(stay ? [resortDateTime(stay.checkIn, checkInTime)] : []), ...(appointment ? [appointment.start] : []), ...(about.known ? [about.known.start] : [])];
+	if (!starts.length) return false;
+	const toCome = starts.filter((start) => start > now);
+	return !toCome.length || fromResortClock(contactAt(resortClock(now), quiet)) >= Math.min(...toCome);
 }

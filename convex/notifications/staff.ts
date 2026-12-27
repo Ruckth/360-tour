@@ -4,12 +4,15 @@ import { internalMutation, staffQuery } from '../auth/model';
 import { unlinkOwner } from './private/staff/links';
 import { recipient } from './private/staff/people';
 import { tomorrowJobs } from './private/staff/tomorrow';
+import { DAY_MS } from '../shared/time';
+import { appId, messageId } from '../shared/notifications/types';
 
 const TEAM = 500;
 
 /**
  * Everyone who can be chosen for a staff message, each once: a team member who is also a therapist shows
- * once, under the team. `ref` is what `config.messages[id].people` holds. No contact is returned.
+ * once, under the team. `ref` is what `config.messages[id].people` holds. A member with no name goes by their
+ * email, as on Team; nothing else of a contact is returned.
  */
 export const choices = staffQuery({
 	capability: 'manageTeam', args: {},
@@ -30,6 +33,30 @@ export const choices = staffQuery({
 			ref: one.ref, refs: one.refs, name: one.name, therapist: one.staffId !== undefined, team: one.refs.some((ref) => ref.startsWith('staffGrant:')),
 			line: one.line !== undefined, email: one.email !== undefined,
 		})).sort((a, b) => a.name.localeCompare(b.name));
+	},
+});
+
+/** How far back the list goes, and how long it gets. */
+const FAILED_MS = 14 * DAY_MS, FAILED_ROWS = 50;
+
+/** Staff messages of the last two weeks that didn't arrive, newest first. No words of the message. */
+export const failed = staffQuery({
+	capability: 'manageTeam', args: {},
+	returns: v.array(v.object({
+		id: v.id('notificationJobs'), message: messageId, name: v.union(v.string(), v.null()), at: v.number(),
+		/** `unsure`: it may have arrived after all. */
+		state: v.union(v.literal('failed'), v.literal('unsure')),
+		tries: v.array(v.object({ app: appId, code: v.union(v.string(), v.null()) })),
+	})),
+	handler: async (ctx) => {
+		const since = Date.now() - FAILED_MS;
+		const jobs = (await Promise.all((['failed', 'unsure'] as const).map((state) => ctx.db.query('notificationJobs')
+			.withIndex('by_audience_and_state', (q) => q.eq('audience', 'staff').eq('state', state).gt('createdAt', since)).order('desc').take(FAILED_ROWS))))
+			.flat().sort((a, b) => b.createdAt - a.createdAt).slice(0, FAILED_ROWS);
+		return await Promise.all(jobs.map(async (job) => ({
+			id: job._id, message: job.message, name: job.staff ? (await recipient(ctx, job.staff.to))?.name ?? null : null, at: job.createdAt,
+			state: job.state as 'failed' | 'unsure', tries: job.tries.map((item) => ({ app: item.app, code: item.code ?? null })),
+		})));
 	},
 });
 
