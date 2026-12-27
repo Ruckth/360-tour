@@ -497,12 +497,20 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     for (const tender of await tenders.getByRole("button").all()) await expect(tender).toBeDisabled();
     await expect(panel.getByRole("button", { name: "Order", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
-    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    if (WIDTHS[width].width >= 1024) await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    else {
+      // Below 1024 px Escape closes the order sheet, as its Close does. The payment stays out, and the sheet asks about it.
+      await expect(panel).toHaveCount(0);
+      await order(page, taps);
+      await expect(panel.getByTestId("check-previous")).toBeVisible();
+      await expect(panel.getByText("Charge ฿1,200 on the terminal")).toHaveCount(0);
+    }
     await expect.poll(() => liveAttempt(page)).toMatchObject({ status: "collecting" });
     await shot(page, "r3-card-held");
     // Nothing was taken: every method opens again, and leaving gives the order back to all tills.
     await taps.tap(panel.getByRole("button", { name: "Not taken", exact: true }), "Not taken");
     await expect(panel.getByText("Charge ฿1,200 on the terminal")).toHaveCount(0);
+    await expect(panel.getByTestId("check-previous")).toHaveCount(0);
     await expect(tenders.getByRole("button", { name: "PromptPay", exact: true })).toBeEnabled();
     await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
     await expect(panel.getByTestId("pay-panel")).toHaveCount(0);

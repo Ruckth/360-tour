@@ -49,7 +49,8 @@ test("a till with an open payment can't be retired; once it is finished it can, 
   await expect(dialog(page)).toContainText("this can't be undone");
   await confirmWith(page, "Retire till");
   await expect(dialog(page).getByTestId("rules-refusal")).toHaveText("Finish this till's open payments first.");
-  await expect(tills.getByRole("listitem")).toHaveCount(2);
+  // Behind the dialog, so hidden from the accessibility tree.
+  await expect(tills.getByRole("listitem", { includeHidden: true })).toHaveCount(2);
 
   await openPayment(false);
   await confirmWith(page, "Retire till");
