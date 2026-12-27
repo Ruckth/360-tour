@@ -1,3 +1,4 @@
+import { draftVat } from './private/draftVat';
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { seenOnArg } from '../shared/customerToday';
@@ -16,7 +17,7 @@ import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, draftExemptVariants, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
+import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
 import { packageContentVariant } from './private/stockDemand';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
@@ -220,7 +221,7 @@ export const getOrder = staffQuery({
 		const returnCredits = activeReturn ? splitReturnCredits(activeReturn.voucherCredits, credit) : null;
 		const returnVoucherCredits = returnCredits ? await readReturnVoucherCredits(ctx, returnCredits.vouchers, giftTenders) : [];
 		const unlimitedIssuedBenefits = issuedBenefits.filter(benefit => benefit.issuedExpiresAt === null);
-		const totals = receiptTotals(order, lines, open ? await draftExemptVariants(ctx, lines) : undefined);
+		const totals = receiptTotals(order, lines, open ? await draftVat(ctx, lines) : undefined);
 		const commerce = isCommerceReceipt(order, lines, voucherPayments.length > 0);
 		const correctionBlocker = settled ? correctionPreviewBlocker(commerce, activeReturn) : null;
 		const posRefunds = await readReceiptRefunds(ctx, order, settled, commerce);

@@ -18,7 +18,7 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { fundedAmounts } from '../private/creditSpend';
 import { writeOrderPayment } from '../private/finalizeOrderPayment';
-import { vatComesLater } from '../private/paperSnapshots';
+import { vatComesLater } from '../private/orderLifecycle';
 
 /**
  * The verified legs, customer review and date all come from the durable attempt. `notifyGuest` is the

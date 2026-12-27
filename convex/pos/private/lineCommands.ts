@@ -1,7 +1,7 @@
 import { scheduleOrderCommission } from '../../services/model';
 import { assertNoActivePayment } from './paymentAttempt';
 import { assertHandoverEditable } from './handoverCustody';
-import { assertExistingMoneyFlow } from './returnGuards';
+import { assertExistingMoneyFlow, assertNoSessionPaid } from './returnGuards';
 import type { Infer } from 'convex/values';
 import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
@@ -14,6 +14,7 @@ import { syncAffiliateCredit } from '../../marketing/model';
 import { appendBookingHistory } from '../../bookings/model';
 import { syncOrderCouponRedemption } from '../../marketing/model';
 import { orderLineLinks } from './lineLinks';
+import { readOrderProjection } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { assertRetailQuantity, requireRetailBranch, retailError } from './retailStock';
 import { readOrderStockDemand } from './stockDemand';
@@ -370,6 +371,7 @@ export async function executeVoidOrder(ctx: MutationCtx, args: Infer<typeof void
 		if (!order || !canReadCheckoutOrder(admin, order)) throw new ConvexError('Order not found');
 		assertNoActivePayment(order);
 		if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order can be voided');
+		assertNoSessionPaid(await readOrderProjection(ctx, () => orderLines(ctx, order._id)));
 		await assertExistingMoneyFlow(ctx, order);
 		await assertNoPosRefunds(ctx, order._id);
 		const now = Date.now();

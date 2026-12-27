@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { editReasons } from "convex/shared/commerce/reasons";
 import { lastUsableAt } from "convex/shared/commerce/validity";
+import { endToday } from "convex/shared/commerce/vouchers";
 import { addDays } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { useCommerceCopy } from "./commerce-copy";
@@ -86,13 +87,17 @@ export function EditFrame({ target, revision: current, kind, route, input, title
   );
 }
 
+/** When a voucher or package ends as things stand now: a paused one where Resume would put it today. */
+export const endOf = <T extends number | null>({ expiresAt, pausedAt }: { expiresAt: T; pausedAt: number | null }) =>
+  expiresAt === null ? expiresAt : endToday(expiresAt, pausedAt === null ? null : { startedAt: pausedAt }, Date.now()) as T;
+
 /** A later last day (extend), or an earlier one that isn't in the past (shorten), beside the day it has now. */
-export function LastDayField({ kind, value, onChange, expiresAt, paused, maxDays, disabled }: {
-  kind: "extend" | "shorten"; value: string; onChange: (day: string) => void; expiresAt: number | null; paused: boolean; maxDays: number; disabled: boolean;
+export function LastDayField({ kind, value, onChange, benefit, maxDays, disabled }: {
+  kind: "extend" | "shorten"; value: string; onChange: (day: string) => void; benefit: { expiresAt: number | null; pausedAt: number | null }; maxDays: number; disabled: boolean;
 }) {
   const { t, date } = useCommerceCopy();
   const id = useId();
-  const today = resortTodayIso();
+  const today = resortTodayIso(), expiresAt = endOf(benefit), paused = benefit.pausedAt !== null;
   const lastDay = expiresAt === null ? null : resortTodayIso(lastUsableAt(expiresAt));
   const later = lastDay && lastDay >= today ? addDays(lastDay, 1) : today;
   return (
@@ -102,18 +107,6 @@ export function LastDayField({ kind, value, onChange, expiresAt, paused, maxDays
         min={kind === "extend" ? later : today} max={kind === "extend" ? addDays(today, maxDays) : lastDay ? addDays(lastDay, -1) : undefined} />
       {expiresAt === null ? null : <p className="text-xs text-muted-foreground">{t("vouchers.validUntil", { date: date(lastUsableAt(expiresAt)) })}</p>}
       {paused ? <p className="text-xs text-muted-foreground">{t("edits.pausedDayMoves")}</p> : null}
-    </div>
-  );
-}
-
-/** How the guest agreed, written down with the change. */
-export function ConsentField({ label, value, onChange, disabled }: { label?: string; value: string; onChange: (text: string) => void; disabled: boolean }) {
-  const { t } = useCommerceCopy();
-  const id = useId();
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label ?? t("edits.agreement")}</Label>
-      <Input id={id} className="h-11" autoComplete="off" maxLength={300} disabled={disabled} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
   );
 }

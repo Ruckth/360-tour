@@ -668,16 +668,16 @@ it('invalidates another receipt approval when a visit restore reserves its issui
   expect(await t.run(ctx => ctx.db.get(restoreArgs.orderId))).toMatchObject({ commerceRevision: 5 });
 });
 
-it('leaves a performed covered visit and its use in place when the mistaken receipt is voided', async () => {
+it('refuses to void a receipt whose visit a session paid, and leaves the visit and its use as they are', async () => {
   const { t, owner } = await setup();
   const { orderId, appointmentId, useId } = await t.run(async ctx => {
     const orderId = await receipt(ctx, 1, 0);
     return { orderId, ...await coveredVisit(ctx, orderId) };
   });
-  await owner.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, {
+  await expect(owner.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, {
     orderId, expectedCorrectionRevision: 0, reason: 'Mistaken receipt', idempotencyKey: 'covered-void',
-  });
-  expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ status: 'void', commerceRevision: 1 });
+  })).rejects.toMatchObject({ data: { code: 'GIVE_SESSION_BACK' } });
+  expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ status: 'paid' });
   expect(await t.run(ctx => ctx.db.get(appointmentId))).toMatchObject({ paymentStatus: 'paid', coverage: { useId } });
   expect(await t.run(ctx => ctx.db.get(useId))).toMatchObject({ activeAppointmentId: appointmentId });
 });

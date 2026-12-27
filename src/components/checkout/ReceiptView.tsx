@@ -25,6 +25,7 @@ import { ReservationActions } from "./RangePickups";
 import type { CommerceCopy, OrderId } from "./types";
 import { RefundForm } from "./RefundForm";
 import { ReplacementVouchers, ReturnInProgressNotice, ReturnItemsAction } from "./ReturnItemsEntry";
+import { sessionPaid } from "convex/shared/commerce/returns";
 import { hasLineRefunds, refundElsewhere, refundedSatang, satangMoney } from "./refunds";
 import { TONES } from "@/components/admin/status-tones";
 import type { Id } from "convex/_generated/dataModel";
@@ -36,6 +37,7 @@ import { InlineErrorBoundary } from "./ErrorBoundary";
 import { isSellerLine } from "convex/shared/staffPay/lines";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
 import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
+import { VatWithVisits } from "./VatNotes";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
 import { useCommerceAccess } from "./pay-desk-backend";
@@ -229,6 +231,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   // A cashier who must ask can't send a second request while one waits.
   const refundLocked = cashier && access.cashierRules.refund === "manager" && waiting;
   const refundsRecorded = hasLineRefunds(view);
+  const sessionUsed = lines.some(sessionPaid);
   const shownTask = paid ? task : null;
   // Products, packages, vouchers, session cover or goodwill: null for every receipt from before commerce.
   const commerce = receiptCommerce(view);
@@ -367,7 +370,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                 { label: paper === "58" ? "Use 80 mm paper" : "Use 58 mm paper", onSelect: () => choosePaper(paper === "58" ? "80" : "58") },
                 { label: "Correct payment", onSelect: () => openTask("correct"), hidden: !paid },
                 // pos.voidOrder and voidUnreceivedOrder refuse a receipt with refunds (ORDER_HAS_REFUNDS).
-                { label: refundsRecorded ? "Void… · not after a refund" : "Void…", onSelect: () => openTask("void"), destructive: true, disabled: refundsRecorded, hidden: !paid },
+                // A visit a session paid for (GIVE_SESSION_BACK): Return items gives the session back.
+                { label: refundsRecorded ? "Void… · not after a refund" : sessionUsed ? "Void… · give the session back with Return items" : "Void…", onSelect: () => openTask("void"), destructive: true, disabled: refundsRecorded || sessionUsed, hidden: !paid },
               ]}
             />
           )}
@@ -465,6 +469,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                 {!totals.vatExempt || totals.vat > 0 ? (
                   <div className="flex justify-between text-xs"><dt>VAT 7% included</dt><dd className="font-sans tabular-nums">{formatMoney(totals.vat)}</dd></div>
                 ) : null}
+                {totals.vatLater ? <VatWithVisits /> : null}
                 {totals.vatExempt ? (
                   <div className="flex justify-between text-xs" data-testid="receipt-vat-exempt"><dt>VAT exempt</dt><dd className="font-sans tabular-nums">{formatMoney(totals.vatExempt)}</dd></div>
                 ) : null}

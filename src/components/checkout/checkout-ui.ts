@@ -226,6 +226,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       ? [copy.t("receipt.notTaxInvoice")]
       : [
           ...(!totals.vatExempt || totals.vat > 0 ? [row("VAT 7% included", formatMoney(totals.vat))] : []),
+          ...(totals.vatLater && copy ? [copy.t("receipt.vatWithVisits")] : []),
           ...(totals.vatExempt ? [row("VAT exempt", formatMoney(totals.vatExempt))] : []),
         ]),
     ...(totals.deposit ? [row("Paid in advance", formatMoney(-totals.deposit))] : []),

@@ -765,6 +765,8 @@
       "goodwill": "赠送额度",
       "sessionUsed": "已用 1 次 · 原价 {price}",
       "notTaxInvoice": "礼券销售 · 非税务发票",
+      "vatWithVisits": "疗程的增值税在每次到店时计算",
+      "vatNotKnown": "尚未确定",
       "payment": "付款",
       "attempt": {
         "collecting": "处理中",

@@ -11,10 +11,10 @@ export type Services = FunctionReturnType<typeof api.commerce.packages.packageSe
 type SaveArgs = FunctionArgs<typeof api.commerce.packages.savePackage>;
 type Content = SaveArgs["contents"][number];
 
-/** One part as it is typed. `worth`: what one is worth alone, asked only where a price is a range. */
+/** One part as it is typed. `worth`: what one is worth alone, asked only where a price is a range. `gone`: what can't be booked or sold any more. */
 export type PartDraft = { key: string } & (
-  | { kind: "session"; units: string; serviceIds: Id<"services">[]; durationMins: number[]; worth: string }
-  | { kind: "product"; units: string; label: string; product: { variantId: Id<"productVariants"> } | { productId: Id<"products"> } | null; ranged: boolean; worth: string }
+  | { kind: "session"; units: string; serviceIds: Id<"services">[]; durationMins: number[]; gone: { serviceId: Id<"services">; name: string }[]; worth: string }
+  | { kind: "product"; units: string; label: string; product: { variantId: Id<"productVariants"> } | { productId: Id<"products"> } | null; ranged: boolean; gone: boolean; worth: string }
   | { kind: "voucher"; amount: string }
 );
 
@@ -25,8 +25,8 @@ export const partDrafts = (parts: PackageRow["parts"]): PartDraft[] => parts.map
   const key = part.contentKey;
   if (part.kind === "voucher") return { key, kind: "voucher", amount: String(part.faceValue / 100) };
   const units = String(part.units), worth = worthText(part.referenceUnitPrice);
-  if (part.kind === "session") return { key, kind: "session", units, serviceIds: part.serviceIds, durationMins: part.durationMins ?? [], worth };
-  return { key, kind: "product", units, label: part.label, product: part.kind === "product" ? { variantId: part.variantId } : { productId: part.productId }, ranged: worth !== "", worth };
+  if (part.kind === "session") return { key, kind: "session", units, serviceIds: part.serviceIds, durationMins: part.durationMins ?? [], gone: part.serviceIds.flatMap((serviceId, index) => part.gone.includes(serviceId) ? [{ serviceId, name: part.services[index] }] : []), worth };
+  return { key, kind: "product", units, label: part.label, product: part.kind === "product" ? { variantId: part.variantId } : { productId: part.productId }, ranged: worth !== "", gone: part.gone, worth };
 });
 
 /** The lengths the chosen services come in, shortest first. */
@@ -56,6 +56,17 @@ function content(part: PartDraft, services: Services): Content | null {
   if (!part.product) return null;
   return "variantId" in part.product ? { kind: "product", units, variantId: part.product.variantId, ...own } : { kind: "chooseProduct", units, productId: part.product.productId, ...own };
 }
+
+/** A package as it is saved, off sale: always possible, whatever became of what is inside. */
+export const offSaleInput = (item: PackageRow): Omit<SaveArgs, "packageId" | "expectedRevision"> => ({
+  name: item.name, price: item.price, days: item.days, allowTransfer: item.allowTransfer, onSale: false,
+  contents: item.parts.map((part): Content => {
+    if (part.kind === "voucher") return { kind: "voucher", faceValue: part.faceValue };
+    const { units } = part, own = part.referenceUnitPrice === null ? {} : { referenceUnitPrice: part.referenceUnitPrice };
+    if (part.kind === "session") return { kind: "session", units, serviceIds: part.serviceIds, durationMins: part.durationMins ?? [], ...own };
+    return part.kind === "product" ? { kind: "product", units, variantId: part.variantId, ...own } : { kind: "chooseProduct", units, productId: part.productId, ...own };
+  }),
+});
 
 type PackageDraft = { name: string; price: string; days: string; allowTransfer: boolean; onSale: boolean; parts: PartDraft[] };
 

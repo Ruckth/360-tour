@@ -51,6 +51,13 @@ export function voucherEnd(lastDay: string, now: number): number | null {
 export const endAfterPause = (expiresAt: number, startedAt: number, now: number) =>
   expiresAt + Math.max(0, resortDay(now) - resortDay(startedAt));
 
+/**
+ * When a voucher or package ends as things stand today: while it is paused, the end Resume would give it now. A new last
+ * day is later or earlier than this one, so a change to a paused one never takes a day away or adds one unseen.
+ */
+export const endToday = (expiresAt: number, pause: { startedAt: number } | null | undefined, now: number) =>
+  pause ? endAfterPause(expiresAt, pause.startedAt, now) : expiresAt;
+
 /** What a package may be: days as a voucher's, its name, sessions of one kind, and how many can be on sale at once. */
 export const PACKAGE_SALE = { maxDays: VOUCHER_SALE.maxDays, nameMax: 80, onSale: 24, products: 100, maxUnits: 100 } as const;
 

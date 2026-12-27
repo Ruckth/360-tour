@@ -10,7 +10,7 @@ import type { paperSource } from '../paperTables';
 import { fundedAmounts } from './creditSpend';
 import { customerIdSet } from './customerIds';
 import { openOrderCharging } from './orderLinks';
-import { draftExemptVariants } from './orderLifecycle';
+import { draftVat } from './draftVat';
 import { orderLines } from './orderLines';
 import { billVat, earlierOf, orderPaperLines, paperBranch, stayDates, stayLine, visitLine, type PartLine } from './paperSnapshots';
 import type { TaxDocument } from './taxPapers';
@@ -41,18 +41,19 @@ export async function sourceCustomer(ctx: ReadCtx, source: Partial<{ orderId: Id
   return source.bookingId ? (await ctx.db.get(source.bookingId))?.customerId : undefined;
 }
 
-const PAID = 'Nothing is left to pay.', ON_BILL = 'This is on an open bill. Make the invoice from that bill.', PAYING = 'A payment of this bill has started. Finish or cancel it first.';
+const PAID = 'Nothing is left to pay.', ON_BILL = 'This is on an open bill. Make the invoice from that bill.', PAYING = 'A payment of this bill has started. Finish or cancel it first.',
+  NO_VAT_YET = "A package on this bill can't be paid as it is, so its VAT isn't known. Check it at Checkout first.";
 
 export async function readBill(ctx: ReadCtx, source: PaperSource): Promise<Bill | null> {
   if ('orderId' in source) {
     const order = await ctx.db.get(source.orderId);
     if (!order) return null;
     const rows = order.status === 'draft' ? await orderLines(ctx, order._id) : [];
-    const paper = orderPaperLines(order, rows, undefined, await draftExemptVariants(ctx, rows)), lines = paper.lines.filter(line => (line.covered ?? line.amount) > 0);
+    const vat = await draftVat(ctx, rows), paper = orderPaperLines(order, rows, undefined, vat), lines = paper.lines.filter(line => (line.covered ?? line.amount) > 0);
     const totals = paperTotalsOf(lines, await billVat(ctx, paper)), branchId = orderSellingBranch(order);
     return {
       customerId: order.customerId, branch: await paperBranch(ctx, branchId), revision: order.revision ?? 0, currency: order.currency, lines, totals,
-      problem: order.status === 'paid' ? PAID : order.status !== 'draft' ? 'This bill is closed.' : order.activeAttemptId || order.activeOnlineAttemptId ? PAYING : totals.total ? null : PAID,
+      problem: order.status === 'paid' ? PAID : order.status !== 'draft' ? 'This bill is closed.' : order.activeAttemptId || order.activeOnlineAttemptId ? PAYING : [...vat.packages.values()].includes(null) ? NO_VAT_YET : totals.total ? null : PAID,
     };
   }
   const branch = await paperBranch(ctx);
@@ -116,7 +117,7 @@ export async function invoiceState(ctx: ReadCtx, invoice: TaxDocument): Promise<
 /** The bill was touched since: whether it still asks for the same money for the same rows, as before anything was paid at the desk. */
 async function sameMoney(ctx: ReadCtx, order: Doc<'orders'>, invoice: TaxDocument): Promise<boolean> {
   const rows = await orderLines(ctx, order._id), unpaid = rows.map(row => ({ ...row, saleSnapshot: undefined }));
-  const now = order.status === 'draft' ? orderPaperLines(order, rows, undefined, await draftExemptVariants(ctx, rows)) : orderPaperLines(order, unpaid, { paidShares: unpaid.map(row => lineBalance(row)), vatBases: unpaid.map(row => lineVatBase(row)) });
+  const now = order.status === 'draft' ? orderPaperLines(order, rows, undefined, await draftVat(ctx, rows)) : orderPaperLines(order, unpaid, { paidShares: unpaid.map(row => lineBalance(row)), vatBases: unpaid.map(row => lineVatBase(row)) });
   const said = (lines: readonly PaperLine[]) => JSON.stringify(lines.filter(line => line.covered !== 0).map(line => [line.key, line.amount, line.covered, ...(order.status === 'draft' ? [line.vatBase] : [])]));
   return said(now.lines) === said(invoice.lines);
 }

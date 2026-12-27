@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { insertVoucherCode, type AdjustmentChange, type AdjustmentWriter } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
-import { endAfterPause, isCredit, VOUCHER_SALE, voucherEnd } from '../../shared/commerce';
+import { endToday, isCredit, VOUCHER_SALE, voucherEnd } from '../../shared/commerce';
 import { assertMoney } from '../../shared/money';
 import { refuse } from '../../shared/refuse';
 import { containsVoucherCode } from '../../shared/voucherCode';
@@ -29,7 +29,7 @@ export const amountInput = v.object({ amount: v.number() });
 
 const balances = (voucher: Voucher): Balances => ({ paid: voucher.paidBalance, goodwill: voucher.goodwillBalance });
 /** Whether its last day has passed. A pause stops the clock. */
-const lastDayPassed = (voucher: Voucher, now: number) => !voucher.pause && voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt;
+export const lastDayPassed = (voucher: Voucher, now: number) => !voucher.pause && voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt;
 /** Past its last day, whether or not the nightly job has written it down. */
 export const voucherEnded = (voucher: Voucher, now: number) => voucher.status === 'expired' || (voucher.status === 'active' && lastDayPassed(voucher, now));
 /** Stopped before its last day, which has passed since: it needs a later last day before a new code can work. */
@@ -121,14 +121,15 @@ export const voucherWriter: AdjustmentWriter = {
           if (end === null) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose a day from today on, at most ten years away.');
           // A new last day already counts the days paused so far: the pause adds only those from now on.
           const pausedFromNow = voucher.pause ? { pause: { ...voucher.pause, startedAt: now } } : {};
+          const current = effectiveExpiresAt === null ? null : endToday(effectiveExpiresAt, voucher.pause, now);
           if (kind === 'shorten') {
-            if (effectiveExpiresAt !== null && end >= effectiveExpiresAt) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose an earlier last day.');
+            if (current !== null && end >= current) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose an earlier last day.');
             const evidence = input.consent?.trim() ?? '';
             return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end, ...pausedFromNow },
               fact: { key: 'updated' }, consent: { recordedAt: now, evidence } };
           }
-          if (effectiveExpiresAt === null) refuse('ADJUSTMENT_NO_CHANGE', 'This voucher has no last day.');
-          if (end <= effectiveExpiresAt) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose a later last day.');
+          if (current === null) refuse('ADJUSTMENT_NO_CHANGE', 'This voucher has no last day.');
+          if (end <= current) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose a later last day.');
           if (!ended) {
             return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end, ...pausedFromNow }, fact: { key: 'extended', args: { date: end } } };
           }
@@ -152,7 +153,7 @@ export const voucherWriter: AdjustmentWriter = {
           live();
           if (!voucher.pause) refuse('ADJUSTMENT_NO_CHANGE', 'This voucher is not paused.');
           const { effectiveExpiresAt, pause } = voucher;
-          const end = effectiveExpiresAt === null ? null : endAfterPause(effectiveExpiresAt, pause.startedAt, now);
+          const end = effectiveExpiresAt === null ? null : endToday(effectiveExpiresAt, pause, now);
           return { before: { pause: true, effectiveExpiresAt }, after: { pause: false, effectiveExpiresAt: end }, patch: { pause: undefined, effectiveExpiresAt: end },
             fact: end === null ? { key: 'updated' } : { key: 'resumed', args: { date: end } } };
         }

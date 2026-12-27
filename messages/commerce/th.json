@@ -765,6 +765,8 @@
       "goodwill": "เครดิตน้ำใจ",
       "sessionUsed": "ใช้สิทธิ์ 1 ครั้ง · ราคาปกติ {price}",
       "notTaxInvoice": "ขายบัตรกำนัล · ไม่ใช่ใบกำกับภาษี",
+      "vatWithVisits": "VAT ของบริการในแพ็กเกจคิดทุกครั้งที่ใช้",
+      "vatNotKnown": "ยังไม่ทราบ",
       "payment": "การชำระเงิน",
       "attempt": {
         "collecting": "กำลังดำเนินการ",

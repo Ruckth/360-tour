@@ -153,3 +153,55 @@ it("says which kind isn't for sale, and that money on an ended package isn't los
   await settle();
   expect(part("packages-expired")?.textContent).toContain("unused sessions end with the package");
 }, 30_000);
+
+it("takes a package off sale whatever became of its service, and lets the gone one be taken out", async () => {
+  const { thai, oil } = desk.services;
+  await desk.make({ name: "Two kinds", contents: [{ kind: "session", units: 5, serviceIds: [thai, oil], durationMins: [60] }, { kind: "product", units: 1, variantId: desk.robe.small }] });
+  await desk.t.run(async (ctx) => {
+    await ctx.db.patch(thai, { status: "archived" });
+    await ctx.db.patch(desk.robe.productId, { status: "archived" });
+    // And the other one has a price range since, which a new sale would need a worth for.
+    await ctx.db.patch(oil, { options: [{ durationMin: 60, price: 1_000_00, rangedPrice: { minimum: 1_000_00, maximum: 2_000_00, deposit: 500_00, conditions: "By oil." } }] });
+  });
+  await show();
+  await tap("Change Two kinds");
+  expect(group("Part 1: Sessions").textContent).toContain("Thai massageNo longer offered. Untick it to take it out.");
+  expect(group("Part 2: Product").textContent).toContain("Robe · SmallNo longer for sale. Change it or remove this part.");
+  expect(button("Save")?.disabled).toBe(true);
+  await act(async () => field("On sale at Checkout").click());
+  await tap("Save");
+  expect(await list()).toMatchObject([{ name: "Two kinds", onSale: false, parts: [{ serviceIds: [thai, oil] }, { variantId: desk.robe.small }] }]);
+  // The keyboard goes on from what was saved, not from the top of the page.
+  expect(document.activeElement?.textContent).toBe("Two kinds saved.");
+
+  await tap("Change Two kinds");
+  await act(async () => group("Part 1: Sessions").querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  expect(group("Part 1: Sessions").textContent).not.toContain("Thai massage");
+  await tap("Remove part 2: Product");
+  await typeIn(group("Part 1: Sessions"), "One session alone is worth (฿)", "1500");
+  await act(async () => field("On sale at Checkout").click());
+  await tap("Save");
+  expect(await list()).toMatchObject([{ onSale: true, parts: [{ kind: "session", serviceIds: [oil], referenceUnitPrice: 1_500_00 }] }]);
+}, 30_000);
+
+it("says what is missing while no length is chosen, and names a length no longer offered", async () => {
+  await desk.make();
+  await show();
+  await tap("Add package");
+  await type("Name", "Any massage");
+  await type("Price (฿)", "5000");
+  await tick("Thai massage");
+  expect(button("Save")?.disabled).toBe(true);
+  expect(text()).toContain("Choose at least one length to save.");
+  await tap("60 min");
+  expect(text()).not.toContain("Choose at least one length to save.");
+  expect(button("Save")?.disabled).toBe(false);
+  await tap("Cancel");
+  await desk.t.run((ctx) => ctx.db.patch(desk.services.thai, { options: [{ durationMin: 90, price: 1_800_00 }], durationMin: 90 }));
+  await act(() => client.refresh());
+  await tap("Change Thai 5");
+  await tap("60 min · no longer offered");
+  await tap("90 min");
+  await tap("Save");
+  expect(await list()).toMatchObject([{ parts: [{ durationMins: [90] }] }]);
+}, 30_000);

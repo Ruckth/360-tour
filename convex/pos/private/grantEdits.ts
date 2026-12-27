@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { transferHistorySourceKey, type AdjustmentChange, type AdjustmentWriter } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
-import { endAfterPause, PACKAGE_SALE, voucherEnd } from '../../shared/commerce';
+import { endToday, PACKAGE_SALE, voucherEnd } from '../../shared/commerce';
 import { refuse } from '../../shared/refuse';
 import { coversBranch } from './creditSpend';
 import { assertCustomerCanLink } from './customerAccess';
@@ -101,7 +101,8 @@ export const grantWriter: AdjustmentWriter = {
           else if (!sessionsLeft(grant)) refuse('ADJUSTMENT_CLOSED', 'This package has no sessions left.');
           const end = voucherEnd(input.lastDay, now);
           if (end === null) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose a day from today on, at most ten years away.');
-          if (kind === 'shorten' ? end >= expiresAt : end <= expiresAt) refuse('ADJUSTMENT_INVALID_INPUT', kind === 'shorten' ? 'Choose an earlier last day.' : 'Choose a later last day.');
+          const current = endToday(expiresAt, grant.pause, now);
+          if (kind === 'shorten' ? end >= current : end <= current) refuse('ADJUSTMENT_INVALID_INPUT', kind === 'shorten' ? 'Choose an earlier last day.' : 'Choose a later last day.');
           const change = { before: { expiresAt }, after: { expiresAt: end }, patch: { expiresAt: end, ...pausedFromNow } };
           if (kind === 'shorten') return { ...change, fact: { key: 'updated' }, consent: input.consent ?? '' };
           const fact = { key: 'extended' as const, args: { date: end } };
@@ -118,7 +119,7 @@ export const grantWriter: AdjustmentWriter = {
         }
         case 'resume': {
           if (!grant.pause) refuse('ADJUSTMENT_NO_CHANGE', 'This package is not paused.');
-          const end = endAfterPause(expiresAt, grant.pause.startedAt, now);
+          const end = endToday(expiresAt, grant.pause, now);
           return { before: { pause: true, expiresAt }, after: { pause: false, expiresAt: end }, patch: { pause: undefined, expiresAt: end }, fact: { key: 'resumed', args: { date: end } } };
         }
         case 'addGoodwill':

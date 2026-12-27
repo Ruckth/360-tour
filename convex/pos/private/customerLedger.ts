@@ -1,10 +1,12 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { isCredit, lastUsableAt } from '../../shared/commerce';
+import { endToday, isCredit, lastUsableAt } from '../../shared/commerce';
 import { grantUsable, voucherSpendable } from './benefitUse';
 import { inGroups, readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import type { BudgetedReads } from './customerReads';
 import { voucherCodeMask } from './orderLifecycle';
+import { grantEnded } from './sessionDesk';
+import { lastDayPassed } from './voucherEdits';
 
 /** Live and ended vouchers, and live and ended packages, read per profile; more marks the ledger partial. */
 export const BENEFITS = 50;
@@ -57,7 +59,9 @@ export async function ownedBenefits(ctx: QueryCtx, owners: readonly Owner[], rea
 		]);
 		for (const grant of [...liveGrants, ...endedGrants]) grants.push({ grant, owner });
 		const end = (voucher: Doc<'vouchers'>) => voucher.effectiveExpiresAt ?? 0;
-		for (const voucher of [...first([...ending, ...noEnd], true), ...first([...ended, ...closed.flat()].sort((a, b) => end(b) - end(a)), false)]) vouchers.push({ voucher, owner });
+		// A paused one past its old last day hasn't ended: the pause stops its clock.
+		const paused = ended.filter(voucher => voucher.pause);
+		for (const voucher of [...first([...paused, ...ending, ...noEnd], true), ...first([...ended.filter(voucher => !voucher.pause), ...closed.flat()].sort((a, b) => end(b) - end(a)), false)]) vouchers.push({ voucher, owner });
 	}
 	return owned;
 }
@@ -110,7 +114,7 @@ const RANK: Record<LedgerState, number> = { active: 0, paused: 1, held: 1, used:
 
 /**
  * Each instrument with what is left (the stored balance Checkout spends from: paid plus goodwill
- * units or money), when it ends, whether it ends within 30 days, and when it was last used. Whether
+ * units or money), when it ends (a paused one: where Resume would put its last day now), whether it ends within 30 days, and when it was last used. Whether
  * it can be spent is Checkout's own rule (benefitUse); a paused or held balance stays on its row.
  */
 export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedGrant[]; vouchers: readonly OwnedVoucher[] }, read: BudgetedReads, now: number, rows: LedgerRow[]) {
@@ -127,12 +131,12 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		const spent = budget.exhausted;
 		if (spent) cut = true;
 		const lastUse = spent ? null : await read.get(ctx.db.query('sessionUses').withIndex('by_grantId_and_kind_and_createdAt', q => q.eq('grantId', grant._id).eq('kind', 'use')).order('desc').first());
-		const balance = grant.paidUnits + grant.goodwillUnits;
-		const itemState = ledgerState(grantUsable(grant, now), balance, { ended: now >= grant.expiresAt, pendingReturnId: grant.pendingReturnId, pause: grant.pause });
+		const balance = grant.paidUnits + grant.goodwillUnits, expiresAt = endToday(grant.expiresAt, grant.pause, now);
+		const itemState = ledgerState(grantUsable(grant, now), balance, { ended: grantEnded(grant, now), pendingReturnId: grant.pendingReturnId, pause: grant.pause });
 		const [label, branch] = spent ? [null, null] : await Promise.all([name(grant.packageVersionId), name(grant.branchId)]);
 		return {
 			sourceId: grant._id, voucherId: null, grantId: grant._id, kind: 'package', label: label ?? 'Package', branch,
-			balance, total: grant.total, state: itemState, expiresAt: grant.expiresAt, ...timing(grant.expiresAt, itemState),
+			balance, total: grant.total, state: itemState, expiresAt, ...timing(expiresAt, itemState),
 			lastUsedAt: lastUse?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		};
 	});
@@ -143,8 +147,8 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		if (spent) cut = true;
 		const lastSpend = spent ? null : await read.get(ctx.db.query('voucherEntries').withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).order('desc').first());
 		const balance = voucher.paidBalance + voucher.goodwillBalance;
-		const ended = voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt;
-		const itemState = ledgerState(voucherSpendable(voucher, now), balance, { ended, closed: voucher.status, pendingReturnId: voucher.pendingReturnId, pause: voucher.pause });
+		const expiresAt = voucher.effectiveExpiresAt === null ? null : endToday(voucher.effectiveExpiresAt, voucher.pause, now);
+		const itemState = ledgerState(voucherSpendable(voucher, now), balance, { ended: lastDayPassed(voucher, now), closed: voucher.status, pendingReturnId: voucher.pendingReturnId, pause: voucher.pause });
 		const credit = isCredit(voucher);
 		const [branch, label] = await Promise.all([
 			spent ? null : name(voucher.branchId),
@@ -154,7 +158,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		return {
 			// Prepaid credit (Phase 4c) has no code or name: its row says Credit and names its branch.
 			sourceId: voucher._id, voucherId: credit || !voucher.activeCodeId ? null : voucher._id, grantId: null, kind: credit ? 'credit' : 'voucher', branch, label,
-			balance, total: voucher.faceValue, state: itemState, expiresAt: voucher.effectiveExpiresAt, ...timing(voucher.effectiveExpiresAt, itemState),
+			balance, total: voucher.faceValue, state: itemState, expiresAt, ...timing(expiresAt, itemState),
 			lastUsedAt: lastSpend?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		};
 	}));

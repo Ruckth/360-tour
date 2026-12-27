@@ -15,7 +15,8 @@ import { lastUsableAt } from "convex/shared/commerce/validity";
 import { VOUCHER_SALE } from "convex/shared/commerce/vouchers";
 import { amountInput } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
-import { ConsentField, EditFrame, LastDayField, type EditInput, type EditReason, type EditResult } from "./BenefitEdit";
+import { ConsentField } from "./ConsentField";
+import { EditFrame, endOf, LastDayField, type EditInput, type EditReason, type EditResult } from "./BenefitEdit";
 import { GiftSlip, type GiftSlipData } from "./GiftSlip";
 
 type Voucher = NonNullable<FunctionReturnType<typeof api.pos.vouchers.detail>>;
@@ -78,7 +79,7 @@ export default function VoucherPanel({ voucherId, showSlip = false }: { voucherI
   const facts = [
     voucher.goodwill && voucher.paid ? t("vouchers.paidAndGoodwill", { paid: money(voucher.paid), goodwill: money(voucher.goodwill) }) : voucher.goodwill ? t("approvals.goodwill", { amount: money(voucher.goodwill) }) : null,
     voucher.lost ? t("vouchers.unusedAtEnd", { amount: money(voucher.lost) }) : null,
-    voucher.expiresAt === null ? t("vouchers.noExpiry") : t("vouchers.validUntil", { date: date(lastUsableAt(voucher.expiresAt)) }),
+    voucher.expiresAt === null ? t("vouchers.noExpiry") : t("vouchers.validUntil", { date: date(lastUsableAt(endOf(voucher)!)) }),
     voucher.guest ?? voucher.name ? t("vouchers.forName", { name: [voucher.guest?.name, voucher.name].filter(Boolean).join(" · ") }) : null,
     voucher.branchName ? t("vouchers.useAt", { branch: voucher.branchName }) : null,
     t("vouchers.soldOn", { date: date(voucher.soldAt) }),
@@ -131,7 +132,7 @@ function EditForm({ voucher, edit, onClose, onDone }: { voucher: Voucher; edit: 
       {(saving) => (
         <>
           {kind === "extend" && voucher.lost ? <p className="text-sm text-muted-foreground">{t("edits.bringBack", { amount: money(voucher.lost) })}</p> : null}
-          {dated ? <LastDayField kind={kind} value={text} onChange={setText} expiresAt={voucher.expiresAt} paused={voucher.state === "paused"} maxDays={VOUCHER_SALE.maxDays} disabled={saving} />
+          {dated ? <LastDayField kind={kind} value={text} onChange={setText} benefit={voucher} maxDays={VOUCHER_SALE.maxDays} disabled={saving} />
             : goodwill || kind === "rename" ? (
               <div className="grid gap-1.5">
                 <Label htmlFor={`${id}-text`}>{t(goodwill ? "edits.goodwillAmount" : "edits.name")}</Label>

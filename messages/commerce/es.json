@@ -765,6 +765,8 @@
       "goodwill": "Saldo de cortesía",
       "sessionUsed": "Sesión usada · precio normal {price}",
       "notTaxInvoice": "Venta de vale · no es factura fiscal",
+      "vatWithVisits": "El IVA de las sesiones se cuenta en cada visita",
+      "vatNotKnown": "Aún no se sabe",
       "payment": "Pago",
       "attempt": {
         "collecting": "En curso",

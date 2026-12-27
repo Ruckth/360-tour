@@ -3,12 +3,13 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { isVoucherAmount, isVoucherDays, VOUCHER_SALE } from "convex/shared/commerce/vouchers";
 import { PlusIcon, Search } from "lucide-react";
-import { lazy, Suspense, useId, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { PackagesCard } from "@/components/admin/packages/PackagesCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { useCatchFocus } from "@/components/ui/hold-button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InfoTip, escapeClosesInfoTipFirst } from "@/components/ui/info-tip";
@@ -40,6 +41,8 @@ export function AdminVouchersView() {
   const [editing, setEditing] = useState<Product | "new" | null>(null);
   const [finding, setFinding] = useState(false);
   const [notice, setNotice] = useState("");
+  const saved = useRef<HTMLParagraphElement>(null);
+  useCatchFocus(saved, notice);
   const packages = useQueryStatus(api.commerce.packages.packages);
 
   if (list.status === "pending") return <Spinner label="Loading vouchers" />;
@@ -66,7 +69,7 @@ export function AdminVouchersView() {
           <Button variant="outline" className="h-11" onClick={() => setFinding(true)}><Search aria-hidden className="size-4" />Find a voucher</Button>
           {products.length ? add : null}
         </div>
-        {notice ? <p role="status" className="border-b border-border px-4 py-2 text-sm font-medium">{notice}</p> : null}
+        {notice ? <p ref={saved} tabIndex={-1} role="status" className="border-b border-border px-4 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">{notice}</p> : null}
         {products.length ? (
           <ul className="divide-y divide-border">
             {products.map((product) => (

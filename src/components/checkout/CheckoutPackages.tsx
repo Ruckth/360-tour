@@ -3,8 +3,9 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { Package } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { useCatchFocus } from "@/components/ui/hold-button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -34,13 +35,17 @@ export default function CheckoutPackages({ canSell, branchId, busy, run, guest, 
   const { t, money } = copy;
   const sale = useQueryStatus(api.pos.packages.forSale);
   const [chosen, setChosen] = useState<Id<"packages"> | null>(null);
+  // The form is gone once the package is on the bill: the keyboard goes on from the list.
+  const [added, setAdded] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useCatchFocus(heading, added);
   if (sale.status === "pending") return <Spinner label={t("packages.loading")} />;
   if (sale.status === "error") return <p role="alert" className="text-sm text-destructive">{t("packages.loadFailed")}</p>;
   const offers = sale.data.filter((offer) => canSell[offer.switch]);
   const offer = offers.find((item) => item.packageId === chosen);
   return (
     <section aria-label={t("kinds.packages")} className="grid gap-4" data-testid="checkout-packages">
-      <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase"><Package aria-hidden strokeWidth={1.5} className="size-5 text-gold-text" />{t("kinds.packages")}</h3>
+      <h3 ref={heading} tabIndex={-1} className="flex items-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring gap-2 text-xs font-semibold tracking-[0.2em] uppercase"><Package aria-hidden strokeWidth={1.5} className="size-5 text-gold-text" />{t("kinds.packages")}</h3>
       {offers.length ? (
         <div className="grid gap-2.5 @min-[34rem]:grid-cols-2">
           {offers.map((item) => (
@@ -57,7 +62,7 @@ export default function CheckoutPackages({ canSell, branchId, busy, run, guest, 
         </div>
       ) : <p className="text-sm text-muted-foreground">{t("packages.noneOnSale")}</p>}
       {/* Another version of the package starts its form again: what the guest chose may be gone. */}
-      {offer ? <SellPackage key={offer.versionId} offer={offer} branchId={branchId} busy={busy} run={run} guest={guest} stay={Boolean(order?.bookingId)} onDone={() => setChosen(null)} /> : null}
+      {offer ? <SellPackage key={offer.versionId} offer={offer} branchId={branchId} busy={busy} run={run} guest={guest} stay={Boolean(order?.bookingId)} onDone={() => { setChosen(null); setAdded(added + 1); }} /> : null}
     </section>
   );
 }

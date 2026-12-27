@@ -163,7 +163,7 @@ const SLIP = { businessName: "Palm Bay Resort and Spa ".repeat(4).trim(), code: 
 /** The receipt's package as pos/packages.detail answers a cashier: they may extend it, and ask a manager for the pause. */
 const soldPackage: FunctionReturnType<typeof api.pos.packages.detail> = {
   grantId: "fxgrant" as never, revision: 2, name: "Gold Wellness", branchName: "Koh Samui", services: [{ serviceId: "fxthai" as never, name: "Thai massage" }], durationMins: [60],
-  guest: null, state: "active", total: 5, paid: 5, goodwill: 0, used: 0, returned: 0, soldAt: Date.parse("2026-10-30T00:00:00+07:00"), expiresAt: Date.parse("2027-05-29T00:00:00+07:00"),
+  guest: null, state: "active", total: 5, paid: 5, goodwill: 0, used: 0, returned: 0, soldAt: Date.parse("2026-10-30T00:00:00+07:00"), expiresAt: Date.parse("2027-05-29T00:00:00+07:00"), pausedAt: null,
   passedOnAt: null, keepsValue: true, together: [], voucherInside: true, edits: [{ kind: "extend", route: "direct" }, { kind: "pause", route: "approval" }],
 };
 

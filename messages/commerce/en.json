@@ -765,6 +765,8 @@
       "goodwill": "Goodwill credit",
       "sessionUsed": "Session used · was {price}",
       "notTaxInvoice": "Voucher sale · not a tax invoice",
+      "vatWithVisits": "VAT on the sessions counts with each visit",
+      "vatNotKnown": "Not known yet",
       "payment": "Payment",
       "attempt": {
         "collecting": "In progress",

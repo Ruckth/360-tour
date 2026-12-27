@@ -19,7 +19,7 @@ export const checkoutPackage: SceneMaker = () => {
     paidLine: { saleSnapshot: { label: NAME, paidShare: PRICE, vatBase: PRICE - VAT, contents: [sessions], chosenVariants: [], tenderCells: [], goodwillDiscounts: [], returnedUnits: 0, returnedAmount: 0 } },
     issued: [{ lineId, contentKey: "part-1", issuedExpiresAt: now + DAYS * DAY, editHistory: { targetType: "grant", targetId: grantId } }],
     reads: [
-      answer(api.pos.packages.forSale)(() => [{ packageId, versionId, name: NAME, price: PRICE, days: DAYS, switch: "sessionPackages", parts: [{ kind: "session", contentKey: "part-1", units: 5, services: [SERVICE], serviceIds: ["gthai" as Id<"services">], durationMins: [60], referenceUnitPrice: null }] }]),
+      answer(api.pos.packages.forSale)(() => [{ packageId, versionId, name: NAME, price: PRICE, days: DAYS, switch: "sessionPackages", parts: [{ kind: "session", contentKey: "part-1", units: 5, services: [SERVICE], serviceIds: ["gthai" as Id<"services">], gone: [], durationMins: [60], referenceUnitPrice: null }] }]),
       answer(api.pos.customers.searchCustomers)(({ query }) => maya.name.toLowerCase().includes(query.toLowerCase()) ? [maya] : []),
       answer(api.pos.vouchers.onOrder)(() => ({ offered: false, max: 2, block: null, vouchers: [] })),
       // Nothing in it comes from stock.

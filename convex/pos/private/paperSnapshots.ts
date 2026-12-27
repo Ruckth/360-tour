@@ -6,12 +6,12 @@ import { PRIMARY_BRANCH, readBranch, readBranchByKey } from '../../branches/mode
 import { reserveWrites } from '../../lib/readBudget';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { roundRatio } from '../../shared/money';
-import { formatReceiptNumber, includedVat, isLineVatExempt, lineAppliedDeposit, lineBalance, lineDepositTaken, lineNet, linePrice, lineVatBase, MAX_ORDER_REFUNDS } from '../../shared/orderMath';
+import { formatReceiptNumber, includedVat, isLineVatExempt, lineAppliedDeposit, lineBalance, lineDepositTaken, lineNet, linePrice, MAX_ORDER_REFUNDS } from '../../shared/orderMath';
 import { lineCovered, paperTotalsOf, partVat, refundLines, thaiName, type Credited, type PaperBuyer, type PaperLine, type PaperTender, type RefundRow } from '../../shared/papers';
 import { resortLocalParts } from '../../shared/time';
 import { maskVoucherCodes } from '../../shared/voucherCode';
 import { sourceLineLinks } from './lineLinks';
-import { receiptTotals } from './orderLifecycle';
+import { draftVatBase, vatComesLater, type DraftVat } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { closeGap, noteGap, payerGap, roomLeft, type PaperJob } from './paperGaps';
 import { cancelTaxInvoiceOf, livePaper, noteCredit, signerName, taxPapersOn } from './taxPapers';
@@ -100,15 +100,12 @@ const tenderOf = (tender: { method: string; amount: number; received?: number })
 /** The way the guest paid on the gateway's page, where it is known. */
 const paidWith = (payment: { method: string; tender?: 'card' | 'promptpay' }, method = payment.method) => method === 'stripe' && payment.tender === 'promptpay' ? 'promptpay' : method;
 
-/** A package sold with sessions whose VAT counts when each is used: paid for, taxed, and nothing counted yet. */
-export const vatComesLater = (sold: Doc<'orderLines'>['saleSnapshot']) => !!sold?.contents.some(part => part.vatProfile === 'standard' && part.paidShare > 0 && part.vatBase === 0);
-
 type BillPaper = Pick<PaidBill, 'lines' | 'vatBase' | 'advances'>;
 /**
  * A bill's rows as its receipt names them, with what is paid here and what of that has VAT. `money`: how a payment
- * shared itself out; without it, what each row still owes. `exemptVariants`: checkout's own look-up for an open bill.
+ * shared itself out; without it, what each row still owes. `draft`: checkout's own look-up of an open bill's VAT.
  */
-export function orderPaperLines(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], money?: { paidShares: readonly number[]; vatBases: readonly number[]; vatLater?: readonly boolean[] }, exemptVariants?: ReadonlySet<Id<'productVariants'>>): BillPaper {
+export function orderPaperLines(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], money?: { paidShares: readonly number[]; vatBases: readonly number[]; vatLater?: readonly boolean[] }, draft?: DraftVat): BillPaper {
   const bill: BillPaper = { lines: [], vatBase: 0, advances: [] };
   lines.forEach((line, index) => {
     const share = money ? { paid: money.paidShares[index], base: money.vatBases[index] } : line.saleSnapshot ? { paid: line.saleSnapshot.paidShare, base: line.saleSnapshot.vatBase } : null;
@@ -117,7 +114,7 @@ export function orderPaperLines(order: Doc<'orders'>, lines: readonly Doc<'order
     const prepaid = line.coverage && share ? share.base : 0;
     // With a goodwill voucher the row costs less than its net; what was paid before keeps its own paper.
     const amount = share ? Math.min(lineNet(line), covered + lineDepositTaken(line)) : covered + lineAppliedDeposit(line);
-    const whole = line.coverage ? 0 : share ? share.base : exemptVariants?.size && receiptTotals(order, [line], exemptVariants).vatExempt ? 0 : lineVatBase(line);
+    const whole = line.coverage ? 0 : share ? share.base : draftVatBase(line, draft);
     const vatBase = Math.min(whole, covered);
     bill.vatBase += whole;
     if (whole > covered) bill.advances.push({ ...(line.appointmentId ? { appointmentId: line.appointmentId } : line.bookingId ? { bookingId: line.bookingId } : {}), base: whole - covered });
@@ -126,8 +123,8 @@ export function orderPaperLines(order: Doc<'orders'>, lines: readonly Doc<'order
     bill.lines.push({
       key: line._id, name, nameTh: kind === 'topUp' || kind === 'voucher' ? thaiName(kind) : thaiName(kind, name), ...(detail ? { detail: maskVoucherCodes(detail) } : {}), qty: line.qty, unitPrice: linePrice(line), amount, covered,
       ...(amount > covered ? { before: amount - covered } : {}), ...(line.retailRange?.sourceLineId ? { part: 'balance' as const } : line.retailRange ? { part: 'deposit' as const } : {}),
-      ...(prepaid > 0 ? { prepaid } : {}), ...((money?.vatLater ? money.vatLater[index] : vatComesLater(line.saleSnapshot)) ? { vatLater: true } : {}),
-      vatProfile: covered > 0 ? vatBase > 0 ? 'standard' : 'exempt' : whole > 0 || !isLineVatExempt(line) && !exemptVariants?.size ? 'standard' : 'exempt', vatBase,
+      ...(prepaid > 0 ? { prepaid } : {}), ...((money?.vatLater ? money.vatLater[index] : vatComesLater(line.saleSnapshot) || draft?.packages.get(line._id)?.later) ? { vatLater: true } : {}),
+      vatProfile: covered > 0 ? vatBase > 0 ? 'standard' : 'exempt' : whole > 0 || !isLineVatExempt(line) && !draft?.exemptVariants.size ? 'standard' : 'exempt', vatBase,
     });
   });
   return bill;

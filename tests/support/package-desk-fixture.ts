@@ -108,7 +108,7 @@ export async function packageDesk() {
     }
     return paid;
   };
-  const settings = (patch: Partial<{ packageVatTiming: 'atSale' | 'atUse'; preserveExpiredPackageValue: boolean; allowSessionTransfer: boolean; saleSwitches: Partial<Doc<'commerceSettings'>['saleSwitches']> }>) => s.t.run(async ctx => {
+  const settings = (patch: Partial<{ packageVatTiming: 'atSale' | 'atUse'; packageSplit: 'voucherFaceValue' | 'normalPrice'; preserveExpiredPackageValue: boolean; allowSessionTransfer: boolean; saleSwitches: Partial<Doc<'commerceSettings'>['saleSwitches']> }>) => s.t.run(async ctx => {
     const row = (await ctx.db.query('commerceSettings').first())!;
     await ctx.db.patch(row._id, { ...patch, saleSwitches: { ...row.saleSwitches, ...patch.saleSwitches }, revision: row.revision + 1 });
   });

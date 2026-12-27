@@ -5,6 +5,7 @@ import { NOON } from '../../tests/support/voucher-desk-fixture';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { resortTodayIso } from '../shared/time';
+import { displayOrderState } from './private/displayView';
 
 /** VAT on packages, at the sale (as every resort starts) or when each session is used (rules: docs/commerce/packages.md). */
 const DAY = 86_400_000;
@@ -115,4 +116,76 @@ it('gives back the VAT of the part that goes back, whatever else the package hol
     const [, refund] = await papers(s, orderId);
     expect(refund).toMatchObject({ kind: 'refund', totals: { total: 5_565_22, vatBase: sessionsBase, exempt: 5_565_22 - sessionsBase } });
   }
+});
+
+describe('before payment', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const papersOn = async (s: Desk) => {
+    for (const name of ['CUSTOMER_VISIT_ENABLED', 'TAX_DOCUMENTS_ENABLED']) vi.stubEnv(name, 'true');
+    await s.t.run(async ctx => {
+      const branch = (await ctx.db.get(s.branches.main))!;
+      await ctx.db.patch(branch._id, { issuer: { ...branch.issuer, legalName: 'Bay Resort Co., Ltd.', address: '9 Bay Road', taxId: '0105561000003' } });
+    });
+  };
+  const invoice = async (s: Desk, customerId: Id<'customers'>, orderId: Id<'orders'>) => {
+    const sent = await s.owner.mutation(api.pos.taxDocuments.issue, {
+      customerId, buyer: { person: { name: 'Mali Example', address: '2 Hill Road' } }, language: 'both', operationKey: `invoice-${orderId}`,
+      paper: { kind: 'invoice', source: { orderId }, expectedRevision: (await s.view(orderId)).order.revision, dueDate: resortTodayIso() },
+    });
+    expect(sent).toBeTruthy();
+    return (await s.t.run(ctx => ctx.db.query('taxDocuments').order('desc').first()))!;
+  };
+  const display = (s: Desk, orderId: Id<'orders'>) => s.t.run(async ctx => {
+    // A till whose Checkout is open on this bill.
+    const lease = await ctx.db.query('displayDriverLeases').withIndex('by_tillId', q => q.eq('tillId', s.tillId)).unique();
+    if (!lease) await ctx.db.insert('displayDriverLeases', { tillId: s.tillId, leaseId: 'lease', expiresAt: NOON + DAY });
+    return await displayOrderState(ctx, { ...(await ctx.db.get(s.tillId))!, orderId, leaseId: lease?.leaseId ?? 'lease' });
+  });
+  type Contents = NonNullable<Parameters<Desk['make']>[0]>['contents'];
+
+  it('names one VAT on the open bill, the guest\'s display, an invoice and the receipt', { timeout: 60_000 }, async () => {
+    for (const packageVatTiming of ['atSale', 'atUse'] as const) for (const packageSplit of ['voucherFaceValue', 'normalPrice'] as const) {
+      const s = await packageDesk();
+      await papersOn(s);
+      await s.settings({ packageVatTiming, packageSplit });
+      const mia = await s.guest('Mia');
+      const session = { kind: 'session' as const, units: 5, serviceIds: [s.services.thai], durationMins: [60] };
+      const robe = { kind: 'product' as const, units: 1, variantId: s.robe.small }, gift = { kind: 'voucher' as const, faceValue: 500_00 };
+      const choice = { kind: 'chooseProduct' as const, units: 1, productId: s.robe.productId };
+      for (const [index, [contents, off, exempt]] of ([
+        [[session], 0, false], [[session, robe, gift], 0, false], [[session, robe, gift], 333_00, false], [[session, robe, gift], 0, true],
+        // Its price is a range: the package names its own worth of one session.
+        [[{ ...session, referenceUnitPrice: 1_500_00 }, choice], 0, false],
+      ] as [Contents, number, boolean][]).entries()) {
+        await s.t.run(ctx => ctx.db.patch(s.robe.productId, { vatProfile: exempt ? 'exempt' : 'standard' }));
+        const { packageId } = await s.make({ name: `Mix ${index}`, price: 6_900_00, contents });
+        const { orderId, lineId } = await s.add(packageId, { customerId: mia, choices: contents!.some(part => part.kind === 'chooseProduct') ? [{ contentKey: 'part-2', variantId: s.robe.large }] : [] });
+        if (off) await s.owner.mutation(api.pos.commands.updateLine.updateLine, { lineId, discount: { type: 'amount', value: off } });
+        const open = (await s.view(orderId)).totals, shown = await display(s, orderId), asked = await invoice(s, mia, orderId);
+        await s.pay(orderId);
+        const settled = (await s.view(orderId)).totals, [paper] = await papers(s, orderId);
+        const label = `${packageVatTiming} ${packageSplit} ${index}`;
+        expect(open, label).toEqual(settled);
+        expect(open.vatUnknown, label).toBeUndefined();
+        expect(shown, label).toMatchObject({ state: 'order', vat: settled.vat });
+        expect(asked.totals, label).toEqual(paper.totals);
+        expect(asked.lines[0].vatLater, label).toBe(paper.lines[0].vatLater);
+        expect(paper.totals.vat, label).toBe(settled.vat);
+        if (index === 1 && packageSplit === 'voucherFaceValue') expect(settled.vat).toBe(packageVatTiming === 'atSale' ? 418_69 : 54_61);
+      }
+    }
+  });
+
+  it('says the VAT isn\'t known while the package can\'t be paid as it is, and makes no invoice of it', async () => {
+    const s = await packageDesk();
+    await papersOn(s);
+    const mia = await s.guest('Mia');
+    const { packageId } = await s.make();
+    const { orderId } = await s.add(packageId, { customerId: mia });
+    // The service has a price range since: nobody said what one session is worth.
+    await s.t.run(ctx => ctx.db.patch(s.services.thai, { rangedPrice: { minimum: 1_000_00, maximum: 2_000_00, deposit: 500_00, conditions: 'By oil.' } }));
+    expect((await s.view(orderId)).totals).toMatchObject({ vatUnknown: true, vat: 0, total: 5_400_00 });
+    expect(await display(s, orderId)).toMatchObject({ state: 'order', vatUnknown: true });
+    await expect(invoice(s, mia, orderId)).rejects.toMatchObject({ data: { message: expect.stringContaining("its VAT isn't known") } });
+  });
 });

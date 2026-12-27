@@ -56,15 +56,18 @@ export async function packageName(ctx: QueryCtx, grant: Grant) {
 
 /** Packages of one guest looked at for a visit; the soonest to end first, as many as a customer page shows. */
 const GRANTS = 50;
-/** An ended package is still named for this long, so staff see why it isn't offered. */
+/** An ended package is still named for this long, so staff see why it isn't offered. A paused one hasn't ended, however long ago its old last day was. */
 const RECENTLY = 60 * 86_400_000;
 
 /** The packages of one person (all their merged profiles) with sessions left that cover this visit, soonest to end first. */
 export async function packagesFor(ctx: QueryCtx, customerId: Id<'customers'>, visit: Visit, now: number) {
   const ids = await customerIdSet(ctx, customerId);
-  const grants = (await Promise.all(ids.map(id => readOrderProjection(ctx, () => ctx.db.query('sessionGrants')
-    .withIndex('by_ownerId_and_expiresAt', q => q.eq('ownerId', id).gt('expiresAt', now - RECENTLY)).take(GRANTS))))).flat();
-  return grants.filter(grant => sessionsLeft(grant) > 0 && coversVisit(grant, visit))
+  const since = now - RECENTLY;
+  const grants = (await Promise.all(ids.flatMap(id => [
+    readOrderProjection(ctx, () => ctx.db.query('sessionGrants').withIndex('by_ownerId_and_expiresAt', q => q.eq('ownerId', id).gt('expiresAt', since)).take(GRANTS)),
+    readOrderProjection(ctx, () => ctx.db.query('sessionGrants').withIndex('by_ownerId_and_expiresAt', q => q.eq('ownerId', id).lte('expiresAt', since)).order('desc').take(GRANTS)),
+  ]))).flat();
+  return grants.filter(grant => grant.pause || grant.expiresAt > since).filter(grant => sessionsLeft(grant) > 0 && coversVisit(grant, visit))
     .sort((a, b) => a.expiresAt - b.expiresAt);
 }
 

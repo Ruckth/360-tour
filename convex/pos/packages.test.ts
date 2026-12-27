@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { packageDesk } from '../../tests/support/package-desk-fixture';
 import { bangkok, NOON, refusal } from '../../tests/support/voucher-desk-fixture';
 import { api, internal } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
 import { createHarness } from '../testing/harness';
 import { asTestOwner } from '../testing/staff.test-support';
 import { CUSTOMER_PERMISSIONS } from '../shared/customerPermissions';
+import { resortTodayIso } from '../shared/time';
 
 /** Session packages from sale to last day, through the commands staff use (rules: docs/commerce/packages.md). */
 const { undoSession } = api.pos.packages;
@@ -90,6 +92,52 @@ describe('selling', () => {
     const { orderId } = await s.add(packageId, { customerId: await s.guest('Mia') });
     await s.make({ packageId, price: 5_500_00 });
     expect(await s.start(orderId)).toMatchObject({ status: 'refused', code: 'catalogue_changed' });
+  });
+
+  it('isn\'t offered, added or paid while nobody can book its sessions or its product is gone; what was sold keeps its terms', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { thai, oil } = s.services;
+    const session = (serviceIds: Id<'services'>[]) => ({ kind: 'session' as const, units: 5, serviceIds, durationMins: [60] });
+    const robe = { kind: 'product' as const, units: 1, variantId: s.robe.small }, anyRobe = { kind: 'chooseProduct' as const, units: 1, productId: s.robe.productId };
+    const sold = await s.sellPackage(mia, { name: 'Sold before' });
+    const products = { thai: [session([thai])], both: [session([thai, oil])], robe: [session([oil]), robe], anyRobe: [session([oil]), anyRobe] };
+    const made: Record<string, Awaited<ReturnType<Desk['add']>> & { packageId: Id<'packages'> }> = {};
+    for (const [name, contents] of Object.entries(products)) {
+      const { packageId } = await s.make({ name, price: 9_000_00, contents });
+      made[name] = { packageId, ...await s.add(packageId, { customerId: mia, choices: name === 'anyRobe' ? [{ contentKey: 'part-2', variantId: s.robe.large }] : [] }) };
+    }
+    const offered = async () => (await s.owner.query(api.pos.packages.forSale, {})).map(item => item.name).filter(name => name in products).sort();
+    const gone = async (name: string) => {
+      const choices = name === 'anyRobe' ? [{ contentKey: 'part-2', variantId: s.robe.large }] : [];
+      await expect(s.add(made[name].packageId, { customerId: mia, choices }), name).rejects.toMatchObject(refusal('ITEM_ARCHIVED'));
+      expect(await s.start(made[name].orderId), name).toMatchObject({ status: 'refused', code: 'catalogue_changed' });
+    };
+    expect(await offered()).toEqual(['anyRobe', 'both', 'robe', 'thai']);
+    // Thai massage only comes in 90 minutes now, so no 60 minute session of it can be booked.
+    await s.t.run(ctx => ctx.db.patch(thai, { options: [{ durationMin: 90, price: 1_800_00 }], durationMin: 90 }));
+    expect(await offered()).toEqual(['anyRobe', 'both', 'robe']);
+    await s.t.run(ctx => ctx.db.patch(thai, { status: 'archived' }));
+    expect(await offered()).toEqual(['anyRobe', 'both', 'robe']);
+    await gone('thai');
+    // The other service of a part still sells it, and only that one is named.
+    expect((await s.owner.query(api.pos.packages.forSale, {})).find(item => item.name === 'both')!.parts).toMatchObject([{ services: ['Oil massage'] }]);
+    await s.pay(made.both.orderId);
+    await s.t.run(ctx => ctx.db.patch(s.robe.small, { status: 'archived' }));
+    expect(await offered()).toEqual(['anyRobe', 'both']);
+    await gone('robe');
+    await s.t.run(async ctx => {
+      await ctx.db.patch(s.robe.productId, { status: 'archived' });
+      for (const size of [s.robe.small, s.robe.large]) await ctx.db.patch(size, { productStatus: 'archived' });
+    });
+    expect(await offered()).toEqual(['both']);
+    await gone('anyRobe');
+    // Also when the package says itself what one session is worth.
+    const { packageId } = await s.make({ name: 'thai', price: 9_000_00, contents: [{ ...session([oil]), referenceUnitPrice: 2_000_00 }] });
+    made.own = { packageId, ...await s.add(packageId, { customerId: mia }) };
+    await s.t.run(ctx => ctx.db.patch(oil, { status: 'archived' }));
+    await gone('own');
+    expect(await s.packageSheet(sold.grantId)).toMatchObject({ state: 'active', paid: 5, services: [{ name: 'Thai massage' }] });
   });
 
   it('stays off a bill that charges a stay, both ways round', async () => {
@@ -369,6 +417,29 @@ describe('refund and void', () => {
     for (const { orderId } of [used, passed]) await expect(s.voidBill(orderId)).rejects.toMatchObject(refusal('COMMERCE_VOID_RECONCILIATION_REQUIRED'));
   });
 
+  it('never voids a visit a session paid for: the session goes back with Return items', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { grantId } = await s.sellPackage(mia);
+    const { orderId, lineId, appointmentId } = await s.useOne(grantId, mia);
+    const kept = { revision: (await s.grant(grantId)).revision, paidUnits: 4 };
+    // Money received or not, straight away or asked of a manager: the same answer, and nothing changes.
+    for (const attempt of [
+      () => s.voidBill(orderId),
+      () => s.owner.mutation(api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'Entered by mistake' }),
+      ...[{ kind: 'voidPaidSale' as const }, { kind: 'paymentFix' as const, action: 'voidUnreceivedOrder' as const }].map(payload => () =>
+        s.cashier.mutation(api.pos.staffApprovals.create, { orderId, payload, reason: 'Entered by mistake' })),
+    ]) {
+      const problem = await attempt().then(() => 'done', error => (error as { data: { code: string; message: string } }).data);
+      expect(problem).toMatchObject({ code: 'GIVE_SESSION_BACK', message: expect.stringContaining('Give the session back with Return items') });
+    }
+    expect(await s.grant(grantId)).toMatchObject(kept);
+    const { coverage } = await s.visitRow(appointmentId);
+    expect(await s.giveBack(orderId, [{ kind: 'restoreSession', lineId, useId: coverage!.useId }])).toBe(0);
+    expect(await s.grant(grantId)).toMatchObject({ paidUnits: 5 });
+    expect(await s.visitRow(appointmentId)).toMatchObject({ paymentStatus: 'unpaid' });
+  });
+
   it('keeps the money of an ended package for a refund, or ends it, by the terms it was sold with', async () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia');
@@ -463,6 +534,39 @@ describe('changes to a sold package', () => {
     await s.edit(grantId, { kind: 'resume', input: {} });
     expect(await s.grant(grantId)).toMatchObject({ expiresAt: expiresAt + 10 * DAY });
     expect((await s.grant(grantId)).pause).toBeUndefined();
+  });
+
+  it('compares a new last day with the one Resume would give today, so Extend never takes a day away', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    // Ends 10 January 2027; paused for 40 days, Resume would make it 19 February.
+    const { grantId } = await s.sellPackage(mia, { days: 14 });
+    await s.edit(grantId, { kind: 'pause', input: {} });
+    s.at(NOON + 40 * DAY);
+    const state = async () => (await s.owner.query(api.pos.customerHistory.customerBalances, { customerId: mia, today: resortTodayIso(Date.now()) }))!.items[0];
+    expect(await state()).toMatchObject({ state: 'paused', balance: 5, expiresAt: bangkok('2027-02-20T00:00:00') });
+    for (const lastDay of ['2027-02-06', '2027-02-19']) {
+      await expect(s.edit(grantId, { kind: 'extend', input: { lastDay } }, s.manager)).rejects.toMatchObject(refusal('ADJUSTMENT_INVALID_INPUT'));
+    }
+    await expect(s.edit(grantId, { kind: 'shorten', input: { lastDay: '2027-02-19', consent: 'Agreed' } })).rejects.toMatchObject(refusal('ADJUSTMENT_INVALID_INPUT'));
+    // The days up to today are in the new day already; only those from now on are added.
+    await s.edit(grantId, { kind: 'extend', input: { lastDay: '2027-02-20' } }, s.manager);
+    expect(await state()).toMatchObject({ state: 'paused', expiresAt: bangkok('2027-02-21T00:00:00') });
+    s.at(NOON + 42 * DAY);
+    await s.edit(grantId, { kind: 'shorten', input: { lastDay: '2027-02-21', consent: 'Agreed' } });
+    await s.edit(grantId, { kind: 'resume', input: {} });
+    expect((await s.grant(grantId)).expiresAt).toBe(bangkok('2027-02-22T00:00:00'));
+  });
+
+  it('stays named at Checkout as paused, however long ago its old last day was', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const paused = await s.sellPackage(mia, { days: 14 }), ended = await s.sellPackage(mia, { days: 14, name: 'Ended' });
+    await s.edit(paused.grantId, { kind: 'pause', input: {} });
+    s.at(NOON + 90 * DAY);
+    const { orderId } = await s.visitBill(await s.visit(mia));
+    expect((await s.offered(orderId)).visits[0].options).toMatchObject([{ grantId: paused.grantId, left: 5, problem: { code: 'SESSION_PAUSED' } }]);
+    expect((await s.packageSheet(ended.grantId))!.state).toBe('expired');
   });
 
   it('brings an ended package back as it was, or as goodwill when its money ended with it', async () => {

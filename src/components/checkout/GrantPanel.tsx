@@ -11,7 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import { PACKAGE_SALE } from "convex/shared/commerce/vouchers";
-import { ConsentField, EditFrame, LastDayField, type EditInput, type EditReason, type EditResult } from "./BenefitEdit";
+import { ConsentField } from "./ConsentField";
+import { EditFrame, endOf, LastDayField, type EditInput, type EditReason, type EditResult } from "./BenefitEdit";
 import { useCommerceCopy } from "./commerce-copy";
 import { GuestPicker, type PickedGuest } from "./GuestPicker";
 
@@ -44,7 +45,7 @@ export default function GrantPanel({ grantId }: { grantId: Id<"sessionGrants"> }
   const facts = [
     sold.goodwill ? t("packages.paidPlusGoodwill", { paid: sold.paid, goodwill: sold.goodwill }) : null,
     [sold.services.map((service) => service.name).join(", "), sold.durationMins?.map((minutes) => t("packages.minutes", { count: minutes })).join(", ")].filter(Boolean).join(" · "),
-    t("vouchers.validUntil", { date: date(lastUsableAt(sold.expiresAt)) }),
+    t("vouchers.validUntil", { date: date(lastUsableAt(endOf(sold))) }),
     sold.guest ? t("vouchers.forName", { name: sold.guest.name }) : null,
     sold.branchName ? t("vouchers.useAt", { branch: sold.branchName }) : null,
     t("vouchers.soldOn", { date: date(sold.soldAt) }),
@@ -102,7 +103,7 @@ function GrantEdit({ sold, edit, onClose, onDone }: { sold: Sold; edit: Sold["ed
       {(saving) => (
         <>
           {kind === "extend" && sold.state === "expired" && sold.paid && !sold.keepsValue ? <p className="text-sm text-muted-foreground">{t("packages.backAsGoodwill", { count: sold.paid })}</p> : null}
-          {kind === "extend" || kind === "shorten" ? <LastDayField kind={kind} value={day} onChange={setDay} expiresAt={sold.expiresAt} paused={sold.state === "paused"} maxDays={PACKAGE_SALE.maxDays} disabled={saving} /> : null}
+          {kind === "extend" || kind === "shorten" ? <LastDayField kind={kind} value={day} onChange={setDay} benefit={sold} maxDays={PACKAGE_SALE.maxDays} disabled={saving} /> : null}
           {goodwill ? (
             <div className="grid gap-1.5">
               <Label htmlFor={`${id}-count`}>{t("packages.sessions")}</Label>

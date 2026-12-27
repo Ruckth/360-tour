@@ -185,7 +185,7 @@ export const detail = staffQuery({
   returns: v.union(v.null(), v.object({
     voucherId: v.id('vouchers'), revision: v.number(), maskedCode: v.string(), branchName: v.string(),
     state: v.union(v.literal('active'), v.literal('paused'), v.literal('expired'), v.literal('disabled'), v.literal('usedUp'), v.literal('held')),
-    faceValue: v.number(), paid: v.number(), goodwill: v.number(), soldAt: v.number(), expiresAt: v.union(v.number(), v.null()),
+    faceValue: v.number(), paid: v.number(), goodwill: v.number(), soldAt: v.number(), expiresAt: v.union(v.number(), v.null()), pausedAt: v.union(v.null(), v.number()),
     name: v.union(v.string(), v.null()), guest: v.union(v.null(), v.object({ customerId: v.id('customers'), name: v.string() })),
     /** What bringing it back would add as goodwill; 0 unless it ended. */
     lost: v.number(), slip: v.boolean(),
@@ -217,7 +217,7 @@ export const detail = staffQuery({
       : voucher.paidBalance + voucher.goodwillBalance > 0 ? 'active' as const : 'usedUp' as const;
     return {
       voucherId: voucher._id, revision: voucher.revision, maskedCode: await voucherMask(ctx, voucher), branchName: branch?.name ?? '', state,
-      faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt,
+      faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt, pausedAt: voucher.pause?.startedAt ?? null,
       name, guest,
       lost: lost.paid + lost.goodwill,
       slip: live && voucher.paidBalance + voucher.goodwillBalance > 0 && !!code && canOpenSlip(ctx.staff, code, now), edits,

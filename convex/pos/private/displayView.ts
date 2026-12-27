@@ -1,11 +1,12 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { draftVat } from './draftVat';
 import { lineAppliedDeposit, lineCouponDiscount, lineDepositSurplus, lineDiscount, lineNet, linePrice } from '../../shared/orderMath';
 import { getEffectiveSettings } from '../../settings/model';
 import type { DisplayCoupon, DisplayLine, DisplayOrderState, Shared } from '../../shared/displayTypes';
 import { isOpenOrder } from './orderLinks';
 import { orderLines } from './orderLines';
-import { draftExemptVariants, lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
+import { lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
 import { COMMERCE_LIMITS } from '../../shared/commerce/caps';
 import { receiptLinksEnabled, receiptOpened } from './receiptLinkModel';
 
@@ -82,7 +83,7 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 	const lines = await orderLines(ctx, order._id);
 	if (!lines.length) return { state: 'idle', businessName };
 
-	const totals = receiptTotals(order, lines, isOpenOrder(order) ? await draftExemptVariants(ctx, lines) : undefined);
+	const totals = receiptTotals(order, lines, isOpenOrder(order) ? await draftVat(ctx, lines) : undefined);
 	const coupon = displayCoupon(order, totals);
 	const shared: Shared = { businessName, customerFirstName: await customerFirstName(ctx, order), orderNumber: order.orderNumber ?? null, currency: order.currency };
 	const goodwill = totals.goodwillDiscount ? { goodwillDiscount: totals.goodwillDiscount } : {};
@@ -104,6 +105,7 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 		deposit: totals.deposit,
 		total: totals.total,
 		vat: totals.vat,
+		...(totals.vatUnknown ? { vatUnknown: true as const } : {}),
 		due: totals.due,
 		activeAt: Math.max(order.updatedAt, till?.publishedAt ?? 0)
 	};

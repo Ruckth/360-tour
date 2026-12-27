@@ -78,3 +78,22 @@ it('asks what a session is worth when its price is a range', async () => {
   await s.manager.mutation(savePackage, { ...thai5(s), contents: [{ ...thai5(s).contents[0], referenceUnitPrice: 1_500_00 }] });
   expect(await versions(s)).toHaveLength(1);
 });
+
+it('goes off sale whatever became of what is inside, and only that', async () => {
+  const s = await packageDesk();
+  const contents = [...thai5(s).contents, { kind: 'product' as const, units: 1, variantId: s.robe.small }];
+  const { packageId } = await s.manager.mutation(savePackage, { ...thai5(s), contents });
+  await s.t.run(async ctx => {
+    await ctx.db.patch(s.services.thai, { status: 'archived' });
+    await ctx.db.patch(s.robe.small, { status: 'archived' });
+  });
+  expect((await s.manager.query(packages, {})).packages[0].parts).toMatchObject([{ services: ['Thai massage'], gone: [s.services.thai] }, { label: 'Robe · Small', gone: true }]);
+  const off = { ...thai5(s), contents, packageId, expectedRevision: 1, onSale: false };
+  // Any other change is for later sales, so it is checked.
+  await expect(s.manager.mutation(savePackage, { ...off, price: 6_000_00 })).rejects.toMatchObject(refusal('PACKAGE_CONTENT'));
+  expect(await s.manager.mutation(savePackage, off)).toEqual({ packageId, revision: 2 });
+  await expect(s.manager.mutation(savePackage, { ...off, expectedRevision: 2, onSale: true })).rejects.toMatchObject(refusal('PACKAGE_CONTENT'));
+  expect((await versions(s)).map(row => row.version)).toEqual([1]);
+  const rows = await s.t.run(async ctx => (await ctx.db.query('commerceAdjustments').collect()).filter(row => row.targetType === 'package'));
+  expect(rows.slice(-1).map(row => [row.before, row.after])[0]).toEqual([{ onSale: true }, { onSale: false }]);
+});

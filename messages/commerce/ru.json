@@ -765,6 +765,8 @@
       "goodwill": "Бонус",
       "sessionUsed": "Сеанс списан · обычная цена {price}",
       "notTaxInvoice": "Продажа сертификата · не налоговый счёт",
+      "vatWithVisits": "НДС за сеансы учитывается при каждом визите",
+      "vatNotKnown": "Пока неизвестно",
       "payment": "Оплата",
       "attempt": {
         "collecting": "Выполняется",

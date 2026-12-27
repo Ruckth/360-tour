@@ -6,16 +6,16 @@ import { markChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { bumpOrderCommerceRevision, insertVoucherCode, readSellMode, recordOversell, writeStockMovement, type CommerceSettings } from '../../commerce/model';
+import { bumpOrderCommerceRevision, insertVoucherCode, readSellMode, recordOversell, sessionWorthAlone, writeStockMovement, type CommerceSettings } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { requireBranchAccess } from '../../branches/model';
 import {
   addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
-  benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
-  packageSwitch, quotePackageVoucherReturn, nextSessionUnit, sessionShare, splitBenefitUse, splitPackagePrice, stayRowsBlock, type PackageContent, type TenderCells,
+  benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezeRowVatBase, packageRules, packageShares,
+  packageSwitch, quotePackageVoucherReturn, nextSessionUnit, sessionShare, splitBenefitUse, stayRowsBlock, type PackageContent, type TenderCells,
 } from '../../shared/commerce';
 import { skuVariantName } from '../../shared/commerce/skuRepair';
-import { recordAppointmentChange, serviceOptions } from '../../services/model';
+import { recordAppointmentChange } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
 import { serviceMinutes } from '../../shared/appointmentWindow';
 import { MAX_PRICE, isLineVatExempt, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
@@ -99,8 +99,7 @@ export async function prepareCommercePayment(
   const settingsRevision = frozen?.settingsRevision ?? settings.revision;
   const rules = {
     ...DEFAULT_COMMERCE_SETTINGS,
-    packageSplit: terms.packageSplit === 'normalPrice' ? 'relative_standalone' as const : 'voucher_face_value' as const,
-    packageVatTiming: terms.packageVatTiming === 'atUse' ? 'at_use' as const : 'at_sale' as const,
+    ...packageRules(terms),
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
   if (!frozen && stayRowsBlock(lines) && lines.some(line => line.kind === 'package' || line.coverage)) {
@@ -137,7 +136,7 @@ export async function prepareCommercePayment(
       // any external instruction (or at settlement for a sale without an external instruction).
       const product = planning ? undefined : await currentProduct(variant.productId);
       facts = { id, productId: variant.productId, price: variant.price, label: variant.label, productName: variant.productName, ...(variant.rangedPrice ? { ranged: true } : {}), exempt: product?.vatProfile === 'exempt',
-        active: variant.status === 'active' && (!product || product.status === 'active') };
+        active: variant.status === 'active' && variant.productStatus !== 'archived' && (!product || product.status === 'active') };
       variants.set(id, facts);
     }
     if (!handedOver && !facts.active) paymentError('catalogue_changed', 'A variant is no longer sold. Review this item again.');
@@ -149,6 +148,11 @@ export async function prepareCommercePayment(
   const servicePrices = new Map(frozen?.servicePrices);
   const sessionPrices = new Map(frozen?.sessionPrices);
   const sessionServices = new Map<Id<'services'>, Doc<'services'> | null>();
+  const serviceOnce = async (id: Id<'services'>) => {
+    const service = sessionServices.has(id) ? sessionServices.get(id)! : await paymentGet(ctx, id);
+    sessionServices.set(id, service);
+    return service;
+  };
   let coveredRows = 0;
   for (const line of lines) {
     const handover = handoverByLine.get(line._id);
@@ -253,29 +257,16 @@ export async function prepareCommercePayment(
           const { durationMins } = content;
           const sessionKey = `${version._id}:${content.contentKey}`;
           let price = reference ?? (durationMins ? sessionPrices.get(sessionKey) : servicePrices.get(first));
-          if (price === undefined && durationMins) {
-            for (const serviceId of content.serviceIds) {
-              let service = sessionServices.get(serviceId);
-              if (service === undefined) {
-                service = await paymentGet(ctx, serviceId);
-                sessionServices.set(serviceId, service);
-              }
-              if (!service) continue;
-              const shortest = serviceOptions(service).find(option => durationMins.includes(option.durationMin));
-              if (!shortest) continue;
-              const selected = durationMins.includes(service.durationMin) ? service : shortest;
-              if (selected.rangedPrice) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
-              price = selected.price;
-              break;
+          // A new sale needs a service guests can still book; one already agreed or with the guest keeps its terms.
+          if (price === undefined || !frozen && !handover) {
+            const alone = await sessionWorthAlone(content, serviceOnce, !!frozen || !!handover);
+            if (!alone) paymentError('catalogue_changed', "None of this package's services can be booked any more. Take it off the bill.");
+            if (alone.price === null) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
+            price = alone.price;
+            if (reference === undefined) {
+              if (durationMins) sessionPrices.set(sessionKey, price);
+              else servicePrices.set(first, price);
             }
-            if (price === undefined) paymentError('catalogue_changed', 'None of the package services offers a covered duration.');
-            sessionPrices.set(sessionKey, price);
-          } else if (price === undefined) {
-            const service = await paymentGet(ctx, first);
-            if (!service) paymentError('catalogue_changed', 'A package service was removed.');
-            if (service.rangedPrice) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
-            price = service.price;
-            servicePrices.set(first, price);
           }
           items.push({ kind: 'sessions', contentKey: content.contentKey, units: content.units, serviceUnitPrices: content.serviceIds.map(() => price) });
           parts.push({ ...common, label: content.label ?? version.name, units: content.units, benefit: { kind: 'sessions', packageVersionId: version._id,
@@ -298,13 +289,11 @@ export async function prepareCommercePayment(
           parts.push({ ...common, label: variant.productName ? skuVariantName(variant.productName, variant.label) : variant.label, variant, units: content.units, vatProfile: variant.exempt ? 'exempt' : 'standard' });
         }
       }
-      const { shares, net: splitNet } = splitPackagePrice({ price: linePrice(line), contents: items, staffDiscount: line.discount }, rules);
+      const { shares, net: splitNet } = packageShares({
+        price: linePrice(line), staffDiscount: line.discount, parts: items.map((content, index) => ({ content, vatExempt: parts[index].vatProfile === 'exempt' })),
+      }, rules);
       if (splitNet !== net) paymentError('package_review_required', 'Review the discount on the package excluding its voucher value.');
-      const vat = freezePackageVatBases(shares.map((share, index) => ({ ...share, vatExempt: parts[index].vatProfile === 'exempt' })), rules);
-      shares.forEach((share, index) => {
-        parts[index].paidShare = share.paidShare;
-        parts[index].vatBase = vat.contents[index].vatBase;
-      });
+      shares.forEach(({ paidShare, vatBase }, index) => Object.assign(parts[index], { paidShare, vatBase }));
       row.catalogEvidence = [version._id, items];
       if (handover) {
         const given = handover.contents ?? [];

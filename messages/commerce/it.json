@@ -765,6 +765,8 @@
       "goodwill": "Credito in omaggio",
       "sessionUsed": "Seduta usata · prezzo pieno {price}",
       "notTaxInvoice": "Vendita di buono · non è una fattura fiscale",
+      "vatWithVisits": "L’IVA delle sedute si conta a ogni visita",
+      "vatNotKnown": "Non ancora nota",
       "payment": "Pagamento",
       "attempt": {
         "collecting": "In corso",

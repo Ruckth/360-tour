@@ -20,6 +20,7 @@ export const checkoutVoucher: SceneMaker = () => {
       answer(api.commerce.vouchers.forSale)(() => ({ defaultDays: DAYS, products: [{ templateId, name: "Spa gift", amount: PRICE, days: DAYS }] })),
       answer(api.pos.vouchers.onOrder)(() => ({ offered: true, max: 2, block: "sellsVoucherValue", vouchers: [] })),
       answer(api.pos.vouchers.detail)(() => ({
+        pausedAt: null,
         voucherId, revision: 0, state: "active", maskedCode: voucherCodeMask(CODE), faceValue: PRICE, paid: PRICE, goodwill: 0, lost: 0, expiresAt, soldAt: now,
         name: null, guest: null, branchName, slip: true, edits: [],
       })),

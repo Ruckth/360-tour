@@ -4,6 +4,10 @@ import { MAX_TENDERS, TENDER_METHODS, type TenderMethod } from '../orderMath';
 import type { ExternalTender, TenderCells } from './allocation';
 import { assertCount, COMMERCE_LIMITS } from './caps';
 
+/** A receipt row a package session paid for and that still holds the session: only Return items gives it back. */
+export const sessionPaid = (line: { coverage?: { useId?: string }; saleSnapshot?: { returnedUnits: number } }) =>
+  line.coverage?.useId !== undefined && !line.saleSnapshot?.returnedUnits;
+
 export type UnitProgress = {
   unitsSold: number;
   /** Cumulative units before this action and at its requested target. */

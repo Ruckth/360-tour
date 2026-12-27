@@ -1,9 +1,10 @@
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useCatchFocus } from "@/components/ui/hold-button";
 import Link from "@/platform/link";
 import { formatMoney } from "@/shared/format";
 import type { PackageList, PackageRow } from "./package-form";
@@ -25,6 +26,9 @@ const contentsText = (parts: PackageRow["parts"]) => parts.map((part) => part.ki
 export function PackagesCard({ list }: { list: PackageList }) {
   const [editing, setEditing] = useState<PackageRow | "new" | null>(null);
   const [notice, setNotice] = useState("");
+  // The form is gone after a save: the keyboard goes on from what was saved.
+  const saved = useRef<HTMLParagraphElement>(null);
+  useCatchFocus(saved, notice);
   const add = <Button className="h-11" onClick={() => { setEditing("new"); setNotice(""); }}><PlusIcon aria-hidden className="size-4" />Add package</Button>;
   const selling = sellingLines(list.selling);
   return (
@@ -43,7 +47,7 @@ export function PackagesCard({ list }: { list: PackageList }) {
           </div>
           {list.packages.length ? add : null}
         </div>
-        {notice ? <p role="status" className="border-b border-border px-4 py-2 text-sm font-medium">{notice}</p> : null}
+        {notice ? <p ref={saved} tabIndex={-1} role="status" className="border-b border-border px-4 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">{notice}</p> : null}
         {list.packages.length ? (
           <ul className="divide-y divide-border">
             {list.packages.map((item) => (

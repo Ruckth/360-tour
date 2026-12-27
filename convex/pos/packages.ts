@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { canAccessResortDesk, requireListed, staffMutation, staffQuery } from '../auth/model';
-import { adjustmentRoute, packagePart, packageReader, readCommerceSettings } from '../commerce/model';
+import { adjustmentRoute, packagePart, packageReader, partGone, readCommerceSettings } from '../commerce/model';
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { COMMERCE_LIMITS, PACKAGE_SALE, packageSwitch, stayRowsBlock, voucherBlock } from '../shared/commerce';
 import { orderSellingBranch } from '../shared/branchTypes';
@@ -32,7 +32,11 @@ import { chosenVariant } from './validators';
  * brings to nothing; changes to a sold package are the shared edit command (pos/commands/adjust).
  */
 
-/** The packages on sale, the cheapest first, with the products a guest may choose. The screen hides what this person can't sell. */
+/**
+ * The packages on sale, the cheapest first, with the products a guest may choose. The screen hides what this person can't
+ * sell. A package whose sessions nobody can book, or whose product is gone, isn't offered; one that lost only some of a
+ * part's services is offered for the others.
+ */
 export const forSale = staffQuery({
   capability: 'checkout',
   args: {},
@@ -45,9 +49,10 @@ export const forSale = staffQuery({
     const read = packageReader(ctx);
     return (await Promise.all(rows.map(async row => {
       const version = row.currentVersionId ? await ctx.db.get(row.currentVersionId) : null;
-      return version ? {
-        packageId: row._id, versionId: version._id, name: version.name, price: version.price, days: version.validityDays,
-        switch: packageSwitch(version.contents), parts: await read.parts(version.contents),
+      const parts = version && await read.parts(version.contents);
+      return version && parts && !parts.some(partGone) ? {
+        packageId: row._id, versionId: version._id, name: version.name, price: version.price, days: version.validityDays, switch: packageSwitch(version.contents),
+        parts: parts.map(part => part.kind === 'session' ? { ...part, services: part.services.filter((_, index) => !part.gone.includes(part.serviceIds[index])) } : part),
       } : null;
     }))).filter(row => row !== null);
   },
@@ -83,6 +88,7 @@ export const addToOrder = staffMutation({
     if (flag === 'off') refuse('SALE_SWITCH_OFF', 'Packages are switched off.', { kind });
     if (flag === 'managers' && ctx.staff.role === 'cashier') refuse('SALE_SWITCH_MANAGERS_ONLY', 'Only managers sell packages now.', { kind });
     if (product.currentVersionId !== version._id) refuse('PRICE_CHANGED', 'This package changed. Look at it again before you add it.');
+    if ((await packageReader(ctx).parts(version.contents)).some(partGone)) refuse('ITEM_ARCHIVED', "Something in this package is no longer offered, so it can't be sold.", { name: version.name });
     const order = await orderForWrite(ctx, args, ctx.staff);
     if (!order.customerId) refuse('PACKAGE_NEEDS_GUEST', 'Add the guest to the bill first. The sessions will be theirs.');
     const lines = await orderLines(ctx, order._id);
@@ -247,7 +253,7 @@ export const detail = staffQuery({
     guest: v.union(v.null(), v.object({ customerId: v.id('customers'), name: v.string() })),
     state: v.union(v.literal('active'), v.literal('paused'), v.literal('expired'), v.literal('usedUp'), v.literal('held')),
     total: v.number(), paid: v.number(), goodwill: v.number(), used: v.number(), returned: v.number(),
-    soldAt: v.number(), expiresAt: v.number(), passedOnAt: v.union(v.null(), v.number()),
+    soldAt: v.number(), expiresAt: v.number(), pausedAt: v.union(v.null(), v.number()), passedOnAt: v.union(v.null(), v.number()),
     /** The money of unused paid sessions after the last day: kept and still refundable, or lost. */
     keepsValue: v.boolean(),
     /** Passing on moves these too: the other unused sessions of the same sold package. */
@@ -277,7 +283,7 @@ export const detail = staffQuery({
       guest: owner && { customerId: owner._id, name: owner.name },
       state: ended ? 'expired' as const : grant.pendingReturnId ? 'held' as const : grant.pause ? 'paused' as const : left > 0 ? 'active' as const : 'usedUp' as const,
       total: grant.total, paid: grant.paidUnits, goodwill: grant.goodwillUnits, used: grant.used, returned: grant.returnedUnits,
-      soldAt: grant._creationTime, expiresAt: grant.expiresAt, passedOnAt: grant.passedOnAt ?? null, keepsValue: grant.terms.preserveExpiredPackageValue,
+      soldAt: grant._creationTime, expiresAt: grant.expiresAt, pausedAt: grant.pause?.startedAt ?? null, passedOnAt: grant.passedOnAt ?? null, keepsValue: grant.terms.preserveExpiredPackageValue,
       together: await Promise.all(others.map(async row => ({ services: (await names(row.issuedTerms.serviceIds)).map(service => service.name), left: sessionsLeft(row) }))),
       voucherInside: sold.voucherLeft, edits,
     };

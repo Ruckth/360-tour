@@ -765,6 +765,8 @@
       "goodwill": "Kulanzguthaben",
       "sessionUsed": "Anwendung eingelöst · regulär {price}",
       "notTaxInvoice": "Gutscheinverkauf · keine Steuerrechnung",
+      "vatWithVisits": "Die MwSt. der Anwendungen zählt bei jedem Besuch",
+      "vatNotKnown": "Noch nicht bekannt",
       "payment": "Zahlung",
       "attempt": {
         "collecting": "Läuft",

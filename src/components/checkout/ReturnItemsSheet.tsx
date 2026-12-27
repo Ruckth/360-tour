@@ -10,7 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { newAttemptKey } from "./pay-desk";
 import type { ApprovalId, OrderView, ReturnLotOptions, ReturnPreview, ReturnRequestStatus, ReturnRequestArgs } from "./types";
 import { cn } from "@/lib/utils";
-import { ConsentField } from "./BenefitEdit";
+import { ConsentField } from "./ConsentField";
 import { CheckoutSheetContent } from "./CheckoutLayers";
 import { DESK_TARGETS, voucherMasks } from "./checkout-ui";
 import { ReturnLotChoice } from "./ReturnLotChoice";

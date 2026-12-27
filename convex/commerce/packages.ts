@@ -151,6 +151,13 @@ async function reviewContents(ctx: QueryCtx, input: Infer<typeof contentInput>[]
   return { contents, values, labels };
 }
 
+/** The same parts as the version holds, as a screen sends them back. */
+const sameContents = (held: Contents, sent: readonly Infer<typeof contentInput>[]) => {
+  const said = (parts: readonly (Contents[number] | Infer<typeof contentInput>)[]) => JSON.stringify(parts.map(part => part.kind === 'voucher' ? [part.kind, part.faceValue]
+    : [part.kind, part.units, part.referenceUnitPrice, part.kind === 'session' ? [part.serviceIds, part.durationMins] : part.kind === 'product' ? part.variantId : part.productId]));
+  return said(held) === said(sent);
+};
+
 /** Makes a package, or changes one (`packageId` with the revision the screen showed). What was sold before stays as it was. */
 export const savePackage = staffMutation({
   capability: 'operations',
@@ -169,11 +176,17 @@ export const savePackage = staffMutation({
     if (packageId && !previous) refuse('PACKAGE_MISSING', 'This package is no longer in the list.');
     const before = previous?.currentVersionId ? await ctx.db.get(previous.currentVersionId) : null;
     const revision = previous ? catalogueRevision({ targetType: 'package', targetId: previous._id }, previous, expectedRevision) : 0;
-    const { contents, values, labels } = await reviewContents(ctx, args.contents);
+    // History shows the fields by these names. Each part keeps its name, for when the service or product is gone.
+    const named = (parts: Contents, names: string[]) => parts.map((part, index) => ({ ...part, label: names[index] }));
+    const old = before ? await packageReader(ctx).parts(before.contents) : [];
+    const oldNames = old.map(part => part.kind === 'voucher' ? 'Gift voucher' : part.kind === 'session' ? part.services.join(' / ') : part.label);
+    // Off sale and nothing else is always possible, also when a service or product inside is gone.
+    const asBefore = before && !onSale && name === before.name && price === before.price && days === before.validityDays && allowTransfer === before.allowTransfer && sameContents(before.contents, args.contents);
+    const { contents, values, labels } = asBefore ? { contents: before.contents, values: null, labels: oldNames } : await reviewContents(ctx, args.contents);
     const voucherValue = contents.reduce((sum, content) => sum + (content.kind === 'voucher' ? content.faceValue : 0), 0);
     if (price <= voucherValue) refuse('PACKAGE_PRICE', 'The price has to be more than the gift voucher inside.');
     const settings = await readCommerceSettings(ctx);
-    const { shares } = splitPackagePrice({ price, contents: values }, { packageSplit: settings.packageSplit === 'normalPrice' ? 'relative_standalone' : 'voucher_face_value' });
+    const { shares } = !values ? { shares: [] } : splitPackagePrice({ price, contents: values }, { packageSplit: settings.packageSplit === 'normalPrice' ? 'relative_standalone' : 'voucher_face_value' });
     const status = onSale ? 'active' as const : 'archived' as const;
     if (onSale && previous?.status !== 'active') {
       const active = await ctx.db.query('packages').withIndex('by_status_and_sort', q => q.eq('status', 'active')).take(PACKAGE_SALE.onSale);
@@ -182,10 +195,6 @@ export const savePackage = staffMutation({
     if (!previous && (await ctx.db.query('packages').take(PACKAGE_SALE.products)).length >= PACKAGE_SALE.products) {
       refuse('PACKAGE_LIMIT', `The list holds ${PACKAGE_SALE.products} packages. Change one you no longer sell.`);
     }
-    // History shows the fields by these names. Each part keeps its name, for when the service or product is gone.
-    const named = (parts: Contents, names: string[]) => parts.map((part, index) => ({ ...part, label: names[index] }));
-    const old = before ? await packageReader(ctx).parts(before.contents) : [];
-    const oldNames = old.map(part => part.kind === 'voucher' ? 'Gift voucher' : part.kind === 'session' ? part.services.join(' / ') : part.label);
     const change = await catalogueFields(
       before && previous ? { name: before.name, price: before.price, validityDays: before.validityDays, allowTransfer: before.allowTransfer, onSale: previous.status === 'active', contents: named(before.contents, oldNames) } : {},
       { name, price, validityDays: days, allowTransfer, onSale, contents: named(contents, labels) },

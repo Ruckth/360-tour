@@ -4,6 +4,7 @@ import { bangkok, NOON, refusal, voucherDesk } from '../../tests/support/voucher
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { CUSTOMER_PERMISSIONS } from '../shared/customerPermissions';
+import { resortTodayIso } from '../shared/time';
 import { writeVoucherExpiry } from './private/voucherEdits';
 
 /** Gift vouchers from sale to last day, through the commands staff use (rules: docs/commerce/vouchers.md). */
@@ -458,6 +459,29 @@ describe('the last day', () => {
     s.at(NOON + 15 * 86_400_000);
     await s.change(voucherId, { kind: 'resume', input: {} });
     expect((await s.voucher(voucherId)).effectiveExpiresAt).toBe(bangkok('2027-02-13T00:00:00'));
+  });
+
+  it('compares a new last day with the one Resume would give today, so Extend never takes a day away', async () => {
+    const s = await voucherDesk();
+    // Ends 27 January 2027; paused for 40 days, Resume would make it 8 March.
+    const mia = await s.guest('Mia');
+    const { templateId } = await s.manager.mutation(api.commerce.vouchers.saveProduct, { name: 'Spa gift', amount: 1_000_00, days: 31, onSale: true });
+    const { voucherId } = await s.sell({ item: { templateId }, customerId: mia });
+    await s.change(voucherId, { kind: 'pause', input: {} });
+    s.at(NOON + 40 * 86_400_000);
+    const state = async () => (await s.owner.query(api.pos.customerHistory.customerBalances, { customerId: mia, today: resortTodayIso(Date.now()) }))!.items[0];
+    expect(await state()).toMatchObject({ state: 'paused', balance: 1_000_00, expiresAt: bangkok('2027-03-09T00:00:00') });
+    for (const lastDay of ['2027-02-20', '2027-03-08']) {
+      await expect(s.change(voucherId, { kind: 'extend', input: { lastDay } }, s.manager)).rejects.toMatchObject(refusal('ADJUSTMENT_INVALID_INPUT'));
+    }
+    await expect(s.change(voucherId, { kind: 'shorten', input: { lastDay: '2027-03-08', consent: 'Agreed' } })).rejects.toMatchObject(refusal('ADJUSTMENT_INVALID_INPUT'));
+    // The days up to today are in the new day already; only those from now on are added.
+    await s.change(voucherId, { kind: 'extend', input: { lastDay: '2027-03-09' } }, s.manager);
+    expect(await state()).toMatchObject({ state: 'paused', expiresAt: bangkok('2027-03-10T00:00:00') });
+    s.at(NOON + 42 * 86_400_000);
+    await s.change(voucherId, { kind: 'shorten', input: { lastDay: '2027-03-10', consent: 'Agreed' } });
+    await s.change(voucherId, { kind: 'resume', input: {} });
+    expect((await s.voucher(voucherId)).effectiveExpiresAt).toBe(bangkok('2027-03-11T00:00:00'));
   });
 
   it('moves later by the days a voucher was paused', async () => {

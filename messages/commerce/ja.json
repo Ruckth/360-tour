@@ -765,6 +765,8 @@
       "goodwill": "無償クレジット",
       "sessionUsed": "1回利用 · 通常 {price}",
       "notTaxInvoice": "ギフト券の販売 · 税務インボイスではありません",
+      "vatWithVisits": "各回分のVATは来店ごとに計上します",
+      "vatNotKnown": "まだ未定",
       "payment": "支払い",
       "attempt": {
         "collecting": "処理中",

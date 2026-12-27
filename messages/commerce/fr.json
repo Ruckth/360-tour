@@ -765,6 +765,8 @@
       "goodwill": "Crédit offert",
       "sessionUsed": "Séance utilisée · prix normal {price}",
       "notTaxInvoice": "Vente de bon · pas une facture fiscale",
+      "vatWithVisits": "La TVA des séances compte à chaque visite",
+      "vatNotKnown": "Pas encore connue",
       "payment": "Paiement",
       "attempt": {
         "collecting": "En cours",

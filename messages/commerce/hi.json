@@ -765,6 +765,8 @@
       "goodwill": "कॉम्प्लिमेंटरी क्रेडिट",
       "sessionUsed": "सेशन इस्तेमाल हुआ · सामान्य कीमत {price}",
       "notTaxInvoice": "वाउचर बिक्री · टैक्स इनवॉइस नहीं",
+      "vatWithVisits": "सेशन का VAT हर विज़िट पर गिना जाता है",
+      "vatNotKnown": "अभी पता नहीं",
       "payment": "भुगतान",
       "attempt": {
         "collecting": "जारी है",

@@ -11,6 +11,7 @@
  * apportionMoney / allocateSalePayments / allocateGoodwillDiscount — deterministic sale allocations.
  * splitPackagePrice — freeze D1 content values and shares after staff discount.
  * freezeRowVatBase / freezePackageVatBases / receiptVat — frozen v2 bases and pre-commerce (v1) VAT.
+ * packageShares / packageRules — a package's split and VAT, the same at payment and on the open bill.
  * incrementalShare / quoteSessionReturn / quotePackageVoucherReturn — cumulative reversal math.
  * assertStandaloneVoucherPrice / quoteStandaloneVoucherReturn — D8 pricing and mistaken-sale exception.
  * VOUCHER_SALE / voucherUse / WRONG_CODES — what a gift voucher may be, how much of it a bill uses, wrong-code limit.
@@ -34,10 +35,10 @@ export {
 } from './settings';
 export { lastUsableAt } from './validity';
 export {
-  endAfterPause, isVoucherAmount, isVoucherDays, PACKAGE_SALE, packageSwitch, VOUCHER_SALE, voucherBlock, voucherEnd, voucherUse, WRONG_CODES, type EnteredVoucher,
+  endToday, isVoucherAmount, isVoucherDays, PACKAGE_SALE, packageSwitch, VOUCHER_SALE, voucherBlock, voucherEnd, voucherUse, WRONG_CODES, type EnteredVoucher,
 } from './vouchers';
 export { addIssuingOrder, isCredit } from './credit';
-export { freezePackageVatBases, freezeRowVatBase, receiptVat, type FrozenVatBase, type ReceiptVatInput } from './vat';
+export { freezePackageVatBases, freezeRowVatBase, packageRules, packageShares, receiptVat, type FrozenVatBase, type ReceiptVatInput } from './vat';
 export {
   assertExternalCorrection, incrementalShare, quotePackageVoucherReturn, quoteSessionReturn,
   quoteStandaloneVoucherReturn, routeReceiptRefund, splitBenefitUse,

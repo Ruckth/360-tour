@@ -15,11 +15,12 @@ import { Switch } from "@/components/ui/switch";
 import { parseMoneyInput } from "@/lib/money-input";
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
-import { lengthsOf, needsWorth, packageInput, partDrafts, type PackageRow, type PartDraft, type Services } from "./package-form";
+import { lengthsOf, needsWorth, offSaleInput, packageInput, partDrafts, type PackageRow, type PartDraft, type Services } from "./package-form";
 
 const History = lazy(() => import("@/components/checkout/EditHistory").then((module) => ({ default: module.HistoryList })));
 
 const DAYS = [90, 180, 365] as const;
+const NEW_SESSIONS = { kind: "session" as const, units: "5", serviceIds: [], durationMins: [], gone: [], worth: "" };
 const digits = (text: string) => text.replace(/\D/g, "");
 const newKey = (parts: readonly PartDraft[]) => `new-${parts.length}-${Date.now()}`;
 
@@ -33,11 +34,13 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
   const [days, setDays] = useState(String(item?.days ?? defaultDays));
   const [allowTransfer, setAllowTransfer] = useState(item?.allowTransfer ?? true);
   const [onSale, setOnSale] = useState(item?.onSale ?? true);
-  const [parts, setParts] = useState<PartDraft[]>(() => item ? partDrafts(item.parts) : [{ key: "first", kind: "session", units: "5", serviceIds: [], durationMins: [], worth: "" }]);
+  const [saved] = useState<PartDraft[]>(() => item ? partDrafts(item.parts) : [{ key: "first", ...NEW_SESSIONS }]);
+  const [parts, setParts] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState(false);
-  const input = services ? packageInput({ name, price, days, allowTransfer, onSale, parts }, services) : null;
+  const onlyOffSale = item && !onSale && parts === saved && name === item.name && price === String(item.price / 100) && days === String(item.days) && allowTransfer === item.allowTransfer;
+  const input = onlyOffSale ? offSaleInput(item) : services ? packageInput({ name, price, days, allowTransfer, onSale, parts }, services) : null;
   const wrongDays = days !== "" && !isVoucherDays(Number(days));
   const full = parts.length >= COMMERCE_LIMITS.package.contents;
 
@@ -89,8 +92,8 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
               </PartCard>
             ))}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "session", units: "5", serviceIds: [], durationMins: [], worth: "" })}>Add sessions</Button>
-              <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "product", units: "1", label: "", product: null, ranged: false, worth: "" })}>Add product</Button>
+              <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), ...NEW_SESSIONS })}>Add sessions</Button>
+              <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "product", units: "1", label: "", product: null, ranged: false, gone: false, worth: "" })}>Add product</Button>
               {parts.some((part) => part.kind === "voucher") ? null : <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "voucher", amount: "" })}>Add gift voucher</Button>}
             </div>
           </fieldset>
@@ -171,7 +174,10 @@ function SessionPart({ part, services, onChange }: { part: Extract<PartDraft, { 
   const term = search.trim().toLowerCase();
   // Chosen ones stay in view while another is searched for.
   const shown = services.filter((service) => part.serviceIds.includes(service.serviceId) || service.name.toLowerCase().includes(term));
-  const lengths = lengthsOf(services, part.serviceIds);
+  // Chosen, but guests can't book them any more: named, so they can be taken out.
+  const gone = part.gone.filter((service) => part.serviceIds.includes(service.serviceId) && !services.some((offered) => offered.serviceId === service.serviceId));
+  const offeredLengths = lengthsOf(services, part.serviceIds);
+  const lengths = [...new Set([...offeredLengths, ...part.durationMins])].sort((a, b) => a - b);
   function choose(serviceId: Id<"services">, on: boolean) {
     const serviceIds = on ? [...part.serviceIds, serviceId] : part.serviceIds.filter((other) => other !== serviceId);
     const offered = lengthsOf(services, serviceIds);
@@ -185,8 +191,16 @@ function SessionPart({ part, services, onChange }: { part: Extract<PartDraft, { 
       <div className="grid gap-1.5" role="group" aria-labelledby={`${id}-services`}>
         <p id={`${id}-services`} className="text-sm font-medium">For these services</p>
         {services.length > SEARCH_FROM ? <Input aria-label="Find a service" className="h-11" autoComplete="off" placeholder="Find a service" value={search} onChange={(event) => setSearch(event.target.value)} /> : null}
-        {shown.length ? (
+        {shown.length || gone.length ? (
           <ul className="grid max-h-64 overflow-y-auto rounded-lg border border-border px-3">
+            {gone.map((service) => (
+              <li key={service.serviceId}>
+                <label className="flex min-h-11 items-center gap-3 py-1 text-sm">
+                  <input type="checkbox" className="size-5 shrink-0 accent-foreground" checked onChange={() => choose(service.serviceId, false)} />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{service.name}<span className="block text-xs text-destructive">No longer offered. Untick it to take it out.</span></span>
+                </label>
+              </li>
+            ))}
             {shown.map((service) => (
               <li key={service.serviceId}>
                 <label className="flex min-h-11 items-center gap-3 text-sm">
@@ -204,9 +218,10 @@ function SessionPart({ part, services, onChange }: { part: Extract<PartDraft, { 
           <div className="flex flex-wrap gap-2">
             {lengths.map((minutes) => {
               const on = part.durationMins.includes(minutes);
-              return <Button key={minutes} type="button" variant={on ? "default" : "outline"} className="h-11 tabular-nums" aria-pressed={on} onClick={() => onChange({ ...part, durationMins: on ? part.durationMins.filter((other) => other !== minutes) : [...part.durationMins, minutes] })}>{minutes} min</Button>;
+              return <Button key={minutes} type="button" variant={on ? "default" : "outline"} className="h-11 tabular-nums" aria-pressed={on} onClick={() => onChange({ ...part, durationMins: on ? part.durationMins.filter((other) => other !== minutes) : [...part.durationMins, minutes] })}>{minutes} min{offeredLengths.includes(minutes) ? "" : " · no longer offered"}</Button>;
             })}
           </div>
+          {part.durationMins.length ? null : <p className="text-xs text-muted-foreground">Choose at least one length to save.</p>}
         </div>
       ) : null}
     </>
@@ -220,7 +235,7 @@ function ProductPart({ part, onChange }: { part: Extract<PartDraft, { kind: "pro
   const term = useDeferredValue(search.trim());
   const found = useQuery(api.commerce.packages.packageProducts, picking ? { search: term } : "skip");
   function pick(label: string, product: NonNullable<typeof part.product>, ranged: boolean) {
-    onChange({ ...part, label, product, ranged, worth: "" });
+    onChange({ ...part, label, product, ranged, gone: false, worth: "" });
     setPicking(false);
   }
   const option = (key: string, label: string, detail: string, onClick: () => void) => (
@@ -234,7 +249,7 @@ function ProductPart({ part, onChange }: { part: Extract<PartDraft, { kind: "pro
     <>
       {part.product && !picking ? (
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 pl-3 text-sm">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{part.label}{"productId" in part.product ? " · guest chooses" : ""}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{part.label}{"productId" in part.product ? " · guest chooses" : ""}{part.gone ? <span className="block text-xs text-destructive">No longer for sale. Change it or remove this part.</span> : null}</span>
           <Button type="button" variant="ghost" className="h-11" onClick={() => setPicking(true)}>Change</Button>
         </div>
       ) : (

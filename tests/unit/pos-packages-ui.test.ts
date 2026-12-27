@@ -3,7 +3,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { makeFunctionReference } from "convex/server";
-import { createElement, type ReactNode } from "react";
+import { createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -14,6 +14,7 @@ import CheckoutPackages from "@/components/checkout/CheckoutPackages";
 import { useCatalog } from "@/components/checkout/CheckoutView";
 import EditHistory from "@/components/checkout/EditHistory";
 import { OrderPanel } from "@/components/checkout/OrderPanel";
+import { ReceiptView } from "@/components/checkout/ReceiptView";
 import ReturnItemsSheet from "@/components/checkout/ReturnItemsSheet";
 import { resetTillAdmission } from "@/components/checkout/pay-desk-backend";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
@@ -24,6 +25,7 @@ import { withCommerceMessages } from "../support/commerce-intl";
 import { createTestConvex, FixtureProvider } from "../support/convex-client";
 import { packageDesk } from "../support/package-desk-fixture";
 import { NOON } from "../support/voucher-desk-fixture";
+import { receiptActions } from "./receipt-menu";
 
 /* Session packages as staff use them, on Checkout's own screens over the registered Convex functions. */
 
@@ -198,6 +200,20 @@ describe("a session on a visit's bill", () => {
     expect(onPaid).toHaveBeenCalledOnce();
     expect((await desk.grant(grantId)).paidUnits).toBe(4);
     expect((await desk.visitRow(appointmentId)).paymentStatus).toBe("paid");
+  }, LIMIT);
+
+  it("says on the visit's receipt that Return items gives the session back, instead of offering a void", async () => {
+    const { grantId } = await desk.sellPackage(maya);
+    const { orderId } = await desk.useOne(grantId, maya);
+    const { orderId: plain } = await desk.visitBill(await desk.visit(maya));
+    await desk.pay(plain);
+    const actions = async (id: OrderId) => {
+      await show(createElement(ReceiptView, { key: id, orderId: id, onNewSale: vi.fn(), onOpenOrder: vi.fn() } as ComponentProps<typeof ReceiptView>));
+      await until(() => document.querySelector('[aria-label="More receipt actions"]'));
+      return (await receiptActions()).filter((item) => item.label.startsWith("Void"));
+    };
+    expect(await actions(orderId)).toEqual([{ label: "Void… · give the session back with Return items", disabled: true }]);
+    expect(await actions(plain)).toEqual([{ label: "Void…", disabled: false }]);
   }, LIMIT);
 
   it("asks who an unnamed visit is for before it uses the guest's session", async () => {
