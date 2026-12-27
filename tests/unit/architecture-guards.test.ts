@@ -445,6 +445,8 @@ const functionReferenceAllowlist: Record<string, string> = {
   "notifications/whatsapp:sendTest": "Staged: the notification settings screen (notifications part 5) sends the owner a test.",
   "notifications/staff:choices": "Staged: the Staff tab of the notification settings (notifications part 6, after part 4's page) lists who can be chosen.",
   "notifications/staff:failed": "Staged: the Staff tab of the notification settings (notifications part 6) lists staff messages that didn't arrive.",
+  "notifications/lineGuest:state": "Staged: the notification settings screen (notifications part 7, after part 4's page) shows whether LINE is set up.",
+  "notifications/lineGuest:quota": "Staged: the notification settings screen (notifications part 7) shows the free LINE messages left this month.",
   "notifications/admin:forSubject": "Staged: the Bookings screens (notifications part 4) show a booking's messages.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };

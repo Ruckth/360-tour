@@ -1,6 +1,7 @@
-/** What the LINE webhook needs of staff linking. */
+/** What the LINE webhook needs of linking, staff's and guests'. */
 import { internal } from '../../../_generated/api';
 import type { MutationCtx } from '../../../_generated/server';
+import { redeemGuestCode } from '../line/links';
 import { endCode, linkCodeIn, redeemLinkCode } from './links';
 
 /**
@@ -15,7 +16,14 @@ export async function answerLinkCode(ctx: MutationCtx, event: { text?: string; s
 		await endCode(ctx, code);
 		return true;
 	}
-	const linkId = await redeemLinkCode(ctx, code, { lineUserId: event.lineUserId, ...(event.accountId ? { accountId: event.accountId } : {}) });
+	const chat = { lineUserId: event.lineUserId, ...(event.accountId ? { accountId: event.accountId } : {}) };
+	// A code from a booking page: the guest is answered in the language of that page.
+	const guest = await redeemGuestCode(ctx, code, chat);
+	if (guest !== null) {
+		if (event.replyToken) await ctx.scheduler.runAfter(0, internal.notifications.lineGuest.answer, { replyToken: event.replyToken, text: guest, ...(event.accountId ? { accountId: event.accountId } : {}) });
+		return true;
+	}
+	const linkId = await redeemLinkCode(ctx, code, chat);
 	if (event.replyToken) {
 		await ctx.scheduler.runAfter(0, internal.notifications.lineLinks.answer, {
 			replyToken: event.replyToken, ...(event.accountId ? { accountId: event.accountId } : {}), ...(linkId ? { linkId } : {}),

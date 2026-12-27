@@ -7,7 +7,7 @@ import { pushLine } from './private/staff/linePush';
 import { sendStaffEmail } from '../messaging/model';
 import { loadSettings } from '../settings/model';
 
-/** Sends staff messages. No argument, result or log here holds a name, a number or a message. */
+/** Sends staff messages, and guests' LINE messages. No argument, result or log here holds a name, a number or a message. */
 const args = { sendId: v.id('staffSends'), attempt: v.number() };
 const outcome = v.union(v.object({ state: v.literal('sent') }), v.object({ state: v.literal('failed'), code: v.string() }), v.object({ state: v.literal('retry') }));
 
@@ -39,12 +39,13 @@ export const run = internalAction({
 		if (maintenancePaused()) return null;
 		const claimed = await ctx.runMutation(internal.notifications.staffSend.claim, { sendId, attempt });
 		if (!claimed) return null;
-		const { send, message } = claimed;
+		const { send, message, audience } = claimed;
 		let result: SendOutcome;
 		if (send.app === 'line') {
-			// A guest who needs help can't wait for next month's messages; everyday news goes by email instead.
+			// A guest's messages may use the month's last free ones. So may a guest who needs help, who can't wait
+			// for next month; staff's everyday news goes by email instead.
 			// The first attempt decides: a later one may only be asking about a push LINE already has.
-			result = await pushLine(send, { everyday: message !== 'help' && send.attempts === 1 });
+			result = await pushLine(send, { everyday: audience === 'staff' && message !== 'help' && send.attempts === 1 });
 		} else {
 			let refused = false;
 			const delivered = await sendStaffEmail(await loadSettings(ctx), { to: send.to, subject: send.subject ?? '', html: send.html ?? '' }, 'staff notification email', `staff-notification/${send.retryKey}`, () => { refused = true; });

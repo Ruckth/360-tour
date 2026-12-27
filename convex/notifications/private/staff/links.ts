@@ -51,7 +51,7 @@ export async function unlinkOwner(ctx: MutationCtx, owner: Owner) {
 	}
 }
 
-function newCode() {
+export function newCode() {
 	// A byte maps to a letter only below a whole multiple of the alphabet, so each letter is as likely.
 	const limit = 256 - (256 % LINK_CODE_ALPHABET.length);
 	let code = '';

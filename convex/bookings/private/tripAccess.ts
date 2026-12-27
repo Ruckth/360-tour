@@ -64,6 +64,8 @@ export type TripAccess = {
 	viewClosed: boolean;
 	viewUntil: number;
 	receiptsUntil: number;
+	/** When this link was made. */
+	issuedAt: number;
 };
 
 /**
@@ -87,7 +89,7 @@ export async function readTripLink(ctx: QueryCtx, token: string, now: number): P
 	if (now >= receiptsUntil) return null;
 	const viewClosed = grant.scope === 'trip_view' && now >= viewUntil;
 	const access = grant.scope === 'trip_view' && !viewClosed ? 'trip' : 'receipts';
-	return { booking, access, viewClosed, viewUntil, receiptsUntil };
+	return { booking, access, viewClosed, viewUntil, receiptsUntil, issuedAt: grant.issuedAt };
 }
 
 export type IssuedTripLink = { token: string; grantId: Id<'tripLinkGrants'>; version: number; expiresAt: number };

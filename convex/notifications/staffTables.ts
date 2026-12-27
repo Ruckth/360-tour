@@ -1,5 +1,6 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { messageLanguage } from '../shared/guestProfileOptions';
 import { lineOwnerType, linkPurpose } from '../shared/notifications/staff';
 
 // Owned by notifications; assembled through tables.ts.
@@ -15,7 +16,10 @@ export const staffNotificationTables = {
 		language: v.optional(v.union(v.literal('en'), v.literal('th'))),
 		linkedAt: v.number(),
 		endedAt: v.optional(v.number()),
-	}).index('by_owner', ['ownerType', 'ownerId', 'endedAt']),
+		/** A guest's: hash of the booking's name, email and phone when the code was made, and the language of that page. */
+		contact: v.optional(v.string()),
+		locale: v.optional(messageLanguage),
+	}).index('by_owner', ['ownerType', 'ownerId', 'endedAt']).index('by_lineUserId', ['lineUserId', 'endedAt']),
 
 	/** One-time codes, stored as hashes only. */
 	lineLinkCodes: defineTable({
@@ -27,9 +31,11 @@ export const staffNotificationTables = {
 		createdAt: v.number(),
 		expiresAt: v.number(),
 		usedAt: v.optional(v.number()),
+		contact: v.optional(v.string()),
+		locale: v.optional(messageLanguage),
 	}).index('by_codeHash', ['codeHash']).index('by_owner', ['ownerType', 'ownerId']),
 
-	/** One staff message on its way, by LINE or email. Its words are kept only until the try ends. */
+	/** One staff message on its way, by LINE or email, or a guest's on LINE. Its words are kept only until the try ends. */
 	staffSends: defineTable({
 		jobId: v.id('notificationJobs'),
 		tryIndex: v.number(),
