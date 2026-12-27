@@ -96,7 +96,9 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	// During maintenance nothing moves; the tick picks it up afterwards.
 	if (!found || (found.state !== 'due' && found.state !== 'trying') || maintenancePaused()) return;
 	// No answer by now means none is coming: it may have gone out, so not on this app again.
-	const job: Job = { ...found, tries: found.tries.map((item) => item.state === 'sending' && now - item.at >= TRY_LIMIT_MS ? { ...item, state: 'unsure' as const, code: 'no_answer' } : item) };
+	const silent = (item: Tries[number]) => item.state === 'sending' && now - item.at >= TRY_LIMIT_MS;
+	for (const [index, item] of found.tries.entries()) if (silent(item)) await ADAPTERS[item.app]?.forget?.(ctx, jobId, index);
+	const job: Job = { ...found, tries: found.tries.map((item) => silent(item) ? { ...item, state: 'unsure' as const, code: 'no_answer' } : item) };
 	const row = await settingsRow(ctx);
 	if (!row?.on || job.createdAt < row.since) return await stopJob(ctx, job, 'stopped', now);
 	const refusal = await jobRefusal(ctx, job, now), about = refusal ? null : await aboutJob(ctx, job);

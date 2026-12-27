@@ -310,6 +310,18 @@ describe('the backup', () => {
 	});
 });
 
+it.each([['its worker is lost', ['whatsapp:send', 'whatsapp:settle']], ['everything planned is lost', ['']]] as const)('%s: what the message said goes once nobody waits for it any more', async (_name, lost) => {
+	const world = await whatsappResort(), { t, book, until, sends, states } = world;
+	await book({ status: 'confirmed', whatsappUpdates: yes });
+	await until(at(3, '08:30'), []);
+	await t.mutation(internal.notifications.run.step, { jobId: await dueNow(world) });
+	await t.run(async (ctx) => { for (const item of await ctx.db.system.query('_scheduled_functions').collect()) if (item.state.kind === 'pending' && lost.some((name) => item.name.includes(name))) await ctx.scheduler.cancel(item._id); });
+	expect(await sends()).toMatchObject([{ state: 'queued', filled: { values: { name: 'Sample Guest' } } }]);
+	await until(at(3, '14:00'), [9, 10, 11, 12, 13]);
+	expect((await sends())[0]).not.toHaveProperty('filled');
+	expect(await states()).toEqual(['trip sent whatsapp:no_answer email:sent']);
+});
+
 describe('one message is handed over once', () => {
 	it('a second worker, a second step and a second tick find nothing to do', async () => {
 		const { t, sends, texts, tick, until } = await tripSent();

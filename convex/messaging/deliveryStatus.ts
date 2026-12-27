@@ -174,7 +174,10 @@ export const apply = internalMutation({
     const unknownFailures: StatusUpdate[] = [];
     for (const update of updates.slice(0, DELIVERY_UPDATE_BATCH)) {
       if (update.kind === 'watermark') await applyWatermark(ctx, channel, update);
-      else if (!await applyStatus(ctx, channel, update) && update.status === 'failed') unknownFailures.push(update);
+      else if (!await applyStatus(ctx, channel, update) && update.status === 'failed') {
+        // Who it is about stays out of the job's arguments: the retry looks for the message only.
+        unknownFailures.push({ ...update, userId: undefined, waId: undefined });
+      }
     }
     // One bounded retry; ids from other apps on the same number never match and are then dropped.
     if (unknownFailures.length && !retried) {

@@ -30,6 +30,12 @@ async function needsEmail(ctx: QueryCtx, job: Job) {
 	return stay?.rangeOffer !== undefined;
 }
 
+/** The send of one of a job's tries. */
+async function sendOf(ctx: QueryCtx, jobId: Job['_id'], tryIndex: number) {
+	const sends = await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', jobId)).order('desc').take(10);
+	return sends.find((send) => send.tryIndex === tryIndex);
+}
+
 /** How long a send may take before we stop waiting for its answer: longer than its one request. */
 const SETTLE_MS = 2 * 60_000;
 
@@ -62,8 +68,11 @@ export const whatsapp: AppAdapter = {
 		await ctx.scheduler.runAfter(SETTLE_MS, internal.notifications.whatsapp.settle, { sendId });
 	},
 	gaveLink: async (ctx, jobId, tryIndex) => {
-		const sends = await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', jobId)).order('desc').take(10);
-		const text: TextId | undefined = textByName(sends.find((send) => send.tryIndex === tryIndex)?.text ?? '');
+		const text: TextId | undefined = textByName((await sendOf(ctx, jobId, tryIndex))?.text ?? '');
 		return text !== undefined && hasTripLink(text);
+	},
+	forget: async (ctx, jobId, tryIndex) => {
+		const send = await sendOf(ctx, jobId, tryIndex);
+		if (send?.filled) await ctx.db.patch(send._id, { filled: undefined });
 	},
 };

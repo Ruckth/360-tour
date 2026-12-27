@@ -211,6 +211,14 @@ it('retries a failure that beat its row once, then drops ids that never appear',
   expect(await retries()).toHaveLength(1);
 });
 
+it('keeps the guest’s number and WhatsApp id out of the retry’s arguments', async () => {
+  const t = createHarness(convexTest);
+  await post(t, 'whatsapp', waStatuses({ id: 'wamid.late', status: 'failed', recipient_id: '66810000001', recipient_user_id: 'TH.sampleuser', errors: [{ code: 131026 }] }));
+  const args = JSON.stringify((await t.run(ctx => ctx.db.system.query('_scheduled_functions').collect())).filter(row => row.name === 'messaging/deliveryStatus:apply').map(row => row.args));
+  expect(args).toContain('wamid.late');
+  expect(args).not.toMatch(/66810000001|TH\.sampleuser/);
+});
+
 it('records holding-reply ids without linking the turn, so their failure never rejects the answer', async () => {
   const { t, event, sessionId } = await sentWhatsAppReply();
   await t.mutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: 1, providerMessageIds: ['wamid.hold'] });
