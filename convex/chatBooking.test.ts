@@ -360,14 +360,13 @@ describe("AI chat booking through generateReply", () => {
   it("forces a text reply when the model keeps calling tools", async () => {
     const { t, sessionId } = await setup("whatsapp");
     const toolCall = () => aiResponse(null, [{ name: "list_properties" }]);
-    let finalRequestTools: unknown;
+    const mayCall: unknown[] = [];
     await runWithAi([toolCall(), toolCall(), toolCall(), toolCall(), aiResponse("Here are our villas. [[ANSWERED]]")], async () => {
       const result = await generateTestReply(t, { sessionId, userMessage: "villas?", channel: "whatsapp" });
-      const calls = vi.mocked(fetch).mock.calls;
-      finalRequestTools = JSON.parse(String(calls[calls.length - 1][1]?.body)).tools;
+      mayCall.push(...vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)).tool_choice));
       expect(result.response).toBe("Here are our villas.");
     });
-    expect(finalRequestTools).toBeUndefined();
+    expect(mayCall).toEqual(["auto", "auto", "auto", "auto", "none"]);
   });
 
   it("does not offer booking tools in web chat", async () => {

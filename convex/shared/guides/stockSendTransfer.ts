@@ -1,3 +1,4 @@
+import { GUIDE_LIST } from "./list";
 import type { Guide, GuideStep, Target } from "./types";
 
 const TRANSFERS = "Commerce.stock.transfers";
@@ -38,13 +39,13 @@ const quantity: GuideStep = {
 
 export const stockSendTransfer: Guide = {
   id: "stock.send_transfer",
-  title: { en: "Send stock to another branch", th: "โอนสต็อกไปสาขาอื่น" },
-  use: "Creating a branch stock transfer, picking items and quantities, and dispatching it so the other branch can receive it, or saving a draft first.",
+  title: GUIDE_LIST["stock.send_transfer"].title,
+  use: "stock for another branch",
   words: "transfer send branch dispatch move stock in transit draft โอนสต็อก ส่งของ ย้ายสาขา ร่าง",
   who: { en: "Staff with the Requester and Buyer roles in Stock", th: "พนักงานที่มีสิทธิ์ Requester และ Buyer ในสต็อก" },
   scene: "stock-transfers",
   screens: ["computer", "phone"],
-  page: { href: "/admin/stock/expansion", there: newTransferBtn },
+  page: { href: GUIDE_LIST["stock.send_transfer"].page, there: newTransferBtn },
   steps: [
     open,
     pick,

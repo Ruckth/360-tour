@@ -135,7 +135,7 @@ it('never writes from a draft: anything but a look-up is left to the real turn',
 });
 
 it('answers the normal way when the draft failed', async () => {
-  replies = [{ status: 500 }, { content: 'Check-in is flexible.' }];
+  replies = [{ status: 400 }, { content: 'Check-in is flexible.' }];
   await say('m1', 'Tell me about arriving late at night');
   await wait(0);
   expect((await byKey('m1')).draft).toMatchObject({ state: 'dropped' });

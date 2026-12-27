@@ -28,7 +28,7 @@ function Content({ guide, start, from, onUse }: { guide: Guide; start?: number; 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-2.5 pl-4 pr-12 pointer-coarse:pr-14">
         <div className="min-w-0 flex-1">
           <DialogTitle className="text-base leading-snug">{guide.title[language]}</DialogTitle>
-          <DialogDescription className={cn("text-xs", !guide.who && "sr-only")}>{guide.who ? `${GUIDE_TEXT.who[language]} ${guide.who[language]}` : GUIDE_TEXT.wait[language]}</DialogDescription>
+          <DialogDescription className="text-xs">{GUIDE_TEXT.wait[language]}{guide.who ? ` ${GUIDE_TEXT.who[language]} ${guide.who[language]}` : null}</DialogDescription>
         </div>
         <GuideTools {...tools} compact={narrow} />
       </div>
