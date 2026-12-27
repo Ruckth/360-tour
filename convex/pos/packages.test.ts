@@ -212,6 +212,31 @@ describe('using a session', () => {
     expect(await s.start(row.orderId)).toMatchObject({ status: 'refused', code: 'coverage_changed' });
   });
 
+  it('checks again at payment whose package it is and that it has not ended', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const [passed, ending] = [await s.sellPackage(mia), await s.sellPackage(mia)];
+    const bills = [await s.visitBill(await s.visit(mia)), await s.visitBill(await s.visit(mia))];
+    await s.use(bills[0].lineId, passed.grantId);
+    await s.use(bills[1].lineId, ending.grantId);
+    await s.edit(passed.grantId, { kind: 'transfer', input: { customerId: await s.guest('Noi'), consent: 'Yes' } });
+    expect(await s.start(bills[0].orderId)).toMatchObject({ status: 'refused', code: 'coverage_changed' });
+    // The first moment after the last day.
+    s.at((await s.grant(ending.grantId)).expiresAt);
+    expect(await s.start(bills[1].orderId)).toMatchObject({ status: 'refused', code: 'coverage_changed' });
+    expect([(await s.grant(passed.grantId)).used, (await s.grant(ending.grantId)).used]).toEqual([0, 0]);
+  });
+
+  it('is not taken on a bill that charges the stay', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { grantId } = await s.sellPackage(mia);
+    const row = await s.visitBill(await s.visit(mia));
+    await s.t.run(ctx => ctx.db.insert('orderLines', { orderId: row.orderId, kind: 'room', name: 'Villa', qty: 1, unitPrice: 100_00, catalogUnitPrice: 100_00, currency: 'THB', createdAt: 1 }));
+    expect((await s.offered(row.orderId)).block).toBe('roomStay');
+    await expect(s.use(row.lineId, grantId)).rejects.toMatchObject(refusal('PACKAGE_NOT_ALLOWED'));
+  });
+
   it('asks who a visit without a guest is for, and links them', async () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia');
@@ -407,6 +432,23 @@ describe('changes to a sold package', () => {
     const { grantId } = await s.sellPackage(await s.guest('Mia'), { allowTransfer: false });
     expect((await s.packageSheet(grantId))!.edits.map(edit => edit.kind)).not.toContain('transfer');
     await expect(s.edit(grantId, { kind: 'transfer', input: { customerId: await s.guest('Noi'), consent: 'Yes' } })).rejects.toMatchObject(refusal('ADJUSTMENT_CLOSED'));
+  });
+
+  it('passes on only to a guest this person may open', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia'), noi = await s.guest('Noi');
+    const { grantId } = await s.sellPackage(mia);
+    s.at(NOON + DAY);
+    await s.t.run(async ctx => {
+      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'manager@example.com')).unique())!;
+      await ctx.db.patch(grant._id, { customerAccess: CUSTOMER_PERMISSIONS.filter(key => key !== 'openAll') });
+    });
+    // Mia comes today, so this manager may open her; Noi doesn't.
+    s.at(NOON + DAY);
+    await s.visit(mia);
+    const pass = s.edit(grantId, { kind: 'transfer', input: { customerId: noi, consent: 'Yes' } }, s.manager);
+    await expect(pass).rejects.toMatchObject(refusal('customer_unavailable'));
+    expect((await s.grant(grantId)).ownerId).toBe(mia);
   });
 
   it('adds the paused days to the last day', async () => {
