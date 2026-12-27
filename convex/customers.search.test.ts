@@ -80,8 +80,10 @@ async function setMetrics(ctx: MutationCtx, customerId: Id<'customers'>, fields:
 
 async function setUnpaidBills(ctx: MutationCtx, customerId: Id<'customers'>, bills: number) {
 	const row = await ctx.db.query('customerChase').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique();
-	if (row) await ctx.db.patch(row._id, { bills, balance: bills * 100000 });
-	else await ctx.db.insert('customerChase', { customerId, active: true, stale: false, computedAt: 1, partial: false, balance: bills * 100000, bills, expiring: 0, followUps: 0 });
+	// As refreshChase writes it: a row with a bill has a due date.
+	const fields = { bills, balance: bills * 100000, balanceDue: bills ? TODAY : undefined };
+	if (row) await ctx.db.patch(row._id, fields);
+	else await ctx.db.insert('customerChase', { customerId, active: true, stale: false, computedAt: 1, partial: false, expiring: 0, followUps: 0, ...fields });
 }
 
 const consent = (ctx: MutationCtx, customerId: Id<'customers'>, channel: ConsentChannel, granted: boolean, at: number) =>

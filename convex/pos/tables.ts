@@ -77,6 +77,9 @@ const orderPaymentFields = {
 
 // Owned by pos; assembled only by convex/schema.ts.
 export const posTables = {
+	/** One row per list backfill that has finished, by name. */
+	listBackfills: defineTable({ name: v.literal('returnedOrders') }).index('by_name', ['name']),
+
   staffApprovalRequests: defineTable(v.union(
     v.object({
       ...orderApprovalFields,
@@ -137,6 +140,8 @@ export const posTables = {
 		returnedTotal: v.optional(v.number()),
 		/** Return items: Σ saleSnapshot.returnedAmount over this receipt's rows, written only from an exact sum. Absent: read the rows. */
 		rowReturnedTotal: v.optional(v.number()),
+		/** Money came back or a return completed: the Returned list's own index (pos/private/returnedOrders). */
+		returned: v.optional(v.boolean()),
 
 
 		/** The reusable customer (payer) this order is for, if any. Not the booking's guest. */
@@ -222,6 +227,7 @@ export const posTables = {
 		// The orders list: orders with items by status, newest change first. Status is a range so
 
 		.index('by_hasItems_and_status_and_updatedAt', ['hasItems', 'status', 'updatedAt'])
+		.index('by_hasItems_and_status_and_returned_and_updatedAt', ['hasItems', 'status', 'returned', 'updatedAt'])
 		.index('by_orderNumber', ['orderNumber'])
 		.index('by_receiptNumber', ['receiptNumber'])
 		.index('by_bookingId_and_status', ['bookingId', 'status'])

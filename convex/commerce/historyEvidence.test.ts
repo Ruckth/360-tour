@@ -341,7 +341,7 @@ it('commits a manager stock recount through the shared helper once, with one mov
         apply: async ({ revisionAfter, recordedAt, sourceKey, reasonCode }) => {
           reserveWrites(ctx, 2);
           await ctx.db.patch(stockId, { onHand: 3, revision: revisionAfter });
-          const id = await ctx.db.insert('stockMovements', {
+          const id = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
             branchId, variantId: stock.variantId, before: 2, after: 3, delta: 1, kind: 'adjust',
             reason: reasonCode, actor: 'Manager', createdAt: recordedAt, sourceKey,
           });

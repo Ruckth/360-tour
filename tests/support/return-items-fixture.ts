@@ -82,7 +82,7 @@ export async function product(ctx: MutationCtx, item: Awaited<ReturnType<typeof 
     productId: item.productId, optionValueIds: [], label: 'Robe', price, status: 'active', revision: 0,
   });
   const stockId = await ctx.db.insert('stockLevels', { ...item, variantId, onHand: 2, revision: 1 });
-  const movementId = await ctx.db.insert('stockMovements', {
+  const movementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
     branchId: item.branchId, variantId, delta: -1, before: 3, after: 2, kind: handover ? 'room_bill' : 'sale',
     sourceKey: 'sale', actor: 'cashier', createdAt: now,
   });

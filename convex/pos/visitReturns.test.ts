@@ -106,7 +106,7 @@ async function retail(ctx: MutationCtx, orderId: Id<'orders'>, count: number) {
       productId, optionValueIds: [], label: 'Robe', price: 100, status: 'active', revision: 0,
     });
     const stockId = await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 0, revision: 1 });
-    const movement = await ctx.db.insert('stockMovements', {
+    const movement = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId, variantId, delta: -1, before: 1, after: 0, kind: 'sale', sourceKey: `robe:${index}`, actor: 'owner', createdAt: now,
     });
     const lineId = await line(ctx, orderId, 'product', 100, {
