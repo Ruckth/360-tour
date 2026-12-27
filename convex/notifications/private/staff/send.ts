@@ -2,7 +2,7 @@
 import { internal } from '../../../_generated/api';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
-import { finishTry, jobRefusal } from '../../model';
+import { finishTry, jobRefusal, noteAttempt } from '../../model';
 import type { Content } from '../content';
 import { LINE_TEXT_MAX } from '../../../shared/lineQuota';
 import { normalizeEmail } from '../../../shared/validation';
@@ -62,6 +62,8 @@ export async function claimStaffSend(ctx: MutationCtx, sendId: Id<'staffSends'>,
 		await end(ctx, send, attempt ? { state: 'unsure', code: 'no_answer' } : { state: 'failed', code: refusal ?? 'off' });
 		return null;
 	}
+	// What a guest hears by it, as whoever has the appointment now; an earlier attempt with no answer may have arrived.
+	if (job.audience === 'guest') await noteAttempt(ctx, job._id, send.tryIndex, { lost: attempt > 0, again: true }, now);
 	await ctx.db.patch(sendId, { state: 'sending', attempts: attempt + 1 });
 	await ctx.scheduler.runAfter(LEASE_MS, internal.notifications.staffSend.recover, { sendId, attempt: attempt + 1 });
 	return { send: { ...send, attempts: attempt + 1 }, message: job.message, audience: job.audience };

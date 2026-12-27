@@ -19,13 +19,9 @@ export function readEnv(name: EnvName): string | undefined {
   return process.env[name];
 }
 
-/**
- * The key one use of the AI needs. Claude answers a use only when that use's own model setting names a Claude model;
- * a stored Claude key alone changes nothing.
- */
-export function aiKeyName(use: 'guest' | 'staff'): 'ANTHROPIC_API_KEY' | 'AI_API_KEY' {
-  const model = readEnv(use === 'guest' ? 'AI_GUEST_MODEL' : 'AI_STAFF_MODEL')?.trim();
-  return model?.startsWith('claude-') ? 'ANTHROPIC_API_KEY' : 'AI_API_KEY';
+/** Per-provider variables of the AI (settings/aiProviders): `<PROVIDER>_API_KEY` and `<PROVIDER>_BASE_URL`. */
+export function aiProviderEnv(provider: string, key: 'API_KEY' | 'BASE_URL'): string | undefined {
+  return process.env[`${provider.toUpperCase()}_${key}`];
 }
 
 /** Per-channel variables: `<CHANNEL>_APP_SECRET`, `<CHANNEL>_GRAPH_API_VERSION` and `<CHANNEL>_VERIFY_TOKEN`. */

@@ -51,7 +51,7 @@ type DeliverySummary = {
 
 export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>) {
     const latest = await Promise.all(recipients.map(recipient => latestConfirmation(ctx, booking, recipient)));
-    const told = [false, await staffTold(ctx, booking._id)];
+    const told = [null, await staffTold(ctx, booking._id)];
     return latest.flatMap(({ row, message }, index): DeliverySummary[] => {
         const recipient = recipients[index];
         // Another app told them, so an email that failed is nothing to send again.
@@ -60,7 +60,8 @@ export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>)
         if (message && inHand(message)) return [{ recipient, status: 'queued' }];
         if (recipient === 'guest' && !booking.guestEmail) return [];
         // Staff were told in its place: nothing is missing.
-        if (recipient === 'owner' && told[index]) return [];
+        if (recipient === 'owner' && told[index] === 'sent') return [];
+        if (recipient === 'owner' && told[index] === 'coming') return [{ recipient, status: 'queued' }];
         return [{ recipient, status: hasUntrackedConfirmation(booking) ? 'unknown' : 'unsent' }];
     });
 }

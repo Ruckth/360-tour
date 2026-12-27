@@ -34,12 +34,16 @@ export async function staffConfig(ctx: Pick<QueryCtx, 'db'>) {
 	return row?.on ? { config: configFrom(row.config, BOOKING_RULE_DEFAULTS), since: row.since } : null;
 }
 
-/** Whether some app the owner allows can reach this person with this message. */
-export function canReach(config: NotificationConfig, message: MessageId, one: Recipient) {
-	const plan = config.messages[message].plan ?? config.usual.staff, uses = (app: 'line' | 'email') => config.allowed[app] && plan.use[app] !== 'never';
-	return (uses('line') && one.line !== undefined && resolveLineAccount(one.line.accountId, runtimeEnv()).ok)
-		|| (uses('email') && one.email !== undefined && Boolean(readEnv('RESEND_API_KEY') && readEnv('EMAIL_FROM')));
+/** Whether the owner allows this app for this message, and it can reach this person on it. */
+export function canUse(config: NotificationConfig, message: MessageId, one: Recipient, app: 'line' | 'email') {
+	const plan = config.messages[message].plan ?? config.usual.staff;
+	if (!config.allowed[app] || plan.use[app] === 'never') return false;
+	return app === 'line'
+		? one.line !== undefined && resolveLineAccount(one.line.accountId, runtimeEnv()).ok
+		: one.email !== undefined && Boolean(readEnv('RESEND_API_KEY') && readEnv('EMAIL_FROM'));
 }
+
+export const canReach = (config: NotificationConfig, message: MessageId, one: Recipient) => canUse(config, message, one, 'line') || canUse(config, message, one, 'email');
 
 type Given = { subject: string; key: string; message: Message; about: StaffAbout; locale: Recipient['locale']; last: number };
 
@@ -58,9 +62,14 @@ export async function makeStaffJob(ctx: MutationCtx, { subject, key, message, ab
 const subjectJobs = (ctx: Pick<QueryCtx, 'db'>, subject: string) =>
 	ctx.db.query('notificationJobs').withIndex('by_subjectType_and_subjectId', (q) => q.eq('subjectType', 'day').eq('subjectId', subject)).take(200);
 
-/** Whether someone who stands for the owner's inbox was told of this stay (or is about to be), instead of its email. */
-export async function staffTold(ctx: Pick<QueryCtx, 'db'>, bookingId: Id<'bookings'>) {
-	return (await subjectJobs(ctx, bookingId)).some((job) => job.message === 'newb' && job.staff?.standsIn);
+/**
+ * What became of telling someone who stands for the owner's inbox about this stay: they have it, it is on its
+ * way, or (null) nobody has it, and the booking offers the owner's email.
+ */
+export async function staffTold(ctx: Pick<QueryCtx, 'db'>, bookingId: Id<'bookings'>): Promise<'sent' | 'coming' | null> {
+	const theirs = (await subjectJobs(ctx, bookingId)).filter((job) => job.message === 'newb' && job.staff?.standsIn);
+	if (theirs.some((job) => job.state === 'sent')) return 'sent';
+	return theirs.some((job) => job.state === 'due' || job.state === 'trying' || job.state === 'held') ? 'coming' : null;
 }
 
 /** The people who can be told this message now. */
@@ -69,15 +78,27 @@ async function audience(ctx: MutationCtx, config: NotificationConfig, message: M
 	return setting.on ? (await chosen(ctx, setting.people)).filter((one) => canReach(config, message, one)) : [];
 }
 
+/**
+ * Tells the chosen people of a new stay; true when that replaces the owner's email. A person whose own address
+ * is the owner's inbox never gets a staff email: theirs is the owner's usual one, with its retries and "Send
+ * again". LINE goes first when they have it, and the usual email only when LINE didn't get there (fallback.ts).
+ */
 async function stayBooked(ctx: MutationCtx, config: NotificationConfig, bookingId: Id<'bookings'>, now: number) {
-	const stay = await ctx.db.get(bookingId), people = stay ? await audience(ctx, config, 'newb') : [];
+	const stay = await ctx.db.get(bookingId), setting = config.messages.newb;
+	if (!stay || !setting.on) return false;
 	const address = normalizeEmail(ownerNotificationEmail(await getEffectiveSettings(ctx)) ?? '');
+	const isInbox = (one: Recipient) => one.email !== undefined && normalizeEmail(one.email) === address;
+	const people = await chosen(ctx, setting.people);
+	const emailAlways = config.allowed.email && (setting.plan ?? config.usual.staff).use.email === 'every';
+	// The usual email goes at once: then nobody else stands in for it.
+	const atOnce = people.some((one) => isInbox(one) && (emailAlways || !canUse(config, 'newb', one, 'line')));
 	let replaces = false;
 	for (const one of people) {
-		const inbox = one.email !== undefined && normalizeEmail(one.email) === address;
-		const standsIn = one.owner || inbox;
+		const inbox = isInbox(one);
+		if (!canUse(config, 'newb', one, 'line') && (inbox || !canUse(config, 'newb', one, 'email'))) continue;
+		const standsIn = !atOnce && (one.owner || inbox);
 		replaces ||= standsIn;
-		await makeStaffJob(ctx, { subject: bookingId, key: `stay:${bookingId}:${stay!.revision ?? 0}`, message: 'newb', about: { to: one.ref, bookingId, standsIn, inbox }, locale: one.locale, last: now + 2 * DAY_MS }, now);
+		await makeStaffJob(ctx, { subject: bookingId, key: `stay:${bookingId}:${stay.revision ?? 0}`, message: 'newb', about: { to: one.ref, bookingId, standsIn, inbox }, locale: one.locale, last: now + 2 * DAY_MS }, now);
 	}
 	return replaces;
 }

@@ -66,13 +66,15 @@ export async function aboutStaff(ctx: MutationCtx, job: Job): Promise<About | nu
 	if (!one) return null;
 	// Today's alert already reaches the owner's inbox.
 	const owner = job.message === 'help' ? normalizeEmail(ownerNotificationEmail(await getEffectiveSettings(ctx)) ?? '') : '';
-	const email = one.email && normalizeEmail(one.email) !== owner ? one.email : undefined;
+	// Nor a second email about a stay to the person who has that inbox: theirs is the owner's usual one.
+	const usual = job.message === 'newb' && job.staff?.bookingId !== undefined && job.staff.inbox;
+	const email = one.email && !usual && normalizeEmail(one.email) !== owner ? one.email : undefined;
 	const at = job.staff?.day ? fromResortClock(Date.parse(`${job.staff.day}T00:00:00Z`)) : resortDateTime(dayOf(Date.now()), '00:00');
 	return {
 		person: { name: one.name, locale: one.locale, ...(email ? { email } : {}) },
 		happening: { booked: resortClock(job.createdAt), start: resortClock(at), end: resortClock(at) },
 		locale: () => one.locale,
-		gatherUntil: async () => null, gather: async (_ctx, row) => row,
+		gather: async (_ctx, row) => row,
 		link: async () => ({ tripGrantId: undefined, tripLink: undefined }),
 		content: (ctx, row) => content(ctx, row, one.locale),
 		sending: async () => {},

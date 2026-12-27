@@ -14,7 +14,7 @@ import { stockError, stockText } from './stockLedger';
 /**
  * Changing the company's stock cost method after the Revenue Department approved it (Revenue Code §65 bis (6)), and
  * cancelling that change before it starts. The operator command (stockValuation.changeMethod) and the Ask AI task
- * (concierge/staffTasks/tasks/changeCostMethod.ts) both write through here, as the real person who did it.
+ * (./aiTasks/changeCostMethod.ts) both write through here, as the real person who did it.
  */
 
 type Costing = NonNullable<CommerceSettings['stockCosting']>;

@@ -5,7 +5,7 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDateTime } from "@/shared/format/dates";
-import { comingWords, reasonWords, tryWords } from "./words";
+import { comingWords, endWords, reasonWords, tryWords } from "./words";
 
 /** The guest emails of today's kind, as staff know them. */
 const EMAIL_KINDS = {
@@ -52,8 +52,8 @@ export function SubjectMessages({ subjectType, subjectId }: { subjectType: "stay
                 <p className="font-medium">{MESSAGE_NAMES[job.message]}</p>
                 {told ? null : (
                   <p className={`break-words ${tone}`}>
-                    {STATES[job.state]}
-                    {job.state === "skipped" && job.reason ? `: ${reasonWords(job.reason)}` : ""}
+                    {endWords(job) || STATES[job.state]}
+                    {!endWords(job) && (job.state === "skipped" || job.state === "failed") && job.reason ? `: ${reasonWords(job.reason)}` : ""}
                     {job.state === "due" || job.state === "held" ? ` · due ${staffDateTime(job.at)}` : ""}
                   </p>
                 )}

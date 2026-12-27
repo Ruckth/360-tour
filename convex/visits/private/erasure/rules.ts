@@ -79,7 +79,7 @@ export const ERASURE_RULES = {
   lineLinks: { parents: [['ownerId', 'bookings']], drop: true },
   lineLinkCodes: { parents: [['ownerId', 'bookings']], drop: true },
   // Who it was for can be a phone or an email; what went out and when stays.
-  notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments'], ['subjectId', 'conversations']], erase: ['person', 'tripLink'] },
+  notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments'], ['subjectId', 'conversations']], erase: ['person', 'tripLink', 'covers[].who', 'told[].who'] },
   tripLinkGrants: { ...byBooking, drop: true },
 
   customerFiles: { ...byCustomer, drop: true },
@@ -145,6 +145,7 @@ export const ERASURE_RULES = {
 
   staffAssistantThreads: { text: ['title'] },
   staffAssistantMessages: { text: ['text', 'choices[]'] },
+  staffAssistantWords: { text: ['text'] },
   staffTaskChanges: { text: ['input.args', 'input.undo.reason', 'input.undo.targets[].before', 'card.typedValue', 'card.rows[].value.text', 'card.rows[].before.text', 'refusal', 'cancelReason', 'outcome.reason', 'result.rows[].value.text', 'result.rows[].before.text', 'progress.rows[].value.text', 'progress.rows[].before.text', 'undo.reason', 'undo.targets[].before'] },
   staffDays: { text: ['note', 'breaks[].label'] },
   staffTimeOff: { text: ['label'] },

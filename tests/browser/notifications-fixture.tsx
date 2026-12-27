@@ -36,16 +36,21 @@ import "@/app.css";
  *   desk=no                        the person doesn't see bookings here
  *   twins=1                        two guests with the same name
  *   times=crowded                  two messages about the arrival set to one moment
- *   whatsapp=connected|waiting|ready|on|refused|unread|sitemissing
+ *   whatsapp=connected|waiting|ready|on|refused|unread|sitemissing|unknown|stale|some|nottaken
  *                                  how far WhatsApp is (not set up by default). `on`: also turned on. `refused`: on,
  *                                  with one text refused and one changed at Meta. `unread`: on, but Meta refused the key
- *                                  at the last look. `sitemissing`: connected, without the website's address
- *   meta=silent                    Meta never answers a check
+ *                                  at the last look. `sitemissing`: connected, without the website's address.
+ *                                  `unknown`: the texts were sent, but Meta refused the key and never told us anything.
+ *                                  `stale`: on, but Meta last answered 3 days ago. `some`: on, with one English text
+ *                                  approved, the German ones refused and the others waiting. `nottaken`: on, and Meta
+ *                                  did not take two texts, so they can be sent again
+ *   meta=silent|refuses            Meta never answers a check; or it does not take a text that is sent again
  *   unsure=1                       a message nobody can tell the fate of (`only`: no others)
  *   line=ready|on|low|out|noid     the resort's LINE is set up. `on`: also turned on. `low`, `out`: on, with few or no free
  *                                  messages left. `noid`: the resort's LINE ID is missing
  *   ended=1                        the stay's LINE updates ended, as its contact changed
  *   staff=failed                   staff messages that didn't arrive
+ *   news=1                         a guest to tell that their appointment is on again, and one who knew of it
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
  */
@@ -82,11 +87,15 @@ const crowded = () => {
 /* WhatsApp: our real texts, on a Meta that only this page knows. */
 type TextState = "no_site" | "not_sent" | "waiting" | "approved" | "refused" | "changed";
 const stage = params.get("whatsapp") ?? "none";
-const turnedOn = ["on", "refused", "unread"].includes(stage), texted = turnedOn || stage === "waiting" || stage === "ready";
+const turnedOn = ["on", "refused", "unread", "stale", "some", "nottaken"].includes(stage), texted = turnedOn || stage === "waiting" || stage === "ready";
+const NOT_TAKEN = "meta_2388043";
 const whatsapp = {
-  askedAt: texted ? at(-1, "09:30") : null, readAt: texted ? at(0, "09:12") : null, checks: 0, readCode: stage === "unread" ? "no_access" : null,
+  askedAt: texted ? at(-5, "09:30") : stage === "unknown" ? at(0, "09:30") : null, readAt: texted ? at(stage === "stale" ? -3 : 0, "09:12") : null, checks: 0,
+  readCode: stage === "unread" || stage === "unknown" ? "no_access" : stage === "stale" ? "no_answer" : null,
   states: ALL_TEXTS.map(({ id, language }) => {
     const text: Text = TEXTS[id];
+    if (stage === "some") return id === "stay_confirmed" && language === "en" ? { state: "approved" as TextState, code: null as string | null } : language === "de" ? { state: "refused" as TextState, code: "promotional" } : { state: "waiting" as TextState, code: null };
+    if (stage === "nottaken" && id === "stay_after" && language !== "en") return { state: "refused" as TextState, code: NOT_TAKEN };
     if (stage === "refused" && id === "stay_after" && language === "de") return { state: "refused" as TextState, code: "promotional" as string | null };
     if (stage === "refused" && id === "stay_leave" && language === "fr") return { state: "changed" as TextState, code: null };
     if (stage === "sitemissing" && (text.button === "trip" || text.button === "pay")) return { state: "no_site" as TextState, code: null };
@@ -97,7 +106,7 @@ const lineStage = params.get("line") ?? "none";
 const lineSetUp = lineStage !== "none", lineOn = ["on", "low", "out"].includes(lineStage);
 const lineLeft = lineStage === "low" ? 12 : lineStage === "out" ? 0 : 212;
 const whatsappKeys = stage !== "none";
-const whatsappCode = () => !whatsappKeys ? "not_set_up" : whatsapp.askedAt === null ? "texts_not_sent" : whatsapp.states.some(({ state }) => state === "approved") ? null : "texts_not_approved";
+const whatsappCode = () => !whatsappKeys ? "not_set_up" : whatsapp.askedAt === null ? "texts_not_sent" : whatsapp.readAt === null ? "texts_not_known" : Date.now() - whatsapp.readAt > 48 * 3_600_000 ? "texts_not_read" : whatsapp.states.some(({ state }) => state === "approved") ? null : "texts_not_approved";
 const overview = () => ({
   code: whatsappCode(), keys: whatsappKeys, askedAt: whatsapp.askedAt, readAt: whatsapp.readAt, readCode: whatsapp.readCode,
   checkedAt: whatsapp.askedAt === null ? null : (whatsapp.readAt ?? whatsapp.askedAt) + whatsapp.checks,
@@ -114,7 +123,7 @@ const overview = () => ({
 function askMeta(index = 0) {
   const next = whatsapp.states.findIndex(({ state }, i) => i >= index && state === "not_sent");
   if (next < 0) return;
-  whatsapp.states[next] = { state: "waiting", code: null };
+  whatsapp.states[next] = params.get("meta") === "refuses" ? { state: "refused", code: NOT_TAKEN } : { state: "waiting", code: null };
   if (next % 6 === 0) notifyFixtureStore();
   window.setTimeout(() => { askMeta(next + 1); notifyFixtureStore(); }, 15);
 }
@@ -160,7 +169,7 @@ const contacts = [
   { id: "failed-1", message: "arrive", bookingId: "stay-2", guestName: guest("Sam Porter"), contactAt: at(0, "15:00"), phone: "+66810000002", email: "sam@example.com" },
   { id: "failed-2", message: "confirmed", bookingId: "stay-3", guestName: guest("Lee Marsh"), contactAt: at(1, "09:00"), phone: null, email: null },
   { id: "failed-3", message: "remind", bookingId: null, appointmentId: "visit-1", appointments: [{ appointmentId: "visit-1", service: "Aroma massage", start: at(1, "14:00") }], guestName: guest("Priya Stone"), contactAt: at(1, "10:00"), phone: "+66810000003", email: "priya@example.com" },
-].map((row) => ({ person: row.id, state: "failed", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
+].map((row) => ({ person: row.id, state: "failed", reason: null as string | null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
 const unsure = !params.has("unsure") ? [] : [
   { id: "unsure-1", person: "unsure-1", message: "arrive", state: "unsure", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "fr", contactAt: at(0, "14:00"), contacted: null, last: null, tries: [{ app: "whatsapp", at: at(0, "09:00"), state: "unsure", code: "no_answer" }], bookingId: "stay-6", guestName: guest("Mia Laurent"), checkIn: today, checkOut: addDaysIso(today, 3), phone: "+66810000006", email: "mia@example.com" },
   { id: "unsure-2", person: "unsure-2", message: "remind", state: "unsure", reason: null, at: at(0, "09:30"), createdAt: 0, locale: "de", contactAt: at(0, "16:00"), contacted: null, last: null, tries: [{ app: "whatsapp", at: at(0, "09:30"), state: "unsure", code: "no_answer" }], bookingId: null, appointmentId: "visit-2", appointments: [{ appointmentId: "visit-2", service: "Thai massage", start: at(1, "11:00") }], guestName: guest("Jonas Berg"), phone: "+66810000007", email: null },
@@ -171,6 +180,7 @@ const emails = [
   { id: "mail-2", kind: "owner_confirmed", message: null, sourceId: "stay-4", bookingId: "stay-4", guestName: guest("Kim Rowe"), checkIn: addDaysIso(today, 9), recipient: "owner@example.com", issue: "The email did not go out.", attempts: 4, endedAt: at(-1, "18:00"), canResend: true, needsProviderCheck: false, lastResend: null },
 ];
 const stuck = [{ id: "stuck-1", message: "changed", state: "due", reason: null, at: at(0, "08:00"), createdAt: 0, locale: "en", contactAt: null, contacted: null, last: null, tries: [] as object[], person: "stuck-1", bookingId: "stay-5", guestName: guest("Ari Lane"), phone: "+66810000004", email: null }];
+if (params.has("news")) contacts.push({ ...contacts[2]!, id: "failed-4", person: "failed-4", message: "booked", reason: "off", guestName: guest("Mika Dale"), tries: [] });
 const state = { stuck: only ? [] : [...stuck], held: [...held], contacts: only ? [] : [...contacts], unsure: [...unsure], emails: only ? [] : [...emails], tests: [] as unknown[], whatsappTests: [] as unknown[] };
 
 const sent = (app: string, days: number, time: string, result = "sent") => ({ app, at: at(days, time), state: result, code: null });
@@ -179,7 +189,7 @@ const job = (id: string, message: string, days: number, time: string, patch: obj
 function forSubject({ subjectType }: { subjectType: string }) {
   if (subjectType === "appointment") return {
     on: true, paused: false, messagesOff: false, emails: [],
-    messages: [job("a1", "booked", -1, "11:05")],
+    messages: [params.has("news") ? job("a1", "booked", -1, "11:05", { state: "skipped", reason: "unchanged", tries: [] }) : job("a1", "booked", -1, "11:05")],
     coming: [{ message: "remind", at: at(1, "10:00"), planned: at(1, "10:00"), note: null, instead: null }, { message: "remind", at: at(2, "12:00"), planned: at(2, "12:00"), note: null, instead: null }],
   };
   return {
@@ -274,9 +284,9 @@ registerFixtureFunctions({
       state.stuck = state.stuck.filter((row) => row.id !== id);
     },
     "notifications/whatsapp:askApproval": () => {
-      if (whatsapp.askedAt !== null && Date.now() - whatsapp.askedAt < 5 * 60_000) throw refused("The texts are on their way to Meta. Try again in 5 minutes.");
-      whatsapp.askedAt = Date.now();
-      window.setTimeout(() => { askMeta(); notifyFixtureStore(); }, 400);
+      if (whatsapp.askedAt !== null && whatsapp.readCode === null && Date.now() - whatsapp.askedAt < 5 * 60_000) throw refused("The texts are on their way to Meta. Try again in 5 minutes.");
+      Object.assign(whatsapp, { askedAt: Date.now(), readCode: null, states: whatsapp.states.map((text) => text.code?.startsWith("meta_") ? { state: "not_sent", code: null } : text) });
+      window.setTimeout(() => { whatsapp.readAt = Date.now(); askMeta(); notifyFixtureStore(); }, 400);
     },
     "notifications/whatsapp:readAgain": () => {
       if (params.get("meta") === "silent") return;

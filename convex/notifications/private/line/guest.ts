@@ -5,7 +5,7 @@ import { maintenancePaused } from '../../../lib/maintenance';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
 import { sameGuest } from '../../../shared/notifications/appointment';
 import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../../shared/lineQuota';
-import { appointmentStay, coveredNow, finishTry, jobAppointment, jobRefusal, jobStay } from '../../model';
+import { appointmentStay, coveredNow, finishTry, isAppointmentNews, jobAppointment, jobRefusal, jobStay, listsRight } from '../../model';
 import { settingsRow } from '../settingsRow';
 import type { Content } from '../content';
 import { APPOINTMENT_COPY, STAY_COPY } from '../copy';
@@ -17,7 +17,7 @@ type Read = Pick<QueryCtx, 'db'>;
 type Job = Doc<'notificationJobs'>;
 type Stay = Doc<'bookings'>;
 type Record = Stay | Doc<'appointments'>;
-type Refusal = 'not_linked' | 'guest_changed' | 'guest_stopped' | 'not_set_up' | 'no_text';
+type Refusal = 'not_linked' | 'guest_changed' | 'guest_stopped' | 'not_set_up' | 'email_only';
 export type GuestLine = { ok: true; to: string; accountId?: string } | { ok: false; code: Refusal };
 
 const no = (code: Refusal): GuestLine => ({ ok: false, code });
@@ -67,7 +67,7 @@ export async function guestLine(ctx: Read, job: Job, now: number): Promise<Guest
 	const stay = job.subjectType === 'stay' ? await jobStay(ctx, job) : null;
 	if (stay) {
 		// An open price, or a deposit that went back, needs words and a page that only the email has.
-		if ((job.message === 'confirmed' || job.message === 'changed' || job.message === 'cancelled') && stay.rangeOffer) return no('no_text');
+		if ((job.message === 'confirmed' || job.message === 'changed' || job.message === 'cancelled') && stay.rangeOffer) return no('email_only');
 		return await stayLine(ctx, stay);
 	}
 	const covered = (await coveredNow(ctx, job, now)).map((item) => item.appointment);
@@ -142,9 +142,10 @@ export async function guestSendRefusal(ctx: MutationCtx, send: StaffSend, job: J
 	if (job.state !== 'trying' || !row?.on || !row.config.allowed.line) return 'off';
 	if (row.paused) return 'paused';
 	const refusal = await jobRefusal(ctx, job, now);
-	if (refusal) return refusal;
+	// What happened to an appointment is never given up here: the job looks at it again and says what is true now.
+	if (refusal) return isAppointmentNews(job.message) ? 'rewrite' : refusal;
 	// One of several listed has changed: the message is written again without it, or with its new time.
-	if (job.covers && (await coveredNow(ctx, job, now)).length < job.covers.length) return 'rewrite';
+	if (!await listsRight(ctx, job, now)) return 'rewrite';
 	const line = await guestLine(ctx, job, now);
 	if (!line.ok) return line.code;
 	return line.to === send.to ? null : 'recipient_changed';

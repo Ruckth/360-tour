@@ -11,13 +11,14 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
 import { errorText } from "@/shared/format/errors";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDateTime, staffTime } from "@/shared/format/dates";
 import type { NotificationState } from "./StateCard";
 import { WhatsappTexts } from "./WhatsappTexts";
-import { askQuestion, countWords, metaWords, needsLook, setupWords, type WhatsappSetup } from "./whatsappWords";
+import { askQuestion, countWords, metaWords, needsLook, setupWords, type WhatsappSetup, type WhatsappText } from "./whatsappWords";
+import { count } from "./words";
 
-/** As long as the server takes the texts to be on their way. */
-const ON_THE_WAY_MS = 5 * 60_000;
+/** For so long after a press the server refuses the next one (ASK_AGAIN_MS), unless the press ended early. */
+const ASK_AGAIN_MS = 5 * 60_000;
 /** Meta answers in a few seconds; after this the page stops saying that it checks. */
 const CHECK_MS = 30_000;
 
@@ -31,23 +32,22 @@ export function WhatsappCard({ state }: { state: NotificationState }) {
       <h3 ref={title} id="whatsapp-card" tabIndex={-1} className="-mb-3 text-lg font-semibold">WhatsApp</h3>
       {owner
         ? <InlineErrorBoundary resetKey={code ?? "ready"} message="Couldn't load how WhatsApp is set up."><Setup state={state} focusTitle={() => title.current?.focus()} /></InlineErrorBoundary>
-        : <p className="text-sm text-muted-foreground"><Where code={code} waiting={null} state={state} brief /> Only the owner can set it up.</p>}
+        : <p className="text-sm text-muted-foreground"><Where code={code} texts={null} state={state} brief /> Only the owner can set it up.</p>}
     </Card>
   );
 }
 
-function Where({ code, waiting, state, brief = false }: { code: string | null; waiting: number | null; state: NotificationState; brief?: boolean }) {
-  const { title, next } = setupWords({ code, waiting, on: state.on, allowed: state.config.allowed.whatsapp });
+function Where({ code, texts, state, brief = false }: { code: string | null; texts: readonly WhatsappText[] | null; state: NotificationState; brief?: boolean }) {
+  const { title, next } = setupWords({ code, texts, on: state.on, paused: state.paused !== null, allowed: state.config.allowed.whatsapp, language: state.config.language });
   return <><span className="font-medium text-foreground">{title}</span>{brief ? null : ` ${next}`}</>;
 }
 
 function Setup({ state, focusTitle }: { state: NotificationState; focusTitle: () => void }) {
   const setup = useQuery(api.notifications.whatsapp.overview, {});
   if (!setup) return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" />Loading how WhatsApp is set up…</p>;
-  const waiting = setup.texts.filter((text) => text.state === "waiting").length;
   return (
     <>
-      <p className="text-sm text-muted-foreground" data-testid="whatsapp-state"><Where code={setup.code} waiting={waiting} state={state} /></p>
+      <p className="text-sm text-muted-foreground" data-testid="whatsapp-state"><Where code={setup.code} texts={setup.texts} state={state} /></p>
       {setup.keys ? <TextsAtMeta setup={setup} focusTitle={focusTitle} /> : null}
     </>
   );
@@ -68,8 +68,14 @@ function TextsAtMeta({ setup, focusTitle }: { setup: WhatsappSetup; focusTitle: 
     const timer = window.setTimeout(() => setChecking((old) => old && { ...old, over: true }), CHECK_MS);
     return () => window.clearTimeout(timer);
   }, [waits]);
+  // Opens by itself when a text needs a look. It never closes by itself: someone may be reading in it.
+  const look = setup.texts.some((text) => needsLook(text.state));
+  const [list, setList] = useState({ look, open: look });
+  if (look !== list.look) setList({ look, open: look || list.open });
   const unsent = setup.texts.filter((text) => text.state === "not_sent").length;
-  const onTheWay = unsent > 0 && setup.askedAt !== null && setup.readCode === null && now - setup.askedAt < ON_THE_WAY_MS;
+  // Until then no button: a press would only be refused.
+  const againAt = setup.askedAt !== null && setup.readCode === null && now - setup.askedAt < ASK_AGAIN_MS ? setup.askedAt + ASK_AGAIN_MS : null;
+  const onTheWay = unsent > 0 && againAt !== null;
   const all = setup.texts.length;
 
   async function send() {
@@ -104,15 +110,16 @@ function TextsAtMeta({ setup, focusTitle }: { setup: WhatsappSetup; focusTitle: 
       {setup.readCode ? <Alert variant="warning"><AlertDescription>Last time we asked: {metaWords(setup.readCode)} We check again every hour.</AlertDescription></Alert> : null}
       {onTheWay ? <p role="status" className="flex items-center gap-2 text-sm"><Spinner label="Sending" />Sending the texts to Meta: {all - unsent} of {all} done.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        {setup.missing && !onTheWay ? <Button type="button" className="min-h-11" aria-disabled={busy} onClick={() => void send()}>{busy ? <Spinner label="Sending" className="text-current" /> : null}Send texts to Meta</Button> : null}
+        {setup.missing && againAt === null ? <Button type="button" className="min-h-11" aria-disabled={busy} onClick={() => void send()}>{busy ? <Spinner label="Sending" className="text-current" /> : null}Send texts to Meta</Button> : null}
         {setup.checkedAt !== null && !onTheWay ? <Button type="button" variant="outline" className="min-h-11" aria-disabled={waits} onClick={() => void check()}>Check with Meta now</Button> : null}
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           {waits ? <><Spinner label="Checking" />Checking…</> : checking?.over && checking.since === setup.checkedAt ? "Meta has not answered yet. This page changes by itself when it does."
             : setup.readAt !== null ? `Checked ${staffDateTime(setup.readAt)}` : null}
         </p>
       </div>
+      {setup.missing && againAt !== null && !onTheWay ? <p className="text-sm text-muted-foreground">You can send {count(setup.missing, "text")} again at {staffTime(Math.ceil(againAt / 60_000) * 60_000)}.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <Disclosure className="border-t border-border pt-2" contentClassName="pb-0" label="Texts" hint={countWords(setup.texts)} open={setup.texts.some((text) => needsLook(text.state))}>
+      <Disclosure className="border-t border-border pt-2" contentClassName="pb-0" label="Texts" hint={countWords(setup.texts)} open={list.open} onOpenChange={(open) => setList((old) => ({ ...old, open }))}>
         <WhatsappTexts texts={setup.texts} />
       </Disclosure>
     </>

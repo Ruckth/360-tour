@@ -760,13 +760,13 @@ describe('codes, stops and other LINEs', () => {
 		expect(replies.filter((reply) => reply.includes('no more booking updates'))).toHaveLength(2);
 	});
 
-	it.each([['cancelled', { status: 'cancelled' as const }], ['long over', { checkIn: day(-60), checkOut: day(-57) }]])('leaves “stop” to the chat when its only booking is %s', async (_name, fields) => {
+	it.each([['cancelled', { status: 'cancelled' as const }, 1], ['long over', { checkIn: day(-60), checkOut: day(-57) }, 0]])('leaves “stop” to the chat when its only booking is %s', async (_name, fields, noted) => {
 		const world = await setup(), { t, chatStay, says, replies } = world;
 		await chatStay('Uchat', fields);
 		await says('Uchat', 'stop');
 		// The chat's own answer, not ours.
 		expect(replies.join(' ')).not.toContain('booking updates');
-		expect(await t.run(async (ctx) => [(await ctx.db.query('notificationStops').collect()).length, (await ctx.db.query('messages').collect()).map((item) => item.role)[0]])).toEqual([0, 'user']);
+		expect(await t.run(async (ctx) => [(await ctx.db.query('notificationStops').collect()).length, (await ctx.db.query('messages').collect()).map((item) => item.role)[0]])).toEqual([noted, 'user']);
 	});
 });
 
@@ -822,5 +822,20 @@ describe('appointments', () => {
 		await t.run((ctx) => ctx.db.patch(id, { source: 'line', chatSessionId }));
 		await world.until(at(1, '12:00'));
 		expect(pushes.map((push) => push.to)).toEqual(['Uspa']);
+	}, 60_000);
+
+	it('are called off on LINE when the only attempt that may have arrived was never answered', async () => {
+		const world = await spaSetup(), { t, pushes, line } = world;
+		const chatSessionId = await t.run((ctx) => ctx.db.insert('conversations', { channel: 'line', visitorId: 'line:Uspa', channelRecipientId: 'Uspa', lastSeenAt: Date.now(), createdAt: Date.now(), messageCount: 0 }));
+		// The answer is lost, the retry is refused, and there is no email to follow.
+		line.does = ['lost', 'refuse'];
+		const id = await world.desk(2, '14:00', { guestEmail: '' });
+		await t.run((ctx) => ctx.db.patch(id, { source: 'line', chatSessionId }));
+		await later(world);
+		expect(pushes).toHaveLength(2);
+		pushes.length = 0;
+		await world.cancel(id);
+		await later(world);
+		expect(pushes.map((push) => push.text)).toEqual([expect.stringContaining('cancelled')]);
 	}, 60_000);
 });

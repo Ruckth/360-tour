@@ -117,25 +117,30 @@ jobs:
 
   guides:
     if: github.event_name != 'push'
-    # Plays every how-to guide on the app's real screens over sample data: no backend, no credentials. A changed button
+    # Plays the how-to guides on the app's real screens over sample data: no backend, no credentials. A changed button
     # stops here instead of in front of staff. Nightly runs add Firefox and WebKit.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The nightly run plays three browsers, two of them with half the workers.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
+    env:
+      # On a pull request: the guides its files can break, and one of each part of the app (tests/guides/changed.ts).
+      # Empty on the nightly and manual runs, which play them all.
+      GUIDES_BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/chromium
       - if: github.event_name == 'schedule'
         run: bun run playwright install --with-deps firefox webkit
-      - name: Play every guide
-        env:
-          GUIDES_BROWSERS: ${{ github.event_name == 'schedule' && 'all' || '' }}
+      - name: Play the guides
         run: bun run test:guides
-      # Only a warning: a printed picture that is a little old misleads nobody.
-      - name: Say which step pictures are out of date
+      - name: Play them in Firefox and Safari's engine
+        if: github.event_name == 'schedule' && !cancelled()
         env:
-          GUIDE_PICTURES: check
-        run: bun run test:guides --project=chromium pictures
+          GUIDES_BROWSERS: all
+        run: bun run test:guides --project=firefox --project=webkit --workers=2
 
   e2e:
     if: github.event_name != 'push'

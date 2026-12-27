@@ -1,10 +1,12 @@
+import { api } from "convex/_generated/api";
 import { APPS, type NotificationConfig } from "convex/shared/notifications/types";
+import { useQuery } from "convex/react";
 import { Card } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TimePicker } from "@/components/ui/time-picker";
-import { AppMark, AppOrder } from "./AppOrder";
+import { AppMark, AppOrder, useNotReady } from "./AppOrder";
 import type { Change } from "./MessagesCard";
 import { APP_NAMES, count, resultWords, type Ready } from "./words";
 
@@ -33,8 +35,9 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
 }
 
 /** What every message follows. Closed at first: the usual settings suit most resorts. */
-export function GeneralRules({ config, saved, ready, tells, readOnly, onChange }: { config: NotificationConfig; saved: NotificationConfig; ready: Ready; tells: Ready; readOnly: boolean; onChange: (change: Change) => void }) {
+export function GeneralRules({ config, ready, tells, readOnly, onChange }: { config: NotificationConfig; ready: Ready; tells: Ready; readOnly: boolean; onChange: (change: Change) => void }) {
   const set = (patch: Partial<NotificationConfig>) => onChange((old) => ({ ...old, ...patch }));
+  const saved = useQuery(api.notifications.settings.get, {})?.config.allowed, notReady = useNotReady();
   const waits = [...new Set([...WAITS, config.waitMinutes])].sort((a, b) => a - b);
   return (
     <Card className="min-w-0 px-4 py-1 sm:px-5 lg:px-6">
@@ -72,10 +75,13 @@ export function GeneralRules({ config, saved, ready, tells, readOnly, onChange }
             {APPS.map((app) => (
               <div key={app} className="flex min-h-11 items-center justify-between gap-4">
                 <span className="flex min-w-0 items-center gap-2"><AppMark app={app} />{APP_NAMES[app]}</span>
-                {/* An app that is on can always be switched off, also once it is no longer set up. */}
-                {ready[app] || config.allowed[app] || saved.allowed[app]
-                  ? <Switch aria-label={`Use ${APP_NAMES[app]}`} checked={config.allowed[app]} disabled={readOnly} onCheckedChange={(on) => set({ allowed: { ...config.allowed, [app]: on } })} />
-                  : <span className="text-[13px] text-muted-foreground">Not set up yet</span>}
+                <span className="flex items-center gap-3">
+                  {ready[app] ? null : <span id={`not-ready-${app}`} className="text-[13px] text-muted-foreground">{notReady(app)}</span>}
+                  {/* One that is on can always be turned off, also when it can't be used now. Until that is saved, it can be turned on again. */}
+                  {ready[app] || config.allowed[app] || saved?.[app]
+                    ? <Switch aria-label={`Use ${APP_NAMES[app]}`} aria-describedby={ready[app] ? undefined : `not-ready-${app}`} checked={config.allowed[app]} disabled={readOnly} onCheckedChange={(on) => set({ allowed: { ...config.allowed, [app]: on } })} />
+                    : null}
+                </span>
               </div>
             ))}
           </div>

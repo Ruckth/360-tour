@@ -49,6 +49,9 @@ export async function staffRefusal(ctx: Pick<QueryCtx, 'db'>, job: Job, now: num
  */
 export async function cannotWait(ctx: Pick<QueryCtx, 'db'>, job: Job, { quiet, checkInTime }: { quiet: Quiet; checkInTime: string }, now: number) {
 	const about = job.staff;
+	// “Your work tomorrow” is made only for a time in the daytime, soon after it: a tick that runs just into the
+	// night doesn't lose it, and by morning it would be about today.
+	if (job.message === 'tomorrow') return true;
 	if (!about || (job.message !== 'newb' && job.message !== 'smoved')) return false;
 	const stay = about.bookingId ? await ctx.db.get(about.bookingId) : null;
 	const appointment = about.appointmentId ? await ctx.db.get(about.appointmentId) : null;

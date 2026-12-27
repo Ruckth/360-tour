@@ -8,6 +8,8 @@ import { canReach, makeStaffJob, staffConfig } from './events';
 import { chosen } from './people';
 import { workOn } from './work';
 
+const HOUR_MS = 3_600_000;
+
 export async function tomorrowJobs(ctx: MutationCtx, now = Date.now()) {
 	const on = await staffConfig(ctx), setting = on?.config.messages.tomorrow;
 	if (!on || !setting?.on) return;
@@ -15,8 +17,9 @@ export async function tomorrowJobs(ctx: MutationCtx, now = Date.now()) {
 	const at = setting.times?.[0]?.at;
 	if (!at) return;
 	const due = resortDateTime(today, at);
-	// Missed until the night: it would be read on the day itself.
-	if (now < due || due < on.since || isQuiet(resortClock(now), on.config.quiet)) return;
+	// Only soon after its time: later, somebody booked meanwhile has already been told of that, and a time in the
+	// night is never used.
+	if (now < due || now >= due + HOUR_MS || due < on.since || isQuiet(resortClock(due), on.config.quiet)) return;
 	for (const one of await chosen(ctx, setting.people, { ownWords: true })) {
 		if (!one.staffId || !canReach(on.config, 'tomorrow', one) || !(await workOn(ctx, one.staffId, day)).length) continue;
 		await makeStaffJob(ctx, {

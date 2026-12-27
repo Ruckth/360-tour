@@ -406,6 +406,35 @@ it.each([
   })).toEqual(expect.arrayContaining([expect.stringContaining('reexports endpoint registrations')]));
 });
 
+it("keeps an Ask AI job in its own module: written with the contract, listed once at the root", () => {
+  const contract = "import { defineStaffTask } from '../../../concierge/aiTaskContract';";
+  expect(issues('convex/pos/private/aiTasks/sellGift.ts', contract)).toEqual([]);
+  expect(issues('convex/pos/aiTasks.ts', "import { READ_FLAGS } from '../concierge/aiTaskContract';")).toEqual([]);
+  expect(issues('convex/aiTasks.ts', "import { posAiTasks } from './pos/aiTasks'; export const AI_TASKS = [...posAiTasks];")).toEqual([]);
+  for (const [path, source] of [
+    ['convex/pos/orders.ts', "import { defineStaffTask } from '../concierge/aiTaskContract';"],
+    ['convex/pos/private/aiTasks/sellGift.ts', "import { defineStaffTask } from '../../../concierge/staffTasks/task';"],
+    ['convex/concierge/staffTasks/registry.ts', "import { posAiTasks } from '../../pos/aiTasks';"],
+    ['convex/aiTasks.ts', "import { sellGift } from './pos/private/aiTasks/sellGift';"],
+  ]) expect(issues(path, source), path).toEqual([expect.stringContaining('across domains')]);
+});
+
+it('keeps the Ask AI contract free of every other module, so a job never loads the other jobs', () => {
+  const sources = repoSources();
+  const reached = new Set<string>();
+  const visit = (id: string) => {
+    if (reached.has(id)) return;
+    reached.add(id);
+    const source = sources.get(`${id}.ts`);
+    if (source === undefined) return;
+    const emitted = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
+    for (const { specifier } of sourceImports(ts.createSourceFile(`${id}.ts`, emitted, ts.ScriptTarget.Latest, true))) if (specifier) visit(importTarget(`${id}.ts`, specifier));
+  };
+  visit('convex/concierge/aiTaskContract');
+  expect(reached).toContain('convex/concierge/staffTasks/lifecycle');
+  expect([...reached].filter(id => id.startsWith('convex/') && !/^convex\/(shared\/|values$|concierge\/(aiTaskContract|metrics|staffTasks\/(task|lifecycle|createdRecord|cardValues|validators))$)/.test(id))).toEqual([]);
+});
+
 // Unit tests and generated declarations must never keep a deployed endpoint alive.
 // Manual operator commands and staged commerce endpoints each need a documented reason.
 const functionReferenceAllowlist: Record<string, string> = {

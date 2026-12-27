@@ -61,6 +61,8 @@ export const whenWords = (id: MessageId, setting: MessageSetting) =>
 export const planOf = (config: NotificationConfig, id: MessageId): Plan<App> => config.messages[id].plan ?? config.usual[MESSAGE_KINDS[id].audience];
 
 export type Ready = Record<App, boolean>;
+/** Why an app can't be used now, by the server's code: nobody set it up, or Meta still has to say something about its texts. */
+export const notReadyWords = (code: string | null | undefined) => code?.startsWith("texts_") && code !== "texts_not_sent" ? "Not ready now" : "Not set up yet";
 
 /** The apps this plan can really use: set up, allowed, and chosen for it. */
 export function usedApps(plan: Plan<App>, allowed: NotificationConfig["allowed"], ready: Ready) {
@@ -193,16 +195,44 @@ const REASONS: Record<string, string> = {
   no_business_account: "that app is not set up",
   no_webhook: "that app is not set up",
   texts_not_sent: "that app is not ready",
+  texts_not_known: "that app is not ready",
   texts_not_read: "that app is not ready",
   texts_not_approved: "that app is not ready",
   not_linked: "no LINE is linked",
   quota_low: "few free LINE messages were left",
   quota: "no free LINE messages were left",
-  recipient_changed: "their contact changed",
   guest_changed: "their contact changed",
+  email_only: "only the email can say this",
   already_told: "the shared staff chat was told",
+  person_gone: "they no longer work here",
+  not_chosen: "they are no longer chosen for it",
+  nothing: "there was nothing to tell",
+  nothing_new: "there was nothing new to tell",
+  unreached: "nobody could be reached, so call them",
+  recipient_changed: "the phone number or email changed",
+  rewrite: "what it listed changed while it waited",
+  not_configured: "email is not set up",
+  no_response: "the email provider did not answer",
+  worker_stopped: "sending stopped part way",
+  outcome_unknown: "too long has passed to try again safely",
+  stay_ineligible: "the booking no longer needs it",
+  stay_gone: "the booking is gone",
+  link_replaced: "a newer My trip link replaced the one in it",
 };
 export const reasonWords = (code: string | null | undefined) => code ? REASONS[code] ?? "it did not go out" : "";
+
+/** The same for a staff message, where a guest's words would not fit. */
+const STAFF_REASONS: Record<string, string> = { recipient_changed: "their email or LINE chat changed", too_late: "it was too late to be of use", off: "the message is switched off" };
+export const staffReasonWords = (code: string) => STAFF_REASONS[code] ?? reasonWords(code);
+
+/** What a message's end means for this guest, where the reason's own words would not say it. */
+export function endWords({ message, state, reason }: { message: MessageId; state: string; reason?: string | null }): string {
+  if (reason === "unreached") return "Nobody could be reached. Call them.";
+  if (message !== "booked") return "";
+  // They last heard that it is cancelled, and no message will say otherwise.
+  if (reason === "off" && state === "failed") return `The “${MESSAGE_NAMES.booked}” message is switched off, but they last heard it is cancelled. Tell them it is on again.`;
+  return reason === "unchanged" && state === "skipped" ? "They knew about it already" : "";
+}
 
 /** The same for a message still to come, where the past words would read as if it already happened. */
 const COMING: Record<string, string> = {
@@ -220,6 +250,24 @@ export type TryView = { app: App; at: number; state: keyof typeof TRY_WORDS; cod
 export function tryWords({ app, at, state, code }: TryView) {
   if (state === "skipped") return `${APP_NAMES[app]} not used: ${reasonWords(code)}`;
   // "Refused" alone says no more than "did not arrive".
-  const why = state === "failed" && code && code !== "refused" && REASONS[code];
+  const why = state === "failed" && code && code !== "refused" && (app === "line" && code === "recipient_changed" ? "their LINE chat changed" : REASONS[code]);
   return `${APP_NAMES[app]} ${TRY_WORDS[state]} ${staffDateTime(at)}${why ? `: ${why}` : ""}`;
+}
+
+/** Which of the staff apps go out for a message now. */
+export type StaffApps = { line: boolean; email: boolean };
+type Contact = { line: boolean; email: boolean };
+
+export const staffApps = (plan: Plan<App>, allowed: NotificationConfig["allowed"], ready: Ready): StaffApps => {
+  const open = (app: "line" | "email") => Boolean(allowed[app] && ready[app] && plan.use[app] !== "never");
+  return { line: open("line"), email: open("email") };
+};
+export const canBeReached = (person: Contact, apps: StaffApps) => (person.line && apps.line) || (person.email && apps.email);
+
+/** The line under a person's name: how a staff message gets to them as things are now. */
+export function contactWords(person: Contact, apps: StaffApps) {
+  if (person.line && apps.line) return "LINE linked";
+  const email = person.email && apps.email;
+  if (person.line) return email ? "Email, while LINE is off" : "Can't be reached while LINE is off";
+  return email ? "Email only" : "Can't be reached";
 }

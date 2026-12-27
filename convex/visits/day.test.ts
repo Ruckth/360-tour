@@ -363,7 +363,7 @@ describe('book next', () => {
     const cancelled = await world.desk.mutation(day.cancelNext, { ...target, expectedAppointmentRevision: after.appointmentRevision, reason: 'Changed plans' });
     expect(await world.desk.mutation(day.cancelNext, { ...target, expectedAppointmentRevision: after.appointmentRevision, reason: 'Changed plans' })).toEqual(cancelled);
     expect((await appointmentOf(world, appointmentId)).status).toBe('cancelled');
-    expect(await told()).toEqual([`booked skipped ${resortDateTime(tomorrow, '11:00')}`]);
+    expect(await told({ waited: true })).toEqual([`booked skipped ${resortDateTime(tomorrow, '11:00')}`]);
   });
 });
 

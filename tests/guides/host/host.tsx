@@ -13,7 +13,7 @@ import { ConfirmProvider } from "../../../src/components/admin/ConfirmDialog";
 import { StaffAccessProvider } from "../../../src/components/admin/staff-access";
 import { answer, createFakeConvex, write } from "../../../src/guides/engine/fake-convex";
 import { SCENES } from "../../../src/guides/scenes";
-import { access } from "../../../src/guides/scenes/people";
+import { sampleStaff as access } from "../../../src/guides/sample/resort";
 import { openPath, usePathname } from "../../../src/guides/stage/nav-shim";
 import "./host.css";
 
@@ -33,12 +33,16 @@ const own = createFakeConvex(
   [write(api.settings.howTo.used)((args) => { window.used.push(args); return null; })],
 );
 const guide = Object.values(GUIDES).find(({ page }) => page.href === location.pathname);
-const scene = guide && (await SCENES[guide.scene]!())();
+const scene = guide && (await SCENES[guide.scene]!.load())();
+
+const HowToButton = lazy(() => import("../../../src/components/admin/how-to/HowTo").then((module) => ({ default: module.HowToButton })));
 
 function Page() {
   const path = usePathname(), id = /^\/admin\/how-to\/(.+)$/.exec(path)?.[1];
   if (id) return <HowToPage key={id} id={id} />;
   if (path === "/admin/how-to") return <HowToList />;
+  // No page has two guides yet: this is the button such a page shows.
+  if (path === "/admin/two-guides") return <div><HowToButton guides={["stock.count", "stock.write_off"]} /></div>;
   return scene?.pages[path] ?? <p>Went to {path}</p>;
 }
 const may = access(role);

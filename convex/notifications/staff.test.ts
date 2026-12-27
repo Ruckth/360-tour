@@ -396,6 +396,33 @@ describe('your work tomorrow', () => {
 		expect([world.pushes, await world.staffJobs()]).toEqual([[], []]);
 	});
 
+	const setTime = (world: World, time: string) => world.t.run(async (ctx) => {
+		const row = (await ctx.db.query('notificationSettings').first())!;
+		row.config.messages.tomorrow!.times = [{ id: 'evening', n: 0, unit: 'day', at: time }];
+		await ctx.db.patch(row._id, { config: row.config });
+	});
+
+	it('a time shortly before the quiet hours is not lost to a tick just inside them', async () => {
+		const world = await evening();
+		await setTime(world, '20:55');
+		await world.desk(1, '10:00');
+		await world.until(at(0, '21:00'), []);
+		await world.tick();
+		await world.later(5);
+		expect(world.pushes.map((push) => push.to)).toEqual(['Umali']);
+	});
+
+	it('is made only soon after its time: a later booking is told once, as new', async () => {
+		const world = await evening();
+		await world.choose({ tomorrow: ['mali'], smoved: ['mali'] });
+		await world.until(at(0, '19:00'), []);
+		await world.desk(1, '10:00');
+		await world.later(5);
+		await world.tick();
+		await world.later(5);
+		expect(world.pushes.map((push) => push.text.split(/[:\n]/)[0])).toEqual(['New for you']);
+	});
+
 	it('not when there is nothing, and not before 18:00', async () => {
 		const world = await evening();
 		await world.until(at(0, '17:00'), []);
@@ -476,15 +503,6 @@ describe('the owner’s email', () => {
 		expect([await world.staffJobs(), await world.ownerMails()]).toEqual([['newb sent line:sent'], 1]);
 	});
 
-	it('is replaced for a chosen person whose own email is that inbox', async () => {
-		vi.stubEnv('OWNER_NOTIFICATION_EMAIL', DESK);
-		const world = await staffResort({});
-		await world.choose({ newb: ['owner'] });
-		await newStay(world);
-		await world.later();
-		expect([await world.staffJobs(), await world.ownerMails()]).toEqual([['newb sent line:not_linked email:sent'], 0]);
-	});
-
 	it.each([
 		['refuses it', 422, 'newb failed line:not_linked email:refused'],
 		['stays down', 500, 'newb unsure line:not_linked email:no_answer'],
@@ -503,18 +521,85 @@ describe('the owner’s email', () => {
 		expect(JSON.stringify(failed)).not.toContain('Villa');
 	});
 
-	it('is not sent twice to an inbox that may have it, but goes when that inbox surely has not', async () => {
+});
+
+describe('a chosen person whose own address is the owner’s inbox', () => {
+	const inboxResort = async ({ linked = true } = {}) => {
 		vi.stubEnv('OWNER_NOTIFICATION_EMAIL', DESK);
-		for (const [status, mails] of [[500, 0], [422, 1]]) {
-			const world = await staffResort({});
-			await world.choose({ newb: ['owner'] });
-			world.resend.status = status;
-			await newStay(world);
-			await world.later(60);
-			expect([status, await world.ownerMails()]).toEqual([status, mails]);
-			closeResort(); openResort(); lineEnv(); vi.stubEnv('OWNER_NOTIFICATION_EMAIL', DESK);
-		}
-	}, 60_000);
+		const world = await staffResort({});
+		if (linked) await world.link('owner', 'Uowner');
+		await world.choose({ newb: ['owner'] });
+		/** The owner's row on the booking. */
+		const row = async (bookingId: Awaited<ReturnType<typeof newStay>>) => (await world.admin.query(api.bookings.admin.getForAdmin, { bookingId }))!.confirmationDeliveries.find((item) => item.recipient === 'owner')?.status;
+		/** Emails to that inbox written for staff. */
+		const staffMails = () => world.inbox(DESK).filter((mail) => mail.subject === 'New booking').length;
+		return { ...world, row, staffMails };
+	};
+
+	it('without LINE gets today’s owner email and no staff message', async () => {
+		const world = await inboxResort({ linked: false });
+		await newStay(world);
+		await world.later();
+		expect([await world.staffJobs(), await world.ownerMails(), world.staffMails()]).toEqual([[], 1, 0]);
+	});
+
+	it.each([422, 500])('and keeps that email, with its row on the booking, when the provider answers %i', async (status) => {
+		const world = await inboxResort({ linked: false });
+		world.resend.status = status;
+		const stay = await newStay(world);
+		await world.later(10);
+		expect(await world.ownerMails()).toBe(1);
+		expect(await world.row(stay)).toBeDefined();
+	});
+
+	it('with LINE hears there and gets no email', async () => {
+		const world = await inboxResort();
+		const stay = await newStay(world);
+		await world.later();
+		expect([await world.staffJobs(), await world.ownerMails(), world.staffMails()]).toEqual([['newb sent line:sent'], 0, 0]);
+		expect(await world.row(stay)).toBeUndefined();
+	});
+
+	it.each(['refuse', 'down'] as const)('gets the owner email when LINE doesn’t get there (%s)', async (does) => {
+		const world = await inboxResort();
+		world.line.does = does;
+		await newStay(world);
+		await world.later(60);
+		expect([await world.ownerMails(), world.staffMails()]).toEqual([1, 0]);
+		// Not missed: the booking shows that email.
+		expect(await world.admin.query(api.notifications.staff.failed, {})).toEqual([]);
+	});
+
+	it('shows the row as on its way while the LINE message waits for the morning', async () => {
+		const world = await inboxResort();
+		await world.until(at(0, '22:00'), []);
+		const stay = await newStay(world);
+		await world.later(5);
+		expect([await world.row(stay), await world.ownerMails()]).toEqual(['queued', 0]);
+	});
+
+	it('gets the email at once, and LINE too, when both go every time', async () => {
+		vi.stubEnv('OWNER_NOTIFICATION_EMAIL', DESK);
+		const world = await staffResort({});
+		await world.link('owner', 'Uowner');
+		await world.choose({ newb: ['owner'] }, { usual: { guest: { order: ['whatsapp', 'email', 'line'], use: { whatsapp: 'turn', email: 'turn', line: 'turn' } }, staff: { order: ['line', 'email', 'whatsapp'], use: { line: 'every', email: 'every', whatsapp: 'every' } } } });
+		await newStay(world);
+		await world.later();
+		expect([world.pushes.length, await world.ownerMails(), world.inbox(DESK).filter((mail) => mail.subject === 'New booking').length]).toEqual([1, 1, 0]);
+	});
+});
+
+it('a staff message that doesn’t arrive is never put on the list of guests to contact', async () => {
+	const world = await staffResort({});
+	// Somebody with an email on record: the kind of person staff would be asked to call, were they a guest.
+	await world.link('owner', 'Uowner');
+	await world.choose({ help: ['owner'] });
+	world.line.does = 'refuse';
+	world.resend.status = 422;
+	await chat(world);
+	await world.later();
+	const jobs = await world.t.run((ctx) => ctx.db.query('notificationJobs').collect());
+	expect(jobs.map((job) => [job.audience, job.state, job.contactAt])).toEqual([['staff', 'failed', undefined]]);
 });
 
 it('a retry goes on under its key even when the free messages have run low meanwhile', async () => {
@@ -572,6 +657,23 @@ it('“your work tomorrow” has one time, outside the quiet hours', async () =>
 	await expect(save('21:30')).rejects.toThrow('outside the quiet hours');
 	await expect(save('18:00', '19:00')).rejects.toThrow('has one time');
 	await expect(save('20:30')).resolves.toBeNull();
+});
+
+it('staff told of a moved appointment changes nothing about what the guest has still to hear', async () => {
+	const world = await staffResort({});
+	await world.link('mali', 'Umali');
+	await world.choose({ smoved: ['mali'] });
+	const id = await world.desk(2, '10:00');
+	await world.later();
+	world.pushes.length = 0;
+	const before = world.sent().length;
+	await world.move(id, 2, '12:00');
+	await world.later();
+	expect(world.pushes.map((push) => push.to)).toEqual(['Umali']);
+	const jobs = await world.t.run((ctx) => ctx.db.query('notificationJobs').collect());
+	expect(jobs.filter((job) => job.audience === 'staff').flatMap((job) => [job.covers, job.told])).toEqual(jobs.filter((job) => job.audience === 'staff').flatMap(() => [undefined, undefined]));
+	// The guest still hears of the new time, by their own message.
+	expect(world.sent().slice(before).map((line) => line.replace(/^\S+ \S+ /, ''))).toEqual([expect.stringMatching(/moved|changed|new time/i)]);
 });
 
 describe('what is and is not a code', () => {

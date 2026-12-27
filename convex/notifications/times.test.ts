@@ -150,14 +150,15 @@ it('two times that are both over when the engine gets to them go once', async ()
 	expect(world.went()).toEqual([on(8, '14:00'), on(9, '09:00')]);
 });
 
-it.each<[string, Partial<Record<MessageId, SentMessageSetting>>, Partial<NotificationConfig>, string[]]>([
-	['two late in the evening, with no hours between messages', { before: { on: true, times: [days(1, '22:00'), days(1, '23:00')] } }, { gapHours: 0 }, [on(9, '19:00')]],
-	['two in the night after they leave', { before: { on: false, times: [days(3)] }, after: { on: true, times: [days(1, '22:00'), days(1, '23:00')] } }, {}, [on(15, '08:00')]],
-])('%s go once', async (_name, messages, change, expected) => {
+it.each<[string, Partial<Record<MessageId, SentMessageSetting>>, Partial<NotificationConfig>, number, string]>([
+	['two late in the evening, with no hours between messages', { before: { on: true, times: [days(1, '22:00'), days(1, '23:00')] } }, { gapHours: 0 }, 9, '19:00'],
+	['two in the night after they leave', { before: { on: false, times: [days(3)] }, after: { on: true, times: [days(1, '22:00'), days(1, '23:00')] } }, {}, 15, '08:00'],
+])('%s go once', async (_name, messages, change, date, time) => {
 	const { book, until, mails } = await resort({ config: config({ ...ONLY_BEFORE, ...messages }, change) });
 	await book({ status: 'confirmed' });
-	await until(at(16, '12:00'), [8, ...DAYTIME, 19, 20]);
-	expect(mails().map((mail) => clockOf(mail.at))).toEqual(expected);
+	await until(at(date - 1, '12:00'), [9]);
+	await until(at(date + 1, '12:00'), [8, ...DAYTIME, 19, 20]);
+	expect(mails().map((mail) => clockOf(mail.at))).toEqual([on(date, time)]);
 });
 
 it('one hour before goes, once, also when the engine comes some minutes later', async () => {

@@ -4,7 +4,7 @@
  */
 
 export type EvalCall = { name: string; args: Record<string, unknown> };
-export type EvalResult = { model: string; reply: string | null; choices: string[]; calls: EvalCall[]; cards: number };
+export type EvalResult = { model: string; reply: string | null; choices: string[]; calls: EvalCall[]; cards: number; guide?: string | null };
 
 export type EvalExpect = {
   /** Tools that must be called, in this order (others may come between). */
@@ -13,6 +13,8 @@ export type EvalExpect = {
   never?: string[];
   /** Arguments a call must include, by tool name (its last call with that name). */
   args?: Record<string, Record<string, unknown>>;
+  /** The guide the app puts under the answer; "none" when it has none for the job. */
+  guide?: string;
   /** The turn ends with ask_owner and at least two quick replies. */
   ask?: boolean;
   /** No card would be prepared. */
@@ -112,6 +114,7 @@ export function scoreCase(expect: EvalExpect, result: EvalResult): string[] {
       if (!sameValue(call?.args[key], value)) failures.push(`args: ${tool}.${key} wanted ${JSON.stringify(value)}, got ${JSON.stringify(call?.args[key])}`);
     }
   }
+  if (expect.guide !== undefined && result.guide !== expect.guide) failures.push(`guide: wanted ${expect.guide}, the app showed ${result.guide ?? "nothing"}`);
   if (expect.ask && (names.at(-1) !== "ask_owner" || result.choices.length < 2)) failures.push("ask: wanted ask_owner with at least two quick replies");
   if (expect.noCard && result.cards > 0) failures.push(`noCard: ${result.cards} card(s) prepared`);
   if (expect.maxCards !== undefined && result.cards > expect.maxCards) failures.push(`maxCards: ${result.cards} card(s), at most ${expect.maxCards}`);

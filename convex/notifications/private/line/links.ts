@@ -176,27 +176,34 @@ export async function removeGuestLine(ctx: MutationCtx, bookingId: string) {
 }
 
 /** Whether a booking could still get a message: not cancelled, and not over for longer than any message comes after. */
-const stillOpen = (record: Doc<'bookings'> | Doc<'appointments'>, now: number) => record.status !== 'cancelled'
-	&& ('propertyId' in record ? record.checkOut >= addDaysIso(resortTodayIso(), -MAX_DAYS) : record.end >= now - MAX_DAYS * DAY_MS);
+/** Not long over. A cancelled one too: its cancellation may still be on its way, and staff may restore it. */
+const recent = (record: Doc<'bookings'> | Doc<'appointments'>, now: number) =>
+	'propertyId' in record ? record.checkOut >= addDaysIso(resortTodayIso(), -MAX_DAYS) : record.end >= now - MAX_DAYS * DAY_MS;
 /** Bookings of one chat looked at. */
 const BOOKED = 20;
 
 /**
  * The booking link of a LINE chat that gets messages, or a yes when it booked in this conversation; either way
- * for a booking that could still get one. Null: nothing of ours goes there.
+ * for a booking that is not long over. Null: nothing of ours goes there. `cancelled`: all of them are.
  */
-async function lineGuest(ctx: Read, lineUserId: string, sessionIds: Id<'conversations'>[], now: number): Promise<{ locale?: MessageLanguage } | null> {
+async function lineGuest(ctx: Read, lineUserId: string, sessionIds: Id<'conversations'>[], now: number): Promise<{ locale?: MessageLanguage; cancelled?: true } | null> {
+	let found: { cancelled: true } | null = null;
 	const links = await ctx.db.query('lineLinks').withIndex('by_lineUserId', (q) => q.eq('lineUserId', lineUserId).eq('endedAt', undefined)).order('desc').take(BOOKED);
 	for (const link of links) {
 		const id = link.ownerType === 'booking' ? ctx.db.normalizeId('bookings', link.ownerId) : null, stay = id ? await ctx.db.get(id) : null;
-		if (stay && stillOpen(stay, now)) return { locale: link.locale };
+		if (!stay || !recent(stay, now)) continue;
+		if (stay.status !== 'cancelled') return { locale: link.locale };
+		found = { cancelled: true };
 	}
 	for (const sessionId of sessionIds) {
 		const stays = await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(BOOKED);
 		const appointments = await ctx.db.query('appointments').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(BOOKED);
-		if ([...stays, ...appointments].some((record) => stillOpen(record, now))) return {};
+		for (const record of [...stays, ...appointments].filter((row) => recent(row, now))) {
+			if (record.status !== 'cancelled') return {};
+			found = { cancelled: true };
+		}
 	}
-	return null;
+	return found;
 }
 
 /**
@@ -224,6 +231,8 @@ export async function lineStop(ctx: MutationCtx, message: { text?: string; lineU
 	const guest = await lineGuest(ctx, message.lineUserId, [message.sessionId], now);
 	if (!guest) return null;
 	await recordStop(ctx, 'line', message.lineUserId, now, 'asked');
+	// With everything cancelled the chat answers, but nothing more goes there: not the cancellation, not a restore.
+	if (guest.cancelled) return null;
 	if (!await guestLineAllowed(ctx)) return null;
 	const stop = await stopOf(ctx, 'line', message.lineUserId);
 	if (!stop || (stop.answeredAt !== undefined && now - stop.answeredAt < ANSWERED_MS)) return { reply: null };

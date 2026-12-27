@@ -35,13 +35,15 @@ function merged(edit: Edit | null, saved: NotificationConfig): NotificationConfi
 export function useMessagesEdit(state: NotificationState | undefined) {
   const save = useMutation(api.notifications.settings.save);
   const [edit, setEdit] = useState<Edit | null>(null);
+  // Start, Pause, Resume or Stop pressed here and not answered yet: the revision it was pressed at.
+  const [pressed, setPressed] = useState<number | null>(null);
   const saved = state?.config;
   const config = saved && merged(edit, saved);
   const dirty = edit !== null && saved !== undefined && stable(config) !== stable(saved);
   return {
     config,
     dirty,
-    stale: dirty && edit.revision !== state?.revision,
+    stale: dirty && edit.revision !== state?.revision && !(pressed === edit.revision && state?.revision === pressed + 1),
     problem: !dirty || !config ? null
       : Object.values(config.messages).some((message) => hasSameTimes(message.times)) ? "Two times are the same. Change or remove one."
       : configProblem(config),
@@ -52,6 +54,18 @@ export function useMessagesEdit(state: NotificationState | undefined) {
         : { config: apply(state.config), from: state.config, revision: state.revision });
     },
     discard: () => setEdit(null),
+    // The server takes your own press only from the newest revision, and it changes nothing that is edited here: the
+    // edit moves along with it.
+    own: async (write: () => Promise<unknown>) => {
+      const from = state?.revision;
+      setPressed(from ?? null);
+      try {
+        await write();
+        setEdit((old) => old && old.revision === from ? { ...old, revision: old.revision + 1 } : old);
+      } finally {
+        setPressed(null);
+      }
+    },
     save: async () => {
       if (!dirty || !config) return;
       // A message not touched here is left out: the server keeps it as it is at that moment, also when a setting its
@@ -79,7 +93,7 @@ export function MessagesSection({ state, edit, readOnly }: { state: Notification
         </Alert>
       ) : null}
       <MessagesCard config={config} saved={state.config} ready={ready} tells={tells} readOnly={readOnly} off={!state.on} desk={state.desk} onChange={edit.change} />
-      <GeneralRules config={config} saved={state.config} ready={ready} tells={tells} readOnly={readOnly} onChange={edit.change} />
+      <GeneralRules config={config} ready={ready} tells={tells} readOnly={readOnly} onChange={edit.change} />
       <WhatsappCard state={state} />
       <LineCard state={state} />
     </>

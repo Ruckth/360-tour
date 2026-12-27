@@ -39,10 +39,11 @@ test("LINE linked but turned off goes by email, until it is switched on", async 
   await staffTab(page);
   await messageRow(page, "New booking").click();
   const ben = page.getByRole("list", { name: "Who gets New booking" }).getByRole("listitem").filter({ hasText: "Ben Sample" });
-  await expect(ben).toContainText("LINE linked, LINE is off");
+  await expect(ben).toContainText("Email, while LINE is off");
   await expect(messageRow(page, "New booking")).not.toContainText("LINE");
   await page.locator("summary", { hasText: "General rules" }).click();
   await page.getByRole("switch", { name: "Use LINE" }).click();
+  await expect(ben).toContainText("LINE linked");
   await expect(ben).not.toContainText("LINE is off");
   await expect(messageRow(page, "New booking")).toContainText("LINE");
 });
@@ -57,8 +58,8 @@ test("four messages, who gets each, and one Save bar", async ({ page }) => {
 
   await messageRow(page, "New booking").click();
   const people = page.getByRole("list", { name: "Who gets New booking" });
-  await expect(people.getByRole("listitem")).toHaveText([/Ben Sample.*LINE linked/, /Dao Sample.*Can't be reached/, /Mali Sample.*LINE linked/, /Owner Sample.*Email only/]);
-  await expect(page.getByText("Your ‘New direct booking’ email still comes, unless you choose yourself here.")).toBeVisible();
+  await expect(people.getByRole("listitem")).toHaveText([/Ben Sample.*Email, while LINE is off/, /Dao Sample.*Can't be reached/, /Mali Sample.*Email, while LINE is off/, /Owner Sample.*Email only/]);
+  await expect(page.getByText("Your ‘New direct booking’ email still comes, unless an owner you choose here gets it.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Apps for New booking" }).getByRole("listitem")).toHaveCount(2);
   // The rule about the owner's email, and what the choice does. Nothing else explains.
   await expectAtMostSentences(page.locator("#message-newb"), 2);

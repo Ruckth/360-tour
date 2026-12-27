@@ -297,7 +297,8 @@ const NOT_ASKED: Record<string, string> = {
   'a guest by the secret of their own chat, booking, summary or payment link': `messaging/chat:closeSession messaging/chat:createBrowserHandoff messaging/chat:getMessages messaging/chat:getSession
     messaging/chat:identifyVisitor messaging/chat:requestCallback messaging/chat:sendMessage messaging/chat:setServiceWhatsapp messaging/chat:touchSession
     messaging/chatSuggestions:markClicked messaging/chatSuggestions:markShown messaging/chatSuggestions:nextForSession
-    bookings/bookings:confirmProposal bookings/bookings:create bookings/bookings:resumeGuestBooking pos/guestPay:cancelOpenAttempt pos/guestPay:markTransferSent pos/guestPay:startTransfer`,
+    bookings/bookings:confirmProposal bookings/bookings:create bookings/bookings:resumeGuestBooking pos/guestPay:cancelOpenAttempt pos/guestPay:markTransferSent pos/guestPay:startTransfer
+    notifications/lineGuest:makeCode`,
   'a guest paying online, which is not set up here': 'bookings/payments/stripe:createCheckout services/payments/stripe:createCheckout pos/guestPay:startGateway',
   'anyone on the website, about a coupon and a villa': 'marketing/public:previewCoupon',
   'the server\'s own report job, by a key made for that one run': 'marketing/profitViews:sourceBatch',
