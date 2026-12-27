@@ -477,7 +477,8 @@ function BookingDetails({
           </Detail>
         ) : null}
         <Detail label="Booking terms"><BookingTermsAccepted booking={booking} /></Detail>
-      </dl><WhatsappYesRow record={{ bookingId: booking._id }} /></Card>
+        <WhatsappYesRow record={{ bookingId: booking._id }} />
+      </dl></Card>
 
       {staffAccess.capabilities.guestRegistration ? (
         <InlineErrorBoundary resetKey={booking._id} message="Couldn’t load staying guests.">
