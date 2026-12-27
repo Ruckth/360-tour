@@ -304,7 +304,7 @@ export function NewBookingDialog({
             </section>
             <section aria-labelledby="nb-guest-title" className="grid gap-4">
               <h3 id="nb-guest-title" className="text-base font-semibold">Guest</h3>
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_9rem]">
                 <div className="grid content-start gap-1.5">
                   <Label htmlFor="nb-name">Guest name</Label>
                   <Input id="nb-name" required {...field("name")} />
@@ -313,6 +313,9 @@ export function NewBookingDialog({
                   <Label htmlFor="nb-guests">Guests{property ? ` (max ${staffCapacityLabel(property)})` : ""}</Label>
                   <GuestCountField id="nb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} describedBy="nb-guests-hint" />
                   {property ? <p id="nb-guests-hint" className="sr-only">Max {staffCapacityLabel(property)}</p> : null}
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} emails disabled={saving} />
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -343,7 +346,6 @@ export function NewBookingDialog({
                 <Input id="nb-email" type="email" autoComplete="off" {...field("email")} />
               </div>
               </div>
-              <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} emails disabled={saving} />
               {suggestions.length ? (
                 <div className="grid gap-1 rounded-lg border border-border bg-muted/40 p-1" aria-label="Previous guests">
                   <p className="admin-eyebrow px-2 pt-1">Returning guest?</p>

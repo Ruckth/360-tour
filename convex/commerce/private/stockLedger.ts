@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
+import { reorderAlert } from '../../shared/commerce/stock';
 import { readBinPositions } from './stockAvailability';
 import { addNewStockToOpenCount } from './stockCountLines';
 import { prepareStockExpansionMovement } from './stockExpansionLedger';
@@ -70,6 +71,21 @@ export function readReorderPoint(ctx: QueryCtx, branchId: Id<'branches'>, varian
     q.eq('branchId', branchId).eq('variantId', variantId)).unique());
 }
 
+/** Low stock's rule: a set reorder point, a balance row and units at or under the point (out and below zero too). */
+export function isLowAt(onHand: number | undefined, reorderPoint: number | undefined) {
+  return onHand !== undefined && reorderPoint !== undefined && reorderAlert(onHand, reorderPoint) !== null;
+}
+
+/** Keeps the point's Low stock mark; call in the mutation that writes the balance's units. */
+export async function markLowStock(ctx: MutationCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>, onHand: number) {
+  const point = await readReorderPoint(ctx, branchId, variantId);
+  if (!point) return;
+  const low = isLowAt(onHand, point.quantity);
+  if (point.low === low) return;
+  reserveWrites(ctx, 1);
+  await ctx.db.patch(point._id, { low });
+}
+
 export function normalizeStockFilter(value: string | undefined, max: number, label: string) {
   return stockText(value?.normalize('NFKC').toLowerCase(), label, max);
 }
@@ -83,24 +99,6 @@ export function stockActorLabel(actor: string, label?: string) {
   return humanStockActor(label) ?? humanStockActor(actor);
 }
 
-function sameLegacyMovement(row: Doc<'stockMovements'>, input: StockMovementInput) {
-  const legacyKey = ((row.kind === 'sale' || row.kind === 'room_bill') && /^(sale|room_bill):/.test(row.sourceKey)) ||
-    ((row.kind === 'return' || row.kind === 'write_off') && row.sourceKey.startsWith('return:')) ||
-    ((row.kind === 'taken_back' || row.kind === 'write_off') && /^(adjustment|approval|approved|take_back|taken_back):/.test(row.sourceKey)) ||
-    (['purchase_receipt', 'direct_receipt', 'correction', 'supplier_return'].includes(row.kind) && row.sourceKey.startsWith('purchasing:'));
-  const sameEvidence = <T>(stored: T | undefined, supplied: T | undefined) =>
-    stored === supplied || (legacyKey && stored === undefined);
-  const sourceInKey = /^(sale|return|room_bill):([^:]+):/.exec(row.sourceKey)?.[2];
-  return row.branchId === input.branchId && row.variantId === input.variantId && row.delta === input.delta &&
-    row.kind === input.kind && row.actor === input.actor && row.reason === input.reason &&
-    sameEvidence(row.actorLabel, input.actorLabel) &&
-    sameEvidence(normalizeStockFilter(row.reasonCode, 60, 'Reason code'), normalizeStockFilter(input.reasonCode, 60, 'Reason code')) &&
-    sameEvidence(row.sourceRef, input.sourceRef) && sameEvidence(row.sourceId, input.sourceId) &&
-    (!sourceInKey || input.sourceId === undefined || input.sourceId === sourceInKey) &&
-    sameEvidence(row.originalMovementId, input.originalMovementId) &&
-    input.lotAllocations === undefined && input.lotReceipt === undefined && input.reservationId === undefined;
-}
-
 export async function movementFingerprint(input: StockMovementInput) {
   return sha256(JSON.stringify([
     input.branchId, input.variantId, input.delta, input.kind, input.actor, input.actorLabel,
@@ -108,7 +106,7 @@ export async function movementFingerprint(input: StockMovementInput) {
     !!input.allowNegative, !!input.markRecount, !!input.clearRecount,
     input.lotReceipt && [input.lotReceipt.code, input.lotReceipt.expiresAt],
     input.lotAllocations?.map(({ lotId, quantity }) => [lotId, quantity]), input.reservationId,
-    // Added only when set, so every movement written before the flag keeps its fingerprint.
+    // Added only when set.
     ...(input.verifiedCount ? ['verifiedCount'] : []),
   ]));
   // The valuation `cost` stays out: the receipt or operation line its source key names fixes it.
@@ -123,7 +121,7 @@ export async function writeStockMovement(ctx: MutationCtx, input: StockMovementI
   const previous = await stockRead(ctx, () => ctx.db.query('stockMovements')
     .withIndex('by_sourceKey', q => q.eq('sourceKey', sourceKey)).unique());
   if (previous) {
-    if (previous.fingerprint ? previous.fingerprint !== fingerprint : !sameLegacyMovement(previous, input)) {
+    if (previous.fingerprint !== fingerprint) {
       stockError('STOCK_KEY_CONFLICT', 'This movement key was already used for a different action.');
     }
     return { movementId: previous._id, before: previous.before, after: previous.after };
@@ -183,6 +181,7 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
     reserveWrites(ctx, 1);
     if (stock) await ctx.db.patch(stock._id, patch);
     else await ctx.db.insert('stockLevels', { branchId, variantId, productId, ...patch });
+    if (delta || !stock) await markLowStock(ctx, branchId, variantId, after);
   }
 
   const actorLabel = stockActorLabel(actor, input.actorLabel);

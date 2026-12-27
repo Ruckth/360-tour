@@ -161,6 +161,8 @@ test("links and Back move between pages on the same database", async ({ page }) 
   await page.getByRole("tab", { name: "Needs recount 4" }).click();
   await page.getByRole("checkbox", { name: "Select all visible items" }).click();
   await page.getByRole("button", { name: "Count selected" }).click();
+  // `all()` takes what is there now, so wait for the sheet's four boxes first.
+  await expect(page.getByLabel(/^Counted quantity for/)).toHaveCount(4);
   for (const input of await page.getByLabel(/^Counted quantity for/).all()) await input.fill("20");
   await page.getByRole("button", { name: "Shelf recount" }).click();
   // Past the half second in which a second tap is ignored once a difference shows.
