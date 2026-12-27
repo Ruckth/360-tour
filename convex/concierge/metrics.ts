@@ -39,6 +39,8 @@ export type TurnMetrics = {
    * Approximate prompt size in characters. A COUNT only — never the prompt text itself.
    */
   promptChars: number;
+  /** Which check kept the AI's own words from the guest (./turn), by name. */
+  refused?: string;
 };
 
 export type ConciergeTurnLog = {

@@ -89,7 +89,8 @@ describe('the guest loop', () => {
   }
   const opening = (message: string) => ['  system: Rules', `  user: ${message}`];
   const stay = { property: 'Pool Villa', checkIn: '2027-01-01', checkOut: '2027-01-03', guests: 2, nights: 2, total: 9000, currency: 'THB' };
-  const failed = { content: expect.stringMatching(/^I could not verify/) as string, failed: true };
+  /** The plain sentence instead of the AI's words, and the name of the check that kept those back. */
+  const failed = (refused: string) => ({ content: expect.stringMatching(/^I could not verify/) as string, failed: true, refused });
 
   it('answer: one question, one reply', async () => {
     const { result, log, metrics } = await turn('Is there a pool?', [{ says: 'Yes, one by the sea.', takes: 900 }]);
@@ -185,7 +186,7 @@ describe('the guest loop', () => {
     expect(log.filter(line => line.startsWith('start'))).toHaveLength(12);
     expect(traced.map(line => line.includes('Tool call budget exceeded'))).toEqual([...Array<boolean>(12).fill(false), true, true]);
     const huge = await turn('All villas?', [{ calls: reads(13, 1) }]);
-    expect(huge.result).toEqual(failed);
+    expect(huge.result).toEqual(failed('too_many_tools'));
     expect(huge.log.filter(line => line.startsWith('start'))).toEqual([]);
   });
 
@@ -196,8 +197,8 @@ describe('the guest loop', () => {
     expect(result).toEqual({ content: 'Two villas.', failed: false });
     expect(asked).toEqual(['ask, tools, 15 s', 'ask, tools, 15 s', 'ask, tools, 15 s', 'ask, tools, 15 s', 'ask, no tools, 15 s']);
     expect(log.slice(-2)).toEqual(['ask, no tools, 15 s', `  ${closing}`]);
-    expect((await turn('Which villas?', [read, read, read, { calls: [['confirm_booking']] }])).result).toEqual(failed);
-    expect((await turn('Which villas?', [read, read, read, read, read])).result).toEqual(failed);
+    expect((await turn('Which villas?', [read, read, read, { calls: [['confirm_booking']] }])).result).toEqual(failed('tools_after_limit'));
+    expect((await turn('Which villas?', [read, read, read, read, read])).result).toEqual(failed('tools_after_limit'));
     // No words at all: asked once more, without tools.
     const empty = await turn('Which villas?', [{ says: ' ' }, { says: 'Two villas.' }]);
     expect(empty.asked).toEqual(['ask, tools, 15 s', 'ask, no tools, 15 s']);
@@ -206,7 +207,7 @@ describe('the guest loop', () => {
 
   it('time-out: a call gets what is left, a late tool does not start, and the turn ends with the plain sentence', async () => {
     const { result, traced, asked } = await turn('Which villas?', [{ calls: [['list_properties', {}, 'a']], takes: 12_000 }, { calls: [['list_services', {}, 'b']], takes: 8_000 }], { seconds: 20 });
-    expect(result).toEqual(failed);
+    expect(result).toEqual(failed('no_answer'));
     expect(asked).toEqual(['ask, tools, 15 s', 'ask, tools, 8 s']);
     expect(traced.at(-1)).toMatch(/^list_services\{\} .*AI turn deadline exceeded/);
     expect((await turn('Which villas?', [], { seconds: 0 })).log).toEqual([]);
@@ -214,18 +215,18 @@ describe('the guest loop', () => {
 
   it('provider error: the plain sentence; a summary the unusable answer meant to replace is dropped', async () => {
     const down = await turn('Which villas?', [{ throws: new Error('overloaded') }]);
-    expect(down.result).toEqual(failed);
+    expect(down.result).toEqual(failed('no_answer'));
     expect(down.metrics).toEqual(['model 0']);
     const unusable = await turn('Book it', [{ throws: new InvalidAiResponseError(['prepare_booking', 'list_properties', 'prepare_nothing']) }]);
-    expect(unusable.result).toEqual(failed);
+    expect(unusable.result).toEqual(failed('invalid_answer'));
     expect(unusable.log.slice(3)).toEqual(['drop proposal prepare_booking as [1,"invalid-response","prepare_booking"]']);
   });
 
   it('cut short, or a claim nothing backs: thrown away', async () => {
-    expect((await turn('Which villas?', [{ says: 'Two vil', ends: 'length' }])).result).toEqual(failed);
-    expect((await turn('Which villas?', [{ calls: [['list_properties']] }, { says: 'Two vil', ends: 'length' }])).result).toEqual(failed);
-    expect((await turn('Which villas?', [{ says: 'Your booking is confirmed.' }])).result).toEqual(failed);
-    expect((await turn('Which villas?', [{ says: 'Use coupon SUN10 for 10% off.' }])).result).toEqual({ content: expect.not.stringContaining('SUN10'), failed: false, outcome: 'awaiting_guest' });
+    expect((await turn('Which villas?', [{ says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
+    expect((await turn('Which villas?', [{ calls: [['list_properties']] }, { says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
+    expect((await turn('Which villas?', [{ says: 'Your booking is confirmed.' }])).result).toEqual(failed('booking_claim'));
+    expect((await turn('Which villas?', [{ says: 'Use coupon SUN10 for 10% off.' }])).result).toEqual({ content: expect.not.stringContaining('SUN10'), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' });
   });
 
   it('early draft: stops at the first call that is not a plain read', async () => {

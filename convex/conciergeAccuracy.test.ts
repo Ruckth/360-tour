@@ -134,6 +134,17 @@ describe('tool inputs and honest outcomes', () => {
 		expect(await t.run(ctx => ctx.db.query('bookings').take(10))).toHaveLength(0);
 	});
 
+	it('logs which check refused an answer, by name and never with its words', async () => {
+		const { t, sessionId } = await setup();
+		const lines = vi.spyOn(console, 'info').mockImplementation(() => {});
+		modelSequence([modelReply('Your booking is confirmed, see you on the terrace!')]);
+		await generateTestReply(t, { sessionId, userMessage: 'yes' });
+		const logged = lines.mock.calls.map(([line]) => String(line));
+		lines.mockRestore();
+		expect(logged.find(line => line.includes('"concierge_context"'))).toContain('"refused":"booking_claim"');
+		expect(logged.join('\n')).not.toContain('terrace');
+	});
+
 	it('blocks a model confirmation without explicit guest consent', async () => {
 		const { t, sessionId, stay } = await setup();
 		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
