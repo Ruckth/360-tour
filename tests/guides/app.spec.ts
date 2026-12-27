@@ -321,3 +321,32 @@ test("no accessibility faults in the guide window, the list and Share", async ({
   await page.waitForTimeout(600);
   expect(await faults()).toEqual([]);
 });
+
+for (const [name, size] of Object.entries({ computer: { width: 1280, height: 800 }, phone: { width: 360, height: 700 } })) {
+  test(`with two guides on a page, How to offers their names by keyboard (${name})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/admin/two-guides");
+    const button = page.getByRole("button", { name: "How to" });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Count stock", "Take broken or lost items out of stock"]);
+    expect((await new AxeBuilder({ page }).include("[role=menu]").analyze()).violations).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu.getByRole("menuitem", { name: "Count stock" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Take broken or lost items out of stock" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Take broken or lost items out of stock" })).toBeVisible();
+  });
+}
+
+test("the Settings form has its guide, and it plays", async ({ page }) => {
+  await page.goto("/admin/settings");
+  await page.getByRole("button", { name: "How to" }).click();
+  await expect(page.getByRole("dialog", { name: "Change the resort’s phone number" })).toBeVisible();
+  await expect(phase(page, "held")).toHaveAttribute("data-step", "type");
+});

@@ -160,6 +160,8 @@ function filesTogether(guides: Built): Plugin {
       const everyText = [...new Set(guides.flatMap((guide) => guide.texts))];
       const needs = Object.fromEntries([
         ["frame", number(frame)], ["shared", number(shared)], ["way", number(all("/stage/way.tsx", frame))],
+        // Come after the first screen (LATER): the checks know them from this.
+        ["late", number(new Set(["/components/ui/more-menu.tsx", "/components/ui/calendar.tsx"].flatMap((end) => (chunks.some(({ moduleIds }) => moduleIds.some((id) => id.endsWith(end))) ? [...all(end, frame)] : []))))],
         ...["en", "th"].map((language) => [`shared/${language}`, number(texts(everyText, language))]),
         ...scenes.flatMap(({ id, code, texts: files }) => [[id, number(code)], ...["en", "th"].map((language) => [`${id}/${language}`, number(texts(files, language))])]),
       ]);

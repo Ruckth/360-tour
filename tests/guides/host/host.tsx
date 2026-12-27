@@ -35,10 +35,14 @@ const own = createFakeConvex(
 const guide = Object.values(GUIDES).find(({ page }) => page.href === location.pathname);
 const scene = guide && (await SCENES[guide.scene]!.load())();
 
+const HowToButton = lazy(() => import("../../../src/components/admin/how-to/HowTo").then((module) => ({ default: module.HowToButton })));
+
 function Page() {
   const path = usePathname(), id = /^\/admin\/how-to\/(.+)$/.exec(path)?.[1];
   if (id) return <HowToPage key={id} id={id} />;
   if (path === "/admin/how-to") return <HowToList />;
+  // No page has two guides yet: this is the button such a page shows.
+  if (path === "/admin/two-guides") return <div><HowToButton guides={["stock.count", "stock.write_off"]} /></div>;
   return scene?.pages[path] ?? <p>Went to {path}</p>;
 }
 const may = access(role);
