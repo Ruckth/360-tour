@@ -6,10 +6,10 @@ import { CHECKOUT_STOCK_HOLD_MS } from '../../shared/commerce/caps';
 import { assertTenders } from '../../shared/orderMath';
 import { reserveWrites } from '../../lib/readBudget';
 import {
-  assertActiveAttempt, assertNewPayments, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView, checkoutPaymentSettings,
+  assertActiveAttempt, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView, checkoutPaymentSettings,
   externalTenders, instructionOrigin, needsPaymentCheck, paymentError, paymentLoadArgs, paymentRefusal,
 } from '../private/paymentAttempt';
-import { reserveAttemptStays } from '../private/directPanels';
+import { reserveAttemptStays } from '../private/deskStays';
 import { combinePaymentMethods, paymentEvidence } from '../private/paymentRecovery';
 import { freezeAttemptCatalogue, preflightAttempt } from '../private/attemptPreflight';
 import { reviewedStock, stockCheck } from '../private/paymentCommerce';
@@ -23,9 +23,7 @@ export const armPaymentLeg = staffMutation({
     try {
       const { attempt, order } = await attemptForOwner(ctx, ctx.staff, args);
       assertActiveAttempt(order, attempt);
-      const settings = await checkoutPaymentSettings(ctx);
-      assertNewPayments(settings);
-      await assertOperatorLoad(ctx, args, settings);
+      await assertOperatorLoad(ctx, args);
       const pending = attempt.legs.find(needsPaymentCheck);
       if (args.updateTendered) {
         if (!pending || pending.key !== args.legKey || pending.state !== 'instructed' || pending.method !== 'cash') {
@@ -54,6 +52,7 @@ export const armPaymentLeg = staffMutation({
       const tendered = args.tendered ?? undefined;
       assertTenders([{ ...leg, received: tendered }], leg.amount);
       const stockHoldUntil = now + CHECKOUT_STOCK_HOLD_MS;
+      const settings = await checkoutPaymentSettings(ctx);
       const { sale, frozen, cart } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil, kept.length > 0);
       // Once money was taken the sale goes on whatever the stock says; settlement records any oversell.
       const { confirmed, reviewed } = stockCheck(sale, args.stockReview, ctx.staff.email, now);

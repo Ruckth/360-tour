@@ -13,7 +13,7 @@ import { swapOwnerArgs, editableOrder, logOrder, orderCouponUnavailable, orderIn
  * `code` is typed or read from a pasted link (lib/posCoupons parseCouponInput); `slug` is a scanned
  * short link, resolved here to its active coupon. The order's current coupon version is frozen on
  * `orders.promotion`; the split lands on orderLines.couponDiscount and the revision changes, so any
- * payment reviewed before has to be reviewed again. Nothing is held: settleOrder consumes the use.
+ * payment reviewed before has to be reviewed again. Nothing is held: payment consumes the use.
  * When it can't apply, throws ConvexError { code: 'coupon_unavailable', message, problem:
  * PosCouponProblem } and writes nothing. Applying the code already on the order re-checks it.
  */

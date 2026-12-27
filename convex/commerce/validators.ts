@@ -106,20 +106,10 @@ export const saleSwitches = v.object({
   // Paid memberships (Customers Phase 4d): selling a plan and member prices. Absent reads as Off.
   memberships: v.optional(saleSwitch),
 });
-export const paymentsMode = v.union(v.literal('direct'), v.literal('attempts'));
 export const commerceSettingsFields = {
   revision: v.number(),
   ...commerceTermsFields,
   saleSwitches,
-  paymentsMode,
-  cutover: v.optional(v.object({
-    pausedAt: v.number(),
-    activatedAt: v.optional(v.number()),
-    actor: v.string(),
-    revision: v.optional(v.number()),
-  })),
-  /** When the owner first paused checkout for the payments cutover. Kept after an unpause. */
-  cutoverStartedAt: v.optional(v.number()),
   /**
    * Stock selling went live (commerce.stock.goLive), once: who and when, the start mode it saved per
    * branch and the Products level it set. `key` is the request's idempotency key: the same key
@@ -148,6 +138,19 @@ export const commerceSettingsFields = {
   })),
 };
 
+/**
+ * Retired: which way tills took payment, and the move between the two. No code reads or writes them.
+ * Rows saved before the move still hold them, so they stay allowed until maintenance/paymentRollout has
+ * cleared them everywhere; then delete them here.
+ */
+export const retiredPaymentSwitchFields = {
+  paymentsMode: v.optional(v.union(v.literal('direct'), v.literal('attempts'))),
+  cutover: v.optional(v.object({
+    pausedAt: v.number(), activatedAt: v.optional(v.number()), actor: v.string(), revision: v.optional(v.number()),
+  })),
+  cutoverStartedAt: v.optional(v.number()),
+};
+
 export const commerceSettingsValidator = v.object(commerceSettingsFields);
 export type CommerceSettings = Infer<typeof commerceSettingsValidator>;
 
@@ -165,6 +168,5 @@ export function resolveCommerceSettings(settings: CommerceSettings | null | unde
     pointsVatTreatment: 'discount',
     pointsExpiryMonths: 12,
     saleSwitches: { products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' },
-    paymentsMode: 'direct',
   };
 }

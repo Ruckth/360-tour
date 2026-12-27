@@ -27,13 +27,13 @@ export const MEMBERSHIP_MERGE_BATCH = 50;
 
 export const MEMBERSHIP_SWITCHED_OFF = 'Memberships are switched off at this till.';
 
-/** Member prices apply while the `memberships` switch is on (for anyone) on new payments. */
-export function membershipsOn(settings: Pick<CommerceSettings, 'saleSwitches' | 'paymentsMode' | 'cutover'>) {
-  return (settings.saleSwitches.memberships ?? 'off') !== 'off' && settings.paymentsMode === 'attempts' && !(settings.cutover && !settings.cutover.activatedAt);
+/** Member prices apply while the `memberships` switch is on (for anyone). */
+export function membershipsOn(settings: Pick<CommerceSettings, 'saleSwitches'>) {
+  return (settings.saleSwitches.memberships ?? 'off') !== 'off';
 }
 
 /** Whether this staff member may sell a plan: the switch allows their role. */
-export function membershipSellable(settings: Pick<CommerceSettings, 'saleSwitches' | 'paymentsMode' | 'cutover'>, actor: Pick<StaffActor, 'role'>) {
+export function membershipSellable(settings: Pick<CommerceSettings, 'saleSwitches'>, actor: Pick<StaffActor, 'role'>) {
   const flag = settings.saleSwitches.memberships ?? 'off';
   return membershipsOn(settings) && (flag === 'everyone' || (flag === 'managers' && actor.role !== 'cashier'));
 }

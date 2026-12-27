@@ -3,7 +3,7 @@ import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
 import {
-  assertActiveAttempt, assertNewPayments, assertPaymentPlan, attemptForOwner, attemptOwnerArgs, attemptView,
+  assertActiveAttempt, assertPaymentPlan, attemptForOwner, attemptOwnerArgs, attemptView,
   checkoutPaymentSettings, needsPaymentCheck, paymentError, paymentPlanArgs, paymentRefusal,
 } from '../private/paymentAttempt';
 import { assertRecoveryPlan, paymentEvidence } from '../private/paymentRecovery';
@@ -34,7 +34,6 @@ export const changePaymentPlan = staffMutation({
       if (!attempt.parentAttemptId) assertPaymentPlan(live, vouchers, due, reviewedCredit(attempt.reviewedRequest)?.amount);
       const combined = assertRecoveryPlan(kept, args.legs, fundedAmounts(attempt.reviewedRequest), due);
       const settings = await checkoutPaymentSettings(ctx);
-      assertNewPayments(settings);
       await preflightAttempt(ctx, order, attempt, settings, ctx.staff, attempt.parentAttemptId ? combined : live, Date.now(), kept.length > 0, undefined, kept.length > 0);
       const legs = [...protectedLegs, ...args.legs.map(leg => ({ ...leg, state: 'planned' as const }))];
       reserveWrites(ctx, 1);

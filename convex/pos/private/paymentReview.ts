@@ -31,14 +31,14 @@ export async function readPaymentLines(ctx: PaymentCtx, order: Doc<'orders'>, { 
  * Whether the order's coupon still holds as payment would check it (read-only): it no longer fits
  * (`unavailable`), or its saving or row shares changed (`changed`); null when it holds or there is
  * none. Checkout refuses payment on either; the Customers Unpaid amount leaves such a bill out.
- * `attempts`: the attempt flow also counts the order's own stay as attached. `today`: the resort date
- * the coupon's dates are checked for (payment: now).
+ * The order's own stay counts as attached. `today`: the resort date the coupon's dates are checked
+ * for (payment: now).
  */
 export async function couponCheck(
-  ctx: QueryCtx | MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempts: boolean, booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>, today?: string,
+  ctx: QueryCtx | MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>, today?: string,
 ): Promise<{ kind: 'unavailable'; problem: PosCouponProblem } | { kind: 'changed'; discount: number } | null> {
   if (!order.promotion) return null;
-  const result = await quoteOrderCoupon(ctx, order, lines, order.promotion.couponId, order.promotion.couponVersion, attempts ? order.bookingId : undefined, booking, today);
+  const result = await quoteOrderCoupon(ctx, order, lines, order.promotion.couponId, order.promotion.couponVersion, order.bookingId, booking, today);
   if (!result.ok) return { kind: 'unavailable', problem: result.problem };
   const shares = new Map(result.allocation.map(share => [share.lineId, share.discount]));
   if (result.discount !== order.promotion.discount || lines.some(line => (line.couponDiscount ?? 0) !== (shares.get(line._id) ?? 0))) return { kind: 'changed', discount: result.discount };
@@ -47,21 +47,18 @@ export async function couponCheck(
 
 export async function checkPaymentTotals(
   ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], expected: { revision: number; due: number },
-  attempts: boolean, booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>,
+  booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>,
 ) {
   // Member prices and a membership sale (Customers Phase 4d), before the coupon that reads their result.
   await checkMembershipPayment(ctx, order, lines, await readCommerceSettings(ctx));
-  const coupon = await couponCheck(ctx, order, lines, attempts, booking);
+  const coupon = await couponCheck(ctx, order, lines, booking);
   if (coupon?.kind === 'unavailable') orderCouponUnavailable(coupon.problem);
   if (coupon?.kind === 'changed') {
     throw new ConvexError({ code: 'coupon_changed', message: `The coupon now saves ฿${(coupon.discount / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}. Check the coupon again before taking payment.`, discount: coupon.discount });
   }
   const totals = orderTotals(lines);
   if (totals.due !== expected.due || order.revision !== expected.revision) {
-    const message = 'The order changed. Check the total and pay again.';
-    // The direct panel keeps today's plain-message refusal; attempts read the typed code.
-    if (!attempts) throw new ConvexError(message);
-    paymentError('order_changed', message);
+    paymentError('order_changed', 'The order changed. Check the total and pay again.');
   }
   return totals;
 }
@@ -93,7 +90,7 @@ export async function checkPaymentCart(
     appointmentReads.set(id, value);
     return value;
   };
-  const totals = await checkPaymentTotals(ctx, order, lines, expected, true, booking);
+  const totals = await checkPaymentTotals(ctx, order, lines, expected, booking);
   await assertOrderStayAddOnsAllowed(ctx, order, lines, {
     booking,
     stayAddOn: id => paymentGet(ctx, id),
