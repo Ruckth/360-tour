@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
 import { FailedEmailRow, ResendButton, type FailedEmail } from "./FailedEmail";
+import { useRows } from "./useRows";
 import { APP_NAMES, reasonWords, tryWords } from "./words";
 
 type Problem = FunctionReturnType<typeof api.notifications.admin.problems>["failed" | "unsure"][number];
@@ -43,18 +44,19 @@ export function DidNotArrive() {
   // An email that is on a contact row is sent again from there, not listed twice.
   const rest = (emails ?? []).filter((email) => ![...contacts, ...unsure].some((row) => sameMessage(email, row)));
   const heading = useRef<HTMLHeadingElement>(null);
+  // All lists together: a row that goes from one also moves those below it up.
+  const { ref: card, onClickCapture } = useRows<HTMLDivElement>([...contacts, ...unsure, ...rest].map((row) => row.id), heading);
   const missing = contacts.length + rest.length;
   if (!missing && !unsure.length) return null;
-  const emptied = () => heading.current?.focus();
   return (
-    <Card className="space-y-3 p-4">
+    <Card ref={card} onClickCapture={onClickCapture} className="space-y-3 p-4">
       <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">{missing ? "Messages that did not arrive" : UNSURE}</h2>
       {failingApps(contacts).map(({ app, count }) => (
         <Alert key={app} variant="warning"><AlertDescription>{APP_NAMES[app]} is not getting through: {count} guests in this list. Check that it still works.</AlertDescription></Alert>
       ))}
-      <Contacts title="Contact these guests" rows={contacts} emails={emails} more={Boolean(problems?.more.failed || problems?.more.stuck)} onEmptied={emptied}
+      <Contacts title="Contact these guests" rows={contacts} emails={emails} more={Boolean(problems?.more.failed || problems?.more.stuck)}
         note={stuck ? `${stuck === 1 ? "1 message is" : `${stuck} messages are`} stuck and still being tried. Call the guest, then press I contacted them.` : ""} />
-      <Contacts title={UNSURE} hideTitle={!missing} rows={unsure} emails={emails} more={Boolean(problems?.more.unsure)} onEmptied={emptied}
+      <Contacts title={UNSURE} hideTitle={!missing} rows={unsure} emails={emails} more={Boolean(problems?.more.unsure)}
         note="No answer came back, so we don't send it again. Ask the guest if they got it, then press I contacted them." />
       {rest.length ? (
         <section aria-label="Emails that can be sent again" className="space-y-2">
@@ -68,43 +70,29 @@ export function DidNotArrive() {
 
 const UNSURE = "We can't tell if this arrived";
 
-function Contacts({ title, hideTitle = false, note, rows, emails, more, onEmptied }: {
+function Contacts({ title, hideTitle = false, note, rows, emails, more }: {
   title: string; hideTitle?: boolean; note: string; rows: readonly Problem[]; emails: readonly FailedEmail[] | undefined; more: boolean;
-  /** The last row is gone: the keyboard goes further up. */
-  onEmptied: () => void;
 }) {
-  const list = useRef<HTMLUListElement>(null);
-  // The row that was just marked: its place gets the keyboard once it is gone.
-  const marked = useRef<{ place: number; rows: number } | null>(null);
-  useEffect(() => {
-    const was = marked.current;
-    if (!was || rows.length >= was.rows) return;
-    marked.current = null;
-    const button = list.current?.children[Math.min(was.place, rows.length - 1)]?.querySelector("button");
-    if (button) button.focus();
-    else onEmptied();
-  });
   if (!rows.length) return null;
   return (
     <section aria-label={title} className="space-y-2">
       {hideTitle ? null : <h3 className="text-sm font-semibold">{title}</h3>}
       {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-      <ul ref={list} className="space-y-2">
-        {rows.map((row, place) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} onMarked={() => { marked.current = { place, rows: rows.length }; }} />)}
+      <ul className="space-y-2">
+        {rows.map((row) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} />)}
       </ul>
       {more ? <p className="text-sm text-muted-foreground">There are more than these. They show as you clear this list.</p> : null}
     </section>
   );
 }
 
-function ContactRow({ row, email, onMarked }: { row: Problem; email?: FailedEmail; onMarked: () => void }) {
+function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
   const contacted = useMutation(api.notifications.admin.contacted);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function done() {
     setBusy(true);
     setError("");
-    onMarked();
     try {
       await contacted({ id: row.id });
     } catch (err) {
@@ -114,7 +102,7 @@ function ContactRow({ row, email, onMarked }: { row: Problem; email?: FailedEmai
   }
   const lastTry = [...row.tries].reverse().find((item) => item.state !== "skipped") ?? row.tries.at(-1);
   return (
-    <li className="space-y-1 rounded-md border border-border p-3 text-sm">
+    <li tabIndex={-1} className="space-y-1 rounded-md border border-border p-3 text-sm">
       <p className="flex flex-wrap items-center justify-between gap-x-4">
         <span className="min-w-0 break-words font-medium">{row.guestName}</span>
         <span className="font-semibold">{row.contactAt ? `Contact by ${staffDateTime(row.contactAt)}` : "Still not sent"}</span>

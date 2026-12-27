@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /*
  * Settings › Notifications › WhatsApp on the notifications fixture: how far it is set up, our texts at Meta, a test to
@@ -18,7 +18,7 @@ const card = (page: Page) => page.getByRole("region", { name: "WhatsApp", exact:
 const state = (page: Page) => page.getByTestId("whatsapp-state");
 const title = (page: Page) => card(page).getByRole("heading", { name: "WhatsApp", exact: true });
 const text = (page: Page, name: string) => card(page).getByRole("button", { name: new RegExp(`^${name}`) });
-const server = (page: Page) => page.evaluate(() => (window as unknown as { fixture: { server(): unknown } }).fixture.server()) as Promise<{ askedAt: number | null; revision: number; whatsappTests: unknown[]; config: { allowed: { whatsapp: boolean } } }>;
+const server = (page: Page) => page.evaluate(() => (window as unknown as { fixture: { server(): unknown } }).fixture.server()) as Promise<{ askedAt: number | null; revision: number; whatsappTests: unknown[]; config: { allowed: { whatsapp: boolean }; messages: { before: { on: boolean } } } }>;
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
 test.describe("desktop", () => {
@@ -243,6 +243,69 @@ test.describe("desktop", () => {
     await expect(card(page)).toContainText("Loading how WhatsApp is set up…");
   });
 
+  for (const gap of [120, 300]) {
+    test(`a second press ${gap} ms later does not mark the next guest as contacted, nor one of the next list`, async ({ page }) => {
+      await open(page, "&view=bookings&state=on&whatsapp=on&unsure=1");
+      const contacts = page.getByRole("region", { name: "Contact these guests" }), unsure = page.getByRole("region", { name: "We can't tell if this arrived" });
+      /** Both presses are made in the page, so a slow machine can't stretch the time between them; the second one hits what is there by then. */
+      const twice = async (button: Locator) => {
+        await button.scrollIntoViewIfNeeded();
+        const box = (await button.boundingBox())!;
+        await page.evaluate(async ({ x, y, wait }) => {
+          const press = () => document.elementFromPoint(x, y)?.closest("button")?.click();
+          press();
+          await new Promise((done) => setTimeout(done, wait));
+          press();
+        }, { x: box.x + box.width / 2, y: box.y + box.height / 2, wait: gap });
+        await page.waitForTimeout(600);
+      };
+      await twice(contacts.getByRole("button", { name: "I contacted Ari Lane" }));
+      expect([await contacts.getByRole("listitem").count(), await unsure.getByRole("listitem").count()]).toEqual([3, 2]);
+      await twice(unsure.getByRole("button", { name: "I contacted Mia Laurent" }));
+      await expect(unsure.getByRole("listitem")).toHaveCount(1);
+      await expect(unsure).toContainText("Jonas Berg");
+    });
+  }
+
+  test("Enter twice marks one guest only", async ({ page }) => {
+    await open(page, "&view=bookings&state=on&whatsapp=on&unsure=only");
+    const rows = page.getByRole("region", { name: "We can't tell if this arrived" }).getByRole("listitem");
+    await page.getByRole("button", { name: "I contacted Mia Laurent" }).press("Enter");
+    await expect(rows).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(600);
+    await page.keyboard.press("Enter");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("Jonas Berg");
+  });
+
+  test("presses on the WhatsApp card keep what is not saved yet, and don't save it", async ({ page }) => {
+    await open(page, "&state=on&whatsapp=nottaken");
+    await page.getByRole("switch", { name: "Send Before arrival" }).click();
+    const save = page.getByTestId("settings-save-bar").getByRole("button", { name: "Save", exact: true }), question = page.getByRole("alertdialog");
+    const kept = async () => {
+      await expect(page.getByTestId("stale-notifications")).toHaveCount(0);
+      await expect(save).toBeEnabled();
+      expect((await server(page)).config.messages.before.on).toBe(true);
+    };
+    await card(page).getByRole("button", { name: "Send texts to Meta" }).click();
+    await question.getByRole("button", { name: "Send 2 texts" }).click();
+    await expect(card(page).locator("summary")).toContainText("2 waiting for Meta");
+    await kept();
+    await card(page).getByRole("button", { name: "Check with Meta now" }).click();
+    await expect(card(page).locator("summary")).toContainText("78 approved");
+    await kept();
+    // The list opened by itself for the two texts; it does not close under someone reading, now that nothing is wrong.
+    await text(page, "Before check-out Approved").click();
+    await card(page).getByRole("textbox", { name: "Try it on a phone" }).fill("+66 81 000 0001");
+    await card(page).getByRole("button", { name: "Send test" }).click();
+    await question.getByRole("button", { name: "Send test" }).click();
+    await expect(card(page)).toContainText("Sent to WhatsApp. Check the phone.");
+    await kept();
+    await save.click();
+    await expect.poll(async () => (await server(page)).config.messages.before.on).toBe(false);
+  });
+
   test("messages nobody can tell the fate of have their own list, for staff to ask", async ({ page }) => {
     await open(page, "&view=bookings&state=on&whatsapp=on&unsure=1");
     const unsure = page.getByRole("region", { name: "We can't tell if this arrived" });
@@ -252,10 +315,12 @@ test.describe("desktop", () => {
     await expect(page.getByRole("region", { name: "Contact these guests" }).getByRole("listitem")).toHaveCount(4);
     await unsure.getByRole("button", { name: "I contacted Mia Laurent" }).click();
     await expect(unsure.getByRole("listitem")).toHaveCount(1);
-    await expect(unsure.getByRole("button", { name: "I contacted Jonas Berg" })).toBeFocused();
+    // The keyboard goes to the next row, not onto its button.
+    await expect(unsure.getByRole("listitem")).toBeFocused();
+    await page.waitForTimeout(600);
     await unsure.getByRole("button", { name: "I contacted Jonas Berg" }).click();
     await expect(unsure).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Messages that did not arrive" })).toBeFocused();
+    await expect(page.getByRole("region", { name: "Emails that can be sent again" }).getByRole("listitem")).toBeFocused();
 
     // Alone, they are not called messages that did not arrive.
     await open(page, "&view=bookings&state=on&whatsapp=on&unsure=only");

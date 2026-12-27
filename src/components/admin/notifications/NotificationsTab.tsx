@@ -25,7 +25,7 @@ export function NotificationsTab({ settings, readOnly, onDirtyChange }: { settin
         note: state && messages.config && messages.dirty && !messages.problem && !messages.stale ? <Touched saved={state.config} draft={messages.config} /> : null,
         save: messages.save,
         discard: messages.discard,
-        before: state ? <StateCard state={state} unsaved={unsaved} /> : <PanelSpinner label="Loading guest messages" />,
+        before: state ? <StateCard state={state} unsaved={unsaved} own={messages.own} /> : <PanelSpinner label="Loading guest messages" />,
         after: state ? <MessagesSection state={state} edit={messages} readOnly={!mayChange} /> : null,
       }}
     />

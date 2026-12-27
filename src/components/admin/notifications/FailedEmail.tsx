@@ -62,7 +62,7 @@ export function ResendButton({ row }: { row: FailedEmail }) {
 
 export function FailedEmailRow({ row }: { row: FailedEmail }) {
   return (
-    <li className="space-y-2 rounded-md border border-border p-3 text-sm">
+    <li tabIndex={-1} className="space-y-2 rounded-md border border-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{kindOf(row)}</Badge>
         <span className="min-w-0 break-words font-medium">{row.guestName ?? "Deleted booking"}</span>

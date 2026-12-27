@@ -165,6 +165,19 @@ describe('sending the texts to Meta', () => {
 		expect([(await admin.query(owner.overview, {})).code, await tickBox(world)]).toEqual(['texts_not_read', false]);
 	});
 
+	it('no press of the owner here, and no answer of Meta’s, changes the page’s settings: what is not saved there yet stays good', async () => {
+		const world = await whatsappResort(undefined, ['en']), { admin, readTexts, settle, sent } = world;
+		const settings = async () => { const { revision, config, on, updatedAt } = await admin.query(api.notifications.settings.get, {}); return { revision, config, on, updatedAt }; };
+		const before = await settings();
+		vi.advanceTimersByTime(6 * 60_000);
+		await admin.mutation(owner.askApproval, {});
+		await admin.mutation(owner.readAgain, {});
+		await settle();
+		expect(await admin.action(owner.sendTest, { phone: '+66 81 000 0077', text: 'stay_confirmed_link_v1', language: 'en' })).toEqual({ ok: true, code: null });
+		await readTexts();
+		expect([await settings(), world.asked.length, sent.length]).toEqual([before, ALL_TEXTS.length * 2 / 3, 1]);
+	});
+
 	it('the owner’s look now is limited', async () => {
 		const { admin } = await whatsappResort();
 		for (let turn = 0; turn < 3; turn++) await admin.mutation(owner.readAgain, {});
