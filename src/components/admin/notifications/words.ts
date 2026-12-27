@@ -2,6 +2,7 @@ import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/gues
 import {
   APPOINTMENT_MESSAGES,
   MESSAGE_KINDS,
+  STAFF_MESSAGES,
   STAY_MESSAGES,
   type App,
   type MessageId,
@@ -16,10 +17,11 @@ import { staffDateTime } from "@/shared/format/dates";
 
 export const APP_NAMES: Record<App, string> = { whatsapp: "WhatsApp", email: "Email", line: "LINE" };
 
-/** The tabs of the message list. Staff messages join as one line: `{ id: "staff", label: "Staff", messages: STAFF_MESSAGES }`. */
+/** The tabs of the message list. Staff is for whoever manages the team. */
 export const MESSAGE_GROUPS: readonly { id: string; label: string; messages: readonly MessageId[] }[] = [
   { id: "stays", label: "Stays", messages: STAY_MESSAGES },
   { id: "appointments", label: "Appointments", messages: APPOINTMENT_MESSAGES },
+  { id: "staff", label: "Staff", messages: STAFF_MESSAGES },
 ];
 
 export const LANGUAGES = Object.entries(MESSAGE_LANGUAGE_NAMES) as [MessageLanguage, string][];
@@ -54,7 +56,7 @@ const RIGHT_AWAY: Partial<Record<MessageId, string>> = {
 };
 
 export const whenWords = (id: MessageId, setting: MessageSetting) =>
-  setting.times?.length ? setting.times.map((time) => timeWords(id, time)).join(" and ") : RIGHT_AWAY[id] ?? "Right away";
+  id === "tomorrow" ? `The day before, at ${setting.times?.[0]?.at}` : setting.times?.length ? setting.times.map((time) => timeWords(id, time)).join(" and ") : RIGHT_AWAY[id] ?? "Right away";
 
 export const planOf = (config: NotificationConfig, id: MessageId): Plan<App> => config.messages[id].plan ?? config.usual[MESSAGE_KINDS[id].audience];
 
@@ -193,6 +195,11 @@ const REASONS: Record<string, string> = {
   texts_not_sent: "that app is not ready",
   texts_not_read: "that app is not ready",
   texts_not_approved: "that app is not ready",
+  not_linked: "no LINE is linked",
+  quota_low: "few free LINE messages were left",
+  quota: "no free LINE messages were left",
+  recipient_changed: "their contact changed",
+  already_told: "the shared staff chat was told",
 };
 export const reasonWords = (code: string | null | undefined) => code ? REASONS[code] ?? "it did not go out" : "";
 

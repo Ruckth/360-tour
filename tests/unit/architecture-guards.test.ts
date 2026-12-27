@@ -427,8 +427,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
-  "notifications/staff:choices": "Staged: the Staff tab of the notification settings (notifications part 6, after part 4's page) lists who can be chosen.",
-  "notifications/staff:failed": "Staged: the Staff tab of the notification settings (notifications part 6) lists staff messages that didn't arrive.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };
 

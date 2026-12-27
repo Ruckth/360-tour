@@ -33,6 +33,7 @@ import "@/app.css";
  *   view=checkout|settings|nav   checkout (default), Settings (tab=team for Team), or the navigation
  *   path=/admin/...              the route the navigation highlights
  *   scenario=spa                 checkout: a ฿1,200 Thai massage on a new order
+ *   line=unlinked|linked         Link LINE in Team: the resort's LINE is set up (nobody linked, or linked)
  *   scenario=pending             checkout for a manager: two cashier requests waiting
  *   scenario=discounted          checkout: the spa line already carries a 15% discount (as after approval)
  *   scenario=paid                checkout: the spa order paid by cash, on its receipt
@@ -297,8 +298,10 @@ if (params.get("teamInvite") === "expired") {
   grant.expired = true;
   grant.expiresAt = now - DAY;
 }
+const line = { ready: params.has("line"), linkedAt: params.get("line") === "linked" ? now - DAY : null as number | null };
 registerFixtureFunctions({
   queries: {
+    "notifications/lineLinks:status": () => ({ ...line }),
     "auth/staffAccess:listPeople": () => team.people,
     "branches/branches:list": () => [SAMUI, PHUKET].map((branch, index) => ({
       _id: branch.id, _creationTime: now + index, key: branch.key, name: branch.name, slug: branch.slug, state: branch.state,
@@ -323,6 +326,8 @@ registerFixtureFunctions({
     "settings/settings:serverConfig": () => ({ RESEND_API_KEY: true, OPENAI_API_KEY: true, STRIPE_SECRET_KEY: false, LINE_CHANNEL_SECRET: true }),
   },
   mutations: {
+    "notifications/lineLinks:create": () => ({ url: "https://line.me/R/oaMessage/%40sample/?LINK%20SAMPLE-CODE", expiresAt: now + DAY }),
+    "notifications/lineLinks:unlink": () => { line.linkedAt = null; return null; },
     "auth/staffAccess:setGrant": ({ email, role: next, branchIds, expectedGrant }: { expectedGrant: Pick<Grant, "id" | "revision"> | null; email: string; role: "manager" | "cashier" | null; branchIds: Id<"branches">[] }) => {
       const current = team.people.find((person) => person.email === email);
       if (current?.staffGrant?.id !== expectedGrant?.id || current?.staffGrant?.revision !== expectedGrant?.revision) {

@@ -782,7 +782,7 @@ function PersonRow({
             <DialogTrigger asChild>
               <Button size="sm" variant="ghost" className="min-h-11 font-medium text-muted-foreground hover:text-foreground" aria-label={`Link LINE for ${name}`}>Link LINE</Button>
             </DialogTrigger>
-            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
+            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-sm [&_[data-slot=dialog-close]]:size-11">
               <DialogHeader>
                 <DialogTitle className="break-words">LINE for {name}</DialogTitle>
                 <DialogDescription>Work messages from the resort.</DialogDescription>

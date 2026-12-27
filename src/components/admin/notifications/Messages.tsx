@@ -1,5 +1,5 @@
 import { api } from "convex/_generated/api";
-import { configProblem, type NotificationConfig } from "convex/shared/notifications/types";
+import { configProblem, MESSAGE_KINDS, type MessageId, type NotificationConfig } from "convex/shared/notifications/types";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -88,7 +88,7 @@ export function MessagesSection({ state, edit, readOnly }: { state: Notification
 export function Touched({ saved, draft }: { saved: NotificationConfig; draft: NotificationConfig }) {
   // A time's id and when it was set say nothing about who gets what.
   const timing = (config: NotificationConfig) => stable([config.clock, config.gapHours, config.quiet,
-    Object.entries(config.messages).map(([id, message]) => [id, message.on, message.times?.map(({ n, unit, at }) => [n, unit, at])]).sort()]);
+    Object.entries(config.messages).filter(([id]) => MESSAGE_KINDS[id as MessageId].audience === "guest").map(([id, message]) => [id, message.on, message.times?.map(({ n, unit, at }) => [n, unit, at])]).sort()]);
   const moved = timing(saved) !== timing(draft);
   const before = useUpcoming(moved);
   const after = useUpcoming(moved, draft);
