@@ -18,7 +18,7 @@ import { MENU_PAGES, opensPage } from "../../convex/concierge/staffTasks/tools";
 // Written out here, not read from the list under test.
 const MENU = [
   "today", "chats", "hotel", "hotel/stay-addons", "staff/calendar", "staff/roster", "staff/staff", "staff/services",
-  "staff/addons", "staff/pay", "checkout", "transfers", "customers", "stock/balances", "stock/counts", "stock/activity",
+  "staff/addons", "staff/packages", "staff/pay", "checkout", "transfers", "customers", "stock/balances", "stock/counts", "stock/activity",
   "stock/valuation", "stock/products", "stock/purchasing", "stock/expansion", "questions", "properties", "leads",
   "marketing/dashboard", "marketing/profitability", "marketing/campaigns", "marketing/links", "marketing/coupons",
   "marketing/affiliates", "settings", "settings?tab=bookingRules", "settings?tab=checkoutRules",
