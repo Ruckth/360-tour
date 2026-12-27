@@ -78,7 +78,7 @@ const orderPaymentFields = {
 // Owned by pos; assembled only by convex/schema.ts.
 export const posTables = {
 	/** One row per list backfill that has finished, by name. */
-	listBackfills: defineTable({ name: v.string() }).index('by_name', ['name']),
+	listBackfills: defineTable({ name: v.literal('returnedOrders') }).index('by_name', ['name']),
 
   staffApprovalRequests: defineTable(v.union(
     v.object({

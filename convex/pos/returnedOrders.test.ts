@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
+import { omit } from 'convex-helpers';
 import { command, give, line, now, payment, receipt, selection, setup, snapshot, soldProduct, voucher } from '../../tests/support/return-items-fixture';
 import { seedTestBranch } from '../testing/staff.test-support';
 import { takePayment } from '../testing/takePayment.test-support';
@@ -92,6 +93,29 @@ it('lists exactly the orders that came back, from the marks the writers leave', 
   expect(new Set(kinds).size).toBe(7);
   const expected = await slowCheck(s);
   expect(expected.length).toBeGreaterThan(10);
+  expect(await listed(s)).toEqual(expected);
+});
+
+it('reads the old way until the last batch, however many batches there are', { timeout: 60_000 }, async () => {
+  const s = await setup();
+  const { args } = await s.t.run(ctx => soldProduct(ctx));
+  const held = await s.owner.mutation(command.authorize, { ...args, clientKey: 'last-of-many' });
+  await s.owner.mutation(command.recordPayout, give(held));
+  await s.t.run(async ctx => {
+    const back = (await ctx.db.query('orders').collect()).find(order => order.returned)!;
+    await ctx.db.patch(back._id, { returned: undefined });
+    // More than one batch, with the returned one last.
+    const sale = omit(back, ['_id', '_creationTime']);
+    for (let n = 0; n < 150; n++) await ctx.db.insert('orders', { ...sale, orderNumber: 5000 + n, receiptNumber: undefined, returned: undefined, returnedTotal: 0, rowReturnedTotal: 0, updatedAt: now - n });
+    await ctx.db.insert('orders', { ...sale, orderNumber: 6000, receiptNumber: undefined, returned: undefined, updatedAt: now + 1 });
+  });
+  const expected = await slowCheck(s);
+  expect(expected.length).toBeGreaterThan(1);
+  expect(await s.t.mutation(internal.pos.returnedOrders.backfill, {})).toMatchObject({ isDone: false });
+  expect(await s.t.run(ctx => ctx.db.query('listBackfills').first())).toBeNull();
+  expect(await listed(s)).toEqual(expected);
+  await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await s.t.run(ctx => ctx.db.query('listBackfills').collect())).toHaveLength(1);
   expect(await listed(s)).toEqual(expected);
 });
 

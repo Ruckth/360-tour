@@ -100,9 +100,10 @@ type Checker = ReturnType<typeof rowChecker>;
 /**
  * Has unpaid starts from the customers who owe (by_active_and_balanceDue holds every row with a
  * bill) and puts them in the view's order, instead of looking for them down the view's range. Past
- * this many the range is scanned after all: they are then easy to find there.
+ * this many the range is scanned after all: they are then easy to find there. One customer costs up
+ * to 9 of the 4,096 reads a request may make (every filter on), so a page checks this many at most.
  */
-export const UNPAID_START = 500;
+export const UNPAID_START = FILTER_SCAN;
 const UNPAID_CURSOR = 'unpaid:';
 
 /** A row's place in a view: the view's own index field (none sorts first), then when the row was made. */
@@ -140,9 +141,9 @@ async function unpaidPage(ctx: QueryCtx, scope: DirectoryScope, check: Checker, 
 		.sort((a, b) => comparePlaces(a.place, b.place) * direction);
 	const ids: Id<'customers'>[] = [];
 	let at = 0;
-	for (; at < waiting.length && ids.length < page.numItems; at++) if (await check.matches(waiting[at].id)) ids.push(waiting[at].id);
+	for (; at < waiting.length && at < UNPAID_START && ids.length < page.numItems; at++) if (await check.matches(waiting[at].id)) ids.push(waiting[at].id);
 	const isDone = at === waiting.length;
-	return { ids, isDone, continueCursor: isDone ? '' : UNPAID_CURSOR + JSON.stringify(waiting[at - 1].place), capped: false };
+	return { ids, isDone, continueCursor: isDone ? '' : UNPAID_CURSOR + JSON.stringify(waiting[at - 1].place), capped: !isDone && ids.length < page.numItems };
 }
 
 /** The index range a filtered page starts from, each row checked; the page holds customer ids. */

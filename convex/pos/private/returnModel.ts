@@ -395,8 +395,8 @@ async function startReturn(
   await ctx.db.patch(order._id, {
     revision: order.revision + 1, returnedTotal: order.returnedTotal ?? 0, updatedAt: now,
     rowReturnedTotal: prepared.previouslyReturned + (pending ? 0 : returnedDelta(parts.rows)),
-    // Completed here, or money had come back already; otherwise the first payout marks it.
-    ...(!pending || (order.returnedTotal ?? 0) > 0 || prepared.previouslyReturned > 0 ? { returned: true } : {}),
+    // A pending return is marked by its first payout; whatever came back before it has its mark already.
+    ...(pending ? {} : { returned: true }),
   });
   await bumpOrderCommerceRevision(ctx, changedOrders);
   await returnAudit(ctx, row, actor, pending ? 'return_authorized' : 'return_completed', { amount: prepared.amount });

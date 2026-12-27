@@ -139,7 +139,6 @@ export const KEPT: Record<string, string> = {
   stockBins: 'name normalizedName',
   stockBinRelocations: 'requestKey actor actorTokenIdentifier',
   stockReorderPoints: 'changedBy',
-  listBackfills: 'name',
   stockOperations: 'actor actorLabel reasonCode',
   stockOperationKeys: 'actor action key resultId',
   stockProblemReports: 'actor actorLabel resolvedBy',

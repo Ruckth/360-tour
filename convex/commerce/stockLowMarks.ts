@@ -7,7 +7,8 @@ const BATCH = 100;
 
 /**
  * Operator command, once after the deploy that added `stockReorderPoints.low`: marks the points that
- * have no mark yet, scheduling its own next batch. Safe while people work and safe to run again.
+ * have no mark yet, scheduling its own next batch. Safe while people work and safe to run again: it
+ * works each mark out anew and writes only one that is missing or wrong.
  * Until a branch has no unmarked point, its Low stock list checks every point as before.
  */
 export const backfill = internalMutation({
@@ -17,9 +18,10 @@ export const backfill = internalMutation({
     const result = await ctx.db.query('stockReorderPoints').paginate({ numItems: BATCH, cursor: cursor ?? null });
     let marked = 0;
     for (const point of result.page) {
-      if (point.low !== undefined) continue;
       const level = await readStockLevel(ctx, point.branchId, point.variantId);
-      await ctx.db.patch(point._id, { low: isLowAt(level?.onHand, point.quantity) });
+      const low = isLowAt(level?.onHand, point.quantity);
+      if (point.low === low) continue;
+      await ctx.db.patch(point._id, { low });
       marked++;
     }
     if (!result.isDone) await ctx.scheduler.runAfter(0, internal.commerce.stockLowMarks.backfill, { cursor: result.continueCursor });

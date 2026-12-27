@@ -73,6 +73,14 @@ it('keeps the low list and the Today number true through random writes', { timeo
   expect(most).toBeGreaterThan(0);
 });
 
+it('lists an item whose first stock record here is a count of none', async () => {
+  const f = await setup();
+  await f.setPoint(f.variants[0], 5);
+  expect(await f.check('never stocked')).toBe(0);
+  await f.move(f.variants[0], 0);
+  expect(await f.check('counted none')).toBe(1);
+});
+
 it('is never wrongly empty before or during the backfill, and a second run changes nothing', { timeout: 60_000 }, async () => {
   const f = await setup();
   await f.randomWrites(150);
@@ -92,4 +100,11 @@ it('is never wrongly empty before or during the backfill, and a second run chang
   await f.randomWrites(40);
   await f.check('writes after');
   expect(await f.backfill()).toEqual({ marked: 0, isDone: true });
+  // It also puts a wrong mark right.
+  await f.t.run(async ctx => {
+    const point = (await ctx.db.query('stockReorderPoints').collect()).find(row => row.low)!;
+    await ctx.db.patch(point._id, { low: false });
+  });
+  expect((await f.backfill()).marked).toBe(1);
+  await f.check('repaired');
 });

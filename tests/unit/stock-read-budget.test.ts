@@ -465,6 +465,18 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     // The receipt gates are measured first with no count round open at the branch, then with one.
     await setRoundOpen(false);
     const receiptStats = await untrackedReceipt('BUDGET');
+    // The same delivery when every item has a reorder point that it lifts the item over.
+    await t.run(async (ctx) => {
+      for (const variantId of fiftyVariants) {
+        const point = await ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q => q.eq('branchId', setup.hotBranchId).eq('variantId', variantId)).unique();
+        const level = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', setup.hotBranchId)).unique();
+        const patch = { quantity: level?.onHand ?? 0, low: true };
+        if (point) await ctx.db.patch(point._id, patch);
+        else await ctx.db.insert('stockReorderPoints', { branchId: setup.hotBranchId, variantId, revision: 1, changedBy: 'seed', changedAt: 1, ...patch });
+      }
+    });
+    const crossingStats = await untrackedReceipt('CROSS');
+    await t.run(async (ctx) => { for (const row of await ctx.db.query('stockReorderPoints').collect()) await ctx.db.delete(row._id); });
     const trackedStats = await trackedReceipt('A');
     await setRoundOpen(true);
     const duringCount = await untrackedReceipt('COUNT');
@@ -476,6 +488,11 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(receiptStats.documents, '50-line receipt docs read').toBeLessThanOrEqual(350);
     expect(receiptStats.ranges, '50-line receipt ranges').toBeLessThanOrEqual(325);
     expect(receiptStats.writes, '50-line receipt writes').toBeLessThanOrEqual(350);
+    // With a point on every item, each line also reads the point's document and writes its mark when it crosses (+50 docs, +50 writes).
+    expect(crossingStats.documents, '50-line receipt over its reorder points docs read').toBeLessThanOrEqual(400);
+    expect(crossingStats.ranges, '50-line receipt over its reorder points ranges').toBeLessThanOrEqual(325);
+    expect(crossingStats.writes, '50-line receipt over its reorder points writes').toBeLessThanOrEqual(400);
+    expect(crossingStats.writes - receiptStats.writes, 'every item crossed its point').toBeGreaterThanOrEqual(45);
 
     // 50 tracked lines, one new lot each, with tracking on and every lot recorded. Each lot entry adds a bounded core cost
     // (tracking/lot reads, lot, lot balance and lot movement writes); PURCHASING_MAX_RECEIPT_LOTS caps entries at 100.
