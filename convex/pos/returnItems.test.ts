@@ -650,17 +650,17 @@ it.each(['direct', 'approved'] as const)('voids a mistaken paid robe through the
   await expect(owner.mutation(api.pos.commands.clearOrder.clearOrder, { orderId: successor })).rejects.toThrow('HANDOVER_IN_CUSTODY');
   await expect(owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId: successor, expectedRevision: 0, idempotencyKey: 'discard-recollection' }))
     .rejects.toThrow('HANDOVER_IN_CUSTODY');
-  await t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts' }));
+  await t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...settings }));
   const deviceKey = 'test-recollection-device', tabKey = 'test-recollection-tab-aaaa';
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
   const started = await owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
-    orderId: successor, tillId, tabKey, load: { tillId, deviceKey, loadedMode: 'attempts', loadedRevision: 0 }, clientKey: 'collect-recollection',
+    orderId: successor, tillId, tabKey, load: { tillId, deviceKey }, clientKey: 'collect-recollection',
     expectedRevision: 0, expectedDue: 129000, businessDate: resortTodayIso(now), customers: [], vouchers: [],
     legs: [{ key: 'cash-1', method: 'cash', amount: 129000 }],
   });
   if (started.status !== 'ready') throw new Error(JSON.stringify(started));
   const attempt = { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId, tabKey };
-  expect(await owner.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { ...attempt, load: { tillId, deviceKey, loadedMode: 'attempts', loadedRevision: 0 }, legKey: 'cash-1' })).toMatchObject({ status: 'instruct' });
+  expect(await owner.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { ...attempt, load: { tillId, deviceKey }, legKey: 'cash-1' })).toMatchObject({ status: 'instruct' });
   await owner.mutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg, { ...attempt, legKey: 'cash-1', outcome: 'taken', received: 129000 });
   expect(await owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, attempt)).toMatchObject({ status: 'settled' });
   await t.run(async ctx => {

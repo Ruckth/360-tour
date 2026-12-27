@@ -12,7 +12,7 @@ import { stockValuationTables } from './stockValuationTables';
 import {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTargets,
   benefitBalances, benefitBucket, benefitPause, catalogueStatus, commerceSaleSource,
-  commerceSettingsFields, commerceTerms, handoverContent, handoverCounts, handoverKind, handoverStatus,
+  commerceSettingsFields, commerceTerms, retiredPaymentSwitchFields, handoverContent, handoverCounts, handoverKind, handoverStatus,
   ledgerGuestFact, packageContent, sessionUseKind, stockMovementKind, vatProfile, voucherCodeStatus,
   voucherEntryKind, voucherSource, voucherStatus,
 } from './validators';
@@ -255,6 +255,6 @@ export const commerceTables = {
     .index('by_businessDate_and_kind', ['businessDate', 'kind']),
 
   commerceSettings: defineTable({
-    key: v.literal('default'), ...commerceSettingsFields,
+    key: v.literal('default'), ...commerceSettingsFields, ...retiredPaymentSwitchFields,
   }).index('by_key', ['key']),
 };

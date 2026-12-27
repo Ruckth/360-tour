@@ -2,7 +2,8 @@
 import { act } from '../support/checkout-act';
 import { createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "convex/_generated/api";
 import type { CustomerId, OrderId } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
@@ -47,6 +48,7 @@ const buttons = () => [...document.querySelectorAll("button")];
 const button = (text: string) => buttons().find((el) => ((el.getAttribute("aria-label") ?? el.textContent?.trim()) === text || (text === "Cash" && el.textContent?.trim().startsWith("Cash ฿"))))!;
 const buttonStarting = (text: string) => buttons().find((el) => el.textContent?.trim().startsWith(text))!;
 const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+const cashReceived = () => document.querySelector<HTMLInputElement>('[data-testid="pay-instruction"] input');
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
 function type(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -59,6 +61,10 @@ async function create(backend: CheckoutFixture, name = "Gift", price = 100000) {
   return await added;
 }
 
+beforeAll(async () => {
+  // The panel's own files load on the first tap; loaded here so no test waits for them.
+  await Promise.all([import("@/components/checkout/PayPanel"), import("@/components/checkout/PayDeskPanel"), import("@/components/checkout/PayDeskNotices"), import("@/components/checkout/pay-desk-attempts"), import("@/components/checkout/pay-desk-tab")]);
+});
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   changes.length = 0;
@@ -224,7 +230,7 @@ describe("checkout order screen", () => {
     await act(async () => button("Card").click());
     const confirm = await vi.waitFor(async () => {
       await settle();
-      const tender = button("Confirm ฿40,400 card");
+      const tender = button("Confirm ฿40,400");
       expect(tender).toBeDefined();
       return tender;
     });
@@ -267,33 +273,53 @@ describe("checkout order screen", () => {
     ["card", "total"],
     ["card", "customer"],
     ["cash", "total"],
-    ["split", "total"],
-  ] as const)("requires a fresh review when an open %s payment changes (%s)", async (mode, change) => {
+  ] as const)("holds the order as reviewed while a %s payment is out: another cashier's change (%s) is refused", async (mode, change) => {
     vi.useFakeTimers();
     const backend = await createFixtureBackend();
     const actions = backend.useActions();
     const { orderId } = await create(backend);
-    const settleOrder = vi.spyOn(actions, "settleOrder");
     await showOrder(backend, orderId);
-    await act(async () => button(mode === "card" ? "Card" : mode === "cash" ? "Cash" : "Split payment").click());
+    await settle();
+    await act(async () => button(mode === "card" ? "Card" : "Cash").click());
+    await settle();
+    const confirm = mode === "card" ? "Confirm ฿1,000" : "Confirm · ฿1,000 cash received";
+    expect(button(confirm)).toBeDefined();
 
     // Another cashier changes the order while this cashier is taking payment.
     const edit = change === "total"
       ? actions.addItem({ orderId, item: { kind: "extra", name: "Water", price: 5000 } })
       : actions.linkCustomer({ orderId, customerId: "fxcust000002" as CustomerId });
-    await act(async () => { await vi.advanceTimersByTimeAsync(200); await edit; });
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("The order changed while payment was open");
-    expect(buttons().some((el) => el.textContent?.startsWith("Confirm"))).toBe(false);
-    expect(document.querySelector("#cash-received")).toBeNull();
-    expect(settleOrder).not.toHaveBeenCalled();
-
-    // Explicitly reviewing the updated order starts a new, valid payment attempt.
-    await act(async () => button("Review updated order").click());
-    await act(async () => button("Card").click());
-    await act(async () => button(`Confirm ฿${change === "total" ? "1,050" : "1,000"} card`).click());
+    const refused = expect(edit).rejects.toThrow("Resolve the payment in progress");
     await settle();
-    expect(settleOrder).toHaveBeenCalledOnce();
-    expect(settleOrder).toHaveBeenCalledWith(expect.objectContaining({ expectedDue: change === "total" ? 105000 : 100000, expectedRevision: 2 }));
+    await refused;
+    await act(async () => button(confirm).click());
+    await settle();
+    const paid = actions.takePayment({ orderId, idempotencyKey: "second-till-0001", expectedDue: 100000, expectedRevision: 1, tenders: [{ method: "card", amount: 100000 }] });
+    const closed = expect(paid).rejects.toThrow("already closed");
+    await settle();
+    await closed;
+  });
+
+  it("follows a change made while a split is still being planned, and charges the new total", async () => {
+    vi.useFakeTimers();
+    const backend = await createFixtureBackend();
+    const actions = backend.useActions();
+    const { orderId } = await create(backend);
+    const started: unknown[] = [];
+    backend.override(api.pos.commands.startPaymentAttempt.startPaymentAttempt, ((args: unknown, next: (args: never) => unknown) => { started.push(args); return next(args as never); }) as never);
+    await showOrder(backend, orderId);
+    await settle();
+    await act(async () => button("Split payment").click());
+    await settle();
+    const edit = actions.addItem({ orderId, item: { kind: "extra", name: "Water", price: 5000 } });
+    await settle();
+    await edit;
+    expect(started).toEqual([]);
+    const pay = [...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Take payment by"] button')].find((el) => el.textContent?.trim() === "Card")!;
+    await act(async () => pay.click());
+    await settle();
+    expect(started).toMatchObject([{ orderId, expectedDue: 105000, expectedRevision: 2, legs: [{ method: "card", amount: 105000 }] }]);
+    expect(button("Confirm ฿1,050")).toBeDefined();
   });
 
   it("starts a fresh payment when another order with the same total is opened (C5-01)", async () => {
@@ -302,10 +328,13 @@ describe("checkout order screen", () => {
     const a = (await create(backend, "Water", 10000)).orderId;
     const b = (await create(backend, "Tea", 10000)).orderId;
     await showOrder(backend, a);
+    await settle();
     await act(async () => button("Cash").click());
-    expect(document.querySelector<HTMLInputElement>("#cash-received")?.value).toBe("100");
+    await settle();
+    expect(cashReceived()?.value).toBe("100");
     await showOrder(backend, b);
-    expect(document.querySelector("#cash-received")).toBeNull();
+    await settle();
+    expect(cashReceived()).toBeNull();
     expect(document.body.textContent).toContain("Tea");
   });
 
@@ -318,11 +347,13 @@ describe("checkout order screen", () => {
     await vi.advanceTimersByTimeAsync(200);
     await step;
     await showOrder(backend, orderId);
+    await settle();
     await act(async () => button("Cash").click());
-    expect(document.querySelector<HTMLInputElement>("#cash-received")?.value).toBe("10,000,000");
+    await settle();
+    expect(cashReceived()?.value).toBe("10000000");
     // No note chip above the till's limit.
     expect(document.querySelector('[aria-label="Notes handed over"]')).toBeNull();
-    expect(button("Confirm cash · ฿10,000,000 received · no change").disabled).toBe(false);
+    expect(button("Confirm · ฿10,000,000 cash received").disabled).toBe(false);
   });
 
   it("shows no struck-out list price on an undiscounted row with satang (K6-02)", async () => {
@@ -348,7 +379,7 @@ describe("checkout order screen", () => {
     await vi.runAllTimersAsync();
     await taps;
     // 3 × ฿90 is due, and the order is on its third revision (add, then two steps).
-    const paid = actions.settleOrder({ orderId, idempotencyKey: "attempt-0001", expectedDue: 27000, expectedRevision: 3, tenders: [{ method: "card", amount: 27000 }] });
+    const paid = actions.takePayment({ orderId, idempotencyKey: "attempt-0001", expectedDue: 27000, expectedRevision: 3, tenders: [{ method: "card", amount: 27000 }] });
     await vi.runAllTimersAsync();
     await expect(paid).resolves.toMatchObject({ replayed: false });
   });

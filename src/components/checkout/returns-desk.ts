@@ -203,8 +203,8 @@ function store(key: string, value: string | null) {
   }
 }
 /**
- * The pay desk's till for this device, so one device is one till for payments and returns. Before
- * the cutover admits the device, its own device key: never a placeholder every unadmitted device shares.
+ * The pay desk's till for this device, so one device is one till for payments and returns. Before the
+ * device is a till, its own device key: never a placeholder every new device shares.
  */
 export const returnsTillId = (): string => serverTillId() ?? `device:${deviceKey()}`;
 

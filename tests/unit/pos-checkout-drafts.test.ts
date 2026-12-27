@@ -84,7 +84,7 @@ it.each(['paid', 'discarded'] as const)('cleans invisible drafts and the discoun
   });
   await act(async () => setMounted(false));
   await act(async () => {
-    if (state === 'paid') await backend.useActions().settleOrder({ orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due, expectedCustomerRevision: view.customer && "revision" in view.customer ? view.customer.revision : undefined, idempotencyKey: 'draft-cleanup-paid', tenders: [{ method: 'cash', amount: view.totals.due }] });
+    if (state === 'paid') await backend.useActions().takePayment({ orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due, expectedCustomerRevision: view.customer && "revision" in view.customer ? view.customer.revision : undefined, idempotencyKey: 'draft-cleanup-paid', tenders: [{ method: 'cash', amount: view.totals.due }] });
     else await backend.useActions().discardOrder({ orderId, expectedRevision: view.order.revision, idempotencyKey: 'draft-cleanup-discard' });
   });
   expect(dirty()).toBe(false);

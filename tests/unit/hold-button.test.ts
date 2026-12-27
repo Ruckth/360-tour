@@ -314,7 +314,7 @@ async function paidReceipt(access?: StaffAccessView) {
   const actions = backend.useActions();
   const added = actions.addItem({ item: { kind: "extra", name: "Tea", price: 10000 } }); await tick();
   const { orderId } = await added;
-  const paid = actions.settleOrder({ orderId, idempotencyKey: "hold-paid-0001", expectedDue: 10000, expectedRevision: 1, tenders: [{ method: "card", amount: 10000 }] }); await tick();
+  const paid = actions.takePayment({ orderId, idempotencyKey: "hold-paid-0001", expectedDue: 10000, expectedRevision: 1, tenders: [{ method: "card", amount: 10000 }] }); await tick();
   await paid;
   await provide(backend, orderId, access);
   return { actions, orderId };

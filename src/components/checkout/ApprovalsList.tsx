@@ -14,7 +14,7 @@ import { orderTime } from "./checkout-ui";
 import { ApprovalDecisionButtons, useApprovalDecision } from "./ApprovalRequest";
 import type { ApprovalDetail, ApprovalId, ApprovalQueueRow, ApprovalQueueStatus, ApprovalRequest, ExpiredApprovalQueueRow } from "./types";
 import { approvalAsk, minutesLeft, personName, queueAsk } from "./staff-approvals";
-import { useCommerceAccess } from "./pay-desk-backend";
+import { usePayMode } from "./pay-desk-backend";
 
 /*
  * The Approvals panel's request list (ApprovalsPanel), loaded when the panel first opens: the
@@ -37,15 +37,14 @@ function orderRequest(detail: ApprovalDetail | null | undefined) {
 }
 
 /**
- * Whether this approver acts on Return items requests here: only once payments use attempts, since
- * before the cutover no commerce receipt, and so no return request, can exist. "loading" while the
- * till's access is still being read or admitted: neither live nor confirmed pre-cutover.
+ * Whether this approver acts on Return items requests here; "loading" while this device is still being
+ * admitted as a till, which an authorized return is kept under.
  */
 function useReturnApprovalsLive(): boolean | "loading" {
   const access = useStaffAccess();
-  const mode = useCommerceAccess()?.paymentsMode;
+  const mode = usePayMode();
   if (!access.capabilities.approve) return false;
-  return mode === undefined ? "loading" : mode === "attempts";
+  return mode === "loading" ? "loading" : true;
 }
 
 export default function ApprovalsList({ rows, states, history, verifying, selectedId, count, more, searching, loadingMore, elsewhere, onMore, onSelect, onDecided }: {
@@ -64,7 +63,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
   onSelect: (id: ApprovalId) => void;
   onDecided: (requestId: string, result: string) => void;
 }) {
-  // Once payments use attempts, a return request opens with Approve, which authorizes it (W2B returns desk).
+  // A return request opens with Approve, which authorizes it (W2B returns desk).
   const returnsLive = useReturnApprovalsLive();
   const now = useNow(10_000);
   return (

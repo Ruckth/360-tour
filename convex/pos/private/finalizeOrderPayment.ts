@@ -18,7 +18,7 @@ import { RECEIPT_COUNTER, nextCounter } from './orderLinks';
 import { isSourceRow, orderInviteProblem, sourceIssue } from './orderModel';
 import { releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, type checkPaymentCart } from './paymentReview';
-import { guestPayableLines, openDeskInstruction, readOnlineAttempt, sameSource } from './onlinePayment';
+import { guestPayableLines, readOnlineAttempt, sameSource } from './onlinePayment';
 import { pendingApproval } from './staffApprovalState';
 import { appendRecordHistory, firstRecordActor } from '../../audit/model';
 import { orderAllows } from './orderStates';
@@ -82,8 +82,8 @@ export async function fillDefaultSellers(ctx: MutationCtx, lines: Doc<'orderLine
 
 /**
  * The shared posting step: coupon, stays, appointments, tenders, receipt number, memberships, audit
- * and payer value, in the caller's transaction. Callers authorize and re-check the bill first (till
- * direct and attempt settlement in commands/settleOrder.ts, guest online payment in finishPaidOrder).
+ * and payer value, in the caller's transaction. Callers authorize and re-check the bill first (the
+ * till's settlement in commands/settleOrder.ts, guest online payment in finishPaidOrder).
  * `actor.email` names who took the money: a staff email, or `system:<provider>` for a gateway.
  */
 export async function writeOrderPayment(
@@ -188,12 +188,11 @@ async function settlementProblem(ctx: MutationCtx, order: Doc<'orders'>, attempt
   // A released claim (our hold ended) can still complete when nothing else took the bill since.
   if (order.activeOnlineAttemptId && order.activeOnlineAttemptId !== attempt._id) return refusal('other_online_payment');
   if (order.revision !== attempt.quote.revision) return refusal('order_changed');
-  if (await openDeskInstruction(ctx, order._id)) return refusal('desk_collecting');
   if (await pendingApproval(ctx, order._id)) return refusal('order_changed');
   try {
     // Everything writeOrderPayment would refuse is checked here, so captured money becomes a refund, never a failed post.
     const lines = await guestPayableLines(ctx, order);
-    const totals = await checkPaymentTotals(ctx, order, lines, { revision: attempt.quote.revision, due: attempt.quote.amountMinor }, true);
+    const totals = await checkPaymentTotals(ctx, order, lines, { revision: attempt.quote.revision, due: attempt.quote.amountMinor });
     return { ok: true as const, lines, totals };
   } catch (error) {
     if (error instanceof ConvexError) return refusal('order_changed');

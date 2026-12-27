@@ -5,9 +5,9 @@ import { insertFixture } from './testing/completeFixture.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
-import type { FunctionArgs } from 'convex/server';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { takePayment, type Sale } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const weekdays = [0, 1, 2, 3, 4, 5, 6];
@@ -38,10 +38,10 @@ async function setup(limits: { usageLimit?: number; discountBudget?: number; amo
 		return { propertyId, bookingId };
 	});
 	const order = (orderId: Id<'orders'>) => admin.query(api.pos.orders.getOrder, { orderId }).then((view) => view!);
-	/** settleOrder with the order and customer revisions the cashier is looking at now. */
-	const settle = async (args: Omit<FunctionArgs<typeof api.pos.commands.settleOrder.settleOrder>, 'expectedRevision'>) => {
+	/** The sale with the order and customer revisions the cashier is looking at now. */
+	const settle = async (args: Omit<Sale, 'expectedRevision'>) => {
 		const view = await order(args.orderId);
-		return admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...reviewedCustomer(view), ...args, expectedRevision: view.order.revision });
+		return takePayment(admin, { ...reviewedCustomer(view), ...args, expectedRevision: view.order.revision });
 	};
 	const appointment = (overrides: Record<string, unknown> = {}) => {
 		const start = Date.now() + 3_600_000;
@@ -80,6 +80,8 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 const unavailable = (code: string) => ({ data: expect.objectContaining({ code: 'coupon_unavailable', problem: expect.objectContaining({ code }) }) });
+/** The same refusal when payment starts: the staff words only, as the pay panel shows them. */
+const payRefused = (message: string) => ({ data: { code: 'coupon_unavailable', message } });
 
 describe('POS order coupons', () => {
 	it('splits SPA-500 333.33/166.67, consumes at 1300 and replays once even after the coupon is paused', async () => {
@@ -160,7 +162,7 @@ describe('POS order coupons', () => {
 		expect(view.promotion).toMatchObject({ code: 'SPA-500', discount: 0, problem: { code: 'min_subtotal', eligibleSubtotal: 120000 } });
 		expect(view.totals).toMatchObject({ coupon: 0, due: 120000 });
 		expect(view.lines[0].couponDiscount).toBeUndefined();
-		await expect(s.pay(orderId)).rejects.toMatchObject(unavailable('min_subtotal'));
+		await expect(s.pay(orderId)).rejects.toMatchObject(payRefused('Eligible items come to ฿1,200. This coupon needs at least ฿1,500.'));
 		await s.addService(orderId);
 		expect((await s.order(orderId)).promotion).toMatchObject({ discount: 50000, problem: null });
 		await s.pay(orderId);
@@ -171,7 +173,7 @@ describe('POS order coupons', () => {
 		const orderId = await s.sale();
 		await s.apply(orderId);
 		await s.admin.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId: s.couponId, status: 'paused' });
-		await expect(s.pay(orderId)).rejects.toMatchObject(unavailable('not_active'));
+		await expect(s.pay(orderId)).rejects.toMatchObject(payRefused('This coupon is paused or not published yet.'));
 		expect((await s.order(orderId)).payments).toEqual([]);
 		expect(await s.ledger()).toEqual([]);
 	});
@@ -183,7 +185,7 @@ describe('POS order coupons', () => {
 		await s.apply(first);
 		await s.apply(second);
 		await s.pay(first);
-		await expect(s.pay(second)).rejects.toMatchObject({ data: { code: 'coupon_changed', message: 'The coupon now saves ฿300. Check the coupon again before taking payment.', discount: 30000 } });
+		await expect(s.pay(second)).rejects.toMatchObject({ data: { code: 'coupon_changed', message: 'The coupon now saves ฿300. Check the coupon again before taking payment.' } });
 		expect((await s.order(second)).payments).toEqual([]);
 		expect(await s.ledger()).toHaveLength(1);
 		await s.apply(second);
@@ -201,7 +203,7 @@ describe('POS order coupons', () => {
 		const results = await Promise.allSettled([s.pay(a), s.pay(b)]);
 		expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
 		const failure = results.find(result => result.status === 'rejected');
-		expect(failure?.status === 'rejected' && failure.reason).toMatchObject(unavailable('sold_out'));
+		expect(failure?.status === 'rejected' && failure.reason).toMatchObject(payRefused('This coupon has no uses left.'));
 		const loser = results[0].status === 'rejected' ? a : b;
 		expect((await s.order(loser)).payments).toEqual([]);
 		expect((await s.order(loser)).order.status).toBe('draft');
@@ -287,7 +289,7 @@ describe('POS order coupons', () => {
 		const orderId = await s.sale();
 		await s.apply(orderId);
 		vi.setSystemTime(new Date('2026-10-02T18:00:00Z'));
-		await expect(s.pay(orderId, 'backdated-payment', Date.parse('2026-10-02T03:00:00Z'))).rejects.toMatchObject(unavailable('expired'));
+		await expect(s.pay(orderId, 'backdated-payment', Date.parse('2026-10-02T03:00:00Z'))).rejects.toMatchObject(payRefused('This coupon ended on 2 Oct 2026.'));
 		expect((await s.order(orderId)).payments).toEqual([]);
 	});
 
@@ -337,7 +339,7 @@ describe('POS order coupons', () => {
 		await s.t.run(ctx => ctx.db.delete(s.couponId));
 		await s.addService(orderId);
 		expect((await s.order(orderId)).promotion).toMatchObject({ discount: 0, problem: { code: 'not_found' } });
-		await expect(s.pay(orderId)).rejects.toMatchObject(unavailable('not_found'));
+		await expect(s.pay(orderId)).rejects.toMatchObject(payRefused('No coupon has this code. Check the spelling.'));
 	});
 
 	it('caps appointment refunds at the coupon-adjusted amount on the receipt', async () => {
@@ -415,7 +417,7 @@ describe('POS order coupons: review fixes', () => {
 		await s.t.run(ctx => ctx.db.patch(s.couponId, { used: 3 }));
 		await s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, usageLimit: 3 });
 		expect((await s.order(orderId)).promotion?.couponVersion).toBe(1);
-		await expect(s.pay(orderId)).rejects.toMatchObject(unavailable('sold_out'));
+		await expect(s.pay(orderId)).rejects.toMatchObject(payRefused('This coupon has no uses left.'));
 		expect(await s.ledger()).toEqual([]);
 	});
 
@@ -428,7 +430,7 @@ describe('POS order coupons: review fixes', () => {
 		expect((await s.order(orderId)).promotion).toMatchObject({ discount: 0, problem: { code: 'not_active' } });
 		await s.admin.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId: s.couponId, status: 'active' });
 		// Payment re-checks: the coupon fits again, so staff must review the new saving first.
-		await expect(s.pay(orderId)).rejects.toMatchObject({ data: expect.objectContaining({ code: 'coupon_changed', discount: 50000 }) });
+		await expect(s.pay(orderId)).rejects.toMatchObject({ data: { code: 'coupon_changed', message: 'The coupon now saves ฿500. Check the coupon again before taking payment.' } });
 		const before = (await s.order(orderId)).order.revision;
 		expect(await s.admin.mutation(api.pos.commands.recheckOrderCoupon.recheckOrderCoupon, { orderId })).toEqual({ revision: before + 1, discount: 50000, problem: null });
 		expect((await s.order(orderId)).lines.map(line => line.couponDiscount ?? 0)).toEqual([33333, 16667, 0]);
@@ -476,28 +478,20 @@ describe('POS order coupons: shop W12a item kinds (retail paths in pos/retailCou
 			.rejects.toMatchObject({ data: { code: 'coupon_unavailable', message: 'This code is for products only.', problem: { code: 'not_covered', covers: ['product'] } } });
 		expect((await s.order(orderId)).promotion).toBeNull();
 	});
-	it('admits an expanded code on a direct panel instruction and settles it once', async () => {
+	it('takes an expanded code through a payment and uses it once, also when the last step is sent again', async () => {
 		const s = await setup();
-		const rollout = api.commerce.paymentCutover;
-		const settleDirect = api.pos.commands.settleOrder.settleOrder;
-		const couponId = await shopCoupon(s, 'DIRECT-10', { eligibleKinds: ['service', 'addon'] });
+		const couponId = await shopCoupon(s, 'DESK-10', { eligibleKinds: ['service', 'addon'] });
 		const orderId = await s.sale();
-		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'DIRECT-10' });
+		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'DESK-10' });
 		const view = await s.order(orderId);
 		expect(view.promotion?.expandedScope).toBe(true);
-		const device = { deviceKey: 'direct-coupon-device-0001', tabKey: 'direct-coupon-tab-0001' };
-		const card = { revision: view.order.revision, due: view.totals.due, tenders: [{ method: 'card' as const, amount: view.totals.due }] };
-		const { tillId } = await s.admin.mutation(rollout.openDirectPanel, { orderId, panelKey: 'admitted-card', ...device, instruction: card });
-		expect(await s.t.run(ctx => ctx.db.query('directPaymentPanels').take(10)))
-			.toMatchObject([{ panelKey: 'admitted-card', instruction: { revision: card.revision, due: card.due } }]);
-		const settleArgs = {
+		const sale = {
 			orderId, idempotencyKey: 'admitted-card-0001', expectedRevision: view.order.revision, expectedDue: view.totals.due,
-			tenders: [{ method: 'card' as const, amount: view.totals.due }], tillId, panelKey: 'admitted-card', ...device,
+			tenders: [{ method: 'card' as const, amount: view.totals.due }],
 		};
-		await expect(s.admin.mutation(settleDirect, settleArgs)).resolves.toMatchObject({ replayed: false });
-		await expect(s.admin.mutation(settleDirect, settleArgs)).resolves.toMatchObject({ replayed: true });
+		await expect(takePayment(s.admin, sale)).resolves.toMatchObject({ replayed: false });
+		await expect(takePayment(s.admin, sale)).resolves.toMatchObject({ replayed: true });
 		expect((await s.order(orderId)).order.status).toBe('paid');
 		expect(await s.t.run(ctx => ctx.db.get(couponId))).toMatchObject({ used: 1, discountGranted: 18000 });
-		expect(await s.t.run(ctx => ctx.db.query('directPaymentPanels').take(10))).toEqual([]);
 	});
 });

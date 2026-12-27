@@ -81,7 +81,7 @@ export function isStaffPayPath(pathname: string): boolean {
 export const ADMIN_SETTINGS_TABS = [
   { id: "business", label: label("/admin/settings"), keywords: ["profile", "contact"] },
   { id: "bookingRules", label: label("/admin/settings?tab=bookingRules"), keywords: ["holds", "minimum nights", "cutoff", "booking limits", "rate limit"] },
-  { id: "checkoutRules", label: label("/admin/settings?tab=checkoutRules"), keywords: ["refunds", "VAT", "vouchers", "packages", "sale switches", "new payments"] },
+  { id: "checkoutRules", label: label("/admin/settings?tab=checkoutRules"), keywords: ["refunds", "VAT", "vouchers", "packages", "sale switches"] },
   { id: "guestPayments", label: label("/admin/settings?tab=guestPayments"), keywords: ["bank transfer", "PromptPay", "Stripe", "remember guest details", "pay links", "bill payments", "embedded PromptPay"] },
   { id: "website", label: label("/admin/settings?tab=website"), keywords: ["demo", "live", "launch", "all-in rates", "service charge", "Google reviews", "FAQ", "Good to know"] },
   { id: "ai", label: label("/admin/settings?tab=ai"), keywords: ["model", "concierge"] },

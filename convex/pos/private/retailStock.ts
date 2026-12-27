@@ -19,8 +19,8 @@ export function productsEnabled(flag: 'off' | 'managers' | 'everyone', manager: 
 export async function requireRetailBranch(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
   const [branch, settings] = await Promise.all([requireBranchAccess(ctx, actor, branchId), readCommerceSettings(ctx)]);
   if (branch.state !== 'active') retailError('branch_unavailable', 'Choose an active selling branch.');
-  if (settings.paymentsMode !== 'attempts' || !productsEnabled(settings.saleSwitches.products, actor.capabilities.approve)) {
-    retailError('sale_disabled', 'Product sales require the new payments at this checkout.');
+  if (!productsEnabled(settings.saleSwitches.products, actor.capabilities.approve)) {
+    retailError('sale_disabled', 'Product sales are switched off at this checkout.');
   }
 }
 

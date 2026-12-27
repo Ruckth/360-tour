@@ -4,6 +4,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 1, 5);
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
@@ -22,7 +23,7 @@ it('refuses an unreceived-payment reversal after a partial appointment refund an
   const { t, admin, appointmentId, read } = await setup();
   const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
   const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-  await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'appt-pos-settle', expectedRevision: view.order.revision!, expectedDue: 120000, tenders: [{ method: 'cash', amount: 120000 }] });
+  await takePayment(admin, { orderId, idempotencyKey: 'appt-pos-settle', expectedRevision: view.order.revision!, expectedDue: 120000, tenders: [{ method: 'cash', amount: 120000 }] });
   expect(await read()).toMatchObject({ money: { gross: 120000, net: 120000 } });
   await admin.mutation(api.services.commands.refundAppointment.refundAppointment, { appointmentId, expectedRevision: (await read()).revision, amount: 40000, currency: 'THB', method: 'cash', reason: 'Partial adjustment', orderId: orderId, idempotencyKey: 'appt-pos-refund' });
   const before = await t.run(ctx => ctx.db.get(appointmentId));
@@ -39,7 +40,7 @@ it('says how a receipt was paid: its largest tender as corrected since, nothing 
   const { t, admin, appointmentId, read } = await setup();
   const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
   const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-  await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'appt-pos-card', expectedRevision: view.order.revision!, expectedDue: 120000, tenders: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 100000 }] });
+  await takePayment(admin, { orderId, idempotencyKey: 'appt-pos-card', expectedRevision: view.order.revision!, expectedDue: 120000, tenders: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 100000 }] });
   const paidBy = async () => (await read()).orders.map(order => order.method);
   expect(await paidBy()).toEqual(['card']);
   await t.run(ctx => ctx.db.patch(orderId, { amendedTenders: [{ method: 'transfer', amount: 120000 }] }));
@@ -99,7 +100,7 @@ it('preserves POS receipts, references their actual collected money, and blocks 
   const { t, admin, appointmentId, read } = await setup();
   const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
   const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-  await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, expectedRevision: view.order.revision, expectedDue: 120000, idempotencyKey: 'pos-appointment-001', tenders: [{ method: 'cash', amount: 120000 }] });
+  await takePayment(admin, { orderId, expectedRevision: view.order.revision, expectedDue: 120000, idempotencyKey: 'pos-appointment-001', tenders: [{ method: 'cash', amount: 120000 }] });
   const receipt = await t.run(ctx => ctx.db.get(orderId));
   await admin.mutation(api.services.commands.refundAppointment.refundAppointment, { appointmentId, expectedRevision: 1, amount: 20000, currency: 'THB', method: 'cash', reason: 'Partial courtesy refund', orderId: orderId, idempotencyKey: 'pos-refund-001' });
   expect(await read()).toMatchObject({ money: { net: 100000, owed: 0 }, orders: [{ refundable: 100000 }], refunds: [{ orderId: orderId }] });
