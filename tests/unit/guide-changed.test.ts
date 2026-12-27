@@ -24,7 +24,7 @@ describe("which guides a pull request plays", () => {
     expect(played("src/components/stock/CountSheet.tsx")).toEqual(["stock.count", ...OTHER_PARTS]);
     expect(played("src/components/admin/AdminSettingsForm.tsx")).toEqual(["stock.write_off", "marketing.coupon", "roster.change", "settings.phone", "checkout.sell_voucher"]);
     // Only the stock screens and Checkout read these words; the other parts still play one each.
-    expect(played("messages/commerce/th.json")).toEqual([...all.filter((id) => id.startsWith("stock.")), ...OTHER_PARTS]);
+    expect(played("messages/commerce/th.json")).toEqual([...all.filter((id) => id.startsWith("stock.")), ...OTHER_PARTS, "checkout.sell_package"]);
   });
 
   it.each([

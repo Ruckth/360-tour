@@ -23,9 +23,9 @@ function longestShared(text: string, corpus: string): string {
 }
 
 describe("the eval fixture", () => {
-  it("has 106 distinct English and Thai cases and a 90% bar", () => {
-    expect(fixture.cases).toHaveLength(106);
-    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(106);
+  it("has 108 distinct English and Thai cases and a 90% bar", () => {
+    expect(fixture.cases).toHaveLength(108);
+    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(108);
     const inThai = fixture.cases.filter((item) => thai(item.say) || (item.history ?? []).some((entry) => "text" in entry && thai(entry.text)));
     expect(inThai.length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.length - inThai.length).toBeGreaterThanOrEqual(12);
@@ -44,7 +44,7 @@ describe("the eval fixture", () => {
 
   it("asks for guides, steps and pages the tool really has", () => {
     const tool = howToFor(owner)!.tool, cases = fixture.cases.filter((item) => item.expect.calls?.includes("show_how_to"));
-    expect(cases).toHaveLength(39);
+    expect(cases).toHaveLength(41);
     for (const { id, expect: { args, guide: wanted } } of cases) {
       const { page, path, step, share } = args?.show_how_to ?? {};
       if (page !== undefined) expect(tool.pages.has(String(page)), id).toBe(true);

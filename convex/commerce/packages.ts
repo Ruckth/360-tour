@@ -132,9 +132,10 @@ async function reviewContents(ctx: QueryCtx, input: Infer<typeof contentInput>[]
       }
       const alone = referenceUnitPrice ?? sessionPrice(services, durationMins);
       if (alone === null) return wrong(`${services[0].name} has a price range. Enter what one session is worth.`);
-      contents.push({ kind: 'session', contentKey, units, serviceIds, durationMins, ...own });
+      const label = services.map(service => service.name).join(' / ');
+      contents.push({ kind: 'session', contentKey, label, units, serviceIds, durationMins, ...own });
       values.push({ kind: 'sessions', contentKey, units, serviceUnitPrices: serviceIds.map(() => alone) });
-      labels.push(services.map(service => service.name).join(', '));
+      labels.push(label);
       continue;
     }
     const fixed = content.kind === 'product' ? await read.variant(content.variantId) : null;
@@ -184,7 +185,7 @@ export const savePackage = staffMutation({
     // History shows the fields by these names. Each part keeps its name, for when the service or product is gone.
     const named = (parts: Contents, names: string[]) => parts.map((part, index) => ({ ...part, label: names[index] }));
     const old = before ? await packageReader(ctx).parts(before.contents) : [];
-    const oldNames = old.map(part => part.kind === 'voucher' ? 'Gift voucher' : part.kind === 'session' ? part.services.join(', ') : part.label);
+    const oldNames = old.map(part => part.kind === 'voucher' ? 'Gift voucher' : part.kind === 'session' ? part.services.join(' / ') : part.label);
     const change = await catalogueFields(
       before && previous ? { name: before.name, price: before.price, validityDays: before.validityDays, allowTransfer: before.allowTransfer, onSale: previous.status === 'active', contents: named(before.contents, oldNames) } : {},
       { name, price, validityDays: days, allowTransfer, onSale, contents: named(contents, labels) },

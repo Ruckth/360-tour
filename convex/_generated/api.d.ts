@@ -801,6 +801,7 @@ import type * as shared_guestPolicyValidators from "../shared/guestPolicyValidat
 import type * as shared_guestProfileOptions from "../shared/guestProfileOptions.js";
 import type * as shared_guestStayDates from "../shared/guestStayDates.js";
 import type * as shared_guides_check from "../shared/guides/check.js";
+import type * as shared_guides_checkoutSellPackage from "../shared/guides/checkoutSellPackage.js";
 import type * as shared_guides_checkoutSellVoucher from "../shared/guides/checkoutSellVoucher.js";
 import type * as shared_guides_index from "../shared/guides/index.js";
 import type * as shared_guides_list from "../shared/guides/list.js";
@@ -1788,6 +1789,7 @@ declare const fullApi: ApiFromModules<{
   "shared/guestProfileOptions": typeof shared_guestProfileOptions;
   "shared/guestStayDates": typeof shared_guestStayDates;
   "shared/guides/check": typeof shared_guides_check;
+  "shared/guides/checkoutSellPackage": typeof shared_guides_checkoutSellPackage;
   "shared/guides/checkoutSellVoucher": typeof shared_guides_checkoutSellVoucher;
   "shared/guides/index": typeof shared_guides_index;
   "shared/guides/list": typeof shared_guides_list;

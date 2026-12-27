@@ -1,8 +1,11 @@
 // @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { packageDesk } from '../../tests/support/package-desk-fixture';
 import { bangkok, NOON, refusal } from '../../tests/support/voucher-desk-fixture';
 import { api, internal } from '../_generated/api';
+import { createHarness } from '../testing/harness';
+import { asTestOwner } from '../testing/staff.test-support';
 import { CUSTOMER_PERMISSIONS } from '../shared/customerPermissions';
 
 /** Session packages from sale to last day, through the commands staff use (rules: docs/commerce/packages.md). */
@@ -25,7 +28,8 @@ const onlyToday = (s: Desk) => s.t.run(async ctx => {
 });
 
 describe('selling', () => {
-  it('gives the guest on the bill the sessions they paid for, until the last day', async () => {
+  // The first test also loads the backend's modules, which a busy machine can take seconds for.
+  it('gives the guest on the bill the sessions they paid for, until the last day', { timeout: 20_000 }, async () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia');
     const { grantId, orderId, lineId } = await s.sellPackage(mia);
@@ -52,6 +56,8 @@ describe('selling', () => {
     const s = await packageDesk();
     const { contents, voucherId } = await s.sellPackage(await s.guest('Mia'), gold(s), pick(s, s.robe.large));
     expect(contents.map(part => part.paidShare)).toEqual([5_565_22, 834_78, 500_00]);
+    // The receipt names what the guest bought, not the package again.
+    expect(contents.map(part => part.label)).toEqual(['Thai massage', 'Robe · Large', 'Gift voucher']);
     expect(contents.reduce((sum, part) => sum + part.vatBase, 0)).toBe(6_400_00);
     expect(await s.voucher(voucherId!)).toMatchObject({ paidBalance: 500_00, source: { kind: 'package' } });
     const left = await s.t.run(async ctx => (await ctx.db.query('stockLevels').collect()).map(row => [row.variantId, row.onHand]));
@@ -480,5 +486,25 @@ describe('changes to a sold package', () => {
     s.at((await s.grant(grantId)).expiresAt + DAY);
     await s.t.mutation(internal.pos.vouchers.expireVouchers, {});
     expect(await s.uses(grantId)).toHaveLength(1);
+  });
+});
+
+describe('the demo resort', () => {
+  it('has packages to try that a manager can open and save as they are, with selling off', async () => {
+    const t = createHarness(convexTest);
+    await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+    const owner = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'owner', name: 'Owner' });
+    const list = await owner.query(api.commerce.packages.packages, {});
+    expect(list.selling).toEqual({ sessionPackages: 'off', mixedPackages: 'off' });
+    expect(list.packages.map(row => [row.name, row.switch])).toEqual([['Spa day', 'mixedPackages'], ['5 Thai massages', 'sessionPackages'], ['10 long massages', 'sessionPackages']]);
+    for (const row of list.packages) {
+      const before = await t.run(async ctx => (await ctx.db.get((await ctx.db.get(row.packageId))!.currentVersionId!))!);
+      const contents = row.parts.map(part => part.kind === 'session' ? { kind: part.kind, units: part.units, serviceIds: part.serviceIds, durationMins: part.durationMins! }
+        : { kind: 'voucher' as const, faceValue: part.kind === 'voucher' ? part.faceValue : 0 });
+      // One day longer: the editor makes the same contents and split as the seed did.
+      await owner.mutation(api.commerce.packages.savePackage, { packageId: row.packageId, expectedRevision: row.revision, name: row.name, price: row.price, days: row.days + 1, allowTransfer: row.allowTransfer, onSale: true, contents });
+      const after = await t.run(async ctx => (await ctx.db.get((await ctx.db.get(row.packageId))!.currentVersionId!))!);
+      expect(after).toMatchObject({ version: 2, contents: before.contents, estimatedSplit: before.estimatedSplit });
+    }
   });
 });

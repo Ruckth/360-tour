@@ -38,7 +38,8 @@ export const handoverContent = v.object({
 });
 
 export const packageContent = v.union(
-  v.object({ kind: v.literal('session'), contentKey: v.string(), referenceUnitPrice: v.optional(v.number()), units: v.number(), serviceIds: v.array(v.id('services')), durationMins: v.optional(v.array(v.number())) }),
+  // `label`: its services as they were called when the package was made, for the receipt.
+  v.object({ kind: v.literal('session'), contentKey: v.string(), label: v.optional(v.string()), referenceUnitPrice: v.optional(v.number()), units: v.number(), serviceIds: v.array(v.id('services')), durationMins: v.optional(v.array(v.number())) }),
   v.object({ kind: v.literal('product'), contentKey: v.string(), referenceUnitPrice: v.optional(v.number()), units: v.number(), variantId: v.id('productVariants') }),
   v.object({ kind: v.literal('chooseProduct'), contentKey: v.string(), referenceUnitPrice: v.optional(v.number()), units: v.number(), productId: v.id('products') }),
   v.object({ kind: v.literal('voucher'), contentKey: v.string(), faceValue: v.number() }),

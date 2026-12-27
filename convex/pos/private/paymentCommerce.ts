@@ -14,6 +14,7 @@ import {
   benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
   packageSwitch, quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, stayRowsBlock, type PackageContent, type TenderCells,
 } from '../../shared/commerce';
+import { skuVariantName } from '../../shared/commerce/skuRepair';
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
 import { serviceMinutes } from '../../shared/appointmentWindow';
@@ -31,7 +32,7 @@ import { creditAt, openCreditAccount } from './customerCredit';
 type Line = Doc<'orderLines'>;
 type Snapshot = NonNullable<Line['saleSnapshot']>;
 type Part = Snapshot['contents'][number];
-type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; price: number; exempt: boolean; ranged?: boolean; active: boolean };
+type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; productName?: string; price: number; exempt: boolean; ranged?: boolean; active: boolean };
 type IssuedBenefit =
   | { kind: 'voucher'; face: number; expiresAt: number | null; packageVersionId?: Id<'packageVersions'>; sale?: Pick<NonNullable<Line['voucherSale']>, 'templateId' | 'customerId' | 'name'> }
   | { kind: 'sessions'; ownerId: Id<'customers'>; serviceIds: Id<'services'>[]; durationMins?: number[]; expiresAt: number; allowTransfer: boolean; packageVersionId: Id<'packageVersions'> }
@@ -135,7 +136,7 @@ export async function prepareCommercePayment(
       // Planning reviews the variant price. Parent availability and VAT are checked and frozen before
       // any external instruction (or at settlement for a sale without an external instruction).
       const product = planning ? undefined : await currentProduct(variant.productId);
-      facts = { id, productId: variant.productId, price: variant.price, label: variant.label, ...(variant.rangedPrice ? { ranged: true } : {}), exempt: product?.vatProfile === 'exempt',
+      facts = { id, productId: variant.productId, price: variant.price, label: variant.label, productName: variant.productName, ...(variant.rangedPrice ? { ranged: true } : {}), exempt: product?.vatProfile === 'exempt',
         active: variant.status === 'active' && (!product || product.status === 'active') };
       variants.set(id, facts);
     }
@@ -277,7 +278,7 @@ export async function prepareCommercePayment(
             servicePrices.set(first, price);
           }
           items.push({ kind: 'sessions', contentKey: content.contentKey, units: content.units, serviceUnitPrices: content.serviceIds.map(() => price) });
-          parts.push({ ...common, label: version.name, units: content.units, benefit: { kind: 'sessions', packageVersionId: version._id,
+          parts.push({ ...common, label: content.label ?? version.name, units: content.units, benefit: { kind: 'sessions', packageVersionId: version._id,
             ownerId: order.customerId, serviceIds: content.serviceIds, ...(durationMins ? { durationMins } : {}),
             allowTransfer: version.allowTransfer && terms.allowSessionTransfer,
             expiresAt: benefitExpiresAt(now, 'sessions', rules, version.validityDays)! } });
@@ -294,7 +295,7 @@ export async function prepareCommercePayment(
           }
           if (variant.ranged && reference === undefined) paymentError('package_review_required', 'Set a reference price on the package for this ranged product.');
           items.push({ kind: 'product', contentKey: content.contentKey, quantity: content.units, variantUnitPrice: reference ?? variant.price, chooseAtSale: content.kind === 'chooseProduct' });
-          parts.push({ ...common, label: variant.label, variant, units: content.units, vatProfile: variant.exempt ? 'exempt' : 'standard' });
+          parts.push({ ...common, label: variant.productName ? skuVariantName(variant.productName, variant.label) : variant.label, variant, units: content.units, vatProfile: variant.exempt ? 'exempt' : 'standard' });
         }
       }
       const { shares, net: splitNet } = splitPackagePrice({ price: linePrice(line), contents: items, staffDiscount: line.discount }, rules);
@@ -604,7 +605,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
         }
         await ctx.db.patch(grantId, { grantServiceIds });
         await ctx.db.insert('sessionUses', { grantId, kind: 'issue', sourceKey: `issue:${grantId}`, createdAt: now, actor,
-          before: { paid: 0, goodwill: 0 }, after: { paid: part.units, goodwill: 0 }, guestFact: { key: 'purchased', args: { name: part.label } }, lineId: line._id });
+          before: { paid: 0, goodwill: 0 }, after: { paid: part.units, goodwill: 0 }, guestFact: { key: 'purchased', args: { name: snapshot.label } }, lineId: line._id });
         record.grantId = grantId;
       } else if (part.benefit?.kind === 'credit') {
         // The payer's primary credit account at the selling branch, opened by their first top-up.
