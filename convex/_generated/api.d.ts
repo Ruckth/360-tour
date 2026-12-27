@@ -714,6 +714,7 @@ import type * as shared_commerce_stockMargins from "../shared/commerce/stockMarg
 import type * as shared_commerce_validators from "../shared/commerce/validators.js";
 import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
+import type * as shared_completionClaim from "../shared/completionClaim.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
 import type * as shared_conciergeLocale from "../shared/conciergeLocale.js";
 import type * as shared_couponDiscount from "../shared/couponDiscount.js";
@@ -1629,6 +1630,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/validators": typeof shared_commerce_validators;
   "shared/commerce/validity": typeof shared_commerce_validity;
   "shared/commerce/vat": typeof shared_commerce_vat;
+  "shared/completionClaim": typeof shared_completionClaim;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
   "shared/conciergeLocale": typeof shared_conciergeLocale;
   "shared/couponDiscount": typeof shared_couponDiscount;

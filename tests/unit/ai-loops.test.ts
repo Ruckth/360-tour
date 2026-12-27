@@ -223,10 +223,24 @@ describe('the guest loop', () => {
     expect(unusable.log.slice(3)).toEqual(['drop proposal prepare_booking as [1,"invalid-response","prepare_booking"]']);
   });
 
-  it('cut short, or an offer nothing backs: thrown away', async () => {
+  it('cut short: thrown away', async () => {
     expect((await turn('Which villas?', [{ says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
     expect((await turn('Which villas?', [{ calls: [['list_properties']] }, { says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
-    expect((await turn('Which villas?', [{ says: 'Use coupon SUN10 for 10% off.' }])).result).toEqual({ content: expect.not.stringContaining('SUN10'), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' });
+  });
+
+  it('an offer nothing backs: written once more, then the app asks for the code itself; at once when the guest asked about a coupon', async () => {
+    const offer = { says: 'Use coupon SUN10 for 10% off.' };
+    const { result, log } = await turn('Which villas?', [offer, { says: 'Two villas.' }]);
+    expect(result).toEqual({ content: 'Two villas.', failed: false, rewritten: 'offer_claim' });
+    expect(log.at(-1)).toBe('  system: The guest did not get your last answer, because it named a discount, saving, offer or code that no look-up in this conversation has shown');
+    const own = { content: expect.not.stringContaining('SUN10'), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' };
+    const again = await turn('Which villas?', [offer, offer, { says: 'Two villas.' }]);
+    expect(again.result).toEqual(own);
+    expect(again.asked).toHaveLength(2);
+    const asked = await turn('Do you have a coupon?', [offer, { says: 'Two villas.' }]);
+    expect(asked.result).toEqual(own);
+    expect(asked.asked).toHaveLength(1);
+    expect((await turn('Which villas?', [offer, { says: 'Booked!' }])).result).toEqual(failed('booking_claim'));
   });
 
   it('a claim nothing backs: the AI writes its answer once more, told why, without tools, and the new answer is checked too', async () => {
