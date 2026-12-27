@@ -21,8 +21,8 @@ describe('persistent local development configuration', () => {
       await fs.writeFile(file, config, { mode: 0o600 });
       const parsed = await readDevConfig(file);
       expect(parsed.port).toBe(3035);
-      const env = devEnvironment({ PATH: '/bin', CONVEX_DEPLOY_KEY: 'inherited', AI_API_KEY: 'inherited', RESEND_API_KEY: 'inherited' }, '/private/test-home', parsed);
-      expect(env).toMatchObject({ HOME: '/private/test-home', CONVEX_DEPLOY_KEY: '', AI_API_KEY: '', RESEND_API_KEY: '', CONVEX_AGENT_MODE: 'anonymous' });
+      const env = devEnvironment({ PATH: '/bin', CONVEX_DEPLOY_KEY: 'inherited', ANTHROPIC_API_KEY: 'inherited', RESEND_API_KEY: 'inherited' }, '/private/test-home', parsed);
+      expect(env).toMatchObject({ HOME: '/private/test-home', CONVEX_DEPLOY_KEY: '', ANTHROPIC_API_KEY: '', RESEND_API_KEY: '', CONVEX_AGENT_MODE: 'anonymous' });
       // The Start dev server prefers VITE_* over NEXT_PUBLIC_*: the blanked VITE_* keys must be rebound to this checkout's values.
       const dev = { ...env, ...devPublicEnvironment({ convexUrl: 'http://127.0.0.1:3210', siteUrl: 'http://127.0.0.1:3211', appUrl: 'http://localhost:3035', publishableKey: `pk_test_${keyHost}` }) };
       expect((env as Record<string, string | undefined>).VITE_CONVEX_URL).toBe('');
@@ -56,20 +56,20 @@ describe('persistent local development configuration', () => {
 const env = { VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_GIT_REPO_OWNER: 'Ruckth', VERCEL_GIT_REPO_SLUG: '360-tour', CONVEX_DEPLOY_KEY: 'preview:test-team:test-project|offline-fixture', CONVEX_PREVIEW_TEAM: 'test-team', CONVEX_PREVIEW_PROJECT: 'test-project', CONVEX_PREVIEW_DEFAULT_BRANCH: 'main', VERCEL_GIT_COMMIT_REF: 't3/phase3f-local-dev-preview' };
 describe('project-scoped Preview build', () => {
   it('rejects inherited provider values without printing them and pins Next dotenv overrides', () => {
-    for (const listing of ['AI_API_KEY=private-fixture', "RESEND_API_KEY='private\nfixture'", 'STRIPE_SECRET_KEY=   ']) {
+    for (const listing of ['ANTHROPIC_API_KEY=private-fixture', "RESEND_API_KEY='private\nfixture'", 'STRIPE_SECRET_KEY=   ']) {
       expect(() => assertPreviewProvidersDisabled(listing)).toThrow('Disable Preview provider');
       try { assertPreviewProvidersDisabled(listing); } catch (error) { expect(String(error)).not.toContain('private'); }
     }
-    expect(() => assertPreviewProvidersDisabled('AI_API_KEY=\nRESEND_API_KEY=\nCLERK_JWT_ISSUER_DOMAIN=https://fixture.example.invalid')).not.toThrow();
-    expect(previewFrontendEnvironment({ NODE_ENV: 'production', AI_API_KEY: 'private', MESSAGING_IMAGE_SECRET: 'private', NEXT_PUBLIC_SENTRY_DSN: 'private', CLERK_SECRET_KEY: 'test-fixture', VERCEL_URL: 'branch.example.test' }, 'https://preview-example-123.convex.cloud')).toMatchObject({ AI_API_KEY: '', MESSAGING_IMAGE_SECRET: '', NEXT_PUBLIC_SENTRY_DSN: '', CONVEX_DEPLOY_KEY: '', CLERK_SECRET_KEY: 'test-fixture', NEXT_PUBLIC_SITE_URL: 'https://branch.example.test' });
+    expect(() => assertPreviewProvidersDisabled('ANTHROPIC_API_KEY=\nRESEND_API_KEY=\nCLERK_JWT_ISSUER_DOMAIN=https://fixture.example.invalid')).not.toThrow();
+    expect(previewFrontendEnvironment({ NODE_ENV: 'production', ANTHROPIC_API_KEY: 'private', MESSAGING_IMAGE_SECRET: 'private', NEXT_PUBLIC_SENTRY_DSN: 'private', CLERK_SECRET_KEY: 'test-fixture', VERCEL_URL: 'branch.example.test' }, 'https://preview-example-123.convex.cloud')).toMatchObject({ ANTHROPIC_API_KEY: '', MESSAGING_IMAGE_SECRET: '', NEXT_PUBLIC_SENTRY_DSN: '', CONVEX_DEPLOY_KEY: '', CLERK_SECRET_KEY: 'test-fixture', NEXT_PUBLIC_SITE_URL: 'https://branch.example.test' });
   });
   it('allows push invalidation only toward this Preview, never production, without echoing the value', () => {
     const env = { VERCEL_URL: '360-tour-abc123xyz-team.vercel.app', VERCEL_BRANCH_URL: '360-tour-git-perf-x-team.vercel.app', VERCEL_PROJECT_PRODUCTION_URL: 'tour.helpgueststay.com' };
-    const listing = (origin: string) => `AI_API_KEY=\nSTART_VILLA_INVALIDATION_ORIGIN=${origin}\nSTART_VILLA_INVALIDATION_SECRET=private-secret-fixture`;
+    const listing = (origin: string) => `ANTHROPIC_API_KEY=\nSTART_VILLA_INVALIDATION_ORIGIN=${origin}\nSTART_VILLA_INVALIDATION_SECRET=private-secret-fixture`;
     for (const ok of ['', "''", 'https://360-tour-abc123xyz-team.vercel.app/', 'https://360-tour-git-perf-x-team.vercel.app', '"https://360-TOUR-git-perf-x-team.vercel.app/"']) {
       expect(() => assertPreviewInvalidationOrigin(listing(ok), env)).not.toThrow();
     }
-    expect(() => assertPreviewInvalidationOrigin('AI_API_KEY=', env)).not.toThrow();
+    expect(() => assertPreviewInvalidationOrigin('ANTHROPIC_API_KEY=', env)).not.toThrow();
     const cases: [string, string, Record<string, string>?][] = [
       ['https://tour.helpgueststay.com/', 'production site'],
       ['https://www.helpgueststay.com', 'production site'],

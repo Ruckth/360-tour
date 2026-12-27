@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
+import { askedOf, claudeSays, stubClaude } from '../testing/claude.test-support';
 import { createHarness } from '../testing/harness';
 import type { InboundEvent } from './channels/adapter';
 import { takeDraftBudget } from './chatAdmission';
@@ -25,25 +26,22 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
   vi.stubEnv('QUIET_MS', String(QUIET));
   vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fixture-token');
-  vi.stubEnv('AI_API_KEY', 'fixture-key');
-  vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+  stubClaude();
   replies = [];
   asked = [];
   sends = [];
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
-    const body = init?.body ? JSON.parse(String(init.body)) : {};
-    if (!String(url).startsWith('https://ai.example.test')) {
+    if (!String(url).startsWith('https://api.anthropic.com')) {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
       if (body.message?.text) sends.push({ at: Date.now(), text: body.message.text });
       return new Response(body.message ? JSON.stringify({ message_id: `mid.${sends.length}` }) : '{}');
     }
-    const lines = (body.messages as Array<{ role: string; content: string }>).filter(row => row.role === 'user');
-    asked.push({ at: Date.now(), lastLine: lines[lines.length - 1].content });
+    const lines = askedOf(init as { body?: unknown }).messages.filter(row => row.role === 'user');
+    asked.push({ at: Date.now(), lastLine: lines[lines.length - 1].content! });
     const reply = replies.shift() ?? { content: 'The answer' };
     await reply.during?.();
     if (reply.status) return new Response('{}', { status: reply.status });
-    return new Response(JSON.stringify({ choices: [{ message: reply.tool
-      ? { content: null, tool_calls: [{ id: `call-${asked.length}`, type: 'function', function: { name: reply.tool, arguments: JSON.stringify(reply.args ?? {}) } }] }
-      : { content: `${reply.content} [[ANSWERED]]` } }] }));
+    return claudeSays(reply.tool ? { calls: [[reply.tool, reply.args]] } : { text: `${reply.content} [[ANSWERED]]` });
   }));
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -135,7 +133,7 @@ it('never writes from a draft: anything but a look-up is left to the real turn',
 });
 
 it('answers the normal way when the draft failed', async () => {
-  replies = [{ status: 500 }, { content: 'Check-in is flexible.' }];
+  replies = [{ status: 400 }, { content: 'Check-in is flexible.' }];
   await say('m1', 'Tell me about arriving late at night');
   await wait(0);
   expect((await byKey('m1')).draft).toMatchObject({ state: 'dropped' });

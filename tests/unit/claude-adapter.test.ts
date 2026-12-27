@@ -241,7 +241,7 @@ describe.each(readings)('how an answer ends, %s', (_reading, wordByWord) => {
 
   it.each(['end_turn', 'stop_sequence'])('%s: reads the text', async stop => {
     replies = [{ content: [thinking('s'), text('Hello'), text('there.')], stop }];
-    expect(await askClaude(question())).toMatchObject({ response: { content: 'Hello\nthere.', finishReason: stop } });
+    expect(await askClaude(question())).toMatchObject({ response: { content: 'Hello\nthere.' }, trace: { finishReason: stop } });
   });
 
   // One finished tool call in each, as if it had been written before the answer broke off.
@@ -270,7 +270,7 @@ describe.each(readings)('how an answer ends, %s', (_reading, wordByWord) => {
     replies.push({ content: [text('I can')], stop: 'refusal' });
     vi.stubEnv('AI_STAFF_MODEL', 'claude-opus-5-6');
     const answer = await aiFor(ctx, 'staff')!.request([{ role: 'system', content: 'Hi' }, { role: 'user', content: 'x' }], [], { timeoutMs: 5_000 });
-    expect(answer).toEqual({ content: "I can't help with that one. Please ask in another way, or use the Tasks menu.", finishReason: 'refusal' });
+    expect(answer).toEqual({ content: "I can't help with that one. Please ask in another way, or use the Tasks menu." });
   });
 
   it.each([
@@ -428,51 +428,26 @@ describe('the words of an answer while it is written', () => {
   });
 });
 
-describe('which AI answers', () => {
-  const runAction = vi.fn();
-  const fetched = vi.fn();
-  const ask = async (kind: 'guest' | 'staff', hard = false) => {
-    runAction.mockReset().mockResolvedValue(JSON.stringify({ response: { content: 'Claude' } }));
-    fetched.mockReset().mockImplementation(async (url: string) => new Response(JSON.stringify(url.endsWith('/responses')
-      ? { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Today' }] }] }
-      : { choices: [{ message: { content: 'Today' } }] })));
-    vi.stubGlobal('fetch', fetched);
-    const ai = aiFor({ runAction } as never, kind, { hard });
-    if (!ai) return null;
-    await ai.request(question().messages, tools, { timeoutMs: 5_000 });
-    expect(runAction.mock.calls.length + fetched.mock.calls.length).toBe(1);
-    return `${runAction.mock.calls.length ? 'claude' : String(fetched.mock.calls[0][0]).split('/')[2]} ${ai.model}`;
+describe('which model answers', () => {
+  const models = () => (['guest', 'staff'] as const).map(use => aiFor(ctx, use)?.model ?? null);
+  const set = (key: string, guest: string, staff: string) => {
+    vi.stubEnv('ANTHROPIC_API_KEY', key); vi.stubEnv('AI_GUEST_MODEL', guest); vi.stubEnv('AI_STAFF_MODEL', staff);
   };
-  const env = (values: Record<string, string>) => { for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value); };
-  const live = { AI_API_KEY: 'k', AI_API_BASE_URL: 'https://today.test/v1', AI_SIMPLE_MODEL: 'gpt-6-luna', AI_COMPLEX_MODEL: 'gpt-6.2-sol' };
-  beforeEach(() => { for (const name of ['AI_API_KEY', 'AI_API_BASE_URL', 'AI_SIMPLE_MODEL', 'AI_COMPLEX_MODEL', 'AI_GUEST_MODEL', 'AI_STAFF_MODEL']) vi.stubEnv(name, ''); });
-  afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('a stored Claude key alone changes nothing', async () => {
-    const all = async () => [await ask('guest'), await ask('guest', true), await ask('staff')];
-    env({ ...live, ANTHROPIC_API_KEY: '' });
-    const before = await all();
-    expect(before).toEqual(['today.test gpt-6-luna', 'today.test gpt-6.2-sol', 'today.test gpt-6-luna']);
-    env({ ANTHROPIC_API_KEY: 'claude-key' });
-    expect(await all()).toEqual(before);
-    // Without today's key there is still no AI, instead of a silent switch.
-    env({ AI_API_KEY: '' });
-    expect(await all()).toEqual([null, null, null]);
+  it('each use has its own, and is off without it', () => {
+    set('claude-key', 'claude-haiku-5-5', 'claude-opus-5-6');
+    expect(models()).toEqual(['claude-haiku-5-5', 'claude-opus-5-6']);
+    set('claude-key', ' claude-haiku-5-5 ', '');
+    expect(models()).toEqual(['claude-haiku-5-5', null]);
+    set('claude-key', '', 'claude-opus-5-6');
+    expect(models()).toEqual([null, 'claude-opus-5-6']);
   });
 
-  it('each use switches on its own', async () => {
-    env({ ...live, AI_GUEST_MODEL: 'claude-haiku-5-5' });
-    expect([await ask('guest'), await ask('guest', true), await ask('staff')]).toEqual(['claude claude-haiku-5-5', 'claude claude-haiku-5-5', 'today.test gpt-6-luna']);
-    env({ AI_GUEST_MODEL: '', AI_STAFF_MODEL: 'claude-opus-5-6' });
-    expect([await ask('guest'), await ask('staff')]).toEqual(['today.test gpt-6-luna', 'claude claude-opus-5-6']);
-    env({ ANTHROPIC_API_KEY: '' });
-    expect([await ask('guest'), await ask('staff')]).toEqual(['today.test gpt-6-luna', null]);
-  });
-
-  it("any other name goes to today's provider", async () => {
-    env({ ...live, AI_GUEST_MODEL: 'gpt-6.1-sol', AI_STAFF_MODEL: 'anthropic/claude-opus-5-6' });
-    expect([await ask('guest'), await ask('guest', true)]).toEqual(['today.test gpt-6.1-sol', 'today.test gpt-6.1-sol']);
-    expect(await ask('staff')).toBe('today.test anthropic/claude-opus-5-6');
+  it('none without the key, nor under a name that is not a Claude model', () => {
+    set('', 'claude-haiku-5-5', 'claude-opus-5-6');
+    expect(models()).toEqual([null, null]);
+    set('claude-key', 'gpt-6-luna', 'anthropic/claude-opus-5-6');
+    expect(models()).toEqual([null, null]);
   });
 });
 
@@ -485,13 +460,12 @@ describe('what an answer cost', () => {
   it('adds new, cached and written input and the output', () => {
     // 300K new at $4, 500K read at $0.20, 200K written at $5, 100K out at $20.
     expect(callCost(call())).toBeCloseTo(1.2 + 0.1 + 1 + 2, 10);
-    expect(callCost(call({ model: 'gpt-6-luna-2026-11-01' }))).toBeCloseTo(0.03 + 0.005 + 0.025 + 0.05, 10);
-    expect(callCost(call({ model: 'openai/gpt-6-luna', serviceTier: 'fast' }))).toBeCloseTo(0.22, 10);
+    // A dated name costs what its model costs.
+    expect(callCost(call({ model: 'claude-haiku-5-5-20261101' }))).toBeCloseTo(0.03 + 0.005 + 0.025 + 0.05, 10);
   });
 
-  it("takes the provider's own figure first, and never guesses", () => {
-    expect(callCost(call({ usage: { cost: 0.5, prompt_tokens: 9 } }))).toBe(0.5);
-    expect(callCost(call({ model: 'gpt-6-luna-pro' }))).toBeUndefined();
+  it('is never guessed', () => {
+    expect(callCost(call({ model: 'claude-opus-5-6-pro' }))).toBeUndefined();
     expect(spendOf([call(), call({ model: 'unknown' }), call()]).cost).toBeNull();
     expect(callRow({ model: 'claude-opus-5-6', latencyMs: 15_000, finishReason: 'failed:timeout' })).toEqual({ ms: 15_000, firstWordMs: null, stop: 'failed:timeout', tokensIn: 0, cached: 0, tokensOut: 0, cost: 0 });
   });

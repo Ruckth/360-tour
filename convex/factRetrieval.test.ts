@@ -4,6 +4,7 @@ import { generateTestReply, respondTest } from './testing/turn.test-support';
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import { askedOf, claudeSays, stubClaude } from "./testing/claude.test-support";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -196,45 +197,26 @@ describe("business fact evidence", () => {
     async (message, expected) => {
       const { t, sessionId, sessionIdGuestToken, fact } = await setup();
       await fact("Breakfast is included.");
-      vi.stubEnv("AI_API_KEY", "test-key");
-      vi.stubEnv("AI_API_BASE_URL", "https://ai.test/v1");
-      const requests: Array<{
-        messages: Array<{ role: string; content: string }>;
-      }> = [];
+      stubClaude();
+      const requests: ReturnType<typeof askedOf>[] = [];
       vi.stubGlobal(
         "fetch",
         vi.fn(async (_url: string, init?: RequestInit) => {
-          const request = JSON.parse(String(init?.body));
+          const request = askedOf(init);
           requests.push(request);
-          const tool = request.messages.find(
-            (m: { role: string }) => m.role === "tool",
-          );
+          const tool = request.messages.find((m) => m.role === "tool");
           if (tool)
-            expect(JSON.parse(tool.content).facts[0].body).toBe(
+            expect(JSON.parse(tool.content!).facts[0].body).toBe(
               "Breakfast is included.",
             );
-          return new Response(
-            JSON.stringify({
-              choices: [
-                {
-                  message: tool
-                    ? { content: expected + " [[ANSWERED]]" }
-                    : {
-                        content: null,
-                        tool_calls: [
-                          {
-                            id: "fact-read",
-                            type: "function",
-                            function: {
-                              name: "search_business_facts",
-                              arguments: '{"query":"breakfast included"}',
-                            },
-                          },
-                        ],
-                      },
+          return claudeSays(
+            tool
+              ? { text: expected + " [[ANSWERED]]" }
+              : {
+                  calls: [
+                    ["search_business_facts", { query: "breakfast included" }],
+                  ],
                 },
-              ],
-            }),
           );
         }),
       );
@@ -255,39 +237,20 @@ describe("business fact evidence", () => {
   );
   it("records missing context after an empty fact lookup without publishing model output", async () => {
     const { t, sessionId, sessionIdGuestToken } = await setup();
-    vi.stubEnv("AI_API_KEY", "test-key");
+    stubClaude();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init?: RequestInit) => {
-        const messages = JSON.parse(String(init?.body)).messages;
-        const tool = messages.find((m: { role: string }) => m.role === "tool");
+        const tool = askedOf(init).messages.find((m) => m.role === "tool");
         if (tool)
-          expect(JSON.parse(tool.content)).toEqual({
+          expect(JSON.parse(tool.content!)).toEqual({
             facts: [],
             noMatch: true,
           });
-        return new Response(
-          JSON.stringify({
-            choices: [
-              {
-                message: tool
-                  ? { content: "[[UNKNOWN]]" }
-                  : {
-                      content: null,
-                      tool_calls: [
-                        {
-                          id: "read",
-                          type: "function",
-                          function: {
-                            name: "search_business_facts",
-                            arguments: '{"query":"airport pickup"}',
-                          },
-                        },
-                      ],
-                    },
-              },
-            ],
-          }),
+        return claudeSays(
+          tool
+            ? { text: "[[UNKNOWN]]" }
+            : { calls: [["search_business_facts", { query: "airport pickup" }]] },
         );
       }),
     );
@@ -307,37 +270,23 @@ describe("business fact evidence", () => {
 
 it("attributes a missing policy to the explicitly looked-up villa rather than the viewed page", async () => {
   const { t, sessionId, sessionIdGuestToken, garden } = await setup();
-  vi.stubEnv("AI_API_KEY", "test-key");
+  stubClaude();
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url: string, init?: RequestInit) => {
-      const messages = JSON.parse(String(init?.body)).messages;
-      const tool = messages.find((m: { role: string }) => m.role === "tool");
-      return new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: tool
-                ? { content: "[[UNKNOWN]]" }
-                : {
-                    content: null,
-                    tool_calls: [
-                      {
-                        id: "read",
-                        type: "function",
-                        function: {
-                          name: "search_business_facts",
-                          arguments:
-                            '{"query":"breakfast","propertySlug":"garden-villa"}',
-                        },
-                      },
-                    ],
-                  },
+    vi.fn(async (_url: string, init?: RequestInit) =>
+      claudeSays(
+        askedOf(init).messages.some((m) => m.role === "tool")
+          ? { text: "[[UNKNOWN]]" }
+          : {
+              calls: [
+                [
+                  "search_business_facts",
+                  { query: "breakfast", propertySlug: "garden-villa" },
+                ],
+              ],
             },
-          ],
-        }),
-      );
-    }),
+      ),
+    ),
   );
   const result = await respondTest(t, { guestToken: sessionIdGuestToken,
     sessionId,
@@ -373,23 +322,14 @@ it("labels partial unsaved settings as demo defaults and respects localized poli
   });
   expect(check.response).toContain("데모 기본값");
   expect(check.response).toContain("체크인");
-  vi.stubEnv("AI_API_KEY", "test-key");
+  stubClaude();
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-    const prompt = JSON.parse(String(init?.body)).messages[0].content;
+    const prompt = askedOf(init).messages[0].content;
     expect(prompt).toContain("cancellationPolicy");
     expect(prompt).toContain("guest locale th");
-    return new Response(
-      JSON.stringify({
-        choices: [
-          {
-            message: {
-              content:
-                "นี่เป็นนโยบายค่าเริ่มต้นของเดโม กรุณายืนยันกับเจ้าของที่พัก [[ANSWERED]]",
-            },
-          },
-        ],
-      }),
-    );
+    return claudeSays({
+      text: "นี่เป็นนโยบายค่าเริ่มต้นของเดโม กรุณายืนยันกับเจ้าของที่พัก [[ANSWERED]]",
+    });
   });
   vi.stubGlobal("fetch", fetchMock);
   const translated = await generateTestReply(t, {

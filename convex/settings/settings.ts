@@ -7,7 +7,7 @@ import { getEffectiveSettings, getSiteSettingsRow } from './model';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
-import { aiKeyName, readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { aiModel, readEnv, runtimeEnv, type EnvName } from '../lib/env';
 
 const text = v.optional(v.string());
 
@@ -92,7 +92,7 @@ export const update = staffMutation({
 				cancellationPolicy: text
 			})
 		),
-		ai: v.optional(v.object({ tone: text, extraInstructions: text, maxWords: v.optional(v.number()), fastReplies: v.optional(v.boolean()) })),
+		ai: v.optional(v.object({ tone: text, extraInstructions: text, maxWords: v.optional(v.number()) })),
 		email: v.optional(v.object({ fromName: text, ownerNotificationEmail: text, footer: text })),
 		/** W11 + W10a guest switches (shared/siteSettings); omitted fields stay as they are. */
 		switches: v.optional(v.object({
@@ -197,8 +197,7 @@ export const restore = staffMutation({
 			// History predating booking rules restores their built-in defaults.
 			bookingRules: source.bookingRules ? rules : resolveBookingRules(null),
 			business,
-			// Snapshots from before Fast replies existed restore its default (off).
-			ai: { tone: ai.tone, maxWords: ai.maxWords, fastReplies: typeof ai.fastReplies === 'boolean' ? ai.fastReplies : false },
+			ai: { tone: ai.tone, maxWords: ai.maxWords },
 			email: {
 				fromName: email.fromName as string,
 				ownerNotificationEmail: email.ownerNotificationEmail as string,
@@ -337,8 +336,8 @@ export const serverConfig = adminQuery({
 	handler: async () => {
 		const set = (name: EnvName) => Boolean(readEnv(name)?.trim());
 		return {
-			// The key of whichever provider answers guests.
-			AI_API_KEY: set(aiKeyName('guest')),
+			// Guests get AI answers: the key and the guest model are both set.
+			ANTHROPIC_API_KEY: aiModel('guest') !== null,
 			RESEND_API_KEY: set('RESEND_API_KEY'),
 			EMAIL_FROM: set('EMAIL_FROM'),
 			OWNER_NOTIFICATION_EMAIL: set('OWNER_NOTIFICATION_EMAIL'),
@@ -373,7 +372,7 @@ export const setupChecklist = adminQuery({
 			channelsReplied[channel] = await replied(channel);
 		}
 		return {
-			aiKey: set(aiKeyName('guest')),
+			aiKey: aiModel('guest') !== null,
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),

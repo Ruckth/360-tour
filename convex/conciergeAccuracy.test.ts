@@ -5,6 +5,7 @@ import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.tes
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { internal } from './_generated/api';
 import schema from './schema';
+import { askedOf, claudeSays, stubClaude, type ScriptedCall } from './testing/claude.test-support';
 import { proposalIdentity } from './shared/chatWriteGuard';
 import { unverifiedCouponReply } from './shared/chatCouponCopy';
 
@@ -27,12 +28,10 @@ async function setup(channel: 'web' | 'line' | 'whatsapp' = 'line') {
 	return { t, ...fixture, stay: { propertySlug: 'pool-villa', checkIn, checkOut, guests: 2, guestName: 'Test Guest', guestPhone: '660099000001' } };
 }
 
-function modelReply(content: string | null, name?: string, argumentsText = '{}', finishReason = 'stop') {
-	return new Response(JSON.stringify({ choices: [{ finish_reason: finishReason, message: { content, ...(name ? { tool_calls: [{ id: 'call-1', type: 'function', function: { name, arguments: argumentsText } }] } : {}) } }] }));
-}
+const modelReply = (text: string | null, name?: string, args?: ScriptedCall[1]) => claudeSays({ text, calls: name ? [[name, args]] : [] });
 
 function modelSequence(responses: Response[]) {
-	vi.stubEnv('AI_API_KEY', 'test-key');
+	stubClaude();
 	vi.stubGlobal('fetch', vi.fn(async () => responses.shift() ?? modelReply('Please clarify the request.')));
 }
 
@@ -58,13 +57,12 @@ describe('authoritative facts and capability routing', () => {
 			expect(reply.model).not.toBe('guardrail'); expect(fetch).toHaveBeenCalled();
 		});
 
-		it('routes model complexity on the whole burst', async () => {
+		it('gives the whole burst the thinking it needs, not only its last line', async () => {
 			const { t, sessionId } = await setup();
 			modelSequence([modelReply('Pool Villa fits. [[ANSWERED]]')]);
-			vi.stubEnv('AI_SIMPLE_MODEL', 'fixture-simple'); vi.stubEnv('AI_COMPLEX_MODEL', 'fixture-complex');
 			const burstText = 'Can you recommend the best villa?\nfor 4 adults\nfor 3 nights\nwith a private pool';
 			await generateTestReply(t, { sessionId, userMessage: 'with a private pool', burstText });
-			expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).model).toBe('fixture-complex');
+			expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).output_config).toEqual({ effort: 'medium' });
 		});
 
 		it('applies the coupon guard to an earlier line', async () => {
@@ -92,7 +90,7 @@ describe('authoritative facts and capability routing', () => {
 			const { t, sessionId, stay } = await setup(); await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
 			const booked = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
 			if (booked.needsReview) throw new Error('Expected a confirmed booking');
-			const cancelCall = () => modelSequence([modelReply(null, 'cancel_booking', JSON.stringify({ reference: booked.confirmationCode }), 'tool_calls'), modelReply('Please confirm. [[AWAITING_GUEST]]')]);
+			const cancelCall = () => modelSequence([modelReply(null, 'cancel_booking', { reference: booked.confirmationCode }), modelReply('Please confirm. [[AWAITING_GUEST]]')]);
 			const refused = 'Ask the guest to confirm cancellation first.';
 			cancelCall();
 			const lastOnly: Array<{ name: string; args: Record<string, unknown>; result: string }> = [];
@@ -114,21 +112,21 @@ describe('authoritative facts and capability routing', () => {
 
 describe('tool inputs and honest outcomes', () => {
 	it.each([
-		['calculate_price', '{"propertySlug":"pool-villa","nights":0}'],
-		['calculate_price', '{"propertySlug":"pool-villa","nights":-1}'],
-		['calculate_price', '{"propertySlug":"pool-villa","nights":1.5}'],
-		['calculate_price', '{"propertySlug":"pool-villa","nights":"3"}'],
-		['calculate_price', '{"propertySlug":"pool-villa","nights":366}'],
-		['calculate_price', '{"propertySlug":"pool-villa","nights":3,"guests":5}'],
+		['calculate_price', { propertySlug: 'pool-villa', nights: 0 }],
+		['calculate_price', { propertySlug: 'pool-villa', nights: -1 }],
+		['calculate_price', { propertySlug: 'pool-villa', nights: 1.5 }],
+		['calculate_price', { propertySlug: 'pool-villa', nights: '3' }],
+		['calculate_price', { propertySlug: 'pool-villa', nights: 366 }],
+		['calculate_price', { propertySlug: 'pool-villa', nights: 3, guests: 5 }],
 		['prepare_booking', 'null'], ['prepare_booking', '[]'], ['prepare_booking', '{broken'],
-		['prepare_booking', '{"propertySlug":"pool-villa"}'],
-		['confirm_booking', '{"unexpected":true}'],
-		['check_availability', '{"propertySlug":"pool-villa","checkIn":"2026-02-30","checkOut":"2026-03-03"}'],
-		['check_availability', '{"propertySlug":"pool-villa","checkIn":"2099-11-16","checkOut":"2099-11-14"}'],
-		['check_service_availability', '{"serviceSlug":"massage","date":"2099-11-16","time":"25:00"}']
-	])('rejects %s arguments %s without claiming success', async (name, args) => {
+		['prepare_booking', { propertySlug: 'pool-villa' }],
+		['confirm_booking', { unexpected: true }],
+		['check_availability', { propertySlug: 'pool-villa', checkIn: '2026-02-30', checkOut: '2026-03-03' }],
+		['check_availability', { propertySlug: 'pool-villa', checkIn: '2099-11-16', checkOut: '2099-11-14' }],
+		['check_service_availability', { serviceSlug: 'massage', date: '2099-11-16', time: '25:00' }]
+	])('rejects %s arguments %j without claiming success', async (name, args) => {
 		const { t, sessionId } = await setup();
-		modelSequence([modelReply(null, name, args, 'tool_calls'), modelReply('Your booking is confirmed!')]);
+		modelSequence([modelReply(null, name, args), modelReply('Your booking is confirmed!')]);
 		const result = await generateTestReply(t, { sessionId, userMessage: 'yes' });
 		expect(result.model).toBe('tool_fallback'); expect(result.response).not.toContain('Your booking is confirmed');
 		expect(await t.run(ctx => ctx.db.query('bookings').take(10))).toHaveLength(0);
@@ -148,7 +146,7 @@ describe('tool inputs and honest outcomes', () => {
 	it('blocks a model confirmation without explicit guest consent', async () => {
 		const { t, sessionId, stay } = await setup();
 		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		modelSequence([modelReply(null, 'confirm_booking', '{}', 'tool_calls'), modelReply('Booked!')]);
+		modelSequence([modelReply(null, 'confirm_booking'), modelReply('Booked!')]);
 		const result = await generateTestReply(t, { sessionId, userMessage: 'How many bedrooms does it have?' });
 		expect(result.model).toBe('tool_fallback');
 		expect(await t.run(ctx => ctx.db.query('bookings').take(10))).toHaveLength(0);
@@ -157,30 +155,17 @@ describe('tool inputs and honest outcomes', () => {
 	it('invalidates an old proposal when a replacement preparation is malformed', async () => {
 		const { t, sessionId, stay } = await setup();
 		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		modelSequence([modelReply(null, 'prepare_booking', '{broken', 'tool_calls'), modelReply('Please clarify the new dates.')]);
+		modelSequence([modelReply(null, 'prepare_booking', '{broken'), modelReply('Please clarify the new dates.')]);
 		await generateTestReply(t, { sessionId, userMessage: 'Change the dates of my draft.' });
 		expect((await t.run(ctx => ctx.db.get(sessionId)))?.pendingBookingQuote).toBeUndefined();
 		await expect(t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId })).rejects.toThrow('No prepared booking');
 	});
 
-	it.each([
-		{ model: 'openai/gpt-6-luna', truncated: false },
-		{ model: 'openai/gpt-6.1-sol', truncated: false },
-		{ model: 'openai/gpt-6-luna', truncated: true },
-		{ model: 'openai/gpt-6.1-sol', truncated: true }
-	])('rejects the $model batch while invalidating the replaced draft (truncated: $truncated)', async ({ model, truncated }) => {
+	it.each([['a broken call', false], ['a cut-off answer', true]])('runs nothing of %s, and still drops the draft it was replacing', async (_what, cutOff) => {
 		const { t, sessionId, stay } = await setup();
 		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		vi.stubEnv('AI_API_KEY', 'test-key');
-		vi.stubEnv('AI_SIMPLE_MODEL', model);
-		const calls = [
-			{ id: 'call-1', type: 'function', function: { name: 'confirm_booking', arguments: '{}' } },
-			{ id: 'call-2', type: 'function', function: { name: 'prepare_booking', arguments: truncated ? '{}' : '{broken' } }
-		];
-		const envelope = model === 'openai/gpt-6.1-sol'
-			? { status: truncated ? 'incomplete' : 'completed', output: calls.map(call => ({ type: 'function_call', call_id: call.id, ...call.function })) }
-			: { choices: [{ finish_reason: truncated ? 'length' : 'tool_calls', message: { content: null, tool_calls: calls } }] };
-		const fetchMock = vi.fn(async () => new Response(JSON.stringify(envelope)));
+		stubClaude();
+		const fetchMock = vi.fn(async () => claudeSays({ calls: [['confirm_booking'], ['prepare_booking', cutOff ? {} : '{broken']], cutOff }));
 		vi.stubGlobal('fetch', fetchMock);
 		const reply = await generateTestReply(t, { sessionId, userMessage: 'yes' });
 		expect(reply.model).toBe('tool_fallback');
@@ -195,7 +180,7 @@ describe('tool inputs and honest outcomes', () => {
 		const booked = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
 		if (booked.needsReview) throw new Error("Expected a confirmed booking");
 		await t.mutation(internal.bookings.bookings.cancelChatBooking, { sessionId, reference: booked.confirmationCode, turnStartedAt: Date.now() });
-		modelSequence([modelReply(null, 'cancel_booking', JSON.stringify({ reference: booked.confirmationCode }), 'tool_calls'), modelReply('Booking cancelled.')]);
+		modelSequence([modelReply(null, 'cancel_booking', { reference: booked.confirmationCode }), modelReply('Booking cancelled.')]);
 		const reply = await generateTestReply(t, { sessionId, userMessage: "Don't cancel my booking." });
 		expect(reply.model).toBe('tool_fallback'); expect((await t.run(ctx => ctx.db.get(booked.bookingId)))?.status).toBe('pending');
 	});
@@ -203,7 +188,7 @@ describe('tool inputs and honest outcomes', () => {
 	it('renders the committed price even if a later model reply would invent another total', async () => {
 		const { t, sessionId, stay } = await setup();
 		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		modelSequence([modelReply(null, 'confirm_booking', '{}', 'tool_calls'), modelReply('Booked for THB 1.')]);
+		modelSequence([modelReply(null, 'confirm_booking'), modelReply('Booked for THB 1.')]);
 		const result = await generateTestReply(t, { sessionId, userMessage: 'yes' });
 		const rows = await t.run(ctx => ctx.db.query('bookings').take(10));
 		expect(rows).toHaveLength(1); expect(rows[0].total).toBe(2167500);
@@ -212,16 +197,16 @@ describe('tool inputs and honest outcomes', () => {
 	});
 
 	it('does not return incomplete final text', async () => {
-		const { t, sessionId } = await setup(); modelSequence([modelReply('Your booking has been conf', undefined, '{}', 'length')]);
+		const { t, sessionId } = await setup(); modelSequence([claudeSays({ text: 'Your booking has been conf', cutOff: true })]);
 		const result = await generateTestReply(t, { sessionId, userMessage: 'Tell me about the villa.' });
 		expect(result.model).toBe('tool_fallback'); expect(result.response).not.toContain('been conf');
 	});
 
 	it('enforces staff takeover inside a write when it happens during model generation', async () => {
 		const { t, sessionId, stay } = await setup(); await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		vi.stubEnv('AI_API_KEY', 'test-key'); let calls = 0;
+		stubClaude(); let calls = 0;
 		vi.stubGlobal('fetch', vi.fn(async () => {
-			if (++calls === 1) { await t.run(ctx => ctx.db.patch(sessionId, { aiPaused: true })); return modelReply(null, 'confirm_booking', '{}', 'tool_calls'); }
+			if (++calls === 1) { await t.run(ctx => ctx.db.patch(sessionId, { aiPaused: true })); return modelReply(null, 'confirm_booking'); }
 			return modelReply('Your booking is confirmed!');
 		}));
 		const result = await generateTestReply(t, { sessionId, userMessage: 'yes' });
@@ -260,7 +245,7 @@ describe('look up first', () => {
 		const reply = await generateTestReply(t, { sessionId, userMessage: `${question} ${stay.checkIn} to ${stay.checkOut}?`, propertySlug: 'pool-villa', toolTrace });
 		expect(reply).toMatchObject({ outcome: 'answered', response: expect.stringContaining('฿21,675') });
 		expect(fetch).toHaveBeenCalledTimes(1);
-		const { messages } = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)) as { messages: Array<{ role: string; content: string }> };
+		const { messages } = askedOf(vi.mocked(fetch).mock.calls[0][1]);
 		expect(messages[messages.length - 1]).toMatchObject({ role: 'tool', content: expect.stringContaining('"available":true') });
 		expect(toolTrace).toEqual([expect.objectContaining({ name: 'check_availability', args: { propertySlug: 'pool-villa', checkIn: stay.checkIn, checkOut: stay.checkOut } })]);
 	});
@@ -279,11 +264,11 @@ describe('review accuracy regressions', () => {
 	it('a delayed yes cannot commit a replacement proposal from another turn', async () => {
 		const { t, sessionId, stay } = await setup();
 		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		vi.stubEnv('AI_API_KEY', 'test-key'); let calls = 0;
+		stubClaude(); let calls = 0;
 		vi.stubGlobal('fetch', vi.fn(async () => {
 			if (++calls === 1) {
 				await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, guests: 3 });
-				return modelReply(null, 'confirm_booking', '{}', 'tool_calls');
+				return modelReply(null, 'confirm_booking');
 			}
 			return modelReply('Your booking is confirmed.');
 		}));
@@ -293,7 +278,7 @@ describe('review accuracy regressions', () => {
 
 	it('an amended yes does not confirm the previous guest count', async () => {
 		const { t, sessionId, stay } = await setup(); await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
-		modelSequence([modelReply(null, 'confirm_booking', '{}', 'tool_calls'), modelReply('Your booking is confirmed.')]);
+		modelSequence([modelReply(null, 'confirm_booking'), modelReply('Your booking is confirmed.')]);
 		const reply = await generateTestReply(t, { sessionId, userMessage: 'Yes, for 3 guests.' });
 		expect(reply.model).toBe('tool_fallback'); expect(await t.run(ctx => ctx.db.query('bookings').take(10))).toHaveLength(0);
 	});

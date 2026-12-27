@@ -33,7 +33,7 @@ let capture: Capture;
 let root: Root | null = null;
 
 // Product and service names stay in Latin script in every translation, as do "QR" and the contact address.
-const NAMES = ["Stripe Checkout", "Stripe", "PostHog", "Convex", "Clerk", "Resend", "Sentry", "AI", "QR", resort.contactEmail];
+const NAMES = ["Stripe Checkout", "Stripe", "PostHog", "Convex", "Clerk", "Resend", "Anthropic", "Sentry", "AI", "QR", resort.contactEmail];
 const NON_LATIN = ["th", "ja", "ko", "zh-CN", "ru", "hi"] as const;
 const readMessages = (locale: string) => JSON.parse(readFileSync(join(process.cwd(), "messages", `${locale}.json`), "utf8")) as Messages;
 const text = () => document.body.textContent ?? "";
@@ -153,6 +153,12 @@ describe("privacy page", () => {
     live.facts = facts();
     await legalPage(locale, messages, "terms");
     expect(latinWords()).toEqual([]);
+  });
+});
+
+describe("who gets chat messages", () => {
+  it.each(["en", "th", "zh-CN", "ja", "ko", "fr", "de", "es", "ru", "it", "hi"])("%s names the company whose AI writes the replies", (locale) => {
+    expect(readMessages(locale).Legal.privacy.sharingBody).toContain("Anthropic");
   });
 });
 

@@ -1,4 +1,3 @@
-import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/shared/format/dates";
 import { useAction, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -32,7 +31,6 @@ import { restoredSwitchesNote } from "./WebsiteSettings";
 import { personLabel } from "./person-label";
 import { Panel } from "./AdminSettingsPanel";
 import {
-  FAST_REPLIES_COST,
   SECTIONS,
   formatCompareValue,
   formatTimerMinutes,
@@ -41,21 +39,6 @@ import {
   type Section,
   type SettingsRecord,
 } from "./admin-settings-sections";
-
-function FastRepliesCard({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
-  const id = "settings-ai-fastReplies";
-  return (
-    <Card className="p-5 lg:p-6">
-      <label htmlFor={id} className="flex min-h-11 items-center justify-between gap-4">
-        <span className="grid gap-1">
-          <span id={`${id}-label`} className="text-[15px] font-semibold">Fast replies</span>
-          <span id={`${id}-cost`} className="text-[13px] leading-5 text-muted-foreground">2× OpenAI token rates</span>
-        </span>
-        <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} aria-describedby={`${id}-cost`} />
-      </label>
-    </Card>
-  );
-}
 
 function EmailPreview({ sender, footer, recipient, unavailable }: { sender: string; footer: string; recipient: string; unavailable: boolean }) {
   const sendTestEmail = useAction(api.settings.emails.sendTestEmail);
@@ -165,11 +148,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   async function applyHistory(entry: HistoryEntry, side: "before" | "after") {
     if (pending.current || dirty) return;
     const snapshot: unknown = entry[side];
-    const restoresFast = !settings.ai.fastReplies && typeof snapshot === "object" && snapshot !== null
-      && (snapshot as { ai?: { fastReplies?: unknown } }).ai?.fastReplies === true;
     const ok = await confirm({
       title: "Restore settings to before this change?",
-      description: `This puts every settings tab back as it was before this change: business, booking rules, AI assistant and email, not just this tab. Extra AI instructions stay as they are.${restoredSwitchesNote(snapshot, settings)}${restoresFast ? ` This turns fast replies back on. ${FAST_REPLIES_COST}` : ""}`,
+      description: `This puts every settings tab back as it was before this change: business, booking rules, AI assistant and email, not just this tab. Extra AI instructions stay as they are.${restoredSwitchesNote(snapshot, settings)}`,
       confirmLabel: "Restore settings",
     });
     if (!ok || pending.current) return;
@@ -188,12 +169,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     }
   }
 
-  async function toggleFastReplies(on: boolean) {
-    if (on && !(await confirm({ title: "Turn on fast replies?", description: FAST_REPLIES_COST, confirmLabel: "Turn on fast replies" }))) return;
-    setValues((current) => ({ ...current, fastReplies: String(on) }));
-    setState((current) => ({ ...current, saved: false }));
-  }
-
   const fields = config.fields(settings);
   const replyFields: FieldDef[] = Object.entries(CHAT_REPLY_LIMIT_RANGES).map(([key, [min, max]]) => ({
     name: `chatReplyLimits.${key}`,
@@ -206,7 +181,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const sectionFieldLabels = new Map<string, string>([
     ...fields.map((field) => [field.name, field.label] as const),
     ...(section === "ai"
-      ? [["fastReplies", "Fast replies"] as const, ...replyFields.map((field) => [field.name, field.label] as const)]
+      ? replyFields.map((field) => [field.name, field.label] as const)
       : []),
   ]);
   const latestValues = config.values(settings);
@@ -453,11 +428,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
               </div>
             </Disclosure>
           </Card>}
-          {section === "ai" ? <FastRepliesCard
-            checked={values.fastReplies === "true"}
-            disabled={state.saving || readOnly}
-            onChange={(on) => { void toggleFastReplies(on); }}
-          /> : null}
           {section === "ai" ? <Card role="region" aria-label="Reply limits" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:p-6">
             <header className="min-w-0">
               <div className="flex items-center gap-2">

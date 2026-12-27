@@ -114,7 +114,7 @@ function Stat({ label, value, alert, warning }: { label: string; value: string; 
 /** Human names for setup requirements; never expose credential values. */
 function channelSetupLabel(name: string) {
   const services: Record<string, string> = {
-    AI_API_KEY: "AI assistant", OPENAI_API_KEY: "AI assistant", RESEND_API_KEY: "Email sending",
+    ANTHROPIC_API_KEY: "AI assistant", RESEND_API_KEY: "Email sending",
     EMAIL_FROM: "Sender address", OWNER_NOTIFICATION_EMAIL: "Staff notification address",
     STRIPE_SECRET_KEY: "Stripe payments", STRIPE_WEBHOOK_SECRET: "Stripe payment notifications",
     CONVEX_SERVER_SECRET: "Website connection", LINE_CHANNEL_SECRET: "LINE message verification",

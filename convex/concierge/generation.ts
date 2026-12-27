@@ -176,7 +176,7 @@ function logContext({ draft, calls, ...turn }: {
   console.info(JSON.stringify({
     event: 'concierge_context', promptVersion: 3, ...turn, ...(draft ? { draft } : {}),
     calls: calls.map(call => ({
-      model: call.model, serviceTier: call.serviceTier, latencyMs: call.latencyMs, finishReason: call.finishReason,
+      model: call.model, latencyMs: call.latencyMs, finishReason: call.finishReason,
       promptTokens: call.usage?.prompt_tokens, cachedTokens: call.usage?.prompt_tokens_details?.cached_tokens,
       completionTokens: call.usage?.completion_tokens, cost: callCost(call),
     })),
@@ -202,7 +202,7 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
   addPromptChars(metrics, apiMessages.reduce((sum, m) => sum + (typeof m.content === 'string' ? m.content.length : 0), 0));
 
   const calls: LlmCallTrace[] = args.aiCalls ?? [];
-  const ai = aiFor(ctx, 'guest', { hard: classifyComplexity(guestText) === 'complex', fast: settings.ai.fastReplies, onResponse: call => { calls.push(call); } });
+  const ai = aiFor(ctx, 'guest', { hard: classifyComplexity(guestText) === 'complex', onResponse: call => { calls.push(call); } });
   const staffReplyHours = staffReplyHoursFor(properties, session.propertySlug);
 
   if (!ai) return draft ? null : { content: null, model: 'unconfigured', evidence: [], staffReplyHours };

@@ -93,8 +93,7 @@ export type StaffTask<Fields extends PropertyValidators = PropertyValidators, Ex
   description: string;
   /**
    * Optional: what the task is NOT for, in one sentence, when owners' words could mistake it for another job (e.g. "an
-   * email" for resuming waiting emails). The AI reads it beside the description (OpenAI function-calling guidance:
-   * say when not to use a function).
+   * email" for resuming waiting emails). The AI reads it beside the description.
    */
   notFor?: string;
   args: VObject<ObjectType<Fields>, Fields, 'required'>;

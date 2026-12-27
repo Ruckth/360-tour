@@ -1,4 +1,5 @@
 import { asTestOwner } from './testing/staff.test-support';
+import { askedOf, claudeSays, stubClaude } from './testing/claude.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { queueBookingEmails } from './bookings/private/confirmationDelivery';
 import { respondTest } from './testing/turn.test-support';
@@ -287,15 +288,16 @@ describe('settings.channelHealth', () => {
 });
 
 describe('setup checklist', () => {
-	it('asks for the key of whichever AI answers guests', async () => {
+	it('has the AI ready once its key and the model for guests are set', async () => {
 		const { admin } = await setup();
-		const ready = async () => [(await admin.query(api.settings.settings.setupChecklist, {})).aiKey, (await admin.query(api.settings.settings.serverConfig, {})).AI_API_KEY];
+		const ready = async () => [(await admin.query(api.settings.settings.setupChecklist, {})).aiKey, (await admin.query(api.settings.settings.serverConfig, {})).ANTHROPIC_API_KEY];
 		vi.stubEnv('ANTHROPIC_API_KEY', 'k');
 		expect(await ready()).toEqual([false, false]);
 		vi.stubEnv('AI_GUEST_MODEL', 'claude-haiku-5-5');
 		expect(await ready()).toEqual([true, true]);
-		vi.stubEnv('ANTHROPIC_API_KEY', '');
-		vi.stubEnv('AI_API_KEY', 'k');
+		// Ask AI's own model does not answer guests.
+		vi.stubEnv('AI_GUEST_MODEL', '');
+		vi.stubEnv('AI_STAFF_MODEL', 'claude-haiku-5-5');
 		expect(await ready()).toEqual([false, false]);
 	});
 
@@ -306,7 +308,7 @@ describe('setup checklist', () => {
 			channelsReplied: { line: false, facebook: false, instagram: false, whatsapp: false }
 		});
 
-		vi.stubEnv('AI_API_KEY', 'k');
+		stubClaude();
 		vi.stubEnv('RESEND_API_KEY', 'k');
 		vi.stubEnv('STRIPE_SECRET_KEY', 'k');
 		const now = Date.now();
@@ -353,8 +355,7 @@ describe('settings in the AI prompt', () => {
 	it('uses saved business name, policy, times, tone and word limit, and per-villa discounts', async () => {
 		vi.useFakeTimers();
 		const { t, admin } = await setup();
-		vi.stubEnv('AI_API_KEY', 'test-key');
-		vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+		stubClaude();
 		await admin.mutation(api.settings.settings.update, {
 			business: { businessName: 'Sea Breeze', cancellationPolicy: 'Free cancellation up to 7 days before arrival.', checkInTime: '15:00' },
 			ai: { tone: 'cheerful and brief', maxWords: 90, extraInstructions: 'Always mention the sunset bar.' }
@@ -369,11 +370,8 @@ describe('settings in the AI prompt', () => {
 		// Web chat routes straight to the concierge (no retired question-bank matching).
 		const prompts: string[] = [];
 		vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
-			prompts.push(JSON.parse(String(init?.body ?? '{}')).messages?.[0]?.content ?? '');
-			return new Response(JSON.stringify({ choices: [{ message: { content: 'Hello!' } }] }), {
-				status: 200,
-				headers: { 'Content-Type': 'application/json' }
-			});
+			prompts.push(askedOf(init).messages[0].content!);
+			return claudeSays({ text: 'Hello!' });
 		}));
 		const sessionId = await t.run(async (ctx) =>
 			await ctx.db.insert('conversations', { guestTokenHash: fixtureGuestTokenHash, channel: 'web', visitorId: 'v1', lastSeenAt: Date.now(), createdAt: Date.now() })
@@ -437,42 +435,16 @@ describe('settings in emails', () => {
 	});
 });
 
-describe('Fast replies setting', () => {
-	it('is off by default, sends the Fast tier to OpenAI when on, and is recorded and restorable in history', async () => {
-		const { t, admin } = await setup();
-		vi.stubEnv('AI_API_KEY', 'test-key');
-		vi.stubEnv('AI_API_BASE_URL', 'https://api.openai.com/v1');
-		expect((await admin.query(api.settings.settings.get, {})).ai.fastReplies).toBe(false);
-		const tiers: unknown[] = [];
-		vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
-			tiers.push(JSON.parse(String(init?.body ?? '{}')).service_tier);
-			return new Response(JSON.stringify({ service_tier: 'fast', choices: [{ finish_reason: 'stop', message: { content: 'Hello!' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-		}));
-		const ask = async (visitorId: string) => {
-			const sessionId = await t.run(async (ctx) =>
-				await ctx.db.insert('conversations', { guestTokenHash: fixtureGuestTokenHash, channel: 'web', visitorId, lastSeenAt: Date.now(), createdAt: Date.now() })
-			);
-			await respondTest(t, { guestToken: fixtureGuestToken, sessionId, userMessage: 'Tell me about the villas.' });
-		};
-		await ask('v-standard');
-		expect(tiers).toEqual([undefined]);
-
-		await admin.mutation(api.settings.settings.update, { ai: { fastReplies: true } });
-		expect((await admin.query(api.settings.settings.get, {})).ai.fastReplies).toBe(true);
-		await ask('v-fast');
-		expect(tiers).toEqual([undefined, 'fast']);
-
-		const change = await t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'settings').eq('entityId', 'default')).order('desc').first());
-		if (!change) throw new Error('Missing settings history');
-		expect(change).toMatchObject({ before: { ai: { fastReplies: false } }, after: { ai: { fastReplies: true } } });
-		const restored = await admin.mutation(api.settings.settings.restore, { historyId: change._id, expectedRevision: 1, side: 'before' });
-		expect(restored.ai.fastReplies).toBe(false);
-	});
-
-	it('rejects a non-boolean value', async () => {
-		const { admin } = await setup();
-		await expect(admin.mutation(api.settings.settings.update, { ai: { fastReplies: 'yes' as unknown as boolean } })).rejects.toThrow();
-	});
+it('a row and a history entry from when Fast replies was a setting still load, save and restore', async () => {
+	const { t, admin } = await setup();
+	await t.run(ctx => ctx.db.insert('siteSettings', { key: 'default', ai: { tone: 'Calm', fastReplies: true }, updatedAt: Date.now(), updatedByEmail: 'admin@example.com' }));
+	expect((await admin.query(api.settings.settings.get, {})).ai).toEqual({ tone: 'Calm', extraInstructions: '', maxWords: 150 });
+	await admin.mutation(api.settings.settings.update, { ai: { tone: 'Bright' } });
+	const change = (await t.run(ctx => ctx.db.query('recordChanges').collect())).find(row => row.entityType === 'settings')!;
+	await t.run(ctx => ctx.db.patch(change._id, { before: { ...change.before, ai: { tone: 'Calm', maxWords: 150, fastReplies: true } } }));
+	const { revision = 0 } = (await t.run(ctx => ctx.db.query('siteSettings').first()))!;
+	const restored = await admin.mutation(api.settings.settings.restore, { historyId: change._id, expectedRevision: revision, side: 'before' });
+	expect(restored.ai).toEqual({ tone: 'Calm', extraInstructions: '', maxWords: 150 });
 });
 
 describe('W10a guest info switches and public payment methods', () => {

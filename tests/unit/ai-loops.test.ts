@@ -18,11 +18,11 @@ afterEach(() => { vi.useRealTimers(); });
 
 type Call = [name: string, args?: Record<string, unknown> | string, id?: string];
 /** One answer of the model: words, calls, or an error it throws; `takes` moves the clock while it is asked. */
-type Step = { says?: string; calls?: Call[]; ends?: string; throws?: Error; takes?: number; items?: Record<string, unknown>[] };
+type Step = { says?: string; calls?: Call[]; throws?: Error; takes?: number; items?: Record<string, unknown>[] };
 type Done = { result?: unknown; throws?: string; takes?: number };
 
-const answerOf = ({ says, calls, ends, items }: Step): LlmResponse => ({
-  content: says ?? null, finishReason: ends ?? (calls ? 'tool_use' : 'end_turn'), ...(items ? { providerItems: items } : {}),
+const answerOf = ({ says, calls, items }: Step): LlmResponse => ({
+  content: says ?? null, ...(items ? { providerItems: items } : {}),
   ...(calls ? { tool_calls: calls.map(([name, args = {}, id], at) => ({ id: id ?? `c${at + 1}`, type: 'function', function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } })) } : {}),
 });
 
@@ -222,9 +222,7 @@ describe('the guest loop', () => {
     expect(unusable.log.slice(3)).toEqual(['drop proposal prepare_booking as [1,"invalid-response","prepare_booking"]']);
   });
 
-  it('cut short, or a claim nothing backs: thrown away', async () => {
-    expect((await turn('Which villas?', [{ says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
-    expect((await turn('Which villas?', [{ calls: [['list_properties']] }, { says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
+  it('a claim nothing backs: thrown away', async () => {
     expect((await turn('Which villas?', [{ says: 'Your booking is confirmed.' }])).result).toEqual(failed('booking_claim'));
     expect((await turn('Which villas?', [{ says: 'Use coupon SUN10 for 10% off.' }])).result).toEqual({ content: expect.not.stringContaining('SUN10'), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' });
   });

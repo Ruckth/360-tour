@@ -8,6 +8,7 @@ import { executeTool } from './concierge/tools/dispatcher';
 import { replyCardFromTool } from './shared/replyCards';
 import { buildServiceRangeOffer } from './shared/serviceRange';
 import schema from './schema';
+import { claudeSays, stubClaude } from './testing/claude.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -227,12 +228,8 @@ describe('AI eval helpers', () => {
   it('times a turn, counts its AI rounds and releases what the conversation booked', async () => {
     const { t, free } = await setup();
     vi.stubEnv('CONVEX_CLOUD_URL', 'http://127.0.0.1:3210');
-    vi.stubEnv('AI_API_KEY', 'test-key');
-    const reply = (message: Record<string, unknown>) => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message }] }));
-    const responses = [
-      reply({ content: null, tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'list_properties', arguments: '{}' } }] }),
-      reply({ content: 'Here are the villas. [[ANSWERED]]' })
-    ];
+    stubClaude();
+    const responses = [claudeSays({ calls: [['list_properties']] }), claudeSays({ text: 'Here are the villas. [[ANSWERED]]' })];
     vi.stubGlobal('fetch', vi.fn(async () => responses.shift()!));
     try {
       const sessionId = await t.mutation(internal.maintenance.chatEval.createSession, { channel: 'whatsapp', visitorPhone: '66800000001' });

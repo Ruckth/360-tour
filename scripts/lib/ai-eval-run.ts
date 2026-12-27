@@ -25,7 +25,7 @@ export function spendOfCase(aiCalls: AiCall[]): CaseSpend {
 
 /** The questions that got no whole answer: cut off, refused, failed. */
 export const brokenAnswers = (aiCalls: readonly AiCall[]) =>
-  aiCalls.filter(({ stop }) => !/^(end_turn|stop_sequence|tool_use|stop|tool_calls|function_call)$/.test(stop)).map(({ stop }) => `model: ${stop}`);
+  aiCalls.filter(({ stop }) => !/^(end_turn|stop_sequence|tool_use)$/.test(stop)).map(({ stop }) => `model: ${stop}`);
 
 /** More than the dearest model here can bill for one question. Counts towards the limit when the answer broke off, so its bill never came; an HTTP error is free. */
 const UNANSWERED_USD = 0.25;
@@ -68,40 +68,37 @@ export class Budget {
 }
 
 export const EVAL_OPTIONS = `Options:
-  --model <id>          the model to test; left out: the models and key already set on the local backend
-  --hard-model <id>     guest eval, not for Claude: the model for planning questions (today's second model)
-  --key-file <path|->   a file with only the provider's key, or - to read it from stdin; removed from the backend afterwards
-  --base-url <url>      the provider's address, when it is not the usual one
+  --model <claude-…>    the model to test; left out: the models and key already set on the local backend
+  --key-file <path|->   a file with only the Anthropic key, or - to read it from stdin; removed from the backend afterwards
+  --base-url <url>      another address than Anthropic's, for a stand-in
   --max-usd <amount>    stop before the run costs more (default 5)
   --help`;
 
-export type EvalArgs = { positionals: string[]; model?: string; hardModel?: string; keyFile?: string; baseUrl?: string; maxUsd: number; help: boolean };
+export type EvalArgs = { positionals: string[]; model?: string; keyFile?: string; baseUrl?: string; maxUsd: number; help: boolean };
 
 export function parseEvalArgs(argv: string[]): EvalArgs {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
     options: {
-      model: { type: "string" }, "hard-model": { type: "string" }, "key-file": { type: "string" }, "base-url": { type: "string" },
+      model: { type: "string" }, "key-file": { type: "string" }, "base-url": { type: "string" },
       "max-usd": { type: "string", default: "5" }, help: { type: "boolean", default: false },
     },
   });
-  const args = { positionals, model: values.model, hardModel: values["hard-model"], keyFile: values["key-file"], baseUrl: values["base-url"], maxUsd: Number(values["max-usd"]), help: values.help };
+  const args = { positionals, model: values.model, keyFile: values["key-file"], baseUrl: values["base-url"], maxUsd: Number(values["max-usd"]), help: values.help };
   if (!(args.maxUsd > 0)) throw new Error("--max-usd must be an amount above 0");
-  if (!args.model && (args.hardModel || args.keyFile || args.baseUrl)) throw new Error("--hard-model, --key-file and --base-url need --model");
-  if (args.hardModel && args.model?.startsWith("claude-")) throw new Error("--hard-model is not for Claude: one model answers, with more thinking for planning questions");
+  if (!args.model && (args.keyFile || args.baseUrl)) throw new Error("--key-file and --base-url need --model");
+  if (args.model && !args.model.startsWith("claude-")) throw new Error("--model must be a Claude model: its name starts with claude-");
   return args;
 }
 
-/** The backend's settings for one run: Claude by its own names, any other model through today's provider as it runs today. */
-export function evalEnv(suite: "guest" | "staff", args: EvalArgs, key?: string): { set: Record<string, string>; unset: string[] } {
-  if (!args.model) return { set: {}, unset: [] };
-  const own = suite === "guest" ? "AI_GUEST_MODEL" : "AI_STAFF_MODEL";
-  const claude = args.model.startsWith("claude-");
-  const set: Record<string, string> = claude || suite === "staff" ? { [own]: args.model } : { AI_SIMPLE_MODEL: args.model, AI_COMPLEX_MODEL: args.hardModel ?? args.model };
-  if (key) set[claude ? "ANTHROPIC_API_KEY" : "AI_API_KEY"] = key;
-  if (args.baseUrl) set[claude ? "ANTHROPIC_BASE_URL" : "AI_API_BASE_URL"] = args.baseUrl;
+/** The backend's settings for one run. */
+export function evalEnv(suite: "guest" | "staff", args: EvalArgs, key?: string): Record<string, string> {
+  if (!args.model) return {};
+  const set: Record<string, string> = { [suite === "guest" ? "AI_GUEST_MODEL" : "AI_STAFF_MODEL"]: args.model };
+  if (key) set.ANTHROPIC_API_KEY = key;
+  if (args.baseUrl) set.ANTHROPIC_BASE_URL = args.baseUrl;
   for (const [name, value] of Object.entries(set)) if (!/^[\w.:/-]+$/.test(value)) throw new Error(`${name} has characters that do not belong there`);
-  return { set, unset: own in set ? [] : [own] };
+  return set;
 }
 
 /** Ctrl-C reaches the backend command first; this ends the run in order, so the key is still removed and the result written. */
@@ -138,23 +135,19 @@ export function withEvalModel(suite: "guest" | "staff", args: EvalArgs, work: ()
   const refusal = deploymentRefusal(process.env, [".env.local", ".env"].filter((file) => existsSync(file)).map((file) => readFileSync(file, "utf8")));
   if (refusal) throw new Error(refusal);
   process.on("SIGINT", () => {});
-  const { set, unset } = evalEnv(suite, args, args.keyFile ? readKey(args.keyFile) : undefined);
-  const remove = (names: string[]) => {
-    for (const name of names) {
-      try { convexCli(["env", "remove", name]); }
-      catch { console.error(`Could not remove ${name} from the local backend.`); }
-    }
-  };
+  const set = evalEnv(suite, args, args.keyFile ? readKey(args.keyFile) : undefined);
   try {
     if (Object.keys(set).length) {
       try { convexCli(["env", "set", "--force"], Object.entries(set).map(([name, value]) => `${name}=${value}\n`).join("")); }
       // The command's own words could quote its input.
       catch (error) { throw isInterrupted(error) ? error : new Error(`Could not set ${Object.keys(set).join(", ")} on the local backend. Is it running?`); }
     }
-    remove(unset);
     work();
   } finally {
-    remove(Object.keys(set));
+    for (const name of Object.keys(set)) {
+      try { convexCli(["env", "remove", name]); }
+      catch { console.error(`Could not remove ${name} from the local backend.`); }
+    }
   }
 }
 

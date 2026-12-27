@@ -27,8 +27,6 @@ export type SettingsRecord = EffectiveSettings & {
   defaultOwnerNotificationConfigured?: boolean;
 };
 
-export const FAST_REPLIES_COST = "OpenAI charges 2× its standard token rates for fast replies. In our tests, the first replies after switching cost up to 5× as the prompt cache warmed up.";
-
 export const SECTIONS: Record<
   Section,
   { title: string; description: string; fields: (s: EffectiveSettings) => FieldDef[]; values: (s: EffectiveSettings) => Record<string, string> }
@@ -108,7 +106,7 @@ export const SECTIONS: Record<
         wide: true,
       },
     ],
-    values: (s) => ({ tone: s.ai.tone, maxWords: String(s.ai.maxWords), extraInstructions: s.ai.extraInstructions, fastReplies: String(s.ai.fastReplies),
+    values: (s) => ({ tone: s.ai.tone, maxWords: String(s.ai.maxWords), extraInstructions: s.ai.extraInstructions,
       ...Object.fromEntries(Object.entries(s.chatReplyLimits).map(([key, value]) => [`chatReplyLimits.${key}`, String(value)])),
     }),
   },
@@ -151,7 +149,7 @@ export function toInput(section: Section, values: Record<string, string>, change
   }
   if (section === "ai") {
     const maxWords = values.maxWords.trim() === "" ? NaN : Number(values.maxWords);
-    return { ai: { tone: values.tone, extraInstructions: values.extraInstructions, maxWords, fastReplies: values.fastReplies === "true" },
+    return { ai: { tone: values.tone, extraInstructions: values.extraInstructions, maxWords },
       chatReplyLimits: Object.fromEntries(Object.keys(CHAT_REPLY_LIMIT_RANGES).map(key => {
         const value = values[`chatReplyLimits.${key}`];
         return [key, value.trim() === "" ? NaN : Number(value)];
@@ -162,7 +160,6 @@ export function toInput(section: Section, values: Record<string, string>, change
 }
 
 export function formatCompareValue(name: string, value: string | undefined): string {
-  if (name === "fastReplies") return value === "true" ? "On" : "Off";
   const trimmed = (value ?? "").trim();
   return trimmed ? trimmed : "(blank)";
 }

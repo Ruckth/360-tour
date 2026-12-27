@@ -67,8 +67,7 @@ function parseArgs(text: unknown): Record<string, unknown> | null {
 /** The model's answer as it goes back into the conversation. */
 function replayable(response: LlmResponse): Extract<ChatMessage, { role: 'assistant' }> {
   const calls = response.tool_calls?.map(call => parseArgs(call.function.arguments) ? call : { ...call, function: { ...call.function, arguments: '{}' } });
-  const items = response.providerItems?.map(item => item.type === 'function_call' && !parseArgs(item.arguments) ? { ...item, arguments: '{}' } : item);
-  return { role: 'assistant', content: response.content, ...(calls ? { tool_calls: calls } : {}), ...(items ? { providerItems: items } : {}) };
+  return { role: 'assistant', content: response.content, ...(calls ? { tool_calls: calls } : {}), ...(response.providerItems ? { providerItems: response.providerItems } : {}) };
 }
 
 export async function runLoop<End>({ messages, tools, deadlineAt, request, onModel, now = Date.now }: LoopOptions, rules: LoopRules<End>): Promise<End> {

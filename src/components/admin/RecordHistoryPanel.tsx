@@ -68,6 +68,7 @@ const LABELS: Record<string, string> = {
   ai: "AI preferences",
   tone: "Tone",
   maxWords: "Maximum words",
+  // No longer a setting; older entries hold it.
   fastReplies: "Fast replies",
   staffReplyHours: "Callback time (hours)",
   email: "Email preferences",

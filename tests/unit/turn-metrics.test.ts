@@ -68,7 +68,7 @@ describe("turnMetrics", () => {
     recordTool(m, "contact john.doe@example.com +66 81 234 5678", 10, true);
     addPromptChars(m, "Hi, my email is john.doe@example.com and phone +66812345678".length);
 
-    const line = conciergeTurnLogLine({ metrics: m, outcome: "ai", model: "openai/gpt-6-luna" });
+    const line = conciergeTurnLogLine({ metrics: m, outcome: "ai", model: "claude-haiku-5-5" });
 
     // No email, phone, or free-text leaks into the log line.
     expect(line).not.toContain("john.doe@example.com");
@@ -79,7 +79,7 @@ describe("turnMetrics", () => {
     expect(parsed.event).toBe("concierge_turn");
     expect(parsed.turnId).toBe("turn_c");
     expect(parsed.channel).toBe("whatsapp");
-    expect(parsed.model).toBe("openai/gpt-6-luna");
+    expect(parsed.model).toBe("claude-haiku-5-5");
     expect(parsed.modelRequests).toBe(1);
     expect(typeof parsed.promptChars).toBe("number");
     // The polluted tool name is sanitized down to safe identifier characters only.
