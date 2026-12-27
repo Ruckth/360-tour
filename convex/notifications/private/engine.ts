@@ -182,7 +182,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		// From here on the message is this day's: what else it lists is settled before any app is asked.
 		gathered ??= await about.gather(ctx, job, now);
 		if (!gathered) return await stopJob(ctx, { ...job, tries }, 'replaced', now);
-		const { adapter, to, code } = await openApp(ctx, move.app, { ...job, locale }, person);
+		const { adapter, to, code } = await openApp(ctx, move.app, { ...gathered, locale }, person);
 		if (!adapter) { skip(move.app, code); continue; }
 		if (!content) {
 			link = await about.link(ctx, job, locale, now);
@@ -190,8 +190,9 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 			await about.sending(ctx, job, now);
 		}
 		tries.push({ app: move.app, at: now, state: 'sending' });
+		const unable = await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
+		if (unable) { tries.pop(); skip(move.app, unable.code); continue; }
 		if (job.subjectType === 'appointment') await noteTold(ctx, jobId, gathered.covers ?? [], now, { by: tries.length - 1 });
-		await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
 	}
 
 	const ended: Job = { ...(gathered ?? job), ...link }, came = outcome(tries, tells);

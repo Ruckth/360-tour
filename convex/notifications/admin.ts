@@ -16,7 +16,7 @@ import { fromResortClock } from '../shared/notifications/clock';
 import { APPOINTMENT_MESSAGES, STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { isAppointmentNews, jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, settingsRow, stillRight, STUCK, subjectJobs } from './model';
+import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, settingsRow, stillRight, STUCK, subjectJobs } from './model';
 import { appointmentComing, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
 import { safely } from './private/safely';
@@ -167,7 +167,7 @@ export const contacted = adminMutation({
 		const job = await ctx.db.get(id), now = Date.now();
 		if (!job || (job.state !== 'failed' && !isStuck(job))) refuse('not_found', 'This message is no longer in the list.');
 		// What it lists they have heard, from staff.
-		if (isAppointmentNews(job.message)) await noteTold(ctx, id, await stillRight(ctx, job, Math.min(now, job.last ?? now)), now);
+		if (job.subjectType === 'appointment') await noteTold(ctx, id, await stillRight(ctx, job, Math.min(now, job.last ?? now)), now);
 		// Stuck: the guest knows now, so the engine stops trying.
 		if (job.state !== 'failed') await endJob(ctx, job, { state: 'failed', tries: job.tries }, now);
 		await ctx.db.patch(id, { contacted: { at: now, by: ctx.admin.email }, nextAt: now });

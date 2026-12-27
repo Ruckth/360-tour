@@ -4,6 +4,7 @@ import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { at, config, spa } from '../testing/appointments.test-support';
 import { closeResort, day, HOUR, openResort } from '../testing/notifications.test-support';
+import { ADAPTERS } from './private/apps';
 
 /** The one rule for "booked", "moved" and "cancelled": what this guest last heard, against how the appointment is now. */
 beforeEach(openResort);
@@ -196,6 +197,25 @@ describe('what staff do counts too', () => {
 		expect([heard(), await toCall()]).toEqual([['booked 14:00', 'cancelled 16:00'], []]);
 	});
 
+	it('staff called about a reminder: the guest knows that time too', async () => {
+		const { admin, desk, move, cancel, settle, until, provider, gathered, heard, toCall } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		provider.does = 'refuse';
+		await move(id, 2, '16:00');
+		await until(at(2, '12:00'));
+		provider.does = 'accept';
+		// One row: the reminder says the new time as well.
+		expect(await toCall()).toEqual(['remind no app: 16:00']);
+		const { failed } = await admin.query(api.notifications.admin.problems, { seenOn });
+		await admin.mutation(api.notifications.admin.contacted, { id: failed[0].id });
+		await settle();
+		expect(await toCall()).toEqual([]);
+		await cancel(id);
+		await gathered();
+		expect([heard(), await toCall()]).toEqual([['booked 14:00', 'cancelled 16:00'], []]);
+	});
+
 	it('they let a held confirmation go: the guest knows of the booking, and hears that it is off', async () => {
 		const { admin, desk, cancel, pause, resume, settle, gathered, heard } = await world({});
 		await pause();
@@ -262,6 +282,38 @@ describe('another guest', () => {
 });
 
 describe('a contact that changes while the email is on its way', () => {
+	it('Send again turns out to be for somebody else by then: they get their own', async () => {
+		const { desk, move, details, again, provider, wait, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await details(id, { guestEmail: 'new@example.com' });
+		provider.does = 'busy';
+		await move(id, 2, '16:00');
+		await wait(20);
+		await again();
+		await details(id, { guestEmail: 'new@example.com', guestPhone: '+66810000009' });
+		provider.does = 'accept';
+		await wait(20);
+		expect(heard()).toEqual(['booked 14:00', 'booked new@example.com 16:00']);
+	});
+
+	it('nobody took what came of it: a later customer has not heard it through the one before', async () => {
+		const { desk, move, cancel, link, again, provider, wait, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		provider.does = 'lose';
+		await move(id, 2, '16:00');
+		await wait(30);
+		await again();
+		await cancel(id);
+		await link(id, 'Saved Guest');
+		await wait(30);
+		await link(id, 'Saved Guest Two');
+		await wait(30);
+		expect(heard().filter((text) => text.startsWith('cancelled'))).toEqual(['cancelled 16:00', 'cancelled 16:00']);
+	});
+
+
 	it('the address it went to still counts when its answer never came', async () => {
 		const { desk, details, provider, wait, gathered, heard } = await world({});
 		const id = await desk(2, '14:00');
@@ -273,6 +325,24 @@ describe('a contact that changes while the email is on its way', () => {
 		await details(id, { guestPhone: '+66810000009' });
 		await gathered();
 		expect(heard()).toEqual(['booked 14:00']);
+	});
+});
+
+describe('an app beside email', () => {
+	afterEach(() => { delete ADAPTERS.whatsapp; });
+
+	it('that declines in the end told nobody, and is asked with all that the message lists', async () => {
+		const asked: (number | undefined)[] = [];
+		ADAPTERS.whatsapp = {
+			id: 'whatsapp', tells: true, ready: async () => ({ ok: true }), start: async () => ({ code: 'no_yes' }),
+			reach: async (_ctx, job, person) => { asked.push(job.covers?.length); return { ok: true, to: person.phone ?? '' }; },
+		};
+		const { desk, gathered, heard, jobs } = await world({ config: config({}, { allowed: { whatsapp: true, email: true, line: false } }) });
+		await desk(2, '14:00');
+		await desk(2, '16:00');
+		await gathered();
+		const [job] = (await jobs()).filter((item) => item.state === 'sent');
+		expect([asked, heard(), job.tries.map((item) => item.code ?? item.state), job.told?.map((item) => item.by)]).toEqual([[2], ['booked 14:00 16:00'], ['no_yes', 'sent'], [1, 1]]);
 	});
 });
 
