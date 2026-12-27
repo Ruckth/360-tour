@@ -206,10 +206,13 @@ describe('what is asked', () => {
   it('OpenAI: Luna answers without thinking, and a model from before thinking is not asked to', async () => {
     expect((await asked('openai:gpt-6-luna')).reasoning).toEqual({ effort: 'none' });
     expect((await asked('openai:openai/gpt-6-luna'))).toMatchObject({ model: 'gpt-6-luna', reasoning: { effort: 'none' } });
+    expect((await asked('openai:ft:gpt-6-luna:resort::1')).reasoning).toEqual({ effort: 'none' });
     expect((await asked('openai:gpt-6-luna-pro')).reasoning).toEqual({ effort: 'low' });
-    const older = await asked('openai:gpt-4.1-mini');
-    expect(older).not.toHaveProperty('reasoning');
-    expect(older).not.toHaveProperty('include');
+    for (const model of ['gpt-4.1-mini', 'ft:gpt-4.1-mini:resort::1']) {
+      const older = await asked(`openai:${model}`);
+      expect(older).not.toHaveProperty('reasoning');
+      expect(older).not.toHaveProperty('include');
+    }
   });
 
   it('OpenRouter: Chat Completions, thinking as much as at OpenAI, and a cache for Claude', async () => {
@@ -221,15 +224,23 @@ describe('what is asked', () => {
     expect(await asked('openrouter:z-ai/glm-5.3-flash', { use: 'staff' })).toMatchObject({ stream: true, stream_options: { include_usage: true } });
   });
 
-  it('any other service gets plain Chat Completions', async () => {
+  it('any other service gets plain Chat Completions, and OpenAI\'s own models what they need for tools', async () => {
     kind = KINDS.OpenRouter;
     vi.stubEnv('AI_API_KEY', 'k');
     vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
-    vi.stubEnv('AI_GUEST_MODEL', 'openai/gpt-6.2-sol');
-    replies = [{ text: 'Hello.' }];
-    await ask();
+    replies = Array.from({ length: 3 }, () => ({ text: 'Hello.' }));
+    const common = { messages: [system, user], tools, tool_choice: 'auto' };
+    vi.stubEnv('AI_GUEST_MODEL', 'llama:70b');
+    await ask('guest', { fast: true });
     expect(sent[0].url).toBe('https://ai.example.test/v1/chat/completions');
-    expect(bodies[0]).toEqual({ model: 'openai/gpt-6.2-sol', messages: [system, user], max_tokens: 4096, tools, tool_choice: 'auto' });
+    expect(bodies[0]).toEqual({ ...common, model: 'llama:70b', max_tokens: 4096 });
+    vi.stubEnv('AI_GUEST_MODEL', 'openai/gpt-6-luna');
+    await ask();
+    expect(bodies[1]).toEqual({ ...common, model: 'openai/gpt-6-luna', max_completion_tokens: 4096, reasoning_effort: 'none' });
+    vi.stubEnv('AI_GUEST_MODEL', 'openai/gpt-6.2-sol');
+    await ask('guest', { fast: true }).catch(() => {});
+    expect(sent[2].url).toBe('https://ai.example.test/v1/responses');
+    expect(bodies[2]).not.toHaveProperty('service_tier');
   });
 
   it('Fast replies ask OpenAI for its quicker tier, and nobody else', async () => {

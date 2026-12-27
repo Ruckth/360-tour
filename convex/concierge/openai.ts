@@ -6,8 +6,10 @@ import { InvalidAiResponseError, validateToolCalls, type AiAnswer, type AiQuesti
 
 /** Models before GPT-5 cannot think. Luna answers without thinking, as fast as it can; the others think a little. */
 export function openAiEffort(model: string): 'none' | 'low' | undefined {
-  if (/^(?:chatgpt|gpt-[34])/.test(model)) return undefined;
-  return /^gpt-6-luna(?:-\d{4}|$)/.test(model) ? 'none' : 'low';
+  // `ft:` names one's own trained copy of a model.
+  const base = model.replace(/^ft:/, '');
+  if (/^(?:chatgpt|gpt-[34])/.test(base)) return undefined;
+  return /^gpt-6-luna(?:-\d{4}|:|$)/.test(base) ? 'none' : 'low';
 }
 
 type OutputItem = {

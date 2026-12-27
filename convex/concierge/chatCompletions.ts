@@ -24,6 +24,10 @@ function openRouterOnly(model: string) {
   return { ...(effort ? { reasoning: { effort } } : {}), ...(model.startsWith('anthropic/') ? { cache_control: { type: 'ephemeral' } } : {}) };
 }
 
+/** Another service often passes a question on to OpenAI, whose Luna calls tools in this API only without thinking. */
+const limitOf = (model: string, maxTokens: number) =>
+  openAiEffort(model.replace(/^openai\//, '')) === 'none' ? { max_completion_tokens: maxTokens, reasoning_effort: 'none' } : { max_tokens: maxTokens };
+
 function throwError(answer: Answer) {
   const choice = answer?.choices?.[0], error = answer?.error ?? choice?.error;
   if (error || choice?.finish_reason === 'error') throw new ProviderError(Number(error?.code) || 500);
@@ -96,11 +100,11 @@ function readAnswer(answer: Answer, asked: AiQuestion, latencyMs: number): AiAns
 export async function askChatCompletions(question: AiQuestion, { id, address, apiKey = '' }: Pick<AiConnection, 'id' | 'address' | 'apiKey'>, save?: SaveWords): Promise<AiAnswer> {
   const { model, messages, tools, noTools, maxTokens, stream } = question;
   const body = {
-    model, messages: conversation(messages), max_tokens: maxTokens,
+    model, messages: conversation(messages),
     ...(stream ? { stream, stream_options: { include_usage: true } } : {}),
     // The last call still names the tools: the history holds calls, and the cache keeps what came before.
     ...(tools.length ? { tools, tool_choice: noTools ? 'none' : 'auto' } : {}),
-    ...(id === 'openrouter' ? openRouterOnly(model) : {}),
+    ...(id === 'openrouter' ? { max_tokens: maxTokens, ...openRouterOnly(model) } : limitOf(model, maxTokens)),
   };
   return await askOnce<Answer>(question, save, {
     async send(signal, words) {

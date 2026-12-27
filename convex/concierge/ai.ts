@@ -70,7 +70,7 @@ export function aiFor(ctx: AskCtx, use: AiUse, { hard = false, fast = false, sho
   return {
     model,
     request: async (messages, tools, { timeoutMs, noTools = false }) => {
-      const answer = await ask(ctx, { ...rules, model, messages, tools, noTools, effort, fast, maxTokens: MAX_TOKENS, timeoutMs, showIn }, connection);
+      const answer = await ask(ctx, { ...rules, model, messages, tools, noTools, effort, fast: fast && connection.id === 'openai', maxTokens: MAX_TOKENS, timeoutMs, showIn }, connection);
       onResponse?.(answer.trace);
       if ('response' in answer) return answer.response;
       if ('refused' in answer) return { content: refused, finishReason: 'refusal' };

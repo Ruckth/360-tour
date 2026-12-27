@@ -381,9 +381,10 @@ export const setupChecklist = adminQuery({
 		for (const channel of Object.keys(CHANNEL_TABLES) as ChannelKey[]) {
 			channelsReplied[channel] = await replied(channel);
 		}
+		const { guest, planning } = aiOverview();
 		return {
-			/** Why the AI cannot answer guests; null when it can. */
-			aiProblem: aiOverview().guest.problem,
+			/** Why the AI cannot answer guests, or their planning questions; null when it can. */
+			aiProblem: guest.problem ?? planning?.problem ?? null,
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),

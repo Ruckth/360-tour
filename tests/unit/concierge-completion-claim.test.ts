@@ -22,6 +22,9 @@ describe('hasTransactionCompletionClaim', () => {
 		'Your payment has been received.',
 		'Payment received, thank you!',
 		'Refund issued.',
+		'You have not received the email yet, Pool Villa is already booked for 10-12 Feb.',
+		'If you have not received an email, Pool Villa is already booked for Oct 10-12.',
+		'As you have not received it, the villa has already been booked.',
 		...FALSE_CLAIMS,
 	])('flags a completion claim: %s', text => {
 		expect(hasTransactionCompletionClaim(text)).toBe(true);

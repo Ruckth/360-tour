@@ -823,7 +823,7 @@ function savedTermsLine(value: unknown, locale: 'en' | 'th' | 'ko'): string | nu
 }
 
 
-const COMPLETION_VERB = String.raw`(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created|made|reserved|received|issued)`;
+const COMPLETION_VERB = String.raw`(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created|made|reserved)`;
 /** Honest English negatives such as "Nothing has been booked" or "the booking wasn't confirmed". */
 const NEGATED_COMPLETION = new RegExp([
 	String.raw`\b(?:nothing|none)\b(?:\s+(?:else|yet))?\s+(?:(?:has|have|is|was|were|will|had)\s+)?(?:(?:yet|been|be)\s+)*${COMPLETION_VERB}\b`,
@@ -871,9 +871,9 @@ const COMPLETION_EN = new RegExp([
 	String.raw`\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b`,
 	String.raw`\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b`,
 	String.raw`\byou(?:['’]re|\s+are)\s+all\s+(?:booked|confirmed)\b`,
-	// Not the condition: "once your payment has been received".
-	String.raw`(?<!\b(?:once|after|when|until|if|as\s+soon\s+as)\s+(?:\w+\s+){0,2})\b(?:payment|deposit|refund)\s+(?:(?:has\s+been|was)\s+)?(?:received|issued)\b`,
 ].join('|'), 'iu');
+/** Not the condition ("once your payment has been received") and not "no payment has been received". */
+const PAYMENT_DONE_EN = /(?<!\b(?:once|after|when|until|if|as\s+soon\s+as)\s+(?:\w+\s+){0,2})(?<!\bno\s+)\b(?:payment|deposit|refund)\s+(?:(?:has\s+been|was)\s+)?(?:received|issued)\b/iu;
 const COMPLETION_TH = /(?:ยืนยัน|จอง|ยกเลิก|คืนเงิน).*(?:แล้ว|เรียบร้อย|สำเร็จ)/u;
 const COMPLETION_KO = /예약.*(?:완료|확정되었습니다)|취소.*(?:완료|되었습니다)|(?:예약|확정|취소|환불)(?:을|를|이|가)?\s*(?:했|하였|됐|되었|해\s*드렸)(?:습니다|어요)/u;
 /** "15:00 น.", "ก.พ.": the full stop of an abbreviation, where the same sentence goes on. */
@@ -886,7 +886,7 @@ export function hasTransactionCompletionClaim(content: string) {
 		// "No booking has been confirmed except yours" or "It is false that nothing was booked" reverse the negative: keep them whole.
 		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ').replace(FUTURE_COMPLETION, ' ');
 		if (saysTaken(clause, content)) return false;
-		if (COMPLETION_EN.test(clause)) return true;
+		if (COMPLETION_EN.test(clause) || PAYMENT_DONE_EN.test(clause)) return true;
 		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && (COMPLETION_TH.test(clause) || COMPLETION_KO.test(clause));
 	});
 }

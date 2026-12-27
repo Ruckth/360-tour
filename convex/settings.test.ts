@@ -302,6 +302,12 @@ describe('setup checklist', () => {
 		vi.stubEnv('AI_GUEST_MODEL', 'openai:gpt-6-luna');
 		vi.stubEnv('AI_STAFF_MODEL', 'anthropic:claude-haiku-5-5');
 		expect(await ready()).toEqual(['OPENAI_API_KEY is missing', false, true]);
+		// Planning questions have a model of their own: guest chat answers, and the checklist still says what is missing.
+		vi.stubEnv('AI_GUEST_MODEL', '');
+		vi.stubEnv('AI_SIMPLE_MODEL', 'claude-haiku-5-5');
+		vi.stubEnv('AI_COMPLEX_MODEL', 'openai:gpt-6.2-sol');
+		expect(await ready()).toEqual(['OPENAI_API_KEY is missing', true, true]);
+		vi.stubEnv('AI_GUEST_MODEL', 'openai:gpt-6-luna');
 		const models = await admin.query(aiModels, {});
 		expect(models).toMatchObject({ guest: { model: 'gpt-6-luna', provider: 'OpenAI', problem: 'OPENAI_API_KEY is missing' }, staff: { model: 'claude-haiku-5-5', provider: 'Anthropic', problem: null }, fastReplies: false });
 		expect(JSON.stringify(models)).not.toContain('claude-secret');

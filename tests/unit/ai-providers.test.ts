@@ -36,6 +36,16 @@ describe('the settings in use today keep answering as they do', () => {
     expect(aiOverview().fastReplies).toBe(true);
   });
 
+  it('the older pair stays with OpenAI once its key moves to its own name', () => {
+    settings({ ...live, AI_GUEST_MODEL: '', AI_STAFF_MODEL: '', AI_API_KEY: '', AI_API_BASE_URL: '', OPENAI_API_KEY: 'o-key', OPENROUTER_API_KEY: 'r-key' });
+    expect(all()).toEqual([
+      'openai gpt-6-luna @ https://api.openai.com/v1 with o-key', 'openai gpt-6.2-sol @ https://api.openai.com/v1 with o-key', 'openai gpt-6-luna @ https://api.openai.com/v1 with o-key',
+    ]);
+    // Only OpenRouter names its models this way.
+    vi.stubEnv('AI_GUEST_MODEL', 'z-ai/glm-5.3-flash:free');
+    expect(answers('guest')).toBe('openrouter z-ai/glm-5.3-flash:free @ https://openrouter.ai/api/v1 with r-key');
+  });
+
   it('a missing Claude key switches the use off and nothing silently on', () => {
     settings({ ...live, ANTHROPIC_API_KEY: ' ' });
     expect(all()).toEqual(Array(3).fill('off: ANTHROPIC_API_KEY is missing'));
@@ -62,7 +72,7 @@ describe('each use picks its own provider', () => {
     settings({ ...KEYS, AI_GUEST_MODEL: 'openai:gpt-6-luna', AI_STAFF_MODEL: 'openrouter:openai/gpt-6-luna' });
     expect(aiOverview()).toEqual({
       providers: [{ id: 'anthropic', name: 'Anthropic', hasKey: true }, { id: 'openai', name: 'OpenAI', hasKey: true }, { id: 'openrouter', name: 'OpenRouter', hasKey: true }],
-      guest: { model: 'gpt-6-luna', provider: 'OpenAI', problem: null }, staff: { model: 'openai/gpt-6-luna', provider: 'OpenRouter', problem: null }, fastReplies: true,
+      guest: { model: 'gpt-6-luna', provider: 'OpenAI', problem: null }, staff: { model: 'openai/gpt-6-luna', provider: 'OpenRouter', problem: null }, planning: null, fastReplies: true,
     });
   });
 
@@ -75,10 +85,10 @@ describe('each use picks its own provider', () => {
     expect(aiOverview().guest).toMatchObject({ problem });
   });
 
-  it('Settings hears about planning questions that nobody can answer', () => {
+  it('Settings names the model of planning questions, and says when nobody can answer them', () => {
     settings({ OPENAI_API_KEY: 'o-key', AI_SIMPLE_MODEL: 'openai:gpt-6-luna', AI_COMPLEX_MODEL: 'openrouter:z-ai/glm-5.3' });
     expect(all()).toEqual(['openai gpt-6-luna @ https://api.openai.com/v1 with o-key', 'off: OPENROUTER_API_KEY is missing', 'openai gpt-6-luna @ https://api.openai.com/v1 with o-key']);
-    expect(aiOverview()).toMatchObject({ guest: { problem: 'OPENROUTER_API_KEY is missing' }, staff: { problem: null }, fastReplies: true });
+    expect(aiOverview()).toMatchObject({ guest: { problem: null }, planning: { model: 'z-ai/glm-5.3', provider: 'OpenRouter', problem: 'OPENROUTER_API_KEY is missing' }, staff: { problem: null }, fastReplies: true });
   });
 
   it('never hands out a key', () => {
@@ -98,6 +108,12 @@ describe('the older key', () => {
   ])('%s: belongs to the provider of its address', (_label, address, answer) => {
     settings({ AI_API_KEY: 'old-key', AI_API_BASE_URL: address });
     expect(answers('guest')).toBe(answer);
+  });
+
+  it('of another service: its models may be named `name:tag`, and Sol keeps the API it needs', () => {
+    settings({ AI_API_KEY: 'old-key', AI_API_BASE_URL: 'https://ai.example.test/v1', AI_GUEST_MODEL: 'llama:70b', AI_STAFF_MODEL: 'gpt-6.2-sol' });
+    expect([answers('guest'), answers('staff')]).toEqual(['other llama:70b @ https://ai.example.test/v1 with old-key', 'other gpt-6.2-sol @ https://ai.example.test/v1 with old-key']);
+    expect([aiModel('guest').connection?.kind, aiModel('staff').connection?.kind]).toEqual(['chat', 'responses']);
   });
 
   it('serves its provider also when a use names it, until that one has its own key', () => {

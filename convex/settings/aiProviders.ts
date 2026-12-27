@@ -48,11 +48,18 @@ function connectionTo(id: ProviderId): AiConnection {
   return { id, name, kind, keyName, apiKey, address: set(aiProviderEnv(id, 'BASE_URL')) ?? address };
 }
 
-/** A name without a provider: `claude-…` is Anthropic's, any other belongs to the older key. */
+/**
+ * A name without a provider: `claude-…` is Anthropic's, any other belongs to the older key. Where that one is gone,
+ * `maker/model` is a name of OpenRouter and any other one of OpenAI.
+ */
 function connectionOfBareName(model: string): AiConnection {
   if (model.startsWith('claude-')) return connectionTo('anthropic');
-  const { id, address = '', apiKey } = olderKey();
-  return id ? connectionTo(id) : { id: 'other', name: hostOf(address) || 'AI_API_BASE_URL', kind: 'chat', address, keyName: 'AI_API_KEY', apiKey };
+  const { id, address, apiKey } = olderKey();
+  if (!address && !apiKey) return connectionTo(model.includes('/') ? 'openrouter' : 'openai');
+  if (id) return connectionTo(id);
+  // Sol thinks and calls tools only in the Responses API, also behind another service's address.
+  const kind = /^(?:openai\/)?gpt-6\.\d-sol$/.test(model) ? 'responses' : 'chat';
+  return { id: 'other', name: hostOf(address ?? '') || 'AI_API_BASE_URL', kind, address: address ?? '', keyName: 'AI_API_KEY', apiKey };
 }
 
 /**
@@ -66,19 +73,22 @@ export function aiModel(use: AiUse, hard = false): AiModel {
   // OpenRouter's own names can end in `:free`, after a slash.
   const [, provider, named] = /^([\w-]+):\s*(.*)$/.exec(value) ?? [];
   const id = PROVIDER_IDS.find(name => name === provider?.toLowerCase());
-  if (provider && (!id || !named)) return { model: value, connection: null, problem: `${setting} must be ${PROVIDER_IDS.map(name => `${name}:<model>`).join(' or ')}` };
+  // A service of one's own may name its models `name:tag`.
+  if (provider && (id ? !named : olderKey().id)) return { model: value, connection: null, problem: `${setting} must be ${PROVIDER_IDS.map(name => `${name}:<model>`).join(' or ')}` };
   const connection = id ? connectionTo(id) : connectionOfBareName(value);
-  const model = named ?? value;
+  const model = id && named ? named : value;
   return connection.apiKey ? { model, connection, problem: null } : { model, connection, problem: `${connection.keyName} is missing` };
 }
 
 /** For Settings: the providers that have a key, what each use runs on, and why a use is off. Never a key. */
 export function aiOverview() {
   const guest = aiModel('guest'), planning = aiModel('guest', true), staff = aiModel('staff');
-  const shown = ({ model, connection }: AiModel, problem: string | null) => ({ model, provider: connection?.name ?? null, problem });
+  const shown = ({ model, connection, problem }: AiModel) => ({ model, provider: connection?.name ?? null, problem });
   return {
     providers: PROVIDER_IDS.map(id => { const { name, apiKey } = connectionTo(id); return { id, name, hasKey: Boolean(apiKey) }; }),
-    guest: shown(guest, guest.problem ?? planning.problem), staff: shown(staff, staff.problem),
+    guest: shown(guest), staff: shown(staff),
+    /** Only when the guest's planning questions have a model of their own. */
+    planning: planning.model === guest.model && planning.connection?.id === guest.connection?.id ? null : shown(planning),
     /** Whether Fast replies does anything: only OpenAI has it. */
     fastReplies: [guest, planning, staff].some(({ connection, problem }) => connection?.id === 'openai' && problem === null),
   };
