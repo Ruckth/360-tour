@@ -1,14 +1,12 @@
 import { v } from 'convex/values';
-import { staffQuery } from '../../../auth/model';
-import {
-  canKeepSku, checkSkuRestore, clearDuplicateSku as clearSku, findSkuConflicts, normalizeStockSku, remainingSkuHolders, restoreClearedSku,
-  type SkuConflict, type SkuConflictLookup, type SkuUndo,
-} from '../../../commerce/model';
+import type { QueryCtx, StaffActor } from '../../../auth/model';
 import { MAX_SKU_CLEAR } from '../../../shared/commerce/skuRepair';
 import { refuse } from '../../../shared/refuse';
-import { refuseChangedSince } from '../lifecycle';
-import { canRunTask, defineStaffTask, READ_FLAGS, readOnlyCtx, type TaskReadCtx, writeOptions } from '../task';
-import type { TaskExpect } from '../validators';
+import {
+  canRunTask, defineStaffTask, READ_FLAGS, readOnlyCtx, refuseChangedSince, type TaskExpect, type TaskReadCtx, writeOptions,
+} from '../../../concierge/aiTaskContract';
+import { canKeepSku, checkSkuRestore, clearDuplicateSku as clearSku, findSkuConflicts, remainingSkuHolders, restoreClearedSku, type SkuConflict, type SkuConflictLookup, type SkuUndo } from '../skuRepair';
+import { normalizeStockSku } from '../stockCatalog';
 import { count, previewRows, restoreRows, reverseRows, type Reviewed } from './clearDuplicateSkuRows';
 import { fromTaskUndo, toTaskUndo } from './clearDuplicateSkuUndo';
 
@@ -193,7 +191,7 @@ export const clearDuplicateSku = defineStaffTask({
   },
 });
 
-const conflictValidator = v.object({
+export const conflictValidator = v.object({
   sku: v.string(),
   more: v.boolean(),
   variants: v.array(v.object({
@@ -202,20 +200,11 @@ const conflictValidator = v.object({
   })),
 });
 
-/**
- * The Tasks menu form's lookup (ClearDuplicateSkuForm): the duplicates of a typed SKU, or of the SKUs of variants
- * whose name matches. The same reads the AI's find_sku_conflicts makes, for a person who may prepare the task.
- * `ready: false` while imported variants wait for the search backfill: the form says so instead of a list.
- */
-export const findConflicts = staffQuery({
-  capability: 'operations',
-  args: { search: v.string() },
-  returns: v.object({ ready: v.boolean(), conflicts: v.array(conflictValidator) }),
-  handler: async (ctx, { search }) => {
-    if (!canRunTask(clearDuplicateSku, ctx.staff)) refuse('not_authorized', 'You do not have access to this task.');
-    const term = search.trim().slice(0, MAX_TEXT);
-    if (!term) return { ready: true, conflicts: [] };
-    const found = await lookUp(readOnlyCtx(ctx), { sku: term, query: term });
-    return { ready: found.ready, conflicts: found.conflicts.map(conflict => ({ sku: conflict.sku, more: conflict.more, variants: conflictRows(conflict) })) };
-  },
-});
+/** What the menu's form lists for a typed SKU or name: the same reads the AI's find_sku_conflicts makes. */
+export async function conflictsForForm(ctx: QueryCtx, actor: StaffActor, search: string) {
+  if (!canRunTask(clearDuplicateSku, actor)) refuse('not_authorized', 'You do not have access to this task.');
+  const term = search.trim().slice(0, MAX_TEXT);
+  if (!term) return { ready: true, conflicts: [] };
+  const found = await lookUp(readOnlyCtx(ctx), { sku: term, query: term });
+  return { ready: found.ready, conflicts: found.conflicts.map(conflict => ({ sku: conflict.sku, more: conflict.more, variants: conflictRows(conflict) })) };
+}

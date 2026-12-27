@@ -1,8 +1,7 @@
 import { v } from 'convex/values';
-import { checkRequestTakeBack, checkStockRequest, sendStockRequest, takeBackStockRequest } from '../../../commerce/model';
 import type { CardRow } from '../../../shared/staffTasks';
-import { refuseChangedSince } from '../lifecycle';
-import { defineStaffTask, writeOptions } from '../task';
+import { defineStaffTask, refuseChangedSince, writeOptions } from '../../../concierge/aiTaskContract';
+import { checkRequestTakeBack, checkStockRequest, sendStockRequest, takeBackStockRequest } from '../stockTasks';
 import { BRANCH_PARAMETER, choiceRow, closedRedo, ITEM_PARAMETER, row, STOCK_TASK_FLAGS, undoTargetOf, units, UNITS_PARAMETER } from './stockParts';
 
 /**

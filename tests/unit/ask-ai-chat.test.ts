@@ -29,6 +29,9 @@ const mocks = vi.hoisted(() => ({
   moreThreads: false,
   loadMoreThreads: vi.fn((count: number) => { void count; }),
   threadById: {} as Record<string, unknown>,
+  /** The words of the answer being written (concierge/liveWords:shown), and the threads asked about. */
+  words: "" as string | undefined,
+  wordsFor: [] as string[],
   send: vi.fn(async (args: unknown) => { void args; return { threadId: "t-new", messageId: "m-new" }; }),
   newThread: vi.fn(async (args: unknown) => { void args; return "t-empty"; }),
   prepare: vi.fn(async (args: unknown) => { void args; return { changeId: "c-new" }; }),
@@ -47,6 +50,7 @@ vi.mock("convex/react", () => ({
     if (args === "skip") return undefined;
     if (name.endsWith("staffAssistant:status")) return mocks.chatEnabled === undefined ? undefined : { chatEnabled: mocks.chatEnabled };
     if (name.endsWith("staffAssistant:thread")) return mocks.threadById[args.threadId] ?? null;
+    if (name.endsWith("liveWords:shown")) { mocks.wordsFor.push(args.threadId); return mocks.words; }
     if (name.endsWith(":get")) return undefined;
     if (name.endsWith(":openPastWindow")) return [];
     return [task];
@@ -122,6 +126,8 @@ beforeEach(() => {
   mocks.recent = [];
   mocks.moreThreads = false;
   mocks.threadById = {};
+  mocks.words = "";
+  mocks.wordsFor = [];
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -223,6 +229,52 @@ describe("the chat", () => {
     await click("Old label");
     expect(mocks.send).toHaveBeenCalledWith({ text: "Old label", threadId: "t1" });
     expect(document.activeElement).toBe(box());
+  });
+
+  it("shows the answer while it is written, in place of the dots, and reads out only the finished one", async () => {
+    const asked = message("m1", "staff", "How many bottles?", NOW - 5_000);
+    const spoken = () => document.querySelector('[aria-live="polite"][aria-atomic="true"]')?.textContent;
+    const dots = () => document.querySelector('[role="status"][aria-label="Ask AI is replying…"]');
+    serve({ _id: "t1", title: "Stock", pendingSince: NOW - 2_000, messages: [asked], changes: [] });
+    await show();
+    expect(dots()).toBeTruthy();
+
+    mocks.words = "There are twelve bottles\nat the";
+    await show();
+    expect(dots()).toBeNull();
+    const row = conversation()!.lastElementChild!;
+    expect(row.textContent).toBe("Ask AI is replying… There are twelve bottles\nat the");
+    // Line breaks are kept, as in the finished reply.
+    expect(row.querySelector(".whitespace-pre-wrap")).toBeTruthy();
+    expect(spoken()).toBe("");
+    expect(button("Send")?.disabled).toBe(true);
+
+    mocks.wordsFor = [];
+    serve({ _id: "t1", title: "Stock", pendingSince: null, messages: [asked, message("m2", "assistant", "There are twelve bottles\nat the spa.", NOW)], changes: [] });
+    await show();
+    expect(conversation()!.children).toHaveLength(2);
+    expect(spoken()).toBe("Ask AI: There are twelve bottles\nat the spa.");
+    // Nobody asks for words between two answers.
+    expect(mocks.wordsFor).toEqual([]);
+  });
+
+  it("follows the words down only while the person is near the end of the chat", async () => {
+    const scrolled = vi.fn();
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(scrolled);
+    const end = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    const endAt = (below: number) => end.mockReturnValue({ bottom: window.innerHeight + below } as DOMRect);
+    serve({ _id: "t1", title: "Stock", pendingSince: NOW - 2_000, messages: [message("m1", "staff", "How many bottles?", NOW - 5_000)], changes: [] });
+    await show();
+    scrolled.mockClear();
+    endAt(40);
+    mocks.words = "There are twelve bottles";
+    await show();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    endAt(600);
+    mocks.words = "There are twelve bottles at the spa";
+    await show();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
   });
 
   it("a refused message keeps the text and says why", async () => {

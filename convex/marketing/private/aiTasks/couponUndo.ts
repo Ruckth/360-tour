@@ -1,12 +1,13 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, StaffActor } from '../../../auth/model';
-import { changeCouponEndFor, getMarketingRecord, planCouponEnd, setCouponStatusFor } from '../../../marketing/model';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
-import { refuseChangedSince } from '../lifecycle';
-import { readOnlyCtx, type RunMeta, type TaskPreview, type TaskReadCtx } from '../task';
-import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { choice, count, date, storedId, text } from '../cardValues';
+import {
+  choice, count, date, readOnlyCtx, refuseChangedSince, type RunMeta, type StaffTaskUndo, storedId, type TaskExpect, type TaskPreview, type TaskReadCtx, text,
+} from '../../../concierge/aiTaskContract';
+import { getOrThrow as getMarketingRecord } from '../../catalogModel';
+import { changeCouponEndFor, planCouponEnd } from '../../commands/changeCouponEnd';
+import { setCouponStatusFor } from '../../commands/setCouponStatus';
 import { askAiOrigin, closedRedo, marketingActorFor } from './marketingParts';
 
 /*

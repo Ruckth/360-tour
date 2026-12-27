@@ -1,7 +1,7 @@
 import type { Id } from '../../../_generated/dataModel';
 import type { CardRow, CardValue } from '../../../shared/staffTasks';
-import type { StaffTaskUndo } from '../validators';
 import { refuse } from '../../../shared/refuse';
+import type { StaffTaskUndo } from '../../../concierge/aiTaskContract';
 
 /*
  * What the three Ask AI stock tasks share (requestStock, setReorderPoint, draftTransfer). None posts stock. Each checks

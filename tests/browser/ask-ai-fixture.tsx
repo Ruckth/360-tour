@@ -23,7 +23,8 @@ import "@/app.css";
  *   undo=1         the resume-email task is reversible, so a confirmed card shows Undo
  *   chat=1         the AI chat is on (ASK_AI_ENABLED=1); without it the page is the cards alone. A sent message gets a
  *                  reply after a short wait: a question with quick replies when it mentions a SKU, otherwise a card.
- *                  A phone tab bar is drawn at the bottom, as in the admin shell.
+ *                  A phone tab bar is drawn at the bottom, as in the admin shell. A message with "slowly" shows the words of
+ *                  its answer first, and gets the reply when the spec calls window.__finish().
  *   scenario=conversation  (with chat=1) a long open chat: a card under its reply, an open question, and an older chat
  *   scenario=redo  a change undone and then put back by a redo (A ← B undo ← C redo); C can be undone again
  *   howto=1        (with chat=1) how-to guides are on: "how do I count…", "share", "what if", "holiday" (no guide, a page) and
@@ -260,10 +261,14 @@ for (let index = 1; index <= Number(params.get("chats") ?? 0); index++) {
 /** A scenario's own card for a chat reply (the marketing scenarios); the resume-email card otherwise. */
 let chatCard: Parameters<MarketingFixture["setChatCard"]>[0] | null = null;
 
+/** The answer being written (concierge/liveWords:shown), with a name longer than a phone is wide. */
+const WORDS = `The waiting emails are from three guests.\nThe first is ${"LongGuestName".repeat(6)}, and the`;
+let words = "";
+
 /** The AI's answer to a sent message, a moment later: a question when it is about a SKU, otherwise a card under the reply. */
 function reply(thread: FxThread, text: string) {
   thread.pendingSince = Date.now();
-  window.setTimeout(() => {
+  const finish = () => {
     const at = Date.now();
     const shown = access.howTo && HOW_TO.find(([words]) => words.test(text));
     if (shown) {
@@ -279,7 +284,10 @@ function reply(thread: FxThread, text: string) {
     thread.pendingSince = null;
     thread.updatedAt = Date.now();
     notifyFixtureStore();
-  }, 400);
+  };
+  if (!/slowly/i.test(text)) { window.setTimeout(finish, 400); return; }
+  window.setTimeout(() => { words = WORDS; notifyFixtureStore(); }, 200);
+  (window as unknown as { __finish: () => void }).__finish = () => { words = ""; finish(); };
 }
 
 /** The Chats list, paged like Convex's paginate (the cursor is the next row's index), so "Show older chats" works. */
@@ -310,6 +318,7 @@ registerFixtureFunctions({
     },
     "concierge/staffTasks/catalog:list": () => (costScenario ? [task, costTask] : [task]),
     "concierge/staffAssistant:status": () => ({ chatEnabled: chatOn }),
+    "concierge/liveWords:shown": () => words,
     "concierge/staffAssistant:thread": (args) => {
       const found = threads.find((thread) => thread._id === (args as { threadId: string }).threadId);
       return found ? {
@@ -425,7 +434,7 @@ if (params.get("scenario") === "sku") {
   registerFixtureFunctions({
     queries: {
       "concierge/staffTasks/catalog:list": () => [task, skuTask],
-      "concierge/staffTasks/tasks/clearDuplicateSku:findConflicts": (query) => {
+      "commerce/aiTasks:findConflicts": (query) => {
         const { search } = query as { search: string };
         // "backfill": imported variants still wait for the search backfill, so the lookup answers "not ready".
         if (/backfill/i.test(search)) return { ready: false, conflicts: [] };

@@ -349,6 +349,23 @@ test.describe("chat on a phone", () => {
     expect(await overflow(page)).toBe(0);
   });
 
+  test("the words of an answer show while it is written, fit a phone, and give way to the reply", async ({ page }) => {
+    await open(page, "?chat=1");
+    await page.locator("textarea[name=message]").fill("Resume the waiting emails, slowly");
+    await page.keyboard.press("Enter");
+    const written = page.locator("main ol > li").last();
+    await expect(written).toContainText("The waiting emails are from three guests.");
+    await expect(page.locator('[role="status"][aria-label="Ask AI is replying…"]')).toHaveCount(0);
+    expect(await overflow(page)).toBe(0);
+    expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+    // Read out once, when it is whole.
+    await expect(page.locator('[aria-live="polite"][aria-atomic="true"]')).toHaveText("");
+
+    await page.evaluate(() => (window as unknown as { __finish: () => void }).__finish());
+    await expect(page.getByRole("group", { name: "Resume waiting email", exact: true })).toBeVisible();
+    await expect(page.getByText("The waiting emails are from three guests.")).toHaveCount(0);
+  });
+
   /** How much of a button hides under the message box (0 or less: all of it shows). */
   const hiddenUnderComposer = async (page: Page, name: string) => {
     const button = (await page.getByRole("button", { name, exact: true }).last().boundingBox())!;

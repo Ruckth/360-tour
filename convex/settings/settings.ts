@@ -7,7 +7,8 @@ import { getEffectiveSettings, getSiteSettingsRow } from './model';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
-import { aiKeyName, readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { aiOverview } from './aiProviders';
+import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
 
 const text = v.optional(v.string());
 
@@ -336,9 +337,11 @@ export const serverConfig = adminQuery({
 	args: {},
 	handler: async () => {
 		const set = (name: EnvName) => Boolean(readEnv(name)?.trim());
+		const { guest, staff } = aiOverview();
 		return {
-			// The key of whichever provider answers guests.
-			AI_API_KEY: set(aiKeyName('guest')),
+			// Not the setting alone: its provider must have a key too.
+			AI_GUEST_MODEL: guest.problem === null,
+			AI_STAFF_MODEL: staff.problem === null,
 			RESEND_API_KEY: set('RESEND_API_KEY'),
 			EMAIL_FROM: set('EMAIL_FROM'),
 			OWNER_NOTIFICATION_EMAIL: set('OWNER_NOTIFICATION_EMAIL'),
@@ -347,6 +350,12 @@ export const serverConfig = adminQuery({
 			MESSAGING_IMAGE_SECRET: set('MESSAGING_IMAGE_SECRET')
 		};
 	}
+});
+
+/** Settings > AI: the model of each use, why it is off, and which providers have a key. Never a key. */
+export const aiModels = adminQuery({
+	args: {},
+	handler: async () => aiOverview()
 });
 
 /**
@@ -372,8 +381,10 @@ export const setupChecklist = adminQuery({
 		for (const channel of Object.keys(CHANNEL_TABLES) as ChannelKey[]) {
 			channelsReplied[channel] = await replied(channel);
 		}
+		const { guest, planning } = aiOverview();
 		return {
-			aiKey: set(aiKeyName('guest')),
+			/** Why the AI cannot answer guests, or their planning questions; null when it can. */
+			aiProblem: guest.problem ?? planning?.problem ?? null,
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),

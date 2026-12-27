@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
-import { checkTransferCancel, checkTransferTask, closeStockTransfer, createTransferDraft, transferReference } from '../../../commerce/model';
-import { refuseChangedSince } from '../lifecycle';
-import { defineStaffTask, writeOptions } from '../task';
+import { defineStaffTask, refuseChangedSince, writeOptions } from '../../../concierge/aiTaskContract';
+import { checkTransferCancel, checkTransferTask } from '../stockTasks';
+import { closeStockTransfer, createTransferDraft, transferReference } from '../stockTransfers';
 import { BRANCH_PARAMETER, choiceRow, closedRedo, ITEM_PARAMETER, row, STOCK_TASK_FLAGS, undoTargetOf, units, UNITS_PARAMETER } from './stockParts';
 
 /**

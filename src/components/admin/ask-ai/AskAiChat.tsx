@@ -1,6 +1,6 @@
 import { ListChecks, Send, Sparkles } from "lucide-react";
 import { MAX_MESSAGE_CHARS, NO_GUIDE } from "convex/shared/staffAssistant";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { ChatBubble, ChatBubbleMessage } from "@/components/ui/chat/chat-bubble";
@@ -13,7 +13,7 @@ import type { AskAiChange, AskAiTask } from "./ask-ai-types";
 import { undoRoleOf } from "./card-state";
 import { chatTimeline, openChoices, type ChatItem } from "./chat-timeline";
 import { HowToAnswer, warmGuide } from "./HowToAnswer";
-import type { ChatMessage, ChatThread } from "./use-ask-ai-chat";
+import { useAskAiWords, type ChatMessage, type ChatThread } from "./use-ask-ai-chat";
 
 /** Starter chips on an empty chat: a how-to question while guides are on, one per task that has a sample request, then "undo my last change". */
 export function starterKeys(tasks: readonly AskAiTask[] | undefined, has: CardFormat["has"], howTo = false): string[] {
@@ -176,14 +176,7 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
                 onPlay={() => setPlaying({ thread: threadId, newest: newestGuide, id: item.message.id })} /> : null}
             </ChatRow>
           ))}
-          {pending ? (
-            <li className="grid">
-              <ChatBubble>
-                <AssistantMark />
-                <ChatBubbleMessage isLoading loadingLabel={t("chat.typing")} />
-              </ChatBubble>
-            </li>
-          ) : null}
+          {thread && pending ? <PendingRow threadId={thread.id} format={format} endRef={endRef} /> : null}
         </ol>
         </>
       )}
@@ -241,6 +234,34 @@ function AssistantMark() {
     <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
       <Sparkles className="size-4" />
     </span>
+  );
+}
+
+/** This close to the end of the chat, in pixels, the page follows the words as they come. Further up, the person is reading. */
+const FOLLOWS_WITHIN = 160;
+
+/**
+ * The answer being written: dots until its first words, then the words and one dot. It reads them itself, so they redraw this row and
+ * not the whole chat. Not announced: the live region reads the finished reply once.
+ */
+function PendingRow({ threadId, format: { t }, endRef }: { threadId: string; format: CardFormat; endRef: RefObject<HTMLDivElement | null> }) {
+  const words = useAskAiWords(threadId);
+  useEffect(() => {
+    const end = endRef.current;
+    if (words && end && end.getBoundingClientRect().bottom - window.innerHeight < FOLLOWS_WITHIN) end.scrollIntoView?.({ block: "nearest" });
+  }, [words, endRef]);
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)]">
+      <ChatBubble>
+        <AssistantMark />
+        {words ? (
+          <ChatBubbleMessage className="whitespace-pre-wrap"><span className="sr-only">{t("chat.typing")} </span>{words}
+            {/* Still working: more words, or a look-up, may follow. */}
+            <span aria-hidden className="ms-1.5 inline-block size-2 rounded-full bg-current motion-safe:animate-pulse" />
+          </ChatBubbleMessage>
+        ) : <ChatBubbleMessage isLoading loadingLabel={t("chat.typing")} />}
+      </ChatBubble>
+    </li>
   );
 }
 
