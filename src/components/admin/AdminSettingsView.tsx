@@ -5,6 +5,7 @@ import { lazy, Suspense, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
+import { HowTo } from "./how-to/HowTo";
 import { MobileSectionPicker } from "./MobileSectionPicker";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { ADMIN_SETTINGS_TABS, adminSettingsTab, adminSettingsTabPath, isOwnerOnlySettingsTab, type AdminSettingsTab } from "./admin-routes";
@@ -74,6 +75,7 @@ export function AdminSettingsView() {
           label="Settings sections"
         />
       </div>
+      <div className="flex justify-end empty:hidden"><HowTo page={adminSettingsTabPath(tab)} /></div>
       {tab === "business" ? <SetupChecklistCard /> : null}
 
       <div {...tabPanelProps("settings", tab)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">

@@ -4,17 +4,16 @@ import { api } from "convex/_generated/api";
 import { purchaseValue } from "convex/shared/commerce/stock";
 import { StockValuationView } from "@/components/stock/StockValuationView";
 import { answer, createFakeConvex, write } from "../engine/fake-convex";
-import { BRANCH } from "./people";
+import { DAY, sampleBranch } from "../sample/resort";
 import type { SceneMaker } from "./scene";
 import { stockAccess, stockPage } from "./stock";
 
 /** Stock › Valuation as a buyer sees it: six spa items, one without a cost and one at an estimate. */
 type ItemRow = FunctionReturnType<typeof api.commerce.stockValuation.listItems>["page"][number];
 type NeedsCostRow = FunctionReturnType<typeof api.commerce.stockValuation.listNeedsCost>["page"][number];
-const DAY = 86_400_000;
 
 export const stockValuation: SceneMaker = () => {
-  const now = Date.now();
+  const now = Date.now(), BRANCH = sampleBranch();
   const item = (
     id: string,
     itemLabel: string,

@@ -134,9 +134,10 @@ export function opensPage({ capabilities: can, companyScope }: PageAccess, href:
 function howToTool(access: PageAccess, all: readonly Guide[]): { def: ToolDef; tool: Extract<AssistantTool, { type: 'howTo' }> } {
   const guides = all.filter(guide => opensPage(access, guide.page.href));
   const pages = new Map(Object.entries(MENU_PAGES).filter(([, href]) => opensPage(access, href)));
+  const pageOf = (guide: Guide) => [...pages].find(([, href]) => href === guide.page.href)?.[0];
   const properties = {
     guide: { type: 'string', enum: [...guides.map(guide => guide.id), NO_GUIDE], description: [
-      ...guides.map(guide => `${guide.id}: ${guide.use}`), `${NO_GUIDE}: no guide for it. Say so, help if you can, give page and topic.`,
+      ...guides.map(guide => `${guide.id} (${pageOf(guide)}): ${guide.use}`), `${NO_GUIDE}: no guide for it. Say so, help if you can, give page and topic.`,
     ].join('\n') },
     answer: { type: 'string', description: 'One short sentence that answers, in their language.' },
     step: { type: 'integer', description: 'Step to open, from 1.' },

@@ -885,7 +885,7 @@ describe('Ask AI chat endpoints', () => {
       say: 'undo that', tasks: [evalTask], reads: { find_items: { results: [{ item_id: 'i_oil' }] } }, recent,
     });
     expect(result).toEqual({
-      model: expect.any(String), reply: 'The undo card is ready below. Nothing has changed yet.', choices: [], cards: 1,
+      model: expect.any(String), guide: null, reply: 'The undo card is ready below. Nothing has changed yet.', choices: [], cards: 1,
       calls: [
         { name: 'list_recent_changes', args: {} }, { name: 'find_items', args: { query: 'oil' } },
         { name: 'undo_change', args: { change_id: 'chg_9' } }, { name: 'update_rename_item', args: { item_id: 'i_oil', name: 'Oil' } },
