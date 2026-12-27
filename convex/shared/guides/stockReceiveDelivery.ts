@@ -21,7 +21,7 @@ const open: GuideStep = {
 export const stockReceiveDelivery: Guide = {
   id: "stock.receive_delivery",
   title: GUIDE_LIST["stock.receive_delivery"].title,
-  topics: ["receive a delivery", "receive goods", "supplier delivery", "receive purchase order"],
+  use: "supplier goods have arrived, also when some are missing or broken",
   words: "goods in supplier purchase order PO invoice damaged short รับของ ของมาส่ง ใบสั่งซื้อ ของขาด ของแตก",
   who: { en: "People with the Receiver role in Stock", th: "คนที่มีสิทธิ์ Receiver ในสต็อก" },
   scene: "stock-receive-delivery",

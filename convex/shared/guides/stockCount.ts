@@ -17,7 +17,7 @@ const sent: Target = { role: "text", name: { msg: `${COUNT}.states.review` } };
 export const stockCount: Guide = {
   id: "stock.count",
   title: GUIDE_LIST["stock.count"].title,
-  topics: ["count stock", "stocktake", "stock count", "count shelf", "finish a count"],
+  use: "type in a stock count and send it for review",
   words: "stocktake count sheet shelf นับของ เช็คสต็อก",
   who: { en: "The owner, or anyone with the Receiver or Stock lead role, once a count has started", th: "เจ้าของ หรือคนที่มีสิทธิ์ Receiver หรือ Stock lead เมื่อมีรอบนับที่เริ่มแล้ว" },
   scene: "stock-count",

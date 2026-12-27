@@ -7,7 +7,7 @@ const phone: Target = { role: "textbox", name: "Contact phone", starts: true };
 export const settingsPhone: Guide = {
   id: "settings.phone",
   title: GUIDE_LIST["settings.phone"].title,
-  topics: ["change resort phone number", "change contact phone", "change phone number", "update business phone"],
+  use: "the resort’s phone number that guests see",
   who: { en: "Only the owner", th: "เจ้าของเท่านั้น" },
   scene: "settings-business",
   screens: ["computer", "phone"],

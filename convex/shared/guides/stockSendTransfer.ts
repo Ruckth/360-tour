@@ -40,7 +40,7 @@ const quantity: GuideStep = {
 export const stockSendTransfer: Guide = {
   id: "stock.send_transfer",
   title: GUIDE_LIST["stock.send_transfer"].title,
-  topics: ["send stock to another branch", "transfer stock", "stock transfer", "move stock between branches"],
+  use: "stock for another branch",
   words: "transfer send branch dispatch move stock in transit draft โอนสต็อก ส่งของ ย้ายสาขา ร่าง",
   who: { en: "Staff with the Requester and Buyer roles in Stock", th: "พนักงานที่มีสิทธิ์ Requester และ Buyer ในสต็อก" },
   scene: "stock-transfers",

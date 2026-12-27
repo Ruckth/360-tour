@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GUIDES } from "convex/shared/guides";
-import { matchGuide } from "convex/shared/guides/match";
 import type { Guide } from "convex/shared/guides/types";
 import { staffCapabilities, type StaffRole } from "convex/shared/staffTypes";
 import type { LlmResponse } from "../../convex/concierge/llm";
@@ -17,9 +16,12 @@ const values = (access = owner, key = "guide") => howToFor(access)!.def.function
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the tool", () => {
-  it("offers the pages a person may open, and no list of guides", () => {
-    expect(values(owner, "page")).toContain("counts");
-    expect(values(owner, "guide")).toBeUndefined();
+  it("offers every guide by its `use` line, and only what the person may open", () => {
+    expect(values()).toEqual([...guides.map(({ id }) => id), "none"]);
+    const description = JSON.stringify(howToFor(owner)!.def.function.parameters);
+    expect(description).toContain("stock.write_off (balances): broken, lost or expired items");
+    for (const { use } of guides) expect(description).toContain(JSON.stringify(`): ${use}`).slice(1, -1));
+    expect(values(person("cashier"))).toEqual(["none"]);
     expect(values(person("cashier"), "page")).toEqual(["checkout", "guest-transfers"]);
     expect(values(person("manager"), "page")).not.toContain("team");
     expect(values(person(null), "page")).toBeUndefined();
@@ -33,28 +35,12 @@ describe("the tool", () => {
     expect(stillShown(owner, { guide: "stock.count" })).toBeNull();
   });
 
-  // Every message pays for these characters, so they must not grow with the guides.
-  it("costs the same with 1 guide, 8 or 25, and stays under 2,000 characters with the prompt's lines", () => {
-    const many = Array.from({ length: 25 }, (_, at) => ({ ...guides[at % guides.length]!, id: `extra.${at}` }));
+  // Every message pays for these characters. A guide adds its ID twice, its page and its `use` line, about 25 tokens.
+  it("stays small: 1,500 characters with the prompt's lines, and each guide's own line", () => {
     const size = (some: Guide[]) => JSON.stringify(howToFor(owner, some)!.def.function).length;
-    expect(size(many)).toBe(size(guides.slice(0, 1)));
-    expect(size(guides)).toBe(size(many));
-    expect(size(many) + staffAssistantSystemPrompt([], 0, true).length - staffAssistantSystemPrompt([], 0).length).toBeLessThanOrEqual(2_000);
-  });
-});
-
-describe("finding the guide", () => {
-  it.each(guides)("$id is found by each of its topics, and no other guide claims them", (guide) => {
-    for (const topic of guide.topics) expect(matchGuide(guides, topic)).toEqual({ guide, exact: true });
-  });
-
-  it("reads a topic by its words, in any order, and then the page's guide that shares one of substance", () => {
-    expect(matchGuide(guides, "How to count the stock")).toMatchObject({ guide: { id: "stock.count" }, exact: true });
-    expect(matchGuide(guides, "count bottles on shelves", "/admin/stock/counts")).toMatchObject({ guide: { id: "stock.count" }, exact: false });
-    // A word many jobs share, or another job on the same page, is not enough.
-    expect(matchGuide(guides, "change cancellation policy", "/admin/settings")).toBeNull();
-    expect(matchGuide(guides, "count bottles", "/admin/stock/valuation")).toBeNull();
-    expect(matchGuide(guides, "", "/admin/stock/counts")).toBeNull();
+    const prompt = staffAssistantSystemPrompt([], 0, true).length - staffAssistantSystemPrompt([], 0).length;
+    expect(size([]) + prompt).toBeLessThanOrEqual(1_500);
+    expect(size(guides) + prompt).toBeLessThanOrEqual(1_500 + guides.length * 130);
   });
 });
 
@@ -62,28 +48,24 @@ describe("a call", () => {
   const read = (args: Record<string, unknown>, access = owner) => readHowTo(tool(access), { answer: " Type the number. ", ...args });
 
   it("opens a guide at a step, at the what if, or with Share, and leaves out what the guide does not have", () => {
-    const count = { page: "counts", topic: "count stock" };
-    expect(read(count)).toEqual({ answer: "Type the number.", howTo: { guide: "stock.count" } });
-    expect(read({ ...count, step: 3, share: true })).toMatchObject({ howTo: { guide: "stock.count", step: 3, share: true } });
-    expect(read({ ...count, path: "whatIf", step: 2 })).toMatchObject({ howTo: { guide: "stock.count", path: "whatIf", step: 2 } });
-    for (const step of [0, 9, 1.5, "2"]) expect(read({ ...count, step })).toEqual({ answer: "Type the number.", howTo: { guide: "stock.count" } });
-    // Adding a product has no what if.
-    expect(read({ page: "products", topic: "add a product", path: "whatIf" })).toEqual({ answer: "Type the number.", howTo: { guide: "stock.add_product" } });
-  });
-
-  it("counts the topic when the page's guide was only the closest one", () => {
-    expect(read({ page: "counts", topic: "count bottles" })).toEqual({ answer: "Type the number.", howTo: { guide: "stock.count" }, topic: "count bottles" });
+    expect(read({ guide: "stock.count" })).toEqual({ answer: "Type the number.", howTo: { guide: "stock.count" } });
+    expect(read({ guide: "stock.count", step: 3, share: true })).toMatchObject({ howTo: { guide: "stock.count", step: 3, share: true } });
+    expect(read({ guide: "stock.count", path: "whatIf", step: 2 })).toMatchObject({ howTo: { guide: "stock.count", path: "whatIf", step: 2 } });
+    for (const step of [0, 9, 1.5, "2"]) expect(read({ guide: "stock.count", step })).toEqual({ answer: "Type the number.", howTo: { guide: "stock.count" } });
+    // Adding a product has no what if; a page belongs to "none" only.
+    expect(read({ guide: "stock.add_product", path: "whatIf", page: "team", topic: "x" })).toEqual({ answer: "Type the number.", howTo: { guide: "stock.add_product" } });
   });
 
   it("without a guide names a page by its address, and drops one this person may not open", () => {
-    expect(read({ page: "team", topic: "invite a cashier" })).toEqual({ answer: "Type the number.", howTo: { guide: "none", page: "/admin/settings?tab=team" }, topic: "invite a cashier" });
-    expect(read({ page: "team", topic: "invite a cashier" }, person("manager"))).toEqual({ answer: "Type the number.", howTo: { guide: "none" }, topic: "invite a cashier" });
-    for (const page of ["/admin/settings", "https://evil.example", 4]) expect(read({ page, topic: "x" })).toMatchObject({ howTo: { guide: "none" } });
+    expect(read({ guide: "none", page: "team", topic: "invite a cashier" })).toEqual({ answer: "Type the number.", howTo: { guide: "none", page: "/admin/settings?tab=team" }, topic: "invite a cashier" });
+    expect(read({ guide: "none", page: "team" }, person("manager"))).toEqual({ answer: "Type the number.", howTo: { guide: "none" } });
+    for (const page of ["/admin/settings", "https://evil.example", 4]) expect(read({ guide: "none", page })).toMatchObject({ howTo: { guide: "none" } });
   });
 
-  it("finds no guide that is closed to them, and shows nothing without an answer", () => {
-    expect(read({ page: "counts", topic: "count stock" }, person("cashier"))).toMatchObject({ howTo: { guide: "none" } });
-    expect(read({ topic: "count stock", answer: " " })).toEqual({ refused: expect.stringContaining("answer") });
+  it("shows nothing for a guide that does not exist, that is closed to them, or without an answer", () => {
+    expect(read({ guide: "stock.fly" })).toEqual({ refused: expect.stringContaining("no such guide") });
+    expect(read({ guide: "stock.count" }, person("cashier"))).toEqual({ refused: expect.stringContaining("no such guide") });
+    expect(read({ guide: "stock.count", answer: " " })).toEqual({ refused: expect.stringContaining("answer") });
   });
 });
 
@@ -103,7 +85,7 @@ describe("the turn", () => {
     });
     return { result, asked, ran, errors: result.trace.map((call) => (JSON.parse(call.result) as { error?: string }).error) };
   }
-  const count = [HOW_TO_TOOL, { page: "counts", topic: "count stock", answer: "Type it." }] as [string, object];
+  const count = [HOW_TO_TOOL, { guide: "stock.count", answer: "Type it." }] as [string, object];
 
   it("ends with the guide, and the answer is the reply", async () => {
     const { result, asked } = await turn([count]);
@@ -120,8 +102,8 @@ describe("the turn", () => {
     expect(cardFirst.result.howTo).toBeUndefined();
   });
 
-  it("goes on after a call with no answer", async () => {
-    const { result, errors } = await turn([[HOW_TO_TOOL, { topic: "count stock" }]], [count]);
+  it("goes on after a guide that does not exist", async () => {
+    const { result, errors } = await turn([[HOW_TO_TOOL, { guide: "stock.fly", answer: "Fly." }]], [count]);
     expect(errors).toEqual(["invalid_args", undefined]);
     expect(result.howTo).toEqual({ guide: "stock.count" });
   });

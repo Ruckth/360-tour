@@ -8,7 +8,7 @@ const newProduct: Target = { role: "button", name: "New product" };
 export const stockAddProduct: Guide = {
   id: "stock.add_product",
   title: GUIDE_LIST["stock.add_product"].title,
-  topics: ["add a product", "new product", "create product", "add item to sell"],
+  use: "a new item for the shop",
   words: "create new item SKU price catalogue เพิ่มสินค้า สินค้าใหม่ ตั้งราคา รหัสสินค้า",
   who: { en: "An owner or manager who has the Stock lead role", th: "เจ้าของหรือผู้จัดการที่มีสิทธิ์ Stock lead" },
   scene: "stock-add-product",

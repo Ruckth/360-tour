@@ -1549,11 +1549,6 @@
         "calls": [
           "show_how_to"
         ],
-        "args": {
-          "show_how_to": {
-            "page": "counts"
-          }
-        },
         "guide": "stock.count",
         "noCard": true,
         "reply": true
@@ -1566,11 +1561,6 @@
         "calls": [
           "show_how_to"
         ],
-        "args": {
-          "show_how_to": {
-            "page": "purchasing"
-          }
-        },
         "guide": "stock.receive_delivery",
         "noCard": true,
         "reply": true,
@@ -1584,11 +1574,6 @@
         "calls": [
           "show_how_to"
         ],
-        "args": {
-          "show_how_to": {
-            "page": "activity"
-          }
-        },
         "guide": "stock.trace_change",
         "noCard": true,
         "reply": true
@@ -1616,7 +1601,6 @@
         ],
         "args": {
           "show_how_to": {
-            "page": "counts",
             "step": 3
           }
         },
@@ -1634,7 +1618,6 @@
         ],
         "args": {
           "show_how_to": {
-            "page": "counts",
             "path": "whatIf"
           }
         },
@@ -1652,7 +1635,6 @@
         ],
         "args": {
           "show_how_to": {
-            "page": "purchasing",
             "path": "whatIf"
           }
         },
@@ -1671,7 +1653,6 @@
         ],
         "args": {
           "show_how_to": {
-            "page": "products",
             "share": true
           }
         },

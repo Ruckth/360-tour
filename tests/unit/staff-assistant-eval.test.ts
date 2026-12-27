@@ -49,10 +49,10 @@ describe("the eval fixture", () => {
       const { page, path, step, share } = args?.show_how_to ?? {};
       if (page !== undefined) expect(tool.pages.has(String(page)), id).toBe(true);
       if (wanted === "none") { expect([path, step, share], id).toEqual([undefined, undefined, undefined]); continue; }
-      // Named by one of its topics, the guide has the step, the what if and the Share the case asks for.
+      // The guide has the step, the what if and the Share the case asks for.
       const guide = tool.guides.find((each) => each.id === wanted)!;
       expect(guide, `${id}: ${wanted}`).toBeDefined();
-      expect(readHowTo(tool, { answer: "x", page, topic: guide.topics[0], path, step, share }), id).toMatchObject({ howTo: { guide: guide.id, ...(path ? { path } : {}), ...(step ? { step } : {}), ...(share ? { share } : {}) } });
+      expect(readHowTo(tool, { answer: "x", guide: wanted, path, step, share }), id).toMatchObject({ howTo: { guide: guide.id, ...(path ? { path } : {}), ...(step ? { step } : {}), ...(share ? { share } : {}) } });
     }
     // Every guide is asked for at least once, and so are jobs that have none on a page that has one.
     expect(new Set(cases.map((item) => item.expect.guide))).toEqual(new Set([...tool.guides.map((guide) => guide.id), "none"]));

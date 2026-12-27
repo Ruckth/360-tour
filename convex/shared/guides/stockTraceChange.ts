@@ -14,7 +14,7 @@ const reasonProof: Target = { role: "text", name: "Damaged: Two bottles slipped 
 export const stockTraceChange: Guide = {
   id: "stock.trace_change",
   title: GUIDE_LIST["stock.trace_change"].title,
-  topics: ["trace a stock change", "who changed stock", "stock history", "wrong stock number"],
+  use: "who changed a stock number, when and why",
   words: "activity history ledger movements who changed why missing stock ประวัติ ความเคลื่อนไหว สต็อกหาย ใครแก้",
   scene: "stock-activity",
   screens: ["computer", "phone"],

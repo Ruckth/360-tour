@@ -730,7 +730,6 @@ import type * as shared_guestStayDates from "../shared/guestStayDates.js";
 import type * as shared_guides_check from "../shared/guides/check.js";
 import type * as shared_guides_index from "../shared/guides/index.js";
 import type * as shared_guides_list from "../shared/guides/list.js";
-import type * as shared_guides_match from "../shared/guides/match.js";
 import type * as shared_guides_settingsPhone from "../shared/guides/settingsPhone.js";
 import type * as shared_guides_stockAddProduct from "../shared/guides/stockAddProduct.js";
 import type * as shared_guides_stockCount from "../shared/guides/stockCount.js";
@@ -1630,7 +1629,6 @@ declare const fullApi: ApiFromModules<{
   "shared/guides/check": typeof shared_guides_check;
   "shared/guides/index": typeof shared_guides_index;
   "shared/guides/list": typeof shared_guides_list;
-  "shared/guides/match": typeof shared_guides_match;
   "shared/guides/settingsPhone": typeof shared_guides_settingsPhone;
   "shared/guides/stockAddProduct": typeof shared_guides_stockAddProduct;
   "shared/guides/stockCount": typeof shared_guides_stockCount;

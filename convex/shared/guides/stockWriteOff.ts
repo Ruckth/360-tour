@@ -15,7 +15,7 @@ const moreOnOil: Target = { role: "button", name: "More actions for Lemongrass m
 export const stockWriteOff: Guide = {
   id: "stock.write_off",
   title: GUIDE_LIST["stock.write_off"].title,
-  topics: ["write off stock", "write off damaged stock", "damaged item", "broken item", "remove stock"],
+  use: "broken, lost or expired items; putting back what was found",
   words: "write off damaged expired broken lost adjust remove add back ตัดสต็อก ของเสีย หมดอายุ หาย ชำรุด",
   who: { en: "Anyone with the Stock lead role", th: "คนที่มีสิทธิ์ Stock lead" },
   scene: "stock-balances",

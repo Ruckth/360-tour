@@ -16,7 +16,7 @@ const savedProof: Target = { role: "text", name: "Rose water toner · 100 ml", s
 export const stockSetCost: Guide = {
   id: "stock.set_cost",
   title: GUIDE_LIST["stock.set_cost"].title,
-  topics: ["set item cost", "enter cost price", "missing cost", "stock value"],
+  use: "an item with no cost; what the stock is worth",
   words: "valuation unit cost missing cost needs a cost price invoice ต้นทุน มูลค่าสต็อก ไม่มีต้นทุน ใส่ราคาทุน",
   who: { en: "The owner, or anyone with the Buyer or Stock lead role", th: "เจ้าของ หรือคนที่มีสิทธิ์ Buyer หรือ Stock lead" },
   scene: "stock-valuation",

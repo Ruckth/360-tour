@@ -31,6 +31,8 @@ export function checkGuides(guides: Record<string, Guide>, messagesFor: (scene: 
       if (!words.en.trim() || !/[\u0E00-\u0E7F]/.test(words.th)) say(`${where} needs both English and Thai`);
     };
     spoken(guide.title, "title");
+    // Every message to Ask AI carries this line.
+    if (!guide.use.trim() || guide.use.length > 70) say(`use has ${guide.use.length} characters; write 1 to 70`);
     if (guide.who) spoken(guide.who, "who");
     if (guide.whatIf) spoken(guide.whatIf.ask, "whatIf.ask");
     const named = (name: Name, where: string) => {

@@ -44,11 +44,8 @@ export type Guide = {
   /** Fixed for good: links, saved chats and counts keep it. "stock.count". Its title and page stand in ./list.ts. */
   id: string;
   title: Say;
-  /**
-   * The job in a few English words, a few ways of saying it: Ask AI finds the guide by these (matchGuide). The How-to
-   * list searches them too.
-   */
-  topics: [string, ...string[]];
+  /** What it is for, in a few English words: Ask AI picks a guide by its ID, its page and this. The How-to list searches it. */
+  use: string;
   /** Extra words people search for, in both languages. */
   words?: string;
   /** Who can do this in the app, when not everybody who opens the page can. */

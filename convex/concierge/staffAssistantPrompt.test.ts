@@ -47,9 +47,9 @@ describe('Ask AI chat prompt', () => {
     expect(history.map(item => item.role)).toEqual(['user', 'assistant', 'tool', 'user', 'assistant', 'tool', 'user', 'assistant', 'tool']);
     const args = history.flatMap(item => (item.role === 'assistant' ? item.tool_calls ?? [] : [])).map(call => JSON.parse(call.function.arguments));
     expect(args).toEqual([
-      { page: 'balances', topic: 'write off stock', answer: 'Find it in Balances.' },
-      { page: 'counts', topic: 'count stock', answer: 'Type each number.', step: 3 },
-      { answer: 'No guide yet.', page: 'team' },
+      { guide: 'stock.write_off', answer: 'Find it in Balances.' },
+      { guide: 'stock.count', answer: 'Type each number.', step: 3 },
+      { guide: 'none', answer: 'No guide yet.', page: 'team' },
     ]);
     const results = history.filter(item => item.role === 'tool').map(item => JSON.parse(String(item.content)) as { steps?: string[]; whatIf?: { ask: string } });
     expect(results.map(result => result.steps?.length)).toEqual([undefined, 5, undefined]);
