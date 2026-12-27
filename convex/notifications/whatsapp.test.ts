@@ -202,6 +202,66 @@ describe('nobody can tell whether it arrived', () => {
 		expect((await unsure()).filter((row) => row.message !== 'cancelled')).toEqual([]);
 	});
 
+	/** An appointment of a guest with a phone only, cancelled half an hour before it starts. */
+	async function lastMinute(change: Parameters<typeof both>[1] = {}) {
+		const world = await onWhatsapp(await spa({ config: both({}, change) })), { problems } = api.notifications.admin;
+		const appointmentId = await world.desk(0, '14:00', { guestEmail: '' });
+		await world.t.run((ctx) => ctx.db.patch(appointmentId, { whatsappUpdates: { ...yes, by: 'staff' } }));
+		await world.until(at(0, '12:10'), []);
+		await world.receipt(0, 'delivered');
+		await world.until(at(0, '13:30'), []);
+		await world.cancel(appointmentId);
+		await world.until(at(0, '13:36'), []);
+		expect(world.texts()).toEqual(['0 12:05 appointment_booked_v1 en', '0 13:35 appointment_dropped_v1 en']);
+		return { ...world, appointmentId, lists: async () => await world.admin.query(problems, { seenOn: day(0) }) };
+	}
+
+	it('a last-minute one is on the list when it is of no more use, before the wait is over, and for a day', async () => {
+		const { appointmentId, until, lists } = await lastMinute();
+		await until(at(0, '13:59'), []);
+		expect((await lists()).unsure).toEqual([]);
+		await until(at(0, '14:00') + 1, []);
+		expect((await lists()).unsure).toMatchObject([{ message: 'dropped', appointmentId, phone: '+66810000001', contactAt: at(0, '14:00') + 1, appointments: [{ start: at(0, '14:00') }] }]);
+		await until(at(1, '13:00'), []);
+		expect((await lists()).unsure).toHaveLength(1);
+		await until(at(1, '14:01'), []);
+		expect((await lists()).unsure).toEqual([]);
+	});
+
+	it.each([['delivered', {}, 0, 0], ['failed', { errors: [{ code: 131026 }] }, 0, 1]] as const)('and a late receipt says %s: it is off that list, and stays with staff only if it failed', async (status, more, unsure, failed) => {
+		const { receipt, until, lists } = await lastMinute();
+		await until(at(0, '14:10'), []);
+		expect((await lists()).unsure).toHaveLength(1);
+		await receipt(1, status, more);
+		await until(at(0, '15:00'), []);
+		expect([(await lists()).unsure.length, (await lists()).failed.length]).toEqual([unsure, failed]);
+	});
+
+	it('a wait as long as the time that is left: at the end of its use', async () => {
+		const { until, lists } = await lastMinute({ waitMinutes: 120 });
+		await until(at(0, '14:00') + 1, []);
+		expect((await lists()).unsure).toMatchObject([{ message: 'dropped' }]);
+	});
+
+	it.each([['the owner stops sending', false, at(3, '09:30')], ['the owner turns this message off', true, at(3, '09:30')]] as const)('%s during the wait: at its end staff are still asked', async (_name, on, contactAt) => {
+		const { t, stop, until, unsure, texts } = await phoneOnly();
+		await until(at(3, '09:10'), []);
+		if (on) await t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, { config: { ...row.config, messages: { ...row.config.messages, trip: { ...row.config.messages.trip!, on: false } } } }); });
+		else await stop();
+		await until(at(3, '09:29'), []);
+		expect(await unsure()).toEqual([]);
+		await until(at(3, '09:31'), []);
+		expect([await unsure(), texts()]).toMatchObject([[{ message: 'trip', contactAt }], [TRIP]]);
+	});
+
+	it('stopped, and a receipt comes within the wait: nobody has to be asked', async () => {
+		const { stop, receipt, until, lists } = await phoneOnly();
+		await stop();
+		await receipt(0, 'delivered');
+		await until(at(3, '10:00'), []);
+		expect(await lists()).toMatchObject({ unsure: [], failed: [] });
+	});
+
 	it('it failed after all: then nobody told them, and it moves to the other list', async () => {
 		const { until, receipt, lists } = await phoneOnly();
 		await until(at(3, '10:00'), []);

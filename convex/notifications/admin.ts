@@ -102,7 +102,9 @@ export const forSubject = adminQuery({
 
 async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: ReturnType<typeof reachReader>, job: Doc<'notificationJobs'>) {
 	// Cancelled, moved or over since: nobody has to be told this any more.
-	const at = job.state === 'held' ? Date.now() : Math.min(Date.now(), job.last ?? Infinity);
+	// One that went out while it was of use is asked about after that too: what it said counts, not the time.
+	const now = Date.now(), past = job.state === 'unsure' || (job.state === 'failed' && job.last !== undefined && now > job.last);
+	const at = past ? Math.min(now, ...job.tries.map((item) => item.at)) : now;
 	if (await jobRefusal(ctx, job, at)) return null;
 	if (job.subjectType === 'appointment') {
 		const listed = await coveredNow(ctx, job, at), appointment = await jobAppointment(ctx, job) ?? listed[0]?.appointment;
