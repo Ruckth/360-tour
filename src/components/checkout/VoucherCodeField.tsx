@@ -63,7 +63,7 @@ export function VoucherCodeField({ submitLabel, disabled = false, autoFocus = fa
           onKeyDown={(event) => { if (event.key === "Escape" && onCancel) { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
           aria-invalid={message ? true : undefined} aria-describedby={`${id}-status`}
           className="h-11 min-w-0 flex-1 font-mono font-semibold tracking-wide uppercase" />
-        <ScanCodeButton words={{ title: t("vouchers.scanTitle"), description: t("vouchers.scanHint") }} disabled={locked}
+        <ScanCodeButton className="h-11" words={{ title: t("vouchers.scanTitle"), description: t("vouchers.scanHint") }} disabled={locked}
           onScan={(text) => { setCode(text); void check(text); }} onLoadFailed={setMessage} onRestoreFieldFocus={() => input.current?.focus()} />
         <Button type="submit" className="h-11 shrink-0" disabled={locked || !code.trim()}>
           {checking ? <Spinner label={t("vouchers.checking")} className="text-current" /> : null}{submitLabel}

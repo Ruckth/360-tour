@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import type { ScanWords } from "./CouponScanDialog";
 
 type ScanDialog = ComponentType<{ words?: ScanWords; onDecode: (text: string) => void; onClose: () => void; onRestoreFocus: () => void }>;
@@ -17,6 +18,7 @@ const notOnServer = () => false;
 
 type ScanButtonProps = {
   words?: ScanWords;
+  className?: string;
   disabled: boolean;
   onScan: (text: string) => void;
   onLoadFailed: (message: string) => void;
@@ -29,7 +31,7 @@ export function ScanCodeButton(props: ScanButtonProps) {
   return offered ? <ScanCode {...props} /> : null;
 }
 
-function ScanCode({ words, disabled, onScan, onLoadFailed, onRestoreFieldFocus }: ScanButtonProps) {
+function ScanCode({ words, className, disabled, onScan, onLoadFailed, onRestoreFieldFocus }: ScanButtonProps) {
   const t = useTranslations("Commerce.couponScan");
   const trigger = useRef<HTMLButtonElement>(null);
   const decoded = useRef(false);
@@ -53,7 +55,7 @@ function ScanCode({ words, disabled, onScan, onLoadFailed, onRestoreFieldFocus }
 
   return (
     <>
-      <Button ref={trigger} type="button" variant="outline" className="h-10 shrink-0 px-3" disabled={disabled} aria-busy={loading || undefined} onClick={openScanner} aria-label={words?.title ?? t("scanLabel")} aria-haspopup="dialog">
+      <Button ref={trigger} type="button" variant="outline" className={cn("h-10 shrink-0 px-3", className)} disabled={disabled} aria-busy={loading || undefined} onClick={openScanner} aria-label={words?.title ?? t("scanLabel")} aria-haspopup="dialog">
         {loading ? <Spinner label={t("starting")} className="text-current" /> : <ScanQrCode aria-hidden className="size-4" />}
         <span className="hidden @sm:inline">{t("scan")}</span>
       </Button>

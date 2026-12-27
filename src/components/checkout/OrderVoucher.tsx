@@ -89,7 +89,7 @@ export function UseVoucher({ view, vouchers, branchId, run, disabled }: {
         const note = voucher.problem ? refusalText(voucher.problem, copy)
           : block ? null
           : !uses ? t("vouchers.notNeeded")
-          : [t("vouchers.staysOn", { amount: money(left) }), voucher.expiresAt === null ? null : t("vouchers.validUntil", { date: date(lastUsableAt(voucher.expiresAt)) })].filter(Boolean).join(" · ");
+          : [t("vouchers.staysOn", { amount: money(left) }), !left || voucher.expiresAt === null ? null : t("vouchers.validUntil", { date: date(lastUsableAt(voucher.expiresAt)) })].filter(Boolean).join(" · ");
         return (
           <div key={voucher.voucherId} data-testid="order-voucher" className={cn("flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg border px-3 py-1.5", voucher.problem ? "border-amber-300/80 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200" : "border-gold/40 bg-gold/5")}>
             <span className="min-w-0 flex-1 basis-40 text-sm font-medium [overflow-wrap:anywhere]">{t("vouchers.onOrder", { code: voucher.maskedCode })}</span>

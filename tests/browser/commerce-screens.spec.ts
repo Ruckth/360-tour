@@ -269,3 +269,19 @@ for (const size of WIDTHS) {
     });
   });
 }
+
+test("the gift slip prints alone and whole, though its dialog is centred on the screen over a receipt", async ({ page }) => {
+  const mm = 96 / 25.4;
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await open(page, "commerce=live&receipt=1&slip=1");
+  const paper = page.locator("[data-gift-slip-paper]");
+  await expect(paper).toContainText("GV-7K2M-Q9XD");
+  await page.emulateMedia({ media: "print" });
+  const printed = (await paper.boundingBox())!;
+  expect(printed.x).toBe(0);
+  expect(printed.y).toBe(0);
+  expect(printed.width).toBeCloseTo(80 * mm, 0);
+  expect(printed.height).toBeLessThanOrEqual(150 * mm);
+  await expect(page.locator(".pos-receipt")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Print" }).first()).toBeHidden();
+});
