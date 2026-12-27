@@ -16,6 +16,7 @@ export const GUIDE_LIST = {
   "stock.send_transfer": { page: "/admin/stock/expansion", title: { en: "Send stock to another branch", th: "โอนสต็อกไปสาขาอื่น" } },
   "marketing.coupon": { page: "/admin/marketing/coupons", title: { en: "Make a coupon", th: "สร้างคูปองส่วนลด" } },
   "marketing.link": { page: "/admin/marketing/links", title: { en: "Make a tracking link", th: "สร้างลิงก์ติดตาม" } },
+  "marketing.spend": { page: "/admin/marketing/campaigns", title: { en: "Record ad spend", th: "บันทึกค่าโฆษณา" } },
   "settings.phone": { page: "/admin/settings", title: { en: "Change the resort’s phone number", th: "เปลี่ยนเบอร์โทรของรีสอร์ต" } },
 } as const satisfies Record<string, { page: StaffPageHref; title: Say }>;
 export type GuideId = keyof typeof GUIDE_LIST;

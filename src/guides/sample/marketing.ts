@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import type { CouponRow, LinkRow } from "convex/shared/marketingTypes";
+import type { CampaignRow, CouponRow, LinkRow } from "convex/shared/marketingTypes";
 import { daysAgo, EMAIL } from "./resort";
 
 /** The sample resort's marketing: one villa, two campaigns and the coupons it already has. All invented. */
@@ -33,4 +33,10 @@ export const sampleLink = (name: string, slug: string, opens: number): LinkRow =
     campaignId: campaign!._id, campaignName: campaign!.name, destination: { kind: "booking" }, entry: "link", status: "active",
     opens, createdAt: made, updatedAt: made, updatedByEmail: EMAIL,
   };
+};
+
+/** A campaign as the list shows it. */
+export const sampleCampaignRow = ({ _id, name, status, source, medium }: ReturnType<typeof sampleCampaigns>[number]): CampaignRow => {
+  const made = daysAgo(60);
+  return { _id, _creationTime: made, name, status, source, medium, createdAt: made, updatedAt: made, updatedByEmail: EMAIL, linkCount: 1, couponCount: 0, opens: 42, countsCapped: false };
 };
