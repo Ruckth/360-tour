@@ -5,9 +5,9 @@ import { insertFixture } from './testing/completeFixture.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
-import type { FunctionArgs } from 'convex/server';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { takePayment, type Sale } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const weekdays = [0, 1, 2, 3, 4, 5, 6];
@@ -38,9 +38,9 @@ async function setup() {
 		return { bookingId };
 	});
 	const order = (orderId: Id<'orders'>) => admin.query(api.pos.orders.getOrder, { orderId }).then((view) => view!);
-	const settle = async (args: Omit<FunctionArgs<typeof api.pos.commands.settleOrder.settleOrder>, 'expectedRevision' | 'expectedDue' | 'idempotencyKey' | 'tenders'> & { key?: string }) => {
+	const settle = async (args: Omit<Sale, 'expectedRevision' | 'expectedDue' | 'idempotencyKey' | 'tenders'> & { key?: string }) => {
 		const view = await order(args.orderId);
-		return admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		return takePayment(admin, {
 			...reviewedCustomer(view), orderId: args.orderId, idempotencyKey: args.key ?? `pay-${args.orderId}`,
 			expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: view.totals.due > 0 ? [{ method: 'cash', amount: view.totals.due }] : []
 		});
@@ -169,13 +169,14 @@ describe('discarding unpaid orders', () => {
 			admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId }),
 			admin.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }),
 			admin.mutation(api.pos.commands.clearOrder.clearOrder, { orderId }),
-			admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'pay-discarded', expectedDue: view.totals.due, expectedRevision: view.order.revision + 1, tenders: [{ method: 'cash', amount: view.totals.due }] }),
+			takePayment(admin, { orderId, idempotencyKey: 'pay-discarded', expectedDue: view.totals.due, expectedRevision: view.order.revision + 1, tenders: [{ method: 'cash', amount: view.totals.due }] }),
 			admin.mutation(api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'x' })
 		];
 		const results = await Promise.allSettled(refused);
 		expect(results.every((result) => result.status === 'rejected')).toBe(true);
 		const messages = results.map((result) => (result as PromiseRejectedResult).reason.message as string);
-		expect(messages.filter((message) => message.includes('was discarded. Restore it'))).toHaveLength(10);
+		expect(messages.filter((message) => message.includes('was discarded. Restore it'))).toHaveLength(9);
+		expect(messages[9]).toContain('This order is already closed.');
 		expect(messages[messages.length - 1]).toContain('Only a paid order can be voided');
 		const unchanged = await order(orderId);
 		expect(unchanged.lines).toHaveLength(2);

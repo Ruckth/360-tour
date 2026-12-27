@@ -10,6 +10,7 @@ import schema from './schema';
 import { resolveCommerceSettings } from './commerce/model';
 import { creditMoney } from './marketing/affiliateCredits';
 import { APPROVAL_TTL_MS, type CashierRules } from './shared/staffTypes';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-12T03:00:00Z');
@@ -43,7 +44,7 @@ async function setup() {
   const view = async (orderId: Id<'orders'>) => (await owner.query(api.pos.orders.getOrder, { orderId }))!;
   const pay = async (orderId: Id<'orders'>, effectiveAt = now) => {
     const current = await view(orderId);
-    return owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: `pay:${orderId}`, expectedDue: current.totals.due,
+    return takePayment(owner, { orderId, idempotencyKey: `pay:${orderId}`, expectedDue: current.totals.due,
       expectedRevision: current.order.revision, tenders: [{ method: 'cash', amount: current.totals.due }], effectiveAt });
   };
   const args = (orderId: Id<'orders'>, lineId: Id<'orderLines'>, amount = 25000, idempotencyKey = 'refund-attempt-1') =>
@@ -423,7 +424,7 @@ describe('POS refund staff approvals', () => {
       const branchId = await seedTestBranch(ctx, 'refund');
       const settings = resolveCommerceSettings(null);
       const settingsRevision = settings.revision;
-      const terms = omit(settings, ['revision', 'saleSwitches', 'paymentsMode', 'cutover']);
+      const terms = omit(settings, ['revision', 'saleSwitches']);
       const voucherId = await ctx.db.insert('vouchers', {
         branchId, source: { kind: 'sale', orderId, lineId }, faceValue: 50000, paidBalance: 0, goodwillBalance: 0,
         issuedExpiresAt: now + day, effectiveExpiresAt: now + day, status: 'active', revision: 1, settingsRevision, terms,

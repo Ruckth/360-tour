@@ -1,4 +1,3 @@
-import { assertStayRowsRemovable } from '../private/directPanels';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
@@ -6,7 +5,7 @@ import { reserveWrites } from '../../lib/readBudget';
 import { attemptKey } from '../../shared/bookingMoney';
 import { sha256 } from '../../shared/displayTokens';
 import { assertOrderSize, orderTotals } from '../../shared/orderMath';
-import { assertNewPayments, checkoutPaymentSettings, paymentError, paymentGet, paymentOrder, paymentRefusal } from '../private/paymentAttempt';
+import { paymentError, paymentGet, paymentOrder, paymentRefusal } from '../private/paymentAttempt';
 import { readPaymentLines } from '../private/paymentReview';
 import { insertOrder } from '../private/orderLinks';
 import { refreshOrder } from '../private/orderModel';
@@ -33,7 +32,6 @@ export const splitStayPayment = staffMutation({
       const fingerprint = await sha256(JSON.stringify([order._id, args.expectedRevision, join?.shopOrderId, join?.expectedRevision, ctx.staff.email]));
       const replay = await replayRoomRoutingRequest(ctx, key, fingerprint);
       if (replay) return { status: join ? 'joined' as const : 'split' as const, ...replay, replayed: true };
-      assertNewPayments(await checkoutPaymentSettings(ctx));
       if (order.revision !== args.expectedRevision || !orderAllows('pay', order.status)) paymentError('order_changed', 'Review the current room order.');
       if (paymentLocked(order)) paymentError('payment_in_progress', 'Resolve the payment in progress before splitting the bill.');
       await assertNoPendingApprovals(ctx, order._id);
@@ -67,7 +65,6 @@ export const splitStayPayment = staffMutation({
         if (!moved.length) paymentError('nothing_to_split', 'This bill only contains accommodation.');
       }
       const handovers = await readRoomHandovers(ctx, shop?._id ?? order._id, new Set(moved.map(line => line._id)));
-      await assertStayRowsRemovable(ctx, shop?._id ?? order._id, moved);
       prepared = { order, shop, moved, handovers, bookingId, key, fingerprint };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

@@ -67,7 +67,7 @@ async function setup() {
       await ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, revision: 1, changedBy: 'seed', changedAt: now });
     }
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
     const productId = await ctx.db.insert('products', {
       categoryId, name: 'Spa stock', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 5, sort: 0, revision: 0,
@@ -1003,10 +1003,8 @@ it('values a real checkout sale once valuation runs, and a retried settle adds n
   const fx = await setup();
   await fx.start('average');
   await fx.receive(fx.beach, fx.shampoo, 4, { unitCost: 10_000 });
-  // Starting valuation saved the settings, so the till loads their current revision.
-  const loadedRevision = (await fx.t.run(ctx => ctx.db.query('commerceSettings').first()))!.revision;
-  const { tillId } = await fx.owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: 'valuation-payment-device-01', loadedMode: 'attempts', loadedRevision });
-  const load = { tillId, deviceKey: 'valuation-payment-device-01', loadedMode: 'attempts' as const, loadedRevision };
+  const { tillId } = await fx.owner.mutation(api.commerce.tills.acknowledge, { deviceKey: 'valuation-payment-device-01' });
+  const load = { tillId, deviceKey: 'valuation-payment-device-01' };
   const { orderId } = await fx.owner.mutation(api.pos.retail.add, { branchId: fx.beach, variantId: fx.shampoo, quantity: 3, expectedPrice: 30000, clientKey: 'valuation-sale-line' });
   const order = (await fx.t.run(ctx => ctx.db.get(orderId)))!;
   const opened = await fx.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {

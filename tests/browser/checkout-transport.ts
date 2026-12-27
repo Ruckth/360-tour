@@ -2,6 +2,7 @@ import { getFunctionName, type FunctionArgs, type FunctionReference, type Functi
 import { ConvexError } from "convex/values";
 import type { createFixtureBackend as createServerBackend } from "../support/checkout-backend";
 import { notifyFixtureStore, registerFixtureBackend } from "./convex-mock";
+import { net, watchRead } from "./slow-line";
 type ServerBackend = Awaited<ReturnType<typeof createServerBackend>>;
 /** One call to a fixture database in the test server (tests/browser/vite.config.ts). */
 export async function post<T>(body: unknown): Promise<T> {
@@ -60,27 +61,31 @@ export async function createFixtureBackend(
   }
   // A page write a fixture holds or watches before it is sent (intercept).
   const intercepts = new Map<string, (args: Record<string, unknown>, next: (args: Record<string, unknown>) => Promise<unknown>) => Promise<unknown>>();
-  const write = (name: string, args: Record<string, unknown>) => {
+  const write = async (name: string, args: Record<string, unknown>) => {
     const intercept = intercepts.get(name);
-    return intercept ? intercept(args, (next) => send(name, next)) : send(name, args);
+    if (!net) return intercept ? intercept(args, (next) => send(name, next)) : send(name, args);
+    // Over a slow line a write is one more answer to wait for; what it changed comes with it.
+    const answered = watchRead(name, args);
+    await new Promise((resolve) => setTimeout(resolve, net));
+    try { return await send(name, args); } finally { await answered(); }
   };
   registerFixtureBackend({
     // Checkout's own reads and writes; the page's other functions keep their fixture answers.
-    handles: (name) => /^(pos\/|commerce\/(paymentCutover|settings):)/.test(name) || name === "settings/settings:publicProfile" || name === "marketing/report:noteCouponRefusal",
+    handles: (name) => /^(pos\/|commerce\/(tills|settings):)/.test(name) || name === "settings/settings:publicProfile" || name === "marketing/report:noteCouponRefusal",
     read(name, args) {
       const key = JSON.stringify([name, args]);
       let entry = cache.get(key);
       if (!entry) {
         entry = { name, args, value: undefined };
         cache.set(key, entry);
-        void load(entry).then(notifyFixtureStore);
+        void load(entry).then(watchRead(name, args)).then(notifyFixtureStore);
       }
       if (entry.error) throw entry.error;
       return entry.value;
     },
     write,
   });
-  /** Checkout's writes by their short names (addItem, settleOrder…), for seeding; the page's own writes go through convex/react. */
+  /** Checkout's writes by their short names (addItem, takePayment…), for seeding; the page's own writes go through convex/react. */
   const actions = new Proxy({}, {
     get: (_, key) => async (args: unknown) => {
       const result = await call(`action:${String(key)}`, [args]);
@@ -91,10 +96,6 @@ export async function createFixtureBackend(
   return {
     /** True when this page reopened an existing fixture database (a reload). */
     reused: kept !== null,
-    async setCommerceSettings(patch: Parameters<ServerBackend["setCommerceSettings"]>[0]) {
-      await call("setCommerceSettings", [patch]);
-      await refresh();
-    },
     readFixtureQuery: <Ref extends Q>(ref: Ref, args: FunctionArgs<Ref>) =>
       call<FunctionReturnType<Ref>>("readFixtureQuery", [getFunctionName(ref), args]),
     runFixtureMutation: async (...args: Parameters<ServerBackend["runFixtureMutation"]>) => {

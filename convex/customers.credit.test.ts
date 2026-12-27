@@ -12,8 +12,7 @@ import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { resortTodayIso } from './shared/time';
 
 const modules = import.meta.glob('./**/*.ts');
-const { saleSwitches, paymentsMode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
-void paymentsMode;
+const { saleSwitches, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
 afterEach(() => { vi.useRealTimers(); });
@@ -110,16 +109,15 @@ describe('credit adjustments', () => {
 		expect((await s.accounts(customerId))[0].goodwillBalance).toBe(50000);
 	});
 
-	it('shows recorded credit as available only once Checkout can take a payment', async () => {
+	it('shows recorded credit as available only once Checkout sells and takes it', async () => {
 		const s = await setup();
 		const customerId = await s.create('Mia');
 		const settingsId = await s.t.run(ctx => ctx.db.insert('commerceSettings', {
-			...resolveCommerceSettings(null), key: 'default', paymentsMode: 'attempts',
-			saleSwitches: { ...saleSwitches, credit: 'everyone' }, cutover: { pausedAt: 1, actor: 'owner' },
+			...resolveCommerceSettings(null), key: 'default', saleSwitches: { ...saleSwitches, credit: 'off' },
 		}));
 		expect((await s.balances(customerId)).summary.creditUsable).toBe(false);
 		expect((await s.owner.query(api.pos.customerCredit.creditOptions, { customerId })).usable).toBe(false);
-		await s.t.run(ctx => ctx.db.patch(settingsId, { cutover: { pausedAt: 1, activatedAt: 2, actor: 'owner' } }));
+		await s.t.run(ctx => ctx.db.patch(settingsId, { saleSwitches: { ...saleSwitches, credit: 'everyone' } }));
 		expect((await s.balances(customerId)).summary.creditUsable).toBe(true);
 	});
 

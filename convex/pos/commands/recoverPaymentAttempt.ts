@@ -12,13 +12,13 @@ import { assertMoney } from '../../shared/money';
 import { sha256 } from '../../shared/displayTokens';
 import { orderTotals } from '../../shared/orderMath';
 import {
-  assertActiveAttempt, assertNewPayments, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView,
+  assertActiveAttempt, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView,
   checkoutPaymentSettings, defaultPaymentBranch, instructionOrigin, ownsPaymentAttempt, paymentError, paymentGet, paymentLoadArgs, paymentPlanArgs,
   paymentRefusal, readAttemptByKey, type Attempt,
 } from '../private/paymentAttempt';
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart, readPaymentLines } from '../private/paymentReview';
-import { reserveAttemptStays } from '../private/directPanels';
+import { reserveAttemptStays } from '../private/deskStays';
 import { assertRecoveryPlan, availableRecoveryVouchers, MAX_PAYMENT_ATTEMPT_DEPTH, paymentEvidence } from '../private/paymentRecovery';
 import { eligibleGoodwill } from '../../shared/membership';
 import { creditAllowed } from '../private/customerCredit';
@@ -101,7 +101,6 @@ async function checkRecoveryCart(
   ctx: MutationCtx, order: Doc<'orders'>, quote: Awaited<ReturnType<typeof recoveryQuote>>, legs: Infer<typeof paymentPlanArgs.legs>,
 ) {
   const { settings, now, reviewedRequest, actor, kept } = quote;
-  assertNewPayments(settings);
   const tenders = assertRecoveryPlan(kept, legs, fundedAmounts(reviewedRequest), reviewedRequest.due);
   const cart = await checkPaymentCart(ctx, order, reviewedRequest, { lines: quote.lines });
   const sale = await prepareCommercePayment(ctx, {

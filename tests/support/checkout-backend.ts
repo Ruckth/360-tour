@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
+import { takePayment, type Sale } from '../../convex/testing/takePayment.test-support';
 import { convexTest } from "convex-test";
 import { getFunctionName, makeFunctionReference, type FunctionArgs } from "convex/server";
 import schema from "../../convex/schema";
@@ -123,7 +124,6 @@ export async function createFixtureBackend(options: Options = {}) {
     unlinkCustomer: api.pos.commands.unlinkCustomer.unlinkCustomer,
     linkTripStay: api.pos.commands.linkTripStay.linkTripStay,
     clearOrder: api.pos.commands.clearOrder.clearOrder,
-    settleOrder: api.pos.commands.settleOrder.settleOrder,
     amendOrderPayment: api.pos.commands.amendOrderPayment.amendOrderPayment,
     voidUnreceivedOrder: api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder,
     linkPaidLine: api.pos.commands.linkPaidLine.linkPaidLine,
@@ -161,7 +161,14 @@ export async function createFixtureBackend(options: Options = {}) {
           })(),
         ),
     ]),
-  ) as unknown as CheckoutActions & { noteCouponRefusal: (args: FunctionArgs<typeof api.marketing.report.noteCouponRefusal>) => Promise<null> };
+  ) as unknown as CheckoutActions & {
+    noteCouponRefusal: (args: FunctionArgs<typeof api.marketing.report.noteCouponRefusal>) => Promise<null>;
+    /** A paid sale for a scenario to start from: the whole payment, taken on a test till. */
+    takePayment: (sale: Sale) => ReturnType<typeof takePayment>;
+  };
+  actions.takePayment = (sale) => track((async () => {
+    try { return await takePayment(t.withIdentity(identity()), translate(sale) as Sale); } finally { await convex.refresh(); }
+  })());
   // The components' writes go through the named actions, so a spy on one sees the call.
   const mutate = (name: string, args: Record<string, unknown>) => {
     const key = named.get(name);
@@ -366,33 +373,6 @@ export async function createFixtureBackend(options: Options = {}) {
     /** Any registered query or mutation as the current staff member (the browser fixture's transport). */
     readFixtureQuery: query,
     runFixtureMutation: mutate,
-    /** Test data: the D20 settings row (payments mode, checkout pause). */
-    async setCommerceSettings(patch: { paymentsMode?: "direct" | "attempts"; paused?: boolean; revision?: number }) {
-      await t.run(async (ctx) => {
-        const { resolveCommerceSettings } = await import("../../convex/commerce/model");
-        const row = await ctx.db.query("commerceSettings").withIndex("by_key", (q) => q.eq("key", "default")).unique();
-        const current = row ?? { key: "default", ...resolveCommerceSettings(null) };
-        const next = {
-          ...current,
-          ...(patch.paymentsMode ? { paymentsMode: patch.paymentsMode } : {}),
-          ...(patch.revision !== undefined ? { revision: patch.revision } : {}),
-          ...(patch.paused !== undefined ? { cutover: patch.paused ? { pausedAt: Date.now(), actor: "owner" } : undefined } : {}),
-          // As setPaused: the first pause starts the cutover window, which an unpause keeps.
-          ...(patch.paused ? { cutoverStartedAt: current.cutoverStartedAt ?? Date.now() } : {}),
-          // Switched on as the manager's activate does: an activated cutover and a till to acknowledge.
-          ...(patch.paymentsMode === "attempts" ? { cutover: { pausedAt: Date.now() - 60_000, activatedAt: Date.now(), actor: "owner", revision: patch.revision ?? 1 } } : {}),
-        };
-        if (patch.paymentsMode === "attempts" && !(await ctx.db.query("tills").withIndex("by_key", (q) => q.eq("key", "default")).unique())) {
-          await ctx.db.insert("tills", { key: "default" });
-        }
-        const { _id, _creationTime, ...fields } = next as typeof next & { _id?: unknown; _creationTime?: unknown };
-        void _creationTime;
-        if (row) await ctx.db.replace(row._id, fields);
-        else await ctx.db.insert("commerceSettings", fields);
-        void _id;
-      });
-      await convex.refresh();
-    },
     /** Test data rows for scenarios no registered writer creates yet (products before W3). */
     async insertFixtureRows(rows: { alias: string; table: TableNames; fields: Record<string, unknown> }[]) {
       await t.run(async (ctx) => {
@@ -475,6 +455,8 @@ export async function createFixtureBackend(options: Options = {}) {
       }
     },
     refundAttempts: () => refundAttempts,
+    /** Payments started and not finished: each holds its order. */
+    openPayments: () => t.run(async (ctx) => (await ctx.db.query("paymentAttempts").take(20)).filter((row) => row.status === "collecting")),
     async recordedRefunds() {
       return translate(
         await t.run((ctx) => ctx.db.query("orderRefunds").take(100)),

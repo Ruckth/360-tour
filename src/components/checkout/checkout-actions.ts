@@ -25,7 +25,6 @@ export function useCheckoutActions(): CheckoutActions {
   const unlinkCustomer = useMutation(api.pos.commands.unlinkCustomer.unlinkCustomer);
   const linkTripStay = useMutation(api.pos.commands.linkTripStay.linkTripStay);
   const clearOrder = useMutation(api.pos.commands.clearOrder.clearOrder);
-  const settleOrder = useMutation(api.pos.commands.settleOrder.settleOrder);
   const amendOrderPayment = useMutation(api.pos.commands.amendOrderPayment.amendOrderPayment);
   const voidUnreceivedOrder = useMutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder);
   const linkPaidLine = useMutation(api.pos.commands.linkPaidLine.linkPaidLine);
@@ -47,7 +46,7 @@ export function useCheckoutActions(): CheckoutActions {
   const cancelApproval = useMutation(api.pos.staffApprovals.cancel);
   const actions = useMemo(
     (): CheckoutActions => ({
-      discardOrder, restoreOrder, openOrderFor, clearOrder, settleOrder, amendOrderPayment, voidUnreceivedOrder, voidOrder,
+      discardOrder, restoreOrder, openOrderFor, clearOrder, amendOrderPayment, voidUnreceivedOrder, voidOrder,
       linkPaidLine, unlinkPaidLine, refundLine, createOrder, createCustomer, updateCustomer, setCustomerArchived, mergeCustomers, resumeCustomerMerge,
       createApproval, approveApproval, rejectApproval, cancelApproval,
       addAppointmentFee: withSwapOwner(addAppointmentFee), addItem: withSwapOwner(addItem), attach: withSwapOwner(attach),
@@ -56,7 +55,7 @@ export function useCheckoutActions(): CheckoutActions {
       applyOrderCoupon: withSwapOwner(applyOrderCoupon), removeOrderCoupon: withSwapOwner(removeOrderCoupon), recheckOrderCoupon: withSwapOwner(recheckOrderCoupon),
     }),
     [discardOrder, restoreOrder, addAppointmentFee, openOrderFor, addItem, attach, updateLine, overrideLinePrice, removeLine, updateSourceLine, linkCustomer, unlinkCustomer, linkTripStay,
-      clearOrder, settleOrder, amendOrderPayment, voidUnreceivedOrder, linkPaidLine, unlinkPaidLine, refundLine, voidOrder, applyOrderCoupon, removeOrderCoupon, recheckOrderCoupon,
+      clearOrder, amendOrderPayment, voidUnreceivedOrder, linkPaidLine, unlinkPaidLine, refundLine, voidOrder, applyOrderCoupon, removeOrderCoupon, recheckOrderCoupon,
       createOrder, createCustomer, updateCustomer, setCustomerArchived, mergeCustomers, resumeCustomerMerge, createApproval, approveApproval, rejectApproval, cancelApproval],
   );
   return useTimedActions(actions);

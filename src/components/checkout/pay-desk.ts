@@ -1,35 +1,14 @@
 import { useSyncExternalStore } from "react";
 import type { Id } from "convex/_generated/dataModel";
-import type { CommerceAccess, ExternalMethod, PaymentsMode } from "./types";
+import type { CommerceAccess, ExternalMethod } from "./types";
 
 /*
- * What every checkout needs from the pay desk, whatever the payments mode: which panel this page
- * loaded with, this device, tab and till, and the connection. The attempt flow's own rules are in
- * pay-desk-rules, loaded with the attempt panel.
+ * What every checkout needs from the pay desk: this device, tab and till, whether it can take payment,
+ * and the connection. The attempt flow's own rules are in pay-desk-rules, loaded with the pay panel.
  */
 
-/** What the pay panel can do on this till right now. */
-export type PayMode = PaymentsMode | "paused" | "reload" | "loading";
-
-// Pinned per commerce backend: one per page load in the app, one per fixture in tests.
-let loaded = new WeakMap<object, PaymentsMode>();
-
-/**
- * The payments mode this page loaded with stays pinned: a till that loaded the direct panel and
- * then sees the cutover must reload before it can take payments again (v27 Rollout gate).
- */
-export function payMode(access: CommerceAccess | undefined, page: object = loaded): PayMode {
-  if (!access) return "loading";
-  if (!loaded.has(page)) loaded.set(page, access.paymentsMode);
-  if (loaded.get(page) !== access.paymentsMode || !access.tillReady) return "reload";
-  if (access.paused) return "paused";
-  return access.paymentsMode;
-}
-
-/** Tests only: forget the mode each page loaded with. */
-export function resetLoadedPayMode() {
-  loaded = new WeakMap();
-}
+/** Whether this till can take payment now. */
+export type PayMode = CommerceAccess["pay"];
 
 const DEVICE_KEY = "checkout.deviceKey";
 const TILL_KEY = "checkout.tillId";
@@ -61,7 +40,7 @@ export const session = () => window.sessionStorage;
 /** This browser, kept across reloads and shared by its tabs: the server's till for it is found by this key. */
 export const deviceKey = () => stored(local, DEVICE_KEY, randomKey)!;
 
-/** The server's till for this device (tills, from the cutover's admission), once it has one. */
+/** The server's till for this device (commerce/tills), once it has one. */
 export const serverTillId = () => stored(local, TILL_KEY) as Id<"tills"> | null;
 const tillListeners = new Set<() => void>();
 export function rememberTill(id: Id<"tills">) {
@@ -69,7 +48,7 @@ export function rememberTill(id: Id<"tills">) {
   try { window.localStorage.setItem(TILL_KEY, id); } catch { memory.set(TILL_KEY, id); }
   for (const fn of tillListeners) fn();
 }
-/** The server's till for this device, re-rendering when the cutover's acknowledgement names it. */
+/** The server's till for this device, re-rendering when its acknowledgement names it. */
 export function useServerTillId() {
   return useSyncExternalStore((fn) => { tillListeners.add(fn); return () => { tillListeners.delete(fn); }; }, serverTillId, () => null);
 }
@@ -79,10 +58,6 @@ export function useServerTillId() {
  * device is admitted the server refuses with a reload, so the placeholder is never stored.
  */
 export const tillId = (): string => serverTillId() ?? "unadmitted";
-
-/** A new key per direct panel, kept by the panel for its retries. */
-export const newPanelKey = () => randomKey();
-
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener("online", callback);

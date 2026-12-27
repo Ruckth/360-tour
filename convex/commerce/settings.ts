@@ -1,12 +1,12 @@
 import { partial } from 'convex-helpers/validators';
 import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
+import { listBranchesForAccess } from '../branches/model';
 import { findDevicePaymentTill, validPaymentDeviceKey } from '../pos/model';
-import { checkoutPaused, cutoverRevision, cutoverStarted, tillAcknowledged } from './private/paymentAdmission';
 import { readCommerceSettings, settingsDocument, termsOf } from './private/readSettings';
 import { assertSaleSwitchRaise, type SaleKind } from './private/saleSwitchRaise';
 import { editCommerceSettings, settingsEditArgs, settingsEditResult } from './private/settings';
-import { commerceTerms, paymentsMode, resolveCommerceSettings, saleSwitches } from './validators';
+import { commerceTerms, resolveCommerceSettings, saleSwitches } from './validators';
 
 /**
  * Settings › Checkout rules (D20). Owners and managers read it; only the owner (settings) changes
@@ -18,33 +18,41 @@ export const getRules = staffQuery({
   args: {},
   returns: v.object({
     revision: v.number(), terms: commerceTerms, switches: saleSwitches,
-    paymentsMode, canEdit: v.boolean(), settingsId: v.union(v.id('commerceSettings'), v.null()),
+    canEdit: v.boolean(), settingsId: v.union(v.id('commerceSettings'), v.null()),
   }),
   handler: async ctx => {
     const row = await settingsDocument(ctx);
     const settings = resolveCommerceSettings(row);
     return {
       revision: settings.revision, terms: termsOf(settings), switches: settings.saleSwitches,
-      paymentsMode: settings.paymentsMode, canEdit: ctx.staff.capabilities.settings, settingsId: row?._id ?? null,
+      canEdit: ctx.staff.capabilities.settings, settingsId: row?._id ?? null,
     };
   },
 });
 
+/**
+ * What Checkout needs before it shows anything: what this staff member may sell and at which branches,
+ * and whether this device is a till yet (it becomes one with commerce/tills acknowledge).
+ */
 export const getAccess = staffQuery({
   capability: 'checkout',
-  args: { tillId: v.optional(v.id('tills')), loadedRevision: v.optional(v.number()), deviceKey: v.optional(v.string()) },
+  args: {
+    deviceKey: v.optional(v.string()),
+    /** Sent by pages opened before the payments switch went, and not read: refusing them would break a till mid-sale. */
+    tillId: v.optional(v.id('tills')), loadedRevision: v.optional(v.number()),
+  },
   returns: v.object({
     settingsRevision: v.number(), switches: saleSwitches,
     canSell: v.object({ products: v.boolean(), vouchers: v.boolean(), sessionPackages: v.boolean(), mixedPackages: v.boolean(), credit: v.boolean(), memberships: v.boolean() }),
-    paymentsMode, paused: v.boolean(), tillReady: v.boolean(), cutoverRevision: v.union(v.number(), v.null()),
-    /** From the cutover's first pause on: a reopened direct panel checks its earlier instruction. */
-    cutoverStarted: v.boolean(),
+    branches: v.array(v.object({ branchId: v.id('branches'), name: v.string() })),
+    /** This device's till; null until it acknowledges (commerce/tills). A retired one can't take payment. */
+    till: v.union(v.object({ tillId: v.id('tills'), retired: v.boolean() }), v.null()),
   }),
-  handler: async (ctx, { tillId, loadedRevision, deviceKey }) => {
-    const settings = await readCommerceSettings(ctx);
-    const revision = cutoverRevision(settings);
-    const till = revision !== null && revision === loadedRevision && validPaymentDeviceKey(deviceKey)
-      ? await findDevicePaymentTill(ctx, deviceKey) : undefined;
+  handler: async (ctx, { deviceKey }) => {
+    const [settings, branches, till] = await Promise.all([
+      readCommerceSettings(ctx), listBranchesForAccess(ctx, ctx.staff),
+      validPaymentDeviceKey(deviceKey) ? findDevicePaymentTill(ctx, deviceKey) : undefined,
+    ]);
     const allowed = (kind: SaleKind) => {
       const sale = settings.saleSwitches[kind] ?? 'off';
       return sale === 'everyone' || (sale === 'managers' && ctx.staff.capabilities.approve);
@@ -56,11 +64,8 @@ export const getAccess = staffQuery({
         products: allowed('products'), vouchers: allowed('vouchers'),
         sessionPackages: allowed('sessionPackages'), mixedPackages: allowed('mixedPackages'), credit: allowed('credit'), memberships: allowed('memberships'),
       },
-      paymentsMode: settings.paymentsMode,
-      paused: checkoutPaused(settings),
-      cutoverStarted: cutoverStarted(settings),
-      tillReady: revision === null || (till !== undefined && till._id === tillId && till.key === 'payment' && tillAcknowledged(till, revision)),
-      cutoverRevision: revision,
+      branches: branches.filter(branch => branch.state === 'active').map(branch => ({ branchId: branch._id, name: branch.name })),
+      till: till ? { tillId: till._id, retired: till.key !== 'payment' } : null,
     };
   },
 });

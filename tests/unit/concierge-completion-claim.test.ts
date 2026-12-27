@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hasTransactionCompletionClaim } from '../../convex/shared/conciergeCopy';
-import { FALSE_CLAIMS, ORDINARY_TIMES } from './claim-sentences';
+import { hasTransactionCompletionClaim } from '../../convex/shared/completionClaim';
+import { FALSE_CLAIMS, FALSE_CLAIMS_ELSEWHERE, ORDINARY_ELSEWHERE, ORDINARY_TIMES, TAKEN_ELSEWHERE } from './claim-sentences';
 
 describe('hasTransactionCompletionClaim', () => {
 	it.each([
@@ -26,6 +26,8 @@ describe('hasTransactionCompletionClaim', () => {
 		'If you have not received an email, Pool Villa is already booked for Oct 10-12.',
 		'As you have not received it, the villa has already been booked.',
 		...FALSE_CLAIMS,
+		...FALSE_CLAIMS_ELSEWHERE,
+		...TAKEN_ELSEWHERE,
 	])('flags a completion claim: %s', text => {
 		expect(hasTransactionCompletionClaim(text)).toBe(true);
 	});
@@ -49,6 +51,7 @@ describe('hasTransactionCompletionClaim', () => {
 		'Those dates are all booked.',
 		'예약 가능한 날짜를 확인했습니다',
 		...ORDINARY_TIMES,
+		...ORDINARY_ELSEWHERE,
 	])('allows an honest negative or guidance: %s', text => {
 		expect(hasTransactionCompletionClaim(text)).toBe(false);
 	});

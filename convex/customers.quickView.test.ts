@@ -24,9 +24,8 @@ const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000;
 const TODAY = resortTodayIso();
 const day = (days: number) => resortTodayIso(Date.now() + days * DAY);
-const { saleSwitches, paymentsMode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
+const { saleSwitches, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
 void saleSwitches;
-void paymentsMode;
 const COMPANY_WIDE = 'Customers is open to company-wide staff only until customers have branches.';
 
 /** Marks every open bill as one Checkout can't take payment on yet (a coupon to review), for one test. */
@@ -96,7 +95,7 @@ async function setup(options: { credit?: boolean } = {}) {
 	}
 	if (options.credit) {
 		await t.run(ctx => ctx.db.insert('commerceSettings', {
-			key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts',
+			key: 'default', ...resolveCommerceSettings(null),
 			saleSwitches: { products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off', credit: 'everyone' },
 		}));
 	}

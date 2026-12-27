@@ -19,7 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup({ cutover = true } = {}) {
+async function setup() {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-19T04:00:00Z'));
   const t = convexTest(schema, modules);
@@ -31,8 +31,8 @@ async function setup({ cutover = true } = {}) {
     for (const role of ['manager', 'cashier'] as const) await ctx.db.insert('staffGrants', { branchIds: [await seedTestBranch(ctx)],
       role, email: `${role}@example.com`, tokenIdentifier: role, createdAt: now, updatedAt: now, updatedByEmail: 'owner@example.com',
     });
-    if (cutover) await ctx.db.insert('commerceSettings', {
-      key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts',
+    await ctx.db.insert('commerceSettings', {
+      key: 'default', ...resolveCommerceSettings(null),
     });
     const orderId = await ctx.db.insert('orders', {
       status: 'paid', orderNumber: 1, receiptNumber: 100, currency: 'THB', itemCount: 1, hasItems: true,
@@ -157,12 +157,6 @@ it('honors a cashier payment-fix rule allowing direct edits and refuses cashier 
     ...DEFAULT_CASHIER_RULES, key: 'default', paymentFix: 'cashier', revision: 1, updatedAt: Date.now(), updatedByEmail: 'owner@example.com',
   }));
   expect(await cashier.mutation(adjust, amend(orderId))).toMatchObject({ status: 'applied' });
-  expect(await t.run(ctx => ctx.db.query('staffApprovalRequests').first())).toBeNull();
-});
-
-it('keeps the cashier adjustment entry point dormant before payment cutover', async () => {
-  const { t, cashier, orderId } = await setup({ cutover: false });
-  await expect(cashier.mutation(adjust, amend(orderId))).rejects.toMatchObject({ data: { code: 'SALE_SWITCH_OFF' } });
   expect(await t.run(ctx => ctx.db.query('staffApprovalRequests').first())).toBeNull();
 });
 

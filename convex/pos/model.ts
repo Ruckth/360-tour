@@ -1,18 +1,16 @@
 // POS model interface. Implementations stay private; endpoints are never re-exported.
 export { orderLineLinks, sourceLineLinks, activeSourceLink } from './private/lineLinks';
-export { appointmentStockBranch, isOpenOrder, isSettledOrder, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, openOrderCharging } from './private/orderLinks';
-export { assertDeskStayReleased, stayCollectionPanel, reserveDirectStayCollection } from './private/directPanels';
+export { appointmentStockBranch, isSettledOrder, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, openOrderCharging } from './private/orderLinks';
+export { assertDeskStayReleased } from './private/deskStays';
 export { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 export { orderPaymentRecord, receiptPaidBy } from './private/orderLifecycle';
 // W1b-1: one payment claim per bill (a leaf). Admission and finishPaidOrder stay POS-private: exporting
 // them here would make import cycles through bookings and services; POS endpoints import them directly.
-export { assertNoOnlinePayment } from './private/orderPaymentClaim';
 export { assertExistingMoneyFlow } from './private/returnGuards';
 export {
-  ensurePaymentTill, findDevicePaymentTill, findPaymentTill, openPaymentAttempts, patchPaymentTill,
-  paymentTillLabel, paymentTillsAtRevision, readPaymentOrder, retirePaymentTill, tillHasDirectPanels, validPaymentDeviceKey,
+  ensurePaymentTill, findDevicePaymentTill, findPaymentTill, openPaymentAttempts,
+  paymentTillLabel, paymentTills, retirePaymentTill, validPaymentDeviceKey,
 } from './private/tillPayments';
-export { DIRECT_PANEL_STALE_MS, assertInstruction, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled, directPanelsHold, directPanelTill, findDirectPanel, matchesInstruction, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision, linkReceipt, patchDirectPanel, readDirectPanels, receiptRecordsPanel, receiptUsed, registerDirectPanel, settlingPanel, type DirectInstruction, type DirectPanel } from './private/directPanels';
 // The frozen copies behind every receipt and refund paper. Call them in the mutation that records the money, after its own writes.
 export { keepEntryCorrection, keepStayPayment, keepStayRefund, keepVisitPayment, keepVisitRefund } from './private/paperSnapshots';
 export { profitFees } from './private/profitFees';
