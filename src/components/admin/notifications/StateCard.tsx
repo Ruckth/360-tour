@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
+import { useRows } from "./useRows";
 import { totals, useUpcoming, type ComingGuest } from "./useUpcoming";
 import { comingWords, count } from "./words";
 
@@ -24,7 +25,11 @@ const HELD_AT_ONCE = 50;
 const SHOWN = 20;
 
 /** Start, Pause and Stop: what is happening to guest messages now, and what waits. */
-export function StateCard({ state, unsaved }: { state: NotificationState; unsaved: boolean }) {
+export function StateCard({ state, unsaved, own }: {
+  state: NotificationState; unsaved: boolean;
+  /** Runs a change of your own, so that unsaved changes are kept over it. */
+  own: (write: () => Promise<unknown>) => Promise<void>;
+}) {
   // Start, Pause and Stop are the owner's; what waits is decided by whoever sees bookings here.
   const readOnly = !useStaffAccess().capabilities.manageTeam;
   const start = useMutation(api.notifications.settings.start);
@@ -53,7 +58,7 @@ export function StateCard({ state, unsaved }: { state: NotificationState; unsave
     setBusy(true);
     setError("");
     try {
-      await action({ expectedRevision: state.revision });
+      await own(() => action({ expectedRevision: state.revision }));
       refocus.current = true;
       return true;
     } catch (err) {
@@ -208,27 +213,17 @@ function HeldList({ problems, paused, title }: { problems: Problems | undefined;
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const list = useRef<HTMLUListElement>(null);
-  // The row that was decided on: its place gets the keyboard once it is gone.
-  const decided = useRef<number | null>(null);
-  useEffect(() => {
-    if (busy || decided.current === null) return;
-    const rows = list.current?.children;
-    const button = rows?.[Math.min(decided.current, rows.length - 1)]?.querySelector("button");
-    decided.current = null;
-    (button ?? title.current)?.focus();
-  });
+  const { ref: list, onClickCapture, press } = useRows<HTMLUListElement>((problems?.held ?? []).map((job) => job.id), title);
   if (problems === undefined) return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" />Loading waiting messages…</p>;
   const held: Held[] = problems.held;
   if (!held.length) return paused ? <p className="border-t border-border pt-4 text-sm text-muted-foreground">No message is waiting.</p> : null;
   const more = problems.more.held;
 
-  async function choose(ids: Held["id"][], send: boolean, place: number) {
+  async function choose(ids: Held["id"][], send: boolean) {
     setBusy(true);
     setError("");
     try {
       for (let i = 0; i < ids.length; i += HELD_AT_ONCE) await decide({ ids: ids.slice(i, i + HELD_AT_ONCE), send });
-      decided.current = place;
     } catch (err) {
       setError(errorText(err, "That did not work. Try again."));
     } finally {
@@ -242,7 +237,9 @@ function HeldList({ problems, paused, title }: { problems: Problems | undefined;
     const yes = await confirm(send
       ? { title: `Send ${messages}?`, description: "They go to the guests now.", confirmLabel: `Send ${ids.length}`, cancelLabel: "Not now" }
       : { title: `Don't send ${messages}?`, description: "The guests never get them. This can't be undone.", confirmLabel: `Don't send ${ids.length}`, cancelLabel: "Keep them", destructive: true });
-    if (yes) await choose(ids, send, 0);
+    if (!yes) return;
+    press(0);
+    await choose(ids, send);
   }
 
   return (
@@ -254,16 +251,16 @@ function HeldList({ problems, paused, title }: { problems: Problems | undefined;
         <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void chooseAll(false)}>Don&apos;t send {more ? "these" : "any"}</Button>
       </div>
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-      <ul ref={list} className="grid gap-2">
-        {held.map((job, place) => (
-          <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
+      <ul ref={list} onClickCapture={onClickCapture} className="grid gap-2">
+        {held.map((job) => (
+          <li key={job.id} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
             <span className="min-w-0">
               <span className="block break-words font-medium">{job.guestName}</span>
               <span className="text-muted-foreground">{MESSAGE_NAMES[job.message]} · due {staffDateTime(job.at)}</span>
             </span>
             <span className="flex gap-2">
-              {!paused ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Send now: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], true, place)}>Send now</Button> : null}
-              <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Don't send: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], false, place)}>Don&apos;t send</Button>
+              {!paused ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Send now: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], true)}>Send now</Button> : null}
+              <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Don't send: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], false)}>Don&apos;t send</Button>
             </span>
           </li>
         ))}
