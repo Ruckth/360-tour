@@ -5,6 +5,7 @@ import { api, internal } from './_generated/api';
 import schema from './schema';
 import { asTestOwner } from './testing/staff.test-support';
 import { takePayment } from './testing/takePayment.test-support';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const range = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: 'Pool access changes the nightly rate.' };
@@ -14,7 +15,7 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.UTC(2026, 11, 3, 6)
 afterEach(() => { vi.useRealTimers(); });
 
 async function setup(directDiscountPercent = 0) {
-  const t = convexTest(schema, modules);
+  const t = await reportsOn(convexTest(schema, modules));
   const admin = await asTestOwner(t, { emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'owner' });
   const propertyId = await t.run(ctx => ctx.db.insert('properties', {
     slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 20000, currency: 'THB',

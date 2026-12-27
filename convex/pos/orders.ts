@@ -15,7 +15,7 @@ import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, draftExemptVariants, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, orderPaymentRecord, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
+import { correctionPreviewBlocker, draftExemptVariants, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
@@ -23,6 +23,7 @@ import { MAX_ORDER_REFUNDS, lineDepositSurplus, lineNet, orderTitle, roundMoney 
 import { cameBack, returnedBackfilled } from './private/returnedOrders';
 import { isWalkInLine, orderRefundTotal, orderRefundView, orderRefunds } from './private/orderRefunds';
 import { COMMERCE_LIMITS } from '../shared/commerce/caps';
+import { orderPaymentRecord } from '../shared/tenderProjection';
 import { type OrderPromotionView } from '../shared/posCoupons';
 import { usesExpandedTargets } from '../shared/guestCouponScope';
 import { MAX_STAY_ROWS } from '../bookings/model';

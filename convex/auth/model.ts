@@ -1,9 +1,9 @@
 /** Public registration seam: maintenance first, then trust, then per-record handler policy. */
-import { customAction, customCtx, customMutation, customQuery } from 'convex-helpers/server/customFunctions';
+import { customAction, customCtx, customMutation, customQuery, NoOp, type Customization } from 'convex-helpers/server/customFunctions';
 import type { HttpActionBuilder } from 'convex/server';
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, v, type PropertyValidators } from 'convex/values';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
-import { action as rawAction, httpAction as rawHttpAction, mutation as rawMutation, query as rawQuery } from '../_generated/server';
+import { action as rawAction, httpAction as rawHttpAction, internalMutation as rawInternalMutation, mutation as rawMutation, query as rawQuery } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
 import { maintenancePaused } from '../lib/maintenance';
 import { requireMarketingPermission } from './private/marketingAccess';
@@ -15,11 +15,12 @@ import { seenOnArg } from '../shared/customerToday';
 import { requireGuestToken } from './private/guestSession';
 import { requirePartner } from './private/partnerAccess';
 import { requireCustomerFeature, requireCustomerPermission, requireDeskOrList, type CustomerFeature, type CustomerRequirement } from './private/customerAccess';
+import { watchReportSources } from './private/reportSources';
 import type { CustomerPermission } from '../shared/customerPermissions';
 
 
 // Never re-export raw public builders through this seam.
-export { internalAction, internalMutation, internalQuery } from '../_generated/server';
+export { internalAction, internalQuery } from '../_generated/server';
 export type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 export { maintenancePaused } from '../lib/maintenance';
 function operational() {
@@ -27,6 +28,20 @@ function operational() {
     throw new ConvexError({ code: 'MAINTENANCE', message: 'The resort is temporarily unavailable for maintenance. Please try again shortly.' });
   }
 }
+
+/** Every mutation, also an internal one, keeps the stored report rows with what it wrote (private/reportSources). Its `ctx` is otherwise what `access` gives. */
+function writing<Args extends PropertyValidators, Added extends Record<string, unknown>, Made extends Record<string, unknown>, Extra extends Record<string, unknown>>(
+  access: Customization<MutationCtx, Args, Added, Made, Extra>,
+): Customization<MutationCtx, Args, Added & { db: MutationCtx['db'] }, Made, Extra> {
+  return {
+    args: access.args,
+    input: async (ctx, args, extra) => {
+      const added = await access.input(ctx, args, extra), { db, remake } = watchReportSources(ctx);
+      return { ctx: { ...added.ctx, db }, args: added.args, onSuccess: remake };
+    },
+  };
+}
+export const internalMutation = customMutation(rawInternalMutation, writing(NoOp));
 
 type IdentityCtx = QueryCtx | MutationCtx | ActionCtx;
 const publicAccess = customCtx((_ctx: IdentityCtx, { reason }: { reason: string }) => {
@@ -36,7 +51,7 @@ const publicAccess = customCtx((_ctx: IdentityCtx, { reason }: { reason: string 
 });
 /** Anonymous and capability-link endpoints must explain their public contract at registration. */
 export const publicQuery = customQuery(rawQuery, publicAccess);
-export const publicMutation = customMutation(rawMutation, publicAccess);
+export const publicMutation = customMutation(rawMutation, writing(publicAccess));
 export const publicAction = customAction(rawAction, publicAccess);
 
 const authenticatedAccess = customCtx(async (ctx: IdentityCtx) => {
@@ -47,7 +62,7 @@ const authenticatedAccess = customCtx(async (ctx: IdentityCtx) => {
 });
 /** Clerk identity alone: invitation claims and self-owned records do not require a staff grant. */
 export const authenticatedQuery = customQuery(rawQuery, authenticatedAccess);
-export const authenticatedMutation = customMutation(rawMutation, authenticatedAccess);
+export const authenticatedMutation = customMutation(rawMutation, writing(authenticatedAccess));
 export const authenticatedAction = customAction(rawAction, authenticatedAccess);
 
 const adminAccess = customCtx(async (ctx: IdentityCtx) => {
@@ -56,7 +71,7 @@ const adminAccess = customCtx(async (ctx: IdentityCtx) => {
   return await requireOperationsContext(ctx);
 });
 export const adminQuery = customQuery(rawQuery, adminAccess);
-export const adminMutation = customMutation(rawMutation, adminAccess);
+export const adminMutation = customMutation(rawMutation, writing(adminAccess));
 export const adminAction = customAction(rawAction, adminAccess);
 
 const staffAccess = customCtx(async (ctx: IdentityCtx, { capability, scope }: { capability: StaffCapability; scope?: 'selectedBranch' }) => {
@@ -64,7 +79,7 @@ const staffAccess = customCtx(async (ctx: IdentityCtx, { capability, scope }: { 
   return { staff: await requireStaff(ctx, capability, scope) };
 });
 export const staffQuery = customQuery(rawQuery, staffAccess);
-export const staffMutation = customMutation(rawMutation, staffAccess);
+export const staffMutation = customMutation(rawMutation, writing(staffAccess));
 export const staffAction = customAction(rawAction, staffAccess);
 
 // Customer visit page: the page's switch, then `feature`'s own (health, tax), then the person's list.
@@ -79,7 +94,7 @@ const customerStaffOf = async (ctx: QueryCtx | MutationCtx, { permission, featur
 export const customerQuery = customQuery(rawQuery, {
   args: seenOnArg, input: async (ctx: QueryCtx, _args, needs: CustomerNeeds) => ({ ctx: await customerStaffOf(ctx, needs), args: {} }),
 });
-export const customerMutation = customMutation(rawMutation, customCtx(customerStaffOf));
+export const customerMutation = customMutation(rawMutation, writing(customCtx(customerStaffOf)));
 
 // Customer endpoints from before the visit page: `capability` for people without their own list, exactly
 // as staffQuery; `permission` from the list for people with one. It never says which customer: handlers
@@ -93,7 +108,7 @@ const deskCustomerStaff = async (ctx: QueryCtx | MutationCtx, { capability, perm
 export const deskCustomerQuery = customQuery(rawQuery, {
   args: seenOnArg, input: async (ctx: QueryCtx, _args, needs: DeskCustomerNeeds) => ({ ctx: await deskCustomerStaff(ctx, needs), args: {} }),
 });
-export const deskCustomerMutation = customMutation(rawMutation, customCtx(deskCustomerStaff));
+export const deskCustomerMutation = customMutation(rawMutation, writing(customCtx(deskCustomerStaff)));
 
 // Marketing grants are independent of desk roles. Never require a staff grant here.
 const marketingContext = customCtx(async (ctx: QueryCtx | MutationCtx, { permission }: { permission: MarketingPermission }) => {
@@ -101,7 +116,7 @@ const marketingContext = customCtx(async (ctx: QueryCtx | MutationCtx, { permiss
   return { marketing: await requireMarketingPermission(ctx, permission) };
 });
 export const marketingQuery = customQuery(rawQuery, marketingContext);
-export const marketingMutation = customMutation(rawMutation, marketingContext);
+export const marketingMutation = customMutation(rawMutation, writing(marketingContext));
 
 // An outside partner's own sign-in, never a staff or marketing grant. `ctx.partner`
 // is the only partner a portal endpoint may read or change; none takes a partner id from the browser.
@@ -110,7 +125,7 @@ const partnerContext = customCtx(async (ctx: QueryCtx | MutationCtx) => {
   return { partner: await requirePartner(ctx) };
 });
 export const partnerQuery = customQuery(rawQuery, partnerContext);
-export const partnerMutation = customMutation(rawMutation, partnerContext);
+export const partnerMutation = customMutation(rawMutation, writing(partnerContext));
 
 const guestAccess = {
   // Missing optional credentials still fail with INVALID_GUEST_TOKEN, in the transaction.
@@ -122,7 +137,7 @@ const guestAccess = {
   },
 };
 export const guestQuery = customQuery(rawQuery, guestAccess);
-export const guestMutation = customMutation(rawMutation, guestAccess);
+export const guestMutation = customMutation(rawMutation, writing(guestAccess));
 
 const deviceAccess = {
   args: { token: v.string() },
@@ -135,7 +150,7 @@ const deviceAccess = {
   },
 };
 export const deviceQuery = customQuery(rawQuery, deviceAccess);
-export const deviceMutation = customMutation(rawMutation, deviceAccess);
+export const deviceMutation = customMutation(rawMutation, writing(deviceAccess));
 
 export const httpAction: HttpActionBuilder = handler => rawHttpAction((ctx, request) =>
   maintenancePaused()

@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { includedVat, isExemptSaleContent, isLineVatExempt, lineAppliedDeposit, lineDepositSurplus, lineExemptAmount, lineNet, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { receiptVat } from '../../shared/commerce/vat';
+import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { readBudget } from '../../lib/readBudget';
 import { isOpenOrder } from './orderLinks';
 import { orderLines } from './orderLines';
@@ -92,22 +93,6 @@ export function externalOrderPayments(payments: readonly Doc<'orderPayments'>[])
 
 export function voucherOrderPayments(payments: readonly Doc<'orderPayments'>[]) {
 	return payments.filter(payment => payment.method === 'voucher');
-}
-
-/** Tender corrections replace the external methods. Voucher spend keeps its sale-time identity and amount. */
-export function orderPaymentRecord(order: Doc<'orders'>, payments: readonly Doc<'orderPayments'>[]) {
-	const allTenders = payments.map(payment => payment.method === 'voucher'
-		? { method: payment.method, amount: payment.amount, voucherId: payment.voucherId }
-		: { method: payment.method, amount: payment.amount, ...(payment.received !== undefined ? { received: payment.received } : {}) });
-	const tenders = order.amendedTenders ?? allTenders.filter(tender => tender.method !== 'voucher');
-	const voucherTenders = allTenders.filter(tender => tender.method === 'voucher');
-	return {
-		effectiveAt: order.paymentEffectiveAt ?? order.paidAt ?? null,
-		// Reporting and external refund defaults consume the external column.
-		tenders,
-		...(voucherTenders.length ? { allTenders: order.amendedTenders ? [...tenders, ...voucherTenders] : allTenders } : {}),
-		customer: order.amendedCustomer !== undefined ? order.amendedCustomer : (order.customerSnapshot ?? null)
-	};
 }
 
 /**

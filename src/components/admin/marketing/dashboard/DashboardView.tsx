@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { EmptyState, pluralize } from "../../admin-bulk";
+import { healthNotes, NOT_READY } from "../../report-health";
 import { useMarketingAccess } from "../MarketingAccess";
 import { Callout, FirstRunEmpty } from "../MarketingBits";
 import { formatDateRange } from "@/shared/format";
@@ -285,13 +286,13 @@ export function DashboardView({
   const report = state.status === "ready" ? state.report : null;
   // A property that isn't in this read (it was removed) falls back to All properties.
   const propertyFilter = report?.properties.some((x) => x.id === property) ? property : "all";
-  const p = useMemo(() => (report ? prepareReport(report, { property: propertyFilter, touch }) : null), [report, propertyFilter, touch]);
+  const p = useMemo(() => (report?.health.ready ? prepareReport(report, { property: propertyFilter, touch }) : null), [report, propertyFilter, touch]);
   const totals = useMemo(() => (p ? businessTotals(p) : null), [p]);
   // Each figure against the same number of days just before (headline figures only: a second full read).
   // A range reaching today compares both periods through yesterday, so no part day meets a whole one.
   const compared = useMemo(() => (report ? comparisonWindow(report.from, report.to, today) : null), [report, today]);
   const prior = previous && report && compared && previous.basis === report.basis && previous.from === compared.previous.from && previous.to === compared.previous.to ? previous : undefined;
-  const comparable = !!prior && !!report && !report.truncated && !prior.truncated;
+  const comparable = !!prior && !!report && !report.truncated && !prior.truncated && prior.health.ready;
   const changes = useMemo(() => {
     if (!comparable || !report || !compared || !prior || !p || !totals) return undefined;
     const filters = { property: propertyFilter, touch };
@@ -325,7 +326,7 @@ export function DashboardView({
   // event, visit or spend. A cut-short read is unknown, never empty.
   const noSetup = !!report && report.campaigns.length === 0 && report.links.length === 0;
   const activity = !!report && (report.sales.length > 0 || report.events.length > 0 || report.sessions.some((row) => row.count > 0) || report.spend.length > 0);
-  const emptyWithoutSetup = noSetup && !activity && !report?.truncated;
+  const emptyWithoutSetup = !!p && noSetup && !activity && !report?.truncated;
   // Spend with no sales yet is a result too (ROAS 0×), not an empty range.
   const emptyRange = !!p && !emptyWithoutSetup && p.lines.length === 0 && p.sessions.tracked === 0 && p.spend.size === 0;
   const spendCampaigns = (spendFor ?? [])
@@ -409,6 +410,7 @@ export function DashboardView({
           <span aria-hidden className={cn("size-1.5 rounded-full", busy ? "motion-safe:animate-pulse bg-amber-500" : "bg-emerald-500")} />
           {busy ? "Updating… · showing previous figures" : `Updated ${staffDateTime(report.asOf)}`}
         </span>
+        {report.health.checkedAt !== undefined ? <span title="Compared with the receipts, stays and visits of the last 35 days">Checked {staffDateTime(report.health.checkedAt)}</span> : null}
         {propertyFilter !== "all" ? (
           <>
             <span>{propertyName}</span>
@@ -445,6 +447,12 @@ export function DashboardView({
         >
           {state.message} Bookings and payments aren’t affected; only this report failed to load.
         </Callout>
+      </Card>
+    );
+  else if (report && !p)
+    body = (
+      <Card>
+        <EmptyState action={<Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={busy}>Check again</Button>}><strong className="font-medium text-foreground">{NOT_READY.title}.</strong> {NOT_READY.text}</EmptyState>
       </Card>
     );
   else if (emptyWithoutSetup)
@@ -546,6 +554,15 @@ export function DashboardView({
       key: "truncated", title: "These figures are incomplete", warning: true,
       node: <Callout tone="warning" role="status" title="These figures are incomplete">This range has more sales than one read can cover, so some are missing. Choose fewer days to see complete figures.</Callout>,
     }] : []),
+    ...(report ? healthNotes(report.health) : []).map(({ key, title, text, lines, warning }) => ({
+      key, title, warning,
+      node: (
+        <Callout tone={warning ? "warning" : "info"} role="status" title={title}>
+          {text}
+          {lines ? <ul className="mt-1 grid gap-0.5 tabular-nums">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
+        </Callout>
+      ),
+    })),
     ...(trackingSetup && request.basis !== "cash" ? [{ key: "setup", title: "No campaigns or links yet", node: trackingSetup }] : []),
     ...(nonThb ? [{
       key: "currency", title: `${pluralize(nonThb, "sale")} in another currency left out`,

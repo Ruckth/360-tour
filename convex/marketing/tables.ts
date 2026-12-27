@@ -8,6 +8,8 @@ import { partValidator, payeeValidator, stageValidator } from '../shared/referra
 import { checkValidator, payeeKind, withholdingValidator } from '../shared/affiliateStatements';
 import { partnerLocale, partnerPayee, partnerPayoutMethod } from '../shared/partnerPayout';
 import { inviteCategory, newGuestRule } from '../shared/inviteOffers';
+import { storedPaymentMethod } from '../shared/financeValidators';
+import { reportGapSource, storedSaleValidator } from '../shared/marketingReport';
 
 // Owned by marketing; assembled only by convex/schema.ts.
 export const marketingTables = {
@@ -483,5 +485,49 @@ export const marketingTables = {
 		order: v.number(),
 		updatedAt: v.number(),
 		updatedByEmail: v.string()
-	}).index('by_order', ['order'])
+	}).index('by_order', ['order']),
+
+	/**
+	 * The Marketing report's reading of the sales: one row per sale for each day it is counted on, so any range is one
+	 * read. Made from the bill, stay or visit in the mutation that changes it (auth/private/reportSources,
+	 * marketing/private/reportRows) and never adjusted: the money records stay the only truth. Nothing else reads it.
+	 */
+	reportSales: defineTable({
+		sourceId: v.union(v.id('orders'), v.id('bookings'), v.id('appointments')),
+		day: v.string(),
+		/** The day the sale itself counts on (`ReportSale.createdDay`), the same on all its rows. */
+		createdDay: v.string(),
+		/** The whole sale to date, the same on all its rows. Absent: in another currency, so only counted as left out. */
+		sale: v.optional(storedSaleValidator),
+		/** What came in or went out on this day. */
+		moves: v.array(v.object({ kind: v.union(v.literal('payment'), v.literal('refund')), method: storedPaymentMethod, amount: v.number() })),
+		/** On one row of a stay paid for after a recorded visit: the day that visit began. */
+		visitDay: v.optional(v.string())
+	}).index('by_sourceId', ['sourceId']).index('by_day', ['day']).index('by_visitDay', ['visitDay']),
+
+	/** What still has to be made again: sources waiting for the job (`waiting`), or one that could not be made (`failed`), which the reports name until it is. */
+	reportGaps: defineTable({
+		waiting: v.optional(v.array(reportGapSource)),
+		failed: v.optional(v.union(v.id('orders'), v.id('bookings'), v.id('appointments')))
+	}).index('by_failed', ['failed']),
+
+	/** What the nightly check found different from the records and put right. Shown for 30 days, then deleted. */
+	reportFixes: defineTable({
+		sourceId: v.union(v.id('orders'), v.id('bookings'), v.id('appointments')),
+		/** Whose figures were different. */
+		report: v.union(v.literal('marketing'), v.literal('missingSeller')),
+		/** Net money of the sale, or what was left on its lines without a seller, before and after. */
+		was: v.number(), now: v.number(),
+		at: v.number()
+	}).index('by_report_and_at', ['report', 'at']),
+
+	/** One row: whether every record has its report rows (`rules` is shared/reportSources REPORT_RULES), and how far the nightly check is. */
+	reportState: defineTable({
+		rules: v.number(),
+		filledAt: v.optional(v.number()),
+		fillStartedAt: v.optional(v.number()),
+		checkedAt: v.optional(v.number()),
+		/** Where the check of older records goes on. */
+		older: v.optional(v.object({ table: v.union(v.literal('orders'), v.literal('bookings'), v.literal('appointments')), after: v.number() }))
+	})
 };

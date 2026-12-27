@@ -93,7 +93,7 @@ songkran.redemptions = [
 ];
 const refusals = { since: "2026-11-22", total: 7, byProblem: [{ problem: "min_nights" as const, count: 4 }, { problem: "expired" as const, count: 2 }, { problem: "wrong_property" as const, count: 1 }, { problem: "coupon_worse" as const, count: 3 }], bySurface: [{ surface: "booking" as const, count: 6 }, { surface: "admin_booking" as const, count: 1 }] };
 const net: CouponNet = {
-  status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: false,
+  status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: false, ready: true, behind: 0,
   rows: [
     { couponId: songkran._id, paidStays: 10, net: 18_450_000 },
     { couponId: "spa500" as Id<"coupons">, paidStays: 9, net: 2_360_000 },
