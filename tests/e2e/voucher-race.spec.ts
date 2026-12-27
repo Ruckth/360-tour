@@ -1,8 +1,7 @@
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
-import { resortTodayIso } from '../../convex/shared/time';
-import { localBackendAs } from './backend';
 import { expect, test } from './fixtures';
+import { settlePaymentAttempt, till } from './race-tills';
 
 /*
  * Four tills spend one gift voucher in the same moment, on a real Convex backend (the unit tests run one write at a
@@ -11,31 +10,6 @@ import { expect, test } from './fixtures';
  */
 
 const baht = (amount: number) => amount * 100;
-const { startPaymentAttempt } = api.pos.commands.startPaymentAttempt;
-const { settlePaymentAttempt } = api.pos.commands.settleOrder;
-
-const signedIn = (role: 'OWNER' | 'CASHIER') => {
-  const client = localBackendAs(role) ?? localBackendAs('OWNER');
-  if (!client) throw new Error('This spec needs the integration backend’s own admin key.');
-  return client;
-};
-
-/** One device at the desk: its own connection, till and browser tab. */
-async function till(role: 'OWNER' | 'CASHIER', name: string) {
-  const backend = signedIn(role), deviceKey = `voucher-race-device-${name}-${crypto.randomUUID()}`, tabKey = `voucher-race-tab-${name}-${crypto.randomUUID()}`;
-  const { tillId } = await backend.mutation(api.commerce.tills.acknowledge, { deviceKey });
-  const start = async (orderId: Id<'orders'>, funding: { voucherId: Id<'vouchers'>; paid: number } | null) => {
-    const { order, totals } = (await backend.query(api.pos.orders.getOrder, { orderId }))!;
-    const started = await backend.mutation(startPaymentAttempt, {
-      orderId, tillId, tabKey, load: { tillId, deviceKey }, clientKey: crypto.randomUUID(), expectedRevision: order.revision, expectedDue: totals.due,
-      businessDate: resortTodayIso(), customers: [], vouchers: funding ? [{ ...funding, goodwill: 0 }] : [],
-      legs: funding ? [] : [{ key: 'cash', method: 'cash', amount: totals.due }],
-    });
-    if (started.status !== 'ready') throw new Error(`The payment did not start: ${JSON.stringify(started)}`);
-    return { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId, tabKey };
-  };
-  return { backend, load: { tillId, deviceKey }, start };
-}
 
 test('four tills at once can’t spend one voucher twice', async () => {
   test.setTimeout(90_000);

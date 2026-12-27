@@ -404,6 +404,8 @@ export async function prepareCommercePayment(
     }
     const state = usedGrants.get(grantId) ?? { grant, paid: grant.paidUnits, goodwill: grant.goodwillUnits, uses: [] };
     const before = { paid: state.paid, goodwill: state.goodwill };
+    // Another till, or another visit on this bill, took the last one.
+    if (before.paid + before.goodwill < 1) paymentError('coverage_changed', 'No session is left for this visit. Take the session off, then take payment.');
     const taken = splitBenefitUse(before, 1);
     state.paid -= taken.paid;
     state.goodwill -= taken.goodwill;

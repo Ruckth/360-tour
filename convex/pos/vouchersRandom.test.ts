@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { ConvexError } from 'convex/values';
 import { afterEach, expect, it, vi } from 'vitest';
+import { seededRandom } from '../../tests/support/random';
 import { NOON, voucherDesk } from '../../tests/support/voucher-desk-fixture';
 import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -14,17 +15,8 @@ import { resortTodayIso } from '../shared/time';
 const DAY = 86_400_000, STEPS = 60;
 afterEach(() => { vi.useRealTimers(); });
 
-/** Numbers that repeat for a seed (mulberry32). */
-const random = (seed: number) => () => {
-  seed = (seed + 0x6D2B79F5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
 it.each([11, 24, 42, 52])('keeps every satang through random steps (seed %i)', async seed => {
-  const next = random(seed), int = (min: number, max: number) => min + Math.floor(next() * (max - min + 1));
-  const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)];
+  const { next, int, pick } = seededRandom(seed);
   const s = await voucherDesk();
   const all = <T extends 'vouchers' | 'voucherEntries' | 'orderLines' | 'orders'>(table: T) => s.t.run(ctx => ctx.db.query(table).collect()) as Promise<Doc<T>[]>;
   let now = NOON, cash = 0;

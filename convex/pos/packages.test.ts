@@ -167,6 +167,25 @@ describe('using a session', () => {
     expect(await s.grant(grantId)).toMatchObject({ paidUnits: 0, used: 2 });
   });
 
+  it('refuses the last step when another bill took the last session meanwhile, and says so', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { grantId } = await s.sellPackage(mia, { price: 1_000_00, contents: [{ kind: 'session', units: 1, serviceIds: [s.services.thai], durationMins: [60] }] });
+    const bills = [await s.visitBill(await s.visit(mia)), await s.visitBill(await s.visit(mia))];
+    for (const { lineId } of bills) await s.use(lineId, grantId);
+    // Both payments start while the session is still there.
+    const started = [await s.start(bills[0].orderId), await s.start(bills[1].orderId)];
+    const settle = async (payment: (typeof started)[number]) => {
+      if (payment.status !== 'ready') throw new Error(JSON.stringify(payment));
+      const { attemptId, ownerRevision } = payment.attempt;
+      return await s.owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, { attemptId, ownerRevision, tillId: s.tillId, tabKey: 'test-payment-tab-voucher-a' });
+    };
+    expect(await settle(started[0])).toMatchObject({ status: 'settled' });
+    expect(await settle(started[1])).toMatchObject({ status: 'refused', code: 'coverage_changed', message: expect.stringContaining('No session is left') });
+    expect(await s.grant(grantId)).toMatchObject({ used: 1, paidUnits: 0 });
+    expect((await s.visitRow(bills[1].appointmentId)).coverage).toBeUndefined();
+  });
+
   it('is for the services and lengths sold, at the branch that sold it, for its own guest', async () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia'), noi = await s.guest('Noi');
