@@ -10,13 +10,15 @@ import type { Id, TableNames } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import { watchReportSources } from './auth/private/reportSources';
 import { MAX_BATCH_DELETE } from './bookings/private/stays';
+import { reportHealth } from './marketing/model';
+import { readServiceFinanceFacts } from './marketing/private/serviceFinanceFacts';
 import { readMarketingReport } from './marketing/reportRead';
 import schema from './schema';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { NOON, visitWorld } from './testing/customerVisit.test-support';
 import { expectStoredRows } from './testing/reportCompare.test-support';
 import { makeWaiting, reportsOn } from './testing/reports.test-support';
-import { REPORT_RULES, REPORT_TABLES, REPORT_TABLE_NAMES } from './shared/reportSources';
+import { PROFIT_RULES, REPORT_RULES, REPORT_TABLES, REPORT_TABLE_NAMES } from './shared/reportSources';
 
 const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000, reports = internal.marketing.reportRows;
@@ -37,6 +39,14 @@ const stay = async (ctx: MutationCtx, amount = 900, more: Record<string, unknown
   if (amount) await insertRow(ctx, 'bookingPayments', { bookingId, amount, origin: 'manual', ...at });
   return bookingId;
 };
+/** A visit that took place and was paid, `ago` days before now. */
+const delivered = async (ctx: MutationCtx, more: Record<string, unknown> = {}, ago = 1) => {
+  const end = NOON - ago * DAY, id = await insertRow(ctx, 'appointments', { serviceNameSnapshot: 'Massage', guestName: 'Someone Private', status: 'completed', paymentStatus: 'paid', currency: 'THB', price: 10_700, amountPaid: 10_700, amountRefunded: 0,
+    start: end - 3_600_000, end, paidAt: end, confirmationCode: 'SPA1', ...more });
+  await insertRow(ctx, 'appointmentPayments', { ...at, appointmentId: id, amount: 10_700, effectiveAt: end, recordedAt: end });
+  return id;
+};
+const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
 const world = async (limits?: Parameters<typeof visitWorld>[1]) => { const made = await visitWorld(modules, limits); await reportsOn(made.t); return made; };
 type World = Awaited<ReturnType<typeof world>>;
 const all = <T extends TableNames>(t: World['t'], table: T) => t.run(ctx => ctx.db.query(table).collect());
@@ -160,7 +170,6 @@ describe('a change is followed', () => {
       await remake();
     });
     expect(await raw.run(ctx => ctx.db.query('reportSales').collect())).toEqual([]);
-    const { reportHealth } = await import('./marketing/model');
     expect(await raw.run(ctx => reportHealth(ctx, 'marketing', true))).toMatchObject({ ready: true, updating: 60, late: [] });
     await makeWaiting(t);
     expect(await raw.run(ctx => reportHealth(ctx, 'marketing', true))).toMatchObject({ updating: 0 });
@@ -192,7 +201,6 @@ describe('when rows can’t be made', () => {
       for (let index = 0; index < 30; index++) await ctx.db.insert('reportGaps', { failed: await stay(ctx, 0) });
       for (let index = 0; index < 3; index++) await ctx.db.insert('reportGaps', { failed: (await bill(ctx, 500, { orderNumber: 40 + index })).orderId });
     });
-    const { reportHealth } = await import('./marketing/model');
     const [marketing, month] = await t.run(ctx => Promise.all([reportHealth(ctx, 'marketing', true), reportHealth(ctx, 'missingSeller', true)]));
     expect(marketing.late).toHaveLength(33);
     expect(marketing.late.filter(sale => sale.title)).toHaveLength(20);
@@ -276,6 +284,68 @@ describe('the largest bulk edits, within Convex’s own limits', () => {
       await remake();
     });
     expect((await raw.run(ctx => ctx.db.query('reportGaps').collect())).map(gap => gap.waiting?.length)).toEqual([1000, 500]);
+  });
+});
+
+describe('Profitability among the other reports', () => {
+  const profit = (t: World['t']) => t.run(ctx => readServiceFinanceFacts(ctx, '2026-10-01', NOVEMBER.to, true));
+
+  it('makes a visit’s lines and its guest’s days again by the job when many change at once', async () => {
+    const { t, customerId } = await world();
+    const ids = await t.run(async ctx => { const made: Id<'appointments'>[] = []; for (let ago = 1; ago <= 20; ago++) made.push(await delivered(ctx, { attendeeId: customerId }, ago)); return made; });
+    await t.withIdentity({}).run(async ctx => {
+      const { db, remake } = watchReportSources(ctx as MutationCtx);
+      for (const id of ids) await db.patch(id, { price: 21_400 });
+      await remake();
+    });
+    // Never short without a word: the figures are the old ones, and the report says they are being updated.
+    const waiting = await profit(t);
+    expect(waiting.health).toMatchObject({ ready: true, updating: 20 });
+    expect(waiting.lines.reduce((sum, line) => sum + line.revenue, 0)).toBe(20 * 10_000);
+    await makeWaiting(t);
+    await expectStoredRows(t, 'after the job');
+    const after = await profit(t);
+    expect(after.health).toMatchObject({ updating: 0, late: [] });
+    expect(after.customers).toMatchObject([{ lifetime: 20 * 20_000, firstDay: '2026-10-21' }]);
+  });
+
+  it('names a visit it can’t work out, on this report only, and stops once that is right', async () => {
+    const { t } = await world();
+    const costScheduleId = await t.run(ctx => insertRow(ctx, 'serviceCostSchedules', {}));
+    const cost = (await t.run(ctx => ctx.db.get(costScheduleId)))!;
+    await t.withIdentity({}).run(ctx => ctx.db.delete(costScheduleId));
+    const id = await t.run(ctx => delivered(ctx, { costScheduleId }));
+    expect((await profit(t)).health).toMatchObject({ ready: true, late: [{ title: 'Massage' }] });
+    expect((await t.run(ctx => reportHealth(ctx, 'marketing', true))).late).toEqual([]);
+    expect(JSON.stringify(errors.mock.calls)).not.toContain('Private');
+    const again = await t.withIdentity({}).run(ctx => ctx.db.insert('serviceCostSchedules', omit(cost, ['_id', '_creationTime'])));
+    await t.run(ctx => ctx.db.patch(id, { costScheduleId: again }));
+    expect(await profit(t)).toMatchObject({ health: { late: [] }, lines: [{ kind: 'Service', revenue: 10_000 }] });
+  });
+
+  it('is filled by itself after the update while Marketing keeps its figures', async () => {
+    const { t, owner, customerId } = await visitWorld(modules);
+    await t.run(async ctx => { for (let ago = 1; ago <= 40; ago++) await delivered(ctx, { attendeeId: customerId }, ago); });
+    // As the update before left it: complete, and nothing known of Profitability.
+    for (const table of ['appointments'] as const) for (const { _id } of await all(t, table)) await t.mutation(reports.remake, { sources: [_id] });
+    await t.run(async ctx => {
+      for (const table of ['profitLines', 'customerSpaHistory'] as const) for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+      await ctx.db.insert('reportState', { rules: REPORT_RULES, filledAt: 1 });
+    });
+    const marketing = () => owner.query(api.marketing.report.getReport, { ...NOVEMBER, basis: 'cash' }), open = () => owner.mutation(api.marketing.profitViews.openView, { ...NOVEMBER, refresh: true });
+    const before = await marketing();
+    expect(before.health.ready).toBe(true);
+    expect(await open()).toBeNull();
+    await t.mutation(reports.check, {});
+    await t.mutation(reports.fill, {});
+    // Half done: this one still waits, the other never does.
+    expect(await open()).toBeNull();
+    expect(await marketing()).toEqual(before);
+    for (let round = 0; round < 60; round++) { await new Promise(resolve => { setTimeout(resolve, 0); }); await t.finishInProgressScheduledFunctions(); }
+    expect((await all(t, 'reportState'))[0]).toMatchObject({ rules: REPORT_RULES, profitRules: PROFIT_RULES });
+    await expectStoredRows(t, 'filled');
+    expect(await open()).not.toBeNull();
+    expect(await marketing()).toEqual(before);
   });
 });
 
@@ -375,6 +445,27 @@ describe('the nightly check', () => {
     expect((await read()).fixes).toEqual([]);
     await t.mutation(reports.check, {});
     expect(await all(t, 'reportFixes')).toEqual([]);
+  });
+
+  it('puts Profitability right too: a price changed in the dashboard, a lost row and a visit that is gone', async () => {
+    const { t, owner, customerId } = await world();
+    const [dearer, lost, gone] = await t.run(async ctx => [await delivered(ctx, { attendeeId: customerId, confirmationCode: 'SPA1' }), await delivered(ctx, { attendeeId: customerId }, 2), await delivered(ctx, { attendeeId: customerId }, 3)]);
+    await t.withIdentity({}).run(async ctx => {
+      await ctx.db.patch(dearer, { price: 21_400 });
+      await ctx.db.delete((await ctx.db.query('profitLines').withIndex('by_sourceId', q => q.eq('sourceId', lost)).first())!._id);
+      await ctx.db.delete(gone);
+    });
+    await night(t);
+    await expectStoredRows(t, 'after the night');
+    const fixes = (await all(t, 'reportFixes')).filter(row => row.report === 'profit').map(({ sourceId, was, now }) => ({ sourceId, was, now }));
+    expect(fixes).toHaveLength(3);
+    expect(fixes).toEqual(expect.arrayContaining([{ sourceId: dearer, was: 10_000, now: 20_000 }, { sourceId: lost, was: 0, now: 10_000 }, { sourceId: gone, was: 10_000, now: 0 }]));
+    const [{ days }] = await all(t, 'customerSpaHistory');
+    expect(days).toEqual([{ day: '2026-11-08', amount: 10_000, paid: true }, { day: '2026-11-09', amount: 20_000, paid: true }]);
+    const read = await t.run(ctx => readServiceFinanceFacts(ctx, NOVEMBER.from, NOVEMBER.to, true));
+    expect(read.health.fixes).toHaveLength(3);
+    // Said on this report only: Marketing counts the payments, which are as they were.
+    expect((await owner.query(api.marketing.report.getReport, { ...NOVEMBER, basis: 'cash' })).health.fixes.map(({ was, now }) => [was, now])).not.toContainEqual([0, 10_000]);
   });
 
   it('finds a stored sale whose record is gone, and an old one in its turn', async () => {

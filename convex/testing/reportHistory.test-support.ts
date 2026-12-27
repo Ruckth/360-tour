@@ -25,11 +25,11 @@ import { takePayment, testTill } from './takePayment.test-support';
  *
  * `visits` is the same resort seen from the spa, for Profitability: visits finished and taken back, on another day or
  * by another therapist; deposits, final prices and fees; packages sold, used, taken off a visit and used again;
- * who came, told later or changed; costs entered for one visit or from a past day on; commission rules.
+ * the visit then paid in money, days before it or after; who came, told later or changed; costs entered for one visit or from a past day on; commission rules.
  */
 const FIRST = '2026-11-02', DAYS = 55, STEPS = 120;
 export type Focus = 'sales' | 'visits';
-const NEEDED: Record<Focus, Record<string, number>> = { sales: { sales: 300, missing: 20 }, visits: { lines: 250, new: 25, refunds: 20, packages: 8, commissions: 25 } };
+const NEEDED: Record<Focus, Record<string, number>> = { sales: { sales: 300, missing: 20 }, visits: { lines: 250, new: 25, refunds: 20, packages: 8, commissions: 25, early: 2, late: 2, months: 0 } };
 /** Of the steps above, those that touch a visit. */
 const WITH_VISITS = ['sell', 'pay with a voucher', 'refund a line', 'correct a payment', 'void a bill', 'void as never received', 'book a visit', 'pay a visit', 'pay a visit on a bill', 'refund a visit', 'correct a visit payment', 'link a paid line', 'unlink a paid line', 'merge customers', 'sell a gift voucher'];
 const commands = api.pos.commands, stays = api.bookings.commands, visits = api.services.commands;
@@ -287,15 +287,35 @@ async function history(modules: Record<string, () => Promise<unknown>>, focus: F
   const visit = (fits: (row: Doc<'appointments'>) => boolean) => one('appointments', fits);
   const seen = (row: { _id: Id<'appointments'>; revision?: number }) => ({ appointmentId: row._id, expectedRevision: row.revision ?? 0 });
   /** Made at the desk for someone known or not, now and then in another currency. */
-  const book = async (serviceId: Id<'services'>, more: Partial<Doc<'appointments'>> = {}, who?: Id<'customers'>) => {
-    const id = await world.appointment({ date: day, time: `${int(10, 20)}:00`, serviceId, ...(who ? { customerId: who } : chance(0.6) ? { customerId: (await customer())._id } : {}) });
+  const book = async (serviceId: Id<'services'>, more: Partial<Doc<'appointments'>> = {}, who?: Id<'customers'>, date = day) => {
+    const id = await world.appointment({ date, time: `${int(10, 20)}:00`, serviceId, ...(who ? { customerId: who } : chance(0.6) ? { customerId: (await customer())._id } : {}) });
     await t.run(async ctx => { const { name, price } = (await ctx.db.get(serviceId))!; await ctx.db.patch(id, { price, serviceNameSnapshot: name, confirmationCode: `SPA${++n}`, createdAt: Date.now(), ...more }); });
     return get(id);
+  };
+  const payVisit = (found: Doc<'appointments'>, effectiveAt: number) => owner.mutation(visits.markAppointmentPaid.markAppointmentPaid, { ...seen(found), method: pick(['cash', 'transfer', 'card'] as const), effectiveAt, idempotencyKey: key() });
+  /** Package sessions that can still be used. */
+  const sessions = () => t.run(async ctx => { const out = []; for (const grant of await ctx.db.query('sessionGrants').collect()) if (grant.paidUnits > 0 && !grant.pendingReturnId && !(await ctx.db.get(grant.ownerId))!.mergedInto) out.push(grant); return out; });
+  const sessionFits = (row: Doc<'appointments'>) => row.paymentStatus === 'unpaid' && !row.coverage && row.status !== 'cancelled' && row.status !== 'no_show' && row.currency === 'THB' && !row.rangeOffer;
+  const takeSession = async (found: Doc<'appointments'>, grant: Doc<'sessionGrants'>) => {
+    const { orderId, lineId } = await owner.mutation(commands.addItem.addItem, { customerId: grant.ownerId, item: { kind: 'extra', name: 'Session', price: 1000 } });
+    await t.run(async ctx => {
+      await ctx.db.patch(lineId, { kind: 'appointment', appointmentId: found._id, staffId: found.staffId, serviceId: found.serviceId, startAt: found.start, durationMin: 60, name: found.serviceNameSnapshot, unitPrice: found.price, catalogUnitPrice: found.price,
+        discount: { type: 'amount', value: found.price }, coverage: { grantId: grant._id, attendeeId: grant.ownerId, priceBefore: found.price } });
+      await ctx.db.patch(orderId, { total: 0, due: 0 });
+    });
+    await pay(orderId);
+  };
+  const giveBack = async (id: Id<'appointments'>) => {
+    const found = await get(id), line = await one('orderLines', row => row.appointmentId === id && row.coverage?.useId === found.coverage!.useId), bill = line && await get(line.orderId);
+    if (!line || bill?.status !== 'paid') return false;
+    const { load: { tillId } } = await testTill(owner);
+    await owner.mutation(commands.returnItems.authorize, { orderId: bill._id, tillId, reason: 'Paid in another way', clientKey: key(), expectedRevision: bill.revision, expectedCorrectionRevision: bill.correctionRevision ?? 0, parts: [{ kind: 'restoreSession', lineId: line._id, useId: found.coverage!.useId }] });
   };
   const SPA: typeof ACTIONS = {
     'book for a customer': () => book(pick([world.massage, world.facial]), chance(0.06) ? { currency: 'USD' } : {}),
     'finish a visit': async () => {
-      const found = await visit(row => row.status === 'booked' && row.start < Date.now());
+      const due = (row: Doc<'appointments'>) => row.status === 'booked' && row.start < Date.now();
+      const found = (chance(0.6) ? await visit(row => due(row) && row.paidAt !== undefined && row.paidAt < row.start - 86_400_000) : null) ?? await visit(due);
       return found ? owner.mutation(visits.correctAppointmentStatus.correctAppointmentStatus, { ...seen(found), status: 'completed', reason: 'Went ahead', effectiveAt: Date.now() }) : false;
     },
     'take a finish back': async () => {
@@ -360,24 +380,25 @@ async function history(modules: Record<string, () => Promise<unknown>>, focus: F
       await pay(orderId);
     },
     'use a session': async () => {
-      const grants = await t.run(async ctx => { const out = []; for (const grant of await ctx.db.query('sessionGrants').collect()) if (grant.paidUnits > 0 && !grant.pendingReturnId && !(await ctx.db.get(grant.ownerId))!.mergedInto) out.push(grant); return out; });
-      if (!grants.length) return false;
-      const found = await visit(row => row.paymentStatus === 'unpaid' && !row.coverage && row.status !== 'cancelled' && row.status !== 'no_show' && row.currency === 'THB' && !row.rangeOffer && grants.some(grant => grant.ownerId === row.attendeeId))
-        ?? await book(pick([world.massage, world.facial]), {}, pick(grants).ownerId);
-      const grant = grants.find(item => item.ownerId === found.attendeeId)!;
-      const { orderId, lineId } = await owner.mutation(commands.addItem.addItem, { customerId: grant.ownerId, item: { kind: 'extra', name: 'Session', price: 1000 } });
-      await t.run(async ctx => {
-        await ctx.db.patch(lineId, { kind: 'appointment', appointmentId: found._id, staffId: found.staffId, serviceId: found.serviceId, startAt: found.start, durationMin: 60, name: found.serviceNameSnapshot, unitPrice: found.price, catalogUnitPrice: found.price,
-          discount: { type: 'amount', value: found.price }, coverage: { grantId: grant._id, attendeeId: grant.ownerId, priceBefore: found.price } });
-        await ctx.db.patch(orderId, { total: 0, due: 0 });
-      });
-      await pay(orderId);
+      const grants = await sessions(), found = grants.length ? await visit(row => sessionFits(row) && grants.some(grant => grant.ownerId === row.attendeeId)) ?? await book(pick([world.massage, world.facial]), {}, pick(grants).ownerId) : null;
+      return found ? takeSession(found, grants.find(item => item.ownerId === found.attendeeId)!) : false;
     },
     'give a session back': async () => {
-      const found = (chance(0.7) ? await visit(row => row.coverage !== undefined && row.status === 'completed') : null) ?? await visit(row => row.coverage !== undefined), line = found && await one('orderLines', row => row.appointmentId === found._id && row.coverage?.useId === found.coverage!.useId), bill = line && await get(line.orderId);
-      if (!found || !line || bill?.status !== 'paid') return false;
-      const { load: { tillId } } = await testTill(owner);
-      await owner.mutation(commands.returnItems.authorize, { orderId: bill._id, tillId, reason: 'Paid in another way', clientKey: key(), expectedRevision: bill.revision, expectedCorrectionRevision: bill.correctionRevision ?? 0, parts: [{ kind: 'restoreSession', lineId: line._id, useId: found.coverage!.useId }] });
+      const found = (chance(0.7) ? await visit(row => row.coverage !== undefined && row.status === 'completed') : null) ?? await visit(row => row.coverage !== undefined);
+      return found ? giveBack(found._id) : false;
+    },
+    'change a session of a coming visit into money': async () => {
+      const grants = await sessions(), grant = grants.length ? pick(grants) : null;
+      if (!grant) return false;
+      const made = await book(world.massage, {}, grant.ownerId, addDays(day, int(1, 7)));
+      await takeSession(made, grant);
+      vi.setSystemTime(Date.now() + 60_000);
+      await giveBack(made._id);
+      if (chance(0.7)) await payVisit(await get(made._id), Date.now());
+    },
+    'pay a visit whose session was given back': async () => {
+      const found = await visit(row => row.restoredCoverageAt !== undefined && !row.coverage && row.paymentStatus === 'unpaid' && row.status !== 'cancelled');
+      return found ? payVisit(found, Date.now()) : false;
     },
     'rename a customer': async () => {
       const { _id, revision, phone } = await customer();
@@ -388,16 +409,19 @@ async function history(modules: Record<string, () => Promise<unknown>>, focus: F
   const steps: typeof ACTIONS = focus === 'sales' ? ACTIONS : { ...pickKeys(ACTIONS, WITH_VISITS), ...SPA };
   // Rare ones, that need a row of another step first, get more turns.
   const often = focus === 'sales' ? ['link a paid line', 'link a paid line', 'unlink a paid line', 'unlink a paid line', 'correct a visit payment', 'change the seller', 'change the seller', 'pay with a voucher']
-    : ['book for a customer', 'book for a customer', 'book for a customer', 'finish a visit', 'finish a visit', 'finish a visit', 'finish a visit', 'pay a visit', 'pay a visit', 'take a deposit', 'agree the final price', 'sell a package', 'use a session', 'use a session', 'use a session', 'give a session back', 'give a session back', 'refund a visit', 'refund a visit', 'say who came', 'charge a fee', 'nobody came', 'sell', 'correct a payment', 'link a paid line', 'link a paid line', 'link a paid line', 'unlink a paid line', 'unlink a paid line', 'unlink a paid line', 'pay a visit on a bill', 'pay a visit on a bill', 'change what a visit earns'];
+    : ['book for a customer', 'book for a customer', 'book for a customer', 'finish a visit', 'finish a visit', 'finish a visit', 'finish a visit', 'pay a visit', 'pay a visit', 'take a deposit', 'agree the final price', 'sell a package', 'use a session', 'use a session', 'use a session', 'give a session back', 'give a session back', 'change a session of a coming visit into money', 'change a session of a coming visit into money', 'change a session of a coming visit into money', 'pay a visit whose session was given back', 'pay a visit whose session was given back', 'pay a visit whose session was given back', 'refund a visit', 'refund a visit', 'say who came', 'charge a fee', 'nobody came', 'sell', 'correct a payment', 'link a paid line', 'link a paid line', 'link a paid line', 'unlink a paid line', 'unlink a paid line', 'unlink a paid line', 'pay a visit on a bill', 'pay a visit on a bill', 'change what a visit earns'];
   const names = Object.keys(steps);
   for (const name of names) row(tally, name);
+  // Dealt from a shuffled deck, so that every kind gets its turn in every season.
+  let deck: string[] = [];
+  const deal = () => { if (!deck.length) deck = [...names, ...often]; return deck.splice(int(0, deck.length - 1), 1)[0]!; };
   const total: Record<string, number> = {};
   const count = (found: Record<string, number>) => { for (const [what, times] of Object.entries(found)) total[what] = (total[what] ?? 0) + times; };
   for (let step = 1; step <= STEPS; step++) {
     if (chance(0.5) && day < addDays(FIRST, DAYS - 8)) day = addDays(day, int(1, 2));
     vi.setSystemTime(Math.max(Date.now() + 60_000, resortDateTime(day, `${int(10, 23)}:${int(10, 59)}`)));
     day = resortTodayIso(Date.now());
-    const name = pick([...names, ...often]), where = `seed ${seed}, step ${step}, ${name}`;
+    const name = deal(), where = `seed ${seed}, step ${step}, ${name}`;
     try {
       if (await steps[name]!() !== false) row(tally, name).done++;
     } catch (error) {
@@ -412,7 +436,7 @@ async function history(modules: Record<string, () => Promise<unknown>>, focus: F
     if (focus === 'sales') {
       count({ sales: await expectSameReports(t, where, rangesOf(r, FIRST, DAYS + 5)) });
       count({ missing: await expectSameMissing(t, where, ['2026-11', '2026-12']) });
-    } else count(await expectSameProfit(t, where, rangesOf(r, FIRST, DAYS + 5)));
+    } else count(await expectSameProfit(t, where, [...rangesOf(r, FIRST, DAYS + 5), ...(step === STEPS - STEPS % 16 ? [{ from: '2026-11-01', to: '2026-11-30' }, { from: '2026-12-01', to: '2026-12-31' }] : [])]));
   }
   return total;
 }

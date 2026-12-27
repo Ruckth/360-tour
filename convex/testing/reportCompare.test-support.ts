@@ -15,6 +15,7 @@ import { addDays } from '../shared/dates';
 import { calculateProfit, type ProfitFacts } from '../shared/profitability';
 import type { ReportSource } from '../shared/reportSources';
 import { isExternalRefund, isSettledOrder, tenderDay } from '../shared/tenderProjection';
+import { resortTodayIso } from '../shared/time';
 import { oldMissingSellers } from './oldCommissionAlerts.test-support';
 import { readMarketingReport as oldReport } from './oldMarketingReport.test-support';
 import { oldPagedLines } from './oldProfitability.test-support';
@@ -143,14 +144,34 @@ export async function expectSameReports(t: Test, where: string, ranges: readonly
 }
 
 /**
+ * The one fault of the old reader that the stored rows don't have: a visit whose package session was given back and
+ * that was paid in money before its day. That money, and its guest as a new one, were dated on the day of payment, so a
+ * period without both days lost them. These visits; read as paid on their own day, as any other visit paid in advance
+ * counts, they must be equal too.
+ */
+async function paidEarlyInstead(t: Test) {
+  const visits = (await t.run(ctx => ctx.db.query('appointments').collect())).filter(row => row.status === 'completed' && !row.coverage && row.paidAt && resortTodayIso(row.paidAt) < resortTodayIso(row.end));
+  return (await Promise.all(visits.map(async ({ _id, paidAt, end }) => {
+    const from = resortTodayIso(paidAt!), { lines } = await t.run(ctx => oldPagedLines(ctx, from, resortTodayIso(end)));
+    return lines.some(({ id, day }) => id === `recollection-${_id}` && day === from) ? [{ _id, paidAt, end }] : [];
+  }))).flat();
+}
+
+/**
  * Profitability from the stored rows and from the old reader, which went through every visit up to the last day: the
  * same lines at the same cost for the same people, and with them the same totals, new customers and lifetime values.
  */
-export async function expectSameProfit(t: Test, where: string, ranges: readonly { from: string; to: string }[]): Promise<Record<'lines' | 'new' | 'refunds' | 'packages' | 'commissions', number>> {
-  const seen = { lines: 0, new: 0, refunds: 0, packages: 0, commissions: 0 };
+export async function expectSameProfit(t: Test, where: string, ranges: readonly { from: string; to: string }[]): Promise<Record<'lines' | 'new' | 'refunds' | 'packages' | 'commissions' | 'early' | 'late' | 'months', number>> {
+  const early = await paidEarlyInstead(t), seen = { lines: 0, new: 0, refunds: 0, packages: 0, commissions: 0, early: early.length, late: 0, months: early.filter(row => resortTodayIso(row.paidAt!).slice(0, 7) !== resortTodayIso(row.end).slice(0, 7)).length };
   for (const { from, to } of ranges) {
     // A read budget belongs to a context, so the new reader's is its own.
-    const [was, now] = await t.run(async ctx => [await oldPagedLines(ctx, from, to), await profitLinesOf({ ...ctx }, from, to)]);
+    const [was, now] = await t.run(async ctx => {
+      const now = await profitLinesOf({ ...ctx }, from, to);
+      for (const { _id, end } of early) await ctx.db.patch(_id, { paidAt: end });
+      const was = await oldPagedLines(ctx, from, to);
+      for (const { _id, paidAt } of early) await ctx.db.patch(_id, { paidAt });
+      return [was, now];
+    });
     const shape = ({ lines, customers, excludedCurrency }: typeof now) => {
       const facts: ProfitFacts = { lines, customers, expenses: [], missingMonths: [] };
       return {
@@ -163,6 +184,11 @@ export async function expectSameProfit(t: Test, where: string, ranges: readonly 
     };
     expect(shape(now), `${where}: profit ${from} to ${to}`).toEqual(shape(was));
     seen.lines += now.lines.length; seen.new += shape(now).totals.newCount; seen.refunds += now.lines.filter(line => line.kind === 'Refund').length;
+    // Paid again on a later day than the visit's, and in another month.
+    for (const { id, day } of now.lines) {
+      const visit = id.startsWith('recollection-') && now.lines.find(other => id === `recollection-${other.id}`);
+      if (visit && visit.day < day) { seen.late++; if (visit.day.slice(0, 7) !== day.slice(0, 7)) seen.months++; }
+    }
     seen.packages += now.lines.filter(line => /^(redeem|restore|recollection)-/.test(line.id)).length; seen.commissions += now.lines.filter(line => line.costBasis === 'Commission').length;
   }
   return seen;
