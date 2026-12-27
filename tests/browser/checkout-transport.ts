@@ -2,6 +2,7 @@ import { getFunctionName, type FunctionArgs, type FunctionReference, type Functi
 import { ConvexError } from "convex/values";
 import type { createFixtureBackend as createServerBackend } from "../support/checkout-backend";
 import { notifyFixtureStore, registerFixtureBackend } from "./convex-mock";
+import { net, watchRead } from "./slow-line";
 type ServerBackend = Awaited<ReturnType<typeof createServerBackend>>;
 /** One call to a fixture database in the test server (tests/browser/vite.config.ts). */
 export async function post<T>(body: unknown): Promise<T> {
@@ -60,9 +61,13 @@ export async function createFixtureBackend(
   }
   // A page write a fixture holds or watches before it is sent (intercept).
   const intercepts = new Map<string, (args: Record<string, unknown>, next: (args: Record<string, unknown>) => Promise<unknown>) => Promise<unknown>>();
-  const write = (name: string, args: Record<string, unknown>) => {
+  const write = async (name: string, args: Record<string, unknown>) => {
     const intercept = intercepts.get(name);
-    return intercept ? intercept(args, (next) => send(name, next)) : send(name, args);
+    if (!net) return intercept ? intercept(args, (next) => send(name, next)) : send(name, args);
+    // Over a slow line a write is one more answer to wait for; what it changed comes with it.
+    const answered = watchRead(name, args);
+    await new Promise((resolve) => setTimeout(resolve, net));
+    try { return await send(name, args); } finally { await answered(); }
   };
   registerFixtureBackend({
     // Checkout's own reads and writes; the page's other functions keep their fixture answers.
@@ -73,7 +78,7 @@ export async function createFixtureBackend(
       if (!entry) {
         entry = { name, args, value: undefined };
         cache.set(key, entry);
-        void load(entry).then(notifyFixtureStore);
+        void load(entry).then(watchRead(name, args)).then(notifyFixtureStore);
       }
       if (entry.error) throw entry.error;
       return entry.value;
