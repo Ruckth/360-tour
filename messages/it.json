@@ -1276,7 +1276,8 @@
       "qrLabel": "Codice QR per ricevere aggiornamenti su LINE",
       "typed": "Oppure ci invii questo codice su LINE:",
       "once": "Vale una sola volta, per 24 ore.",
-      "failed": "Non ha funzionato. Riprovi tra un momento."
+      "failed": "Non ha funzionato. Riprovi tra un momento.",
+      "limit": "Per oggi non ci sono altri codici per questa prenotazione. Riprovi domani o ci scriva."
     },
     "checkInLabel": "Check-in",
     "checkOutLabel": "Check-out",

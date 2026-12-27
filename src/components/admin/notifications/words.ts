@@ -95,7 +95,9 @@ export function resultWords(plan: Plan<App>, config: Pick<NotificationConfig, "a
       parts.push(`${every.length ? "Also " : ""}${named(first)} first. ${condition}, ${next}.`);
       // Only an app a booking can come from: not email.
       const from = turn.filter((app) => app !== "email");
-      if (config.ownFirst && from.length) parts.push(`A guest who booked from ${from.map((app) => APP_NAMES[app]).join(" or ")} gets it there first.`);
+      // A LINE linked to the booking counts as their own app too.
+      const linked = from.includes("line") ? ", or linked LINE to their booking," : "";
+      if (config.ownFirst && from.length) parts.push(`A guest who booked from ${from.map((app) => APP_NAMES[app]).join(" or ")}${linked} gets it there first.`);
     }
   }
   return parts.join(" ");

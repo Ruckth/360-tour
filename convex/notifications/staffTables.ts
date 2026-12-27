@@ -19,6 +19,8 @@ export const staffNotificationTables = {
 		/** A guest's: hash of the booking's name, email and phone when the code was made, and the language of that page. */
 		contact: v.optional(v.string()),
 		locale: v.optional(messageLanguage),
+		/** A guest's: when the LINE this link replaced was told that updates moved. */
+		movedNoticeAt: v.optional(v.number()),
 	}).index('by_owner', ['ownerType', 'ownerId', 'endedAt']).index('by_lineUserId', ['lineUserId', 'endedAt']),
 
 	/** One-time codes, stored as hashes only. */

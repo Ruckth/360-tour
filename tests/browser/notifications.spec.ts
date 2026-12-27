@@ -121,6 +121,35 @@ test.describe("desktop", () => {
     });
   }
 
+  test("LINE alone can't start: it says to set up email or WhatsApp, and why", async ({ page }) => {
+    await open(page, "&email=unset&line=on");
+    const start = card(page).getByRole("button", { name: "Start sending" });
+    await expect(card(page)).toContainText("Guest messages can't start yet: set up email or WhatsApp first.");
+    await expect(card(page)).toContainText("LINE only reaches guests who linked it.");
+    await expect(card(page)).toContainText("Email is missing the email key (RESEND_API_KEY) in Convex");
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    await expect(card(page).getByTestId("email-missing")).toHaveCount(0);
+  });
+
+  for (const state of ["off", "on"] as const) {
+    test(`email missing with WhatsApp ready, sending ${state}: it can go on, and says who gets nothing`, async ({ page }) => {
+      await page.setViewportSize(PHONE);
+      await open(page, `&state=${state}&email=unset&whatsapp=on`);
+      const warning = card(page).getByTestId("email-missing");
+      await expect(warning).toContainText("Email is missing the email key (RESEND_API_KEY) in Convex and the sender address (EMAIL_FROM) in Convex.");
+      await expect(warning).toContainText("Guests who can't be reached on another app are only put on the contact list.");
+      await expect(card(page)).not.toContainText("can't start yet");
+      if (state === "off") await expect(card(page).getByRole("button", { name: "Start sending" })).not.toHaveAttribute("aria-disabled");
+      await noSidewaysScroll(page);
+      if (SCREENS) {
+        mkdirSync(SCREENS, { recursive: true });
+        await page.screenshot({ path: `${SCREENS}/email-missing-${state}-390.png`, animations: "disabled" });
+      }
+      await page.evaluate(() => (window as unknown as { fixture: { setUpEmail(): void } }).fixture.setUpEmail());
+      await expect(warning).toHaveCount(0);
+    });
+  }
+
   test("your own Pause, Resume and Stop keep what is not saved yet", async ({ page }) => {
     await open(page, "&state=on");
     await page.getByRole("switch", { name: "Send Before arrival" }).click();

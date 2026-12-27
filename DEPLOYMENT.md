@@ -331,14 +331,14 @@ Twilio and Thailand pilot prerequisites: register the sender ID / phone number w
 
 ## Guest and staff messages (Settings > Notifications)
 
-Nothing new is sent until the owner presses **Start** there. Until then guests get the emails they always got. Start is refused while no allowed app is set up. Every app but email is also off until the owner turns it on under **General rules**. All keys belong in **Convex**; Settings names what is missing, never a value.
+Nothing new is sent until the owner presses **Start** there. Until then guests get the emails they always got. Start is refused until email or WhatsApp is set up and allowed: LINE alone only reaches guests who linked it. Every app but email is also off until the owner turns it on under **General rules**. All keys belong in **Convex**. Settings names the missing keys of email and WhatsApp, and of returned emails, never a value; for LINE it only says that our account or the LINE ID is missing.
 
 | App | Convex keys | Outside the app |
 | --- | --- | --- |
 | Email | `RESEND_API_KEY` (full access: it also reads sent emails), `EMAIL_FROM`, `SITE_URL` (https) | The sending domain is verified in Resend. |
 | Emails that come back | `RESEND_INBOUND_WEBHOOK_SECRET` | The Resend webhook to `/email/webhook` with `email.sent`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. It works without `EMAIL_CHANNEL_INBOUND_ENABLED`. Without it a wrong address goes unnoticed and no other app follows. |
 | WhatsApp | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` (or `META_APP_SECRET`), `SITE_URL` (https) | A system user token with `whatsapp_business_messaging`, `whatsapp_business_management` and `business_management`; the webhook to `/whatsapp/webhook` with `messages` and `user_preferences`. The owner then sends our texts to Meta from Settings and waits for its answer. |
-| LINE, for guests and staff | `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` (or the maps for several accounts), `SITE_URL` (https) for links in staff messages | The webhook to `/line/webhook`; the **LINE ID** under Settings > Business profile is the one of that same Messaging API account, because the link codes are sent to it. |
+| LINE, for guests and staff | `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` (several accounts: the maps `LINE_CHANNEL_ACCESS_TOKENS` and `LINE_CHANNEL_SECRETS`, and `LINE_CHANNEL_DESTINATION`), `SITE_URL` (https) for links in staff messages | The webhook to `/line/webhook`; the **LINE ID** under Settings > Business profile is the one of that same Messaging API account, because the link codes are sent to it. |
 
 - WhatsApp goes only to a guest who said yes on that booking. LINE goes only to a chat the guest booked in or linked with a code. Staff link theirs with a code under Settings > Team.
 - `GUEST_TRIP_VIEW_ENABLED=true` puts the My trip link into the messages. Without it they go out with no link.

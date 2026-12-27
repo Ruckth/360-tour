@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { BookingSuccessClient } from "@/components/booking/BookingSuccessClient";
@@ -9,7 +10,8 @@ import "@/app.css";
 
 // The two guest pages that offer "Get updates on LINE": `?page=trip` or the success page. `?offer=none`
 // is a booking that offers nothing, `?offer=broken` a server that fails to say, `?fail` a code that
-// can't be made, `?slow` one that waits for `fixture-release`, `?linked` a booking that has a LINE already.
+// can't be made, `?limit` no more today,
+// `?slow` one that waits for `fixture-release`, `?linked` a booking that has a LINE already.
 // `fixture-linked`: their code arrived.
 const params = new URLSearchParams(location.search);
 const offer = params.get("offer");
@@ -38,6 +40,7 @@ registerFixtureFunctions({
   mutations: {
     "notifications/lineGuest:makeCode": async () => {
       if (params.has("slow")) await released;
+      if (params.has("limit")) throw new ConvexError({ code: "line_codes_day", message: "No more codes today." });
       if (params.has("fail")) throw new Error("Fixture code unavailable");
       return { url: "https://line.me/R/oaMessage/%40sample-resort/?LINK-SAMPLE2345", code: "LINK-SAMPLE2345" };
     },

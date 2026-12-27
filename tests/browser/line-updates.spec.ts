@@ -71,6 +71,12 @@ for (const size of [{ width: 390, height: 844, phone: true }, { width: 768, heig
       await expect(button).not.toHaveAttribute("aria-disabled");
     });
 
+    test("no more codes today: says when to try again", async ({ page }) => {
+      await open(page, "page=trip&limit");
+      await card(page).getByRole("button", { name: t.button }).click();
+      await expect(card(page).getByRole("alert")).toHaveText(t.limit);
+    });
+
     test("another LINE: the code goes once it has arrived, and the page says so", async ({ page }) => {
       await open(page, "page=trip&linked");
       await card(page).getByRole("button", { name: t.another }).click();

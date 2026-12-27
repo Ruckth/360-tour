@@ -373,6 +373,15 @@ describe('erasing one of two people who share something', () => {
     expect((await at.t.run(ctx => ctx.db.query('notificationStops').collect())).map(stop => stop.address)).toEqual(['Ushared', 'Uothers']);
   });
 
+  it.each([['only ticked for them', undefined, []], ['somebody else’s', 'other', ['Uticked']]] as const)('the LINE linked to a stay that is %s', async (_name, whose, left) => {
+    const at = await pair();
+    // Under their name, with nothing else of theirs on it.
+    const bookingId = await at.insert('bookings', { customerId: whose && at.other, guestName: ZELDA.name, guestPhone: '+66810009999', guestEmail: 'someone@example.com', stayStatus: 'checked_out' });
+    await at.insert('lineLinks', { ownerType: 'booking', ownerId: bookingId, lineUserId: 'Uticked', linkedAt: 1, endedAt: undefined });
+    await at.erase(bookingId);
+    expect((await at.t.run(ctx => ctx.db.query('lineLinks').collect())).map(link => link.lineUserId)).toEqual(left);
+  });
+
   it('forgets a block noted for the chat a booking was made in, also when that chat names no customer', async () => {
     const at = await pair();
     const chatSessionId = await at.insert('conversations', { customerId: undefined, channel: 'line', channelRecipientId: 'Uchatonly' });

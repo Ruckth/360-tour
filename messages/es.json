@@ -1276,7 +1276,8 @@
       "qrLabel": "Código QR para recibir avisos en LINE",
       "typed": "O envíenos este código en LINE:",
       "once": "Sirve una sola vez, durante 24 horas.",
-      "failed": "No ha funcionado. Vuelva a intentarlo en un momento."
+      "failed": "No ha funcionado. Vuelva a intentarlo en un momento.",
+      "limit": "Hoy no hay más códigos para esta reserva. Vuelva a intentarlo mañana o escríbanos."
     },
     "checkInLabel": "Llegada",
     "checkOutLabel": "Salida",
