@@ -142,6 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "Bestätigen und bezahlen",
+    "whatsappUpdates": "Informationen zu meiner Buchung per WhatsApp senden.",
     "summaryExpired": "Diese Zusammenfassung ist abgelaufen. Bitte frage im Chat nach einer neuen.",
     "summaryPriceChanged": "Der Preis oder Gutschein hat sich geändert. Prüfen Sie die aktualisierte Übersicht oben und bestätigen Sie erneut.",
     "cancellationPolicy": "Stornierungsbedingungen",
@@ -349,6 +350,7 @@
     "initialPrompt": "Fragen Sie alles",
     "thinking": "Denke nach...",
     "serviceForMe": "Wenn ich mit dieser Nachricht eine Leistung bestätige, nehme ich selbst teil. Bitte zu meinem Konto hinzufügen.",
+    "whatsappUpdates": "Informationen zu meiner Buchung per WhatsApp senden.",
     "shareContact": "Kontaktdaten teilen",
     "name": "Name",
     "email": "E-Mail",
@@ -758,7 +760,7 @@
     "privacy": {
       "title": "Datenschutzerklärung",
       "collectTitle": "Welche Daten wir erheben",
-      "collectBody": "Wenn Sie diese Website nutzen, erhalten wir möglicherweise Ihren Namen, Ihre E-Mail-Adresse, Telefonnummer, Aufenthaltsdaten, Gästezahl, Buchungsdetails und Nachrichten, die Sie über den Chat oder verbundene Messaging-Dienste senden. Chatnachrichten können technische Informationen wie Browserdetails und Seitenkontext enthalten.",
+      "collectBody": "Wenn Sie diese Website nutzen, erhalten wir möglicherweise Ihren Namen, Ihre E-Mail-Adresse, Telefonnummer, die Zeitzone Ihres Geräts, Aufenthaltsdaten, Gästezahl, Buchungsdetails und Nachrichten, die Sie über den Chat oder verbundene Messaging-Dienste senden. Chatnachrichten können technische Informationen wie Browserdetails und Seitenkontext enthalten.",
       "useTitle": "Wie wir sie verwenden",
       "useBody": "Wir verwenden diese Informationen, um Anfragen zu beantworten, Buchungen und Verfügbarkeit zu verwalten, Buchungsnachrichten zu senden, Missbrauch zu verhindern und den Dienst zu unterstützen. KI-Dienste können Chatnachrichten verarbeiten, um Antworten zu erstellen. Zahlungskartendaten werden bei Stripe Checkout eingegeben und nicht von dieser Website gespeichert.",
       "measurementTitle": "Besuchsmessung",

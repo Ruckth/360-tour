@@ -28,6 +28,7 @@ import { refuse } from '../shared/refuse';
 import { appointmentMoney, guestDepositDue } from './private/appointmentFinance';
 import { appointmentTotalPrice } from '../shared/serviceAddOns';
 import { canonicalPhone } from '../shared/phone';
+import { whatsappUpdates } from '../shared/notifications/types';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -359,7 +360,8 @@ const chatAppointmentInputValidator = v.object({
 	serviceId: v.id('services'), durationMin: v.number(), expectedPrice: v.number(), expectedRange: v.union(rangedPriceValidator, v.null()),
 	start: v.number(), staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(), guestEmail: v.optional(v.string()),
 	contactOnlyChatQuote: v.optional(v.boolean()), intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
-	attendeeId: v.optional(v.id('customers')), bookingId: v.optional(v.id('bookings')), chatSessionId: v.id('conversations'), source: appointmentSourceValidator
+	attendeeId: v.optional(v.id('customers')), bookingId: v.optional(v.id('bookings')), chatSessionId: v.id('conversations'), source: appointmentSourceValidator,
+	whatsappUpdates: v.optional(whatsappUpdates)
 });
 
 /**
@@ -469,6 +471,7 @@ export const confirmChatServiceBooking = internalMutation({
 				...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
 				...(attendee && (single || sameGuestName(quote.guestName, session.visitorName)) ? { attendeeId: attendee.customerId } : {}),
 				...(stay ? { bookingId: stay._id } : {}), chatSessionId: args.sessionId,
+				...(session.serviceWhatsapp ? { whatsappUpdates: session.serviceWhatsapp } : {}),
 				source: session.channel === 'facebook' ? 'messenger' as const : session.channel === 'email' || session.channel === 'sms' ? 'admin' as const : session.channel
 			};
 		});

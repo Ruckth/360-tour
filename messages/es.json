@@ -142,6 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "Confirmar y pagar",
+    "whatsappUpdates": "Envíenme las novedades de mi reserva por WhatsApp.",
     "summaryExpired": "Este resumen ha caducado. Pide uno nuevo en el chat.",
     "summaryPriceChanged": "El precio o el cupón ha cambiado. Revisa el resumen actualizado y confirma de nuevo para continuar.",
     "cancellationPolicy": "Política de cancelación",
@@ -349,6 +350,7 @@
     "initialPrompt": "Pregunte lo que quiera",
     "thinking": "Pensando...",
     "serviceForMe": "Si este mensaje confirma un servicio, asistiré yo. Añádelo a mi cuenta.",
+    "whatsappUpdates": "Envíenme las novedades de mi reserva por WhatsApp.",
     "shareContact": "Compartir datos de contacto",
     "name": "Nombre",
     "email": "Correo",
@@ -758,7 +760,7 @@
     "privacy": {
       "title": "Política de privacidad",
       "collectTitle": "Información que recopilamos",
-      "collectBody": "Cuando usas este sitio, podemos recibir tu nombre, dirección de correo electrónico, número de teléfono, fechas de estancia, número de huéspedes, datos de la reserva y los mensajes que envías por el chat o por servicios de mensajería conectados. Los mensajes de chat pueden ir acompañados de información técnica, como datos del navegador y el contexto de la página.",
+      "collectBody": "Cuando usas este sitio, podemos recibir tu nombre, dirección de correo electrónico, número de teléfono, la zona horaria de tu dispositivo, fechas de estancia, número de huéspedes, datos de la reserva y los mensajes que envías por el chat o por servicios de mensajería conectados. Los mensajes de chat pueden ir acompañados de información técnica, como datos del navegador y el contexto de la página.",
       "useTitle": "Cómo la usamos",
       "useBody": "Usamos esta información para responder consultas, gestionar reservas y disponibilidad, enviar mensajes sobre reservas, prevenir abusos y dar soporte al servicio. Los servicios de IA pueden procesar los mensajes de chat para generar respuestas. Los datos de la tarjeta de pago se introducen en Stripe Checkout y este sitio no los almacena.",
       "measurementTitle": "Medición de visitas",

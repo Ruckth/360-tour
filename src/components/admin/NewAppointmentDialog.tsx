@@ -1,4 +1,6 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
+import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
+import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
 import { staffDateTime, staffDate } from "@/shared/format/dates";
@@ -50,7 +52,7 @@ export type AppointmentDraft = {
   staffId?: Id<"staff">;
   start?: number;
   rebook?: Doc<"appointments">;
-  stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; villaName: string };
+  stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage; villaName: string };
 };
 
 const LAST_SERVICE_KEY = "admin.staff.lastServiceId";
@@ -169,6 +171,8 @@ export function NewAppointmentDialog({
   // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
   const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
+  const [contact, setContact] = useState({ phone: rebook?.guestPhone ?? "", email: rebook?.guestEmail ?? "" });
+  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, rebook?.guestLocale ?? stay?.guestLocale);
   const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
   /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
   const [linkedByName, setLinkedByName] = useState(false);
@@ -274,6 +278,7 @@ export function NewAppointmentDialog({
           ? { guestName: stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
           : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) }),
         ...(rebook ? { rebookedFromId: rebook._id } : {}),
+        guestLocale: language,
       });
       rememberService(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
       onCreated(result.appointmentId, selectedSlot.start);
@@ -544,15 +549,18 @@ export function NewAppointmentDialog({
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
                       <Label htmlFor="na-phone">Phone (optional)</Label>
-                      <Input id="na-phone" name="guestPhone" type="tel" defaultValue={rebook?.guestPhone} />
+                      <Input id="na-phone" name="guestPhone" type="tel" defaultValue={rebook?.guestPhone} onChange={(event) => { const phone = event.target.value; setContact((current) => ({ ...current, phone })); }} />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="na-email">Email (optional)</Label>
-                      <Input id="na-email" name="guestEmail" type="email" defaultValue={rebook?.guestEmail} />
+                      <Input id="na-email" name="guestEmail" type="email" defaultValue={rebook?.guestEmail} onChange={(event) => { const email = event.target.value; setContact((current) => ({ ...current, email })); }} />
                     </div>
                   </div>
                 </div>
               )}
+              <div className="min-w-0 lg:col-span-2 sm:max-w-xs">
+                <GuestLanguageField id="na-language" value={language} onChange={setLanguage} noticed={rebook?.noticedLocale} disabled={saving} />
+              </div>
               {intake ? <div className="min-w-0 lg:col-span-2"><AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
                 onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /></div> : null}
               {error ? (
