@@ -30,7 +30,7 @@ export function DeskButton({ busy, disabled, onClick, children, variant = "defau
   busy?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode; variant?: "default" | "outline"; className?: string; "aria-label"?: string; "data-testid"?: string;
 }) {
   return (
-    <Button variant={variant} className={cn("h-14 min-h-14 w-full whitespace-normal text-base font-sans tabular-nums", variant === "outline" && "h-12 min-h-12 bg-transparent", className)} disabled={busy || disabled} onClick={onClick} {...rest}>
+    <Button variant={variant} className={cn("h-auto min-h-14 w-full whitespace-normal text-base font-sans tabular-nums", variant === "outline" && "min-h-12 bg-transparent", className)} disabled={busy || disabled} onClick={onClick} {...rest}>
       {busy ? <Spinner className="text-current" /> : null}
       {children}
     </Button>

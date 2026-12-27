@@ -162,7 +162,7 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     await c.tap(panel.getByRole("button", { name: "Confirm ฿500", exact: true }), "Confirm ฿500");
     await expect(page.getByRole("heading", { name: /^Receipt R-/ })).toBeVisible();
     c.screen("receipt");
-    c.expect({ ipad: { screens: 2, taps: 7, typed: 1, scrollPx: 0 }, phone: { screens: 3, taps: 8, typed: 1, scrollPx: 0 } });
+    c.expect({ ipad: { screens: 2, taps: 8, typed: 1, scrollPx: 0 }, phone: { screens: 3, taps: 9, typed: 1, scrollPx: 0 } });
     expect(await tenders(page)).toEqual([[{ method: "cash", amount: 70_000 }, { method: "card", amount: 50_000 }]]);
     // The parts are what was sold; the note handed over is kept beside the cash part.
     expect((await payments(page)).map(({ method, amount, received }) => ({ method, amount, received }))).toEqual([

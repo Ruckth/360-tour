@@ -441,6 +441,9 @@ function CouponRefused({ orderId, code, refusal, busy, onFix }: {
   );
 }
 
+/** Confirm stays in view while the rest scrolls, except at large text, where it would cover what it confirms. */
+const CONFIRM_BAR = "@min-[18rem]:sticky @min-[18rem]:bottom-0 @min-[18rem]:z-10";
+
 /** "Charge ฿4,900 on the terminal": shown only after the part is armed. Confirm, or Not taken. */
 type TenderEntry = { onTendered: (leg: PaymentLeg, tendered: number | null) => void };
 
@@ -460,8 +463,8 @@ function Instruction({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: P
   return (
     <section data-testid="pay-instruction" className="grid gap-3">
       <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
-      <div className="sticky bottom-0 z-10 grid gap-2 bg-card py-1">
-        <Button ref={confirm} className="h-14 min-h-14 w-full text-base font-sans tabular-nums" disabled={busy} data-testid="pay-confirm" onClick={() => onRecord("taken")}>
+      <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
+        <Button ref={confirm} className="h-auto min-h-14 w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy} data-testid="pay-confirm" onClick={() => onRecord("taken")}>
           {leg.direction === "giveBack" ? t("pay.givenBack") : t("pay.confirmAmount", { amount: money(leg.amount) })}
         </Button>
         <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{leg.direction === "giveBack" ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
@@ -503,19 +506,20 @@ function CashParts({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: Pay
                 onFocus={(e) => { selectAll.onFocus(e); input.current?.scrollIntoView({ block: "center" }); }} value={received} onChange={(e) => enterCash(e.target.value)} placeholder="0" />
             </div>
           </div>
+          {/* scroll-mb: a note reached by keyboard stops above the sticky Confirm. */}
           {notes.length ? (
             <div role="group" aria-label={t("pay.notesHandedOver")} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-2">
-              <Button variant="outline" aria-pressed={value === leg.amount} className="h-11 px-2 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(leg.amount)))}>{t("pay.exact")}</Button>
+              <Button variant="outline" aria-pressed={value === leg.amount} className="h-11 px-2 @min-[18rem]:scroll-mb-32 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(leg.amount)))}>{t("pay.exact")}</Button>
               {notes.map((note) => (
-                <Button key={note} variant="outline" aria-pressed={value === note} className="h-11 px-2 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(note)))}>{formatMoney(note)}</Button>
+                <Button key={note} variant="outline" aria-pressed={value === note} className="h-11 px-2 @min-[18rem]:scroll-mb-32 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(note)))}>{formatMoney(note)}</Button>
               ))}
             </div>
           ) : null}
           <CashChange received={value} due={leg.amount} />
         </>
       )}
-      <div className="sticky bottom-0 z-10 grid gap-2 bg-card py-1">
-        <Button className="h-14 min-h-14 w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy || (!giveBack && value < leg.amount)} data-testid="pay-confirm"
+      <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
+        <Button className="h-auto min-h-14 w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy || (!giveBack && value < leg.amount)} data-testid="pay-confirm"
           onClick={() => onRecord("taken", giveBack ? {} : { received: value })}>
           {giveBack ? t("pay.givenBack") : value < leg.amount ? t("pay.short", { amount: money(leg.amount - value) }) : t("buttons.confirmCashReceived", { amount: money(leg.amount) })}
         </Button>
@@ -540,9 +544,10 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
   const legs = attempt ? collected(attempt.legs) : [];
   const held = legs.filter((leg) => leg.state === "taken" || isUnchecked(leg));
   const [parts, setParts] = useState<Part[]>(() => {
-    const planned = legs.filter((leg) => leg.state === "planned");
-    return planned.length
-      ? planned.map((leg) => ({ method: leg.method, amount: String(satangToBaht(leg.amount)), key: leg.key }))
+    // With the part that is out: this list may first show after it was armed, and Not taken brings it back.
+    const unpaid = legs.filter((leg) => leg.state === "planned" || isUnchecked(leg));
+    return unpaid.length
+      ? unpaid.map((leg) => ({ method: leg.method, amount: String(satangToBaht(leg.amount)), key: leg.key }))
       : [{ method: "cash", amount: "", key: null }, { method: "promptpay", amount: "", key: null }];
   });
   const heldKeys = new Set(held.map((leg) => leg.key));
@@ -603,7 +608,7 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
                 className="col-span-2 row-start-3 grid min-w-0 grid-cols-2 @min-[18rem]:col-span-3 @min-[18rem]:row-start-2 @min-[18rem]:grid-cols-[1fr_1.5fr_1fr_1.2fr]">
                 {TENDER_METHODS.map((method) => <ToggleGroupItem key={method} value={method} className="min-w-0 px-1 text-sm group-data-[variant=segmented]/toggle:h-11">{methodName(method)}</ToggleGroupItem>)}
               </ToggleGroup>
-              <Button className="col-span-2 row-start-4 h-11 font-sans tabular-nums @min-[18rem]:col-span-3 @min-[18rem]:row-start-3" disabled={!ready || busy} onClick={() => chargePart(index)}>
+              <Button className="col-span-2 row-start-4 h-auto min-h-11 whitespace-normal font-sans tabular-nums @min-[18rem]:col-span-3 @min-[18rem]:row-start-3" disabled={!ready || busy} onClick={() => chargePart(index)}>
                 {t(part.method === "cash" ? "pay.collectPart" : "pay.chargePart", { amount: money(amount) })}
               </Button>
             </li>
