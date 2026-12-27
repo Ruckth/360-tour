@@ -11,6 +11,8 @@ import type { StaffAccessView } from "@/components/admin/admin-access";
 export const DAY = 86_400_000;
 export const daysAgo = (days: number) => Date.now() - days * DAY;
 
+/** Its name says it is a sample: people may see one step, or one picture, and nothing around it. */
+export const BUSINESS = "Sample Bay Resort";
 export const sampleBranch = () => ({ id: "gbranch" as Id<"branches">, name: "Koh Samui", key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, state: "active" as const });
 /** A second branch, for jobs that need two. */
 export const sampleOtherBranch = () => ({ id: "gbranch-palmcove" as Id<"branches">, name: "Palm Cove", key: "palm-cove", slug: "palm-cove", state: "active" as const });

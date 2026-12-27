@@ -3,9 +3,11 @@ import { SCENES } from "../../src/guides/scenes/index";
 import { staticImports } from "../support/static-imports";
 
 /** A change here can show in any guide: the player, the frame and its build, the sample resort, the checks themselves. */
-const EVERY = /^(src\/guides\/(engine|stage|sample)\/|src\/guides\/(where|words)\.ts$|convex\/shared\/guides\/(types|list|index|check)\.ts$|scripts\/guide-stage\.ts$|playwright\.guides\.config\.ts$|tests\/(guides|support\/static-imports)|package\.json$|bun\.lock$|src\/.*\.css$)/;
+const EVERY = /^(src\/guides\/(engine|stage|sample)\/|src\/components\/admin\/how-to\/|src\/guides\/(where|words)\.ts$|convex\/shared\/guides\/(types|list|index|check)\.ts$|scripts\/guide-stage\.ts$|playwright\.guides\.config\.ts$|tests\/(guides|support\/static-imports)|package\.json$|bun\.lock$|src\/.*\.css$)/;
 /** "stock.write_off" is written in stockWriteOff.ts. */
 export const scriptOf = (id: string) => `convex/shared/guides/${id.replace(/[._](\w)/g, (_, letter: string) => letter.toUpperCase())}.ts`;
+/** A sheet or panel the screen fetches when it is opened. The How to button's own late part is the player. */
+const opened = (file: string) => !file.startsWith("src/components/admin/how-to/");
 const areaOf = (guide: Guide) => guide.page.href.split(/[/?]/)[2]!;
 
 /**
@@ -19,7 +21,7 @@ export function guidesToPlay(changed: readonly string[], guides: readonly Guide[
   if (changed.some((file) => EVERY.test(file) || frame.has(file))) return [...guides];
   const texts = new Set(changed.flatMap((file) => /^messages\/(\w+)\//.exec(file)?.[1] ?? []));
   const touched = guides.filter((guide) => {
-    const own = new Set([scriptOf(guide.id), ...staticImports(`src/guides/scenes/${guide.scene}.tsx`).files]);
+    const own = new Set([scriptOf(guide.id), ...staticImports(`src/guides/scenes/${guide.scene}.tsx`, opened).files]);
     return SCENES[guide.scene]!.texts.some((file) => texts.has(file)) || changed.some((file) => own.has(file));
   });
   const played = new Set(touched);

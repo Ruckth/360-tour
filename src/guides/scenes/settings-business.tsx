@@ -23,7 +23,11 @@ function Business() {
 export const settingsBusiness: SceneMaker = () => {
   let settings = sampleSettings();
   const client = createFakeConvex(
-    [answer(api.settings.settings.get)(() => settings)],
+    [
+      answer(api.settings.settings.get)(() => settings),
+      // Nobody has changed anything here yet.
+      answer(api.settings.recordHistory.list)(() => []),
+    ],
     [write(api.settings.settings.update)(({ business }) => {
       settings = { ...settings, ...business, revision: settings.revision + 1, updatedAt: Date.now() };
       return null;

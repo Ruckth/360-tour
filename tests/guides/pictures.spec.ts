@@ -7,8 +7,12 @@ import { allGuides, ask, guides, openGuide, SIZE } from "./frame";
 // One picture per step for cards, print and the wall: the real screen, just before the press, with the control framed.
 // `bun run guides:pictures` takes them again and keeps every file that still looks the same; CI only tells which ones do not.
 const DIR = "src/guides/pictures", INDEX = join(DIR, "index.json"), mode = process.env.GUIDE_PICTURES;
-/** Part of the pixels that may differ before a picture counts as changed: fonts are drawn a little differently on each machine. */
-const SAME = mode === "check" ? 0.02 : 0.001;
+/**
+ * Part of the picture that may differ before it counts as changed. On the Mac that took it, next to nothing: a new price
+ * is a few hundred pixels. CI draws every letter a little differently, so there both are shrunk until only the shapes
+ * are left (`SHRINK`), and a small change of words goes unseen.
+ */
+const SAME = mode === "check" ? 0.02 : 0.0001, SHRINK = mode === "check" ? 8 : 1;
 type Shot = { file: string; w: number; h: number; at: number; step: string };
 type Taken = { made: string; shots: Shot[] };
 
@@ -17,7 +21,7 @@ test.skip(!mode, "Runs with GUIDE_PICTURES=write or check");
 
 test("step pictures", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
-  const old = JSON.parse(readFileSync(INDEX, "utf8")) as Record<string, Taken>, now: Record<string, Taken> = {}, changed: string[] = [];
+  const old = JSON.parse(readFileSync(INDEX, "utf8")) as Record<string, Taken>, now: Record<string, Taken> = {}, changed: string[] = [], off: string[] = [];
   const context = await browser.newContext({ deviceScaleFactor: 2, colorScheme: "light", baseURL }), desk = await context.newPage();
   await desk.goto("/");
   // New pictures are written for every guide at once; a check looks at the ones played.
@@ -29,8 +33,9 @@ test("step pictures", async ({ browser, baseURL }) => {
       let made = before?.made ?? "";
       for (const { shot, picture } of taken) {
         const was = before?.shots.find(({ step }) => step === shot.step), file = join(DIR, shot.file), kept = was && join(DIR, was.file);
-        const same = was && kept && was.w === shot.w && was.h === shot.h && existsSync(kept) && await differs(desk, readFileSync(kept), picture) <= SAME;
-        if (same) { shots.push({ ...shot, file: was.file }); continue; }
+        const part = was && kept && was.w === shot.w && was.h === shot.h && existsSync(kept) ? await differs(desk, readFileSync(kept), picture) : 1;
+        off.push(`${guide.id}-${shot.step} ${(part * 100).toFixed(3)}%`);
+        if (was && part <= SAME) { shots.push({ ...shot, file: was.file }); continue; }
         changed.push(`${guide.id}, step "${shot.step}"`);
         made = new Date().toISOString().slice(0, 10);
         if (mode === "write") writeFileSync(file, picture);
@@ -41,6 +46,7 @@ test("step pictures", async ({ browser, baseURL }) => {
     await page.close();
   }));
   await context.close();
+  console.log(`Different: ${off.join(", ")}`);
   if (mode === "check") {
     // A warning, not a failure: the guides themselves follow the screen by themselves, only what is printed gets old.
     if (changed.length) console.log(`::warning title=Guide pictures are out of date::Run "bun run guides:pictures". ${changed.join("; ")}`);
@@ -92,20 +98,21 @@ const webp = async (desk: Page, png: Buffer, wide: number) => Buffer.from(await 
 }, { source: `data:image/png;base64,${png.toString("base64")}`, wide }), "base64");
 
 /** The part of the pixels that clearly differ, from 0 to 1. */
-const differs = (desk: Page, one: Buffer, other: Buffer) => desk.evaluate(async (sources) => {
+const differs = (desk: Page, one: Buffer, other: Buffer) => desk.evaluate(async ({ sources, shrink }) => {
   const [a, b] = await Promise.all(sources.map(async (source) => {
     const image = new Image();
     image.src = source;
     await image.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
+    canvas.width = Math.round(image.width / shrink);
+    canvas.height = Math.round(image.height / shrink);
     const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(image, 0, 0);
-    return ctx.getImageData(0, 0, image.width, image.height).data;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   }));
   if (!a || !b || a.length !== b.length) return 1;
   let off = 0;
   for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 90) off++;
   return off / (a.length / 4);
-}, [one, other].map((file) => `data:image/webp;base64,${file.toString("base64")}`));
+}, { sources: [one, other].map((file) => `data:image/webp;base64,${file.toString("base64")}`), shrink: SHRINK });

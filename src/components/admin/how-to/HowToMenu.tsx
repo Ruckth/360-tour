@@ -23,7 +23,8 @@ export function HowToMenu({ guides, button, onClose, onPick }: {
       top: `${up ? at.top - 6 - Math.min(list.scrollHeight, above) : at.bottom + 6}px`,
       left: `${Math.max(8, Math.min(at.right - list.offsetWidth, window.innerWidth - list.offsetWidth - 8))}px`,
     });
-    items()[0]?.focus({ preventScroll: true });
+    // Came late, and the reader is typing somewhere else by now: leave them there.
+    if (document.activeElement === button.current) items()[0]?.focus({ preventScroll: true });
   }, [button]);
   // A press elsewhere closes it, and so does anything that moves the button from under it.
   useEffect(() => {

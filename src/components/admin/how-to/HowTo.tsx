@@ -44,7 +44,7 @@ export function HowToButton({ guides }: { guides: GuideId[] }) {
   const Loaded = state === "open" ? loaded : undefined, Menu = several ? loadedMenu : undefined;
   return (
     <>
-      {state === "failed" ? <span role="alert" className="text-sm text-destructive">Couldn’t open the guide. Check the connection.</span> : null}
+      {state === "failed" ? <span role="alert" className="text-sm text-destructive">Couldn’t open the guide. Check the connection, then reload the page.</span> : null}
       <Button ref={pressed} size="sm" variant="ghost" aria-haspopup={several ? "menu" : "dialog"} aria-expanded={several ? listed : undefined} aria-busy={state === "loading" || (listed && !Menu) || undefined}
         onPointerEnter={({ pointerType }) => { if (several) void loadMenu().catch(() => undefined); void load().then(() => { if (pointerType === "mouse") warmFrame(guides[0]); }, () => undefined); }}
         onFocus={() => { if (several) void loadMenu().catch(() => undefined); warmUp(); }}

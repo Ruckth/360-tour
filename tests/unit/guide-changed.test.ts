@@ -25,8 +25,17 @@ describe("which guides a pull request plays", () => {
     expect(played("messages/commerce/th.json")).toEqual(all);
   });
 
+  it.each([
+    ["stock.count", "SendForReviewSheet"], ["stock.add_product", "ProductEditorSheet"], ["stock.receive_delivery", "ReceiveDeliverySheet"],
+    ["stock.send_transfer", "CreateTransferSheet"], ["stock.send_transfer", "StockVariantPicker"], ["stock.trace_change", "MovementInspectSheet"], ["stock.write_off", "StockBalanceSheets"],
+  ])("plays %s when a sheet it opens changed: %s", (id, sheet) => {
+    const file = `src/components/stock/${sheet}.tsx`;
+    expect(existsSync(file)).toBe(true);
+    expect(played(file)).toContain(id);
+  });
+
   it("plays every guide when something they all stand on changed", () => {
-    for (const file of ["src/guides/engine/driver.ts", "src/guides/stage/index.html", "scripts/guide-stage.ts", "src/guides/sample/resort.ts", "src/components/admin/AdminSidebar.tsx", "src/components/ui/button.tsx", "bun.lock"]) {
+    for (const file of ["src/guides/engine/driver.ts", "src/guides/stage/index.html", "scripts/guide-stage.ts", "src/guides/sample/resort.ts", "src/components/admin/how-to/Walkthrough.tsx", "src/components/admin/AdminSidebar.tsx", "src/components/ui/button.tsx", "bun.lock"]) {
       expect(played(file), file).toEqual(all);
     }
   });
