@@ -8,6 +8,7 @@ import schema from './schema';
 import { holdCouponRedemption } from './marketing/couponRedemptions';
 import { writeBooking } from './bookings/private/money';
 import { createBookingRecord } from './bookings/private/bookingWrites';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const email = 'admin@example.com';
@@ -188,7 +189,7 @@ describe('payment and status synchronization', () => {
       const { orderId } = await s.admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: id });
       const view = (await s.admin.query(api.pos.orders.getOrder, { orderId }))!;
       expect(view.totals.due).toBe(720000);
-      await s.admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due, idempotencyKey: 'pos-coupon-payment', tenders: [{ method: 'cash', amount: view.totals.due }] });
+      await takePayment(s.admin, { orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due, idempotencyKey: 'pos-coupon-payment', tenders: [{ method: 'cash', amount: view.totals.due }] });
     }
     expect(await s.row(id)).toMatchObject({ state: 'consumed' });
     await s.reconcile();
@@ -452,7 +453,7 @@ describe('release 2a backend regressions', () => {
     } else {
       const { orderId } = await s.admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: id });
       const view = (await s.admin.query(api.pos.orders.getOrder, { orderId }))!;
-      await s.admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due, idempotencyKey: 'mistaken-pos-payment', tenders: [{ method: 'cash', amount: view.totals.due }] });
+      await takePayment(s.admin, { orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due, idempotencyKey: 'mistaken-pos-payment', tenders: [{ method: 'cash', amount: view.totals.due }] });
       await s.admin.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: 'void-mistaken-pos', reason: 'No money was actually received' });
     }
     expect(await s.row(id)).toMatchObject({ state: 'held' });

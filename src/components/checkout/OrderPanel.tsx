@@ -4,6 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
 import { CommissionAside, useBillCommission } from "./CommissionAside";
 import { CloseNothingDue } from "./CloseNothingDue";
+import { PayPanel } from "./PayPanel";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
@@ -39,9 +40,8 @@ import { Row } from "@/components/ui/layout/row";
 
 /** Warm the new panel before its first payment, including when the till later loses its connection. */
 function preloadPayDesk() {
-  void Promise.all([import("./PayPanel"), import("./PayDeskPanel"), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
+  void Promise.all([import("./PayDeskPanel"), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
 }
-const PayPanel = lazy(() => import("./PayPanel").then((module) => ({ default: module.PayPanel })));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
 const FinancialHistory = lazy(() => import("./FinancialHistory").then((module) => ({ default: module.FinancialHistory })));
 const RecollectionTakeBack = lazy(() => import("./RecollectionTakeBack").then((module) => ({ default: module.RecollectionTakeBack })));
@@ -49,24 +49,24 @@ const RecollectionTakeBack = lazy(() => import("./RecollectionTakeBack").then((m
 const EMPTY_LINES: OrderLine[] = [];
 const EMPTY_TOTALS: OrderTotals = { subtotal: 0, discount: 0, coupon: 0, total: 0, vat: 0, deposit: 0, due: 0 };
 
-/** Whether the order can be paid now: rows, no changed booking, no unfit coupon, no pending request (settleOrder refuses these too). */
+/** Whether the order can be paid now: rows, no changed booking, no unfit coupon, no pending request (the server refuses these too). */
 export function usePayState(view: OrderView | null | undefined) {
   const now = useNow();
   const lines = view?.lines ?? EMPTY_LINES;
   // Rows whose booking or appointment changed must be updated (or removed) before payment.
   const stale = lines.filter((line) => line.sourceIssue).length;
-  // A coupon that no longer fits must be fixed or removed first; settleOrder refuses it too.
+  // A coupon that no longer fits must be fixed or removed first; the server refuses it too.
   const couponBlocked = Boolean(view?.promotion?.problem) && lines.length > 0;
   const approvals = useQuery(api.pos.staffApprovals.forOrder, view ? { orderId: view.order._id } : "skip");
   const waiting = approvals?.some((request) => request.status === "pending") ?? false;
-  // A payment in progress (on any till), the checkout pause, or a till that must reload first.
-  const { mode } = usePayMode();
+  // A payment in progress (on any till), or a till that isn't admitted.
+  const mode = usePayMode();
   const connected = useConnected();
-  useEffect(() => { if (mode === "attempts") preloadPayDesk(); }, [mode]);
+  useEffect(() => { if (mode === "ready") preloadPayDesk(); }, [mode]);
   const attemptActive = Boolean(view?.paymentAttempt);
-  const payDesk = attemptActive || mode === "paused" || mode === "reload" || mode === "loading";
-  // On the new payments a payment starts on the server: nothing starts while disconnected.
-  const offline = mode === "attempts" && !connected;
+  const payDesk = attemptActive || mode !== "ready";
+  // A payment starts on the server: nothing starts while disconnected.
+  const offline = mode === "ready" && !connected;
   const cannotPay = !lines.length || stale > 0 || couponBlocked || waiting || payDesk || offline;
   return { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline };
 }
@@ -206,10 +206,10 @@ export function OrderPanel({
     if (view?.paymentAttempt) setPaying(resumeMode(view.paymentAttempt.legs));
   }
 
-  // The payment lock, pause or reload screen in place of the tenders (lazy: only when one applies).
+  // The payment lock or reload screen in place of the tenders (lazy: only when one applies).
   const payNotice = view ? (
     <Suspense fallback={<div className="grid h-14 place-items-center"><Spinner /></div>}>
-      <OrderPayNotice view={view} mode={mode} onResume={resumePayment} autoResume={!swapping} onCheckPrevious={() => setPaying("card")} />
+      <OrderPayNotice view={view} mode={mode} onResume={resumePayment} autoResume={!swapping} />
     </Suspense>
   ) : null;
 
@@ -259,8 +259,7 @@ export function OrderPanel({
             const opened = paying === "split" ? "Split payment" : paying && paying !== "none" ? TENDER_LABELS[paying].short : undefined;
             const label = active ? active.getAttribute("aria-label") ?? active.textContent?.trim() : opened;
             setPaying(null);
-            // While paused the tenders are replaced: back on the control that opened the panel (Check previous payment).
-            setTimeout(() => ([...(panelRef.current?.querySelectorAll("button") ?? [])].find((button) => getComputedStyle(button).display !== "none" && ((button.getAttribute("aria-label") ?? button.textContent?.trim()) === label || (label === "Cash" && button.textContent?.trim().startsWith("Cash ฿")))) ?? panelRef.current?.querySelector<HTMLButtonElement>("[data-pay-return]"))?.focus());
+            setTimeout(() => ([...(panelRef.current?.querySelectorAll("button") ?? [])].find((button) => getComputedStyle(button).display !== "none" && ((button.getAttribute("aria-label") ?? button.textContent?.trim()) === label || (label === "Cash" && button.textContent?.trim().startsWith("Cash ฿")))))?.focus());
           }}><ArrowLeft aria-hidden className="size-4" /> Order</Button>
         ) : (
           <>

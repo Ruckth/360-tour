@@ -1,3 +1,5 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useEffect, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -70,6 +72,11 @@ function StockPage({ path }: { path: string }) {
   const detail = DETAIL_PAGES[path.slice(0, slash)] as ((id: string) => ReactNode) | undefined;
   return detail ? detail(path.slice(slash + 1)) : <NotHere />;
 }
+/** The till's Products pane, with the branches Checkout's access answer names. */
+function TillProducts() {
+  const access = useQuery(api.commerce.settings.getAccess, {});
+  return access ? <CheckoutProducts branches={access.branches} busy={false} run={async () => false} onOpenOrder={async () => false} /> : null;
+}
 const NotHere = () => <p className="p-6 text-sm">This page is not part of the Stock fixture.</p>;
 
 /** What the app's admin routes render for this path. */
@@ -83,7 +90,7 @@ function AdminPage() {
   if (target) return null;
   if (pathname === "/admin/today") return <AdminTodayView />;
   // The till's Products pane alone: the rest of Checkout has nothing to do with stock.
-  if (pathname === "/admin/checkout") return <div className="@container mx-auto w-full max-w-5xl p-4"><CheckoutProducts busy={false} run={async () => false} onOpenOrder={async () => false} /></div>;
+  if (pathname === "/admin/checkout") return <div className="@container mx-auto w-full max-w-5xl p-4"><TillProducts /></div>;
   // The section shell stays mounted from one Stock page to the next, as the layout route does.
   return pathname.startsWith("/admin/stock/") ? <StockSectionShell><StockPage path={pathname.slice("/admin/stock/".length)} /></StockSectionShell> : <NotHere />;
 }

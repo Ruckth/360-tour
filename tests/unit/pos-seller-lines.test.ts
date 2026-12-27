@@ -2,6 +2,7 @@
 import { act } from "../support/checkout-act";
 import { createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { withCommerceMessages } from "../support/commerce-intl";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
@@ -37,7 +38,7 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -206,7 +207,7 @@ describe("Sold by on the till", () => {
     await payRates(backend);
     const orderId = await order(backend);
     const view = (await backend.readFixtureQuery(getFunctionName(api.pos.orders.getOrder), { orderId })) as { order: { revision: number }; totals: { due: number } };
-    const paying = backend.useActions().settleOrder({ orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due,
+    const paying = backend.useActions().takePayment({ orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due,
       idempotencyKey: `pay:${orderId}`, tenders: [{ method: "cash", amount: view.totals.due }] });
     await vi.advanceTimersByTimeAsync(200);
     await paying;

@@ -9,6 +9,7 @@ import { resolveCommerceSettings, writeStockMovement } from './commerce/model';
 import { termsOf } from './pos/private/paymentCommerce';
 import { MAX_TRIP_STAY_ORDERS } from './pos/private/orderModel';
 import { projectOrderSale } from './shared/tenderProjection';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-12-14T03:00:00Z');
@@ -342,7 +343,7 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       due: 400_000,
     });
 
-    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+    await takePayment(s.owner, {
       orderId,
       idempotencyKey: 'pay-stay-addon-d2-001',
       expectedDue: draft.totals.due,
@@ -403,7 +404,7 @@ describe('Stay add-on desk checkout (PR 2)', () => {
 
     // Settle the first order, then try buying another Extra bed for the same Pool Villa stay on a SECOND order: refused!
     const firstView = await s.getOrder(firstOrder.orderId);
-    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+    await takePayment(s.owner, {
       orderId: firstOrder.orderId,
       idempotencyKey: 'pay-extra-bed-limit-01',
       expectedDue: firstView.totals.due,
@@ -453,7 +454,7 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1, tripBookingId: s.paidStayId },
     });
     const draft = await s.getOrder(orderId);
-    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+    await takePayment(s.owner, {
       orderId,
       idempotencyKey: 'pay-stay-addon-refund-1',
       expectedDue: draft.totals.due,
@@ -511,7 +512,6 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       await ctx.db.insert('commerceSettings', {
         key: 'default',
         ...settings,
-        paymentsMode: 'attempts',
       });
       const dummyOrderId = await ctx.db.insert('orders', {
         status: 'paid',
@@ -553,12 +553,10 @@ describe('Stay add-on desk checkout (PR 2)', () => {
 
     const deviceKey = 'test-stay-addon-device-a';
     const tabKey = 'test-stay-addon-tab-aaaa';
-    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+    const ack = await s.owner.mutation(api.commerce.tills.acknowledge, {
       deviceKey,
-      loadedMode: 'attempts',
-      loadedRevision: 0,
     });
-    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+    const load = { tillId: ack.tillId, deviceKey };
 
     const { orderId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
       item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1, tripBookingId: s.paidStayId },
@@ -657,7 +655,6 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       await ctx.db.insert('commerceSettings', {
         key: 'default',
         ...settings,
-        paymentsMode: 'attempts',
       });
       return await ctx.db.insert('services', {
         slug: 'thai-massage',
@@ -718,12 +715,10 @@ describe('Stay add-on desk checkout (PR 2)', () => {
 
     const deviceKey = 'test-mixed-coupon-device';
     const tabKey = 'test-mixed-coupon-tab-01';
-    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+    const ack = await s.owner.mutation(api.commerce.tills.acknowledge, {
       deviceKey,
-      loadedMode: 'attempts',
-      loadedRevision: 0,
     });
-    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+    const load = { tillId: ack.tillId, deviceKey };
 
     const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
       orderId,
@@ -787,7 +782,6 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       await ctx.db.insert('commerceSettings', {
         key: 'default',
         ...settings,
-        paymentsMode: 'attempts',
         saleSwitches: { ...settings.saleSwitches, products: 'everyone' },
       });
       const categoryId = await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 });
@@ -810,12 +804,10 @@ describe('Stay add-on desk checkout (PR 2)', () => {
 
     const deviceKey = 'test-return-release-dev';
     const tabKey = 'test-return-release-tab';
-    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+    const ack = await s.owner.mutation(api.commerce.tills.acknowledge, {
       deviceKey,
-      loadedMode: 'attempts',
-      loadedRevision: 0,
     });
-    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+    const load = { tillId: ack.tillId, deviceKey };
 
     // Celebration set has limit: per_stay max 2. Put it on a commerce receipt (with a retail product) so v2 returnItems runs!
     const { orderId } = await s.owner.mutation(api.pos.retail.add, {
@@ -894,18 +886,14 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     });
     expect(oneMore.lineId).toBeTruthy();
 
-    // Direct-settle an Extra bed (max 1) on paidStayId, then refund in full via refundLine -> releases unit!
-    await s.t.run(async (ctx) => {
-      const doc = await ctx.db.query('commerceSettings').withIndex('by_key', (q) => q.eq('key', 'default')).unique();
-      if (doc) await ctx.db.patch(doc._id, { paymentsMode: 'direct' });
-    });
+    // Sell an Extra bed (max 1) on paidStayId, then refund in full via refundLine -> releases unit!
     const bedOrder = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
       item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
     });
     const bedDraft = await s.getOrder(bedOrder.orderId);
-    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+    await takePayment(s.owner, {
       orderId: bedOrder.orderId,
-      idempotencyKey: 'bed-direct-settle-01',
+      idempotencyKey: 'bed-settle-01',
       expectedDue: bedDraft.totals.due,
       expectedRevision: bedDraft.order.revision,
       tenders: [{ method: 'cash', amount: bedDraft.totals.due }],
@@ -1024,7 +1012,7 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     // Direct settlement refuses when the linked stay is cancelled.
     const linkedDraft = await s.getOrder(linked.orderId);
     await expect(
-      s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+      takePayment(s.owner, {
         orderId: linked.orderId,
         idempotencyKey: 'direct-pay-cancelled-stay',
         expectedDue: linkedDraft.totals.due,
@@ -1037,16 +1025,14 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     await s.t.run(async (ctx) => {
       await ctx.db.patch(s.unpaidStayId, { status: 'confirmed' });
       const settings = resolveCommerceSettings(null);
-      await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts' });
+      await ctx.db.insert('commerceSettings', { key: 'default', ...settings });
     });
     const deviceKey = 'test-pay-recheck-dev';
     const tabKey = 'test-pay-recheck-tab';
-    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+    const ack = await s.owner.mutation(api.commerce.tills.acknowledge, {
       deviceKey,
-      loadedMode: 'attempts',
-      loadedRevision: 0,
     });
-    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+    const load = { tillId: ack.tillId, deviceKey };
 
     // Order A takes Extra bed (max 1) on paidStayId. Simulate a concurrent order bypassing draft limit in DB so limit is exceeded at pay time.
     const bedA = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
@@ -1164,7 +1150,7 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     const settings = resolveCommerceSettings(null);
     const terms = termsOf(settings);
     const { voucherId, villaMenuOrderId } = await s.t.run(async (ctx) => {
-      await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts' });
+      await ctx.db.insert('commerceSettings', { key: 'default', ...settings });
       const dummyOrderId = await ctx.db.insert('orders', {
         status: 'paid',
         orderNumber: 9200,
@@ -1247,12 +1233,10 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     // Voucher spend on this villa_menu order (which has tripBookingId but NO stay_addon row) is ALLOWED!
     const deviceKey = 'test-villa-menu-voucher';
     const tabKey = 'test-villa-menu-tab-01';
-    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+    const ack = await s.owner.mutation(api.commerce.tills.acknowledge, {
       deviceKey,
-      loadedMode: 'attempts',
-      loadedRevision: 0,
     });
-    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+    const load = { tillId: ack.tillId, deviceKey };
     const view = await s.getOrder(villaMenuOrderId);
     const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
       orderId: villaMenuOrderId,

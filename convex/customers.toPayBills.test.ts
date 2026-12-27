@@ -7,6 +7,7 @@ import schema from './schema';
 import { resolveCommerceSettings } from './commerce/model';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { NOON, TODAY, visitWorld } from './testing/customerVisit.test-support';
+import { takePayment } from './testing/takePayment.test-support';
 
 /**
  * Bills without a payer on the Money tab: who may be put on one, what each tab says of it, and that the
@@ -37,7 +38,7 @@ async function world() {
     if (bookingId) await t.run(ctx => ctx.db.patch(id, { bookingId }));
     return id;
   };
-  const splitMode = () => t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' }));
+  const splitMode = () => t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null) }));
   const coupon = async () => {
     const { couponId } = await owner.mutation(api.marketing.commands.saveCoupon.saveCoupon, { code: 'SPA100', benefit: { kind: 'fixed', amount: 100 }, scope: 'services' });
     await owner.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: 'active' });
@@ -187,8 +188,8 @@ describe('rows are found however they got on a bill', () => {
   it('leaves a shared bill with a payment in progress out of the total', async () => {
     const s = await world();
     await s.splitMode();
-    const device = { deviceKey: 'test-payment-device-bills', loadedMode: 'attempts' as const, loadedRevision: 0 };
-    const { tillId } = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, device);
+    const device = { deviceKey: 'test-payment-device-bills' };
+    const { tillId } = await s.owner.mutation(api.commerce.tills.acknowledge, device);
     const bookingId = await s.stay2();
     const orderId = await s.open({ bookingId });
     await s.open({ appointmentId: await s.massage(s.b, bookingId) });
@@ -196,7 +197,7 @@ describe('rows are found however they got on a bill', () => {
     const tab = { tillId, tabKey: 'test-payment-tab-bills-aaa' };
     const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
       orderId, ...tab, load: { tillId, ...device }, clientKey: 'part-of-shared', expectedRevision: order.revision!, expectedDue: totals.due, businessDate: TODAY,
-      customers: [{ customerId: s.b, revision: 0 }], vouchers: [], legs: [{ key: 'one', method: 'card', amount: 5000 }, { key: 'two', method: 'card', amount: 6000 }],
+      customers: [], vouchers: [], legs: [{ key: 'one', method: 'card', amount: 5000 }, { key: 'two', method: 'card', amount: 6000 }],
     });
     if (started.status !== 'ready') throw new Error(JSON.stringify(started));
     const attempt = { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, ...tab };
@@ -294,7 +295,7 @@ describe('paying a bill opened from the tab', () => {
     if (how === 'tab') await s.open({ appointmentId }, s.a);
     else await s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: s.a });
     const { order, totals } = await s.bill(orderId);
-    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+    await takePayment(s.owner, {
       orderId, idempotencyKey: 'paid-either-way', expectedRevision: order.revision!, expectedDue: totals.due,
       expectedCustomerRevision: (await s.t.run(ctx => ctx.db.get(s.a)))!.revision ?? 0, tenders: [{ method: 'cash', amount: totals.due }],
     });

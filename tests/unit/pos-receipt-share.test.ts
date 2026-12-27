@@ -6,6 +6,7 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
 import { createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { withCommerceMessages } from "../support/commerce-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
@@ -34,7 +35,7 @@ async function paidReceipt() {
   const actions = backend.useActions();
   const { orderId } = await run(actions.addItem({ item: { kind: "extra", name: "Massage", price: 120000 } }));
   await show(backend, createElement(Probe, { orderId }));
-  await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: 120000, idempotencyKey: "share-receipt-0001", tenders: [{ method: "cash", amount: 120000 }] }));
+  await run(actions.takePayment({ orderId, expectedRevision: view!.order.revision, expectedDue: 120000, idempotencyKey: "share-receipt-0001", tenders: [{ method: "cash", amount: 120000 }] }));
   await show(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
 }
 
@@ -45,7 +46,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -118,7 +119,7 @@ describe("receipt share and print", () => {
     expect(status()).toBe("Prints on 58 mm paper · remembered on this device");
     // The next receipt on this device starts at 58 mm.
     await act(async () => root.unmount());
-    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
     await paidReceipt();
     expect(document.getElementById(button("Print")!.getAttribute("aria-describedby")!)!.textContent).toBe("Prints 58 mm wide, as long as the receipt.");
     window.localStorage.removeItem(RECEIPT_PAPER_KEY);
@@ -133,7 +134,7 @@ it("calls money paid before checkout Paid in advance on the receipt and its shar
   await show(backend, createElement(Probe, { orderId }));
   expect(view!.totals.deposit).toBe(1_000_000);
   const due = view!.totals.due;
-  await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: due, idempotencyKey: "deposit-receipt-01", tenders: [{ method: "cash", amount: due }] }));
+  await run(actions.takePayment({ orderId, expectedRevision: view!.order.revision, expectedDue: due, idempotencyKey: "deposit-receipt-01", tenders: [{ method: "cash", amount: due }] }));
   await show(backend, createElement(Probe, { orderId }));
   const text = receiptText(view!, "Resort");
   expect(text).toContain("Paid in advance  -฿10,000");

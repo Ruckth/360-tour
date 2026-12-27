@@ -5,10 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { lastUsableAt } from "convex/shared/commerce/validity";
-import { isLineVatExempt, lineCouponDiscount, lineGross, lineMemberDiscount, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { isLineVatExempt, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { refusalText } from "./commerce-refusals";
 import type { AdjustTarget, CommerceCopy, ExternalMethod, LegState, OrderId, OrderLine, PaymentAttemptView, ReturnView } from "./types";
-import { contentLabel, depositSurplusLabel, receiptLineTaxMeta, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
+import { contentLabel, depositSurplusLabel, receiptLineTaxMeta, receiptSchedule, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
 import { formatResort } from "@/shared/format/dates";
 import { useCommerceCopy } from "./commerce-copy";
 import { useReceiptAttempt, useReturnable } from "./commerce";
@@ -53,7 +53,9 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
         </div>
       ) : null}
       {line.pickupRefundDue ? <p className="text-xs font-semibold">{copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })}</p> : null}
-      {line.staffName ? <p className="text-xs opacity-70">{line.staffName}</p> : null}
+      {line.staffName || line.qty > 1 ? <p className="text-xs opacity-70">{[line.staffName, line.qty > 1 ? `${formatMoney(linePrice(line))} each` : ""].filter(Boolean).join(" · ")}</p> : null}
+      {/* As paid: the row's planned date and time, frozen with it. Later links don't rewrite the receipt. */}
+      {line.kind === "service" && receiptSchedule(line.schedule) ? <p className="text-xs opacity-70">{receiptSchedule(line.schedule)}</p> : null}
       {extras.contents.length ? (
         <ul className="mt-0.5 space-y-0.5 pl-3" aria-label={`${line.name} contents`}>
           {extras.contents.map((content) => (
@@ -72,7 +74,7 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
       {validity ? <p className="text-xs opacity-70">{validity}</p> : null}
       {lineStaffDiscount(line) ? <div className={small}><span>Discount</span><span className="font-sans tabular-nums">{formatMoney(-lineStaffDiscount(line))}</span></div> : null}
       {lineMemberDiscount(line) ? <div className={small} data-testid="receipt-line-member"><span>Member discount</span><span className="font-sans tabular-nums">{formatMoney(-lineMemberDiscount(line))}</span></div> : null}
-      {share ? <div className={small}><span className="min-w-0">{coupon}</span><span className="shrink-0 font-sans tabular-nums">{formatMoney(-share)}</span></div> : null}
+      {share ? <div className={small} data-testid="receipt-line-coupon"><span className="min-w-0">{coupon}</span><span className="shrink-0 font-sans tabular-nums">{formatMoney(-share)}</span></div> : null}
       {extras.goodwill ? (
         <div className={small} data-testid="receipt-line-goodwill"><span>{copy.t("receipt.goodwill")}</span><span className="font-sans tabular-nums">{formatMoney(-extras.goodwill)}</span></div>
       ) : null}

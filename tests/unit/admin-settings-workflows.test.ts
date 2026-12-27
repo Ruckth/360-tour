@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import type { Id } from "convex/_generated/dataModel";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { LIVE_POLICY_ERROR, mergeSiteSettings, SITE_DEFAULTS } from "convex/shared/siteSettings";
 import { act, createElement, type ReactNode } from "react";
@@ -28,7 +27,6 @@ const state = vi.hoisted(() => ({
   update: vi.fn(),
   restore: vi.fn(),
   sendTestEmail: vi.fn(),
-  reconcileDirectPanel: vi.fn(),
   confirm: vi.fn(),
   guestPayments: null as null | Record<string, unknown>,
   updateGuestPayments: vi.fn(),
@@ -49,7 +47,6 @@ vi.mock("convex/react", () => ({
   useMutation: (ref: FunctionReference<"mutation">) => {
     const name = getFunctionName(ref);
     if (name === "settings/settings:restore") return state.restore;
-    if (name === "commerce/paymentCutover:reconcileDirectPanel") return state.reconcileDirectPanel;
     if (name === "settings/guestPayments:update") return state.updateGuestPayments;
     if (name === "pos/onlinePayments:confirmEmbeddedPromptPayProof") return state.confirmEmbeddedProof;
     return state.update;
@@ -81,10 +78,8 @@ vi.mock("@/components/ui/time-picker", () => ({
 }));
 
 import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
-import { PaymentsCutover } from "@/components/admin/checkout-rules/PaymentsCutover";
 import { GuestPaymentsSettings } from "@/components/admin/GuestPaymentsSettings";
 import { restoredSwitchesNote } from "@/components/admin/WebsiteSettings";
-import type { RulesView } from "@/components/admin/checkout-rules/use-checkout-rules";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 
 let root: Root;
@@ -112,7 +107,6 @@ beforeEach(() => {
   state.update.mockReset().mockResolvedValue(null);
   state.restore.mockReset();
   state.sendTestEmail.mockReset();
-  state.reconcileDirectPanel.mockReset().mockResolvedValue(null);
   state.confirm.mockReset().mockResolvedValue(true);
   host = document.createElement("div");
   document.body.append(host);
@@ -283,82 +277,6 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
       expectedRevision: 4,
       bookingRules: { chatQuoteValidityMinutes: 25 },
     });
-  });
-});
-
-describe("PaymentsCutover open direct panel outcomes (M27)", () => {
-  const baseView = (canRecord: boolean): RulesView => ({
-    revision: 2,
-    terms: {
-      voucherDays: 180,
-      packageDays: 180,
-      serviceDiscountLimitPercent: 20,
-      productDiscountLimitPercent: 20,
-      manualDiscountNote: "always",
-    } as unknown as RulesView["terms"],
-    switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" },
-    mode: "direct",
-    paused: true,
-    cutoverAt: null,
-    tills: { acknowledged: [], pending: [] },
-    directPanels: [
-      {
-        tillId: "till1" as Id<"tills">,
-        tillKey: "default",
-        panelKey: "panel-1",
-        instanceId: "inst-1",
-        revision: 3,
-        orderId: "order1" as Id<"orders">,
-        actor: "cashier1",
-        actorEmail: "cashier@example.com",
-        openedAt: Date.parse("2026-11-28T04:00:00Z"),
-        instruction: { tenders: [{ method: "cash", amount: 50000 }] },
-        receiptNumber: canRecord ? 1042 : null,
-        canRecord,
-        stale: false,
-        receiptUsed: false,
-      } as unknown as RulesView["directPanels"][number],
-    ],
-    canEdit: true,
-    settingsId: null,
-  });
-
-  it("shows all three outcomes in button order, preserves eligibility and confirmation gates, and sends no mutation until chosen", async () => {
-    const onSaved = vi.fn();
-    await render(createElement(PaymentsCutover, { view: baseView(true), onSaved }));
-
-    const row = host.querySelector('[data-testid="direct-panel-row"]')!;
-    const dts = [...row.querySelectorAll("dt")].map((el) => el.textContent?.trim());
-    const actionButtons = [...row.querySelectorAll("button")].map((el) => el.textContent?.trim());
-    expect(dts).toEqual(["Recorded", "Nothing taken", "Collected · no receipt"]);
-    expect(actionButtons).toEqual(["Recorded", "Nothing taken", "Collected · no receipt"]);
-    expect(row.textContent).toContain("Close the payment panel using the existing receipt");
-    expect(row.textContent).toContain("no money was received");
-    expect(row.textContent).toContain("money received without a receipt");
-
-    // All actions stay disabled until operator-stopped confirmation is checked.
-    for (const btn of row.querySelectorAll("button")) expect(btn.disabled).toBe(true);
-    expect(state.reconcileDirectPanel).not.toHaveBeenCalled();
-
-    // Check confirmation, then click Recorded.
-    const checkbox = row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    await act(async () => checkbox.click());
-    const buttons = [...row.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((b) => b.disabled)).toEqual([false, false, false]);
-
-    await act(async () => buttons[0].click());
-    expect(state.reconcileDirectPanel).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "recorded", stoppedPreviousOperator: true, expectedRevision: 3 }),
-    );
-    expect(onSaved).toHaveBeenCalled();
-
-    // When canRecord is false, Recorded stays disabled even after confirmation and explains why.
-    await render(createElement(PaymentsCutover, { view: baseView(false), onSaved }));
-    const row2 = host.querySelector('[data-testid="direct-panel-row"]')!;
-    expect(row2.textContent).toContain("Unavailable until an unused receipt");
-    expect(row2.querySelectorAll<HTMLButtonElement>("button")[0].disabled).toBe(true);
-    expect(row2.querySelectorAll<HTMLButtonElement>("button")[1].disabled).toBe(false);
-    expect(row2.querySelectorAll<HTMLButtonElement>("button")[2].disabled).toBe(false);
   });
 });
 

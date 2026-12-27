@@ -12,6 +12,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 import { fixtureGuestTokenHash } from './testing/fixtures.test-support';
 import { seedTestBranch } from './testing/staff.test-support';
 import { resortDateTime } from './shared/time';
+import { takePayment } from './testing/takePayment.test-support';
 
 /**
  * What a permission list closes when a record leads to a customer from the side: a bill, a stay, an appointment, an
@@ -42,7 +43,7 @@ async function world() {
   let keys = 0;
   const pay = async (orderId: Id<'orders'>) => {
     const view = (await base.owner.query(api.pos.orders.getOrder, { orderId }))!;
-    await base.owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: `payment-${++keys}`, expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'cash', amount: view.totals.due }] });
+    await takePayment(base.owner, { orderId, idempotencyKey: `payment-${++keys}`, expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'cash', amount: view.totals.due }] });
   };
   /** A paid bill with one service on it that isn't linked to any visit yet. */
   const paidService = async () => {
@@ -453,7 +454,7 @@ describe('an unpaid online stay with the phone of someone who is away', () => {
     const seen = [bookings, attachable, view, await near.query(api.bookings.admin.getForAdmin, { bookingId: stay._id }), await till.query(api.pos.sourceReads.listStayReferences, { query: PHONE })];
     expect(JSON.stringify(seen)).not.toMatch(profile);
     expect([await opens(till), await opens(care)]).toEqual([false, false]);
-    await till.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: orderId!, idempotencyKey: 'online-stay-payment', expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'cash', amount: view.totals.due }] });
+    await takePayment(till, { orderId: orderId!, idempotencyKey: 'online-stay-payment', expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'cash', amount: view.totals.due }] });
     expect(await row(stay._id)).toMatchObject({ status: 'confirmed', paymentStatus: 'paid' });
     expect([await opens(till), await opens(care)]).toEqual([true, true]);
   });

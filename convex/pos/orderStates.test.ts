@@ -6,6 +6,7 @@ import schema from '../schema';
 import { asTestOwner } from '../testing/staff.test-support';
 import { DISCARDED_ORDER } from './private/orderLifecycle';
 import { ORDER_COMMANDS, ORDER_STATUSES, orderAllows, type OrderGuard, type OrderStatus } from './private/orderStates';
+import { takePayment } from '../testing/takePayment.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const commandModules = import.meta.glob<Record<string, unknown>>('./commands/*.ts', { eager: true });
@@ -43,7 +44,7 @@ describe('order state table', () => {
 // guard call orderAllows at their own sites (some with their own refusal codes); these do not cover them.
 const REFUSALS: Record<OrderGuard, Partial<Record<OrderStatus, string>>> = {
 	edit: { paid: 'This order is already paid', void: 'This order was voided', discarded: DISCARDED_ORDER },
-	pay: { paid: 'This order is already paid', void: 'This order was voided', discarded: DISCARDED_ORDER },
+	pay: { paid: 'This order is already closed.', void: 'This order is already closed.', discarded: 'This order is already closed.' },
 	discard: { paid: 'A paid order can’t be discarded. Void it instead.', void: 'This order was voided', discarded: 'This order is already discarded.' },
 	restore: { draft: 'This order is not discarded.', paid: 'This order is already paid', void: 'This order was voided' },
 	receipt: { draft: 'Only a paid order can be voided', void: 'Only a paid order can be voided', discarded: 'Only a paid order can be voided' },
@@ -61,7 +62,7 @@ async function orderIn(status: OrderStatus) {
 type Setup = Awaited<ReturnType<typeof orderIn>>;
 const run: Record<OrderGuard, (s: Setup) => Promise<unknown>> = {
 	edit: ({ admin, orderId }) => admin.mutation(api.pos.commands.clearOrder.clearOrder, { orderId }),
-	pay: ({ admin, orderId, revision, due }) => admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+	pay: ({ admin, orderId, revision, due }) => takePayment(admin, {
 		orderId, idempotencyKey: `pay-${orderId}`, expectedRevision: revision, expectedDue: due, tenders: [{ method: 'cash', amount: due }],
 	}),
 	discard: ({ admin, orderId, revision }) => admin.mutation(api.pos.commands.discardOrder.discardOrder, { orderId, expectedRevision: revision, idempotencyKey: `discard-${orderId}` }),

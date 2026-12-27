@@ -88,7 +88,6 @@ export const ORDER_COMMANDS = {
 	'returnItems.recordPayout': 'receipt',
 	'returnItems.release': 'none',
 	'returnItems.retry': 'none',
-	'settleOrder.settleOrder': 'pay',
 	'settleOrder.settlePaymentAttempt': 'pay',
 	'settleOrder.settleTransferCheck': 'pay',
 	'splitStayPayment.splitStayPayment': 'pay',

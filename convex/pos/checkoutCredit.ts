@@ -13,7 +13,7 @@ import { reachReader } from './private/customerScope';
 
 /**
  * Prepaid guest credit at Checkout (Customers Phase 4c-b): the payer's credit to spend, and a top-up
- * row. Behind the `credit` sale switch (off by default) and the new payments panel. Amounts only:
+ * row. Behind the `credit` sale switch (off by default). Amounts only:
  * no credit account id reaches the browser, and spending names an amount the server resolves.
  */
 
@@ -71,7 +71,7 @@ const TOP_UP_MAX = 100_000_00;
  * `customerId` (the payer the screen shows) must still be the order's payer. `branchId`: the
  * screen's working branch, used when the order has no stock branch or pinned credit branch (refused
  * with `BRANCH_CHANGED` when it differs from one); the selling branch is pinned to the order with the row. Needs credit switched on for this staff member
- * on new payments, and access to the selling branch.
+ * and access to the selling branch.
  */
 export const addCreditTopUp = staffMutation({
   capability: 'checkout',

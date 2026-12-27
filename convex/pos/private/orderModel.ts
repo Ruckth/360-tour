@@ -38,7 +38,7 @@ import { closedOrderMessage, orderAllows } from './orderStates';
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,
  * its items, payments and receipt. It is a server draft (so it can be saved and reopened on any
- * device) until settleOrder pays it in one transaction: payments, the receipt number and the
+ * device) until its payment settles in one transaction: payments, the receipt number and the
  * charged bookings and appointments are written together, or not at all.
  *
  * Orders live in the `orders` table (and their rows in `orderLines`) so ids, payments and audit
@@ -178,7 +178,8 @@ export async function editableLine(ctx: MutationCtx, lineId: Id<'orderLines'>, a
 }
 
 export function orderCouponUnavailable(problem: PosCouponProblem, couponCode?: string): never {
-	throw new ConvexError({ code: 'coupon_unavailable', message: posCouponMessage(problem), problem, ...(couponCode ? { couponCode } : {}) });
+	// `args`: what a payment attempt's refusal keeps of the problem (paymentRefusal), for the coupon report.
+	throw new ConvexError({ code: 'coupon_unavailable', message: posCouponMessage(problem), problem, args: { problem: problem.code }, ...(couponCode ? { couponCode } : {}) });
 }
 
 type CouponQuoteLine = Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string; currency?: string };

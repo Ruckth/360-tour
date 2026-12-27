@@ -57,7 +57,7 @@ export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof l
 			if ((appointment.revision ?? 0) !== args.expectedTargetRevision) throw new ConvexError(STALE_APPOINTMENT);
 			const problem = await appointmentLinkProblem(ctx, line, appointment);
 			if (problem) throw new ConvexError(problem);
-			// The same fields settleOrder writes when the appointment is paid at checkout.
+			// The same fields a payment writes when the appointment is paid at checkout.
 			await recordAppointmentChange(ctx, appointment, { paymentStatus: 'paid', receiptVatShare: await profitReceiptReader(ctx).tax(line), price: amount, amountPaid: amount, amountRefunded: 0, paidAt: effectiveAt, paidBy: admin.email },
 				{ actor: admin.email, kind: 'payment', reason: note, effectiveAt });
 			link = { ...base, kind: 'appointment', appointmentId: appointment._id, appointmentPriceBefore: appointment.price };

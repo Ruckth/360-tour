@@ -6,6 +6,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { withCommerceMessages } from "../support/commerce-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CustomerId } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
@@ -41,7 +42,7 @@ async function paidMassage() {
   const pending = async <T,>(promise: Promise<T>) => { await tick(); return promise; };
   const { orderId } = await pending(actions.addItem({ item: { kind: "service", serviceId: THAI_90 } }));
   await pending(actions.linkCustomer({ orderId, customerId: SOMCHAI }));
-  await pending(actions.settleOrder({ orderId, idempotencyKey: "paid-massage-01", expectedDue: 160000, expectedRevision: 2, expectedCustomerRevision: 0, tenders: [{ method: "cash", amount: 160000 }] }));
+  await pending(actions.takePayment({ orderId, idempotencyKey: "paid-massage-01", expectedDue: 160000, expectedRevision: 2, expectedCustomerRevision: 0, tenders: [{ method: "cash", amount: 160000 }] }));
   const provider = { backend: backend };
   await act(async () => root.render(createElement(FixtureProvider, provider, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
   return { backend, orderId };
@@ -51,7 +52,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-10T08:20:00Z"));
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.unstubAllGlobals(); });
 

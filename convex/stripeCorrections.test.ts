@@ -6,6 +6,7 @@ import { api, internal } from './_generated/api';
 import schema from './schema';
 import { stayPaymentReversalPatch } from './bookings/private/stayCorrections';
 import { reserveOnlineAttempt } from './pos/private/onlinePayment';
+import { takePayment } from './testing/takePayment.test-support';
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 1, 5);
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
@@ -49,7 +50,7 @@ it('keeps provider refunds waived and charges only a later stay extension at POS
   const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
   const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
   expect(view.totals).toMatchObject({ total: 15000, deposit: 10000, due: 5000 });
-  await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'extension-after-refund', expectedRevision: view.order.revision!, expectedDue: 5000, tenders: [{ method: 'cash', amount: 5000 }] });
+  await takePayment(admin, { orderId, idempotencyKey: 'extension-after-refund', expectedRevision: view.order.revision!, expectedDue: 5000, tenders: [{ method: 'cash', amount: 5000 }] });
   expect(await read()).toMatchObject({ amountPaid: 25000, amountRefunded: 10000, providerRefundWaived: 10000 });
   expect((await admin.query(api.pos.orders.ordersForBooking, { bookingId }))!.balance).toMatchObject({ paid: 15000, refunded: 10000, owed: 0 });
 });

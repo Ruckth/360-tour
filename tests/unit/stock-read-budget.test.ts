@@ -99,7 +99,6 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       await ctx.db.insert('commerceSettings', {
         key: 'default',
         ...settings,
-        paymentsMode: 'attempts',
         saleSwitches: { ...settings.saleSwitches, products: 'everyone' },
       });
       const supplierId = await ctx.db.insert('suppliers', {

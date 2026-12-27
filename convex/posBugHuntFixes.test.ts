@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 
@@ -32,7 +33,7 @@ async function setup() {
 	});
 	const settle = async (orderId: Id<'orders'>) => {
 		const order = await view(orderId);
-		return admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		return takePayment(admin, {
 			orderId, expectedRevision: order.order.revision, expectedDue: order.totals.due,
 			...(order.customer && 'revision' in order.customer ? { expectedCustomerRevision: order.customer.revision } : {}),
 			idempotencyKey: `payment-${orderId}`, tenders: [{ method: 'cash', amount: order.totals.due }],
@@ -166,9 +167,9 @@ describe('verified POS bug hunt regressions', () => {
 		const { orderId } = await extra();
 		const staleRevision = (await view(orderId)).order.revision;
 		await admin.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Coffee', price: 10000 } });
-		await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		await expect(takePayment(admin, {
 			orderId, expectedRevision: staleRevision, expectedDue: 5000, idempotencyKey: 'stale-payment', tenders: [{ method: 'cash', amount: 5000 }],
-		})).rejects.toMatchObject({ data: 'The order changed. Check the total and pay again.' });
+		})).rejects.toMatchObject({ data: { code: 'order_changed', message: 'The order changed. Check the total and pay again.' } });
 		await expect(admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Bad price', price: -100 } })).rejects.toBeInstanceOf(ConvexError);
 		await expect(admin.mutation(api.pos.customers.createCustomer, { name: '' })).rejects.toMatchObject({ data: 'Enter the customer name' });
 		await expect(admin.mutation(api.pos.customers.createCustomer, { name: 'Anna', email: 'invalid' })).rejects.toMatchObject({ data: 'Please enter a valid email address' });

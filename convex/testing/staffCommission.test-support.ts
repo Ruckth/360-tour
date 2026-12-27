@@ -7,6 +7,7 @@ import { sourceEntries } from '../services/private/pay/ledger';
 import { PAY_DEFAULTS, type Group } from '../shared/staffPay/programme';
 import { asTestOwner, seedTestBranch } from './staff.test-support';
 import { insertFixture } from './completeFixture.test-support';
+import { takePayment } from './takePayment.test-support';
 
 const modules = import.meta.glob('../**/*.ts');
 export const paidAt = Date.parse('2026-12-16T03:00:00Z');
@@ -52,7 +53,7 @@ export async function commissionSetup() {
   };
   const pay = async (orderId: Id<'orders'>) => {
     const current = (await owner.query(api.pos.orders.getOrder, { orderId }))!;
-    await owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'pay:' + orderId,
+    await takePayment(owner, { orderId, idempotencyKey: 'pay:' + orderId,
       expectedRevision: current.order.revision, expectedDue: current.totals.due, tenders: [{ method: 'cash', amount: current.totals.due }] });
   };
   const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);

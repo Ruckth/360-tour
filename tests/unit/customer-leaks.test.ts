@@ -53,7 +53,6 @@ const ROWS = table(`
   catalog/properties:adminList                              $     -     -     $
   commerce/history:guestPage                                N$    -     -     -
   commerce/history:staffPage                                N$    -     -     -
-  commerce/paymentCutover:directPanels                      $     -     -     $
   commerce/purchasing:holds                                 $     -     $     $
   commerce/purchasing:order                                 $     -     $     $
   commerce/purchasing:orderReceipts                         $     -     $     $
