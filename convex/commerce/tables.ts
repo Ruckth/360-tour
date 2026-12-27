@@ -119,11 +119,12 @@ export const commerceTables = {
     itemLabel: v.optional(v.string()), sku: v.optional(v.string()),
     sourceRef: v.optional(v.string()), sourceId: v.optional(v.string()),
     originalMovementId: v.optional(v.id('stockMovements')),
-    fingerprint: v.optional(v.string()),
+    fingerprint: v.string(),
   }).index('by_variantId_and_createdAt', ['variantId', 'createdAt']).index('by_sourceKey', ['sourceKey'])
     .index('by_variantId_and_branchId_and_createdAt', ['variantId', 'branchId', 'createdAt'])
     .index('by_branch_and_date', ['branchId', 'createdAt'])
     .index('by_branch_and_kind_and_date', ['branchId', 'kind', 'createdAt'])
+    .index('by_branch_and_reason_and_date', ['branchId', 'reasonCode', 'createdAt'])
     .index('by_branch_and_source', ['branchId', 'sourceId'])
     .index('by_originalMovementId', ['originalMovementId']),
 

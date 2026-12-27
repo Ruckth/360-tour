@@ -125,7 +125,7 @@ export async function executeOrderRefund(ctx: MutationCtx, input: OrderRefundInp
   const state = await calculateRefundState(ctx, args, order, lines);
   const now = Date.now();
   const refundId = await ctx.db.insert('orderRefunds', { ...args, createdBy: actor.tokenIdentifier, createdByEmail: actor.email, createdAt: now, businessDate: resortTodayIso(now) });
-  await ctx.db.patch(order._id, { revision: order.revision + 1, correctionRevision: (order.correctionRevision ?? 0) + 1, updatedAt: now });
+  await ctx.db.patch(order._id, { revision: order.revision + 1, correctionRevision: (order.correctionRevision ?? 0) + 1, updatedAt: now, returned: true });
   await ctx.db.insert('orderAudit', { orderId: order._id, lineId: args.lineId, at: now, actor: actor.email, kind: 'refund',
     note: `${state.line.name}: ${args.amount / 100} ${args.currency} returned (${args.method}). ${args.reason}`,
     fromPrice: state.remaining, toPrice: state.remaining - args.amount });

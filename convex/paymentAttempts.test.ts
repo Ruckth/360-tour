@@ -607,7 +607,7 @@ it('retries Pay the room first with one key and collects the posted ฿350 tote'
     const productId = await ctx.db.insert('products', { categoryId, name: 'Tote', status: 'active', vatProfile: 'standard',
       options: [], minPrice: 35000, maxPrice: 35000, variantCount: 1, sort: 0, revision: 0 });
     const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Tote', price: 35000, status: 'active', revision: 0 });
-    const stockMovementId = await ctx.db.insert('stockMovements', { branchId, variantId, before: 1, after: 0, delta: -1,
+    const stockMovementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed', branchId, variantId, before: 1, after: 0, delta: -1,
       kind: 'room_bill', sourceKey: 'room-post', actor: 'owner@example.com', createdAt: Date.now() });
     const line = (await ctx.db.query('orderLines').withIndex('by_orderId_and_kind', q => q.eq('orderId', room._id).eq('kind', 'extra')).first())!;
     await ctx.db.patch(line._id, { kind: 'product', name: 'Tote', variantId, unitPrice: 35000, catalogUnitPrice: 35000 });
@@ -740,7 +740,7 @@ for (const scenario of ['stock', 'recollections', 'fee history'] as const) it(`m
       const lineId = await ctx.db.insert('orderLines', { ...common, kind: 'product', variantId, name: label, unitPrice: 1000, catalogUnitPrice: 1000 });
       if (index < recollections) {
         const sourceKey = `held-${lineId}`;
-        const originalMovementId = await ctx.db.insert('stockMovements', {
+        const originalMovementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
           branchId, variantId, before: 101, after: 100, delta: -1, kind: 'room_bill', sourceKey, actor: 'owner@example.com', createdAt: now,
         });
         await ctx.db.insert('handovers', { kind: 'recollect', successorOrderId: orderId, orderId, lineId, variantId, originalMovementId,

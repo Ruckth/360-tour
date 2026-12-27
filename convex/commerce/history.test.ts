@@ -274,7 +274,7 @@ it('reads one branch\'s stock History through its own index', async () => {
     const grant = await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'cashier@example.com')).unique();
     await ctx.db.patch(grant!._id, { branchIds: [here] });
     for (const [branchId, createdAt] of [[here, 1], [there, 2], [here, 3]] as const) {
-      await ctx.db.insert('stockMovements', { branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: `s${createdAt}`, actor: 'ploy', createdAt });
+      await ctx.db.insert('stockMovements', { fingerprint: 'seed', branchId, variantId, delta: -1, before: 3, after: 2, kind: 'sale', sourceKey: `s${createdAt}`, actor: 'ploy', createdAt });
     }
     return ctx.db.insert('stockLevels', { branchId: here, productId, variantId, onHand: 2, revision: 1 });
   });

@@ -24,6 +24,7 @@ import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared
 import { BARCODE_MAX_LENGTH, looksLikeBarcode, normalizeBarcode, sameBarcode } from '../shared/commerce/barcode';
 import { duplicateBarcode, findVariantsByBarcode, requireFreeBarcode, requireProductEditor } from './private/stockBarcode';
 import { activeStockVariants, byCodeOrder, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
+import { lowStockMarked } from './private/stockToday';
 import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { writeReorderPoint } from './private/reorderPoint';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
@@ -177,8 +178,11 @@ export const listBalances = staffQuery({
       stockError('STOCK_FILTER_CONFLICT', 'Choose item search, Low stock or Needs recount.');
     }
     if (lowOnly) {
-      const result = budgetPage(ctx, await ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
-        q.eq('branchId', branchId)).paginate(options));
+      // Only the low items, once every point carries its mark; the row checks below stay for archived items.
+      const points = ctx.db.query('stockReorderPoints');
+      const result = budgetPage(ctx, await (await lowStockMarked(ctx, branchId)
+        ? points.withIndex('by_branchId_and_low_and_variantId', q => q.eq('branchId', branchId).eq('low', true))
+        : points.withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId))).paginate(options));
       const page = await Promise.all(result.page.map(async reorderPoint => {
         if (reorderPoint.quantity === undefined) return null;
         const balance = await readStockLevel(ctx, branchId, reorderPoint.variantId);
@@ -266,11 +270,15 @@ export const listActivity = staffQuery({
     const query = ctx.db.query('stockMovements');
     const range = variantId ? query.withIndex('by_variantId_and_branchId_and_createdAt', q =>
       q.eq('variantId', variantId).eq('branchId', branchId).gte('createdAt', lower).lte('createdAt', upper))
+      // Stored as the filter is normalized (writeStockMovement), so the index starts at the answer.
+      : reasonFilter ? query.withIndex('by_branch_and_reason_and_date', q =>
+        q.eq('branchId', branchId).eq('reasonCode', reasonFilter).gte('createdAt', lower).lte('createdAt', upper))
       : kind ? query.withIndex('by_branch_and_kind_and_date', q =>
         q.eq('branchId', branchId).eq('kind', kind).gte('createdAt', lower).lte('createdAt', upper))
       : query.withIndex('by_branch_and_date', q => q.eq('branchId', branchId).gte('createdAt', lower).lte('createdAt', upper));
     const options = stockPage(paginationOpts);
-    if (!actorFilter && !reasonFilter && !(variantId && kind)) {
+    // Whatever the chosen index doesn't cover is matched after reading.
+    if (!actorFilter && !(variantId && (kind || reasonFilter)) && !(reasonFilter && kind)) {
       const result = budgetPage(ctx, await range.order('desc').paginate(options));
       return { ...result, page: await listRows(result.page) };
     }
@@ -279,10 +287,10 @@ export const listActivity = staffQuery({
     const result = budgetPage(ctx, await range.order('desc').paginate({
       ...options, numItems: ACTIVITY_SCAN, maximumRowsRead: 2 * ACTIVITY_SCAN, maximumBytesRead: 512 * 1024,
     }));
-    // Checked on each row's shown label, so historical rows whose search keys were never populated match too.
+    // The staff name is checked on each row's shown label, so rows without a search key match too.
     return { ...result, page: await listRows(result.page.filter(row => (!kind || row.kind === kind) &&
       (!actorFilter || Boolean(normalizeStockFilter(stockActorLabel(row.actor, row.actorLabel), 400, 'Staff member')?.includes(actorFilter))) &&
-      (!reasonFilter || row.reasonCode?.normalize('NFKC').toLowerCase().trim() === reasonFilter))) };
+      (!reasonFilter || row.reasonCode === reasonFilter))) };
   },
 });
 
