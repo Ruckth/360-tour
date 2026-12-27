@@ -45,7 +45,7 @@ async function seedGold(ctx: MutationCtx, createdBy: string) {
   });
   const variantId = await ctx.db.insert("productVariants", { productId, optionValueIds: [], label: "Sand / M", price: 129000, status: "active", revision: 0 });
   await ctx.db.insert("stockLevels", { branchId, productId, variantId, onHand: 1, revision: 1 });
-  const movementId = await ctx.db.insert("stockMovements", {
+  const movementId = await ctx.db.insert("stockMovements", { fingerprint: 'seed',
     branchId, variantId, delta: -1, before: 2, after: 1, kind: "sale", sourceKey: "sale:gold", actor: createdBy, createdAt: now,
   });
   const lineId = await ctx.db.insert("orderLines", {

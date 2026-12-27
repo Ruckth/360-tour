@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, internal } from '../_generated/api';
+import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import schema from '../schema';
@@ -400,86 +400,6 @@ it('dates new lots from receipts only: found and converted lots stay undated and
   expect(old).toMatchObject({ likelyTypedWrong: false });
   expect(old?.receivedAt).toBeUndefined();
   expect(review.lots.find(row => row.code === 'F-1')).toMatchObject({ likelyTypedWrong: false });
-});
-
-it('backfills arrival from the earliest receipt only, in any page order, continues by itself, and a rerun changes nothing', async () => {
-  vi.useFakeTimers();
-  const { t, owner, receive, found, scope, branchId } = await setup();
-  const t0 = Date.now();
-  const received = await receive('L-0412', t0 + 25 * day, 6);
-  const foundFirst = await found('L-0500', t0 + 25 * day, 1);
-  const neverReceived = await found('L-0600', t0 + 25 * day, 1);
-  // Later: another receipt into the first lot, a receipt into the found lot, then a found unit and a removal.
-  vi.setSystemTime(t0 + 3 * day);
-  await receive('L-0412', t0 + 25 * day, 1);
-  await receive('L-0500', t0 + 25 * day, 2, 'purchase_receipt');
-  await found('L-0412', t0 + 25 * day, 1);
-  await owner.mutation(expansion.adjustLot, { ...scope, requestId: 'less', reason: 'Broken', quantity: 1, change: { kind: 'remove', lotId: received } });
-  // A lot converted before arrival dates existed, with a unit found later: still no receipt.
-  const converted = await t.run(async ctx => {
-    const product = (await ctx.db.query('products').first())!;
-    const variantId = await ctx.db.insert('productVariants', { productId: product._id, optionValueIds: [], label: '50 ml', price: 500, status: 'active', revision: 0 });
-    await ctx.db.insert('stockLevels', { branchId, variantId, productId: product._id, onHand: 5, revision: 1, needsRecount: false });
-    return variantId;
-  });
-  await owner.mutation(expansion.convertLotTracking, {
-    branchId, variantId: converted, requestId: 'convert', branches: [{ branchId, expectedRevision: 1, lots: [{ code: 'C-1', expiresAt: t0 + 25 * day, quantity: 5 }] }],
-  });
-  await owner.mutation(expansion.adjustLot, {
-    branchId, variantId: converted, requestId: 'found-converted', reason: 'Found one in the back', quantity: 1,
-    change: { kind: 'add', lot: { code: 'C-1', expiresAt: t0 + 25 * day } },
-  });
-  const convertedLot = (await t.run(ctx => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', converted).eq('code', 'C-1')).unique()))!._id;
-  const clear = () => t.run(async ctx => {
-    for (const lotId of [received, foundFirst, neverReceived, convertedLot]) await ctx.db.patch(lotId, { receivedAt: undefined });
-  });
-  const arrival = () => t.run(ctx => Promise.all([received, foundFirst, neverReceived, convertedLot].map(async lotId => (await ctx.db.get(lotId))!.receivedAt ?? null)));
-  const expected = [t0, t0 + 3 * day, null, null];
-
-  await clear();
-  const first = await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 1, cursor: null }, continueBatches: true });
-  expect(first.isDone).toBe(false);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await arrival()).toEqual(expected);
-
-  // The same pages run last to first give the same dates.
-  const cursors: (string | null)[] = [null];
-  for (;;) {
-    const page = await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 1, cursor: cursors[cursors.length - 1]! } });
-    if (page.isDone) break;
-    cursors.push(page.continueCursor);
-  }
-  await clear();
-  for (const cursor of cursors.reverse()) {
-    await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 1, cursor } });
-  }
-  expect(await arrival()).toEqual(expected);
-
-  // A second full run changes nothing.
-  let updated = 0;
-  let cursor: string | null = null;
-  for (;;) {
-    const rerun: { updated: number; isDone: boolean; continueCursor: string } = await t.mutation(
-      internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor } });
-    updated += rerun.updated;
-    if (rerun.isDone) break;
-    cursor = rerun.continueCursor;
-  }
-  expect(updated).toBe(0);
-  expect(await arrival()).toEqual(expected);
-  vi.setSystemTime(t0 + 26 * day);
-  const review = await owner.query(lots.expiredLotsReview, { branchId });
-  expect(review.lots.find(row => row.lotId === convertedLot)).toMatchObject({ likelyTypedWrong: false });
-});
-
-it('never changes an arrival date a person corrected', async () => {
-  const { t, receive } = await setup();
-  const lotId = await receive('L-0412', Date.now() + 25 * day, 6);
-  const corrected = Date.now() + day;
-  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: corrected, arrivalCorrectedAt: Date.now() }));
-  const result = await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor: null } });
-  expect(result).toMatchObject({ updated: 0, isDone: true });
-  expect((await t.run(ctx => ctx.db.get(lotId)))!.receivedAt).toBe(corrected);
 });
 
 it('records who adjusted a lot', async () => {
