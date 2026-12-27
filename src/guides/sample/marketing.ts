@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import type { CouponRow } from "convex/shared/marketingTypes";
+import type { CouponRow, LinkRow } from "convex/shared/marketingTypes";
 import { daysAgo, EMAIL } from "./resort";
 
 /** The sample resort's marketing: one villa, two campaigns and the coupons it already has. All invented. */
@@ -22,5 +22,15 @@ export const sampleCoupon = (code: string, percent: number): CouponRow => {
     _id: id, _creationTime: made, code, status: "active", currentVersion: 1, used: 7, discountGranted: 6_300,
     createdAt: made, updatedAt: made, updatedByEmail: EMAIL,
     rules: { _id: `gcouponversion-${code.toLowerCase()}` as Id<"couponVersions">, _creationTime: made, couponId: id, version: 1, benefit: { kind: "percent", percent: percent * 100 }, scope: "accommodation", createdAt: made, createdByEmail: EMAIL },
+  };
+};
+
+/** A live link filed under the first campaign, with `opens` visits so far. */
+export const sampleLink = (name: string, slug: string, opens: number): LinkRow => {
+  const [campaign] = sampleCampaigns(), made = daysAgo(20);
+  return {
+    _id: `gmarketinglink-${slug}` as Id<"marketingLinks">, _creationTime: made, name, slug, shortUrlPath: `/${slug}`,
+    campaignId: campaign!._id, campaignName: campaign!.name, destination: { kind: "booking" }, entry: "link", status: "active",
+    opens, createdAt: made, updatedAt: made, updatedByEmail: EMAIL,
   };
 };

@@ -298,6 +298,39 @@
    }
   ]
  },
+ "marketing.link": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "marketing.link-new.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.158,
+    "step": "new"
+   },
+   {
+    "file": "marketing.link-name.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.276,
+    "step": "name"
+   },
+   {
+    "file": "marketing.link-campaign.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.499,
+    "step": "campaign"
+   },
+   {
+    "file": "marketing.link-create.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.931,
+    "step": "create"
+   }
+  ]
+ },
  "settings.phone": {
   "made": "2026-12-27",
   "shots": [
