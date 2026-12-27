@@ -127,7 +127,7 @@ export function ResultsCell({
         <>
           <span className="sr-only">Results for {name}: </span>
           <span aria-hidden>—</span>
-          <span className="sr-only">not counted yet</span>
+          <span className="sr-only">{results?.ready ? "not counted, the read stopped early" : "not counted yet"}</span>
         </>
       ) : counted === null ? (
         <span>

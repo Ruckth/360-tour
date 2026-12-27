@@ -235,8 +235,16 @@ describe("Links list", () => {
     const counted = document.querySelector(`a[href="/admin/marketing/dashboard?breakdown=link&link=l1&${DAYS}"]`);
     expect(counted?.textContent).toContain("Results for /f1: at least ≥2 bookings, at least ·≥฿18,000 net");
     const missing = document.querySelector(`a[href="/admin/marketing/dashboard?breakdown=link&link=l2&${DAYS}"]`);
-    expect(missing?.textContent).toContain("—not counted");
+    expect(missing?.textContent).toContain("—not counted, the read stopped early");
     expect(missing?.textContent).not.toContain("0 bookings");
+  });
+
+  it("says a row is not counted yet while past sales are still being added up, never zero", async () => {
+    await render(links(linkActions(), { results: { ...results, ready: false, links: [] } }));
+    expect(labelled("About these figures")).not.toBeNull();
+    const row = document.querySelector(`a[href="/admin/marketing/dashboard?breakdown=link&link=l1&${DAYS}"]`);
+    expect(row?.textContent).toContain("—not counted yet");
+    expect(row?.textContent).not.toContain("0 bookings");
   });
 
   it("pauses without asking and offers Undo", async () => {
