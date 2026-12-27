@@ -3,7 +3,7 @@ import { AdminApprovalsProvider } from "@/components/admin/AdminApprovals";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { EMAIL } from "../scenes/people";
+import { EMAIL } from "../sample/resort";
 
 /** The way there: the app's own sidebar, rail and phone menu around the pages the guide passes through. */
 export function Way({ children }: { children: ReactNode }) {
