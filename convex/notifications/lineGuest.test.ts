@@ -215,7 +215,7 @@ describe('Get updates on LINE', () => {
 });
 
 describe('booking messages on LINE', () => {
-	it('sends a short message in the guest’s language with the My trip link, once, and email when nothing can show it arrived', async () => {
+	it('sends a short message in the guest’s language with the My trip link, once; what LINE accepted is sent, with no email', async () => {
 		const world = await setup(), { stay, link, confirm, pushes, mails } = world;
 		const mine = await stay({ guestLocale: 'de' });
 		await link(mine.page, 'Ua');
@@ -226,8 +226,9 @@ describe('booking messages on LINE', () => {
 		expect(pushes[0].text).not.toMatch(/Emma|\+66|guest@/);
 		expect(mails()).toHaveLength(0);
 		await later(world);
-		expect([pushes.length, mails().length]).toEqual([1, 1]);
-		expect(await world.states()).toEqual(['confirmed sent line:sent email:sent']);
+		expect([pushes.length, mails().length]).toEqual([1, 0]);
+		expect(await world.states()).toEqual(['confirmed sent line:sent']);
+		expect((await world.jobs())[0].contactAt).toBeUndefined();
 		expect(await world.t.run((ctx) => ctx.db.query('staffSends').collect())).toEqual([]);
 	});
 
@@ -244,8 +245,33 @@ describe('booking messages on LINE', () => {
 		await confirm(other.id);
 		await later(world);
 		expect(mails()).toHaveLength(0);
-		expect(await world.states()).toEqual(['confirmed unsure line:sent', 'confirmed unsure line:no_answer']);
-		expect((await world.jobs()).every((job) => job.contactAt !== undefined)).toBe(true);
+		expect(await world.states()).toEqual(['confirmed sent line:sent', 'confirmed unsure line:no_answer']);
+		expect((await world.jobs()).map((job) => job.contactAt !== undefined)).toEqual([false, true]);
+	});
+
+	it('a lost answer is followed by email once the wait is over', async () => {
+		const world = await setup(), { stay, link, confirm, line, mails } = world;
+		const mine = await stay();
+		await link(mine.page, 'Ua');
+		line.does.push('lost', 'lost', 'lost', 'lost');
+		await confirm(mine.id);
+		await world.until(Date.now() + 20 * 60_000, []);
+		expect(mails()).toHaveLength(0);
+		await later(world);
+		expect([mails().length, await world.states()]).toEqual([1, ['confirmed sent line:no_answer email:sent']]);
+	});
+
+	it.each([[5, 1, 'confirmed sent line:guest_stopped email:sent'], [31, 0, 'confirmed sent line:sent']] as const)('blocking us %i minutes after an accepted push: %i email', async (minutes, emails, state) => {
+		const world = await setup(), { stay, link, confirm, event, pushes, mails } = world;
+		const mine = await stay(), other = await stay({ guestEmail: 'ben@example.com', guestPhone: '+66810000002', checkIn: day(20), checkOut: day(23) });
+		await link(mine.page, 'Ua');
+		await link(other.page, 'Ub');
+		await confirm(mine.id);
+		await confirm(other.id);
+		await world.until(Date.now() + minutes * 60_000, []);
+		await event('unfollow', 'Ua');
+		expect([pushes.length, mails().length]).toEqual([2, emails]);
+		expect(await world.states()).toEqual([state, 'confirmed sent line:sent']);
 	});
 
 	it.each([['used_up', 'quota'], ['refuse', 'refused']] as const)('LINE answers %s: the next app goes at once', async (does, code) => {
@@ -341,15 +367,15 @@ describe('booking messages on LINE', () => {
 });
 
 describe('booked in our LINE chat', () => {
-	it('goes on LINE first without any code, and reaches staff when it is the only app', async () => {
+	it('goes on LINE first without any code', async () => {
 		const world = await setup({ config: lineFirst({}, { ownFirst: true, usual: { ...config().usual } }) }), { chatStay, confirm, offer, pushes, mails } = world;
 		const chat = await chatStay('Uchat');
 		expect(await offer(chat.page)).toEqual({ linked: true });
 		await confirm(chat.id);
 		await later(world);
 		expect([pushes.map((push) => push.to), mails().length]).toEqual([['Uchat'], 0]);
-		expect(await world.states()).toEqual([expect.stringMatching(/^confirmed unsure .*line:sent/)]);
-		expect((await world.jobs())[0].contactAt).toBeDefined();
+		expect(await world.states()).toEqual(['confirmed sent line:sent']);
+		expect((await world.jobs())[0].contactAt).toBeUndefined();
 	});
 
 	it('does not once staff gave the booking to somebody else, or after the chat said stop', async () => {

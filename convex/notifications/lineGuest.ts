@@ -3,7 +3,7 @@
  */
 import { v } from 'convex/values';
 import type { QueryCtx } from '../_generated/server';
-import { internalAction, publicMutation, publicQuery, staffAction, staffQuery } from '../auth/model';
+import { internalAction, internalMutation, publicMutation, publicQuery, staffAction, staffQuery } from '../auth/model';
 import { stayByCapability, type GuestCapability } from '../bookings/model';
 import { runtimeEnv } from '../lib/env';
 import { enforceRateLimit, fetchLinePushQuota } from '../messaging/model';
@@ -14,8 +14,8 @@ import { refuse } from '../shared/refuse';
 import { resolveLineAccount } from '../shared/socialAccounts';
 import { resortTodayIso } from '../shared/time';
 import { isErased } from './model';
-import { stayLine } from './private/line/guest';
-import { contactChangedSince, createGuestCode, guestLineAllowed, lineAccountReady } from './private/line/links';
+import { resendAfterBlock, stayLine } from './private/line/guest';
+import { contactChangedSince, createGuestCode, guestLineAllowed, lineAccountReady, lineBlocked } from './private/line/links';
 
 /** New codes one booking may have in an hour. */
 const CODES_AN_HOUR = 6;
@@ -78,6 +78,18 @@ export const answer = internalAction({
 			console.warn('Could not answer a guest in LINE');
 			return false;
 		}
+	},
+});
+
+/** Somebody blocked our account: what LINE took just before goes by the next app, and LINE ends. */
+export const blocked = internalMutation({
+	args: { lineUserId: v.string(), accountId: v.optional(v.string()), at: v.number() },
+	returns: v.null(),
+	handler: async (ctx, signal) => {
+		// In this order: after the stop is noted their chat is nobody's LINE any more.
+		await resendAfterBlock(ctx, signal);
+		await lineBlocked(ctx, signal);
+		return null;
 	},
 });
 

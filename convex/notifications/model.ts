@@ -9,7 +9,6 @@ import { maintenancePaused } from '../lib/maintenance';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
 import { chatLanguage } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
-import { unproven } from '../shared/notifications/lineGuest';
 import { appointmentRefusal, GATHER_MS, hasContact, isBooked, sameGuest } from '../shared/notifications/appointment';
 import { outcome, type TryState } from '../shared/notifications/rules';
 import { APPOINTMENT_MESSAGES, STAY_MESSAGES, TELLS, WHATSAPP_WORDING_VERSION, type AppointmentEvent, type AppointmentMessage, type MessageAbout, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
@@ -26,7 +25,7 @@ import { whatsappReady } from './private/whatsappReady';
 
 export { notifyStaff, staffTold } from './private/staff/events';
 export { answerLinkCode } from './private/staff/webhook';
-export { lineBlocked, lineStop } from './private/line/links';
+export { lineStop } from './private/line/links';
 export { settingsRow, whatsappAnswer, whatsappReady, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout };
 
 type Job = Doc<'notificationJobs'>;
@@ -177,7 +176,7 @@ export async function finishTry(
 	// Another app may still do so. Not after staff sent an ended message once more (`sending` in an ended job): that
 	// was only that one.
 	// Nor after staff told them.
-	const arrived = outcome(tries, (app) => unproven(job.audience, app) || TELLS[app]) === 'sent', untold = !job.contacted && (job.state === 'unsure' || (job.state === 'sent' && !arrived));
+	const arrived = outcome(tries, (app) => TELLS[app]) === 'sent', untold = !job.contacted && (job.state === 'unsure' || (job.state === 'sent' && !arrived));
 	if (job.state === 'trying' || (untold && result.state === 'failed' && current.state !== 'sending')) {
 		await ctx.db.patch(jobId, { tries, state: 'trying', nextAt: now });
 		await scheduleStep(ctx, jobId, now, now);

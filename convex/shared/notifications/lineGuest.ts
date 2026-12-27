@@ -1,12 +1,4 @@
 import type { MessageLanguage } from '../guestProfileOptions';
-import type { App } from './types';
-
-/**
- * LINE takes a push and never says whether it arrived, also from someone who blocked us. For a guest's
- * booking message that is like WhatsApp's "sent, not delivered": the next app may repeat it after the wait,
- * and staff see it when nothing else can show that it arrived. Null: as for every other message.
- */
-export const unproven = (audience: 'guest' | 'staff', app: App) => audience === 'guest' && app === 'line';
 
 /** What the LINE chat answers. No name, villa, date or sum: whoever typed the code reads it. */
 export const LINE_ANSWERS: Record<MessageLanguage, { linked: string; refused: string; stopped: string }> = {

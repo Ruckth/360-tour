@@ -4,7 +4,7 @@ import { v } from 'convex/values';
 import { internalAction, internalMutation, maintenancePaused, type MutationCtx } from '../auth/model';
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import { lineBlocked, lineStop } from '../notifications/model';
+import { lineStop } from '../notifications/model';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import { array, number, object, string, type InboundEvent } from './channels/adapter';
 
@@ -55,7 +55,7 @@ export const unfollowed = internalMutation({
   returns: v.null(),
   handler: async (ctx, { signals }) => {
     if (maintenancePaused()) throw new Error('Maintenance'); // invariant-only: LINE sends it again
-    for (const signal of signals) await lineBlocked(ctx, signal);
+    for (const signal of signals) await ctx.runMutation(internal.notifications.lineGuest.blocked, signal);
     return null;
   },
 });

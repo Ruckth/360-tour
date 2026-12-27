@@ -8,7 +8,6 @@ import { awayHours, contactAt, HOUR, isQuiet, nextMove, outcome, type Move } fro
 import { configFrom, MESSAGE_KINDS, TELLS, timingRules, type App, type NotificationConfig, type StayEvent } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { DAY_MS } from '../../shared/time';
-import { unproven } from '../../shared/notifications/lineGuest';
 import { counts, jobRefusal, jobStay, scheduleStep, settingsRow, TRY_LIMIT_MS } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
@@ -25,7 +24,7 @@ import type { Person } from './people';
 type Job = Doc<'notificationJobs'>;
 type Tries = Job['tries'];
 
-const tellsFor = (job: Pick<Job, 'audience'>) => (app: App) => unproven(job.audience, app) || (ADAPTERS[app]?.tells ?? TELLS[app]);
+const tells = (app: App) => ADAPTERS[app]?.tells ?? TELLS[app];
 /** Minutes a message gets to show that it arrived before staff should ask, when no next app waits for it. */
 const PROOF_MIN = 30;
 /** How long a message no app delivered stays on the list for staff when it has no end of its own. */
@@ -40,7 +39,7 @@ export async function readConfig(ctx: QueryCtx, row: Doc<'notificationSettings'>
 
 /** Ends a job. Its My trip link goes with it: the guest's older one stops only when this one reached them. */
 export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'> & Partial<Pick<Job, 'reason' | 'tries' | 'contactAt'>>, now: number) {
-	const link = job.tripGrantId && (end.state === 'sent' || end.state === 'unsure') ? await linkCame(ctx, job, end.tries ?? job.tries) : 'no';
+	const link = job.tripGrantId && (end.state === 'sent' || end.state === 'unsure') ? await linkCame(ctx, job._id, end.tries ?? job.tries) : 'no';
 	if (job.tripGrantId) {
 		if (link === 'yes' && end.state === 'sent') await confirmTripLink(ctx, job.tripGrantId, now);
 		else if (link === 'no') await withdrawTripLink(ctx, job.tripGrantId);
@@ -51,11 +50,11 @@ export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'>
 }
 
 /** Whether the guest has this message's My trip link: not every app's text gives it. */
-async function linkCame(ctx: QueryCtx, job: Job, tries: Tries): Promise<'yes' | 'maybe' | 'no'> {
+async function linkCame(ctx: QueryCtx, jobId: Job['_id'], tries: Tries): Promise<'yes' | 'maybe' | 'no'> {
 	let came: 'maybe' | 'no' = 'no';
 	for (const [index, item] of tries.entries()) {
-		if (item.state === 'failed' || item.state === 'skipped' || !(await ADAPTERS[item.app]?.gaveLink?.(ctx, job._id, index) ?? true)) continue;
-		if (outcome([item], tellsFor(job)) === 'sent') return 'yes';
+		if (item.state === 'failed' || item.state === 'skipped' || !(await ADAPTERS[item.app]?.gaveLink?.(ctx, jobId, index) ?? true)) continue;
+		if (outcome([item], tells) === 'sent') return 'yes';
 		came = 'maybe';
 	}
 	return came;
@@ -63,7 +62,7 @@ async function linkCame(ctx: QueryCtx, job: Job, tries: Tries): Promise<'yes' | 
 
 /** The email with an ended message's My trip link came back, and no other app gave it: nobody has it, so the one it replaced opens again. */
 async function dropLostLink(ctx: MutationCtx, job: Job): Promise<Job> {
-	if (!job.tripGrantId || job.tripLink || await linkCame(ctx, job, job.tries) !== 'no') return job;
+	if (!job.tripGrantId || job.tripLink || await linkCame(ctx, job._id, job.tries) !== 'no') return job;
 	await withdrawTripLink(ctx, job.tripGrantId);
 	await ctx.db.patch(job._id, { tripGrantId: undefined });
 	return { ...job, tripGrantId: undefined };
@@ -76,7 +75,7 @@ async function dropLostLink(ctx: MutationCtx, job: Job): Promise<Job> {
 export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: number) {
 	// The answer of a try on its way still comes, or the time for it runs out.
 	if (job.tries.some((item) => item.state === 'sending')) return await ctx.db.patch(job._id, { tries: job.tries, nextAt: now + TRY_LIMIT_MS });
-	const came = outcome(job.tries, tellsFor(job)), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
+	const came = outcome(job.tries, tells), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	await endJob(ctx, job, came === 'failed' ? { state: 'skipped', reason, tries: job.tries } : { state: came, tries: job.tries }, now);
 }
@@ -137,7 +136,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	// Each turn starts one app, leaves one out, or stops: at most two turns for each of the few apps.
 	for (;;) {
 		const move: Move<App> = nextMove(plan, tries.filter(counts).map((item) => ({ ...item, at: resortClock(item.at) })), {
-			allowed: config.allowed, own: person.own, ownFirst: config.ownFirst, wait: config.waitMinutes, tells: tellsFor(job), quiet: config.quiet, night, tz: zone, last,
+			allowed: config.allowed, own: person.own, ownFirst: config.ownFirst, wait: config.waitMinutes, tells, quiet: config.quiet, night, tz: zone, last,
 		}, clock);
 		if (move.do === 'skip') { skip(move.app, move.code); continue; }
 		if (move.do === 'end') break;
@@ -149,7 +148,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		}
 		if (move.do === 'wait') return await wait(now + TRY_LIMIT_MS);
 
-		const told = outcome(tries, tellsFor(job)) !== 'failed';
+		const told = outcome(tries, tells) !== 'failed';
 		// Staff alerts go on through a pause: it holds what guests get.
 		if (row.paused && job.audience === 'guest') {
 			// It may have reached them already: then this pause leaves nothing to decide.
@@ -179,7 +178,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		if (unable) { tries.pop(); skip(move.app, unable.code); }
 	}
 
-	const ended: Job = { ...(gathered ?? job), ...link }, came = outcome(tries, tellsFor(job));
+	const ended: Job = { ...(gathered ?? job), ...link }, came = outcome(tries, tells);
 	// Nothing on record to reach them by: nobody can call them either.
 	// Staff are never on the list of guests to contact.
 	const reachable = job.audience === 'staff' || Boolean(person.phone || person.email), call = kind.call && reachable && job.audience === 'guest';

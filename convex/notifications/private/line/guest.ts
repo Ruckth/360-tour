@@ -5,7 +5,7 @@ import { maintenancePaused } from '../../../lib/maintenance';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
 import { sameGuest } from '../../../shared/notifications/appointment';
 import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../../shared/lineQuota';
-import { appointmentStay, coveredNow, jobAppointment, jobRefusal, jobStay, settingsRow } from '../../model';
+import { appointmentStay, coveredNow, finishTry, jobAppointment, jobRefusal, jobStay, settingsRow } from '../../model';
 import type { Content } from '../content';
 import { APPOINTMENT_COPY, STAY_COPY } from '../copy';
 import { queue, type StaffSend } from '../staff/send';
@@ -136,4 +136,24 @@ export async function guestSendRefusal(ctx: MutationCtx, send: StaffSend, job: J
 	const line = await guestLine(ctx, job, now);
 	if (!line.ok) return line.code;
 	return line.to === send.to ? null : 'recipient_changed';
+}
+
+/** Ended messages looked at when somebody blocks us: more than go out in the wait time. */
+const JUST_SENT = 100;
+
+/**
+ * They blocked our account. LINE takes a push for someone who did and says nothing, so what it took within
+ * the wait time is treated as not arrived and the next app goes. Call before the stop is noted.
+ */
+export async function resendAfterBlock(ctx: MutationCtx, { lineUserId, at }: { lineUserId: string; at: number }) {
+	const wait = (await settingsRow(ctx))?.config.waitMinutes;
+	if (!wait) return;
+	const since = at - wait * 60_000;
+	const jobs = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', 'sent').gte('nextAt', since)).order('desc').take(JUST_SENT);
+	for (const job of jobs) {
+		const index = job.tries.findIndex((item) => item.app === 'line' && item.state === 'sent' && item.at >= since);
+		if (job.audience !== 'guest' || index < 0) continue;
+		const line = await guestLine(ctx, job, at);
+		if (line.ok && line.to === lineUserId) await finishTry(ctx, job._id, index, { state: 'failed', code: 'guest_stopped' });
+	}
 }
