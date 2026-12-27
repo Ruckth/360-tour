@@ -87,11 +87,19 @@ export function guestMarks(guest: Guest): string[] {
 export const concernsGuest = (before: State & Guest, after: State & Guest) =>
 	appointmentEvent(before, after) !== null || before.start !== after.start || (isBooked(before) && after.status === 'booked' && !isBooked(after)) || guestMarks(before).join() !== guestMarks(after).join();
 
-/** Whether what one was told counts for the other: one of the three is still the same, and they are not two different customers. */
-export function isSamePerson(a: readonly string[], b: readonly string[]) {
-	const customer = (marks: readonly string[]) => marks.find((mark) => mark.startsWith(CUSTOMER));
-	return !(customer(a) && customer(b) && customer(a) !== customer(b)) && a.some((mark) => b.includes(mark));
+/**
+ * The two customers that would have to be one for these to be the same person; null when none stand in the way. The
+ * same phone and email is the same reader, whichever customer it is on.
+ */
+export function customersApart(a: readonly string[], b: readonly string[]): [string, string] | null {
+	const customer = (marks: readonly string[]) => marks.find((mark) => mark.startsWith(CUSTOMER))?.slice(CUSTOMER.length);
+	const contact = (marks: readonly string[]) => marks.filter((mark) => !mark.startsWith(CUSTOMER)).join();
+	const one = customer(a), other = customer(b);
+	return one && other && one !== other && contact(a) !== contact(b) ? [one, other] : null;
 }
+
+/** Whether they share a customer, a phone or an email. */
+export const sharesMark = (a: readonly string[], b: readonly string[]) => a.some((mark) => b.includes(mark));
 
 /** Somewhere to write to, or to call. */
 export const hasContact = (guest: Guest) => phone(guest) !== '' || email(guest) !== '';

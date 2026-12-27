@@ -4,7 +4,7 @@ import { getGuestPolicy } from '../../settings/model';
 import { isAirportRide } from '../../visits/model';
 import { addDaysIso } from '../../shared/dates';
 import type { GuestPolicy } from '../../shared/guestPolicy';
-import { GATHER_MAX_MS, guestMarks, hasContact, isBooked, isSamePerson, resortDayOf, sameGuest, wasVisited } from '../../shared/notifications/appointment';
+import { GATHER_MAX_MS, guestMarks, hasContact, isBooked, resortDayOf, sameGuest, wasVisited } from '../../shared/notifications/appointment';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
 import { schedule, type Happening, type Row } from '../../shared/notifications/rules';
 import { messageRules, timingRules, type NotificationConfig } from '../../shared/notifications/types';
@@ -202,7 +202,7 @@ export async function wasReminded(ctx: QueryCtx, job: Job): Promise<boolean> {
 	const ids = job.covers?.map((item) => item.id) ?? (await daysAppointments(ctx, lead)).filter(isBooked).map((row) => row._id);
 	for (const id of ids) {
 		const row = await ctx.db.get(id);
-		if (!row || !(await tellings(ctx, id, Date.now(), job._id)).some((item) => item.message === 'remind' && item.at === row.start && item.heard && !item.sending && isSamePerson(item.who ?? [], guestMarks(row)))) return false;
+		if (!row || !(await tellings(ctx, id, guestMarks(row), Date.now(), job._id)).some((item) => item.message === 'remind' && item.at === row.start && item.heard && !item.sending)) return false;
 	}
 	return true;
 }
