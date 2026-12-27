@@ -86,22 +86,27 @@ export async function stayRows(ctx: Ctx, id: Id<'bookings'>): Promise<SaleRow[]>
 
 type Bill = { sales: SaleRow[]; gaps: WithoutSystemFields<Doc<'commissionGaps'>>[]; /** Visits with a refund on this bill: it counts on the visit when the bill itself doesn't. */ visits: Id<'appointments'>[] };
 
+const visitsOf = (refunds: readonly ReportDoc<'appointmentRefunds'>[]) => [...new Set(refunds.map(refund => refund.appointmentId))];
+
 export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
   const bill: ReportDoc<'orders'> | null = await ctx.db.get(id);
   const none: Bill = { sales: [], gaps: [], visits: [] };
-  const at = bill?.paymentEffectiveAt ?? bill?.paidAt;
-  if (!bill || !isSettledOrder(bill) || at === undefined) return none;
+  const refundedVisits = () => all<ReportDoc<'appointmentRefunds'>>(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', id)));
+  // Gone, so what it gave back for a visit counts on the visit.
+  if (!bill) return { ...none, visits: visitsOf(await refundedVisits()) };
+  const at = bill.paymentEffectiveAt ?? bill.paidAt;
+  if (!isSettledOrder(bill) || at === undefined) return none;
   const [tenders, stayPayments, visitRefunds, refunds, payouts, lines]: [
     ReportDoc<'orderPayments'>[], ReportDoc<'bookingPayments'>[], ReportDoc<'appointmentRefunds'>[], ReportDoc<'orderRefunds'>[], ReportDoc<'returnPayouts'>[], ReportDoc<'orderLines'>[],
   ] = await Promise.all([
     all(ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', id))),
     all(ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', id))),
-    all(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', id))),
+    refundedVisits(),
     all(ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', id))),
     all(ctx.db.query('returnPayouts').withIndex('by_orderId_and_businessDate', q => q.eq('orderId', id))),
     all(ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', id))),
   ]);
-  const visits = [...new Set(visitRefunds.map(refund => refund.appointmentId))];
+  const visits = visitsOf(visitRefunds);
   const gaps = await missingSellers(ctx, bill, lines, refunds);
   if (bill.voidUnreceived) return { ...none, gaps, visits };
 

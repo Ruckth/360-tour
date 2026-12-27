@@ -106,10 +106,11 @@ async function sale(ctx: MutationCtx, r: Random, n: Names) {
     lines.push((await ctx.db.get(lineId))!);
   }
   // Given back by the line, or as a return: then the line's row only mirrors a payout of the same day.
+  // Only a return gives money back as a voucher (pos/private/returnEffects); a plain refund can't.
   const returnId = chance(0.3) ? await add('orderReturns', { orderId }) : null;
   let given = 0;
   for (const line of lines) if (chance(0.35)) {
-    const on = omit(back(payDay, int(1, Math.max(1, line.saleSnapshot?.paidShare ?? line.unitPrice))), ['effectiveAt', 'recordedAt', 'currency']), paid = method(), credit = currency === 'THB' && chance(0.2);
+    const on = omit(back(payDay, int(1, Math.max(1, line.saleSnapshot?.paidShare ?? line.unitPrice))), ['effectiveAt', 'recordedAt', 'currency']), paid = method(), credit = returnId !== null && currency === 'THB' && chance(0.3);
     await ctx.db.insert('orderRefunds', { orderId, lineId: line._id, currency, ...on, reason: 'x', idempotencyKey: 'x', createdBy: 'x', createdByEmail: 'x@example.com', ...(returnId ? { returnId } : {}), ...(credit ? { method: 'voucher', voucherId: n.voucher } : { method: paid }) });
     if (returnId && !credit) { await add('returnPayouts', { returnId, orderId, method: paid, ...on }); given += on.amount; }
   }
@@ -141,7 +142,8 @@ async function change(ctx: MutationCtx, { pick, chance }: Random, changed: Chang
   if (!rows.length) return null;
   const row = pick(rows);
   if (chance(0.08)) { await ctx.db.delete(row._id); return `delete from ${table}`; }
-  const other = rows.map(item => item[field]).filter(value => JSON.stringify(value) !== JSON.stringify(row[field]));
+  // Few rows have shares, so one gets some, or loses them, as the Month page does.
+  const other = field === 'shares' ? [row.shares ? undefined : [{ staffId: (await ctx.db.query('staff').first())!._id, bps: 10_000 }]] : rows.map(item => item[field]).filter(value => JSON.stringify(value) !== JSON.stringify(row[field]));
   if (!other.length && field !== 'sourceKey') return null;
   let value: unknown = pick(other), more = {};
   // A bill once paid is never a draft again: no command does it, and the wrapper relies on that (`settled`).

@@ -118,6 +118,20 @@ describe('a change is followed', () => {
     expect((await all(t, 'commissionGaps')).map(gap => gap.lineId)).toContain(lineId);
   });
 
+  it('to the visit whose money a bill gave back, when that bill goes', async () => {
+    const { t } = await world();
+    const { orderId, appointmentId } = await t.run(async ctx => {
+      const { orderId } = await bill(ctx), appointmentId = await insertRow(ctx, 'appointments', { guestName: 'Guest', currency: 'THB', amountPaid: 700 });
+      await insertRow(ctx, 'appointmentPayments', { appointmentId, amount: 700, ...at });
+      await insertRow(ctx, 'appointmentRefunds', { appointmentId, orderId, amount: 200, ...at, status: undefined });
+      return { orderId, appointmentId };
+    });
+    const refunds = async () => Object.fromEntries((await all(t, 'reportSales')).map(row => [row.sourceId, row.sale?.refunded]));
+    expect(await refunds()).toEqual({ [orderId]: 200, [appointmentId]: 0 });
+    await t.run(ctx => ctx.db.delete(orderId));
+    expect(await refunds()).toEqual({ [appointmentId]: 200 });
+  });
+
   it('to everything on a stay that changes villa or goes', async () => {
     const { t, propertyId } = await world();
     const { bookingId, second } = await t.run(async ctx => {
