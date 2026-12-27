@@ -11,6 +11,7 @@ import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
 
 const state = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
+  aiModels: undefined as unknown,
   tab: "",
   history: [] as unknown[],
   records: [] as unknown[],
@@ -23,7 +24,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => state.confirm }));
 vi.mock("convex/react", () => ({
-  useQuery: (ref: FunctionReference<"query">) => (getFunctionName(ref) === "settings/settings:get" ? state.settings : undefined),
+  useQuery: (ref: FunctionReference<"query">) => (getFunctionName(ref) === "settings/settings:get" ? state.settings : getFunctionName(ref) === "settings/settings:aiModels" ? state.aiModels : undefined),
   useMutation: (ref: FunctionReference<"mutation">) => (getFunctionName(ref) === "settings/settings:restore" ? state.restore : state.update),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) => {
     state.pageCalls(getFunctionName(ref), args);
@@ -80,6 +81,7 @@ const change = (value: string) =>
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.settings = { ...mergeSiteSettings(null), revision: 4, updatedAt: event.recordedAt };
+  state.aiModels = { providers: [], fastReplies: true, guest: { model: "gpt-6-luna", provider: "OpenAI", problem: null }, staff: { model: "gpt-6-luna", provider: "OpenAI", problem: null } };
   state.tab = "";
   state.history = [event];
   state.records = [];
@@ -317,8 +319,25 @@ it("asks before turning on fast replies, explains the cost, and saves the choice
   expect(state.confirm).not.toHaveBeenCalled();
   expect(toggle().checked).toBe(false);
 });
-it("warns about the cost when restoring settings would turn fast replies back on", async () => {
+it("shows what each use of the AI runs on, why one is off, and fast replies only where they do something", async () => {
   state.tab = "ai";
+  state.aiModels = {
+    providers: [], fastReplies: false,
+    guest: { model: "claude-haiku-5-5", provider: "Anthropic", problem: null }, staff: { model: "z-ai/glm-5.3", provider: "OpenRouter", problem: "OPENROUTER_API_KEY is missing" },
+  };
+  state.history = [{ ...event, before: { ai: { tone: "Calm", maxWords: 80, fastReplies: true } }, after: { ai: { tone: "Calm", maxWords: 80, fastReplies: false } } }];
+  state.confirm.mockResolvedValueOnce(false);
+  await render(createElement(AdminSettingsView));
+  const rows = [...document.querySelectorAll('[aria-label="AI models"] dl > div')].map((row) => row.textContent);
+  expect(rows).toEqual(["Guest chatclaude-haiku-5-5 · Anthropic", "Ask AIz-ai/glm-5.3 · OpenRouterOff: OPENROUTER_API_KEY is missing"]);
+  expect(document.querySelector("#settings-ai-fastReplies")).toBeNull();
+  // Nor does a restore warn about a price nobody pays.
+  await openHistory();
+  await click(RESTORE);
+  expect(state.confirm).toHaveBeenCalledWith(expect.not.objectContaining({ description: expect.stringContaining("fast replies") }));
+});
+it.each(["ai", "business"])("warns about the cost when restoring settings on the %s tab would turn fast replies back on", async (tab) => {
+  state.tab = tab;
   state.history = [{ ...event, before: { ai: { tone: "Calm", maxWords: 80, fastReplies: true } }, after: { ai: { tone: "Calm", maxWords: 80, fastReplies: false } } }];
   state.confirm.mockResolvedValueOnce(false);
   await render(createElement(AdminSettingsView));
