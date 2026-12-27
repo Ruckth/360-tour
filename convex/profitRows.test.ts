@@ -143,3 +143,13 @@ describe('a guest who came thousands of times', () => {
     expect(after.now.customers).toEqual(after.was.customers);
   }, 60_000);
 });
+
+it('refuses two profiles merged into each other instead of never ending', async () => {
+  const { t, customerId } = await world();
+  const other = await t.run(ctx => insertRow(ctx, 'customers', { name: 'Other' }));
+  await t.run(async ctx => { await visit(ctx, at('2026-11-05'), { attendeeId: customerId }); await visit(ctx, at('2026-11-06'), { attendeeId: other }); });
+  await t.run(async ctx => {
+    for (const [from, into] of [[customerId, other], [other, customerId]] as const) await ctx.db.patch((await ctx.db.query('customerSpaHistory').withIndex('by_customerId', q => q.eq('customerId', from)).unique())!._id, { mergedInto: into, mergedAt: at('2026-11-07') });
+  });
+  await expect(t.run(ctx => profitLinesOf(ctx, '2026-11-01', '2026-11-30'))).rejects.toThrow('merge history');
+});

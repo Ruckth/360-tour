@@ -14,10 +14,11 @@ import { resortTodayIso } from '../shared/time';
 
 /**
  * The Profitability report's reader before it had stored rows: it works everything out again from every visit up to the
- * last day, a page at a time. Kept as it was, only to compare the new reader with (reportCompare.test-support).
+ * last day, a page at a time. Kept as it was, only to compare the new reader with (reportCompare.test-support); what
+ * nothing here uses is left out.
  */
 
-export function profitReceiptReader(ctx: QueryCtx) {
+function profitReceiptReader(ctx: QueryCtx) {
   const cache = new Map<Id<'orders'>, Map<Id<'orderLines'>, number>>();
   async function one<T>(read: () => Promise<T | null>) {
     const budget = readBudget(ctx);
@@ -70,7 +71,7 @@ export function profitReceiptReader(ctx: QueryCtx) {
 
 type UseId = Id<'sessionUses'>;
 type Event = { id: string; at: number; revenue: number; kind: 'Refund' | 'Settlement' };
-export async function packageTimeline(
+async function packageTimeline(
   ctx: QueryCtx,
   visit: Doc<'appointments'>,
   receipts: ReturnType<typeof profitReceiptReader>,
@@ -175,7 +176,7 @@ export async function packageTimeline(
 }
 
 // Historical customers merged before this field existed retain their immutable merge job.
-export function mergeEligibility(ctx: QueryCtx, end: number) {
+function mergeEligibility(ctx: QueryCtx, end: number) {
   const dates = new Map<Id<'customers'>, number>();
   return async (row: Doc<'customers'>) => {
     if (!row.mergedInto) return false;
@@ -192,187 +193,11 @@ export function mergeEligibility(ctx: QueryCtx, end: number) {
   };
 }
 
-// Small cohorts use attendee indexes. For large cohorts with short histories, one bounded probe
-// replaces hundreds of empty range reads. If the probe fills, revert to targeted history.
-export async function periodCustomerHistory(
-  ctx: QueryCtx,
-  ids: Set<Id<'customers'>>,
-  before: number,
-  mergedBy: ReturnType<typeof mergeEligibility>,
-  people: Map<Id<'customers'>, Doc<'customers'>>,
-) {
-  const visits = new Map<Id<'appointments'>, Doc<'appointments'>>();
-  async function visitHistory(id: Id<'customers'>) {
-    const [attendee, verified] = await Promise.all([
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('appointments')
-          .withIndex('by_attendeeId_and_status_and_end', (q) =>
-            q.eq('attendeeId', id).eq('status', 'completed').lt('end', before),
-          ),
-      ),
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('appointments')
-          .withIndex('by_reportCustomerId_and_status_and_end', (q) =>
-            q.eq('reportCustomerId', id).eq('status', 'completed').lt('end', before),
-          ),
-      ),
-    ]);
-    for (const row of [...attendee, ...verified.filter((v) => !v.attendeeId)]) visits.set(row._id, row);
-  }
-  const aliases = new Set(ids);
-  if (ids.size >= 64) {
-    const merged = await readRangeWithinBudget(
-      ctx,
-      ctx.db.query('customers').withIndex('by_mergedInto', (q) => q.gt('mergedInto', undefined)),
-    );
-    const children = new Map<Id<'customers'>, Id<'customers'>[]>();
-    for (const row of merged) {
-      if (!row.mergedInto || !(await mergedBy(row))) continue;
-      people.set(row._id, row);
-      const group = children.get(row.mergedInto) ?? [];
-      group.push(row._id);
-      children.set(row.mergedInto, group);
-    }
-    for (const id of aliases) for (const source of children.get(id) ?? []) aliases.add(source);
-    const limit = Math.min(4_000, 2 * ids.size);
-    const budget = readBudget(ctx);
-    if (!budget.range()) throw new ReadBudgetExceeded();
-    const past = await ctx.db
-      .query('appointments')
-      .withIndex('by_status_and_end', (q) => q.eq('status', 'completed').lt('end', before))
-      .take(limit);
-    for (const row of past) if (!budget.document(row)) throw new ReadBudgetExceeded();
-    if (past.length < limit)
-      return past.filter((row) => {
-        const person = row.attendeeId ?? row.reportCustomerId;
-        return person && aliases.has(person);
-      });
-    for (const id of aliases) await visitHistory(id);
-  } else {
-    for (const id of aliases) {
-      const merged = await readRangeWithinBudget(
-        ctx,
-        ctx.db.query('customers').withIndex('by_mergedInto', (q) => q.eq('mergedInto', id)),
-      );
-      for (const row of merged) {
-        if (!(await mergedBy(row))) continue;
-        people.set(row._id, row);
-        aliases.add(row._id);
-      }
-      await visitHistory(id);
-    }
-  }
-  return [...visits.values()];
-}
-
 type Visit = Doc<'appointments'>;
 const zeroCosts = { staff: 0, materials: 0, tools: 0 };
 
-/** Keep dense or mature scopes out of the synchronous source build before it does per-row work. */
-export async function needsPagedProfitSource(ctx: QueryCtx, end: number) {
-  const budget = readBudget(ctx);
-  if (!budget.range()) throw new ReadBudgetExceeded();
-  const probe = await ctx.db.query('appointments')
-    .withIndex('by_status_and_end', (q) => q.eq('status', 'completed').lt('end', end))
-    .take(1_001);
-  for (const visit of probe) if (!budget.document(visit)) throw new ReadBudgetExceeded();
-  return probe.length === 1_001;
-}
-
-// Share single gets and index ranges across the period and the histories of its active customers.
-export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
-  const budget = readBudget(ctx);
-  const get = budgetedGet(ctx);
-  async function lateCollections() {
-    if (!budget.range()) throw new ReadBudgetExceeded();
-    const probe = await ctx.db.query('appointments').withIndex('by_status_and_end', (q) =>
-      q.eq('status', 'completed').lt('end', start),
-    ).take(1_001);
-    for (const visit of probe) if (!budget.document(visit)) throw new ReadBudgetExceeded();
-    if (probe.length < 1_001)
-      return probe.filter((visit) => visit.paidAt !== undefined && visit.paidAt >= start && visit.paidAt < end);
-    const paidInPeriod = await readRangeWithinBudget(
-      ctx, ctx.db.query('appointments').withIndex('by_paidAt', (q) => q.gte('paidAt', start).lt('paidAt', end)),
-    );
-    return paidInPeriod.filter((visit) => visit.end < start);
-  }
-  const visits = new Map<Id<'appointments'>, Visit>();
-  const [delivered, adjustments, refundedVisits, restores, collections, completedReturns, redemptions] =
-    await Promise.all([
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('appointments')
-          .withIndex('by_status_and_end', (q) => q.eq('status', 'completed').gte('end', start).lt('end', end)),
-      ),
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('appointmentRefunds')
-          .withIndex('by_effectiveAt', (q) => q.gte('effectiveAt', start).lt('effectiveAt', end)),
-      ),
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('appointments')
-          .withIndex('by_refundedAt', (q) => q.gte('refundedAt', start).lt('refundedAt', end)),
-      ),
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('appointments')
-          .withIndex('by_restoredCoverageAt', (q) =>
-            q.gte('restoredCoverageAt', start).lt('restoredCoverageAt', end),
-          ),
-      ),
-      lateCollections(),
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('orderReturns')
-          .withIndex('by_completedAt', (q) => q.gte('completedAt', start).lt('completedAt', end)),
-      ),
-      readRangeWithinBudget(
-        ctx,
-        ctx.db
-          .query('sessionUses')
-          .withIndex('by_kind_and_createdAt', (q) =>
-            q.eq('kind', 'use').gte('createdAt', start).lt('createdAt', end),
-          ),
-      ),
-    ]);
-  for (const visit of restores) if (visit.status === 'completed' && visit.end < end) visits.set(visit._id, visit);
-  for (const visit of [...delivered, ...collections])
-    if (visit.status === 'completed' && visit.end < end) visits.set(visit._id, visit);
-  const adjustmentVisitIds = new Set([
-    ...completedReturns.flatMap((r) => (r.visitReturns ?? []).filter((v) => v.restore).map((v) => v.appointmentId)),
-  ]);
-  for (const use of redemptions) {
-    const id = use.activeAppointmentId ?? (use.lineId ? (await get(use.lineId))?.appointmentId : undefined);
-    if (id) adjustmentVisitIds.add(id);
-  }
-  for (const id of adjustmentVisitIds) {
-    if (visits.has(id)) continue;
-    const visit = await get(id);
-    if (visit?.status === 'completed' && visit.end < end) visits.set(id, visit);
-  }
-  for (const visit of refundedVisits)
-    if (visit.status === 'completed' && visit.end < end) visits.set(visit._id, visit);
-  for (const refund of adjustments) {
-    if (visits.has(refund.appointmentId)) continue;
-    const visit = await get(refund.appointmentId);
-    if (visit && visit.status === 'completed' && visit.end < end) visits.set(visit._id, visit);
-  }
-
-  return projectVisitFinance(ctx, start, end, visits);
-}
-
 /** Read one disjoint slice of completed visits and project its period evidence and history contributions. */
-export async function profitVisitPage(
+async function profitVisitPage(
   ctx: QueryCtx,
   start: number,
   end: number,
@@ -394,25 +219,7 @@ export async function profitVisitPage(
     if (!budget.document(visit)) throw new ReadBudgetExceeded();
     visits.set(visit._id, visit);
   }
-  return { ...await projectVisitFinance(ctx, start, end, visits, true), cursor: isDone ? null : continueCursor };
-}
-
-/**
- * One completed visit's recognized service revenue before VAT over its whole life, by the profit
- * report's rules (projectVisitFinance): the package use or the paid price net of its tax, later
- * package events, and refunds as they reverse revenue and tax (a full refund leaves 0, while the
- * service was still delivered). Null for a visit never paid and with no package use: it recognizes
- * nothing. Reads count against the invocation's read budget.
- */
-export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Visit) {
-  const receipt = profitReceiptReader(ctx);
-  const timeline = await packageTimeline(ctx, visit, receipt);
-  if (!timeline && (visit.amountPaid <= 0 || (visit.rangeOffer && (!visit.rangeFinal || visit.paymentStatus === 'unpaid')))) return null;
-  const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
-  let revenue = (timeline?.earned ?? visit.price - tax) + (timeline?.events ?? []).reduce((sum, event) => sum + event.revenue, 0);
-  if (visit.amountRefunded <= 0) return revenue;
-  for (const event of await visitRefundRevenue(ctx, visit, tax)) revenue += event.revenue;
-  return revenue;
+  return { ...await projectVisitFinance(ctx, start, end, visits), cursor: isDone ? null : continueCursor };
 }
 
 async function visitRefundRevenue(ctx: QueryCtx, visit: Visit, tax: number) {
@@ -461,7 +268,6 @@ async function projectVisitFinance(
   start: number,
   end: number,
   visits: Map<Id<'appointments'>, Visit>,
-  partialHistory = false,
 ) {
   const budget = readBudget(ctx);
   const get = budgetedGet(ctx);
@@ -508,10 +314,6 @@ async function projectVisitFinance(
   const histories = new Map<string, CustomerHistory>();
   for (const id of customerIds) {
     histories.set(id, { id, name: (await person(id)).name, lifetime: 0, firstDay: null });
-  }
-  if (!partialHistory) {
-    for (const visit of await periodCustomerHistory(ctx, customerIds, start, mergedBy, people))
-      visits.set(visit._id, visit);
   }
   const schedules = new Map<string, Doc<'serviceCostSchedules'>[]>();
   const frozen = new Map<string, Doc<'serviceCostSchedules'>>();
@@ -648,7 +450,7 @@ async function projectVisitFinance(
 }
 
 /** Fee rows are separate from delivered appointments, including when both appear on one receipt. */
-export async function profitFees(ctx: QueryCtx, start: number, end: number): Promise<ProfitLine[]> {
+async function profitFees(ctx: QueryCtx, start: number, end: number): Promise<ProfitLine[]> {
   const receipts = profitReceiptReader(ctx);
   const byPaid = (status: 'paid' | 'void') =>
     readRangeWithinBudget(

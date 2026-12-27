@@ -4,6 +4,7 @@ import { flags } from '../../lib/env';
 import { ReadBudgetExceeded, readBudget, readRangeWithinBudget } from '../../lib/readBudget';
 import { reportRangeBounds } from '../../shared/marketingReport';
 import { zeroCosts, type CustomerHistory, type ProfitLine, type StoredProfitLine } from '../../shared/profitability';
+import { refuse } from '../../shared/refuse';
 import { resortTodayIso as dayOf } from '../../shared/time';
 
 /**
@@ -36,8 +37,12 @@ async function customersOf(ctx: QueryCtx, ids: ReadonlySet<Id<'customers'>>, { f
     if (kept) children.set(kept, [...children.get(kept) ?? [], row.customerId]);
   }
   const keptBy = (id: Id<'customers'>) => {
-    let at = id;
-    for (let next = into(known.get(at)); next; next = into(known.get(at))) at = next;
+    let at = id, steps = 0;
+    for (let next = into(known.get(at)); next; next = into(known.get(at))) {
+      // No merge can lead back to where it began; only a hand could have written that.
+      if (steps++ > known.size) refuse('refused', 'Review the customer merge history.');
+      at = next;
+    }
     return at;
   };
   const kept = new Set([...ids].map(keptBy));

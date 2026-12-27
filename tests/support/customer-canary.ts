@@ -403,6 +403,7 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
   'notifications/admin:forSubject': ids => [{ subjectType: 'stay', subjectId: ids.bookings }],
   'bookings/bookings:getById': ids => [{ id: ids.bookings }, { id: ids.pastStay }],
   'marketing/queries:getCoupon': ids => [{ couponId: ids.coupons }],
+  'marketing/profitability:report': () => ([undefined, 'revenue', 'ltv'] as const).map(metric => ({ from: '2026-12-01', to: '2026-12-31', overview: { join: 'and', rules: [] }, additional: { join: 'and', rules: [] }, search: '', category: '', descending: true, page: 0, ...(metric ? { metric } : {}) })),
   'marketing/profitability:suggestCustomers': ids => [{ appointmentId: ids.unlinkedVisit }],
   'pos/customerHistory:customerTransactionPayments': ids => [['stay', ids.bookings], ['stay', ids.pastStay], ['visit', ids.appointments], ['receipt', ids.paidOrder], ['bill', ids.orders]].map(([kind, id]) => ({ customerId: ids.customers, kind, id })),
   'pos/customerMoney:payments': ids => [['stay', ids.bookings], ['stay', ids.pastStay], ['visit', ids.appointments], ['receipt', ids.paidOrder], ['bill', ids.orders]].map(([kind, id]) => ({ customerId: ids.customers, kind, id })),

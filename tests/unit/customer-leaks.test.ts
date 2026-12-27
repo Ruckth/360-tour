@@ -69,6 +69,7 @@ const ROWS = table(`
   marketing/invites:forCustomer                             $     -     -     -
   marketing/invites:listInviters                            N     N     -     -
   marketing/profitability:findCustomers                     NE    -     -     -
+  marketing/profitability:report                            N$    -     $     $
   marketing/profitability:suggestCustomers                  NE    -     -     -
   marketing/program:current                                 N$    -     N$    N$
   marketing/queries:catalog                                 $     $     $     $
@@ -279,7 +280,7 @@ const RECORDS = `
   bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
   bookings/transferChecks:queue services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
   pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
-  marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport
+  marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report
   messaging/adminChat:getSessionDetail messaging/adminChat:listSessions messaging/adminChat:listTranscriptMessages messaging/leads:exportRows messaging/leads:list
   pos/guestAccount:linkStatus`.trim().split(/\s+/);
 
