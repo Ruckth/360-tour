@@ -172,6 +172,18 @@ This example adds a bounded admin-only note list to **catalog**. It is documenta
 
 4. Validate and capture evidence. Include desktop/mobile, loading/empty/error, keyboard/focus, pending and successful save states for a changed UI. For protected screens use the actual local Clerk session; component actors are separate focused test tools. Keep authenticated artifacts private.
 
+## Guest chat and Ask AI
+
+Both use one loop, `convex/concierge/loop.ts`: ask the model, run its calls, ask again. It keeps the time and tool limits, runs neighbouring look-ups together and gives every call one result, in order. What differs is in the rules each brings: guest chat (`turn.ts`: nothing without the guest's own yes, checked words only) and Ask AI (`staffAssistantLoop.ts`: one card per message, a question or a guide ends the turn). Their tools stay apart. `tests/unit/ai-loops.test.ts` holds every way a turn can end.
+
+A new Ask AI job:
+
+1. Write it in the module that owns the work: `convex/<module>/private/aiTasks/<job>.ts`, with `defineStaffTask` from `concierge/aiTaskContract` (what the card shows, what Confirm runs, Undo). It calls that module's own code. An endpoint only the job needs goes in `convex/<module>/aiTasks.ts`.
+2. Write its form in `src/components/admin/ask-ai/forms/` and its words under `assistant.taskInfo` in `messages/commerce`.
+3. List it: one line in `convex/<module>/aiTasks.ts` and one in `forms/task-forms.ts` (form and icon). A module's first job also adds its list to `convex/aiTasks.ts`.
+
+The AI's tools, the prepare request, the menu and the card follow from the list. A test names a job without a form or words.
+
 ## How-to guides
 
 A guide teaches one job on the app's own screens. One script (`convex/shared/guides/<job>.ts`, plain data) is played by the pointer, practised by the reader, printed, photographed and checked in CI. It plays in a locked frame (`src/guides/stage`, built by `scripts/guide-stage.ts` into `public/guide-stage/`): `<iframe sandbox="allow-scripts allow-forms">` with a stand-in router, login and Convex client, so it has no origin, no storage and no way to a server. The page around it (`src/components/admin/how-to`) loads only when somebody presses How to, or Ask AI shows a guide; no admin page may import a guide.

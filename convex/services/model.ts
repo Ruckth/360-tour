@@ -13,7 +13,6 @@ export { quoteReturn, reserveReturn, recordReturnDestination, releaseReturn, typ
 export { assertVisitReturnAvailable } from './private/visitReturnGuard';
 export { DAY, MINUTE, hour, rest, staffStatus, serviceStatus, appointmentStatus, required, validateHours, validateService, validateStaffIds, appointmentCount, staffSnapshot, serviceSnapshot, timeOffSnapshot, logStaff, logService, countUpcoming, archiveStaffRecord, timeOffConflicts, createTimeOff, deleteTimeOff, assertTimeOffFits, attachAvatarUpload, attachServiceImage, SELECTED_STAFF_READ_LIMIT, type ScheduleBlock, loadAppointment, boundedStaff, adminStarts, assertPageSize, transitions, type ServiceTerms, serviceChange, type RosterConflict, STALE_ROSTER, NOT_SCHEDULED, STAFF_AVATAR_UPLOAD_TTL_MS } from './private/administration';
 export { resortTodayIso as rosterDate } from '../shared/time';
-export { assertTimeOffRange } from '../shared/timeOff';
 
 export { MAX_STAY_APPOINTMENTS, readStayAppointments } from './private/stayAppointments';
 export { needsPagedProfitSource, profitVisitPage, profitVisits, visitRecognizedRevenue } from './private/profitVisits';

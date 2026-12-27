@@ -6,7 +6,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { requireStaff } from './auth/model';
 import { outcomeNote } from './concierge/staffTasks/engine';
 import { readOnlyCtx } from './concierge/staffTasks/task';
-import { resumeWaitingEmail } from './concierge/staffTasks/tasks/resumeWaitingEmail';
+import { resumeWaitingEmail } from './messaging/private/aiTasks/resumeWaitingEmail';
 import { createHarness } from './testing/harness';
 import { asTestOwner } from './testing/staff.test-support';
 import type schema from './schema';
@@ -104,9 +104,9 @@ describe('Ask AI pilot: resume waiting email', () => {
       // Run the continuation by hand with the scheduled args, then replay the same step: a repeat does nothing.
       await t.run(async ctx => { await ctx.scheduler.cancel(pending[0]._id); });
       const before = (await kicked(t)).length;
-      await t.mutation(internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step });
+      await t.mutation(internal.messaging.aiTasks.continueResume, { changeId, step });
       const after = (await kicked(t)).length;
-      await t.mutation(internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step });
+      await t.mutation(internal.messaging.aiTasks.continueResume, { changeId, step });
       expect((await kicked(t)).length).toBe(after);
       batches.push(after - before);
     }
@@ -135,7 +135,7 @@ describe('Ask AI pilot: resume waiting email', () => {
     // The next page runs at its time; its fetches start then, spaced the same way.
     vi.setSystemTime(next.scheduledTime);
     await t.run(async ctx => { await ctx.scheduler.cancel(next._id); });
-    await t.mutation(internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step: 1 });
+    await t.mutation(internal.messaging.aiTasks.continueResume, { changeId, step: 1 });
     const seen = new Set(firstJobs.map(job => job._id));
     const second = startTimes((await jobs(t, 'fetchEmail')).filter(job => !seen.has(job._id)));
     expect(second).toHaveLength(50);
@@ -153,13 +153,13 @@ describe('Ask AI pilot: resume waiting email', () => {
     await t.run(async ctx => { await ctx.scheduler.cancel(next._id); });
     // A change of another kind at the same step: the continuation leaves it alone.
     await t.run(ctx => ctx.db.patch(changeId, { kind: 'set_discount_limit' }));
-    await t.mutation(internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step: 1 });
+    await t.mutation(internal.messaging.aiTasks.continueResume, { changeId, step: 1 });
     expect(await change(t, changeId)).toMatchObject({ status: 'running', progress: { step: 1 } });
     await t.run(ctx => ctx.db.patch(changeId, { kind: 'resume_waiting_email' }));
     // No progress for RUN_STALL_MS: the late step stores the failure the card already showed, and kicks nothing.
     vi.setSystemTime(Date.now() + RUN_STALL_MS);
     const before = (await kicked(t)).length;
-    await t.mutation(internal.concierge.staffTasks.tasks.resumeWaitingEmail.continueResume, { changeId, step: 1 });
+    await t.mutation(internal.messaging.aiTasks.continueResume, { changeId, step: 1 });
     expect(await change(t, changeId)).toMatchObject({ status: 'failed', refusal: 'stalled', outcome: { kind: 'failed', reason: 'stalled' } });
     expect((await kicked(t)).length).toBe(before);
     expect(await jobs(t, 'continueResume')).toEqual([]);

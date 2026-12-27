@@ -20,11 +20,13 @@ export const isSkippedSource = path => isTestSource(path) && !isConvexEntryFile(
 /** @param {string} path */
 export const modulePath = path => path.replace(SOURCE_EXTENSION, '');
 const sdk = new Set(['convex/server', 'convex/values', 'convex/browser', 'convex/react', 'convex/react-clerk', 'convex/nextjs']);
-const roots = new Set(['schema', 'http', 'crons', 'auth.config', 'convex.config'].map(p => `convex/${p}`));
+const roots = new Set(['schema', 'http', 'crons', 'aiTasks', 'auth.config', 'convex.config'].map(p => `convex/${p}`));
 // Invocation accounting and backend configuration, not homes for business ctx implementations.
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
 const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce', 'visits'];
+/** What a domain's own Ask AI job is written with; convex/aiTasks.ts lists the jobs. */
+const AI_TASK_CONTRACT = 'convex/concierge/aiTaskContract';
 const infrastructure = new Set(['email', 'env', 'maintenance', 'readBudget', 'streams'].map(p => `convex/lib/${p}`));
 /** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions, branch identity and the history log.
  * They import no business domain; auth, branches and audit may use each other. */
@@ -115,9 +117,12 @@ export function inspectArchitecture(path, source, parsed) {
     if (path.startsWith('convex/') && target.startsWith('src/')) report('backend', node, 'Backend code cannot import browser implementations.');
     if (path.startsWith('convex/') && target === 'convex/schema' && !typeOnly && !testInfrastructure && !path.startsWith('convex/maintenance/') && !SCHEMA_READERS.has(moduleId)) report('schema', node, 'Loading the whole schema costs every call that reaches this file about 12 ms. Import its type, and use streams() from convex/lib/streams.ts for stream().');
     const other = domainOf(target);
-    // Root assembly has just two deliberate private imports: schema tables and HTTP ingress.
+    // Root assembly has three deliberate private imports: schema tables, HTTP ingress and each domain's Ask AI jobs.
     const assembly = moduleId === 'convex/schema' && other && target === `convex/${other}/tables`
-      || moduleId === 'convex/http' && target === 'convex/messaging/ingress';
+      || moduleId === 'convex/http' && target === 'convex/messaging/ingress'
+      || moduleId === 'convex/aiTasks' && other && target === `convex/${other}/aiTasks`
+      // A job is written with Ask AI's contract. concierge/model would load every job for it, its own included.
+      || target === AI_TASK_CONTRACT && own && (moduleId === `convex/${own}/aiTasks` || moduleId.startsWith(`convex/${own}/private/aiTasks/`));
     if (path.startsWith('convex/') && !testInfrastructure && other && other !== own && !assembly && target !== `convex/${other}/model`) report('cross-domain', node, `Use convex/${other}/model across domains, including type imports and reexports.`);
     if (shared && !((target.startsWith('convex/shared/')) || target === 'convex/values' || target === 'libphonenumber-js/min' || typeOnly && target === 'convex/_generated/dataModel')) report('shared', node, `Shared rules are pure; ${target} is not a shared rule, validator or generated data type.`);
     const leaf = leafOf(path);

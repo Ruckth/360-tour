@@ -1,16 +1,16 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../../_generated/dataModel';
-import {
-  assertStayDates, assertStayFree, blockReason, createDateBlock, dateBlockSnapshot, deleteDateBlock, firstTakenNights, takenNights,
-} from '../../../bookings/model';
 import { addDays, isIsoDate, MAX_STAY_NIGHTS, nightsBetween } from '../../../shared/dates';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortTodayIso } from '../../../shared/time';
-import { createdRecord } from '../createdRecord';
-import { defineStaffTask, READ_FLAGS, type StaffReadTool, type TaskReadCtx } from '../task';
-import type { TaskExpect } from '../validators';
-import { choice, count, date, storedId, text } from '../cardValues';
+import {
+  choice, count, createdRecord, date, defineStaffTask, READ_FLAGS, type StaffReadTool, storedId, type TaskExpect, type TaskReadCtx, text,
+} from '../../../concierge/aiTaskContract';
+import { assertStayDates, assertStayFree } from '../bookingWrites';
+import { createDateBlock, deleteDateBlock } from '../dateBlockWrites';
+import { blockReason, dateBlockSnapshot } from '../stays';
+import { firstTakenNights, takenNights } from '../takenNights';
 
 /**
  * Ask AI task: block one villa's dates, as the calendar's "Block dates" does. The owner gives the first and the last

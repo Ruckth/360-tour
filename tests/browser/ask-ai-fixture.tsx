@@ -425,7 +425,7 @@ if (params.get("scenario") === "sku") {
   registerFixtureFunctions({
     queries: {
       "concierge/staffTasks/catalog:list": () => [task, skuTask],
-      "concierge/staffTasks/tasks/clearDuplicateSku:findConflicts": (query) => {
+      "commerce/aiTasks:findConflicts": (query) => {
         const { search } = query as { search: string };
         // "backfill": imported variants still wait for the search backfill, so the lookup answers "not ready".
         if (/backfill/i.test(search)) return { ready: false, conflicts: [] };
