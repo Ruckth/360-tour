@@ -31,7 +31,12 @@ import { isLeftOut, isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyB
  */
 const AHEAD_DAYS = 7;
 const MAX_PAGE = 50;
-const LISTED = 100;
+/** A list of the desk. Each row costs some ten index ranges, and one call may read 4,096. */
+const LISTED = 50;
+/** How far the contact list looks past jobs whose booking was cancelled or moved since. */
+const SCANNED = 150;
+/** Longer than a booking is made ahead: an older one has left the list, however long its message was of use. */
+const CONTACT_REACH_MS = 2 * 365 * DAY_MS;
 const phase = v.union(v.literal('arrival'), v.literal('departure'));
 type Staff = Parameters<typeof reachReader>[1];
 
@@ -160,16 +165,26 @@ export const problems = adminQuery({
 		const more = { failed: false, unsure: false, stuck: false, held: false };
 		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], unsure: [], stuck: [], held: [], more, paused: false };
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
-		const ended = (state: 'failed' | 'unsure' | 'held') => jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now()));
-		const list = async (kind: keyof typeof more, found: Job[], shown: (job: Job) => boolean = () => true) => {
-			more[kind] = found.length > LISTED;
-			return (await Promise.all(found.slice(0, LISTED).filter(shown).map((job) => safely('notification_job_failed', job._id, () => problemView(ctx, reach, job))))).filter((view) => view !== null);
+		const now = Date.now();
+		/** The first `LISTED` there is still something to show for, among at most `most` of those found. */
+		const list = async (kind: keyof typeof more, found: Job[], most = LISTED, shown: (job: Job) => boolean = () => true) => {
+			const views = [];
+			let looked = 0;
+			for (; looked < Math.min(found.length, most) && views.length < LISTED; looked++) {
+				const job = found[looked]!;
+				const view = shown(job) ? await safely('notification_job_failed', job._id, () => problemView(ctx, reach, job)) : null;
+				if (view) views.push(view);
+			}
+			more[kind] = looked < found.length;
+			return views;
 		};
-		const toContact = async (state: 'failed' | 'unsure') =>
-			(await list(state, await ended(state).take(LISTED + 1), (job) => job.contactAt !== undefined)).sort((a, b) => a.contactAt! - b.contactAt!);
+		// A job whose time in the list is over is passed by in the query, so it takes no place.
+		const toContact = async (state: 'failed' | 'unsure') => await list(state, await jobs
+			.withIndex('by_state_and_contacted_and_contactAt', (q) => q.eq('state', state).eq('contacted', undefined).gt('contactAt', now - CONTACT_REACH_MS))
+			.filter((q) => q.gt(q.field('nextAt'), now)).take(SCANNED + 1), SCANNED);
 		const failed = await toContact('failed'), unsure = await toContact('unsure');
-		const stuck = await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), isStuck);
-		const held = await list('held', await ended('held').take(LISTED + 1));
+		const stuck = await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), LISTED, isStuck);
+		const held = await list('held', await jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', 'held').gt('nextAt', now)).take(LISTED + 1));
 		return { failed, unsure, stuck, held, more, paused: row?.paused !== undefined };
 	},
 });

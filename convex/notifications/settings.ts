@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { appendRecordHistory } from '../audit/model';
 import { adminQuery, canAccessResortDesk, staffMutation, type MutationCtx } from '../auth/model';
+import { readEnv } from '../lib/env';
 import { APPS, configProblem, sentNotificationConfig, withTimeIds } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { TRY_LIMIT_MS } from './model';
@@ -15,14 +16,17 @@ import { readConfig } from './private/engine';
 export const get = adminQuery({
 	args: {},
 	handler: async (ctx) => {
-		const row = await settingsRow(ctx);
+		const row = await settingsRow(ctx), owner = ctx.operationsAccess.capabilities.manageTeam;
+		// Reading a variable subscribes to it: the page learns of one set later by itself.
 		const apps = await Promise.all(APPS.map(async (id) => {
 			const ready = await ADAPTERS[id]?.ready(ctx) ?? { ok: false as const, code: 'not_set_up' };
-			return { id, ready: ready.ok, code: ready.ok ? null : ready.code, tells: ADAPTERS[id]?.tells ?? false };
+			return { id, ready: ready.ok, code: ready.ok ? null : ready.code, keys: ready.ok || !owner ? [] : ready.keys ?? [], tells: ADAPTERS[id]?.tells ?? false };
 		}));
 		return {
 			on: row?.on ?? false, since: row?.on ? row.since : null, paused: row?.paused ?? null, revision: row?.revision ?? 0,
-			config: await readConfig(ctx, row), apps, desk: await canAccessResortDesk(ctx, 'bookings'), updatedAt: row?.updatedAt ?? null, updatedBy: row?.updatedBy ?? null,
+			config: await readConfig(ctx, row), apps, desk: await canAccessResortDesk(ctx, 'bookings'),
+			/** An email that comes back unread is noticed only through the inbound webhook. The owner sets it up. */
+			returnsUnnoticed: owner && !readEnv('RESEND_INBOUND_WEBHOOK_SECRET'), updatedAt: row?.updatedAt ?? null, updatedBy: row?.updatedBy ?? null,
 		};
 	},
 });
@@ -61,10 +65,16 @@ export const save = staffMutation({
 /** From this moment on. Nothing that was due before it is ever sent. */
 export const start = staffMutation({
 	capability: 'manageTeam', args: revision, returns: v.null(),
-	handler: async (ctx, { expectedRevision }) => await write(ctx, expectedRevision, 'started', (row, now) => {
-		if (row?.on) refuse('refused', 'Sending is already on.');
-		return { on: true, since: now, paused: undefined };
-	}),
+	handler: async (ctx, { expectedRevision }) => {
+		const current = await settingsRow(ctx), { allowed } = await readConfig(ctx, current);
+		// With no app to send through, every message would fail and its guest land on the contact list.
+		const ready = await Promise.all(APPS.filter((id) => allowed[id]).map(async (id) => (await ADAPTERS[id]?.ready(ctx))?.ok));
+		if (!current?.on && !ready.includes(true)) refuse('no_app_ready', 'No app that is allowed is set up, so no message could be sent.');
+		return await write(ctx, expectedRevision, 'started', (row, now) => {
+			if (row?.on) refuse('refused', 'Sending is already on.');
+			return { on: true, since: now, paused: undefined };
+		});
+	},
 });
 
 /** Today's emails take over again. What was still open is closed, and nothing goes twice. */

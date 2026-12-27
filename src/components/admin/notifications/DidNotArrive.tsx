@@ -47,17 +47,20 @@ export function DidNotArrive() {
   // All lists together: a row that goes from one also moves those below it up.
   const { ref: card, onClickCapture } = useRows<HTMLDivElement>([...contacts, ...unsure, ...rest].map((row) => row.id), heading);
   const missing = contacts.length + rest.length;
-  if (!missing && !unsure.length) return null;
+  // The server can hold more than it could list, also when it listed none.
+  const more = Boolean(problems?.more.failed || problems?.more.stuck), moreUnsure = Boolean(problems?.more.unsure);
+  if (!missing && !unsure.length && !more && !moreUnsure) return null;
   return (
     <Card ref={card} onClickCapture={onClickCapture} className="space-y-3 p-4">
-      <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">{missing ? "Messages that did not arrive" : UNSURE}</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">{missing || more ? "Messages that did not arrive" : UNSURE}</h2>
       {failingApps(contacts).map(({ app, count }) => (
         <Alert key={app} variant="warning"><AlertDescription>{APP_NAMES[app]} is not getting through: {count} guests in this list. Check that it still works.</AlertDescription></Alert>
       ))}
-      <Contacts title="Contact these guests" rows={contacts} emails={emails} more={Boolean(problems?.more.failed || problems?.more.stuck)}
+      <Contacts title="Contact these guests" rows={contacts} emails={emails} more={more}
         note={stuck ? `${stuck === 1 ? "1 message is" : `${stuck} messages are`} stuck and still being tried. Call the guest, then press I contacted them.` : ""} />
-      <Contacts title={UNSURE} hideTitle={!missing} rows={unsure} emails={emails} more={Boolean(problems?.more.unsure)}
+      <Contacts title={UNSURE} hideTitle={!missing && !more} rows={unsure} emails={emails} more={moreUnsure}
         note="No answer came back, so we don't send it again. Ask the guest if they got it, then press I contacted them." />
+      {more && !contacts.length || moreUnsure && !unsure.length ? <p className="text-sm text-muted-foreground">Some guests to contact can&apos;t be listed here. Open their bookings to see their messages.</p> : null}
       {rest.length ? (
         <section aria-label="Emails that can be sent again" className="space-y-2">
           {contacts.length || unsure.length ? <h3 className="text-sm font-semibold">Other emails</h3> : null}

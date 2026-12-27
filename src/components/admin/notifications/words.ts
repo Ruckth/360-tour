@@ -17,6 +17,10 @@ import { staffDateTime } from "@/shared/format/dates";
 
 export const APP_NAMES: Record<App, string> = { whatsapp: "WhatsApp", email: "Email", line: "LINE" };
 
+/** Convex variables an app still needs, as the owner knows them. The server names them to the owner only. */
+const KEY_WORDS: Record<string, string> = { RESEND_API_KEY: "the email key (RESEND_API_KEY)", EMAIL_FROM: "the sender address (EMAIL_FROM)" };
+export const missingWords = (app: App, keys: readonly string[]) => `${APP_NAMES[app]} is missing ${keys.map((key) => `${KEY_WORDS[key] ?? key} in Convex`).join(" and ")}.`;
+
 /** The tabs of the message list. Staff is for whoever manages the team. */
 export const MESSAGE_GROUPS: readonly { id: string; label: string; messages: readonly MessageId[] }[] = [
   { id: "stays", label: "Stays", messages: STAY_MESSAGES },
@@ -41,7 +45,7 @@ export function anchorWords(id: MessageId) {
   return kind === "after" ? "after check-out" : anchor === "end" ? "before check-out" : "before arrival";
 }
 
-export function timeWords(id: MessageId, time: MessageTime) {
+function timeWords(id: MessageId, time: MessageTime) {
   if (Number.isNaN(time.n)) return `Set how long ${anchorWords(id)}`;
   if (time.unit === "hour") return `${plural(time.n, "hour")} ${anchorWords(id)}`;
   if (time.n === 0) return `${isAppointment(id) ? "Same day" : "Arrival day"} at ${time.at}`;
@@ -69,9 +73,6 @@ export function usedApps(plan: Plan<App>, allowed: NotificationConfig["allowed"]
   const open = plan.order.filter((app) => allowed[app] && ready[app]);
   return { every: open.filter((app) => plan.use[app] === "every"), turn: open.filter((app) => plan.use[app] === "turn") };
 }
-
-export const appsWords = (every: App[], turn: App[]) =>
-  [every.map((app) => APP_NAMES[app]).join(" and ") + (every.length ? " every time" : ""), turn.map((app) => APP_NAMES[app]).join(", then ")].filter(Boolean).join("; ") || "No app";
 
 const later = (minutes: number) => minutes % 60 === 0 && minutes >= 60 ? plural(minutes / 60, "hour") : plural(minutes, "minute");
 
@@ -207,6 +208,7 @@ const REASONS: Record<string, string> = {
   nothing: "there was nothing to tell",
   nothing_new: "there was nothing new to tell",
   unreached: "nobody could be reached, so call them",
+  no_app_ready: "no app that is allowed is set up",
   recipient_changed: "the phone number or email changed",
   rewrite: "what it listed changed while it waited",
   not_configured: "email is not set up",
