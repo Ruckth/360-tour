@@ -50,3 +50,10 @@ export function voucherEnd(lastDay: string, now: number): number | null {
 /** The end after a pause: moved by the days it was paused (Bangkok), so it stays at midnight. */
 export const endAfterPause = (expiresAt: number, startedAt: number, now: number) =>
   expiresAt + Math.max(0, resortDay(now) - resortDay(startedAt));
+
+/** What a package may be: days as a voucher's, its name, sessions of one kind, and how many can be on sale at once. */
+export const PACKAGE_SALE = { maxDays: VOUCHER_SALE.maxDays, nameMax: 80, onSale: 24, products: 100, maxUnits: 100 } as const;
+
+/** Whether a package holds sessions only (`sessionPackages`) or also products or voucher value (`mixedPackages`): its sale switch. */
+export const packageSwitch = (contents: readonly { kind: string }[]) =>
+  contents.every(content => content.kind === 'session') ? 'sessionPackages' as const : 'mixedPackages' as const;

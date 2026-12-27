@@ -47,7 +47,7 @@ export async function creditBranchId(
  * and the pay panel read it alike.
  */
 export async function paymentCreditBranch(
-  ctx: PaymentCtx, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId' | 'enteredVouchers'>, lines: readonly Pick<Doc<'orderLines'>, 'kind'>[],
+  ctx: PaymentCtx, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId' | 'enteredVouchers'>, lines: readonly Pick<Doc<'orderLines'>, 'kind' | 'coverage'>[],
   credit?: { amount: number; branchId?: Id<'branches'> },
 ) {
   const held = holdsCreditBranch(order, lines);

@@ -205,7 +205,7 @@ export const ERASURE_RULES = {
     ...byOrder, erase: ['reason'],
     contacts: [['customerBefore', 'customerIdBefore'], ['customerAfter', 'customerIdAfter']].map(([at, id]) => ({ name: `${at}.name`, phone: [`${at}.phone`], email: [`${at}.email`], id })),
   },
-  orderReturns: { ...byOrder, spent: ['fingerprint'], text: ['claims[].reference'], erase: ['reason'] },
+  orderReturns: { ...byOrder, spent: ['fingerprint'], text: ['claims[].reference'], erase: ['reason', 'consent'] },
   returnPayouts: { parents: [['orderId', 'orders'], ['returnId', 'orderReturns']], text: ['reference'] },
   orderRefunds: { ...byOrder, erase: ['reason'] },
   orderLineLinks: { ...byOrder, erase: ['reason', 'unlinkReason'] },

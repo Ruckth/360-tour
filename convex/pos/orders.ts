@@ -17,6 +17,7 @@ import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
 import { correctionPreviewBlocker, draftExemptVariants, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
+import { packageContentVariant } from './private/stockDemand';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
 import { MAX_ORDER_REFUNDS, lineDepositSurplus, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
@@ -666,8 +667,7 @@ async function packingParts(ctx: QueryCtx, line: Doc<'orderLines'>) {
     ? await readOrderProjection(ctx, () => ctx.db.get(packageVersionId)) : null;
   return (version?.contents ?? []).flatMap(part => {
     if (part.kind !== 'product' && part.kind !== 'chooseProduct') return [];
-    const variantId = part.kind === 'product' ? part.variantId :
-      line.saleSnapshot?.chosenVariants.find(choice => choice.contentKey === part.contentKey)?.variantId;
+    const variantId = packageContentVariant(line, part);
     return variantId ? [{ contentKey: part.contentKey, variantId, units: part.units }] : [];
   });
 }

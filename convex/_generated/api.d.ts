@@ -129,6 +129,7 @@ import type * as catalog_validators from "../catalog/validators.js";
 import type * as commerce_aiTasks from "../commerce/aiTasks.js";
 import type * as commerce_history from "../commerce/history.js";
 import type * as commerce_model from "../commerce/model.js";
+import type * as commerce_packages from "../commerce/packages.js";
 import type * as commerce_private_adjustments from "../commerce/private/adjustments.js";
 import type * as commerce_private_aiTasks_changeCostMethod from "../commerce/private/aiTasks/changeCostMethod.js";
 import type * as commerce_private_aiTasks_clearDuplicateSku from "../commerce/private/aiTasks/clearDuplicateSku.js";
@@ -143,6 +144,7 @@ import type * as commerce_private_defaultBranch from "../commerce/private/defaul
 import type * as commerce_private_history from "../commerce/private/history.js";
 import type * as commerce_private_historyView from "../commerce/private/historyView.js";
 import type * as commerce_private_orderRevision from "../commerce/private/orderRevision.js";
+import type * as commerce_private_packageContents from "../commerce/private/packageContents.js";
 import type * as commerce_private_paymentAdmission from "../commerce/private/paymentAdmission.js";
 import type * as commerce_private_purchasingCore from "../commerce/private/purchasingCore.js";
 import type * as commerce_private_purchasingOrders from "../commerce/private/purchasingOrders.js";
@@ -1110,6 +1112,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/aiTasks": typeof commerce_aiTasks;
   "commerce/history": typeof commerce_history;
   "commerce/model": typeof commerce_model;
+  "commerce/packages": typeof commerce_packages;
   "commerce/private/adjustments": typeof commerce_private_adjustments;
   "commerce/private/aiTasks/changeCostMethod": typeof commerce_private_aiTasks_changeCostMethod;
   "commerce/private/aiTasks/clearDuplicateSku": typeof commerce_private_aiTasks_clearDuplicateSku;
@@ -1124,6 +1127,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/history": typeof commerce_private_history;
   "commerce/private/historyView": typeof commerce_private_historyView;
   "commerce/private/orderRevision": typeof commerce_private_orderRevision;
+  "commerce/private/packageContents": typeof commerce_private_packageContents;
   "commerce/private/paymentAdmission": typeof commerce_private_paymentAdmission;
   "commerce/private/purchasingCore": typeof commerce_private_purchasingCore;
   "commerce/private/purchasingOrders": typeof commerce_private_purchasingOrders;

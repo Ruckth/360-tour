@@ -316,7 +316,7 @@ async function applyChange(
   return { status: 'applied', adjustmentId, revision: revisionAfter, effects };
 }
 
-type CatalogueTarget = Extract<AdjustmentTarget, { targetType: 'service' | 'property' | 'product' | 'variant' | 'voucherTemplate' }>;
+type CatalogueTarget = Extract<AdjustmentTarget, { targetType: 'service' | 'property' | 'product' | 'variant' | 'voucherTemplate' | 'package' }>;
 
 export function catalogueRevision(target: CatalogueTarget, record: { revision?: number }, expectedRevision?: number) {
   const currentRevision = record.revision ?? 0;

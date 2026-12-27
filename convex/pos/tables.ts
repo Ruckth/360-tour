@@ -18,7 +18,7 @@ import { paperTables } from './paperTables';
 import { tillPaymentRollout } from './private/tillPayments';
 
 import {
-  adjustmentApprovalPayload, checkoutApprovalKind, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
+  adjustmentApprovalPayload, checkoutApprovalKind, chosenVariant, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
   orderPaymentTenderFields, orderRefundTenderFields, orderReturnStatus, packedPart, paymentAttemptReview,
   paymentAttemptRefusal, paymentAttemptStatus, paymentExternalLeg, returnClaim, returnEffect, returnItemsApprovalPayload,
   returnPart, returnSourceOwner, returnVoucherCredit,
@@ -703,6 +703,8 @@ export const posTables = {
 		 * discount. Recomputed while unpaid, frozen once paid (shared/membership).
 		 */
 		memberDiscount: v.optional(v.object({ membershipId: v.id('customerMemberships'), percent: v.number() })),
+		/** The products the guest chose for an unpaid package row; the sale keeps them in its snapshot (chosenVariants). */
+		packageChoices: v.optional(v.array(chosenVariant)),
 		createdAt: v.number()
 	})
 		.index('by_orderId', ['orderId'])
@@ -780,6 +782,8 @@ export const posTables = {
      * top-up on the receipt already took refunds 0 and stays open. Absent on returns without top-ups.
      */
     lineAmounts: v.optional(v.array(v.object({ lineId: v.id('orderLines'), amount: v.number() }))),
+    /** How the holder of a package that was passed on agreed to give its sessions back. */
+    consent: v.optional(v.string()),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
     .index('by_completedAt', ['completedAt'])
     .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips']),

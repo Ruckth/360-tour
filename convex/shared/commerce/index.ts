@@ -14,6 +14,7 @@
  * incrementalShare / quoteSessionReturn / quotePackageVoucherReturn — cumulative reversal math.
  * assertStandaloneVoucherPrice / quoteStandaloneVoucherReturn — D8 pricing and mistaken-sale exception.
  * VOUCHER_SALE / voucherUse / WRONG_CODES — what a gift voucher may be, how much of it a bill uses, wrong-code limit.
+ * PACKAGE_SALE / packageSwitch — what a package may be, and which sale switch it follows.
  * splitBenefitUse — separate paid and goodwill use so undo can restore both.
  * assertExternalCorrection / routeReceiptRefund — preserve sale cells and plan receipt-wide destinations.
  *
@@ -32,7 +33,7 @@ export {
 } from './settings';
 export { lastUsableAt } from './validity';
 export {
-  endAfterPause, isVoucherAmount, isVoucherDays, VOUCHER_SALE, voucherBlock, voucherEnd, voucherUse, WRONG_CODES, type EnteredVoucher,
+  endAfterPause, isVoucherAmount, isVoucherDays, PACKAGE_SALE, packageSwitch, VOUCHER_SALE, voucherBlock, voucherEnd, voucherUse, WRONG_CODES, type EnteredVoucher,
 } from './vouchers';
 export { addIssuingOrder, isCredit } from './credit';
 export { freezePackageVatBases, freezeRowVatBase, receiptVat, type FrozenVatBase, type ReceiptVatInput } from './vat';

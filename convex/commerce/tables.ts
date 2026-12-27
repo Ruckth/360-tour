@@ -184,6 +184,8 @@ export const commerceTables = {
     terms: commerceTerms,
     grantServiceIds: v.array(v.id('grantServices')),
     pendingReturnId: v.optional(v.id('orderReturns')),
+    /** When its sessions last went to another guest. From then on the sale can't be voided, and a refund needs the holder's yes. */
+    passedOnAt: v.optional(v.number()),
     revision: v.number(),
   })
     // A customer's packages, latest expiry first (the profile's Packages & vouchers and timeline).

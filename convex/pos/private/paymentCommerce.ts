@@ -12,7 +12,7 @@ import { requireBranchAccess } from '../../branches/model';
 import {
   addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
   benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
-  quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, type PackageContent, type TenderCells,
+  packageSwitch, quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, type PackageContent, type TenderCells,
 } from '../../shared/commerce';
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
@@ -23,7 +23,7 @@ import { isCommerceLine } from './paymentReview';
 import { handoverLineId, packageContentVariant, sumStockDemand } from './stockDemand';
 import { decideStock, packedLots, paymentSellsAt } from './stockDecision';
 import { grantUsable } from './benefitUse';
-import { keptProfile } from './customerIds';
+import { keptProfile, samePerson } from './customerIds';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
 import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
 import { creditAt, openCreditAccount } from './customerCredit';
@@ -234,7 +234,7 @@ export async function prepareCommercePayment(
         }
       }
       versions.set(version._id, version);
-      if (!handover) assertSwitch(settings, actor, version.contents.every(content => content.kind === 'session') ? 'sessionPackages' : 'mixedPackages');
+      if (!handover) assertSwitch(settings, actor, packageSwitch(version.contents));
       if (version.contents.length > COMMERCE_LIMITS.package.contents) paymentError('package_limit', 'There are too many package contents.');
       const items: PackageContent[] = [];
       for (const content of version.contents) {
@@ -393,7 +393,7 @@ export async function prepareCommercePayment(
     const [priorUse] = await paymentRange(ctx, () => ctx.db.query('sessionUses')
       .withIndex('by_activeAppointmentId', q => q.eq('activeAppointmentId', line.appointmentId!)).take(1));
     const grant = usedGrants.get(grantId)?.grant ?? await paymentGet(ctx, grantId);
-    if (!visit || priorUse || !grant || visit.attendeeId !== attendeeId || visit.coverage || grant.ownerId !== attendeeId ||
+    if (!visit || priorUse || !grant || visit.attendeeId !== attendeeId || visit.coverage || !await samePerson(ctx, grant.ownerId, attendeeId) ||
         grant.branchId !== branch!._id || grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant || !grantUsable(grant, now) ||
         !grant.issuedTerms.serviceIds.includes(visit.serviceId) ||
         (grant.issuedTerms.durationMins && !grant.issuedTerms.durationMins.includes(serviceMinutes(visit)))) {
@@ -557,7 +557,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
       const useId = await ctx.db.insert('sessionUses', {
         grantId: grant._id, kind: 'use', sourceKey: `sale:${use.line._id}`, createdAt: now, actor,
         before: use.before, after: use.after, bucket: use.bucket, guestFact: 'Used for a visit',
-        lineId: use.line._id, serviceId: use.visit.serviceId, beneficiaryId: grant.ownerId, activeAppointmentId: use.visit._id,
+        lineId: use.line._id, serviceId: use.visit.serviceId, beneficiaryId: use.line.coverage!.attendeeId, activeAppointmentId: use.visit._id,
       });
       coverage.set(use.line._id, { ...use.line.coverage!, useId });
       await recordAppointmentChange(ctx, use.visit, {

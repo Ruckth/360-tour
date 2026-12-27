@@ -22,7 +22,7 @@ export function handoverLineId(handover: Doc<'handovers'>, order: Doc<'orders'>)
 /** The variant a package content takes from stock: the fixed one, or the one chosen for this row. */
 export function packageContentVariant(line: Line, content: PackageContent) {
   if (content.kind === 'product') return content.variantId;
-  if (content.kind === 'chooseProduct') return line.saleSnapshot?.chosenVariants.find(choice => choice.contentKey === content.contentKey)?.variantId;
+  if (content.kind === 'chooseProduct') return (line.saleSnapshot?.chosenVariants ?? line.packageChoices)?.find(choice => choice.contentKey === content.contentKey)?.variantId;
   return undefined;
 }
 
