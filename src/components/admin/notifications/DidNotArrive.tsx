@@ -12,7 +12,7 @@ import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
 import { FailedEmailRow, ResendButton, type FailedEmail } from "./FailedEmail";
 import { useRows } from "./useRows";
-import { APP_NAMES, reasonWords, tryWords } from "./words";
+import { APP_NAMES, endWords, reasonWords, tryWords } from "./words";
 
 type Problem = FunctionReturnType<typeof api.notifications.admin.problems>["failed" | "unsure"][number];
 
@@ -109,7 +109,7 @@ function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
       </p>
       <p className="text-muted-foreground">{MESSAGE_NAMES[row.message]}</p>
       {"appointments" in row && row.appointments ? <p className="break-words text-muted-foreground">{row.appointments.map((item) => `${item.service}, ${staffDateTime(item.start)}`).join(" · ")}</p> : null}
-      <p className="break-words text-muted-foreground">{lastTry ? tryWords(lastTry) : reasonWords(row.reason) || "No app could be used"}</p>
+      <p className="break-words text-muted-foreground">{endWords(row) || (lastTry ? tryWords(lastTry) : reasonWords(row.reason) || "No app could be used")}</p>
       {row.phone || row.email ? (
         <p className="flex flex-wrap gap-x-4">
           {row.phone ? <a className="inline-flex min-h-11 items-center break-all font-medium underline" href={`tel:${row.phone}`}>{row.phone}</a> : null}

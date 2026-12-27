@@ -196,8 +196,27 @@ const REASONS: Record<string, string> = {
   texts_not_known: "that app is not ready",
   texts_not_read: "that app is not ready",
   texts_not_approved: "that app is not ready",
+  unreached: "nobody could be reached, so call them",
+  recipient_changed: "the phone number or email changed",
+  rewrite: "what it listed changed while it waited",
+  not_configured: "email is not set up",
+  no_response: "the email provider did not answer",
+  worker_stopped: "sending stopped part way",
+  outcome_unknown: "too long has passed to try again safely",
+  stay_ineligible: "the booking no longer needs it",
+  stay_gone: "the booking is gone",
+  link_replaced: "a newer My trip link replaced the one in it",
 };
 export const reasonWords = (code: string | null | undefined) => code ? REASONS[code] ?? "it did not go out" : "";
+
+/** What a message's end means for this guest, where the reason's own words would not say it. */
+export function endWords({ message, state, reason }: { message: MessageId; state: string; reason?: string | null }): string {
+  if (reason === "unreached") return "Nobody could be reached. Call them.";
+  if (message !== "booked") return "";
+  // They last heard that it is cancelled, and no message will say otherwise.
+  if (reason === "off" && state === "failed") return `The “${MESSAGE_NAMES.booked}” message is switched off, but they last heard it is cancelled. Tell them it is on again.`;
+  return reason === "unchanged" && state === "skipped" ? "They knew about it already" : "";
+}
 
 /** The same for a message still to come, where the past words would read as if it already happened. */
 const COMING: Record<string, string> = {

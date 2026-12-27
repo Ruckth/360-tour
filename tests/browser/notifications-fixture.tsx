@@ -46,6 +46,7 @@ import "@/app.css";
  *                                  did not take two texts, so they can be sent again
  *   meta=silent|refuses            Meta never answers a check; or it does not take a text that is sent again
  *   unsure=1                       a message nobody can tell the fate of (`only`: no others)
+ *   news=1                         a guest to tell that their appointment is on again, and one who knew of it
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
  */
@@ -161,7 +162,7 @@ const contacts = [
   { id: "failed-1", message: "arrive", bookingId: "stay-2", guestName: guest("Sam Porter"), contactAt: at(0, "15:00"), phone: "+66810000002", email: "sam@example.com" },
   { id: "failed-2", message: "confirmed", bookingId: "stay-3", guestName: guest("Lee Marsh"), contactAt: at(1, "09:00"), phone: null, email: null },
   { id: "failed-3", message: "remind", bookingId: null, appointmentId: "visit-1", appointments: [{ appointmentId: "visit-1", service: "Aroma massage", start: at(1, "14:00") }], guestName: guest("Priya Stone"), contactAt: at(1, "10:00"), phone: "+66810000003", email: "priya@example.com" },
-].map((row) => ({ person: row.id, state: "failed", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
+].map((row) => ({ person: row.id, state: "failed", reason: null as string | null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
 const unsure = !params.has("unsure") ? [] : [
   { id: "unsure-1", person: "unsure-1", message: "arrive", state: "unsure", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "fr", contactAt: at(0, "14:00"), contacted: null, last: null, tries: [{ app: "whatsapp", at: at(0, "09:00"), state: "unsure", code: "no_answer" }], bookingId: "stay-6", guestName: guest("Mia Laurent"), checkIn: today, checkOut: addDaysIso(today, 3), phone: "+66810000006", email: "mia@example.com" },
   { id: "unsure-2", person: "unsure-2", message: "remind", state: "unsure", reason: null, at: at(0, "09:30"), createdAt: 0, locale: "de", contactAt: at(0, "16:00"), contacted: null, last: null, tries: [{ app: "whatsapp", at: at(0, "09:30"), state: "unsure", code: "no_answer" }], bookingId: null, appointmentId: "visit-2", appointments: [{ appointmentId: "visit-2", service: "Thai massage", start: at(1, "11:00") }], guestName: guest("Jonas Berg"), phone: "+66810000007", email: null },
@@ -172,6 +173,7 @@ const emails = [
   { id: "mail-2", kind: "owner_confirmed", message: null, sourceId: "stay-4", bookingId: "stay-4", guestName: guest("Kim Rowe"), checkIn: addDaysIso(today, 9), recipient: "owner@example.com", issue: "The email did not go out.", attempts: 4, endedAt: at(-1, "18:00"), canResend: true, needsProviderCheck: false, lastResend: null },
 ];
 const stuck = [{ id: "stuck-1", message: "changed", state: "due", reason: null, at: at(0, "08:00"), createdAt: 0, locale: "en", contactAt: null, contacted: null, last: null, tries: [] as object[], person: "stuck-1", bookingId: "stay-5", guestName: guest("Ari Lane"), phone: "+66810000004", email: null }];
+if (params.has("news")) contacts.push({ ...contacts[2]!, id: "failed-4", person: "failed-4", message: "booked", reason: "off", guestName: guest("Mika Dale"), tries: [] });
 const state = { stuck: only ? [] : [...stuck], held: [...held], contacts: only ? [] : [...contacts], unsure: [...unsure], emails: only ? [] : [...emails], tests: [] as unknown[], whatsappTests: [] as unknown[] };
 
 const sent = (app: string, days: number, time: string, result = "sent") => ({ app, at: at(days, time), state: result, code: null });
@@ -180,7 +182,7 @@ const job = (id: string, message: string, days: number, time: string, patch: obj
 function forSubject({ subjectType }: { subjectType: string }) {
   if (subjectType === "appointment") return {
     on: true, paused: false, messagesOff: false, emails: [],
-    messages: [job("a1", "booked", -1, "11:05")],
+    messages: [params.has("news") ? job("a1", "booked", -1, "11:05", { state: "skipped", reason: "unchanged", tries: [] }) : job("a1", "booked", -1, "11:05")],
     coming: [{ message: "remind", at: at(1, "10:00"), planned: at(1, "10:00"), note: null, instead: null }, { message: "remind", at: at(2, "12:00"), planned: at(2, "12:00"), note: null, instead: null }],
   };
   return {
