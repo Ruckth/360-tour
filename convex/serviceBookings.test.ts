@@ -93,7 +93,7 @@ describe('notifications for chat bookings', () => {
 		vi.advanceTimersByTime(2);
 		await cancel();
 		expect((await appointments(s.t))[0].status).toBe('cancelled');
-		expect(await told()).toEqual([`booked skipped ${at('14:00')}`]);
+		expect(await told({ waited: true })).toEqual([`booked skipped ${at('14:00')}`]);
 	});
 });
 
