@@ -309,6 +309,44 @@ test.describe("desktop", () => {
   });
 });
 
+test.describe("LINE", () => {
+  const line = (page: Page) => page.getByRole("region", { name: "LINE", exact: true });
+
+  test.use({ viewport: DESKTOP });
+
+  test("says what is missing, what is left this month and what guests do", async ({ page }) => {
+    await open(page, "&state=on");
+    await expect(line(page)).toContainText("Not set up yet. Our LINE account is not connected.");
+    await expect(line(page).getByTestId("line-quota")).toHaveCount(0);
+    await open(page, "&state=on&line=noid");
+    await expect(line(page)).toContainText("Add the resort’s LINE ID under Settings › Business profile.");
+    await open(page, "&state=on&line=on");
+    await expect(line(page)).toContainText("On. Guests can get booking messages on LINE.");
+    await expect(line(page).getByTestId("line-quota")).toHaveText("212 of 300 free messages left this month.");
+    await expect(line(page)).toContainText("Get updates on LINE");
+    await open(page, "&state=on&line=low");
+    await expect(line(page).getByTestId("line-quota")).toHaveText("Only 12 of 300 free messages left this month.");
+    await open(page, "&state=on&line=out");
+    await expect(line(page).getByTestId("line-quota")).toHaveText("No free messages left this month. Messages go by the next app.");
+  });
+
+  test("its switch is in General rules, and the card follows the page's one Save", async ({ page }) => {
+    await open(page, "&state=on&line=ready");
+    await expect(line(page)).toContainText("Set up, turned off.");
+    await page.locator("summary", { hasText: "General rules" }).click();
+    const use = page.getByRole("switch", { name: "Use LINE" });
+    await use.click();
+    await expect(use).toBeFocused();
+    await saveBar(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(line(page)).toContainText("On.");
+  });
+
+  test("a booking says when its LINE updates ended", async ({ page }) => {
+    await open(page, "&view=sheet&state=on&ended=1");
+    await expect(page.getByRole("region", { name: "Messages" }).first()).toContainText("LINE updates ended: the contact changed.");
+  });
+});
+
 test.describe("phone", () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
@@ -350,6 +388,32 @@ test.describe("tablet", () => {
       await noSidewaysScroll(page);
     }
   });
+});
+
+/* The pictures of the LINE card and the booking line. */
+test.describe("LINE screens", () => {
+  const folder = process.env.LINE_SHOTS;
+  test.skip(!folder, "Set LINE_SHOTS to save them.");
+  for (const [size, viewport] of [["1280", DESKTOP], ["390", PHONE]] as const) {
+    test(`${size}`, async ({ browser }) => {
+      mkdirSync(folder!, { recursive: true });
+      const context = await browser.newContext({ viewport, hasTouch: size === "390", isMobile: size === "390", baseURL: test.info().project.use.baseURL });
+      const page = await context.newPage();
+      for (const [name, query] of [["card-not-set-up", ""], ["card-ready", "&line=on"], ["card-quota-nearly-used", "&line=low"]]) {
+        await open(page, `&state=on${query}`);
+        const card = page.getByRole("region", { name: "LINE", exact: true });
+        await card.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+        await expect(card.getByTestId("line-state")).toBeVisible();
+        if (query) await expect(card.getByTestId("line-quota")).toBeVisible();
+        await noSidewaysScroll(page);
+        await page.screenshot({ path: `${folder}/${name}-${size}.png`, animations: "disabled" });
+      }
+      await open(page, "&view=sheet&state=on&ended=1");
+      await expect(page.getByText("LINE updates ended: the contact changed.")).toBeVisible();
+      await page.screenshot({ path: `${folder}/booking-line-ended-${size}.png`, animations: "disabled" });
+      await context.close();
+    });
+  }
 });
 
 /* The pictures for the report. */

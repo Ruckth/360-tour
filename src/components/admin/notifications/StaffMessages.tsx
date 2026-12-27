@@ -39,6 +39,7 @@ export function StaffEditor({ id, config, ready, tells, people, readOnly, onChan
 }) {
   const setting = config.messages[id], plan = staffPlan(config, id), time = setting.times?.[0];
   const list = people && offered(id, people);
+  const lineOn = config.allowed.line && ready.line;
   const tick = (person: Person, on: boolean) => onChange((old) => {
     const others = (old.people ?? []).filter((ref) => !person.refs.includes(ref));
     return { ...old, people: on ? [...others, person.ref] : others };
@@ -56,7 +57,7 @@ export function StaffEditor({ id, config, ready, tells, people, readOnly, onChan
                 <li key={person.ref} className="flex min-h-11 min-w-0 items-center justify-between gap-3 border-b border-border last:border-b-0">
                   <span className="min-w-0 py-1">
                     <span className="block break-words text-sm font-medium">{person.name}</span>
-                    <span className="block text-[13px] text-muted-foreground">{person.line ? "LINE linked" : person.email ? "Email only" : "Can't be reached"}</span>
+                    <span className="block text-[13px] text-muted-foreground">{person.line ? (lineOn ? "LINE linked" : "LINE linked, LINE is off") : person.email ? "Email only" : "Can't be reached"}</span>
                   </span>
                   <Switch checked={isTicked(person, setting)} disabled={readOnly} aria-label={`${MESSAGE_NAMES[id]} for ${person.name}`} onCheckedChange={(on) => tick(person, on)} />
                 </li>

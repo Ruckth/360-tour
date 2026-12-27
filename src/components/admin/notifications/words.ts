@@ -199,6 +199,7 @@ const REASONS: Record<string, string> = {
   quota_low: "few free LINE messages were left",
   quota: "no free LINE messages were left",
   recipient_changed: "their contact changed",
+  guest_changed: "their contact changed",
   already_told: "the shared staff chat was told",
 };
 export const reasonWords = (code: string | null | undefined) => code ? REASONS[code] ?? "it did not go out" : "";

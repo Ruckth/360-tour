@@ -69,7 +69,7 @@ function LineCard({ page, linked, linkedAt, className }: { page: LinePage; linke
       <h2 id="line-updates-title" className="font-serif text-xl font-semibold text-foreground">{t("title")}</h2>
       <p role="status" className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(switched ? "switched" : linked ? "linked" : "intro")}</p>
       {made ? (
-        <div ref={panel} tabIndex={-1} role="group" aria-labelledby="line-updates-title" aria-describedby="line-updates-code" className="mt-4 grid justify-items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+        <div ref={panel} tabIndex={-1} role="group" aria-labelledby="line-updates-title" aria-describedby="line-updates-code" className="mt-4 grid justify-items-center gap-3 outline-none">
           {/* A computer can't open LINE's links, so it shows the phone what to open; a phone just opens it. */}
           <div className="hidden justify-items-center gap-3 pointer-fine:grid">
             <QrCode value={made.url} label={t("qrLabel")} className="size-44 rounded-lg bg-white p-2" />

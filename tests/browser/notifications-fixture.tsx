@@ -42,7 +42,9 @@ import "@/app.css";
  *                                  at the last look. `sitemissing`: connected, without the website's address
  *   meta=silent                    Meta never answers a check
  *   unsure=1                       a message nobody can tell the fate of (`only`: no others)
- *   line=ready                     the resort's LINE is set up
+ *   line=ready|on|low|out|noid     the resort's LINE is set up. `on`: also turned on. `low`, `out`: on, with few or no free
+ *                                  messages left. `noid`: the resort's LINE ID is missing
+ *   ended=1                        the stay's LINE updates ended, as its contact changed
  *   staff=failed                   staff messages that didn't arrive
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
@@ -91,6 +93,9 @@ const whatsapp = {
     return { state: (!texted ? "not_sent" : stage === "waiting" ? "waiting" : "approved") as TextState, code: null as string | null };
   }),
 };
+const lineStage = params.get("line") ?? "none";
+const lineSetUp = lineStage !== "none", lineOn = ["on", "low", "out"].includes(lineStage);
+const lineLeft = lineStage === "low" ? 12 : lineStage === "out" ? 0 : 212;
 const whatsappKeys = stage !== "none";
 const whatsappCode = () => !whatsappKeys ? "not_set_up" : whatsapp.askedAt === null ? "texts_not_sent" : whatsapp.states.some(({ state }) => state === "approved") ? null : "texts_not_approved";
 const overview = () => ({
@@ -115,7 +120,7 @@ function askMeta(index = 0) {
 }
 const settings = () => {
   const made = configFrom(undefined, site.bookingRules);
-  return turnedOn ? { ...made, allowed: { ...made.allowed, whatsapp: true } } : made;
+  return { ...made, allowed: { ...made.allowed, ...(turnedOn ? { whatsapp: true } : {}), ...(lineOn ? { line: true } : {}) } };
 };
 const config = () => server.config ?? (params.get("times") === "crowded" ? crowded() : settings());
 const refused = (message: string) => new ConvexError({ code: "refused", message });
@@ -178,7 +183,7 @@ function forSubject({ subjectType }: { subjectType: string }) {
     coming: [{ message: "remind", at: at(1, "10:00"), planned: at(1, "10:00"), note: null, instead: null }, { message: "remind", at: at(2, "12:00"), planned: at(2, "12:00"), note: null, instead: null }],
   };
   return {
-    on: server.on, paused: server.paused !== null, messagesOff: false,
+    on: server.on, paused: server.paused !== null, messagesOff: false, lineEnded: params.has("ended") ? "contact_changed" : null,
     emails: [{ kind: "stay_confirmed", state: "sent", at: at(-6, "10:00") }],
     messages: server.on ? [
       job("s1", "trip", -1, "09:00", turnedOn ? { tries: [sent("whatsapp", -1, "09:00", "failed"), sent("email", -1, "09:00")].map((item) => item.state === "failed" ? { ...item, code: "not_on_app" } : item) } : {}),
@@ -227,9 +232,13 @@ registerFixtureFunctions({
     "notifications/settings:get": () => loading ? undefined : {
       on: server.on, since: server.since, paused: server.paused, revision: server.revision, updatedAt: null, updatedBy: null, config: config(), desk: params.get("desk") !== "no",
       apps: APPS.map((id) => {
-        const code = id === "email" || (id === "line" && params.get("line") === "ready") ? null : id === "whatsapp" ? whatsappCode() : "not_set_up";
+        const code = id === "email" || (id === "line" && lineSetUp) ? null : id === "whatsapp" ? whatsappCode() : "not_set_up";
         return { id, ready: code === null, code, tells: id !== "email" };
       }),
+    },
+    "notifications/lineGuest:state": () => {
+      const missing = !lineSetUp ? "account" : lineStage === "noid" ? "line_id" : null;
+      return { ready: missing === null, missing, allowed: server.on && config().allowed.line };
     },
     "notifications/whatsapp:overview": () => params.get("meta") === "loading" ? undefined : overview(),
     "notifications/admin:upcoming": upcoming,
@@ -282,6 +291,7 @@ registerFixtureFunctions({
     },
   },
   actions: {
+    "notifications/lineGuest:quota": async () => ({ state: "limited", left: lineLeft, limit: 300 }),
     "notifications/admin:sendTest": async (args: unknown) => { state.tests.push(args); return { ok: true, code: null }; },
     "notifications/whatsapp:sendTest": async (args: { phone: string }) => {
       const digits = args.phone.replace(/\D/g, "");

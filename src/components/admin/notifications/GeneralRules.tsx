@@ -33,7 +33,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
 }
 
 /** What every message follows. Closed at first: the usual settings suit most resorts. */
-export function GeneralRules({ config, ready, tells, readOnly, onChange }: { config: NotificationConfig; ready: Ready; tells: Ready; readOnly: boolean; onChange: (change: Change) => void }) {
+export function GeneralRules({ config, saved, ready, tells, readOnly, onChange }: { config: NotificationConfig; saved: NotificationConfig; ready: Ready; tells: Ready; readOnly: boolean; onChange: (change: Change) => void }) {
   const set = (patch: Partial<NotificationConfig>) => onChange((old) => ({ ...old, ...patch }));
   const waits = [...new Set([...WAITS, config.waitMinutes])].sort((a, b) => a - b);
   return (
@@ -72,7 +72,8 @@ export function GeneralRules({ config, ready, tells, readOnly, onChange }: { con
             {APPS.map((app) => (
               <div key={app} className="flex min-h-11 items-center justify-between gap-4">
                 <span className="flex min-w-0 items-center gap-2"><AppMark app={app} />{APP_NAMES[app]}</span>
-                {ready[app]
+                {/* An app that is on can always be switched off, also once it is no longer set up. */}
+                {ready[app] || config.allowed[app] || saved.allowed[app]
                   ? <Switch aria-label={`Use ${APP_NAMES[app]}`} checked={config.allowed[app]} disabled={readOnly} onCheckedChange={(on) => set({ allowed: { ...config.allowed, [app]: on } })} />
                   : <span className="text-[13px] text-muted-foreground">Not set up yet</span>}
               </div>
