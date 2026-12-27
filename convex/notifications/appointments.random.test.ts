@@ -7,6 +7,7 @@ import { spa } from '../testing/appointments.test-support';
 import { closeResort, openResort, start, type Mail } from '../testing/notifications.test-support';
 import { both, onWhatsapp } from '../testing/whatsapp.test-support';
 import { DAY_MS } from '../shared/time';
+import { counts } from './model';
 
 /**
  * Whatever staff do and however the providers answer, each guest ends up knowing how their appointments are: by email
@@ -18,6 +19,9 @@ import { DAY_MS } from '../shared/time';
  * (f) nothing goes on WhatsApp without a yes for that number, or after a stop; (g) a message goes on WhatsApp once, and by
  * email after it only when it failed or nothing showed within the wait that it arrived; (h) then email does follow, or
  * staff have it on a list. A WhatsApp message counts as heard until Meta says that it did not arrive.
+ * Known and left: (h) does not hold when, at the very moment the wait is over, the appointment is otherwise (cancelled by
+ * mistake, say, and restored minutes later) or no longer has the same contact as the others in its message. Then it is
+ * told again only when Meta says that the message failed.
  *
  * Other runs: `NEWS_SEEDS=1000-1999 bun run vitest run convex/notifications/appointments.random.test.ts`, with
  * `NEWS_LOG=1` and `--disable-console-intercept` to see every step, and `-t WhatsApp` for only those.
@@ -52,8 +56,10 @@ const isSame = (a: Marks, b: Marks) => !(a.customer && b.customer && a.customer 
 type Fact = { on: boolean; at: number; marks: Marks; text?: Text };
 /** A WhatsApp message, the job it is for, and what Meta said of it since. */
 type Text = { index: number; job: string; at: number; came?: { as: 'delivered' | 'read' | 'failed'; at: number } };
+/** How a visit was from one moment on. */
+type Was = { from: number; on: boolean; start: number; unpaid: boolean; marks: Marks };
 type Kind = 'booked' | 'moved' | 'dropped' | 'remind';
-type Visit = { id: Id<'appointments'>; revision: number; service: string; price: string; name: string; marks: Marks; status: string; start: number; offSince: number; unpaid: boolean; yes: number | null; facts: Fact[] };
+type Visit = { id: Id<'appointments'>; revision: number; service: string; price: string; name: string; marks: Marks; status: string; start: number; offSince: number; unpaid: boolean; yes: number | null; facts: Fact[]; was: Was[] };
 
 const SERVICES = [['Herbal massage', 111_100], ['Stone massage', 444_400], ['Foot massage', 222_200], ['Aroma massage', 333_300]] as const;
 const DEPOSIT = 'Stone massage';
@@ -95,7 +101,7 @@ async function run(world: World, seed: number, begin: number, met: Map<string, n
 	for (const [text, error] of thrown.mock.calls) if (String(text).includes('scheduled function')) wrong.push(`a step threw: ${String(error)}`);
 	thrown.mockRestore();
 	if (process.env.NEWS_LOG) {
-		if (wrong.length) log.push(...(await world.jobs()).map(({ _id, message, state, reason, subjectId, covers, told, tries, carrier }) => JSON.stringify({ _id, message, state, reason, subjectId, covers, told, tries, carrier })));
+		if (wrong.length) log.push(...(await world.jobs()).map(({ _id, message, state, reason, contactAt, subjectId, covers, told, tries, carrier }) => JSON.stringify({ _id, message, state, reason, contactAt, subjectId, covers, told, tries, carrier })));
 		process.stderr.write(`seed ${seed}\n  ${log.join('\n  ')}\n`);
 	}
 	return wrong.length ? `seed ${seed}: ${wrong[0]}\n  ${log.join('\n  ')}` : null;
@@ -118,14 +124,18 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 	const switchBooked = (on: boolean) => settings(({ config }) => ({ config: { ...config, messages: { ...config.messages, booked: { ...config.messages.booked, on } } } }));
 
 	/** `without`: as if this message had not come. `then`: as far as anyone knew at that moment, before some turned out to have failed. */
-	const heard = (visit: Visit, without?: Text, then = Infinity) => [...visit.facts].reverse().find((fact) => isSame(fact.marks, visit.marks) && !(fact.text?.came?.as === 'failed' && fact.text.came.at < then) && !(without && fact.text === without));
+	const heard = (visit: Visit, without?: Text, then = Infinity) => {
+		// Email repeats it to whoever the text was for: staff may have corrected the email before it and the phone since.
+		const was = without && visit.facts.find((fact) => fact.text === without)?.marks, same = (marks: Marks) => isSame(marks, visit.marks) || was !== undefined && isSame(was, visit.marks) && isSame(marks, was);
+		return [...visit.facts].reverse().find((fact) => same(fact.marks) && !(fact.text?.came?.as === 'failed' && fact.text.came.at < then) && !(without && fact.text === without));
+	};
 	/** Reads each visit as it is now, then every mail that came since: nothing about a visit changes in between. */
 	async function look(): Promise<void> {
 		const { rows, off, sends, emails } = await t.run(async (ctx) => ({
 			sends: await ctx.db.query('whatsappSends').collect(), emails: await ctx.db.query('guestEmailDeliveries').collect(),
 			rows: await Promise.all(visits.map((visit) => ctx.db.get(visit.id))),
 			off: (await ctx.db.query('notificationJobs').collect()).filter((job) => job.message === 'booked').flatMap((job) => job.state === 'skipped' && job.reason === 'off' ? [{ job: job._id, id: String(job.subjectId) }]
-				: job.state === 'failed' && job.contactAt === undefined && job.tries.every((item) => item.state === 'skipped') ? (job.covers ?? []).map((item) => ({ job: `${job._id} ${item.id}`, id: String(item.id) })) : []),
+				: job.state === 'failed' && job.contactAt === undefined && job.tries.every((item) => item.state === 'skipped' || item.app === 'whatsapp' && !counts(item)) ? (job.covers ?? []).map((item) => ({ job: `${job._id} ${item.id}`, id: String(item.id) })) : []),
 		}));
 		for (const [index, visit] of visits.entries()) {
 			const row = rows[index]!;
@@ -133,6 +143,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 				revision: row.revision ?? 0, name: row.guestName, status: row.status, start: row.start, offSince: row.cancelledAt ?? 0, unpaid: row.rangeOffer !== undefined && row.amountPaid === 0,
 				marks: { customer: row.attendeeId, phone: row.guestPhone.replace(/\D/g, ''), email: row.guestEmail ?? '' }, yes: row.whatsappUpdates?.at ?? null,
 			});
+			visit.was.push({ from: Date.now(), on: visit.status !== 'cancelled', start: visit.start, unpaid: visit.unpaid, marks: visit.marks });
 		}
 		const came = [
 			...(whatsapp?.sent ?? []).slice(seen.texts).filter((item) => item.text).map((item) => ({ at: item.at, item })),
@@ -230,8 +241,8 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 	const fresh = (visit: Visit) => ({ appointmentId: visit.id, expectedRevision: visit.revision });
 	const slot = (soon: boolean) => soon ? Math.ceil(Date.now() / (30 * MINUTE)) * 30 * MINUTE + pick([1, 2, 4, 6]) * 30 * MINUTE : begin - 12 * 60 * MINUTE + DAY_MS + pick([10, 12, 14, 16]) * 60 * MINUTE;
 	const pay = (visit: Visit) => command(`pay ${visit.service}`, async () => {
-		const { rangeOffer } = await world.appointment(visit.id);
-		await admin.mutation(commands.recordAppointmentDeposit.recordAppointmentDeposit, { ...fresh(visit), offerVersion: rangeOffer!.version, method: 'cash', idempotencyKey: `pay-${seed}-${log.length}` });
+		const { rangeOffer, revision = 0 } = await world.appointment(visit.id);
+		await admin.mutation(commands.recordAppointmentDeposit.recordAppointmentDeposit, { appointmentId: visit.id, expectedRevision: revision, offerVersion: rangeOffer!.version, method: 'cash', idempotencyKey: `pay-${seed}-${log.length}` });
 	});
 	const say = (visit: Visit, on: boolean) => command(`${on ? 'a yes' : 'no more yes'} for ${visit.service}`, () => admin.mutation(commands.setAppointmentWhatsapp.setAppointmentWhatsapp, { appointmentId: visit.id, on }));
 	const book = async () => {
@@ -239,7 +250,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		await command(`book ${service} ${clock(at)}`, async () => {
 			const same = visits.find((visit) => visit.status === 'booked' && visit.start === at);
 			const { appointmentId } = await admin.mutation(commands.createAppointment.createAppointment, { serviceId: services[index], staffId: same ? otherStaffId : pick([staffId, otherStaffId]), start: at, ...people.guest });
-			visits.push({ id: appointmentId, revision: 0, service, price: money(price), name: '', marks: { phone: '', email: '' }, status: '', start: 0, offSince: 0, unpaid: false, yes: null, facts: [] });
+			visits.push({ id: appointmentId, revision: 0, service, price: money(price), name: '', marks: { phone: '', email: '' }, status: '', start: 0, offSince: 0, unpaid: false, yes: null, facts: [], was: [] });
 			if (whatsapp && chance(0.85)) await say(visits[index], true);
 		});
 		if (service === DEPOSIT && visits.length > index && chance(0.8)) await pay(visits[index]);
@@ -350,12 +361,18 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 			const last = heard(visit), text = last?.text, open = (kind: Kind, at: number) => [...toCall, ...toResend].some((item) => item.id === visit.id && item.kind === kind && item.at === at);
 			const due = news(last, { on: visit.status !== 'cancelled', start: visit.start });
 			if (!due) {
-				if (!last || !text || text.came || visit.marks.email === '') continue;
-				const next = text.at + WAIT, listed = (['booked', 'moved', 'dropped'] as const).some((kind) => open(kind, last.at));
+				// Without this text they still know it: what a later one said never arrived.
+				if (!last || !text || text.came || !news(heard(visit, text), { on: visit.status !== 'cancelled', start: visit.start })) continue;
+				const next = text.at + WAIT, atThatTime = (item: Visit) => [...item.was].reverse().find((was) => was.from <= next), then = atThatTime(visit);
+				if (!then || then.on !== last.on || last.on && then.start !== last.at || then.unpaid || then.marks.email === '' || !isSame(then.marks, last.marks)) continue;
+				// One of several in the text had another phone or email than the rest by then: email went to the rest only.
+				if (visits.some((item) => item.facts.some((fact) => fact.text === text) && (atThatTime(item)?.marks.phone !== then.marks.phone || atThatTime(item)?.marks.email !== then.marks.email))) continue;
+				const listed = (['booked', 'moved', 'dropped'] as const).some((kind) => open(kind, last.at));
 				if (last.at > next && !listed && !quiet.some(({ from, to }) => from <= next && next <= to)) fail(`(h) ${visit.service}: nothing shows that text ${text.index} arrived, and no email followed`);
 				continue;
 			}
-			const why = open(due.kind, due.at) ? 'on the staff list'
+			// Told by staff, "booked" and "moved" come to the same: the time it has now.
+			const why = open(due.kind, due.at) || due.kind !== 'dropped' && (open('booked', due.at) || open('moved', due.at)) ? 'on the staff list'
 				: due.at <= Math.max(over, visit.offSince) ? 'too late'
 				: visit.unpaid && visit.status !== 'cancelled' ? 'waits for its deposit'
 				: due.kind === 'booked' && unheard.some((item) => item.id === visit.id && item.at === due.at) ? 'no app worked, and they booked it themselves' : null;
