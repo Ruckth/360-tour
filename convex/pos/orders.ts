@@ -20,6 +20,7 @@ import { orderLines } from './private/orderLines';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
 import { MAX_ORDER_REFUNDS, lineDepositSurplus, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
+import { cameBack, returnedBackfilled } from './private/returnedOrders';
 import { isWalkInLine, orderRefundTotal, orderRefundView, orderRefunds } from './private/orderRefunds';
 import { COMMERCE_LIMITS } from '../shared/commerce/caps';
 import { type OrderPromotionView } from '../shared/posCoupons';
@@ -425,9 +426,12 @@ export const listOrders = staffQuery({
 	handler: async (ctx, args) => {
 		const numItems = Math.min(Math.max(args.paginationOpts.numItems, 1), ORDERS_PAGE_MAX);
 		const status = args.filter === 'unpaid' ? 'draft' : args.filter === 'returned' ? 'paid' : args.filter;
-		const page = await ctx.db
-			.query('orders')
-			.withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', status))
+		// Returned orders have their own index; until the backfill has marked the earlier ones, every paid order is checked.
+		const marked = args.filter === 'returned' && await returnedBackfilled(ctx);
+		const source = ctx.db.query('orders');
+		const page = await (marked
+			? source.withIndex('by_hasItems_and_status_and_returned_and_updatedAt', q => q.eq('hasItems', true).eq('status', status).eq('returned', true))
+			: source.withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', status)))
 			.order('desc')
 			.paginate({ ...args.paginationOpts, numItems });
 		const orders = page.page;
@@ -435,13 +439,7 @@ export const listOrders = staffQuery({
 		for (const order of orders) {
 			if (!canAccessCheckoutOrderBranch(ctx.staff, order)) continue;
 			const refunded = order.returnedTotal ?? await orderRefundTotal(ctx, order._id);
-			if (args.filter === 'returned' && refunded <= 0 && (order.rowReturnedTotal ?? 0) <= 0) {
-				// A completed return can restore an entitlement without changing the financial totals.
-				if (order.returnedTotal === undefined) continue;
-				const completed = await readOrderProjection(ctx, () => ctx.db.query('orderReturns')
-					.withIndex('by_orderId_and_status', q => q.eq('orderId', order._id).eq('status', 'completed')).first());
-				if (!completed) continue;
-			}
+			if (args.filter === 'returned' && !marked && !await readOrderProjection(ctx, () => cameBack(ctx, order, refunded))) continue;
 			rows.push(await orderListRow(ctx, order, refunded));
 		}
 		return { ...page, page: rows };

@@ -290,7 +290,7 @@ it('round-trips stock, session and voucher ledger discriminators and covered app
       packageVoucherId, replacementVoucherId, packageVersionId, settingsRevision, terms, templateId } = await commerceRecords(ctx);
     const ledger = { before: { paid: 2, goodwill: 1 }, after: { paid: 1, goodwill: 1 }, actor, createdAt: now, guestFact: 'Session activity' };
     for (const { value: kind } of stockMovementKind.members) {
-      const id = await ctx.db.insert('stockMovements', {
+      const id = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
         branchId, variantId, delta: -1, before: 3, after: 2, kind, sourceKey: 'stock-' + kind, actor, createdAt: now,
       });
       expect(await ctx.db.get(id)).toMatchObject({ kind, delta: -1 });
