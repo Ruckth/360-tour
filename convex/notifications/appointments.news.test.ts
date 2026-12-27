@@ -282,6 +282,19 @@ describe('another guest', () => {
 });
 
 describe('a contact that changes while the email is on its way', () => {
+	it('a phone put right between two attempts counts, also when no answer ever came', async () => {
+		const { desk, details, provider, wait, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		provider.does = 'lose';
+		await wait(5);
+		await details(id, { guestPhone: '+66810000009' });
+		await wait(30);
+		provider.does = 'accept';
+		await details(id, { guestPhone: '+66810000009', guestEmail: 'new@example.com' });
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00']);
+	});
+
 	it('Send again turns out to be for somebody else by then: they get their own', async () => {
 		const { desk, move, details, again, provider, wait, gathered, heard } = await world({});
 		const id = await desk(2, '14:00');
