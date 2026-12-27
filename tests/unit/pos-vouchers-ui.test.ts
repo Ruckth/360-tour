@@ -18,6 +18,7 @@ import { resetTillAdmission } from "@/components/checkout/pay-desk-backend";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
 import type { OrderId } from "@/components/checkout/types";
 import type { Run } from "@/components/checkout/useOrderWrites";
+import { SITE_DEFAULTS } from "convex/shared/siteSettings";
 import { act } from "../support/checkout-act";
 import { withCommerceMessages } from "../support/commerce-intl";
 import { FixtureProvider } from "../support/convex-client";
@@ -143,6 +144,7 @@ describe("a gift voucher at Checkout", () => {
     await settle();
     const slip = document.querySelector('[data-testid="gift-slip"]')!;
     expect(slip.querySelector('[data-testid="gift-slip-code"]')?.textContent).toBe(code);
+    expect(slip.querySelector('[data-testid="gift-slip-business"]')?.textContent).toBe(SITE_DEFAULTS.businessName);
     for (const words of ["฿1,000", "For Aunt Dao", "Use by 27 Dec 2027"]) expect(slip.textContent).toContain(words);
     // Nothing on the slip leads to a web address.
     expect(slip.innerHTML).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
@@ -161,6 +163,13 @@ describe("a gift voucher at Checkout", () => {
       expect.objectContaining({ method: "voucher", amount: 1_000_00 }), expect.objectContaining({ method: "cash", amount: 500_00 }),
     ]));
     expect((await vouchers()).find((row) => row._id === voucherId)).toMatchObject({ paidBalance: 0 });
+    // Nothing left, so no slip: not from its receipt, not from its own sheet.
+    await receipt(orderId);
+    expect(button("Edit · History: Gift voucher")).toBeTruthy();
+    expect(text()).not.toContain("Gift slip");
+    await show(createElement(EditHistory, { target: { targetType: "voucher", targetId: voucherId }, title: "Gift voucher", onClose: vi.fn() }));
+    expect(text()).toContain("฿0 left");
+    expect(text()).not.toContain("Gift slip");
   }, LIMIT);
 
   it("covers a small bill alone and keeps the rest", async () => {
@@ -200,6 +209,37 @@ describe("a gift voucher at Checkout", () => {
     await tap(`Take off: Voucher ${mask(code)}`);
     expect(rows()).toEqual([]);
     expect(button("Cash ฿1,500")?.disabled).toBe(false);
+  }, LIMIT);
+
+  it("is gone when the bill is emptied: the next guest's bill has no voucher", async () => {
+    const { code } = await sold("1000");
+    const next = await desk.order([{ name: "Tea", price: 300_00 }]);
+    await bill(next);
+    await useCode(code);
+    expect(rows()[0]).toContain("฿700 stays on it");
+    const [line] = (await desk.t.run((ctx) => ctx.db.query("orderLines").collect())).filter((row) => row.orderId === next);
+    await desk.rawMutation(api.pos.commands.removeLine.removeLine, { lineId: line._id });
+    await desk.rawMutation(api.pos.commands.addItem.addItem, { orderId: next, item: { kind: "extra", name: "Oil", price: 1_400_00 } });
+    await act(() => desk.refresh());
+    await settle();
+    expect(rows()).toEqual([]);
+    expect(button("Cash ฿1,400")?.disabled).toBe(false);
+  }, LIMIT);
+
+  it("keeps the keyboard's place, says which voucher was taken, and that nothing is left on it", async () => {
+    const { code } = await sold("1000");
+    await bill(await desk.order([{ name: "Massage", price: 1_500_00 }]));
+    await tap("Use a voucher");
+    await act(async () => field("Gift voucher code").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(document.activeElement).toBe(button("Use a voucher"));
+    const group = document.querySelector('[data-testid="order-vouchers"]')!;
+    await useCode(code);
+    expect(document.activeElement).toBe(group);
+    expect(group.querySelector('[role="status"]')?.textContent).toBe(`Voucher ${mask(code)} · −฿1,000`);
+    expect(rows()[0]).toContain("Nothing left on it");
+    await tap(`Take off: Voucher ${mask(code)}`);
+    expect(document.activeElement).toBe(group);
+    expect(group.querySelector('[role="status"]')?.textContent).toBe("");
   }, LIMIT);
 
   it("is off with the reason on a bill that sells a voucher, and not there before the first one is sold", async () => {
@@ -317,6 +357,19 @@ describe("changing a sold voucher", () => {
     expect(text()).toContain("Goodwill: ฿200");
     await tap("Decline");
     expect((await vouchers())[0]).toMatchObject({ goodwillBalance: 0 });
+  }, LIMIT);
+
+  it("says that a new last day moves on while the voucher stays paused", async () => {
+    const { voucherId } = await sold("1000");
+    const line = "While it stays paused, this day moves on.";
+    await sheet(voucherId);
+    await tap("Extend");
+    expect(text()).not.toContain(line);
+    await tap("Back");
+    await tap("Pause");
+    await tap("Save");
+    await tap("Extend");
+    expect(text()).toContain(line);
   }, LIMIT);
 
   it("opens from the guest's profile, where a lost code is replaced", async () => {

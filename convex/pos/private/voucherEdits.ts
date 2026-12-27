@@ -28,9 +28,12 @@ export const lastDayInput = v.object({ lastDay: v.string(), consent: v.optional(
 export const amountInput = v.object({ amount: v.number() });
 
 const balances = (voucher: Voucher): Balances => ({ paid: voucher.paidBalance, goodwill: voucher.goodwillBalance });
-/** Past its last day, whether or not the nightly job has written it down. A pause stops the clock. */
-export const voucherEnded = (voucher: Voucher, now: number) => voucher.status === 'expired' ||
-  (voucher.status === 'active' && !voucher.pause && voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt);
+/** Whether its last day has passed. A pause stops the clock. */
+const lastDayPassed = (voucher: Voucher, now: number) => !voucher.pause && voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt;
+/** Past its last day, whether or not the nightly job has written it down. */
+export const voucherEnded = (voucher: Voucher, now: number) => voucher.status === 'expired' || (voucher.status === 'active' && lastDayPassed(voucher, now));
+/** Stopped before its last day, which has passed since: it needs a later last day before a new code can work. */
+export const stoppedPastEnd = (voucher: Voucher, now: number) => voucher.status === 'disabled' && lastDayPassed(voucher, now);
 
 /** A gift voucher at a branch this person works at; anything else reads as missing. */
 export async function giftVoucher(ctx: MutationCtx, actor: StaffActor, id: Id<'vouchers'>): Promise<Voucher> {
@@ -54,6 +57,7 @@ export async function writeVoucherExpiry(ctx: MutationCtx, voucher: Voucher, now
   await ctx.db.patch(voucher._id, { status: 'expired', paidBalance: after.paid, goodwillBalance: after.goodwill, revision: voucher.revision + 1 });
   await ctx.db.insert('voucherEntries', {
     voucherId: voucher._id, kind: 'expire', sourceKey: `expire:${voucher._id}:${voucher.effectiveExpiresAt}`,
+    ...(before.paid > after.paid ? { lostPaid: { branchId: voucher.branchId, endedAt: voucher.effectiveExpiresAt ?? now } } : {}),
     before, after, guestFact: { key: 'expired' }, actor: 'system', createdAt: now,
   });
   await markChaseStale(ctx, [voucher.customerId]);
@@ -82,7 +86,7 @@ export const voucherWriter: AdjustmentWriter = {
     if (target.targetType !== 'voucher') refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
     const voucher = await giftVoucher(ctx, actor, target.targetId);
     // Bringing back lost value is a gift, so it is a manager's own decision, never one a cashier rule can open.
-    if (kind === 'extend' && actor.role === 'cashier' && voucherEnded(voucher, Date.now())) {
+    if (kind === 'extend' && actor.role === 'cashier' && (voucherEnded(voucher, Date.now()) || voucher.status === 'disabled')) {
       refuse('NEEDS_MANAGER', 'Only a manager can bring back an expired voucher.');
     }
   },
@@ -110,21 +114,23 @@ export const voucherWriter: AdjustmentWriter = {
         case 'extend':
         case 'shorten': {
           if (!validate(lastDayInput, input)) break;
-          if (voucher.status === 'disabled' || voucher.status === 'revoked') live();
+          // A stopped voucher past its last day may get a later one: it stays stopped, with its value, until it has a new code.
+          if (kind === 'shorten' || !stoppedPastEnd(voucher, now) && !ended) live();
           const { effectiveExpiresAt } = voucher;
           const end = voucherEnd(input.lastDay, now);
           if (end === null) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose a day from today on, at most ten years away.');
+          // A new last day already counts the days paused so far: the pause adds only those from now on.
+          const pausedFromNow = voucher.pause ? { pause: { ...voucher.pause, startedAt: now } } : {};
           if (kind === 'shorten') {
-            live();
             if (effectiveExpiresAt !== null && end >= effectiveExpiresAt) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose an earlier last day.');
             const evidence = input.consent?.trim() ?? '';
-            return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end },
+            return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end, ...pausedFromNow },
               fact: { key: 'updated' }, consent: { recordedAt: now, evidence } };
           }
           if (effectiveExpiresAt === null) refuse('ADJUSTMENT_NO_CHANGE', 'This voucher has no last day.');
           if (end <= effectiveExpiresAt) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose a later last day.');
           if (!ended) {
-            return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end }, fact: { key: 'extended', args: { date: end } } };
+            return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end, ...pausedFromNow }, fact: { key: 'extended', args: { date: end } } };
           }
           // The lost value comes back as goodwill: nobody paid for it again, so it can never be refunded.
           const taken = await lostValue(ctx, voucher), lost = taken.paid + taken.goodwill;
@@ -170,6 +176,7 @@ export const voucherWriter: AdjustmentWriter = {
         case 'reissue': {
           // A stopped voucher comes back with a new code; its value never left.
           if (voucher.status !== 'disabled') live();
+          else if (stoppedPastEnd(voucher, now)) refuse('ADJUSTMENT_ENDED', "This voucher's last day has passed. Extend it first, then make a new code.");
           const old = await readOrderProjection(ctx, () => ctx.db.get(voucher.activeCodeId!));
           return { before: { code: old?.mask ?? null, status: voucher.status }, after: { code: '••••', status: 'active' }, patch: { status: 'active' }, kind: 'reissue', fact: { key: 'reissued' },
             writes: 2, first: async () => {

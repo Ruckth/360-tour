@@ -173,6 +173,7 @@ function EditForm({ voucher, edit, onClose, onDone }: { voucher: Voucher; edit: 
           <DatePicker id={`${id}-day`} className="h-11" yearSelect value={text} onValueChange={setText} disabled={saving}
             min={kind === "extend" ? later : today} max={kind === "extend" ? addDays(today, VOUCHER_SALE.maxDays) : lastDay ? addDays(lastDay, -1) : undefined} />
           {voucher.expiresAt === null ? null : <p className="text-xs text-muted-foreground">{t("vouchers.validUntil", { date: date(lastUsableAt(voucher.expiresAt)) })}</p>}
+          {voucher.state === "paused" ? <p className="text-xs text-muted-foreground">{t("edits.pausedDayMoves")}</p> : null}
         </div>
       ) : goodwill || kind === "rename" ? (
         <div className="grid gap-1.5">

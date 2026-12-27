@@ -258,7 +258,7 @@ export function voucherMasks(view: { voucherPayments?: VoucherTender[] }, known?
   return masks;
 }
 /** A session grant or voucher issued by a row, with its own Edit · History target. null: it never expires (D20). */
-export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; editHistory: AdjustTarget };
+export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; /** A voucher with nothing left: it has no slip. */ usedUp?: true; editHistory: AdjustTarget };
 export type ReceiptCommerceFields = {
   voucherPayments?: VoucherTender[];
   /** The payer's prepaid credit that paid (Customers Phase 4c), by amount only. */

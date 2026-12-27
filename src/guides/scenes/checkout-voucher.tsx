@@ -95,7 +95,7 @@ export const checkoutVoucher: SceneMaker = () => {
       return { status: "recorded", replayed: false, attempt };
     }),
     write(api.pos.commands.settleOrder.settlePaymentAttempt)(() => { paid = true; return { status: "settled", replayed: false, receiptNumber: 1 }; }),
-    write(api.pos.vouchers.openSlip)(() => ({ code: CODE, amount: PRICE, expiresAt, name: null, branchName: branch.name })),
+    write(api.pos.vouchers.openSlip)(() => ({ businessName: "Auralis Cove Retreat", code: CODE, amount: PRICE, expiresAt, name: null, branchName: branch.name })),
   ]);
   return {
     client, role: "manager", start: "/admin/checkout",

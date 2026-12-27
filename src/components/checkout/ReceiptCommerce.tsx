@@ -127,7 +127,7 @@ export function ShareCopyBridge({ copyRef }: { copyRef: RefObject<CommerceCopy |
   return null;
 }
 
-type HistoryTarget = { target: AdjustTarget; title: string };
+type HistoryTarget = { target: AdjustTarget; title: string; usedUp?: boolean };
 
 /** Edit · History on a commerce row, and a voucher's gift slip: one per issued package part or voucher, else one for the row. */
 export function RowHistory({ line, extras, receipt, slips = false }: { line: OrderLine; extras: ReceiptRowExtras; receipt: ReceiptCommerce; slips?: boolean }) {
@@ -137,9 +137,9 @@ export function RowHistory({ line, extras, receipt, slips = false }: { line: Ord
   const targets: HistoryTarget[] = extras.benefits.length > 1
     ? extras.benefits.map((benefit) => {
       const content = extras.contents.find((item) => item.contentKey === benefit.contentKey);
-      return { target: benefit.editHistory, title: content ? `${line.name} · ${contentLabel(content, copy)}` : line.name };
+      return { target: benefit.editHistory, usedUp: benefit.usedUp, title: content ? `${line.name} · ${contentLabel(content, copy)}` : line.name };
     })
-    : (extras.history ?? receipt.history) ? [{ target: (extras.history ?? receipt.history)!, title: line.name }] : [];
+    : (extras.history ?? receipt.history) ? [{ target: (extras.history ?? receipt.history)!, title: line.name, usedUp: extras.benefits[0]?.usedUp }] : [];
   if (!targets.length) return null;
   return (
     <>
@@ -147,7 +147,7 @@ export function RowHistory({ line, extras, receipt, slips = false }: { line: Ord
         {targets.map((item) => (
           <li key={`${item.target.targetType}:${item.target.targetId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {targets.length > 1 ? <span className="min-w-0 flex-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.title.slice(line.name.length + 3)}</span> : null}
-            {item.target.targetType === "voucher" && slips && !extras.returned ? (
+            {item.target.targetType === "voucher" && slips && !extras.returned && !item.usedUp ? (
               <Button type="button" variant="outline" size="sm" className="h-11 shrink-0 px-3 text-sm" aria-label={`${copy.t("buttons.giftSlip")}: ${item.title}`} onClick={() => setOpen({ ...item, showSlip: true })}>
                 <Ticket aria-hidden className="size-4" />{copy.t("buttons.giftSlip")}
               </Button>

@@ -280,6 +280,8 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	}
 	const totals = orderTotals(lines);
 	assertOrderSize(totals);
+	// An emptied bill is for the next guest: a voucher entered for the last one goes with its rows.
+	const enteredVouchers = lines.length ? order.enteredVouchers : undefined;
 	// An explicit booking-owned order keeps its identity when emptied. A link acquired only
 	// by attaching a row lasts as long as at least one row still belongs to that source.
 	let releaseSource = order?.implicitSourceLink === true;
@@ -296,7 +298,8 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 		...(releaseSource ? { bookingId: undefined, appointmentId: undefined, implicitSourceLink: undefined } : {}),
 		...(order.stockBranchId && !lines.some(line => line.kind === 'product' || line.kind === 'package' || line.retailRange) ? { stockBranchId: undefined } : {}),
 		// A credit branch lasts while a voucher or top-up row, an entered voucher or a payment (which may spend credit) holds it.
-		...(order.creditBranchId && !order.activeAttemptId && !holdsCreditBranch(order, lines) ? { creditBranchId: undefined } : {}),
+		...(order.creditBranchId && !order.activeAttemptId && !holdsCreditBranch({ enteredVouchers }, lines) ? { creditBranchId: undefined } : {}),
+		enteredVouchers,
 		itemCount: lines.reduce((n, line) => n + line.qty, 0),
 		total: totals.total,
 		due: totals.due,

@@ -29,7 +29,7 @@ export const voucherRefusal = v.union(
   v.object({ code: v.literal('VOUCHER_NOT_ALLOWED'), reason: v.union(v.literal('roomStay'), v.literal('sellsVoucherValue')) }),
   v.object({ code: v.literal('VOUCHER_LIMIT'), max: v.number() }),
 );
-export type VoucherRefusal = Infer<typeof voucherRefusal>;
+type VoucherRefusal = Infer<typeof voucherRefusal>;
 
 /** Why the voucher can't pay now, or null: the same rule as payment (benefitUse voucherSpendable), said in words staff can act on. */
 export function voucherProblem(voucher: Voucher, maskedCode: string, now: number): VoucherRefusal | null {

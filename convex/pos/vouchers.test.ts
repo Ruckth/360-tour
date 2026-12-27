@@ -2,7 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bangkok, NOON, refusal, voucherDesk } from '../../tests/support/voucher-desk-fixture';
 import { api, internal } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
 import { CUSTOMER_PERMISSIONS } from '../shared/customerPermissions';
+import { writeVoucherExpiry } from './private/voucherEdits';
 
 /** Gift vouchers from sale to last day, through the commands staff use (rules: docs/commerce/vouchers.md). */
 const { addToOrder, onOrder, removeFromOrder } = api.pos.vouchers;
@@ -179,6 +181,66 @@ describe('paying', () => {
     s.at(NOON + 61_000);
     expect(await s.lookUp(code, s.cashier)).toEqual({ status: 'found', voucherId });
   });
+
+  it.each([
+    ['VOUCHER_USED_UP', s => s.t.run(ctx => ctx.db.patch(s.voucherId, { paidBalance: 0 }))],
+    ['VOUCHER_WRONG_BRANCH', s => s.t.run(ctx => ctx.db.patch(s.voucherId, { branchId: s.branches.town }))],
+    ['VOUCHER_REPLACED', s => s.change(s.voucherId, { kind: 'reissue', input: {} })],
+    ['VOUCHER_PAUSED', s => s.change(s.voucherId, { kind: 'pause', input: {} })],
+  ] satisfies Array<[string, (s: Awaited<ReturnType<typeof voucherDesk>> & { voucherId: Id<'vouchers'> }) => Promise<unknown>]>)('counts a code refused as %s as a try too', async (reason, make) => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell();
+    await make({ ...s, voucherId });
+    const orderId = await s.bill(500_00);
+    for (let n = 0; n < 10; n++) expect(await s.enter(orderId, code, s.cashier)).toEqual(no(reason));
+    expect(await s.enter(orderId, code, s.cashier)).toEqual(no('VOUCHER_TRIES'));
+  });
+});
+
+describe('the bill a code is on', () => {
+  it('forgets the code when the last item goes: the next guest pays in full', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell();
+    const orderId = await s.bill(400_00);
+    await s.enter(orderId, code);
+    await s.owner.mutation(api.pos.commands.removeLine.removeLine, { lineId: (await s.view(orderId)).lines[0]._id });
+    const { order } = await s.view(orderId);
+    expect([order.enteredVouchers, order.creditBranchId]).toEqual([undefined, undefined]);
+    await s.owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Tea', price: 300_00 } });
+    expect((await s.onBill(orderId)).vouchers).toEqual([]);
+    expect(await s.start(orderId, [{ voucherId, paid: 300_00, goodwill: 0 }])).toMatchObject(cannotPay);
+    expect(await s.pay(orderId)).toMatchObject({ status: 'settled' });
+    expect((await s.voucher(voucherId)).paidBalance).toBe(1_000_00);
+  });
+
+  it('stays at the voucher\'s branch until the code comes off', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell();
+    const orderId = await s.bill(400_00);
+    await s.enter(orderId, code);
+    await s.owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Tea', price: 100_00 } });
+    expect((await s.view(orderId)).order.creditBranchId).toBe(s.branches.main);
+    const elsewhere = () => s.owner.mutation(addToOrder, { orderId, item: { amount: 500_00 }, branchId: s.branches.town });
+    await expect(elsewhere()).rejects.toMatchObject(refusal('BRANCH_CHANGED'));
+    await s.owner.mutation(removeFromOrder, { orderId, voucherId });
+    await elsewhere();
+    expect((await s.view(orderId)).order.creditBranchId).toBe(s.branches.town);
+  });
+
+  it('says in its history who entered and took off a code, with the mask only', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell();
+    const orderId = await s.bill(400_00);
+    await s.enter(orderId, code, s.cashier);
+    await s.enter(orderId, code, s.cashier);
+    await s.manager.mutation(removeFromOrder, { orderId, voucherId });
+    const { page } = await s.owner.query(api.pos.orders.orderHistory, { orderId, paginationOpts: { numItems: 20, cursor: null } });
+    const voucher = `GV-••••-${code.slice(-4)}`;
+    expect(page.filter(row => row.kind.startsWith('voucher_'))).toMatchObject([
+      { kind: 'voucher_taken_off', actor: 'manager@example.com', before: { voucher } }, { kind: 'voucher_entered', actor: 'cashier@example.com', after: { voucher } },
+    ]);
+    expect(JSON.stringify(page)).not.toContain(code);
+  });
 });
 
 describe('returns and voids', () => {
@@ -227,6 +289,15 @@ describe('returns and voids', () => {
 describe('the last day', () => {
   const lastSecond = bangkok('2027-12-27T23:59:59');
 
+  it('ends the time to void the sale: what the guest lost is counted by then', async () => {
+    const s = await voucherDesk();
+    const { orderId, voucherId } = await s.sell();
+    s.at(lastSecond + 1000);
+    await s.t.mutation(expireVouchers, {});
+    await expect(s.voidBill(orderId)).rejects.toMatchObject(refusal('COMMERCE_VOID_RECONCILIATION_REQUIRED'));
+    expect((await s.voucher(voucherId)).status).toBe('expired');
+  });
+
   it('pays until 23:59:59 in Bangkok and not at 00:00', async () => {
     const s = await voucherDesk();
     const { voucherId, code } = await s.sell();
@@ -268,6 +339,8 @@ describe('the last day', () => {
     await expect(s.change(voucherId, longer, s.cashier)).rejects.toMatchObject(refusal('NEEDS_MANAGER'));
     await s.change(voucherId, longer, s.manager);
     expect(await s.voucher(voucherId)).toMatchObject({ status: 'active', paidBalance: 0, goodwillBalance: 1_000_00, effectiveExpiresAt: bangkok('2028-02-01T00:00:00') });
+    const { goodwillByDay } = await s.owner.query(api.marketing.report.getReport, { from: '2027-12-28', to: '2027-12-28', basis: 'cash' });
+    expect(goodwillByDay).toEqual([{ day: '2027-12-28', target: 'voucher', reasonCode: 'guestRequest', units: 0, faceValue: 1_000_00 }]);
     // The ledger still adds up: each row starts where the last one stopped.
     const rows = await s.entries(voucherId);
     expect(rows.map(row => row.kind)).toEqual(['issue', 'expire', 'edit']);
@@ -301,9 +374,90 @@ describe('the last day', () => {
     expect(await figures()).toEqual(ended);
     expect((await figures(s.owner)).lastMonth).toEqual({ ...none, paid: 1_700_00, count: 2 });
 
-    await s.change(january.voucherId, { kind: 'extend', input: { lastDay: '2027-03-31' } });
-    expect((await figures()).thisMonth).toEqual(none);
+    // Brought back, the money stays where it was lost, and ending a second time adds nothing.
+    for (const { voucherId } of [december, january]) await s.change(voucherId, { kind: 'extend', input: { lastDay: '2027-01-20' } });
+    expect(await figures()).toEqual(ended);
+    s.at(bangkok('2027-01-21T00:00:00'));
+    expect(await figures()).toEqual(ended);
+    await s.t.mutation(expireVouchers, {});
+    expect(await figures()).toEqual(ended);
+    // Written down weeks late, it still belongs to the month of its last day.
+    const late = await s.sell({ item: { templateId: await product(3) } });
+    s.at(bangkok('2027-02-10T00:00:00'));
+    const january2 = { ...none, paid: 2_000_00, count: 2 };
+    expect((await figures()).lastMonth).toEqual(january2);
+    await s.t.mutation(expireVouchers, {});
+    expect((await figures()).lastMonth).toEqual(january2);
+    await s.change(late.voucherId, { kind: 'extend', input: { lastDay: '2027-03-31' } });
+    expect((await figures()).lastMonth).toEqual(january2);
     await expect(figures(s.cashier)).rejects.toThrow();
+  });
+
+  it('fills a branch\'s figure from that branch only, however many others ended', async () => {
+    const s = await voucherDesk();
+    const { voucherId } = await s.sell();
+    await s.t.run(async ctx => {
+      const { faceValue, paidBalance, goodwillBalance, issuedExpiresAt, status, source, revision, settingsRevision, terms } = (await ctx.db.get(voucherId))!;
+      const soon = { faceValue, paidBalance, goodwillBalance, issuedExpiresAt, status, source, revision, settingsRevision, terms, effectiveExpiresAt: bangkok('2026-12-29T00:00:00') };
+      for (let n = 0; n < 301; n++) await ctx.db.insert('vouchers', { ...soon, branchId: s.branches.town });
+      await ctx.db.patch(voucherId, { effectiveExpiresAt: bangkok('2026-12-30T00:00:00') });
+    });
+    s.at(bangkok('2026-12-31T00:00:00'));
+    const mine = { paid: 1_000_00, count: 1, more: false };
+    for (const night of [false, true]) {
+      if (night) await s.t.run(async ctx => {
+        for (const row of await ctx.db.query('vouchers').collect()) await writeVoucherExpiry(ctx, row, Date.now());
+      });
+      expect((await s.manager.query(api.pos.vouchers.expiredUnused, {})).thisMonth).toEqual(mine);
+      expect((await s.owner.query(api.pos.vouchers.expiredUnused, {})).thisMonth).toMatchObject({ count: 300, more: true });
+    }
+  });
+
+  it('waits at night for an open return, and ends once that is settled', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell();
+    const orderId = await s.bill(500_00);
+    await s.enter(orderId, code);
+    await s.pay(orderId, [{ voucherId, paid: 300_00, goodwill: 0 }]);
+    s.at(lastSecond);
+    // The card's part is still to be given back, so the return holds the voucher.
+    await s.returnLine(orderId, (await s.view(orderId)).lines[0]._id);
+    s.at(lastSecond + 1000);
+    await s.t.mutation(expireVouchers, {});
+    expect(await s.voucher(voucherId)).toMatchObject({ status: 'active', paidBalance: 700_00, pendingReturnId: expect.any(String) });
+  });
+
+  it('leaves a package voucher its paid value for the package\'s refund', async () => {
+    const s = await voucherDesk();
+    const { orderId, lineId, voucherId } = await s.sell();
+    await s.change(voucherId, { kind: 'addGoodwill', input: { amount: 50_00 } });
+    await s.t.run(async ctx => {
+      const packageId = await ctx.db.insert('packages', { name: 'Spa day', status: 'active', sort: 0, revision: 0 });
+      const packageVersionId = await ctx.db.insert('packageVersions', {
+        packageId, version: 1, name: 'Spa day', price: 1_000_00, validityDays: 365, allowTransfer: true, contents: [], estimatedSplit: [],
+      });
+      await ctx.db.patch(voucherId, { source: { kind: 'package', orderId, lineId, contentKey: 'gift', packageVersionId } });
+    });
+    s.at(lastSecond + 1000);
+    await s.t.mutation(expireVouchers, {});
+    expect(await s.voucher(voucherId)).toMatchObject({ status: 'expired', paidBalance: 1_000_00, goodwillBalance: 0 });
+    expect((await s.manager.query(api.pos.vouchers.expiredUnused, {})).thisMonth).toEqual({ paid: 0, count: 0, more: false });
+  });
+
+  it('counts days paused only from a last day set during the pause', async () => {
+    const s = await voucherDesk();
+    const { voucherId } = await s.sell();
+    await s.change(voucherId, { kind: 'pause', input: {} });
+    s.at(NOON + 10 * 86_400_000);
+    await s.change(voucherId, { kind: 'shorten', input: { lastDay: '2027-01-31', consent: 'Agreed at the desk' } });
+    await s.change(voucherId, { kind: 'resume', input: {} });
+    expect((await s.voucher(voucherId)).effectiveExpiresAt).toBe(bangkok('2027-02-01T00:00:00'));
+    await s.change(voucherId, { kind: 'pause', input: {} });
+    s.at(NOON + 13 * 86_400_000);
+    await s.change(voucherId, { kind: 'extend', input: { lastDay: '2027-02-10' } });
+    s.at(NOON + 15 * 86_400_000);
+    await s.change(voucherId, { kind: 'resume', input: {} });
+    expect((await s.voucher(voucherId)).effectiveExpiresAt).toBe(bangkok('2027-02-13T00:00:00'));
   });
 
   it('moves later by the days a voucher was paused', async () => {
@@ -311,7 +465,8 @@ describe('the last day', () => {
     const { voucherId, code } = await s.sell();
     await s.change(voucherId, { kind: 'pause', input: {} });
     expect(await s.enter(await s.bill(100_00), code)).toEqual(no('VOUCHER_PAUSED'));
-    s.at(NOON + 10 * 86_400_000);
+    // Whole days, whatever the hour: the end stays at midnight.
+    s.at(NOON + 10 * 86_400_000 + 5 * 3_600_000);
     await s.change(voucherId, { kind: 'resume', input: {} });
     expect((await s.voucher(voucherId)).effectiveExpiresAt).toBe(bangkok('2028-01-07T00:00:00'));
   });
@@ -343,6 +498,23 @@ describe('a new code', () => {
     await s.change(voucherId, { kind: 'reissue', input: {} }, s.manager);
     expect(await s.enter(await s.bill(100_00), await s.codeOf(voucherId))).toEqual({ status: 'entered', voucherId });
   });
+});
+
+it('wants a later last day before a new code, for a voucher stopped before its end', async () => {
+  const s = await voucherDesk();
+  const { voucherId, code } = await s.sell();
+  await s.change(voucherId, { kind: 'disable', input: {} });
+  s.at(bangkok('2028-01-10T12:00:00'));
+  await expect(s.change(voucherId, { kind: 'reissue', input: {} })).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_ENDED', message: expect.stringContaining('Extend it first') } });
+  const longer = { kind: 'extend' as const, input: { lastDay: '2028-03-31' } };
+  expect((await s.sheet(voucherId))!.edits.map(edit => edit.kind)).toContain('extend');
+  expect((await s.sheet(voucherId, s.cashier))!.edits.map(edit => edit.kind)).not.toContain('extend');
+  await expect(s.change(voucherId, longer, s.cashier)).rejects.toMatchObject(refusal('NEEDS_MANAGER'));
+  await s.change(voucherId, longer);
+  // Still stopped: only a new code opens it.
+  expect(await s.enter(await s.bill(100_00), code)).toEqual(no('VOUCHER_DISABLED'));
+  await s.change(voucherId, { kind: 'reissue', input: {} });
+  expect(await s.enter(await s.bill(100_00), await s.codeOf(voucherId))).toEqual({ status: 'entered', voucherId });
 });
 
 describe('who may change a voucher', () => {
@@ -440,6 +612,20 @@ describe('who may change a voucher', () => {
 });
 
 describe('the gift slip', () => {
+  it('names the business from Settings, and is gone once nothing is left', async () => {
+    const s = await voucherDesk();
+    await s.t.run(ctx => ctx.db.insert('siteSettings', { key: 'default', businessName: 'Palm Bay Resort', updatedAt: 1, updatedByEmail: 'owner@example.com' }));
+    const { orderId, voucherId, code } = await s.sell();
+    const usedUp = async () => (await s.view(orderId)).commerce!.issuedBenefits.some(benefit => 'usedUp' in benefit);
+    expect(await s.slip(voucherId)).toMatchObject({ businessName: 'Palm Bay Resort', amount: 1_000_00 });
+    expect([(await s.sheet(voucherId))!.slip, await usedUp()]).toEqual([true, false]);
+    const spend = await s.bill(1_000_00);
+    await s.enter(spend, code);
+    await s.pay(spend, [{ voucherId, paid: 1_000_00, goodwill: 0 }]);
+    expect([(await s.sheet(voucherId))!.slip, await usedUp()]).toEqual([false, true]);
+    await expect(s.slip(voucherId)).rejects.toMatchObject(refusal('SLIP_CLOSED'));
+  });
+
   it('opens for a cashier on the day the code was made, and for a manager later, and says who opened it', async () => {
     const s = await voucherDesk();
     const { orderId, voucherId, code } = await s.sell({ forWhom: { name: 'Aunt Dao' } });

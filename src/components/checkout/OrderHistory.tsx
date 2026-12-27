@@ -29,6 +29,8 @@ const labels: Record<string, string> = {
   trip_stay_unlinked: "Stay unlinked",
   seller_changed: "Seller changed",
   voucher_slip: "Gift slip opened",
+  voucher_entered: "Gift voucher entered",
+  voucher_taken_off: "Gift voucher taken off",
 };
 const fields: Record<string, string> = {
   name: "Item",

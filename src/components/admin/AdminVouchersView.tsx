@@ -102,7 +102,7 @@ function ExpiredUnused() {
   return (
     <Card role="region" aria-labelledby="expired-title" className="gap-2 p-4" data-testid="vouchers-expired">
       <h2 id="expired-title" className="flex items-center gap-1.5 font-semibold">Expired, unused
-        <InfoTip label="About expired vouchers">Money guests paid for vouchers and didn&apos;t use by the last day. No VAT is recorded for it. Goodwill isn&apos;t counted.</InfoTip>
+        <InfoTip label="About expired vouchers">Money guests paid for vouchers and didn&apos;t use by the last day, in the month of that day. It stays counted when a voucher is brought back. No VAT is recorded for it. Goodwill isn&apos;t counted.</InfoTip>
       </h2>
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         <div><dt className="text-muted-foreground">This month</dt><dd className="text-base font-medium tabular-nums">{month(thisMonth)}</dd></div>

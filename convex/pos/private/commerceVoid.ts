@@ -57,6 +57,10 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
               .withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).first())) {
           requireReconciliation('Reconcile any used or reserved issued voucher before voiding this sale.');
         }
+        // What a guest lost at the last day is counted for that month (pos/vouchers expiredUnused) and stays so.
+        const ended = await readOrderProjection(ctx, () => ctx.db.query('voucherEntries')
+          .withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'expire')).first());
+        if (ended?.lostPaid) requireReconciliation('A voucher from this sale has expired, so the sale can no longer be voided.');
         vouchers.push(voucher);
       }
     }

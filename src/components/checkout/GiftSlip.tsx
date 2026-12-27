@@ -9,7 +9,7 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 import { useCommerceCopy } from "./commerce-copy";
 import type { CommerceCopy } from "./types";
 
-export type GiftSlipData = { code: string; amount: number; expiresAt: number | null; name: string | null; branchName: string };
+export type GiftSlipData = { businessName: string; code: string; amount: number; expiresAt: number | null; name: string | null; branchName: string };
 
 // The receipt under this dialog has its own print rules. The selector is said four times, so the slip's rules win over
 // them: only the slip prints, on the desk printer's 80 mm roll.
@@ -21,9 +21,9 @@ const PRINT_CSS = printOnlyCss(SLIP, {
 });
 
 /** The slip as plain text, for the share sheet: the code, never a link. */
-export function giftSlipText(slip: GiftSlipData, { t, money, date }: CommerceCopy) {
+function giftSlipText(slip: GiftSlipData, { t, money, date }: CommerceCopy) {
   return [
-    t("vouchers.giftSlipTitle"), t("vouchers.giftSlipValue", { amount: money(slip.amount) }), t("vouchers.giftSlipCode", { code: slip.code }),
+    slip.businessName, t("vouchers.giftSlipTitle"), t("vouchers.giftSlipValue", { amount: money(slip.amount) }), t("vouchers.giftSlipCode", { code: slip.code }),
     slip.name ? t("vouchers.giftSlipFor", { name: slip.name }) : null,
     slip.expiresAt === null ? t("vouchers.noExpiry") : t("vouchers.giftSlipExpires", { date: date(lastUsableAt(slip.expiresAt)) }),
     slip.branchName ? t("vouchers.useAt", { branch: slip.branchName }) : null, t("vouchers.showCodeAtCheckout"),
@@ -47,7 +47,8 @@ export function GiftSlip({ slip, note, onClose }: { slip: GiftSlipData; note?: s
           <DialogDescription>{note ?? t("vouchers.giftSlipSameCode")}</DialogDescription>
         </DialogHeader>
         <div data-gift-slip-paper="" className="rounded-xl border border-border bg-white p-5 text-center text-black">
-          <p className="font-serif text-xl">{t("vouchers.giftSlipTitle")}</p>
+          <p className="text-sm font-semibold [overflow-wrap:anywhere]" data-testid="gift-slip-business">{slip.businessName}</p>
+          <p className="mt-1 font-serif text-xl">{t("vouchers.giftSlipTitle")}</p>
           <p className="mt-1 font-sans text-3xl font-semibold tabular-nums">{money(slip.amount)}</p>
           {slip.name ? <p className="mt-1 text-sm [overflow-wrap:anywhere]">{t("vouchers.giftSlipFor", { name: slip.name })}</p> : null}
           <QrCode value={slip.code} label={t("vouchers.giftSlipCode", { code: slip.code })} className="mx-auto mt-3 size-40" />
