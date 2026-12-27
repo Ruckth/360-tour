@@ -49,7 +49,24 @@ describe('the settings of a run', () => {
     expect(evalEnv('staff', claude, 'key-1').set).toHaveProperty('AI_STAFF_MODEL', 'claude-opus-5-6');
   });
 
-  it("runs today's provider the way it runs today, with its two guest models", () => {
+  it.each([
+    ['anthropic:claude-opus-5-6', 'ANTHROPIC'], ['openai:gpt-6-luna', 'OPENAI'], ['openrouter:z-ai/glm-5.3-flash:free', 'OPENROUTER'],
+  ])('%s gets the key and address of its own provider', (model, provider) => {
+    const run = args('--model', model, '--key-file', 'k', '--base-url', 'http://127.0.0.1:1');
+    for (const [suite, own] of [['guest', 'AI_GUEST_MODEL'], ['staff', 'AI_STAFF_MODEL']] as const) {
+      expect(evalEnv(suite, run, 'key-1')).toEqual({ set: { [own]: model, [`${provider}_API_KEY`]: 'key-1', [`${provider}_BASE_URL`]: 'http://127.0.0.1:1' }, unset: [] });
+    }
+  });
+
+  it('tests two guest models of one provider together', () => {
+    const pair = args('--model', 'openai:gpt-6-luna', '--hard-model', 'openai:gpt-6.2-sol');
+    expect(evalEnv('guest', pair, 'key-1')).toEqual({ set: { AI_SIMPLE_MODEL: 'openai:gpt-6-luna', AI_COMPLEX_MODEL: 'openai:gpt-6.2-sol', OPENAI_API_KEY: 'key-1' }, unset: ['AI_GUEST_MODEL'] });
+    expect(() => args('--model', 'openai:gpt-6-luna', '--hard-model', 'openrouter:z-ai/glm-5.3')).toThrow('same provider');
+    expect(() => args('--model', 'anthropic:claude-haiku-5-5', '--hard-model', 'anthropic:claude-opus-5-6')).toThrow('not for Claude');
+    expect(() => evalEnv('guest', args('--model', 'opanai:gpt-6-luna'))).toThrow('no known provider');
+  });
+
+  it('runs a name without a provider on the older key, as it runs today', () => {
     const today = args('--model', 'gpt-6-luna', '--hard-model', 'gpt-6.2-sol', '--base-url', 'https://api.openai.com/v1');
     expect(evalEnv('guest', today, 'key-1')).toEqual({
       set: { AI_SIMPLE_MODEL: 'gpt-6-luna', AI_COMPLEX_MODEL: 'gpt-6.2-sol', AI_API_KEY: 'key-1', AI_API_BASE_URL: 'https://api.openai.com/v1' }, unset: ['AI_GUEST_MODEL'],
