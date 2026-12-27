@@ -55,6 +55,15 @@ export function quoteSessionReturn(input: SessionReturn, settings: { sessionRefu
   return { amount: total - cumulative(unitsBefore), total };
 }
 
+/**
+ * The paid share of the session a package is about to use. Refunds take their shares from the first session on and
+ * uses from the last, so whatever the order, what was used and what went back add up to the price to the satang.
+ */
+export function sessionUseShare({ paidShare, total, paidUnits, returnedUnits }: { paidShare: number; total: number; paidUnits: number; returnedUnits: number }) {
+  const through = returnedUnits + paidUnits;
+  return incrementalShare(paidShare, { unitsSold: total, unitsBefore: through - 1, unitsThrough: through }).amount;
+}
+
 /** A package voucher spends at face; revoking unused face returns its frozen paid value. */
 export function quotePackageVoucherReturn(input: {
   paidShare: number;

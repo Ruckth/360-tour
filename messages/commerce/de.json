@@ -912,7 +912,7 @@
         "label": "MwSt. auf Pakete",
         "sale": "Beim Verkauf",
         "use": "Bei jeder Nutzung",
-        "hint": "Wann die MwSt. auf Anwendungen und Produkte eines Pakets fällig wird. Gutscheinwert wird bei der Einlösung versteuert.",
+        "hint": "Wann die MwSt. auf die Anwendungen eines Pakets fällig wird. Produkte werden beim Verkauf versteuert, Gutscheinwert bei der Einlösung. Fragen Sie Ihre Buchhaltung, bevor Sie dies wählen.",
         "affects": "Steuerrechnungen und MwSt.-Berichte"
       },
       "points": {

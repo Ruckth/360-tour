@@ -13,7 +13,7 @@ import { COMMERCE_LIMITS, isCredit, refundDueOn, type ExternalTender } from '../
 import { addDays } from '../../shared/dates';
 import { excludesAffiliateCredit } from '../../shared/tenderProjection';
 import { sha256 } from '../../shared/displayTokens';
-import { assertMoney } from '../../shared/money';
+import { assertMoney, roundRatio } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { markOrderValueStale } from './customerValueQueue';
@@ -27,6 +27,7 @@ import { assertNoOpenReturn } from './returnGuards';
 import {
   approvalReturnReview, planReturnMoney, planReturnParts, planReturnStock, receiptRowsForReturn, returnedDelta, returnError, returnGet, rowsReturned,
   selectReturnRows, type OrderReturn, type ReturnPart,
+  type ReturnPartAmount,
 } from './returnPlan';
 import { MAX_RETURN_LOTS, packedReturnLots, readReturnMovementLots } from './returnLots';
 import { returnApprovalCheckpoint, isOwnApproval, requesterFingerprint, rulesFingerprint } from './staffApprovalState';
@@ -453,9 +454,14 @@ export async function authorizeReturn(ctx: MutationCtx, actor: StaffActor, input
 }
 
 /** One finished return = one paper: every row, and every way the money or voucher value went back. */
-function keepReturnPaper(ctx: MutationCtx, order: Order, row: Pick<OrderReturn, '_id' | 'claims' | 'voucherCredits' | 'reason'>, rows: ReadonlyArray<{ line: Doc<'orderLines'>; amount: number }>, at: number, by: string) {
+function keepReturnPaper(ctx: MutationCtx, order: Order, row: Pick<OrderReturn, '_id' | 'claims' | 'voucherCredits' | 'reason'>, rows: ReadonlyArray<{ line: Doc<'orderLines'>; amount: number; parts: readonly ReturnPartAmount[] }>, at: number, by: string) {
+  // A package's parts don't all have VAT: its voucher never, its sessions not when theirs counts at each use.
+  const packageVat = ({ line, parts }: (typeof rows)[number]) => line.kind !== 'package' ? {} : { vatBase: parts.reduce((sum, { contentKey, amount }) => {
+    const sold = line.saleSnapshot?.contents.find(content => content.contentKey === contentKey);
+    return sold?.vatBase ? sum + roundRatio(BigInt(sold.vatBase) * BigInt(amount), sold.paidShare) : sum;
+  }, 0) };
   return keepOrderRefund(ctx, order, {
-    of: { returnId: row._id }, rows: rows.map(({ line, amount }) => ({ lineId: line._id, amount })), at, by, reason: row.reason,
+    of: { returnId: row._id }, rows: rows.map(row => ({ lineId: row.line._id, amount: row.amount, ...packageVat(row) })), at, by, reason: row.reason,
     tenders: [...row.claims.map(({ method, amount }) => ({ method, amount })), ...row.voucherCredits.map(({ paid }) => ({ method: 'voucher', amount: paid }))].filter(({ amount }) => amount > 0),
   });
 }

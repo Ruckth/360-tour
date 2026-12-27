@@ -129,10 +129,12 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
   const discount = bill.promotion?.discount ?? 0;
   if (collected === 0 && refunded === 0 && discount === 0 && !amounts?.saleValue && !amounts?.vatBase) return { ...none, gaps, visits };
 
-  // VAT given back on ranged products: the refund rows keep the line and the day each part was credited.
+  // VAT given back on ranged products: the refund rows keep the line and the day each part was credited. VAT counted
+  // when a package session was used goes back with the session, on the day its row names.
   const taxed = new Set(itemised ? lines.filter(line => line.retailRange && (line.saleSnapshot?.vatBase ?? 0) > 0).map(line => line._id) : []);
   const back = new Map<string, number>();
   for (const refund of refunds) if (taxed.has(refund.lineId)) back.set(refund.businessDate, (back.get(refund.businessDate) ?? 0) + refund.amount);
+  for (const { saleSnapshot } of lines) if (saleSnapshot?.vatBackOn) back.set(saleSnapshot.vatBackOn, (back.get(saleSnapshot.vatBackOn) ?? 0) + saleSnapshot.vatBase);
   // The bill's own stay, or the stay it charged when that stay already had another open bill.
   const bookingId = bill.bookingId ?? stayPayments[0]?.bookingId;
   const booking: ReportDoc<'bookings'> | null = bookingId ? await ctx.db.get(bookingId) : null;

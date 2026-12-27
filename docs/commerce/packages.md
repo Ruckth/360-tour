@@ -26,7 +26,7 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - A discount comes off the sessions and products. The voucher inside keeps its full value, so a percentage is refused on
   a package with one.
 - If the package was changed after it went on the bill, payment is refused until it is added again.
-- VAT is counted at the sale, on everything but the voucher inside.
+- VAT is counted at the sale, on everything but the voucher inside, unless the owner chose otherwise (below).
 
 ## Using a session
 
@@ -40,7 +40,8 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - The balance is read again in the step that closes the bill, so two tills can't use the same session: the second one is
   told, and nothing is taken.
 - A session used by mistake goes back with "Return items" on that visit's receipt. The visit can then be paid with money
-  or with another session; it counts on the day of the visit either way.
+  or with another session; it counts on the day of the visit either way. A goodwill session given back after the last day is
+  gone: a gift ends with the package.
 - A missed visit uses no session. Its no-show fee is charged as for any other visit.
 
 ## Last day
@@ -53,13 +54,28 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - Each package follows the choice it was sold with.
 - A paused package waits, and its last day moves by the days it was paused. So does one held by an open return.
 
+## VAT
+
+- **At sale** is the default: all VAT counts when the package is paid, and none when a session is used.
+- **At each use** can be chosen in Settings › Checkout rules, which says to ask an accountant first. Products still count
+  at the sale. A paid session counts its share of the price when it is used, on that visit's ฿0 bill; a goodwill session
+  counts nothing. What was used and what was paid back always add up to the price.
+- Each package follows the choice it was sold with.
+- The visit's bill stays ฿0 without VAT, because nothing is paid. The receipt of the package says its VAT counts with
+  each visit, and the receipt of the visit names the VAT that counts there. Marketing's money report counts it that day.
+- A session given back takes its VAT back on the day it goes back. If the visit is then paid with money, that payment has
+  its own VAT.
+- A refund paper takes back the VAT of the part that goes back, not a share of the whole package.
+- Sessions nobody used by the last day count no VAT. The app makes no tax invoice for a ฿0 visit.
+
 ## Changing a sold package
 
 Every change needs a reason and is added to the package's history. Nothing is overwritten.
 
 | Change | Cashier | Manager | Owner |
 | --- | --- | --- | --- |
-| Extend, pause, resume, pass on, add goodwill sessions | asks a manager | yes | yes |
+| Extend, pause, resume, add goodwill sessions | asks a manager | yes | yes |
+| Pass on | no | yes | yes |
 | Bring back an ended package | no | yes | yes |
 | Take goodwill sessions off | no | yes | yes |
 | Shorten the last day, or take a service away (the guest's consent is written down) | no | no | yes |
@@ -79,6 +95,6 @@ so when there is one. A package sold as fixed to its guest can't be passed on.
 ## Tests
 
 `convex/pos/packages.test.ts` holds the money rules and who may do what; `convex/commerce/packages.test.ts` the editor's.
-`convex/pos/packagesRandom.test.ts` takes random steps and checks after each that no session and no satang appears or
+`convex/pos/packagesVat.test.ts` holds the VAT rules. `convex/pos/packagesRandom.test.ts` takes random steps and checks after each that no session and no satang appears or
 disappears. `tests/unit/pos-packages-ui.test.ts` and `tests/unit/admin-packages-ui.test.ts` work through the screens.
 `tests/e2e/session-race.spec.ts` lets four tills use one session at the same moment on a real local backend.

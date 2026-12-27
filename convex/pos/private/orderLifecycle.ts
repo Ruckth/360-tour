@@ -146,8 +146,9 @@ export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLi
 	const deposit = lines.reduce((sum, line) => sum + lineAppliedDeposit(line, lineGoodwillDiscount(line)), 0);
 	const surplus = lines.reduce((sum, line) => sum + lineDepositSurplus(line, lineGoodwillDiscount(line)), 0);
 	const vatExempt = lines.reduce((sum, line) => sum + lineExemptTotal(line, exemptVariants), 0);
+	// The VAT of a package session used here is on money paid earlier: it is no part of this total (its paper and the reports say it).
 	const vat = order.vatVersion === 2
-		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.saleSnapshot?.vatBase ?? lineVatBase(line, lineGoodwillDiscount(line)) })) })
+		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.coverage ? 0 : line.saleSnapshot?.vatBase ?? lineVatBase(line, lineGoodwillDiscount(line)) })) })
 		: exemptVariants?.size
 			? { vat: includedVat(lines.reduce((base, line) => base + (line.kind === 'product' && !line.retailRange && !line.saleSnapshot &&
 				line.variantId && exemptVariants.has(line.variantId) ? 0 : lineVatBase(line, lineGoodwillDiscount(line))), 0)) }

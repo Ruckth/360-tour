@@ -31,7 +31,7 @@ type Handover = Doc<'handovers'>;
 type Stock = Doc<'stockLevels'>;
 type Review = Parameters<typeof encodeReturnApprovalReview>[0];
 
-type ReturnPartAmount = {
+export type ReturnPartAmount = {
   /** `visit` is an attached appointment's money; `restore` puts a used session back (no money). */
   kind: 'line' | 'session' | 'product' | 'voucher' | 'visit' | 'restore';
   label: string;

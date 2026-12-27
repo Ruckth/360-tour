@@ -108,7 +108,8 @@ export const walkInName = (language: Infer<typeof paperLanguage>) => language ==
 export type Credited = { key: string; amount: number; vatBase: number };
 /** All that was paid back of a paper so far. */
 export const creditedNow = (credited: readonly Credited[] | undefined) => (credited ?? []).reduce((sum, row) => sum + row.amount, 0);
-export type RefundRow = { key: string | null; amount: number };
+/** `vatBase`: what of `amount` had VAT, where that is known for the part given back (a package's); else it is shared as on the paid line. */
+export type RefundRow = { key: string | null; amount: number; vatBase?: number };
 
 /**
  * The part of a paid paper that a refund gives back. Every step is taken from the running total of the line,
@@ -122,11 +123,12 @@ export function refundLines(paid: readonly PaperLine[], before: readonly Credite
   const left = paid.map((line, index) => Math.max(0, lineCovered(line) - (earlier.get(keys[index])?.amount ?? 0)));
   const back = paid.map(() => 0);
   let loose = 0;
-  for (const { key, amount } of rows) {
+  const known = new Map<number, number>();
+  for (const { key, amount, vatBase } of rows) {
     if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('A refund is whole satang'); // invariant-only: money-math invariant
     const index = key === null ? -1 : keys.indexOf(key);
     const taken = index < 0 ? 0 : Math.min(amount, left[index]);
-    if (index >= 0) { back[index] += taken; left[index] -= taken; }
+    if (index >= 0) { back[index] += taken; left[index] -= taken; if (vatBase !== undefined) known.set(index, (known.get(index) ?? 0) + vatBase); }
     loose += amount - taken;
   }
   const room = left.reduce((sum, amount) => sum + amount, 0);
@@ -138,12 +140,13 @@ export function refundLines(paid: readonly PaperLine[], before: readonly Credite
     if (!back[index]) return [];
     const was = earlier.get(keys[index]) ?? { amount: 0, vatBase: 0 };
     const amount = was.amount + back[index];
-    const vatBase = roundRatio(BigInt(line.vatBase) * BigInt(amount), lineCovered(line));
+    const given = known.get(index), covered = lineCovered(line);
+    const vatBase = given === undefined || amount === covered ? roundRatio(BigInt(line.vatBase) * BigInt(amount), covered) : Math.min(line.vatBase, was.vatBase + given);
     credited.set(keys[index], { key: keys[index], amount, vatBase });
     const whole = back[index] === line.amount;
-    const given = { ...line };
-    delete given.before;
-    return [{ ...given, qty: whole ? line.qty : 1, unitPrice: whole ? line.unitPrice : back[index], amount: back[index], covered: back[index], vatBase: vatBase - was.vatBase }];
+    const part = { ...line };
+    delete part.before;
+    return [{ ...part, qty: whole ? line.qty : 1, unitPrice: whole ? line.unitPrice : back[index], amount: back[index], covered: back[index], vatBase: vatBase - was.vatBase }];
   });
   if (loose > spread) lines.push({ name: 'Refund', nameTh: thaiName('refund'), qty: 1, unitPrice: loose - spread, amount: loose - spread, covered: loose - spread, vatProfile: 'exempt', vatBase: 0 });
   const totals = paperTotalsOf(lines);

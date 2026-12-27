@@ -85,6 +85,8 @@ export const orderLineSaleSnapshot = v.object({
     voucherId: v.optional(v.id('vouchers')),
   })),
   goodwillDiscounts: v.array(v.object({ voucherId: v.id('vouchers'), amount: v.number() })),
+  /** The session that paid for this visit was given back on this resort day, and the VAT counted with it (`vatBase`). */
+  vatBackOn: v.optional(v.string()),
 });
 
 /** One line Block refused for want of stock: checkout offers "Reduce to n" or "Remove line". */

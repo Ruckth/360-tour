@@ -912,7 +912,7 @@
         "label": "IVA sui pacchetti",
         "sale": "Alla vendita",
         "use": "A ogni utilizzo",
-        "hint": "Quando l’IVA è dovuta su sedute e prodotti di un pacchetto. Il valore del buono è tassato quando viene speso.",
+        "hint": "Quando l’IVA è dovuta sulle sedute di un pacchetto. I prodotti sono tassati alla vendita, il valore del buono quando viene speso. Chiedi al tuo commercialista prima di scegliere questa opzione.",
         "affects": "fatture fiscali e registri IVA"
       },
       "points": {

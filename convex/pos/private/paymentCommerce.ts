@@ -12,7 +12,7 @@ import { requireBranchAccess } from '../../branches/model';
 import {
   addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
   benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
-  packageSwitch, quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, stayRowsBlock, type PackageContent, type TenderCells,
+  packageSwitch, quotePackageVoucherReturn, sessionUseShare, splitBenefitUse, splitPackagePrice, stayRowsBlock, type PackageContent, type TenderCells,
 } from '../../shared/commerce';
 import { skuVariantName } from '../../shared/commerce/skuRepair';
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
@@ -388,6 +388,8 @@ export async function prepareCommercePayment(
       return { ...entry, packageUnusedPaid: total };
     }));
   funding.push(...(credit?.funding ?? []).map(entry => ({ ...entry, packageUnusedPaid: undefined })));
+  /** VAT counted at each use: what a used session is worth, by its row. */
+  const usedVat = new Map<Id<'orderLines'>, number>();
   const usedGrants = new Map<Id<'sessionGrants'>, { grant: Doc<'sessionGrants'>; paid: number; goodwill: number; uses: SessionDebit[] }>();
   for (const line of lines) {
     if (!line.coverage) continue;
@@ -408,6 +410,8 @@ export async function prepareCommercePayment(
     // Another till, or another visit on this bill, took the last one.
     if (before.paid + before.goodwill < 1) paymentError('coverage_changed', 'No session is left for this visit. Take the session off, then take payment.');
     const taken = splitBenefitUse(before, 1);
+    // By the terms the package was sold under. A goodwill session was never paid for.
+    if (taken.paid && grant.terms.packageVatTiming === 'atUse') usedVat.set(line._id, sessionUseShare({ ...grant, paidUnits: before.paid }));
     state.paid -= taken.paid;
     state.goodwill -= taken.goodwill;
     state.uses.push({ line, visit, before, after: { paid: state.paid, goodwill: state.goodwill }, bucket: taken.paid ? 'paid' : 'goodwill' });
@@ -448,7 +452,7 @@ export async function prepareCommercePayment(
       label: line.name, settingsRevision, terms, paidShare: net - deposit,
       vatBase: contents.length
         ? contents.reduce((sum, part) => sum + part.vatBase, 0)
-        : freezeRowVatBase({ kind: isLineVatExempt(line) ? 'exempt' : 'taxable', net }).vatBase,
+        : usedVat.get(line._id) ?? freezeRowVatBase({ kind: isLineVatExempt(line) ? 'exempt' : 'taxable', net }).vatBase,
       chosenVariants: parts.flatMap(part => part.variant ? [{ contentKey: part.contentKey, variantId: part.variant.id }] : []),
       contents, tenderCells: storedCells(allocated.cells, voucherTenders), goodwillDiscounts: goodwill[index], ...blankReturn,
     };

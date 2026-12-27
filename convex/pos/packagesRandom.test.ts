@@ -17,7 +17,7 @@ const DAY = 86_400_000, STEPS = 60;
 afterEach(() => { vi.useRealTimers(); });
 
 const reached = new Set<string>();
-it.each([7, 19, 33, 58])('keeps every session and every satang through random steps (seed %i)', async seed => {
+it.each([3, 11, 24, 35])('keeps every session and every satang through random steps (seed %i)', async seed => {
   const { next, int, pick } = seededRandom(seed);
   const s = await packageDesk();
   const all = <T extends 'sessionGrants' | 'sessionUses' | 'vouchers' | 'voucherEntries' | 'orderLines' | 'orders' | 'appointments'>(table: T) => s.t.run(ctx => ctx.db.query(table).collect()) as Promise<Doc<T>[]>;
@@ -101,7 +101,7 @@ it.each([7, 19, 33, 58])('keeps every session and every satang through random st
     resume: () => change('resume'),
     extend: () => change('extend', { lastDay: day(int(1, 60)) }),
     shorten: () => change('shorten', { lastDay: day(int(0, 5)), consent: 'Agreed' }),
-    terms: async () => { await s.settings({ preserveExpiredPackageValue: next() < 0.5 }); },
+    terms: async () => { await s.settings({ preserveExpiredPackageValue: next() < 0.5, packageVatTiming: next() < 0.5 ? 'atSale' : 'atUse' }); },
     time: async () => {
       now += int(1, 9) * DAY + int(0, 86_399) * 1000;
       s.at(now);
@@ -125,8 +125,23 @@ it.each([7, 19, 33, 58])('keeps every session and every satang through random st
       const goodwill = own.filter(use => use.kind === 'edit').reduce((sum, use) => sum + use.after.goodwill - use.before.goodwill, 0);
       // Extended after they ended under terms that end them: they came back as goodwill.
       const ended = own.filter(use => use.kind === 'edit').reduce((sum, use) => sum + use.before.paid - use.after.paid, 0);
+      // A gift ends with the package: one given back after the last day is gone.
+      const goneGifts = own.filter(use => use.kind === 'restore' && use.after.paid + use.after.goodwill === use.before.paid + use.before.goodwill).length;
       const goodwillBack = own.filter(use => use.kind === 'cancel').reduce((sum, use) => sum + use.before.goodwill - use.after.goodwill, 0);
-      expect(grant.paidUnits + grant.goodwillUnits + grant.used + grant.returnedUnits, `${step}: every session is left, used or given back`).toBe(grant.total + goodwill - ended - goodwillBack);
+      expect(grant.paidUnits + grant.goodwillUnits + grant.used + grant.returnedUnits, `${step}: every session is left, used or given back`).toBe(grant.total + goodwill - ended - goodwillBack - goneGifts);
+    }
+    // VAT at each use: what was used and what went back are the shares of those sessions, whatever the order.
+    for (const grant of grants) {
+      const sold = lines.find(line => line._id === grant.lineId)!.saleSnapshot!.contents.find(part => part.grantId === grant._id)!;
+      const paidUses = uses.filter(use => use.grantId === grant._id && use.kind === 'use' && use.bucket === 'paid' && use.activeAppointmentId);
+      const counted = paidUses.reduce((sum, use) => sum + lines.find(line => line._id === use.lineId)!.saleSnapshot!.vatBase, 0);
+      if (grant.terms.packageVatTiming === 'atSale') { expect(counted, `${step}: no VAT at a use`).toBe(0); continue; }
+      expect(sold.vatBase, `${step}: no VAT at the sale`).toBe(0);
+      if (grant.returnedUnits !== sold.returnedUnits) continue; // voided
+      const restored = uses.filter(use => use.grantId === grant._id && use.kind === 'restore').length;
+      const share = grant.paidShare * (paidUses.length + grant.returnedUnits) / grant.total;
+      expect(Math.abs(counted + sold.returnedAmount - share), `${step}: VAT follows the sessions`).toBeLessThanOrEqual(1 + restored);
+      if (!restored && paidUses.length + grant.returnedUnits === grant.total) expect(counted + sold.returnedAmount, `${step}: to the satang`).toBe(grant.paidShare);
     }
     // A visit is paid once: with a session on a ฿0 row, or with money.
     const live = new Set(orders.filter(order => order.status === 'paid').map(order => order._id));
