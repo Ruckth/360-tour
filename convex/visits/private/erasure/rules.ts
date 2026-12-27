@@ -75,7 +75,7 @@ export const ERASURE_RULES = {
   // Before the messages they hang on.
   whatsappSends: { parents: [['jobId', 'notificationJobs']], drop: true },
   // Who it was for can be a phone or an email; what went out and when stays.
-  notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments']], erase: ['person', 'tripLink'] },
+  notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments']], erase: ['person', 'tripLink', 'covers[].who', 'told[].who'] },
   tripLinkGrants: { ...byBooking, drop: true },
 
   customerFiles: { ...byCustomer, drop: true },

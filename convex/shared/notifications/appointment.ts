@@ -32,20 +32,38 @@ export function appointmentEvent(before: State, after: State): AppointmentEvent 
 	return was && is && before.start !== after.start ? 'moved' : null;
 }
 
+/** What a guest last heard about an appointment, or how it is now: on at this start, or off. */
+export type Standing = { on: boolean; start: number };
+
 /**
- * Why a message about this appointment must not go (any more), read from the appointment as it is now: a fixed
- * code, null when it may go. `at`: the start the message is about.
+ * The one rule for "booked", "moved" and "cancelled": what this guest last heard, against how it is now. Null when
+ * that is the same to them. `start` is the time the message names: for a cancellation the one they know, whatever
+ * the appointment's own says by now.
  */
-export function appointmentRefusal(message: AppointmentMessage, at: number, appointment: Appointment, now: number): string | null {
-	if (message === 'dropped') {
-		if (appointment.status !== 'cancelled') return 'reopened';
-	} else {
-		if (appointment.status === 'cancelled' || appointment.status === 'no_show') return 'cancelled';
-		if (needsServiceDeposit(appointment)) return 'not_confirmed';
-		if (message === 'thanks') {
-			if (!wasVisited(appointment)) return 'over';
-		} else if (appointment.status !== 'booked') return appointment.status === 'completed' ? 'over' : 'already_here';
-	}
+export function newsFor(heard: Standing | null, now: Standing): { message: AppointmentEvent; start: number } | null {
+	if (!now.on) return heard?.on ? { message: 'dropped', start: heard.start } : null;
+	if (!heard?.on) return { message: 'booked', start: now.start };
+	return heard.start === now.start ? null : { message: 'moved', start: now.start };
+}
+
+/** Why there is nothing to tell a guest of an appointment in this state, still to come or cancelled; null when there may be. */
+export function silentState(appointment: State): string | null {
+	const { status } = appointment;
+	if (status === 'cancelled') return null;
+	if (status === 'completed' || status === 'no_show') return 'over';
+	if (needsServiceDeposit(appointment)) return 'not_confirmed';
+	return status === 'booked' ? null : 'already_here';
+}
+
+/**
+ * Why a reminder or thank-you about this appointment must not go (any more), read from the appointment as it is
+ * now: a fixed code, null when it may go. `at`: the start the message is about.
+ */
+export function appointmentRefusal(message: Exclude<AppointmentMessage, AppointmentEvent>, at: number, appointment: Appointment, now: number): string | null {
+	if (appointment.status === 'cancelled' || appointment.status === 'no_show') return 'cancelled';
+	if (needsServiceDeposit(appointment)) return 'not_confirmed';
+	const silent = message === 'remind' ? silentState(appointment) : wasVisited(appointment) ? null : 'over';
+	if (silent) return silent;
 	if (appointment.start !== at) return 'moved';
 	return message !== 'thanks' && now > appointment.start ? 'too_late' : null;
 }
@@ -56,6 +74,24 @@ const phone = (guest: Guest) => canonicalPhone(guest.guestPhone) ?? guest.guestP
 
 /** Whether two appointments are written to the same place about the same person, so one message can list both. */
 export const sameGuest = (a: Guest, b: Guest) => email(a) === email(b) && (a.attendeeId !== undefined && a.attendeeId === b.attendeeId || phone(a) === phone(b) && (phone(a) !== '' || email(a) !== ''));
+
+const CUSTOMER = 'customer:';
+/** Who an appointment is for: its customer, phone and email, as a message keeps them. Empty when there is nobody to write to or call. */
+export function guestMarks(guest: Guest): string[] {
+	const called = phone(guest), written = email(guest);
+	if (!called && !written) return [];
+	return [...(guest.attendeeId ? [CUSTOMER + guest.attendeeId] : []), ...(called ? [`phone:${called}`] : []), ...(written ? [`email:${written}`] : [])];
+}
+
+/** Whether a change may be news to the guest: on or off, its start, or who it is for. Not staff, notes, or money as long as it stays booked. */
+export const concernsGuest = (before: State & Guest, after: State & Guest) =>
+	appointmentEvent(before, after) !== null || before.start !== after.start || (isBooked(before) && after.status === 'booked' && !isBooked(after)) || guestMarks(before).join() !== guestMarks(after).join();
+
+/** Whether what one was told counts for the other: one of the three is still the same, and they are not two different customers. */
+export function isSamePerson(a: readonly string[], b: readonly string[]) {
+	const customer = (marks: readonly string[]) => marks.find((mark) => mark.startsWith(CUSTOMER));
+	return !(customer(a) && customer(b) && customer(a) !== customer(b)) && a.some((mark) => b.includes(mark));
+}
 
 /** Somewhere to write to, or to call. */
 export const hasContact = (guest: Guest) => phone(guest) !== '' || email(guest) !== '';

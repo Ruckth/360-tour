@@ -9,11 +9,11 @@ import { configFrom, MESSAGE_KINDS, TELLS, timingRules, type App, type Notificat
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { resortDayOf } from '../../shared/notifications/appointment';
 import { DAY_MS } from '../../shared/time';
-import { counts, jobRefusal, jobStay, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
+import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { aboutJob, contactOf, type About } from './about';
-import { wasReminded } from './appointments';
+import { decide, wasReminded } from './appointments';
 import { type Content } from './content';
 import type { Person } from './people';
 import { settingsRow } from './settingsRow';
@@ -101,7 +101,7 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	// On the staff list already, and now it is known that it did not arrive: it stays there.
 	if (came === 'failed' && job.contactAt !== undefined && STILL_NEWS.has(reason)) return await endJob(ctx, job, { state: 'failed', tries: job.tries, contactAt: job.contactAt }, now);
-	const about = came === 'unsure' && STILL_NEWS.has(reason) && await asksStaff(ctx, job) ? await contactOf(ctx, job) : null;
+	const about = came === 'unsure' && STILL_NEWS.has(reason) && await asksStaff(ctx, job, now) ? await contactOf(ctx, job) : null;
 	if (about && reachable(about.person)) {
 		const config = await readConfig(ctx, await settingsRow(ctx)), proof = proofUntil(job, job.tries, config);
 		if (proof <= now) return await endJob(ctx, job, { state: came, tries: job.tries, contactAt: staffTime(about, config, now, job.last) }, now);
@@ -111,12 +111,15 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 	}
 	if (came !== 'failed') return await endJob(ctx, job, { state: came, tries: job.tries }, now);
 	// It was due, and the guest never heard of it: someone has to tell them.
-	const contact = reason === 'too_late' && await asksStaff(ctx, job) ? await contactTime(ctx, job, now) : null;
+	const missed = reason === 'too_late' || reason === 'unreached' ? await asksStaff(ctx, job, now) : reason === 'off' && await correctsEarlier(ctx, job, now);
+	const contact = missed ? await contactTime(ctx, job, now) : null;
 	await endJob(ctx, job, { ...(contact === null ? { state: 'skipped' } : { state: 'failed', contactAt: contact }), reason, tries: job.tries }, now);
+	// What it lists has changed since an app was asked, or still has to be told: each gets a look (one that never asked an app had it in `decide`).
+	if (isAppointmentNews(job.message) && wasTried(job) && reason !== 'stopped') await lookAgain(ctx, (job.covers ?? []).map((item) => item.id), now);
 }
 /** Whether staff contact the guest when no app works, or none can tell: for the arrival message only when it went in place of "coming up", which asks for that. */
-async function asksStaff(ctx: QueryCtx, job: Job): Promise<boolean> {
-	if (job.message !== 'arrive') return MESSAGE_KINDS[job.message].call && !await wasReminded(ctx, job);
+async function asksStaff(ctx: QueryCtx, job: Job, now: number): Promise<boolean> {
+	if (job.message !== 'arrive') return (MESSAGE_KINDS[job.message].call || await correctsEarlier(ctx, job, now)) && !await wasReminded(ctx, job);
 	return !(await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'before' && other.version === job.version && (other.state === 'failed' || wasTried(other)));
 }
 /** The guest's own clock while they are not here with us: for the next app, and for staff who call. */
@@ -172,19 +175,24 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	if (!stored || maintenancePaused()) return;
 	const found = await dropLostLink(ctx, stored);
 	if (found.state !== 'due' && found.state !== 'trying') return;
-	const job = await withAnswers(ctx, found, now);
+	let job = await withAnswers(ctx, found, now);
 	const row = await settingsRow(ctx);
 	if (!row?.on || job.createdAt < row.since) return await stopJob(ctx, job, 'stopped', now);
+	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site);
+	if (isLook(job)) {
+		const decision = await decide(ctx, job, config, now);
+		if ('wait' in decision) {
+			await ctx.db.patch(jobId, { nextAt: decision.wait, restarts: undefined });
+			return await scheduleStep(ctx, jobId, decision.wait, now);
+		}
+		if ('stop' in decision) return await stopJob(ctx, decision.job, decision.stop, now);
+		job = decision.job;
+	}
 	const refusal = await jobRefusal(ctx, job, now), about = refusal ? null : await aboutJob(ctx, job);
 	if (refusal || !about) return await stopJob(ctx, job, refusal ?? 'gone', now);
-	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), kind = MESSAGE_KINDS[job.message], setting = config.messages[job.message];
+	const kind = MESSAGE_KINDS[job.message], setting = config.messages[job.message];
 	if (!setting.on) return await stopJob(ctx, job, 'off', now);
 
-	const together = await about.gatherUntil(ctx, job, now);
-	if (together !== null) {
-		await ctx.db.patch(jobId, { nextAt: together, restarts: undefined });
-		return await scheduleStep(ctx, jobId, together, now);
-	}
 	const { person } = about, locale = about.locale(config);
 	const last = job.last === undefined ? undefined : resortClock(job.last), clock = resortClock(now), zone = awayZone(clock, about.happening, person);
 	const tries: Tries = [...job.tries], plan = setting.plan ?? config.usual[job.audience];
@@ -226,6 +234,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		}
 		// From here on the message is this day's: what else it lists is settled before any app is asked.
 		gathered ??= await about.gather(ctx, job, now);
+		if (!gathered) return await stopJob(ctx, { ...job, tries }, 'replaced', now);
 		const { adapter, to, code } = await openApp(ctx, move.app, { ...gathered, locale }, person);
 		if (!adapter) { skip(move.app, code); continue; }
 		if (!content) {
@@ -235,15 +244,18 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		}
 		tries.push({ app: move.app, at: now, state: 'sending' });
 		const unable = await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
-		if (unable) { tries.pop(); skip(move.app, unable.code); }
+		if (unable) { tries.pop(); skip(move.app, unable.code); continue; }
+		if (job.subjectType === 'appointment') await noteTold(ctx, jobId, gathered.covers ?? [], now, { by: tries.length - 1 });
 	}
 
 	const ended: Job = { ...(gathered ?? job), ...link }, came = outcome(tries, tells);
+	// No app could even be asked: they know of the booking from making it.
+	if (job.message === 'booked' && !wasTried({ ...job, tries })) await noteKnown(ctx, jobId, ended.covers ?? [], now);
 	// Nothing on record to reach them by: nobody can call them either.
 	if (came === 'failed' && !reachable(person)) return await endJob(ctx, ended, { state: 'skipped', reason: 'no_contact', tries }, now);
 	// An earlier reminder reached them: this one is nothing to call about.
 	if (came === 'failed' && await wasReminded(ctx, ended)) return await endJob(ctx, ended, { state: 'skipped', reason: 'reminded', tries }, now);
-	const call = came !== 'sent' && reachable(person) && await asksStaff(ctx, ended);
+	const call = came !== 'sent' && reachable(person) && await asksStaff(ctx, ended, now);
 	if (came === 'unsure' && call) {
 		const proof = proofUntil(ended, tries, config);
 		if (proof > now) {
@@ -259,10 +271,12 @@ export async function rewriteEmail(ctx: MutationCtx, jobId: Id<'notificationJobs
 	const found = await ctx.db.get(jobId), about = found && await aboutJob(ctx, found);
 	if (!found || !about || !found.tries[tryIndex]) return null;
 	const config = await readConfig(ctx, await settingsRow(ctx)), locale = about.locale(config), job = await about.gather(ctx, found, now);
+	if (!job) return null;
 	const link = await about.link(ctx, { ...job, tripGrantId: undefined }, locale, now);
 	const content = await about.content(ctx, job, { locale, link: link.tripLink ?? null, config, settings: await getEffectiveSettings(ctx), now });
 	const envelope = await writeEmail(ctx, recipient, content);
 	if (!envelope) return null;
+	if (job.subjectType === 'appointment') await noteTold(ctx, jobId, job.covers ?? [], now, { by: tryIndex });
 	// The first copy may well have arrived: its link is theirs, whatever becomes of this one.
 	await ctx.db.patch(jobId, {
 		tries: job.tries.map((item, index) => index === tryIndex ? { app: item.app, at: now, state: 'sending' as const } : item), ...(wentOut(found.tries[tryIndex]) ? { tripGrantId: undefined } : {}),

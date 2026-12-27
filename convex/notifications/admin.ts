@@ -16,7 +16,7 @@ import { fromResortClock } from '../shared/notifications/clock';
 import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { coveredNow, jobAppointment, jobRefusal, jobStay, laterArrivals, scheduleStep, STUCK, subjectJobs } from './model';
+import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, stillRight, STUCK, subjectJobs } from './model';
 import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
 import { safely } from './private/safely';
@@ -119,15 +119,20 @@ export const forSubject = adminQuery({
 type Job = Doc<'notificationJobs'>;
 const isStuck = (job: Job) => (job.state === 'due' || job.state === 'trying') && (job.restarts ?? 0) >= STUCK;
 
+/** When a message in the list is judged. One whose time is over as of then, and one that went out as of its first try: what it said counts, not the time. */
+function asOf(job: Job, now: number) {
+	const last = job.last ?? Infinity, tried = job.state === 'unsure' || now > last ? job.tries.map((item) => item.at) : [];
+	return job.state === 'failed' || job.state === 'unsure' ? Math.min(now, last, ...tried) : now;
+}
+
 async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: ReturnType<typeof reachReader>, job: Doc<'notificationJobs'>) {
 	// Cancelled, moved or over since: nobody has to be told this any more.
-	// One whose time is over is asked about as of then, and one that went out as of its first try: what it said counts, not the time.
-	const now = Date.now(), last = job.last ?? Infinity, tried = job.state === 'unsure' || now > last ? job.tries.map((item) => item.at) : [];
-	const at = job.state === 'failed' || job.state === 'unsure' ? Math.min(now, last, ...tried) : now;
+	const at = asOf(job, Date.now());
 	if (await jobRefusal(ctx, job, at)) return null;
 	if (job.subjectType === 'appointment') {
-		const listed = await coveredNow(ctx, job, at), appointment = await jobAppointment(ctx, job) ?? listed[0]?.appointment;
-		if (!appointment || !listed.length) return null;
+		// Whose contact it shows: one it lists still, never somebody who has the job's own by now.
+		const listed = await stillRight(ctx, job, at), appointment = (listed.find((item) => item.id === job.subjectId) ?? listed[0])?.appointment;
+		if (!appointment) return null;
 		const open = await reach.guestContact(appointment);
 		return {
 			...jobView(job), last: job.last ?? null, person: await guestKey(ctx, appointment), appointmentId: appointment._id, bookingId: appointment.bookingId ?? null, guestName: appointment.guestName,
@@ -177,6 +182,8 @@ export const contacted = adminMutation({
 		if (!await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Messages unavailable.');
 		const job = await ctx.db.get(id), now = Date.now();
 		if (!job || (job.state !== 'failed' && job.state !== 'unsure' && !isStuck(job))) refuse('not_found', 'This message is no longer in the list.');
+		// What it lists they have heard, from staff.
+		if (job.subjectType === 'appointment') await noteTold(ctx, id, await stillRight(ctx, job, asOf(job, now)), now);
 		// Stuck: the guest knows now, so the engine stops trying.
 		if (isStuck(job)) await endJob(ctx, job, { state: 'failed', tries: job.tries }, now);
 		await ctx.db.patch(id, { contacted: { at: now, by: ctx.admin.email }, nextAt: now });
@@ -197,7 +204,12 @@ export const decideHeld = adminMutation({
 			const job = await ctx.db.get(id);
 			// Someone else decided on it meanwhile.
 			if (job?.state !== 'held') continue;
-			if (!send) { await endJob(ctx, job, { state: 'skipped', reason: 'staff' }, now); continue; }
+			if (!send) {
+				// Staff say nothing of a booking the guest made: they know of it.
+				if (job.message === 'booked') await noteKnown(ctx, id, await stillRight(ctx, job, now), now);
+				await endJob(ctx, job, { state: 'skipped', reason: 'staff' }, now);
+				continue;
+			}
 			await ctx.db.patch(id, { state: 'due', reason: undefined, nextAt: now });
 			await scheduleStep(ctx, id, now, now);
 		}
