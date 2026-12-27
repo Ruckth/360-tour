@@ -4,3 +4,4 @@ export { couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption
 export { applyAffiliatePayout, captureAffiliateSnapshot, snapshotRefers, syncAffiliateCredit } from './affiliateCredits';
 export { assertInviteUse, promotionCode, resolveCouponCode } from './inviteCoupons';
 export { capturedInvite, inviteProblem } from './inviteRules';
+export { reportHealth } from './private/reportHealth';

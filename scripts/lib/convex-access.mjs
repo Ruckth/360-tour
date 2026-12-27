@@ -19,6 +19,10 @@ const NO_LOGIN = new Set(['publicQuery', 'publicMutation', 'publicAction', 'gues
 const RAW = new Set(['query', 'mutation', 'action', 'httpAction', 'queryGeneric', 'mutationGeneric', 'actionGeneric', 'httpActionGeneric']);
 const INTERNAL = new Set(['internalQuery', 'internalMutation', 'internalAction', 'internalQueryGeneric', 'internalMutationGeneric', 'internalActionGeneric']);
 const builders = new Set([...RAW, ...INTERNAL, ...ACCESS_BUILDERS]);
+/** A raw internal mutation writes past what keeps the stored report rows (auth/private/reportSources). These wait for the
+ * Notifications work to land; do not add names. A stale entry fails tests/unit/architecture-guards.test.ts. */
+export const PENDING_RAW_MUTATIONS = new Set(['convex/bookings/maintenance', 'convex/messaging/inboxLifecycle', 'convex/messaging/maintenance', 'convex/services/maintenance', 'convex/services/serviceBookings']);
+const isRawMutation = (/** @type {string} */ name) => name === 'internalMutation' || name === 'internalMutationGeneric';
 /** @param {string} path @param {string} source @param {import('typescript').SourceFile} [parsed] */
 export function inspectConvexAccess(path, source, parsed) {
   path = path.replaceAll('\\', '/');
@@ -69,8 +73,9 @@ export function inspectConvexAccess(path, source, parsed) {
         continue;
       }
       if (rawModule && RAW.has(original) && !authModel) fail(spec, `imports/reexports raw ${original}; only convex/auth/model.ts owns raw public builders`);
+      if (rawModule && isRawMutation(original) && !authModel && !isTestSource(path) && !PENDING_RAW_MUTATIONS.has(modulePath(path))) fail(spec, 'imports the raw internalMutation, which writes past the stored report rows; import it from auth/model');
       if (ts.isExportDeclaration(node)) {
-        if (!(authModel && INTERNAL.has(original))) fail(spec, 'do not reexport registration builders; import from auth/model at the registration');
+        if (!(authModel && INTERNAL.has(original) && !isRawMutation(original))) fail(spec, 'do not reexport registration builders; import from auth/model at the registration');
       } else {
         bindings.set(spec.name.text, original);
         importNames.add(spec.name);
@@ -89,7 +94,7 @@ export function inspectConvexAccess(path, source, parsed) {
     }
     if (ts.isIdentifier(node) && bindings.has(node.text) && !importNames.has(node)) {
       const builder = bindings.get(node.text) ?? "";
-      // auth/model composes wrappers and deliberately preserves internal builders.
+      // auth/model composes wrappers and deliberately preserves internal queries and actions.
       if (!authModel) {
         if (!ts.isCallExpression(node.parent) || node.parent.expression !== node) fail(node, 'builder aliases, forwarding and indirect registration are unsupported; call the imported builder directly');
         else if (builder !== 'httpAction') {

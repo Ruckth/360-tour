@@ -1,7 +1,7 @@
 // invariant-only: plain Errors here are operator tooling and configuration invariants. User-facing refusals use shared/refuse.
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { internalMutation } from '../_generated/server';
+import { internalMutation } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { RAW_MARKETING_RETENTION_MS } from '../shared/marketingPolicy';
 import { ATTRIBUTION_WINDOW_MS } from '../shared/marketingAttribution';

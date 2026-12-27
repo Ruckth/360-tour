@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { internalMutation } from '../_generated/server';
+import { internalMutation } from '../auth/model';
 import { requireLocalBackend } from './localOnly';
 import { cancelAiEvalBookings, cleanupAiEvalData, seedAiEvalData } from './seeds/aiEvalData';
 
