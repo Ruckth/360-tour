@@ -188,15 +188,24 @@ export function typedMatches(expected: string, typed: string | undefined | null)
 /** The shortest value (typed form) the chat may copy from the owner's words; shorter ones are too easy to find by chance. */
 export const OWNER_VALUE_MIN = 4;
 
-const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
-const JOINER = /[/.-]/;
+type Edges = { word: RegExp; joiner: RegExp };
+const REFERENCE: Edges = { word: /[\p{L}\p{N}\p{M}]/u, joiner: /[/.-]/ };
+/** Thai, Chinese and Japanese are written without spaces, so their letters may touch an address; ones that look like ours may not. */
+const EMAIL: Edges = { word: /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}@]/u, joiner: /[._%+'-]/ };
 
-/** Whether the character at `index` would join a match to the text beside it: a letter or digit, or `/ - .` followed (on the far side) by one. */
-function joins(text: string, index: number, step: 1 | -1) {
+/** Whether the character at `index` would join a match to the text beside it: a word character, or a joiner followed (on the far side) by one. */
+function joins(text: string, index: number, step: 1 | -1, { word, joiner }: Edges) {
   const char = text[index];
   if (char === undefined) return false;
-  if (WORD_CHAR.test(char)) return true;
-  return JOINER.test(char) && WORD_CHAR.test(text[index + step] ?? '');
+  if (word.test(char)) return true;
+  return joiner.test(char) && word.test(text[index + step] ?? '');
+}
+
+function wroteWhole(haystack: string, want: string, edges: Edges) {
+  for (let at = haystack.indexOf(want); at !== -1; at = haystack.indexOf(want, at + 1)) {
+    if (!joins(haystack, at - 1, -1, edges) && !joins(haystack, at + want.length, 1, edges)) return true;
+  }
+  return false;
 }
 
 /**
@@ -208,11 +217,13 @@ function joins(text: string, index: number, step: 1 | -1) {
 export function ownerWroteValue(text: string, value: string): boolean {
   const want = typedForm(value);
   if (want.length < OWNER_VALUE_MIN || !/\p{N}/u.test(want)) return false;
-  const haystack = typedForm(text);
-  for (let at = haystack.indexOf(want); at !== -1; at = haystack.indexOf(want, at + 1)) {
-    if (!joins(haystack, at - 1, -1) && !joins(haystack, at + want.length, 1)) return true;
-  }
-  return false;
+  return wroteWhole(typedForm(text), want, REFERENCE);
+}
+
+/** Whether the owner wrote this whole email address in `text`, in any capitals: never a part of a longer one. Pure. */
+export function ownerWroteEmail(text: string, email: string): boolean {
+  const want = typedForm(email).toLowerCase();
+  return want.includes('@') && wroteWhole(typedForm(text).toLowerCase(), want, EMAIL);
 }
 
 /** JSON with object keys sorted at every level, so equal values always give the same text (and digest). */

@@ -39,7 +39,7 @@ test("compact Team and Branches open above setup tasks", async ({ page }) => {
   const phuket = inviteForm.getByRole("checkbox", { name: /PhuketReservationOffice/ });
   await phuket.click();
   await expect(phuket).toBeChecked();
-  const send = inviteForm.getByRole("button", { name: "Send invite", exact: true });
+  const send = inviteForm.getByRole("button", { name: "Save invite", exact: true });
   await send.scrollIntoViewIfNeeded();
   await expect(send).toBeInViewport({ ratio: 1 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
