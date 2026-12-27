@@ -23,6 +23,7 @@ import { isCommerceLine } from './paymentReview';
 import { handoverLineId, packageContentVariant, sumStockDemand } from './stockDemand';
 import { decideStock, packedLots, paymentSellsAt } from './stockDecision';
 import { grantUsable } from './benefitUse';
+import { keptProfile } from './customerIds';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
 import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
 import { creditAt, openCreditAccount } from './customerCredit';
@@ -32,7 +33,7 @@ type Snapshot = NonNullable<Line['saleSnapshot']>;
 type Part = Snapshot['contents'][number];
 type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; price: number; exempt: boolean; ranged?: boolean; active: boolean };
 type IssuedBenefit =
-  | { kind: 'voucher'; face: number; expiresAt: number; packageVersionId?: Id<'packageVersions'> }
+  | { kind: 'voucher'; face: number; expiresAt: number | null; packageVersionId?: Id<'packageVersions'>; sale?: Pick<NonNullable<Line['voucherSale']>, 'templateId' | 'customerId' | 'name'> }
   | { kind: 'sessions'; ownerId: Id<'customers'>; serviceIds: Id<'services'>[]; durationMins?: number[]; expiresAt: number; allowTransfer: boolean; packageVersionId: Id<'packageVersions'> }
   // A prepaid credit top-up (Customers Phase 4c): adds to the payer's credit at the selling branch.
   | { kind: 'credit'; customerId: Id<'customers'>; amount: number };
@@ -218,7 +219,10 @@ export async function prepareCommercePayment(
         paymentError('voucher_face_value', 'Sell a voucher at its full face value.');
       }
       parts.push({ contentKey: 'voucher', label: line.name, units: 1, vatProfile: 'exempt', paidShare: net, vatBase: 0,
-        benefit: { kind: 'voucher', face: net, expiresAt: benefitExpiresAt(now, 'voucher', rules)! } });
+        benefit: { kind: 'voucher', face: net, expiresAt: benefitExpiresAt(now, 'voucher', rules, line.voucherSale?.validityDays),
+          // Whose it is: the guest staff chose, else only the name they wrote, else the bill's guest.
+          sale: { templateId: line.voucherSale?.templateId, name: line.voucherSale?.name,
+            customerId: line.voucherSale?.customerId ?? (line.voucherSale?.name ? undefined : order.customerId) } } });
     } else if (line.kind === 'package') {
       if (!line.packageVersionId || line.qty !== 1 || !order.customerId) paymentError('package_review_required', 'Choose the package and its owner before payment.');
       const version = versions.get(line.packageVersionId) ?? await paymentGet(ctx, line.packageVersionId);
@@ -277,7 +281,7 @@ export async function prepareCommercePayment(
         } else if (content.kind === 'voucher') {
           items.push({ kind: 'voucher', contentKey: content.contentKey, face: content.faceValue });
           parts.push({ ...common, label: 'Gift voucher', units: 1, vatProfile: 'exempt', benefit: { kind: 'voucher', packageVersionId: version._id,
-            face: content.faceValue, expiresAt: benefitExpiresAt(now, 'voucher', rules)! } });
+            face: content.faceValue, expiresAt: benefitExpiresAt(now, 'voucher', rules) } });
         } else {
           const variantId = packageContentVariant(line, content);
           if (!variantId) paymentError('package_review_required', 'Choose the product variant in this package.');
@@ -613,12 +617,16 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
         });
         record.voucherId = account._id;
       } else if (part.benefit?.kind === 'voucher') {
-        const { face, expiresAt, packageVersionId } = part.benefit;
+        const { face, expiresAt, packageVersionId, sale: sold } = part.benefit;
+        // A guest merged since the row was added is followed; an erased one leaves the voucher to whoever holds the code.
+        const owner = sold?.customerId ? await keptProfile(ctx, sold.customerId) : null;
         reserveWrites(ctx, 4);
         const voucherId = await ctx.db.insert('vouchers', {
           faceValue: face, paidBalance: face, goodwillBalance: 0, issuedExpiresAt: expiresAt, effectiveExpiresAt: expiresAt,
           status: 'active', branchId: branchId!, revision: 0, settingsRevision, terms,
-          source: packageVersionId ? { kind: 'package', ...source, packageVersionId } : { kind: 'sale', orderId: line.orderId, lineId: line._id },
+          source: packageVersionId ? { kind: 'package', ...source, packageVersionId }
+            : { kind: 'sale', orderId: line.orderId, lineId: line._id, ...(sold?.templateId ? { templateId: sold.templateId } : {}) },
+          ...(owner ? { customerId: owner._id } : {}), ...(sold?.name ? { name: sold.name } : {}),
           ...(packageVersionId ? { packageUnusedPaid: record.paidShare } : {}),
         });
         const activeCodeId = await insertVoucherCode(ctx, voucherId);
@@ -627,6 +635,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
           voucherId, kind: 'issue', sourceKey: `issue:${voucherId}`, before: { paid: 0, goodwill: 0 },
           after: { paid: face, goodwill: 0 }, guestFact: 'Voucher purchased', actor, createdAt: now,
         });
+        if (owner) await markChaseStale(ctx, [owner._id]);
         record.voucherId = voucherId;
       }
     }

@@ -1,4 +1,4 @@
-import { orderSellingBranch } from '../../shared/branchTypes';
+import { holdsCreditBranch, orderSellingBranch } from '../../shared/branchTypes';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { requireBranchAccess } from '../../branches/model';
 import type { StaffActor } from '../../auth/model';
@@ -27,9 +27,9 @@ export function coversBranch(actor: Pick<StaffActor, 'companyScope' | 'branchIds
 export type CreditFunding = { funding: FundingVoucher; voucher: Doc<'vouchers'> };
 
 /**
- * The branch an order's prepaid credit sells at: its stock branch, else the credit branch a top-up row
- * (or a payment spending credit) pinned, else the screen's working branch, else the default branch.
- * `pinned: false` (no top-up row and no payment in progress) lets the working branch replace a credit
+ * The branch an order's prepaid credit sells at: its stock branch, else the credit branch a top-up or voucher row,
+ * an entered voucher or a payment spending credit pinned, else the screen's working branch, else the default branch.
+ * `pinned: false` (nothing on the order holds it and no payment is in progress) lets the working branch replace a credit
  * branch left by an earlier, cancelled payment. Returns the branch id, unchecked.
  */
 export async function creditBranchId(
@@ -40,20 +40,18 @@ export async function creditBranchId(
   return sellingBranch ?? preferred ?? (await readDefaultBranch(ctx))?._id;
 }
 
-/** Whether the order's rows include a prepaid credit top-up (which pins its credit branch). */
-export const hasTopUp = (lines: readonly Pick<Doc<'orderLines'>, 'topUp'>[]) => lines.some(line => line.topUp);
-
 /**
- * The credit branch a payment pins on the order: spending credit or selling a top-up pins one (see
- * `creditBranchId`); a payment with neither has none, so a credit branch left by an earlier one no
- * longer picks the selling branch. Payment (startPaymentAttempt) and the pay panel read it alike.
+ * The credit branch a payment pins on the order: spending credit, selling a top-up or gift voucher, or a
+ * voucher entered on the bill pins one (see `creditBranchId`); a payment with none of these has none, so a
+ * credit branch left by an earlier one no longer picks the selling branch. Payment (startPaymentAttempt)
+ * and the pay panel read it alike.
  */
 export async function paymentCreditBranch(
-  ctx: PaymentCtx, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId'>, lines: readonly Pick<Doc<'orderLines'>, 'topUp'>[],
+  ctx: PaymentCtx, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId' | 'enteredVouchers'>, lines: readonly Pick<Doc<'orderLines'>, 'kind'>[],
   credit?: { amount: number; branchId?: Id<'branches'> },
 ) {
-  const topUp = hasTopUp(lines);
-  return (credit?.amount ?? 0) > 0 || topUp ? await creditBranchId(ctx, order, credit?.branchId, topUp) : undefined;
+  const held = holdsCreditBranch(order, lines);
+  return (credit?.amount ?? 0) > 0 || held ? await creditBranchId(ctx, order, credit?.branchId, held) : undefined;
 }
 
 /**

@@ -212,6 +212,7 @@ import type * as commerce_stockValuationTables from "../commerce/stockValuationT
 import type * as commerce_tables from "../commerce/tables.js";
 import type * as commerce_tills from "../commerce/tills.js";
 import type * as commerce_validators from "../commerce/validators.js";
+import type * as commerce_vouchers from "../commerce/vouchers.js";
 import type * as concierge_ai from "../concierge/ai.js";
 import type * as concierge_aiCall from "../concierge/aiCall.js";
 import type * as concierge_aiPrices from "../concierge/aiPrices.js";
@@ -616,6 +617,8 @@ import type * as pos_private_stockDemand from "../pos/private/stockDemand.js";
 import type * as pos_private_taxPapers from "../pos/private/taxPapers.js";
 import type * as pos_private_tillPayments from "../pos/private/tillPayments.js";
 import type * as pos_private_usableSessions from "../pos/private/usableSessions.js";
+import type * as pos_private_voucherDesk from "../pos/private/voucherDesk.js";
+import type * as pos_private_voucherEdits from "../pos/private/voucherEdits.js";
 import type * as pos_receiptLinks from "../pos/receiptLinks.js";
 import type * as pos_retail from "../pos/retail.js";
 import type * as pos_returnedOrders from "../pos/returnedOrders.js";
@@ -624,6 +627,7 @@ import type * as pos_staffApprovals from "../pos/staffApprovals.js";
 import type * as pos_tables from "../pos/tables.js";
 import type * as pos_taxDocuments from "../pos/taxDocuments.js";
 import type * as pos_validators from "../pos/validators.js";
+import type * as pos_vouchers from "../pos/vouchers.js";
 import type * as services_addOns from "../services/addOns.js";
 import type * as services_admin from "../services/admin.js";
 import type * as services_aiTasks from "../services/aiTasks.js";
@@ -759,6 +763,7 @@ import type * as shared_commerce_stockMargins from "../shared/commerce/stockMarg
 import type * as shared_commerce_validators from "../shared/commerce/validators.js";
 import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
+import type * as shared_commerce_vouchers from "../shared/commerce/vouchers.js";
 import type * as shared_completionClaim from "../shared/completionClaim.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
 import type * as shared_conciergeLocale from "../shared/conciergeLocale.js";
@@ -790,6 +795,7 @@ import type * as shared_guestPolicyValidators from "../shared/guestPolicyValidat
 import type * as shared_guestProfileOptions from "../shared/guestProfileOptions.js";
 import type * as shared_guestStayDates from "../shared/guestStayDates.js";
 import type * as shared_guides_check from "../shared/guides/check.js";
+import type * as shared_guides_checkoutSellVoucher from "../shared/guides/checkoutSellVoucher.js";
 import type * as shared_guides_index from "../shared/guides/index.js";
 import type * as shared_guides_list from "../shared/guides/list.js";
 import type * as shared_guides_marketingCoupon from "../shared/guides/marketingCoupon.js";
@@ -1187,6 +1193,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/tables": typeof commerce_tables;
   "commerce/tills": typeof commerce_tills;
   "commerce/validators": typeof commerce_validators;
+  "commerce/vouchers": typeof commerce_vouchers;
   "concierge/ai": typeof concierge_ai;
   "concierge/aiCall": typeof concierge_aiCall;
   "concierge/aiPrices": typeof concierge_aiPrices;
@@ -1591,6 +1598,8 @@ declare const fullApi: ApiFromModules<{
   "pos/private/taxPapers": typeof pos_private_taxPapers;
   "pos/private/tillPayments": typeof pos_private_tillPayments;
   "pos/private/usableSessions": typeof pos_private_usableSessions;
+  "pos/private/voucherDesk": typeof pos_private_voucherDesk;
+  "pos/private/voucherEdits": typeof pos_private_voucherEdits;
   "pos/receiptLinks": typeof pos_receiptLinks;
   "pos/retail": typeof pos_retail;
   "pos/returnedOrders": typeof pos_returnedOrders;
@@ -1599,6 +1608,7 @@ declare const fullApi: ApiFromModules<{
   "pos/tables": typeof pos_tables;
   "pos/taxDocuments": typeof pos_taxDocuments;
   "pos/validators": typeof pos_validators;
+  "pos/vouchers": typeof pos_vouchers;
   "services/addOns": typeof services_addOns;
   "services/admin": typeof services_admin;
   "services/aiTasks": typeof services_aiTasks;
@@ -1734,6 +1744,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/validators": typeof shared_commerce_validators;
   "shared/commerce/validity": typeof shared_commerce_validity;
   "shared/commerce/vat": typeof shared_commerce_vat;
+  "shared/commerce/vouchers": typeof shared_commerce_vouchers;
   "shared/completionClaim": typeof shared_completionClaim;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
   "shared/conciergeLocale": typeof shared_conciergeLocale;
@@ -1765,6 +1776,7 @@ declare const fullApi: ApiFromModules<{
   "shared/guestProfileOptions": typeof shared_guestProfileOptions;
   "shared/guestStayDates": typeof shared_guestStayDates;
   "shared/guides/check": typeof shared_guides_check;
+  "shared/guides/checkoutSellVoucher": typeof shared_guides_checkoutSellVoucher;
   "shared/guides/index": typeof shared_guides_index;
   "shared/guides/list": typeof shared_guides_list;
   "shared/guides/marketingCoupon": typeof shared_guides_marketingCoupon;

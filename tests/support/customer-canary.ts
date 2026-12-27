@@ -10,6 +10,7 @@ import type { CustomerPermission } from '../../convex/shared/customerPermissions
 import { REPORT_RULES } from '../../convex/shared/reportSources';
 import { resortTodayIso } from '../../convex/shared/time';
 import { PRESET_ACTIVITIES, PRESET_FORMS } from '../../convex/shared/visitActivities';
+import { voucherCodeMask } from '../../convex/shared/voucherCode';
 import type { StockClock } from './stock-clock';
 import { seedVisit } from './visit-seed';
 
@@ -20,6 +21,9 @@ import { seedVisit } from './visit-seed';
  */
 export const CANARY = { name: 'Quill Away', phone: '+66 81 555 0199', digits: '66815550199', email: 'quill@away.example', words: 'quill words', guarded: 'quill guarded', money: 7654300 };
 /** N: their name. C: a phone or email. E: only the end of it, to tell two people apart. W: words from them or about them. G: the answers only `care` opens. $: money. */
+/** The code of the canary's gift voucher: whoever reads it can spend the voucher. */
+export const GIFT_CODE = 'GV-QXAW-7K4M';
+
 export type Mark = 'N' | 'C' | 'E' | 'W' | 'G' | '$';
 const MARKS: readonly [Mark, RegExp][] = [['N', /Quill Away/], ['C', /555 ?0199|815550199|quill@away/], ['E', /(?<!555 ?)\b0199\b|\*@away/], ['W', /quill words/], ['G', /quill guarded/], ['$', /76[ ,.]?543|7,654,300/]];
 /** Digits alone turn up by chance in ids and tokens, so for these two marks long unbroken runs are left out first. */
@@ -172,6 +176,14 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     // Someone on the register of the stay, with a document.
     ids.stayingGuests = await db.insert('stayingGuests', { bookingId: ids.bookings, propertyId: ids.properties, number: 9, revision: 1, status: 'registered', hasDocumentNumber: true, addRequestId: 'x' });
     await db.insert('occupantRegistrations', { occupantId: ids.stayingGuests, profileRevision: 'x', purgeAt: at('31T10:00'), answers: { legalName: CANARY.name, documentType: 'passport', documentNumber: CANARY.words } });
+    // Their gift voucher, with a code somebody could type: it was sold on the paid bill.
+    const gift = await ctx.db.get(ids.vouchers as Id<'vouchers'>);
+    if (gift && gift.source.kind !== 'credit' && gift.source.kind !== 'referral') {
+      await ctx.db.patch(ids.voucherCodes as Id<'voucherCodes'>, { code: GIFT_CODE, mask: voucherCodeMask(GIFT_CODE), voucherId: gift._id, status: 'active' });
+      await ctx.db.patch(gift._id, { activeCodeId: ids.voucherCodes as Id<'voucherCodes'>, status: 'active', effectiveExpiresAt: at('31T00:00'), pause: undefined, pendingReturnId: undefined });
+    }
+    // A voucher product on sale.
+    await ctx.db.patch(ids.voucherTemplates as Id<'voucherTemplates'>, { status: 'active' });
     /** One more row of a table, with these fields its own (undefined leaves one out). */
     const more = (table: string, change: Record<string, unknown>) => db.insert(table, { ...fill(tableJson(table), ids, '', pick, true) as object, ...change });
     // Rows the plain ones don't lead to: a bill's corrected customer, a failed mail, histories, fees, unlinked stays, visits and chats.
@@ -399,6 +411,8 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
     customerId: ids.customers, summary: 'All well', nextCheckMonths: null, massageRule: 'any', seen: { reviewId: ids.healthReviews, rules }, operationKey: 'canary-fresh-tap',
   })),
   'visits/health:setGoal': ids => [{ customerId: ids.customers, metric: 'weight', target: 75, unit: 'kg', operationKey: 'canary-fresh-tap' }],
+  'pos/vouchers:enterCode': ids => [{ orderId: ids.orders, code: GIFT_CODE }],
+  'pos/vouchers:find': () => [{ code: GIFT_CODE }],
   'pos/taxDocuments:get': ids => [{ paper: { snapshotId: ids.receiptSnapshots } }, { paper: { documentId: ids.taxDocuments } }],
   'pos/taxDocuments:saveSettings': ids => [{ branchId: ids.branches, expectedRevision: 0, size: 'a4', language: 'en', invoiceDays: 7, footer: '', payNote: '', operationKey: 'canary-fresh-tap' }],
   'bookings/admin:searchAttachableStays': () => [{ query: 'Quill', date: '2026-12-29' }, { query: CANARY.email, date: '2026-12-29' }],

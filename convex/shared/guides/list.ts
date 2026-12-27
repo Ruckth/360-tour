@@ -21,6 +21,7 @@ export const GUIDE_LIST = {
   "roster.change": { page: "/admin/staff/roster", title: { en: "Change the roster", th: "เปลี่ยนตารางกะ" } },
   "roster.time_off": { page: "/admin/staff/staff", title: { en: "Record time off", th: "บันทึกวันลา" } },
   "settings.phone": { page: "/admin/settings", title: { en: "Change the resort’s phone number", th: "เปลี่ยนเบอร์โทรของรีสอร์ต" } },
+  "checkout.sell_voucher": { page: "/admin/checkout", title: { en: "Sell a voucher", th: "ขายบัตรกำนัล" } },
 } as const satisfies Record<string, { page: StaffPageHref; title: Say }>;
 export type GuideId = keyof typeof GUIDE_LIST;
 

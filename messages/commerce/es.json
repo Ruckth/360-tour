@@ -160,7 +160,34 @@
       "print": "Imprimir",
       "showCodeAtCheckout": "Muestra este código en caja",
       "newCodeFromReturn": "Nuevo vale {code} · {amount} · válido 90 días",
-      "noExpiry": "Sin caducidad"
+      "noExpiry": "Sin caducidad",
+      "use": "Usar un vale",
+      "codeLabel": "Código del vale regalo",
+      "useCode": "Usar",
+      "checking": "Comprobando el código…",
+      "cancel": "Cancelar",
+      "takeOff": "Quitar",
+      "onOrder": "Vale {code}",
+      "staysOn": "Quedan {amount} en el vale",
+      "nothingLeft": "No queda nada en el vale",
+      "notNeeded": "No hace falta para este pedido",
+      "creditOff": "No se puede usar crédito con dos vales.",
+      "scanTitle": "Escanear un vale regalo",
+      "scanHint": "Pon el código QR del ticket regalo delante de la cámara.",
+      "addToOrder": "Añadir al pedido",
+      "amount": "Importe",
+      "validDays": "Válido {days, plural, one {# día} other {# días}}",
+      "amountRule": "Introduce un importe entero de {min} a {max}.",
+      "nameHint": "Escribe un nombre o elige un huésped abajo.",
+      "chooseGuest": "Elegir a {name}",
+      "loading": "Cargando vales…",
+      "loadFailed": "Los vales no se han cargado. Revisa la conexión e inténtalo de nuevo.",
+      "unavailable": "Este vale no se puede abrir aquí.",
+      "statusHeld": "En una devolución",
+      "unusedAtEnd": "{amount} sin usar al caducar",
+      "soldOn": "Vendido el {date}",
+      "useAt": "Se usa en {branch}",
+      "newSlip": "El código anterior ya no funciona. Da al huésped este ticket nuevo."
     },
     "packages": {
       "sessionsLeft": "{name} · quedan {count}",
@@ -532,7 +559,20 @@
         "lost": "Perdido",
         "returnedToStock": "Devuelto al stock"
       },
-      "notYet": "La edición llegará en una próxima actualización. El historial está al día."
+      "notYet": "La edición llegará en una próxima actualización. El historial está al día.",
+      "extend": "Ampliar",
+      "goodwillTitle": "Añadir cortesía",
+      "newLastDay": "Nuevo último día",
+      "bringBack": "Los {amount} sin usar vuelven como cortesía. No se pueden devolver en dinero.",
+      "reissueHelp": "El código anterior deja de funcionar al instante.",
+      "disableHelp": "Nadie podrá usarlo hasta que le des un código nuevo.",
+      "pauseHelp": "Nadie puede usarlo en pausa. Los días en pausa se suman al final.",
+      "pausedDayMoves": "Mientras siga en pausa, este día se retrasa. Los días en pausa hasta hoy no se suman.",
+      "goodwillHelp": "Un regalo del resort. No se puede devolver en dinero.",
+      "goodwillAmount": "Importe de cortesía",
+      "agreement": "Cómo aceptó el huésped",
+      "back": "Atrás",
+      "failed": "No se ha guardado. Inténtalo de nuevo."
     },
     "history": {
       "title": "Historial",
@@ -597,7 +637,10 @@
         "goodwillBalance": "Cortesía",
         "paidBalance": "Valor pagado",
         "contents": "Contenido",
-        "services": "Servicios"
+        "services": "Servicios",
+        "validityDays": "Días de validez",
+        "onSale": "A la venta",
+        "code": "Código del vale"
       }
     },
     "customer": {
@@ -683,7 +726,9 @@
       "stayNotCheckedIn": "Solo una estancia con check-in puede recibir cargos a la habitación.",
       "itemWithGuest": "El cliente aún tiene este artículo. Usa Recuperar.",
       "keyConflict": "Esto ya se envió con otros datos. Empieza de nuevo.",
-      "receiptTooOld": "Solo un gerente puede abrir tickets de días anteriores."
+      "receiptTooOld": "Solo un gerente puede abrir tickets de días anteriores.",
+      "voucherReplaced": "El vale {code} tiene un código nuevo. Pide al huésped el ticket más reciente.",
+      "voucherTries": "Demasiados códigos erróneos. Espera un minuto e inténtalo de nuevo."
     },
     "receipt": {
       "voucherTender": "Vale regalo {code}",
@@ -743,7 +788,9 @@
         "moveRoomCharge": "pasar a otra habitación",
         "amendPayment": "corregir el pago",
         "updateSettings": "cambiar las reglas de caja"
-      }
+      },
+      "newLastDay": "Nuevo último día: {date}",
+      "goodwill": "Cortesía: {amount}"
     },
     "rules": {
       "ownerOnly": "Solo propietario",

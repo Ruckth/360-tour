@@ -1,8 +1,7 @@
-import { ChevronRight, ScanQrCode, TicketPercent, TriangleAlert, X } from "lucide-react";
-import { useTranslations } from "use-intl";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from "react";
+import { ChevronRight, TicketPercent, TriangleAlert, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatMoney } from "@/shared/format";
-import { CouponChip } from "@/components/admin/marketing/MarketingBits";
+import { CouponChip } from "@/components/admin/marketing/CouponChip";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
@@ -16,6 +15,7 @@ import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { couponRefusal } from "./checkout-ui";
 import type { Run } from "./useOrderWrites";
+import { ScanCodeButton } from "./ScanCodeButton";
 
 /** Links look like links while typed; codes read as codes. */
 const looksLikeLink = (text: string) => /[/.:]/.test(text);
@@ -207,7 +207,7 @@ export function OrderCoupon({ view, run, busy, open, onOpenChange: setOpen, hide
             !looksLikeLink(value) && "uppercase placeholder:normal-case",
           )}
         />
-        <ScanCouponButton disabled={locked} onScan={applyScanned} onLoadFailed={setMessage} onRestoreFieldFocus={() => focusAndSelect(input.current)} />
+        <ScanCodeButton disabled={locked} onScan={applyScanned} onLoadFailed={setMessage} onRestoreFieldFocus={() => focusAndSelect(input.current)} />
         <Button type="submit" className="h-10 shrink-0" disabled={locked}>
           {applying ? <Spinner label="Checking the coupon" className="text-current" /> : null}
           Apply
@@ -220,73 +220,5 @@ export function OrderCoupon({ view, run, busy, open, onOpenChange: setOpen, hide
         {message || (busy && !applying ? "Saving the order first…" : "")}
       </p>
     </form>
-  );
-}
-
-type ScanDialog = ComponentType<{ onDecode: (text: string) => void; onClose: () => void; onRestoreFocus: () => void }>;
-
-const neverChanges = () => () => {};
-/**
- * Offered where the browser has a camera API. Browsers leave that API out of plain-http pages, so
- * there it is offered too, and the dialog explains that the camera needs https.
- */
-const cameraScanOffered = () => Boolean(navigator.mediaDevices?.getUserMedia) || window.isSecureContext === false;
-const notOnServer = () => false;
-
-type ScanButtonProps = {
-  disabled: boolean;
-  onScan: (text: string) => void;
-  onLoadFailed: (message: string) => void;
-  onRestoreFieldFocus: () => void;
-};
-
-function ScanCouponButton(props: ScanButtonProps) {
-  const offered = useSyncExternalStore(neverChanges, cameraScanOffered, notOnServer);
-  return offered ? <ScanCoupon {...props} /> : null;
-}
-
-function ScanCoupon({ disabled, onScan, onLoadFailed, onRestoreFieldFocus }: ScanButtonProps) {
-  const t = useTranslations("Commerce.couponScan");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const decoded = useRef(false);
-  const [Scanner, setScanner] = useState<ScanDialog | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState(false);
-
-  const openScanner = () => {
-    decoded.current = false;
-    if (Scanner) return setOpen(true);
-    if (loading) return;
-    setLoading(true);
-    import("./CouponScanDialog").then(
-      (module) => {
-        setScanner(() => module.default);
-        setOpen(true);
-      },
-      () => onLoadFailed(t("loadFailed")),
-    ).finally(() => setLoading(false));
-  };
-
-  return (
-    <>
-      <Button ref={trigger} type="button" variant="outline" className="h-10 shrink-0 px-3" disabled={disabled} aria-busy={loading || undefined} onClick={openScanner} aria-label={t("scanLabel")} aria-haspopup="dialog">
-        {loading ? <Spinner label={t("starting")} className="text-current" /> : <ScanQrCode aria-hidden className="size-4" />}
-        <span className="hidden @sm:inline">{t("scan")}</span>
-      </Button>
-      {open && Scanner ? (
-        <Scanner
-          onClose={() => setOpen(false)}
-          onRestoreFocus={() => {
-            if (decoded.current) onRestoreFieldFocus();
-            else trigger.current?.focus();
-          }}
-          onDecode={(text) => {
-            decoded.current = true;
-            setOpen(false);
-            onScan(text);
-          }}
-        />
-      ) : null}
-    </>
   );
 }

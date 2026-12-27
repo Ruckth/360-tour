@@ -160,7 +160,34 @@
       "print": "Imprimer",
       "showCodeAtCheckout": "Présentez ce code en caisse",
       "newCodeFromReturn": "Nouveau bon {code} · {amount} · valable 90 jours",
-      "noExpiry": "Sans date d’expiration"
+      "noExpiry": "Sans date d’expiration",
+      "use": "Utiliser un bon",
+      "codeLabel": "Code du bon cadeau",
+      "useCode": "Utiliser",
+      "checking": "Vérification du code…",
+      "cancel": "Annuler",
+      "takeOff": "Retirer",
+      "onOrder": "Bon {code}",
+      "staysOn": "Il reste {amount} dessus",
+      "nothingLeft": "Il ne reste rien dessus",
+      "notNeeded": "Inutile pour cette commande",
+      "creditOff": "Le crédit ne peut pas être utilisé avec deux bons.",
+      "scanTitle": "Scanner un bon cadeau",
+      "scanHint": "Placez le QR code du ticket cadeau devant la caméra.",
+      "addToOrder": "Ajouter à la commande",
+      "amount": "Montant",
+      "validDays": "Valable {days, plural, one {# jour} other {# jours}}",
+      "amountRule": "Saisissez un montant entier de {min} à {max}.",
+      "nameHint": "Saisissez un nom ou choisissez un client ci-dessous.",
+      "chooseGuest": "Choisir {name}",
+      "loading": "Chargement des bons…",
+      "loadFailed": "Les bons ne se sont pas chargés. Vérifiez la connexion et réessayez.",
+      "unavailable": "Ce bon ne peut pas être ouvert ici.",
+      "statusHeld": "Dans un retour",
+      "unusedAtEnd": "{amount} non utilisés à l’expiration",
+      "soldOn": "Vendu le {date}",
+      "useAt": "À utiliser à {branch}",
+      "newSlip": "L’ancien code ne fonctionne plus. Donnez ce nouveau ticket au client."
     },
     "packages": {
       "sessionsLeft": "{name} · reste {count}",
@@ -532,7 +559,20 @@
         "lost": "Perdu",
         "returnedToStock": "Remis en stock"
       },
-      "notYet": "La modification arrivera dans une prochaine mise à jour. L’historique est à jour."
+      "notYet": "La modification arrivera dans une prochaine mise à jour. L’historique est à jour.",
+      "extend": "Prolonger",
+      "goodwillTitle": "Ajouter un geste commercial",
+      "newLastDay": "Nouveau dernier jour",
+      "bringBack": "Les {amount} non utilisés reviennent en geste commercial. Ils ne sont pas remboursables en argent.",
+      "reissueHelp": "L’ancien code cesse de fonctionner aussitôt.",
+      "disableHelp": "Personne ne peut l’utiliser tant que vous n’émettez pas un nouveau code.",
+      "pauseHelp": "Personne ne peut l’utiliser pendant la suspension. Les jours suspendus s’ajoutent à la fin.",
+      "pausedDayMoves": "Tant qu’il est suspendu, ce jour recule. Les jours déjà suspendus ne s’ajoutent pas.",
+      "goodwillHelp": "Un cadeau de l’établissement. Il n’est pas remboursable en argent.",
+      "goodwillAmount": "Montant du geste commercial",
+      "agreement": "Comment le client a donné son accord",
+      "back": "Retour",
+      "failed": "Ce n’est pas enregistré. Réessayez."
     },
     "history": {
       "title": "Historique",
@@ -597,7 +637,10 @@
         "goodwillBalance": "Geste commercial",
         "paidBalance": "Valeur payée",
         "contents": "Contenu",
-        "services": "Prestations"
+        "services": "Prestations",
+        "validityDays": "Jours de validité",
+        "onSale": "En vente",
+        "code": "Code du bon"
       }
     },
     "customer": {
@@ -683,7 +726,9 @@
       "stayNotCheckedIn": "Seul un séjour enregistré peut recevoir des imputations.",
       "itemWithGuest": "Le client a encore cet article. Utilisez Reprendre.",
       "keyConflict": "Ceci a déjà été envoyé avec d’autres informations. Recommencez.",
-      "receiptTooOld": "Seul un responsable peut ouvrir les tickets des jours précédents."
+      "receiptTooOld": "Seul un responsable peut ouvrir les tickets des jours précédents.",
+      "voucherReplaced": "Le bon {code} a un nouveau code. Demandez au client le ticket le plus récent.",
+      "voucherTries": "Trop de codes erronés. Attendez une minute, puis réessayez."
     },
     "receipt": {
       "voucherTender": "Bon cadeau {code}",
@@ -743,7 +788,9 @@
         "moveRoomCharge": "déplacer vers une autre chambre",
         "amendPayment": "corriger le paiement",
         "updateSettings": "modifier les règles de caisse"
-      }
+      },
+      "newLastDay": "Nouveau dernier jour : {date}",
+      "goodwill": "Geste commercial : {amount}"
     },
     "rules": {
       "ownerOnly": "Propriétaire uniquement",

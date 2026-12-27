@@ -107,7 +107,7 @@ async function readIssuedBenefits(ctx: QueryCtx, lines: readonly Doc<'orderLines
 			if (!voucher || !('lineId' in voucher.source) || voucher.source.lineId !== lineId) return null;
 			if (voucher.source.kind === 'package' && voucher.source.contentKey !== contentKey) return null;
 			const codeMask = await voucherCodeMask(ctx, voucher);
-			return { lineId, contentKey, issuedExpiresAt: voucher.issuedExpiresAt, ...(codeMask ? { codeMask } : {}),
+			return { lineId, contentKey, issuedExpiresAt: voucher.issuedExpiresAt, ...(codeMask ? { codeMask } : {}), ...(voucher.paidBalance + voucher.goodwillBalance ? {} : { usedUp: true as const }),
 				editHistory: { targetType: 'voucher' as const, targetId: voucher._id } };
 		}),
 	]);

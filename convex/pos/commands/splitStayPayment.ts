@@ -81,9 +81,10 @@ export const splitStayPayment = staffMutation({
       await ctx.db.patch(line._id, { orderId: to._id });
     }
     reserveWrites(ctx, 2);
-    await ctx.db.patch(from._id, { promotion: undefined, ...(joining ? {} : { bookingId, implicitSourceLink: undefined }) });
+    // Both bills belong to a stay, which no gift voucher pays for: one entered before the stay joined goes from both.
+    await ctx.db.patch(from._id, { promotion: undefined, enteredVouchers: undefined, ...(joining ? {} : { bookingId, implicitSourceLink: undefined }) });
     await ctx.db.patch(to._id, {
-      promotion: from.promotion, implicitSourceLink: undefined,
+      promotion: from.promotion, enteredVouchers: undefined, implicitSourceLink: undefined,
       ...(from.stockBranchId ? { stockBranchId: from.stockBranchId } : {}),
       ...(from.creditBranchId ? { creditBranchId: from.creditBranchId } : {}),
     });

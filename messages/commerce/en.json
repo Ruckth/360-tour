@@ -160,7 +160,34 @@
       "print": "Print",
       "showCodeAtCheckout": "Show this code at checkout",
       "newCodeFromReturn": "New voucher {code} · {amount} · valid 90 days",
-      "noExpiry": "No expiry"
+      "noExpiry": "No expiry",
+      "use": "Use a voucher",
+      "codeLabel": "Gift voucher code",
+      "useCode": "Use",
+      "checking": "Checking the code…",
+      "cancel": "Cancel",
+      "takeOff": "Take off",
+      "onOrder": "Voucher {code}",
+      "staysOn": "{amount} stays on it",
+      "nothingLeft": "Nothing left on it",
+      "notNeeded": "Not needed for this order",
+      "creditOff": "Credit can't be used with two vouchers.",
+      "scanTitle": "Scan a gift voucher",
+      "scanHint": "Hold the QR code on the gift slip in front of the camera.",
+      "addToOrder": "Add to order",
+      "amount": "Amount",
+      "validDays": "Valid for {days, plural, one {# day} other {# days}}",
+      "amountRule": "Enter a whole amount from {min} to {max}.",
+      "nameHint": "Type a name, or choose a guest below.",
+      "chooseGuest": "Choose {name}",
+      "loading": "Loading vouchers…",
+      "loadFailed": "Vouchers didn't load. Check the connection and try again.",
+      "unavailable": "This voucher can't be opened here.",
+      "statusHeld": "In a return",
+      "unusedAtEnd": "{amount} was unused when it expired",
+      "soldOn": "Sold {date}",
+      "useAt": "Use at {branch}",
+      "newSlip": "The old code no longer works. Give the guest this new slip."
     },
     "packages": {
       "sessionsLeft": "{name} · {count} left",
@@ -532,7 +559,20 @@
         "lost": "Lost",
         "returnedToStock": "Returned to stock"
       },
-      "notYet": "Editing opens in a later update. History is up to date."
+      "notYet": "Editing opens in a later update. History is up to date.",
+      "extend": "Extend",
+      "goodwillTitle": "Add goodwill",
+      "newLastDay": "New last day",
+      "bringBack": "The unused {amount} comes back as goodwill. It can't be refunded in money.",
+      "reissueHelp": "The old code stops working at once.",
+      "disableHelp": "Nobody can use it until you give it a new code.",
+      "pauseHelp": "Nobody can use it while it's paused. The paused days are added at the end.",
+      "pausedDayMoves": "While it stays paused, this day moves on. Days paused so far aren't added.",
+      "goodwillHelp": "A gift from the resort. It can't be refunded in money.",
+      "goodwillAmount": "Goodwill amount",
+      "agreement": "How the guest agreed",
+      "back": "Back",
+      "failed": "That wasn't saved. Try again."
     },
     "history": {
       "title": "History",
@@ -597,7 +637,10 @@
         "goodwillBalance": "Goodwill",
         "paidBalance": "Paid value",
         "contents": "Contents",
-        "services": "Services"
+        "services": "Services",
+        "validityDays": "Days valid",
+        "onSale": "On sale",
+        "code": "Voucher code"
       }
     },
     "customer": {
@@ -683,7 +726,9 @@
       "stayNotCheckedIn": "Only a checked-in stay can take room charges.",
       "itemWithGuest": "The guest still has this item. Use Take back.",
       "keyConflict": "This was already sent with different details. Start again.",
-      "receiptTooOld": "Only a manager can open receipts from earlier days."
+      "receiptTooOld": "Only a manager can open receipts from earlier days.",
+      "voucherReplaced": "Voucher {code} has a new code. Ask the guest for the newest slip.",
+      "voucherTries": "Too many wrong codes. Wait a minute, then try again."
     },
     "receipt": {
       "voucherTender": "Gift voucher {code}",
@@ -743,7 +788,9 @@
         "moveRoomCharge": "move to another room",
         "amendPayment": "correct the payment",
         "updateSettings": "change checkout rules"
-      }
+      },
+      "newLastDay": "New last day: {date}",
+      "goodwill": "Goodwill: {amount}"
     },
     "rules": {
       "ownerOnly": "Owner only",

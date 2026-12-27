@@ -16,6 +16,7 @@ import { receiptText } from "@/components/checkout/checkout-ui";
 import type { Catalog, OrderId, OrderView } from "@/components/checkout/types";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { FixtureProvider } from "../support/convex-client";
+import { resolveCommerceSettings } from "../../convex/commerce/model";
 
 vi.mock("@/platform/localized-navigation", () => ({
   Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children),
@@ -220,7 +221,7 @@ describe("Checkout Extras tab & Stay add-on quantity sheet", () => {
 });
 
 describe("OrderPanel & ReceiptView for stay add-on sales", () => {
-  it("renders linked stay card, VAT exempt line, voucher rule, and prints For stay + VAT exempt on the receipt", async () => {
+  it("renders linked stay card, VAT exempt line, the voucher button that is off, and prints For stay + VAT exempt on the receipt", async () => {
     const backend = await createFixtureBackend();
     const [property] = await backend.fixtureRows("properties");
     const propertyId = property._id as Id<"properties">;
@@ -299,6 +300,9 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
       },
     ]);
 
+    await backend.insertFixtureRows([{ alias: "settings", table: "commerceSettings", fields: {
+      key: "default", ...resolveCommerceSettings(null), saleSwitches: { products: "off", vouchers: "everyone", sessionPackages: "off", mixedPackages: "off" },
+    } }]);
     const actions = backend.useActions();
     const { orderId } = await run(
       actions.addItem({
@@ -339,9 +343,10 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
     expect(panelText).toContain("unchanged");
     expect(panelText).toContain("VAT 7% included");
     expect(panelText).toContain("VAT exempt");
-    expect(document.querySelector('[data-testid="voucher-stay-rule"]')?.textContent).toBe(
-      "Vouchers can't be used on stay orders.",
-    );
+    // Vouchers are in use here: the button is off, with the reason, and never hidden.
+    const useVoucher = [...document.querySelectorAll("button")].find((button) => button.textContent === "Use a voucher")!;
+    expect(useVoucher.disabled).toBe(true);
+    expect(document.getElementById(useVoucher.getAttribute("aria-describedby")!)?.textContent).toBe("Not for orders with a room stay");
 
     // Settle and verify ReceiptView prints For stay, safe unit + · VAT exempt (NEVER free-text desk note), and both VAT summary lines.
     await run(
@@ -422,7 +427,7 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
     expect(commercePlain).not.toContain("Sat 16 Jan");
   });
 
-  it("hides Unlink stay and voucher-stay-rule on a guest villa_menu order without stay_addon rows, and shows inline error in StayAddOnSheet when server refuses", async () => {
+  it("hides Unlink stay on a guest villa_menu order without stay_addon rows, and shows inline error in StayAddOnSheet when server refuses", async () => {
     const backend = await createFixtureBackend();
     const [property] = await backend.fixtureRows("properties");
     const propertyId = property._id as Id<"properties">;
@@ -496,10 +501,9 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
         }),
       ),
     );
-    // Stay card is read-only (no Unlink stay button) and no voucher-stay-rule since no stay_addon row.
+    // Stay card is read-only (no Unlink stay button).
     expect(document.querySelector('[data-testid="linked-trip-stay"]')?.textContent).toContain("CONF-VILLA-MENU");
     expect(document.body.textContent).not.toContain("Unlink stay");
-    expect(document.querySelector('[data-testid="voucher-stay-rule"]')).toBeNull();
 
     // StayAddOnSheet keeps open with inline error if onAdd resolves to an error message.
     const refusingAdd = vi.fn().mockResolvedValue("At most 1 of Celebration set can be added for this stay.");

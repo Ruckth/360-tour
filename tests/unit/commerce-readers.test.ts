@@ -48,11 +48,11 @@ describe("Returns and edits waiting for a manager", () => {
     const detail = {
       kind: "adjustment" as const, status: "stale" as const, target: { label: "Massage 5" },
       revisions: [{ targetType: "grant" as const, targetId: "fxgrant" as Id<"sessionGrants">, expected: 6, current: 7, blockedByReturn: false }],
-      request: { ...request, payload: { target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend" as const, input: {}, reasonCode: "healthPause" } },
+      request: { ...request, payload: { target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend" as const, input: { lastDay: "2027-01-31" }, reasonCode: "healthPause" } },
     };
     expect(targetApproval(edit, detail as never)).toEqual({
       _id: edit._id, kind: "adjustment", requesterEmail: "nok@example.com", reason: "Maya was ill", createdAt: 1, expiresAt: 2, status: "stale",
-      target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend", targetLabel: "Massage 5", orderId: null, amount: null,
+      target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend", targetLabel: "Massage 5", asked: { lastDay: "2027-01-31" }, orderId: null, amount: null,
       revisions: [{ expected: 6, current: 7 }],
     });
   });

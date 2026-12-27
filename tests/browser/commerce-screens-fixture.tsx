@@ -8,6 +8,7 @@ import { ConvexProvider } from "convex/react";
 import { notifyFixtureStore } from "./convex-mock";
 import { CommerceMessages } from "@/components/checkout/commerce-messages";
 import EditHistory from "@/components/checkout/EditHistory";
+import { GiftSlip } from "@/components/checkout/GiftSlip";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import type { OrderId } from "@/components/checkout/types";
 import { Screen } from "@/components/display/DisplayScreens";
@@ -25,6 +26,7 @@ import "@/app.css";
  *   commerce=<state>  one of commerceDesignStates (dark is what production ships: every switch Off)
  *   receipt=1         open the issuance receipt (packages, products, a gift voucher, a covered visit) instead of checkout
  *   receipt=redemption  open the redemption receipt (goodwill credit and voucher spend) instead
+ *   slip=1            the gift slip open over that receipt, as "Gift slip" leaves it (for its print check)
  *   theme=dark        dark app theme
  *   typed=<text>      append <text> (e.g. a full voucher code) to the issuance receipt's row names,
  *                     as staff might type it into a custom item
@@ -153,6 +155,9 @@ const roomOrder = {
   ],
 } as const;
 
+// The longest names both can have: the slip must still fit its one page.
+const SLIP = { businessName: "Palm Bay Resort and Spa ".repeat(4).trim(), code: "GV-7K2M-Q9XD", amount: 200000, expiresAt: Date.parse("2027-12-28T00:00:00+07:00"), name: "Aunt Dao and Uncle Lek ".repeat(3).trim(), branchName: "Koh Samui" };
+
 /** Checkout on the empty state, or (receipt=1 | redemption) a commerce receipt, with Approvals once a commerce state is set. */
 function CommerceScreens() {
   const [backend] = useState(() => cannedCheckout("empty", commerce));
@@ -168,6 +173,7 @@ function CommerceScreens() {
             {receiptId ? (
               <div className="flex min-h-0 flex-1 overflow-y-auto">
                 <ReceiptView orderId={receiptId} onNewSale={() => setReceiptId(null)} onOpenOrder={(id) => { setReceiptId(null); setOrderId(id); }} />
+                {params.get("slip") === "1" ? <GiftSlip slip={SLIP} onClose={() => {}} /> : null}
               </div>
             ) : (
               <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} />

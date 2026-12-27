@@ -404,6 +404,9 @@ type RefusalArgs = {
   VOUCHER_WRONG_BRANCH: { maskedCode: string; branchName: string };
   VOUCHER_NOT_ALLOWED: { reason: "sellsVoucherValue" | "roomStay" };
   VOUCHER_LIMIT: { max: number };
+  /** An older code of a voucher that has a new one. */
+  VOUCHER_REPLACED: { maskedCode: string };
+  VOUCHER_TRIES: object;
   PAYMENT_ROWS_LIMIT: { max: number };
   STOCK_CONFIRM_NEEDED: { variantId: Id<"productVariants">; variantLabel: string; onHand: number; quantity: number; shortages?: { variantId: Id<"productVariants">; label: string; onHand: number; quantity: number }[] };
   /** Block: the line or lines past what the branch can sell (server code stock_short). */
@@ -425,7 +428,7 @@ type RefusalArgs = {
   CHECK_PREVIOUS_PAYMENT: { method: ExternalMethod; amount: Satang; at: number };
   TILL_NEEDS_RELOAD: object;
   PRICE_CHANGED: object;
-  RETURN_IN_PROGRESS: { returnId: Id<"orderReturns"> };
+  RETURN_IN_PROGRESS: { returnId?: Id<"orderReturns"> };
   RETURN_HANDED_OVER: object;
   RETURN_TOO_LARGE: { visitRows: number; grants: number };
   ROOM_CHARGES_OFF: { roomLabel: string };

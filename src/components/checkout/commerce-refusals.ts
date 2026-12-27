@@ -24,6 +24,8 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   VOUCHER_WRONG_BRANCH: "voucherWrongBranch",
   VOUCHER_NOT_ALLOWED: "voucherNotAllowed",
   VOUCHER_LIMIT: "voucherLimit",
+  VOUCHER_REPLACED: "voucherReplaced",
+  VOUCHER_TRIES: "voucherTries",
   PAYMENT_ROWS_LIMIT: "paymentRowsLimit",
   STOCK_CONFIRM_NEEDED: "stockConfirmNeeded",
   STOCK_SHORT: "stockShort",
@@ -98,7 +100,9 @@ export function refusalText(refusal: CommerceRefusal, { t, money, date }: Commer
     case "SALE_SWITCH_MANAGERS_ONLY":
       return t(key, { kind: t(`kinds.${refusal.kind}`) });
     case "VOUCHER_EXPIRED":
-      return t(key, { code: refusal.maskedCode, date: date(refusal.expiredAt) });
+      // The stored end is exclusive: say the last day it could be used.
+      return t(key, { code: refusal.maskedCode, date: date(lastUsableAt(refusal.expiredAt)) });
+    case "VOUCHER_REPLACED":
     case "VOUCHER_PAUSED":
     case "VOUCHER_DISABLED":
     case "VOUCHER_USED_UP":

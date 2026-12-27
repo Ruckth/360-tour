@@ -205,7 +205,7 @@ describe("stale admin bookmark recovery (N06)", () => {
   it("offers the Staff bookings pages a manager may open for an unknown staff sub-page", () => {
     const recovery = adminSectionRecovery("/admin/staff/old-tab", adminNavFor(staffAccessFor("manager")));
     expect(recovery?.label).toBe("Staff bookings");
-    expect(recovery?.links.map((link) => link.label)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons"]);
+    expect(recovery?.links.map((link) => link.label)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Packages & vouchers"]);
   });
 
   it("offers the Hotel sub-pages a manager may open for an unknown hotel sub-page", () => {

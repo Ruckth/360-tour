@@ -47,6 +47,13 @@ async function seedSecondBranch(ctx: MutationCtx, samui: Id<'branches'>, now: nu
   }
 }
 
+/** Gift vouchers to try by hand. Selling them stays off until the owner turns it on; a new resort starts with none. */
+async function seedVoucherProducts(ctx: MutationCtx) {
+  for (const [name, faceValue] of [['Small gift', 1_000_00], ['Spa gift', 2_000_00], ['Weekend gift', 5_000_00]] as const) {
+    await ctx.db.insert('voucherTemplates', { name, faceValue, validityDays: 365, status: 'active', sort: faceValue, revision: 1 });
+  }
+}
+
 /**
  * W1a demo rows for /admin/transfers: a transfer the check window closed, and the late money it left to
  * resolve. Both are closed or recorded, so nothing holds the stay. (The seed till runs payment attempts,
@@ -90,6 +97,7 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
   const properties = await seedProperties(ctx);
   await seedRooms(ctx, properties);
   await seedStaffServicesData(ctx);
+  await seedVoucherProducts(ctx);
   const { revision, ...rules } = DEFAULT_CASHIER_RULES;
   await ctx.db.insert('cashierRules', { key: 'default', ...rules, revision, updatedAt: now, updatedByEmail: 'system:seed' });
   // W1a: the demo resort has a placeholder transfer account saved but switched off; other scenarios have none.

@@ -40,7 +40,7 @@ it('provisions a fresh resort ready to take payment on its first till', async ()
   const args = { scenario: 'new-resort' as const, primaryBranch };
   await expect(t.mutation(internal.maintenance.seed.seedAll, { scenario: 'new-resort' })).rejects.toThrow('primary branch profile');
   const result = await t.mutation(internal.maintenance.seed.seedAll, args);
-  expect(result.counts).toMatchObject({ branches: 1, commerceSettings: 1, tills: 0, properties: 0, orders: 0 });
+  expect(result.counts).toMatchObject({ branches: 1, commerceSettings: 1, tills: 0, properties: 0, orders: 0, voucherTemplates: 0 });
   const owner = await asTestOwner(t, { email: 'owner@resort.test', emailVerified: true });
   expect(await t.run(ctx => ctx.db.query('branches').first())).toMatchObject({ ...primaryBranch, state: 'active' });
   const deviceKey = 'd'.repeat(40);

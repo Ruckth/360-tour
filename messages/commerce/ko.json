@@ -160,7 +160,34 @@
       "print": "인쇄",
       "showCodeAtCheckout": "결제 시 이 코드를 보여주세요",
       "newCodeFromReturn": "새 상품권 {code} · {amount} · 90일간 유효",
-      "noExpiry": "유효기간 없음"
+      "noExpiry": "유효기간 없음",
+      "use": "상품권 사용",
+      "codeLabel": "상품권 코드",
+      "useCode": "사용",
+      "checking": "코드 확인 중…",
+      "cancel": "취소",
+      "takeOff": "빼기",
+      "onOrder": "상품권 {code}",
+      "staysOn": "{amount} 남음",
+      "nothingLeft": "남은 금액 없음",
+      "notNeeded": "이 주문에는 필요 없음",
+      "creditOff": "상품권 2장과 크레딧은 함께 쓸 수 없습니다.",
+      "scanTitle": "상품권 스캔",
+      "scanHint": "전표의 QR 코드를 카메라 앞에 대 주세요.",
+      "addToOrder": "주문에 추가",
+      "amount": "금액",
+      "validDays": "{days}일간 유효",
+      "amountRule": "{min}~{max} 사이의 정수 금액을 입력하세요.",
+      "nameHint": "이름을 입력하거나 아래에서 고객을 선택하세요.",
+      "chooseGuest": "{name} 선택",
+      "loading": "상품권 불러오는 중…",
+      "loadFailed": "상품권을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+      "unavailable": "이 상품권은 여기서 열 수 없습니다.",
+      "statusHeld": "반품 처리 중",
+      "unusedAtEnd": "만료 시 미사용 {amount}",
+      "soldOn": "{date} 판매",
+      "useAt": "사용 지점: {branch}",
+      "newSlip": "이전 코드는 더 이상 쓸 수 없습니다. 새 전표를 고객에게 주세요."
     },
     "packages": {
       "sessionsLeft": "{name} · {count}회 남음",
@@ -532,7 +559,20 @@
         "lost": "분실",
         "returnedToStock": "재고로 복귀"
       },
-      "notYet": "수정 기능은 이후 업데이트에서 제공됩니다. 기록은 최신 상태입니다."
+      "notYet": "수정 기능은 이후 업데이트에서 제공됩니다. 기록은 최신 상태입니다.",
+      "extend": "연장",
+      "goodwillTitle": "무료분 추가",
+      "newLastDay": "새 마지막 날",
+      "bringBack": "미사용 {amount}은 무료분으로 돌아옵니다. 현금으로 환불할 수 없습니다.",
+      "reissueHelp": "이전 코드는 바로 사용할 수 없게 됩니다.",
+      "disableHelp": "새 코드를 발급할 때까지 아무도 쓸 수 없습니다.",
+      "pauseHelp": "일시 정지 중에는 쓸 수 없습니다. 정지한 날수만큼 기한이 늘어납니다.",
+      "pausedDayMoves": "정지된 동안에는 이 날짜가 계속 미뤄집니다. 지금까지 정지한 날은 더하지 않습니다.",
+      "goodwillHelp": "리조트가 드리는 선물입니다. 현금으로 환불할 수 없습니다.",
+      "goodwillAmount": "무료분 금액",
+      "agreement": "고객 동의 방법",
+      "back": "뒤로",
+      "failed": "저장되지 않았습니다. 다시 시도하세요."
     },
     "history": {
       "title": "내역",
@@ -597,7 +637,10 @@
         "goodwillBalance": "서비스 크레딧",
         "paidBalance": "결제 금액",
         "contents": "구성",
-        "services": "서비스"
+        "services": "서비스",
+        "validityDays": "유효 일수",
+        "onSale": "판매 중",
+        "code": "상품권 코드"
       }
     },
     "customer": {
@@ -683,7 +726,9 @@
       "stayNotCheckedIn": "체크인한 숙박만 객실 청구가 가능합니다.",
       "itemWithGuest": "고객이 아직 이 상품을 가지고 있습니다. 회수를 사용하세요.",
       "keyConflict": "이미 다른 내용으로 전송되었습니다. 처음부터 다시 시작하세요.",
-      "receiptTooOld": "이전 날짜의 영수증은 매니저만 열 수 있습니다."
+      "receiptTooOld": "이전 날짜의 영수증은 매니저만 열 수 있습니다.",
+      "voucherReplaced": "상품권 {code}에 새 코드가 발급되었습니다. 고객에게 최신 전표를 요청하세요.",
+      "voucherTries": "잘못된 코드를 너무 많이 입력했습니다. 1분 후 다시 시도하세요."
     },
     "receipt": {
       "voucherTender": "상품권 {code}",
@@ -743,7 +788,9 @@
         "moveRoomCharge": "다른 객실로 이동",
         "amendPayment": "결제 수정",
         "updateSettings": "결제 규칙 변경"
-      }
+      },
+      "newLastDay": "새 마지막 날: {date}",
+      "goodwill": "무료분: {amount}"
     },
     "rules": {
       "ownerOnly": "오너 전용",
