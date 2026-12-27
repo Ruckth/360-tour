@@ -7,6 +7,7 @@ import { includedVat } from '../shared/orderMath';
 import { insertFixture } from '../testing/completeFixture.test-support';
 import { NOON } from '../testing/customerVisit.test-support';
 import { papersOn, papersWorld, PERSON, secondBranch, TAX_ID } from '../testing/papers.test-support';
+import { takePayment } from '../testing/takePayment.test-support';
 
 /** One test for each finding of the papers audit: a paper belongs to its buyer, adds up, and is never made twice. */
 const modules = Object.fromEntries(Object.entries(import.meta.glob('../**/*.ts')).map(([path, load]) => [path.replace(/^\.\//, '../pos/'), load]));
@@ -157,7 +158,7 @@ describe('5. a failure leaves nothing half written, is on record, and is put rig
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const double = await s.t.run(async ctx => { const ids = []; for (let twice = 0; twice < 2; twice++) ids.push(await ctx.db.insert('paperSettings', { branchId: s.branchId, size: 'a4', language: 'both', invoiceDays: 7, footer: '', payNote: '', revision: 1, updatedAt: 1, updatedBy: 'x' } as never)); return ids; });
     const orderId = await s.bill([['Oil', 5000]]), row = await s.order(orderId);
-    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'one-key-1', expectedDue: row.due, expectedRevision: row.revision!, expectedCustomerRevision: 0, notifyGuest: false, tenders: [{ method: 'cash', amount: 5000 }] });
+    await takePayment(s.owner, { orderId, idempotencyKey: 'one-key-1', expectedDue: row.due, expectedRevision: row.revision!, expectedCustomerRevision: 0, notifyGuest: false, tenders: [{ method: 'cash', amount: 5000 }] });
     expect((await s.order(orderId)).status).toBe('paid');
     expect(await s.snapshots()).toEqual([]);
     await s.t.run(async ctx => { for (const id of double) await ctx.db.delete(id); });

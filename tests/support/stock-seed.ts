@@ -271,8 +271,8 @@ export async function seedStock(t: Test, clock: StockClock, scenario: StockScena
   /** Stock selling is live, as the owner switches it on after the opening stock. */
   async function goLive() {
     at("2026-10-01", "17:00");
-    // The till has loaded the new payments, which go-live asks for.
-    await run("owner", api.commerce.paymentCutover.acknowledge, { deviceKey: TILL, loadedMode: "attempts", loadedRevision: 0 });
+    // The till has loaded checkout, which go-live asks for.
+    await run("owner", api.commerce.tills.acknowledge, { deviceKey: TILL });
     const report = await t.withIdentity(stockIdentity("owner")).query(stock.goLiveChecks, {});
     await run("owner", stock.goLive, {
       key: key(), settingsRevision: report.settingsRevision, reason: "Opening stock entered",
@@ -310,7 +310,7 @@ async function seedShop(ctx: MutationCtx) {
     await ctx.db.insert("stockBranchPolicies", { branchId: branch, directOrder: true, directReceipt: true, revision: 1, changedBy: "system:seed", changedAt: now });
   }
   const settings = resolveCommerceSettings(null);
-  await ctx.db.insert("commerceSettings", { key: "default", ...settings, paymentsMode: "attempts", cutover: { pausedAt: now, activatedAt: now, actor: "system:seed", revision: 0 } });
+  await ctx.db.insert("commerceSettings", { key: "default", ...settings });
   const categories: Record<string, Id<"productCategories">> = {};
   for (const [sort, name] of ["Spa", "Linen", "Minibar", "Retail"].entries()) {
     categories[name] = await ctx.db.insert("productCategories", { name, sort });

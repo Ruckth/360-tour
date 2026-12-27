@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 /**
  * Optional service date and time at checkout, and linking a paid service or room row to its
@@ -51,7 +52,7 @@ async function setup() {
 	const order = (orderId: Id<'orders'>) => admin.query(api.pos.orders.getOrder, { orderId }).then((view) => view!);
 	const pay = async (orderId: Id<'orders'>) => {
 		const view = await order(orderId);
-		return admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		return takePayment(admin, {
 			orderId, idempotencyKey: `pay-${orderId}`, expectedDue: view.totals.due, expectedRevision: view.order.revision,
 			tenders: [{ method: 'cash', amount: view.totals.due }]
 		});
@@ -411,7 +412,7 @@ describe('order corrections understand links', () => {
 		const { lineId: roomLine } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'room', propertyId: villa } }).then(async ({ orderId: roomOrder, lineId }) => {
 			await admin.mutation(api.pos.commands.addItem.addItem, { orderId: roomOrder, item: { kind: 'room', propertyId: villa } });
 			const view = await order(roomOrder);
-			await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: roomOrder, idempotencyKey: `pay-${roomOrder}`, expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'cash', amount: view.totals.due }] });
+			await takePayment(admin, { orderId: roomOrder, idempotencyKey: `pay-${roomOrder}`, expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'cash', amount: view.totals.due }] });
 			await link(roomOrder, lineId, { bookingId });
 			await admin.mutation(api.pos.commands.voidOrder.voidOrder, { orderId: roomOrder, reason: 'Wrong receipt printed' });
 			return { lineId };

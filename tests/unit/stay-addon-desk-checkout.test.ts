@@ -5,6 +5,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { createElement, type ComponentProps, type ReactElement, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { withCommerceMessages } from "../support/commerce-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CatalogPane } from "@/components/checkout/CatalogPane";
@@ -87,7 +88,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   latestView = undefined;
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
 });
 
 afterEach(async () => {
@@ -344,7 +345,7 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
 
     // Settle and verify ReceiptView prints For stay, safe unit + · VAT exempt (NEVER free-text desk note), and both VAT summary lines.
     await run(
-      actions.settleOrder({
+      actions.takePayment({
         orderId,
         expectedRevision: latestView!.order.revision,
         expectedDue: latestView!.totals.due,
@@ -559,7 +560,7 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
     );
     await show(backend, createElement(Probe, { orderId }));
     await run(
-      actions.settleOrder({
+      actions.takePayment({
         orderId,
         expectedRevision: latestView!.order.revision,
         expectedDue: latestView!.totals.due,

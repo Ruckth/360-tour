@@ -41,7 +41,6 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   PAYMENT_IN_PROGRESS: "paymentInProgress",
   PAYMENT_HANDED_OVER: "paymentHandedOver",
   CHECK_PREVIOUS_PAYMENT: "checkPreviousPayment",
-  CHECKOUT_PAUSED: "checkoutPaused",
   TILL_NEEDS_RELOAD: "tillNeedsReload",
   PRICE_CHANGED: "priceChanged",
   RETURN_IN_PROGRESS: "returnInProgress",

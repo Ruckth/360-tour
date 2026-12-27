@@ -112,7 +112,7 @@ it('refuses an all-conflict restore and restores a source paid elsewhere as a re
   await show(backend, createElement(OrderLifecycle, { orderId, onDone: vi.fn(), onPending: vi.fn(), onOpen: vi.fn() }));
   expect(document.body.textContent).toContain('Every row conflicts'); expect(button('Restore without 1 conflicting row').disabled).toBe(true);
   await probe(backend, other.orderId);
-  await run(actions.settleOrder({ orderId: other.orderId, expectedRevision: current.order.revision, expectedDue: 160000, idempotencyKey: 'paid-other-source', tenders: [{ method: 'card', amount: 160000 }] }));
+  await run(actions.takePayment({ orderId: other.orderId, expectedRevision: current.order.revision, expectedDue: 160000, idempotencyKey: 'paid-other-source', tenders: [{ method: 'card', amount: 160000 }] }));
   await probe(backend, orderId); expect(review!.blocking).toBe(0); expect(review!.conflicts.some(c => c.kind === 'settled')).toBe(true);
   await run(actions.restoreOrder({ orderId, expectedRevision: current.order.revision, idempotencyKey: 'restore-paid-source' }));
   await probe(backend, orderId); expect(current.lines).toHaveLength(1); expect(current.lines[0].sourceIssue?.kind).toBe('settled');
@@ -140,7 +140,7 @@ it('adds an explicit labelled fee from the appointment, prevents repeated collec
   const href = document.querySelector<HTMLAnchorElement>('a')!.getAttribute('href')!; const orderId = href.split('order=')[1] as OrderId;
   await probe(backend, orderId); expect(current.lines[0]).toMatchObject({ kind: 'extra', feeAppointmentId: appt, unitPrice: 50000, qty: 1 });
   const rejected = expect(actions.addAppointmentFee({ appointmentId: appt, kind: 'no_show', amount: 50000 })).rejects.toThrow('already on'); await tick(); await rejected;
-  await run(actions.settleOrder({ orderId, expectedRevision: current.order.revision, expectedDue: 50000, idempotencyKey: 'pay-fee-01', tenders: [{ method: 'card', amount: 50000 }] }));
+  await run(actions.takePayment({ orderId, expectedRevision: current.order.revision, expectedDue: 50000, idempotencyKey: 'pay-fee-01', tenders: [{ method: 'card', amount: 50000 }] }));
   const charged = expect(actions.addAppointmentFee({ appointmentId: appt, kind: 'no_show', amount: 50000 })).rejects.toThrow('charged'); await tick(); await charged;
   // Fee did not mark the appointment paid: this rejection still comes from its no-show status.
   const unchanged = expect(actions.openOrderFor({ appointmentId: appt })).rejects.toThrow('nothing left to pay'); await tick(); await unchanged;
@@ -224,7 +224,7 @@ it('keeps fees charged after an ordinary void and releases only a proven mistake
   const backend = await createFixtureBackend({ appointments: [{ appointmentId: appt, status: 'no_show' }] }), actions = backend.useActions();
   const { orderId } = await run(actions.addAppointmentFee({ appointmentId: appt, kind: 'no_show', amount: 50000, reason: 'No attendance' }));
   await probe(backend, orderId);
-  await run(actions.settleOrder({ orderId, expectedRevision: current.order.revision, expectedDue: 50000, idempotencyKey: 'fee-paid-before-void', tenders: [{ method: 'card', amount: 50000 }] }));
+  await run(actions.takePayment({ orderId, expectedRevision: current.order.revision, expectedDue: 50000, idempotencyKey: 'fee-paid-before-void', tenders: [{ method: 'card', amount: 50000 }] }));
   await run(actions.voidOrder({ orderId, reason: 'Void receipt only; money remains' }));
   const denied = expect(actions.addAppointmentFee({ appointmentId: appt, kind: 'no_show', amount: 50000 })).rejects.toThrow('charged'); await tick(); await denied;
   await show(backend, createElement(AppointmentFeeControls, { appointment }));
@@ -232,7 +232,7 @@ it('keeps fees charged after an ordinary void and releases only a proven mistake
   const other = await createFixtureBackend({ appointments: [{ appointmentId: appt, status: 'no_show' }] }), otherActions = other.useActions();
   const fee = await run(otherActions.addAppointmentFee({ appointmentId: appt, kind: 'no_show', amount: 50000 }));
   await probe(other, fee.orderId);
-  await run(otherActions.settleOrder({ orderId: fee.orderId, expectedRevision: current.order.revision, expectedDue: 50000, idempotencyKey: 'mistaken-fee-payment', tenders: [{ method: 'card', amount: 50000 }] }));
+  await run(otherActions.takePayment({ orderId: fee.orderId, expectedRevision: current.order.revision, expectedDue: 50000, idempotencyKey: 'mistaken-fee-payment', tenders: [{ method: 'card', amount: 50000 }] }));
   await run(otherActions.voidUnreceivedOrder({ orderId: fee.orderId, expectedCorrectionRevision: 0, idempotencyKey: 'fee-proved-unreceived', reason: 'No money received' }));
   await show(other, createElement(AppointmentFeeControls, { appointment }));
   expect(button('Add fee to checkout')).toBeTruthy();
@@ -275,7 +275,7 @@ it('shows an actual receipt-attributed appointment return with net balance and k
   const refunds: Doc<'appointmentRefunds'>[] = [];
   const backend = await createFixtureBackend({ appointmentRefunds: refunds }), actions = backend.useActions();
   const { orderId } = await run(actions.openOrderFor({ appointmentId: appt })); await probe(backend, orderId);
-  await run(actions.settleOrder({ orderId, expectedRevision: current.order.revision, expectedDue: 160000, idempotencyKey: 'appointment-receipt-paid', tenders: [{ method: 'card', amount: 160000 }] }));
+  await run(actions.takePayment({ orderId, expectedRevision: current.order.revision, expectedDue: 160000, idempotencyKey: 'appointment-receipt-paid', tenders: [{ method: 'card', amount: 160000 }] }));
   refunds.push({ _id: 'actual-appt-return' as Id<'appointmentRefunds'>, _creationTime: Date.now(), appointmentId: appt, orderId: orderId, amount: 20000, currency: 'THB', method: 'transfer', reason: 'Partial recorded return', effectiveAt: Date.now(), recordedAt: Date.now(), recordedBy: 'cashier@example.com', idempotencyKey: 'external-return', netBefore: 160000, netAfter: 140000 });
   await act(async () => await backend.setAppointmentSnapshot(appt, { amountRefunded: 20000 }));
   await probe(backend, orderId);

@@ -121,8 +121,8 @@ const READS: Read[] = [
   ["stay.balance", "owner", stay.balance, onStay, [5, 8, 4], [5, 8, 4]],
   // "To pay" reads each open bill of the shop by its rows, and a transaction row what it covers and how it was
   // paid: both capped, and neither grows with the years a customer has been coming.
-  ["money.unpaid", "owner", customerMoney.unpaid, money, [170, 135, 160], [130, 110, 85]],
-  ["money.transactions", "owner", customerMoney.transactions, (w) => ({ ...money(w), cursor: null, kind: null }), [585, 320, 520], [160, 160, 115]],
+  ["money.unpaid", "owner", customerMoney.unpaid, money, [170, 110, 180], [130, 88, 110]],
+  ["money.transactions", "owner", customerMoney.transactions, (w) => ({ ...money(w), cursor: null, kind: null }), [585, 320, 530], [160, 137, 138]],
   ["money.balances", "owner", customerMoney.balances, money, [24, 115, 9], [5, 15, 4]],
   ["money.payments", "owner", customerMoney.payments, (w) => ({ ...customer(w), kind: "visit", id: w.appointment._id }), [24, 28, 10], [5, 9, 4]],
   ["money.refundTargets", "owner", customerMoney.refundTargets, (w) => ({ ...customer(w), source: { appointmentId: w.appointment._id } }), [16, 17, 8], [7, 8, 5]],

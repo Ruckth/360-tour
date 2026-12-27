@@ -463,7 +463,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(page.getByText("Hot stone 60").first()).toBeVisible();
       const checkoutOrder = size === "phone" ? page.getByRole("dialog") : page.getByRole("complementary", { name: "Order", exact: true });
       await t.tap(checkoutOrder.getByRole("button", { name: /^Cash ฿[\d,.]+$/, exact: true }), "Cash");
-      await t.tap(page.getByRole("button", { name: /^Confirm cash · ฿[\d,.]+ received/ }), "Confirm cash");
+      await t.tap(page.getByRole("button", { name: /^Confirm · ฿[\d,.]+ cash received$/ }), "Confirm cash");
       await t.tap(page.getByRole("button", { name: "Print", exact: true }), "Print");
       await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
       await expect(page.getByRole("article", { name: "Receipt", includeHidden: true })).toContainText("27,500");

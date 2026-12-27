@@ -41,7 +41,7 @@ export async function seedStockPages(ctx: MutationCtx) {
   for (const branchId of branchIds) await ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, revision: 1, changedBy: 'seed', changedAt: NOW });
   const settings = resolveCommerceSettings(null);
   await ctx.db.insert('commerceSettings', {
-    key: 'default', ...settings, paymentsMode: 'attempts',
+    key: 'default', ...settings,
     stockCosting: { method: 'fifo', startedAt: NOW - 90 * DAY, startedBy: 'seed' },
   });
   await ctx.db.insert('stockValuationBackfill', { state: 'done', throughCreationTime: NOW, variantsDone: 120, oversizedCount: 0, startedAt: NOW - 90 * DAY, doneAt: NOW - 89 * DAY });

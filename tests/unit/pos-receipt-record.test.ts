@@ -11,7 +11,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FinancialRows, OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider, pageOf } from "../support/convex-client";
-import { withCommerceMessages } from "../support/commerce-intl";
+import { commerceIntl, withCommerceMessages } from "../support/commerce-intl";
 import { hold } from "../support/hold";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
@@ -73,7 +73,7 @@ async function paidSale(backend?: Awaited<ReturnType<typeof createFixtureBackend
   const actions = backend.useActions();
   const { orderId } = await run(actions.addItem({ item: { kind: "extra", name: "Tea", price: 10000 } }));
   await probe(backend, orderId);
-  await run(actions.settleOrder({ orderId, idempotencyKey: "record-paid-0001", expectedDue: 10000, expectedRevision: current.order.revision, effectiveAt: Date.parse("2026-10-01T03:00:00Z"), tenders: [{ method: "card", amount: 10000 }] }));
+  await run(actions.takePayment({ orderId, idempotencyKey: "record-paid-0001", expectedDue: 10000, expectedRevision: current.order.revision, effectiveAt: Date.parse("2026-10-01T03:00:00Z"), tenders: [{ method: "card", amount: 10000 }] }));
   return { backend, actions, orderId };
 }
 
@@ -85,7 +85,7 @@ afterEach(async () => { await act(async () => root.unmount()); document.body.inn
 
 it("server-renders receipt paper hidden on phones until the viewport is known", async () => {
   const { backend, orderId } = await paidSale();
-  const html = renderToString(provide(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} })));
+  const html = renderToString(commerceIntl(provide(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
   const container = document.createElement("div");
   container.innerHTML = html;
   const preview = container.querySelector<HTMLDetailsElement>("details.receipt-preview")!;
@@ -122,7 +122,7 @@ it("keeps void and refund meaning visible outside any collapsed disclosure", asy
   const orderId = "fxbill000002" as OrderId;
   const backend = await createFixtureBackend({ recordedRefunds: [{ sourceType: "booking", orderId: orderId, _id: "refund-1" as Id<"bookingRefunds">, bookingId: "fxbkg000001" as Id<"bookings">, amount: 5000, currency: "THB", method: "transfer", reason: "Returned overpayment", effectiveAt: Date.parse("2026-10-30T00:00:00Z"), recordedAt: Date.now(), recordedBy: "cashier@example.com" }] });
   const actions = backend.useActions();
-  await run(actions.settleOrder({ orderId, idempotencyKey: "record-refund-01", expectedDue: 78000, expectedRevision: 2, expectedCustomerRevision: 0, tenders: [{ method: "card", amount: 78000 }] }));
+  await run(actions.takePayment({ orderId, idempotencyKey: "record-refund-01", expectedDue: 78000, expectedRevision: 2, expectedCustomerRevision: 0, tenders: [{ method: "card", amount: 78000 }] }));
   await run(actions.voidOrder({ orderId, reason: "Charged the wrong guest" }));
   await receipt(backend, orderId);
 
@@ -212,7 +212,9 @@ it("updates the current record, its count and the open history together; the iss
   await receipt(backend, orderId);
   const issued = paper().textContent;
   await toggle("History"); await tab("Payments");
-  expect(fact("Money received")).toBe(`${historyTime(Date.parse("2026-10-01T03:00:00Z"))} · Bangkok`);
+  // Checkout asks for the day the money came in, so the record holds that day's start.
+  const receivedDay = historyTime(Date.parse("2026-09-30T17:00:00Z"));
+  expect(fact("Money received")).toBe(`${receivedDay} · Bangkok`);
   expect(fact("Payments")).toBe("As on the receipt");
   expect(fact("Corrections")).toBe("None");
   const ledger = () => document.querySelector<HTMLElement>('[aria-label="Payment corrections"]')!;
@@ -235,7 +237,7 @@ it("updates the current record, its count and the open history together; the iss
   const corrected = historyTime(Date.parse("2026-10-03T01:45:00Z"));
   expect(fact("Money received")).toBe(`${corrected} · Bangkok`);
   expect(fact("Corrections")).toBe("1");
-  expect(ledger().textContent).toContain(`Received date: ${historyTime(Date.parse("2026-10-01T03:00:00Z"))} → ${corrected}`);
+  expect(ledger().textContent).toContain(`Received date: ${receivedDay} → ${corrected}`);
   expect(paper().textContent).toBe(issued);
 
   // A second correction to the method: the record lists the corrected payment and the open ledger gains #2.

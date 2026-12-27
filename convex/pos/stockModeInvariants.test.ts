@@ -59,11 +59,11 @@ async function world() {
   const { categoryId, branchId } = await t.run(async ctx => {
     const branchId = await seedTestBranch(ctx, 'beach-shop');
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     return { branchId, categoryId: await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 }) };
   });
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
-  return { t, owner, categoryId, branchId, tillId, load: { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 } };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+  return { t, owner, categoryId, branchId, tillId, load: { tillId, deviceKey } };
 }
 type World = Awaited<ReturnType<typeof world>>;
 

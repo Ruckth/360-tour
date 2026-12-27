@@ -16,7 +16,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-19T03:00:00Z');
 const businessDate = '2026-11-19';
-const { revision, saleSwitches, paymentsMode, cutover, ...terms } = resolveCommerceSettings(null);
+const { revision, saleSwitches, ...terms } = resolveCommerceSettings(null);
 const rawCode = 'GOLD-X17L-V54Z';
 const codeMask = '•••• V54Z';
 
@@ -112,8 +112,6 @@ it('preserves pre-commerce receipt and display VAT with absent or unrecognized V
 
 it('reads Gold Wellness at the D1 split and ฿418.69 VAT, with issued terms and masked codes', async () => {
   expect(saleSwitches).toEqual({ products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' });
-  expect(paymentsMode).toBe('direct');
-  expect(cutover).toBeUndefined();
   const { t, view, display } = await setup();
   const { orderId, draftId, voucherExpiry, grantExpiry, handoverId } = await t.run(async ctx => {
     const { branchId, productId, variantId } = await retail(ctx);
