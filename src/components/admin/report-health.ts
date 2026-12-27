@@ -6,7 +6,10 @@ import { pluralize } from "./admin-bulk";
 /** What stands beside figures that are kept ready (convex/marketing/private/reportHealth), most important first. */
 export type HealthNote = { key: string; title: string; text: string; lines?: string[]; warning?: boolean };
 
-export const NOT_READY = { title: "Getting your figures ready", text: "Every past sale is being added up after an update. This takes a few minutes. Sales and receipts aren’t affected." } as const;
+export const NOT_READY = { title: "Getting your figures ready", text: "Every past sale has to be added up once after an update. This usually takes a few minutes, at the latest until tomorrow morning. Sales and receipts aren’t affected." } as const;
+
+/** Corrections listed; the server sends one more when there are more. */
+const LISTED = 20;
 
 export function healthNotes({ late, updating, fixes }: ReportHealth): HealthNote[] {
   const named = late.flatMap((sale) => (sale.title ? [sale.title] : []));
@@ -20,9 +23,9 @@ export function healthNotes({ late, updating, fixes }: ReportHealth): HealthNote
     notes.push({ key: "updating", title: "Figures are being updated", text: `${pluralize(updating, "sale")} changed a moment ago and ${updating === 1 ? "is" : "are"} being added now.` });
   if (fixes.length)
     notes.push({
-      key: "fixes", title: `${pluralize(fixes.length, "figure")} ${fixes.length === 1 ? "was" : "were"} corrected`,
+      key: "fixes", title: fixes.length > LISTED ? `More than ${LISTED} figures were corrected` : `${pluralize(fixes.length, "figure")} ${fixes.length === 1 ? "was" : "were"} corrected`,
       text: "The nightly check found a difference from the receipts and put it right.",
-      lines: fixes.map(({ title, was, now, at }) => `${staffDate(at)}: ${title ?? "A sale"}, ${was === now ? `${formatMoney(now)} on another date or with other details` : `${formatMoney(was)} → ${formatMoney(now)}`}`),
+      lines: fixes.slice(0, LISTED).map(({ title, was, now, at }) => `${staffDate(at)}: ${title ?? "A sale"}, ${was === now ? `${formatMoney(now)} on another date or with other details` : `${formatMoney(was)} → ${formatMoney(now)}`}`),
     });
   return notes;
 }

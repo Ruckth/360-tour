@@ -64,9 +64,9 @@ export function ResultsHeading({ results, className }: { results?: ListResultsSt
 }
 
 const NOTES = {
-  ready: { label: "Getting ready", why: "About these figures", text: "Every past sale is being added up after an update. This takes a few minutes; — means not counted yet." },
+  ready: { label: "Getting ready", why: "About these figures", text: "Every past sale has to be added up once after an update, at the latest until tomorrow morning; — means not counted yet." },
   partial: { label: "Partial", why: "Why the figures are partial", text: "These 30 days have more sales than one read can cover, so some are missing. ≥ means at least this much; — means not counted. The Dashboard with fewer days has exact figures." },
-  behind: { label: "Not up to date", why: "Why the figures are not up to date", text: "The last change on some sales isn’t counted here yet. The Dashboard says which." },
+  behind: { label: "Not up to date", why: "Why the figures are not up to date", text: "The last change on some sales isn’t counted here yet." },
 } as const;
 
 /** What the figures lack, and why: not made yet, a read that stopped before it covered every sale, or a change still to be counted. Nothing otherwise. */

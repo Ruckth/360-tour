@@ -17,16 +17,19 @@ async function titleOf(ctx: QueryCtx, sourceId: ReportSource): Promise<string> {
   return (visitId && (await ctx.db.get(visitId))?.serviceNameSnapshot) || 'Visit';
 }
 
+/** Sales and corrections named in a note; all of them are counted. */
 const NAMED = 20;
+/** Far more than ever wait or fail at once, and still a small read. */
+const COUNTED = 500;
 export const NOTE_MS = 30 * 86_400_000;
 /** What a report must say beside its figures. `titles` only for people who may see which sale it is. */
 export async function reportHealth(ctx: QueryCtx, report: Doc<'reportFixes'>['report'], titles: boolean): Promise<ReportHealth> {
   const state = await readState(ctx);
   if (!filled(state)) return { ready: false, updating: 0, late: [], fixes: [] };
   const [waiting, failed, fixes] = await Promise.all([
-    ctx.db.query('reportGaps').withIndex('by_failed', q => q.eq('failed', undefined)).take(NAMED),
-    ctx.db.query('reportGaps').withIndex('by_failed', q => q.gt('failed', undefined)).take(NAMED),
-    ctx.db.query('reportFixes').withIndex('by_report_and_at', q => q.eq('report', report).gte('at', Date.now() - NOTE_MS)).order('desc').take(NAMED),
+    ctx.db.query('reportGaps').withIndex('by_failed', q => q.eq('failed', undefined)).take(COUNTED),
+    ctx.db.query('reportGaps').withIndex('by_failed', q => q.gt('failed', undefined)).take(COUNTED),
+    ctx.db.query('reportFixes').withIndex('by_report_and_at', q => q.eq('report', report).gte('at', Date.now() - NOTE_MS)).order('desc').take(NAMED + 1),
   ]);
   const title = async (sourceId: ReportSource) => titles ? { title: await titleOf(ctx, sourceId) } : {};
   // Missing sellers are on bills only.
@@ -34,7 +37,8 @@ export async function reportHealth(ctx: QueryCtx, report: Doc<'reportFixes'>['re
   return {
     ready: true, ...(state?.checkedAt !== undefined ? { checkedAt: state.checkedAt } : {}),
     updating: waiting.flatMap(row => row.waiting ?? []).filter(source => !('id' in source) || counts(source.id)).length,
-    late: await Promise.all(failed.flatMap(row => row.failed && counts(row.failed) ? [title(row.failed)] : [])),
+    // Counted for this report first: stays that failed must not hide the bills Month is about.
+    late: await Promise.all(failed.flatMap(row => row.failed && counts(row.failed) ? [row.failed] : []).map((id, index) => index < NAMED ? title(id) : {})),
     fixes: await Promise.all(fixes.map(async ({ sourceId, was, now, at }) => ({ was, now, at, ...await title(sourceId) }))),
   };
 }

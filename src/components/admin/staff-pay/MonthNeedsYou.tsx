@@ -143,7 +143,7 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
     <>
       <PayRequests>{rows}</PayRequests>
       {alerts?.partial ? <p className="text-xs text-muted-foreground">Some sales weren’t checked for people in No commission.</p> : null}
-      {alerts && !alerts.health.ready ? <p role="status" className="text-xs text-muted-foreground">Looking through past bills for lines without a seller. This takes a few minutes.</p> : null}
+      {alerts && !alerts.health.ready ? <p role="status" className="text-xs text-muted-foreground">Past bills are still being checked for lines without a seller. This is done by tomorrow morning at the latest.</p> : null}
       {alerts ? healthNotes(alerts.health).map(({ key, title, text, lines }) => (
         <p key={key} role="status" className="text-xs text-muted-foreground">No seller or therapist: {[title + ".", text, ...(lines ?? [])].join(" ")}</p>
       )) : null}

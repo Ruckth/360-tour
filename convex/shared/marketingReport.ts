@@ -197,7 +197,7 @@ export const reportHealthValidator = v.object({
   updating: v.number(),
   /** Sales whose rows could not be made: the figures miss their last change. */
   late: v.array(v.object({ title: v.optional(v.string()) })),
-  /** What the nightly check put right in the last 30 days: money that counted before and after. */
+  /** What the nightly check put right in the last 30 days: money that counted before and after. The newest 20, and one more when there are more. */
   fixes: v.array(v.object({ title: v.optional(v.string()), was: v.number(), now: v.number(), at: v.number() })),
 });
 export type ReportHealth = Infer<typeof reportHealthValidator>;

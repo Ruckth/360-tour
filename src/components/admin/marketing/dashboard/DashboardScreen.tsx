@@ -1,7 +1,7 @@
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "@/lib/staff-bookings";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import type { AdminProperty } from "../../admin-bookings-shared";
@@ -24,6 +24,7 @@ export { dashboardRequest } from "./dashboard-url";
  * largest read in the admin, so it runs when the dates or basis change, after a spend change, or on
  * Refresh, and the page shows its as-of time. The range starts where this device left it.
  */
+const READ_AGAIN_MS = 5_000;
 type DashboardScreenProps = { search?: URLSearchParams; onScopeChange?: (params: URLSearchParams) => void };
 
 export function DashboardScreen(props: DashboardScreenProps = {}) {
@@ -78,6 +79,18 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
       live = false;
     };
   }, [convex, from, to, basis, nonce]);
+
+  // Sales that were being added at that moment are in a few seconds later: read once more, so the note goes by itself.
+  const updating = state.status === "ready" && !state.refreshing && state.report.health.updating > 0;
+  const readAgain = useRef<number | null>(null);
+  useEffect(() => {
+    if (!updating || readAgain.current === nonce) return;
+    const timer = window.setTimeout(() => {
+      readAgain.current = nonce + 1;
+      setNonce(nonce + 1);
+    }, READ_AGAIN_MS);
+    return () => window.clearTimeout(timer);
+  }, [updating, nonce]);
 
   // The previous period of the same length, for each figure's change: read in parallel with this
   // range's figures, and kept hidden until this range finishes without truncating. Kept on screen

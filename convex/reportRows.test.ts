@@ -186,6 +186,20 @@ describe('when rows can’t be made', () => {
     expect((await read()).sales).toMatchObject([{ collected: 900 }]);
   });
 
+  it('counts every one, names twenty, and tells Month about the bills among many failed stays', async () => {
+    const { t } = await world();
+    await t.withIdentity({}).run(async ctx => {
+      for (let index = 0; index < 30; index++) await ctx.db.insert('reportGaps', { failed: await stay(ctx, 0) });
+      for (let index = 0; index < 3; index++) await ctx.db.insert('reportGaps', { failed: (await bill(ctx, 500, { orderNumber: 40 + index })).orderId });
+    });
+    const { reportHealth } = await import('./marketing/model');
+    const [marketing, month] = await t.run(ctx => Promise.all([reportHealth(ctx, 'marketing', true), reportHealth(ctx, 'missingSeller', true)]));
+    expect(marketing.late).toHaveLength(33);
+    expect(marketing.late.filter(sale => sale.title)).toHaveLength(20);
+    // A failed stay changes nothing on Month, so it is not named there.
+    expect(month.late.map(sale => sale.title)).toEqual(['Order #40', 'Order #41', 'Order #42']);
+  });
+
   it('never stops the write, even when the transaction has little room left', async () => {
     // A mutation that has used nearly all it may read: the rows wait for the job instead.
     const { t } = await world({ databaseQueries: 400, documentsRead: 3000, bytesRead: 1 << 24 });
@@ -286,6 +300,17 @@ describe('the first fill', () => {
     expect((await read()).health).toMatchObject({ ready: true, updating: 0, late: [], fixes: [] });
   });
 
+  it('shows no figures while it is half done', async () => {
+    const { t, owner } = await old(40);
+    await t.mutation(reports.fill, {});
+    // The first page of bills has its rows now; the others and every stay have none.
+    expect((await all(t, 'reportSales')).length).toBeGreaterThan(0);
+    expect(await ready(t)).not.toHaveProperty('filledAt');
+    expect(await owner.query(api.marketing.report.getReport, { from: '2026-11-10', to: '2026-11-10', basis: 'cash' })).toMatchObject({ sales: [], events: [], health: { ready: false } });
+    await run(t);
+    expect(await ready(t)).toMatchObject({ filledAt: NOON });
+  });
+
   it('starts again for rows of older rules, and hides the figures until it is done', async () => {
     const { t, owner } = await old(2, { rules: REPORT_RULES - 1, filledAt: 1 });
     expect((await owner.query(api.marketing.report.getReport, { from: '2026-11-10', to: '2026-11-10', basis: 'cash' })).health.ready).toBe(false);
@@ -364,6 +389,27 @@ describe('the nightly check', () => {
     await night(t);
     await expectStoredRows(t, 'after the night');
     expect((await all(t, 'reportSales')).map(row => row.sale?.label)).toEqual(['Renamed']);
+  });
+
+  it('goes on through more old records than one page holds, and remembers where it is', async () => {
+    const { t } = await world();
+    const old = NOON - 200 * DAY;
+    const ids = await t.run(async ctx => {
+      const made: Id<'bookings'>[] = [];
+      for (let index = 0; index < 60; index++) {
+        made.push(await insertRow(ctx, 'bookings', { guestName: 'Guest', status: 'confirmed', currency: 'THB', amountPaid: 900, createdAt: old }));
+        await insertRow(ctx, 'bookingPayments', { bookingId: made[index]!, amount: 900, origin: 'manual', ...at, effectiveAt: old, recordedAt: old });
+      }
+      return made;
+    });
+    await t.withIdentity({}).run(ctx => ctx.db.patch(ids[59]!, { guestName: 'Last one' }));
+    // One page a time: a night that ends early goes on from there the next night.
+    const step = { step: 'older' as const, cursor: null, since: NOON, pages: 39 };
+    for (let page = 0; page < 3; page++) await t.mutation(reports.check, { next: step });
+    expect((await all(t, 'reportState'))[0]!.older).toMatchObject({ table: 'bookings', after: expect.any(Number) as number });
+    expect((await all(t, 'reportFixes')).length).toBe(0);
+    await t.mutation(reports.check, { next: step });
+    expect((await all(t, 'reportFixes')).map(fix => fix.sourceId)).toEqual([ids[59]]);
   });
 
   it('changes and says nothing when everything is right', async () => {
