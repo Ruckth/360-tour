@@ -102,7 +102,7 @@ export const forSubject = adminQuery({
 
 async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: ReturnType<typeof reachReader>, job: Doc<'notificationJobs'>) {
 	// Cancelled, moved or over since: nobody has to be told this any more.
-	const at = job.state === 'failed' ? Math.min(Date.now(), job.last ?? Infinity) : Date.now();
+	const at = job.state === 'held' ? Date.now() : Math.min(Date.now(), job.last ?? Infinity);
 	if (await jobRefusal(ctx, job, at)) return null;
 	if (job.subjectType === 'appointment') {
 		const listed = await coveredNow(ctx, job, at), appointment = await jobAppointment(ctx, job) ?? listed[0]?.appointment;
@@ -123,18 +123,18 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 	};
 }
 
-/** Guests no app reached, whom staff should contact, soonest first; and messages held by a pause. */
+/** Guests staff should contact, soonest first: no app reached them (`failed`), or none can tell (`unsure`). And messages held by a pause. */
 export const problems = adminQuery({
 	args: seenOnArg,
 	handler: async (ctx) => {
-		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], held: [], paused: false };
+		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], unsure: [], held: [], paused: false };
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx);
-		const list = async (state: 'failed' | 'held') => {
+		const list = async (state: 'failed' | 'unsure' | 'held') => {
 			const jobs = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now())).take(LISTED);
 			return (await Promise.all(jobs.filter((job) => state === 'held' || job.contactAt !== undefined).map((job) => problemView(ctx, reach, job)))).filter((view) => view !== null);
 		};
-		const [failed, held] = [await list('failed'), await list('held')];
-		return { failed: failed.sort((a, b) => a.contactAt! - b.contactAt!), held, paused: row?.paused !== undefined };
+		const soonest = async (state: 'failed' | 'unsure') => (await list(state)).sort((a, b) => a.contactAt! - b.contactAt!);
+		return { failed: await soonest('failed'), unsure: await soonest('unsure'), held: await list('held'), paused: row?.paused !== undefined };
 	},
 });
 
@@ -145,8 +145,8 @@ export const contacted = adminMutation({
 	handler: async (ctx, { id }) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Messages unavailable.');
 		const job = await ctx.db.get(id), now = Date.now();
-		if (job?.state !== 'failed') refuse('not_found', 'This message is no longer in the list.');
-		await ctx.db.patch(id, { contacted: { at: now, by: ctx.admin.email }, nextAt: now });
+		if (job?.state !== 'failed' && job?.state !== 'unsure') refuse('not_found', 'This message is no longer in the list.');
+		await ctx.db.patch(job._id, { contacted: { at: now, by: ctx.admin.email }, nextAt: now });
 		return null;
 	},
 });

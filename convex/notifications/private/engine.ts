@@ -23,6 +23,8 @@ type Job = Doc<'notificationJobs'>;
 type Tries = Job['tries'];
 
 const tells = (app: App) => ADAPTERS[app]?.tells ?? TELLS[app];
+/** Minutes a message gets to show that it arrived before staff should ask, when no next app waits for it. */
+const PROOF_MIN = 30;
 /** How long a message no app delivered stays on the list for staff when it has no end of its own. */
 const LISTED_MS = 7 * DAY_MS;
 /** Messages to the same person looked at for the hours between two. */
@@ -40,7 +42,7 @@ export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'>
 		if (link === 'yes' && end.state === 'sent') await confirmTripLink(ctx, job.tripGrantId, now);
 		else if (link === 'no') await withdrawTripLink(ctx, job.tripGrantId);
 	}
-	const listed = end.state === 'failed' ? Math.max(job.last ?? now + LISTED_MS, end.contactAt ?? now) : now;
+	const listed = end.state === 'failed' || end.contactAt !== undefined ? Math.max(job.last ?? now + LISTED_MS, end.contactAt ?? now) : now;
 	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, ...end, nextAt: listed, tripLink: undefined, ...(link === 'no' ? { tripGrantId: undefined } : {}) });
 }
 
@@ -159,10 +161,17 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	}
 
 	const ended: Job = { ...(gathered ?? job), ...link }, came = outcome(tries, tells);
-	if (came !== 'failed') return await endJob(ctx, ended, { state: came, tries }, now);
 	// Nothing on record to reach them by: nobody can call them either.
-	if (!person.phone && !person.email) return await endJob(ctx, ended, { state: 'skipped', reason: 'no_contact', tries }, now);
-	await endJob(ctx, ended, { state: 'failed', tries, ...(kind.call ? { contactAt: fromResortClock(contactAt(clock, config.quiet, zone, last)) } : {}) }, now);
+	const reachable = Boolean(person.phone || person.email), call = kind.call && reachable;
+	if (came === 'failed' && !reachable) return await endJob(ctx, ended, { state: 'skipped', reason: 'no_contact', tries }, now);
+	if (came === 'unsure' && call) {
+		const proof = Math.max(...tries.filter((item) => item.state === 'sent' || item.state === 'unsure').map((item) => item.at)) + (config.waitMinutes || PROOF_MIN) * 60_000;
+		if (proof > now) {
+			await wait(proof);
+			return await scheduleStep(ctx, jobId, proof, now);
+		}
+	}
+	await endJob(ctx, ended, { state: came, tries, ...(came !== 'sent' && call ? { contactAt: fromResortClock(contactAt(clock, config.quiet, zone, last)) } : {}) }, now);
 }
 
 /** An ended email that staff send once more: written anew, as the booking is now and with a link that works. Only that one: no other app follows. */

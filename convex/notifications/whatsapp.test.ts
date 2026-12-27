@@ -156,6 +156,71 @@ describe('staff take a yes away', () => {
 	});
 });
 
+describe('nobody can tell whether it arrived', () => {
+	/** A guest with a phone only: no other app can take over. */
+	async function phoneOnly(change: Parameters<typeof both>[1] = {}, does: Awaited<ReturnType<typeof whatsappResort>>['meta']['does'] = 'accept') {
+		const world = await whatsappResort({ config: both({}, change) }), { problems, contacted } = api.notifications.admin;
+		const stay = await world.book({ status: 'confirmed', whatsappUpdates: yes, guestEmail: '' });
+		world.meta.does = does;
+		await world.until(at(3, '09:00'));
+		const lists = async () => await world.admin.query(problems, { seenOn: day(3) });
+		return { ...world, stay, lists, unsure: async () => (await lists()).unsure, contact: async () => await world.admin.mutation(contacted, { id: (await lists()).unsure[0].id }) };
+	}
+
+	it.each(['accept', 'lose'] as const)('staff are asked to contact them after the wait (%s), until a receipt says it did', async (does) => {
+		const { stay, until, receipt, lists, unsure, states, texts } = await phoneOnly({}, does);
+		await until(at(3, '09:29'), []);
+		expect(await unsure()).toEqual([]);
+		await until(at(3, '09:31'), []);
+		expect(await lists()).toMatchObject({ failed: [], held: [], unsure: [{ message: 'trip', state: 'unsure', bookingId: stay, guestName: 'Sample Guest', phone: '+66810000001', contactAt: at(3, '09:30') }] });
+		await until(at(4, '12:00'));
+		expect([(await unsure()).length, texts()]).toEqual([1, [TRIP]]);
+		// Meta has it now, which still doesn't say that the guest does.
+		await receipt(0, 'sent');
+		expect((await unsure()).length).toBe(1);
+		await receipt(0, 'delivered');
+		expect([await unsure(), await states()]).toEqual([[], ['trip sent whatsapp:delivered email:no_address']]);
+	});
+
+	it('also when no other app would have waited for it', async () => {
+		const { until, unsure } = await phoneOnly({ waitMinutes: 0 });
+		expect(await unsure()).toEqual([]);
+		await until(at(3, '09:31'), []);
+		expect(await unsure()).toMatchObject([{ contactAt: at(3, '09:30') }]);
+	});
+
+	it('nobody is asked about a message that is no reason to call, nor once the stay is cancelled', async () => {
+		const { t, stay, book, cancel, until, receipt, unsure, states } = await phoneOnly();
+		await receipt(0, 'delivered');
+		await t.run((ctx) => ctx.db.patch(stay, { status: 'completed' }));
+		const other = await book({ status: 'confirmed', whatsappUpdates: yes, guestEmail: '', guestPhone: '+66810000002', checkIn: day(4), checkOut: day(6) });
+		await until(at(4, '12:00'));
+		const listed = (await unsure()).map((row) => row.message);
+		expect(await states()).toContain('arrive unsure email:no_address whatsapp:sent');
+		expect(listed).not.toContain('arrive');
+		await cancel(other);
+		expect((await unsure()).filter((row) => row.message !== 'cancelled')).toEqual([]);
+	});
+
+	it('it failed after all: then nobody told them, and it moves to the other list', async () => {
+		const { until, receipt, lists } = await phoneOnly();
+		await until(at(3, '10:00'), []);
+		await receipt(0, 'failed', { errors: [{ code: 131026 }] });
+		expect(await lists()).toMatchObject({ unsure: [], failed: [{ message: 'trip', contactAt: at(3, '10:00') }] });
+	});
+
+	it('once staff told them it leaves the list, and later news starts nothing', async () => {
+		const { t, stay, until, receipt, lists, contact, sentMail, texts } = await phoneOnly();
+		await until(at(3, '10:00'), []);
+		await contact();
+		expect(await lists()).toMatchObject({ unsure: [], failed: [] });
+		await t.run((ctx) => ctx.db.patch(stay, { guestEmail: 'guest@example.com' }));
+		await receipt(0, 'failed', { errors: [{ code: 131026 }] });
+		await until(at(4, '12:00'));
+		expect([await lists(), sentMail(), texts()]).toMatchObject([{ unsure: [], failed: [] }, [], [TRIP]]);
+	});
+});
+
 describe('the backup', () => {
 	/** Every class of Meta's errors (shared/metaErrors.ts), and what a try keeps of it. */
 	it.each([

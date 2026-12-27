@@ -166,13 +166,13 @@ export async function finishTry(
 	// It did not arrive after all: `unsure` and then failed, or an email that came back when no other app told them.
 	// Another app may still do so. Not after staff sent an ended message once more (`sending` in an ended job): that
 	// was only that one.
-	const untold = job.state === 'unsure' || (job.state === 'sent' && outcome(tries, (app) => TELLS[app]) !== 'sent');
+	// Nor after staff told them.
+	const arrived = outcome(tries, (app) => TELLS[app]) === 'sent', untold = !job.contacted && (job.state === 'unsure' || (job.state === 'sent' && !arrived));
 	if (job.state === 'trying' || (untold && result.state === 'failed' && current.state !== 'sending')) {
 		await ctx.db.patch(jobId, { tries, state: 'trying', nextAt: now });
 		await scheduleStep(ctx, jobId, now, now);
 		return;
 	}
-	const arrived = result.state === 'sent' || result.state === 'delivered' || result.state === 'read';
 	await ctx.db.patch(jobId, { tries, ...(arrived && job.state !== 'sent' && job.state !== 'held' ? { state: 'sent', reason: undefined, contactAt: undefined, nextAt: now } : {}) });
 }
 

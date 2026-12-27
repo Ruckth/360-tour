@@ -20,7 +20,7 @@ export const notificationsTables = {
 
 	/**
 	 * One message about one booking and date, on every app it was tried on. `due` (made, or waiting for the
-	 * morning) → `trying` → `sent`, `unsure` (it may have arrived), `failed` (no app worked) or `skipped`
+	 * morning) → `trying` → `sent`, `unsure` (it may have arrived; on the list for staff with a `contactAt`), `failed` (no app worked) or `skipped`
 	 * (`reason`). `held`: it came due during a pause and waits for staff.
 	 */
 	notificationJobs: defineTable({
@@ -45,7 +45,7 @@ export const notificationsTables = {
 		tries: v.array(jobTry),
 		/** When the engine looks at it again; for an ended job, when it leaves the lists for staff. */
 		nextAt: v.number(),
-		/** No app worked: when staff should contact them, in daytime for both. */
+		/** No app worked, or none can tell: when staff should contact them, in daytime for both. */
 		contactAt: v.optional(v.number()),
 		contacted: v.optional(v.object({ at: v.number(), by: v.string() })),
 		/** One My trip link for every app this message goes through. The link itself is a secret, kept only while the job runs. */
