@@ -86,6 +86,34 @@ describe('sending the texts to Meta', () => {
 		expect(asked).toHaveLength(ALL_TEXTS.length + 2);
 	});
 
+	it('says how many the button would send: also those Meta did not take, not those it refused or can’t get', async () => {
+		const world = await whatsappResort(undefined, []), { admin, meta, readTexts, t } = world, missing = async () => (await admin.query(owner.overview, {})).missing;
+		expect(await missing()).toBe(ALL_TEXTS.length);
+		await ask(world);
+		expect(await missing()).toBe(0);
+		meta.templates = meta.templates.map((template, index) => index ? template : { ...template, status: 'REJECTED', rejected_reason: 'PROMOTIONAL' });
+		await readTexts();
+		expect(await missing()).toBe(0);
+		await t.run(async (ctx) => { const text = await ctx.db.query('whatsappTexts').order('desc').first(); await ctx.db.patch(text!._id, { state: 'refused', code: 'meta_100' }); });
+		expect(await missing()).toBe(1);
+		// Without the website's address, those with a page of ours can't go.
+		vi.stubEnv('SITE_URL', '');
+		const { texts, missing: left } = await admin.query(owner.overview, {});
+		expect([texts.some((text) => text.state === 'no_site'), left]).toEqual([true, 1]);
+	});
+
+	it('a press that ended early can be repeated at once; what Meta then has is not asked again', async () => {
+		const world = await whatsappResort(undefined, []), { admin, asked } = world;
+		vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'another-token');
+		await ask(world);
+		const { readCode, checkedAt, readAt } = await admin.query(owner.overview, {});
+		expect([readCode, checkedAt !== null, readAt]).toEqual(['no_access', true, null]);
+		vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'test-token');
+		await ask(world);
+		expect(asked).toHaveLength(ALL_TEXTS.length);
+		await expect(ask(world)).rejects.toThrow('Try again in 5 minutes');
+	});
+
 	it('shows what Meta refused, with its reason as a code, and what differs from ours', async () => {
 		const world = await whatsappResort(), { meta, readTexts } = world;
 		const [refused, odd, changed, marketing, ...rest] = meta.templates;
