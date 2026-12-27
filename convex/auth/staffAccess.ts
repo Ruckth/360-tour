@@ -79,7 +79,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   }
   const now = Date.now();
   const expiresAt = staffInvitationExpiry(invite);
-  if (expiresAt !== null && expiresAt <= now) throw new ConvexError('Invitation expired. Ask an owner to resend it.');
+  if (expiresAt !== null && expiresAt <= now) throw new ConvexError('Invitation expired. Ask an owner to renew it.');
   if (invite.role !== 'owner' && !(await listAssignedBranches(ctx, invite.branchIds)).length) {
     throw new ConvexError('This invitation has no available branches. Ask an owner to update it.');
   }

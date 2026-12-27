@@ -2982,7 +2982,8 @@
           "roleCashier": "Cassiere",
           "noEmailSent": "Nessuna. Avvisala tu",
           "invited": "Invitato",
-          "dayOff": "Riposo"
+          "dayOff": "Riposo",
+          "awayThen": "Sì. Allora non si può prenotare"
         }
       },
       "badges": {
@@ -3174,7 +3175,9 @@
         "team_owner": "Questa email è di un titolare. I titolari non si gestiscono da Team.",
         "team_already_member": "Questa persona è già nel team. Modificala nella pagina Team.",
         "team_already_invited": "Questa persona è già stata invitata. Rinnova o rimuovi l’invito nella pagina Team.",
-        "team_till_choice": "Questa persona era nel team visite, senza cassa. Invitala dalla pagina Team, che chiede della cassa."
+        "team_till_choice": "Questa persona era nel team visite, senza cassa. Invitala dalla pagina Team, che chiede della cassa.",
+        "team_email": "Questa email contiene caratteri non ammessi. Scrivila di nuovo.",
+        "team_branch": "Scegli una filiale ancora in uso."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."

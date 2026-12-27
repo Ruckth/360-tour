@@ -2982,7 +2982,8 @@
           "roleCashier": "Cajero",
           "noEmailSent": "Ninguno. Avísele usted",
           "invited": "Invitado",
-          "dayOff": "Día libre"
+          "dayOff": "Día libre",
+          "awayThen": "Sí. No se puede reservar entonces"
         }
       },
       "badges": {
@@ -3174,7 +3175,9 @@
         "team_owner": "Ese correo es de un propietario. Los propietarios no se gestionan en Equipo.",
         "team_already_member": "Esta persona ya está en el equipo. Cámbiela en la página Equipo.",
         "team_already_invited": "Esta persona ya fue invitada. Renueve o quite la invitación en la página Equipo.",
-        "team_till_choice": "Esta persona era del equipo de visitas, sin caja. Invítela en la página Equipo, que pregunta por la caja."
+        "team_till_choice": "Esta persona era del equipo de visitas, sin caja. Invítela en la página Equipo, que pregunta por la caja.",
+        "team_email": "Este correo tiene caracteres que no valen en una dirección. Escríbalo de nuevo.",
+        "team_branch": "Elija una sucursal que siga en uso."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."

@@ -60,14 +60,14 @@ const day = (fx: Fx) => fx.t.run(async ctx => {
 });
 const lunch = { start: '12:00', end: '13:00', label: 'Lunch' };
 
-const addAppointment = (fx: Fx, time: string) => fx.t.run(async ctx => {
+const addAppointment = (fx: Fx, time: string, keptMin = 0) => fx.t.run(async ctx => {
   const serviceId = await ctx.db.insert('services', {
     slug: `massage-${time}`, name: 'Massage', description: '', category: 'Wellness', durationMin: 60, bufferMin: 0, price: 1000, currency: 'THB',
     staffIds: [fx.nok], status: 'active', createdAt: NOW, updatedAt: NOW,
   });
   const start = resortDateTime(DAY, time);
   await ctx.db.insert('appointments', {
-    serviceId, staffId: fx.nok, start, end: start + 3_600_000, blockedUntil: start + 3_600_000, guestName: 'Secret Guest', guestPhone: '0812345678',
+    serviceId, staffId: fx.nok, start, end: start + 3_600_000, blockedUntil: start + 3_600_000 + keptMin * 60_000, guestName: 'Secret Guest', guestPhone: '0812345678',
     guestPhoneDigits: '0812345678', source: 'admin', status: 'booked', paymentStatus: 'unpaid', price: 1000, currency: 'THB', confirmationCode: 'SPA',
     accessToken: 'test-only', revision: 0, createdAt: NOW, amountPaid: 0, amountRefunded: 0, serviceNameSnapshot: 'Massage', staffNameSnapshot: 'Nok',
   });
@@ -133,9 +133,47 @@ describe('Ask AI: change a shift', () => {
     const fx = await setup();
     await fx.t.run(ctx => ctx.db.insert('staffTimeOff', { staffId: fx.nok, start: resortMidnight(DAY), end: resortMidnight('2027-01-05'), label: 'Sick' }));
     const card = await shift(fx);
-    expect(card.card.rows).toContainEqual({ label: 'shiftOverTimeOff', value: { type: 'text', text: 'Sick' } });
+    expect(card.card.rows).toContainEqual({ label: 'shiftOverTimeOff', value: { type: 'choice', choice: 'awayThen' } });
+    // The reason is theirs: neither the card nor what the AI reads about it says it.
+    expect(JSON.stringify(card)).not.toContain('Sick');
     await confirmed(fx, card.changeId);
     expect(await day(fx)).not.toBeNull();
+  });
+
+  const awayThatDay = (fx: Fx) => fx.t.run(ctx => ctx.db.insert('staffTimeOff', { staffId: fx.nok, start: resortMidnight(DAY), end: resortMidnight('2027-01-05'), label: 'Sick' }));
+
+  it('goes stale when time off was added after the card, so it is never saved over unseen', async () => {
+    const fx = await setup();
+    const card = await shift(fx);
+    await awayThatDay(fx);
+    expect(await fx.owner.mutation(changes.confirm, { changeId: card.changeId })).toEqual({ status: 'stale', refusal: 'changed_since' });
+    expect(await day(fx)).toBeNull();
+  });
+
+  it('shows time off on an Undo that brings working hours back, not on a day off', async () => {
+    const fx = await setup();
+    await awayThatDay(fx);
+    const card = await shift(fx, { shifts: [] });
+    expect(card.card.rows.some(row => row.label === 'shiftOverTimeOff')).toBe(false);
+    await confirmed(fx, card.changeId);
+    const back = await fx.owner.mutation(changes.prepareUndo, { changeId: card.changeId });
+    expect(back.card.rows).toContainEqual({ label: 'shiftOverTimeOff', value: { type: 'choice', choice: 'awayThen' } });
+  });
+
+  it('says how long is kept free after an appointment that would be outside', async () => {
+    const fx = await setup();
+    await addAppointment(fx, '16:00', 30);
+    await expect(shift(fx, { shifts: ['09:00-17:00'], breaks: [] })).rejects.toEqual(refusal('shift_has_appointments', { count: 1, times: '16:00–17:00 +30 min' }));
+  });
+
+  it("keeps each named break's own label, and calls a new one Break", async () => {
+    const fx = await setup();
+    const two = [lunch, { start: '15:00', end: '15:15', label: 'Prayer' }];
+    await fx.owner.mutation(api.services.roster.applyCells, { cells: [{ staffId: fx.nok, date: DAY }], shifts: [{ start: '09:00', end: '17:00' }], breaks: two });
+    await confirmed(fx, (await shift(fx, { breaks: ['15:30-15:45', '12:00-13:00'] })).changeId);
+    expect((await day(fx))?.breaks).toEqual([lunch, { start: '15:30', end: '15:45', label: 'Prayer' }]);
+    await confirmed(fx, (await shift(fx, { breaks: ['11:00-11:15'] })).changeId);
+    expect((await day(fx))?.breaks).toEqual([{ start: '11:00', end: '11:15', label: 'Break' }]);
   });
 
   it('goes stale when the day changed since, and refuses Undo after a later change', async () => {
@@ -163,7 +201,7 @@ describe('Ask AI: change a shift', () => {
     const answer = await fx.t.query(internal.concierge.staffAssistantTurn.readTool, { threadId, name: 'find_shifts', args: { query: 'no', date: DAY } });
     expect(JSON.parse(answer)).toEqual({
       today: '2026-12-21', date: DAY, next_day: '2027-01-05', more: false,
-      staff: [{ staff_id: fx.nok, name: 'Nok', shifts: ['09:00-17:00'], breaks: ['12:00-13:00'], appointments: 1, time_off: [] }],
+      staff: [{ staff_id: fx.nok, name: 'Nok', shifts: ['09:00-17:00'], breaks: ['12:00-13:00'], appointments: 1, time_off: false }],
     });
     for (const secret of ['Secret', '0812345678', '@']) expect(answer).not.toContain(secret);
   });

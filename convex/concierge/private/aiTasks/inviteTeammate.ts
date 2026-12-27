@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import type { Id } from '../../../_generated/dataModel';
 import { refuse } from '../../../shared/refuse';
-import type { CardRow } from '../../../shared/staffTasks';
+import { ownerWroteEmail, type CardRow } from '../../../shared/staffTasks';
 import { STAFF_INVITATION_TTL_MS, staffRole } from '../../../shared/staffTypes';
 import {
   choice, count, defineStaffTask, READ_FLAGS, readOnlyCtx, refuseChangedSince, type StaffReadTool, type StaffTaskUndo, storedId, type TaskExpect, type TaskReadCtx, text,
@@ -117,6 +117,7 @@ export const inviteTeammate = defineStaffTask({
     additionalProperties: false,
   },
   readTools: [findTeamBranches],
+  fromOwner: { field: 'email', wrote: ownerWroteEmail },
   async preview(ctx, _actor, request) {
     const { invite, branchNames } = await review(ctx, request);
     return {

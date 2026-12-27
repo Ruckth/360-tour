@@ -120,10 +120,10 @@ export async function unlinkOnRevoke(ctx: MutationCtx, grant: Doc<'staffGrants'>
 
 /** 1 or more branches, each once and none archived. */
 export async function chosenBranches(ctx: Pick<QueryCtx, 'db'>, branchIds: readonly Id<'branches'>[]) {
-  if (branchIds.length === 0) throw new ConvexError('Select at least one branch.');
-  if (new Set(branchIds).size !== branchIds.length) throw new ConvexError('Select each branch only once.');
+  if (branchIds.length === 0) refuse('team_branch', 'Select at least one branch.');
+  if (new Set(branchIds).size !== branchIds.length) refuse('team_branch', 'Select each branch only once.');
   const branches = await Promise.all(branchIds.map(id => readBranch(ctx, id)));
-  if (branches.some(branch => !branch || branch.state === 'archived')) throw new ConvexError('Select existing branches that are not archived.');
+  if (branches.some(branch => !branch || branch.state === 'archived')) refuse('team_branch', 'Select existing branches that are not archived.');
   return branches.filter(branch => branch !== null);
 }
 

@@ -41,7 +41,7 @@ export const marketingLink: Guide = {
     {
       id: "create",
       do: { en: "Press {1}.", th: "กด {1}" },
-      why: { en: "The link goes live and opens the booking page, unless you change Opens. Paste it where you share.", th: "ลิงก์จะใช้งานได้ทันทีและเปิดหน้าจอง ถ้าไม่ได้เปลี่ยนที่ Opens นำไปวางในที่ที่จะแชร์ได้เลย" },
+      why: { en: "The link goes live and opens the booking page, unless you change Opens. Paste it where you share.", th: "ลิงก์ใช้งานได้ทันทีและจะเปิดหน้าจอง (เว้นแต่จะเปลี่ยนที่ Opens) จากนั้นนำลิงก์ไปวางในที่ที่จะแชร์" },
       moves: [{ act: "tap", on: create }],
       expect: { on: { role: "text", name: "Link live", starts: true } },
     },

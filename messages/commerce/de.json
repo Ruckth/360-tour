@@ -2982,7 +2982,8 @@
           "roleCashier": "Kassenkraft",
           "noEmailSent": "Keine. Bitte selbst Bescheid geben",
           "invited": "Eingeladen",
-          "dayOff": "Frei"
+          "dayOff": "Frei",
+          "awayThen": "Ja. Gäste können dann nicht buchen"
         }
       },
       "badges": {
@@ -3174,7 +3175,9 @@
         "team_owner": "Diese E-Mail gehört einem Inhaber. Inhaber werden nicht unter Team verwaltet.",
         "team_already_member": "Die Person ist schon im Team. Bitte auf der Team-Seite ändern.",
         "team_already_invited": "Die Person wurde schon eingeladen. Einladung auf der Team-Seite erneuern oder entfernen.",
-        "team_till_choice": "Die Person war im Besuchsteam ohne Kasse. Bitte auf der Team-Seite einladen; dort wird nach der Kasse gefragt."
+        "team_till_choice": "Die Person war im Besuchsteam ohne Kasse. Bitte auf der Team-Seite einladen; dort wird nach der Kasse gefragt.",
+        "team_email": "Diese E-Mail enthält Zeichen, die in einer Adresse nicht erlaubt sind. Bitte neu eingeben.",
+        "team_branch": "Bitte einen Standort wählen, der noch genutzt wird."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

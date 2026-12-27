@@ -7,7 +7,7 @@ import type { DayPlan } from '../../../shared/serviceScheduleTypes';
 import type { CardRow } from '../../../shared/staffTasks';
 import { resortLocalParts } from '../../../shared/time';
 import {
-  choice, date, defineStaffTask, READ_FLAGS, readOnlyCtx, refuseChangedSince, scrubValue, type StaffReadTool, type StaffTaskUndo, storedId, type TaskExpect, type TaskReadCtx, text,
+  choice, date, defineStaffTask, READ_FLAGS, readOnlyCtx, refuseChangedSince, type StaffReadTool, type StaffTaskUndo, storedId, type TaskExpect, type TaskReadCtx, text,
 } from '../../../concierge/aiTaskContract';
 import { patternForDate } from '../rosterHistory';
 import { activeStaff, appointmentsByCell, cellKey, normalizePlan, planCells, samePlan, setCells, snapshot, timeOffByCell } from '../rosterCells';
@@ -56,39 +56,51 @@ async function dayNow(ctx: TaskReadCtx, staffId: Id<'staff'>, day: string) {
 }
 
 /** Asks the roster what would happen, and refuses with its clash: booked appointments are never scheduled over. */
-async function dryRun(ctx: TaskReadCtx, staffId: Id<'staff'>, day: string, current: DayPlan, target: DayPlan | null) {
+async function dryRun(ctx: TaskReadCtx, staffId: Id<'staff'>, day: string, { plan: current, usual }: { plan: DayPlan; usual: DayPlan }, target: DayPlan | null) {
   const dry = await planCells(ctx, [{ staffId, date: day, expectedPlan: current }], target);
   if (dry.conflicts.length) {
-    const times = dry.conflicts.map(row => `${resortLocalParts(row.start).time}–${resortLocalParts(row.end).time}`).join(', ');
-    refuse('shift_has_appointments', `${dry.conflicts.length} booked appointment(s) would be outside these hours (${times}). Move or cancel them on the calendar first.`, { count: dry.conflicts.length, times });
+    // Time kept free after an appointment (cleaning, notes) counts too, so it is written beside it.
+    const times = (await Promise.all(dry.conflicts.map(async row => {
+      const kept = Math.round((((await ctx.db.get(row.appointmentId))?.blockedUntil ?? row.end) - row.end) / 60_000);
+      return `${resortLocalParts(row.start).time}–${resortLocalParts(row.end).time}${kept > 0 ? ` +${kept} min` : ''}`;
+    }))).join(', ');
+    refuse('shift_has_appointments', `${dry.conflicts.length} booked appointment(s) would be outside these hours (${times}; +min is time kept free afterwards). Move or cancel them on the calendar first.`, { count: dry.conflicts.length, times });
   }
-  return dry;
+  // Hours only: the reason someone is away stays on the Time off page.
+  const away = (target ?? usual).shifts.length > 0 && (await timeOffByCell(ctx, [staffId], day, day)).size > 0;
+  return { away };
+}
+
+/** The named breaks with the day's own labels: the same times, or the same place in the day when none was added or dropped. */
+function namedBreaks(named: readonly { start: string; end: string }[], now: DayPlan['breaks']) {
+  return [...named].sort((a, b) => a.start.localeCompare(b.start)).map((row, at) => ({
+    ...row, label: (now.find(old => old.start === row.start && old.end === row.end) ?? (named.length === now.length ? now[at] : undefined))?.label ?? 'Break',
+  }));
 }
 
 async function review(ctx: TaskReadCtx, request: typeof args.type) {
   const current = await dayNow(ctx, request.staff_id, request.date);
   const shifts = ranges(request.shifts);
   const { note } = current.plan;
-  const breaks = request.breaks ? ranges(request.breaks).map(row => ({ ...row, label: current.plan.breaks[0]?.label ?? 'Break' })) : current.plan.breaks;
+  const breaks = request.breaks ? namedBreaks(ranges(request.breaks), current.plan.breaks) : current.plan.breaks;
   const next = normalizePlan({ shifts, breaks, ...(note ? { note } : {}) });
   if (samePlan(next, current.plan)) refuse('shift_unchanged', 'Those are already the hours that day.');
-  const dry = await dryRun(ctx, request.staff_id, request.date, current.plan, next);
-  return { ...current, next, warnings: dry.warnings };
+  return { ...current, next, ...await dryRun(ctx, request.staff_id, request.date, current, next) };
 }
 
-/** The person, the day, the hours and breaks (with what they were), and any time off the hours would sit over. */
-function shiftRows(name: string, day: string, from: DayPlan, to: DayPlan, timeOff: readonly string[] = []): [CardRow, ...CardRow[]] {
+/** The person, the day, the hours and breaks (with what they were), and whether the hours would sit over time off. */
+function shiftRows(name: string, day: string, from: DayPlan, to: DayPlan, away = false): [CardRow, ...CardRow[]] {
   return [
     { label: 'staffMember', value: text(name) },
     { label: 'shiftDay', value: date(day) },
     { label: 'shiftHours', value: hoursValue(to), before: hoursValue(from) },
     { label: 'shiftBreaks', value: breaksValue(to), ...(samePlan(from, to) || hours(from.breaks) === hours(to.breaks) ? {} : { before: breaksValue(from) }) },
-    ...(timeOff.length ? [{ label: 'shiftOverTimeOff', value: text(timeOff.join(', ')) } satisfies CardRow] : []),
+    ...(away ? [{ label: 'shiftOverTimeOff', value: choice('awayThen') } satisfies CardRow] : []),
   ];
 }
 
-const expectOf = (staffId: string, day: string, from: DayPlan, to: DayPlan): TaskExpect =>
-  ({ staff: staffId, date: day, from: JSON.stringify(from), to: JSON.stringify(to) });
+const expectOf = (staffId: string, day: string, from: DayPlan, to: DayPlan, away: boolean): TaskExpect =>
+  ({ staff: staffId, date: day, from: JSON.stringify(from), to: JSON.stringify(to), away });
 
 // ---------- Undo ----------
 
@@ -114,8 +126,7 @@ async function reviewStep(ctx: TaskReadCtx, undo: StaffTaskUndo) {
   const current = await dayNow(ctx, step.staffId, step.date);
   if (!samePlan(current.plan, step.made)) refuseChangedSince();
   const to = step.back ?? current.usual;
-  const dry = await dryRun(ctx, step.staffId, step.date, current.plan, step.back);
-  return { step, ...current, to, warnings: dry.warnings };
+  return { step, ...current, to, ...await dryRun(ctx, step.staffId, step.date, current, step.back) };
 }
 
 /** Saves through the roster, which checks the day again in this same transaction. */
@@ -129,7 +140,7 @@ async function save(ctx: Parameters<typeof setCells>[0], email: string, staffId:
 
 const findShifts: StaffReadTool = {
   name: 'find_shifts',
-  description: "One day's hours on the roster. Finds active staff by name (part of it is enough), or lists them with no query. Each: staff_id, name, shifts and breaks as HH:MM-HH:MM (no shifts means off), how many appointments are booked and any time off. Up to 10 people; more true means there are others. No contact details.",
+  description: "One day's hours on the roster. Finds active staff by name (part of it is enough), or lists them with no query. Each: staff_id, name, shifts and breaks as HH:MM-HH:MM (no shifts means off), how many appointments are booked and whether they have time off that day. Up to 10 people; more true means there are others. No contact details.",
   annotations: READ_FLAGS,
   args: v.object({ query: v.optional(v.string()), date: v.optional(v.string()) }),
   toolParameters: {
@@ -150,7 +161,7 @@ const findShifts: StaffReadTool = {
       return {
         staff_id: person._id, name: person.name, shifts: written(plan.shifts), breaks: written(plan.breaks),
         appointments: booked.get(cellKey(person._id, day))?.length ?? 0,
-        time_off: (away.get(cellKey(person._id, day)) ?? []).map(label => scrubValue(label)),
+        time_off: away.has(cellKey(person._id, day)),
       };
     }));
     return { today, date: day, next_day: addDays(day, 1), staff: people, more: found.length > LISTED };
@@ -181,8 +192,8 @@ export const changeShift = defineStaffTask({
   },
   readTools: [findShifts],
   async preview(ctx, _actor, request) {
-    const { person, plan, next, warnings } = await review(ctx, request);
-    return { rows: shiftRows(person.name, request.date, plan, next, warnings.map(row => row.label)), expect: expectOf(person._id, request.date, plan, next) };
+    const { person, plan, next, away } = await review(ctx, request);
+    return { rows: shiftRows(person.name, request.date, plan, next, away), expect: expectOf(person._id, request.date, plan, next, away) };
   },
   async run(ctx, actor, request) {
     const { person, override, plan, next } = await review(readOnlyCtx(ctx), request);
@@ -194,8 +205,8 @@ export const changeShift = defineStaffTask({
   },
   reverse: {
     async preview(ctx, _actor, undo) {
-      const { step, person, plan, to, warnings } = await reviewStep(ctx, undo);
-      return { rows: shiftRows(person.name, step.date, plan, to, warnings.map(row => row.label)), expect: expectOf(step.staffId, step.date, plan, to) };
+      const { step, person, plan, to, away } = await reviewStep(ctx, undo);
+      return { rows: shiftRows(person.name, step.date, plan, to, away), expect: expectOf(step.staffId, step.date, plan, to, away) };
     },
     async run(ctx, actor, undo) {
       const { step, person, override, plan, to } = await reviewStep(readOnlyCtx(ctx), undo);

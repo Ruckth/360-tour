@@ -2982,7 +2982,8 @@
           "roleCashier": "Cashier",
           "noEmailSent": "None. Tell them yourself",
           "invited": "Invited",
-          "dayOff": "Day off"
+          "dayOff": "Day off",
+          "awayThen": "Yes. Guests can’t book then"
         }
       },
       "badges": {
@@ -3174,7 +3175,9 @@
         "team_owner": "That email is an owner’s. Owners aren’t managed from Team.",
         "team_already_member": "This person is already on the team. Change them on the Team page.",
         "team_already_invited": "This person was already invited. Renew or remove the invitation on the Team page.",
-        "team_till_choice": "This person was Visit team, without Checkout. Invite them on the Team page, which asks about Checkout."
+        "team_till_choice": "This person was Visit team, without Checkout. Invite them on the Team page, which asks about Checkout.",
+        "team_email": "This email has characters an address can’t have. Type it again.",
+        "team_branch": "Choose a branch that is still in use."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

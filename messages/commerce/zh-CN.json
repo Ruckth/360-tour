@@ -2982,7 +2982,8 @@
           "roleCashier": "收银员",
           "noEmailSent": "无。请自行告知",
           "invited": "已邀请",
-          "dayOff": "休息"
+          "dayOff": "休息",
+          "awayThen": "有。该时段无法预约"
         }
       },
       "badges": {
@@ -3174,7 +3175,9 @@
         "team_owner": "该邮箱属于所有者。所有者不在团队页面管理。",
         "team_already_member": "此人已在团队中。请在团队页面修改。",
         "team_already_invited": "此人已被邀请。请在团队页面续期或删除邀请。",
-        "team_till_choice": "此人曾在没有收银权限的到访团队。请在团队页面邀请，那里会询问收银权限。"
+        "team_till_choice": "此人曾在没有收银权限的到访团队。请在团队页面邀请，那里会询问收银权限。",
+        "team_email": "此邮箱含有地址中不能使用的字符。请重新输入。",
+        "team_branch": "请选择仍在使用的门店。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

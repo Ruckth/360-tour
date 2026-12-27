@@ -2982,7 +2982,8 @@
           "roleCashier": "Caissier",
           "noEmailSent": "Aucun. Prévenez la personne",
           "invited": "Invité",
-          "dayOff": "Repos"
+          "dayOff": "Repos",
+          "awayThen": "Oui. Pas de réservation à ce moment"
         }
       },
       "badges": {
@@ -3174,7 +3175,9 @@
         "team_owner": "Cet e-mail est celui d’un propriétaire. Les propriétaires ne se gèrent pas dans Équipe.",
         "team_already_member": "Cette personne est déjà dans l’équipe. Modifiez-la sur la page Équipe.",
         "team_already_invited": "Cette personne a déjà été invitée. Renouvelez ou retirez l’invitation sur la page Équipe.",
-        "team_till_choice": "Cette personne était dans l’équipe des visites, sans caisse. Invitez-la depuis la page Équipe, qui pose la question de la caisse."
+        "team_till_choice": "Cette personne était dans l’équipe des visites, sans caisse. Invitez-la depuis la page Équipe, qui pose la question de la caisse.",
+        "team_email": "Cet e-mail contient des caractères non autorisés. Saisissez-le de nouveau.",
+        "team_branch": "Choisissez un établissement encore utilisé."
       },
       "errors": {
         "generic": "Impossible de le faire. Vérifiez la connexion et réessayez."

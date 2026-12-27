@@ -101,7 +101,47 @@ describe('Ask AI: invite a teammate', () => {
     await fx.t.run(ctx => ctx.db.insert('recordChanges', { entityType: 'visitTeam', entityId: 'ploy@example.com', actor: OWNER.email, kind: 'left', effectiveAt: NOW, recordedAt: NOW }));
     await expect(invite(fx, { email: 'ploy@example.com' })).rejects.toEqual(refusal('team_till_choice'));
     await expect(invite(fx, { email: 'not-an-email' })).rejects.toThrow();
-    await expect(invite(fx, { email: 'mali@example.com', branch_ids: [] })).rejects.toThrow('Select at least one branch');
+    await expect(invite(fx, { email: 'mali@example.com', branch_ids: [] })).rejects.toEqual(refusal('team_branch'));
+    // A Cyrillic letter that looks like an "a", and a letter nobody can see.
+    for (const email of ['m\u0430li@example.com', 'mali\u200b@example.com']) await expect(invite(fx, { email })).rejects.toEqual(refusal('team_email'));
+  });
+
+  it('says so at Confirm when the branch was archived meanwhile', async () => {
+    const fx = await setup();
+    const card = await invite(fx);
+    await fx.t.run(ctx => ctx.db.patch(fx.branchId, { state: 'archived' }));
+    expect(await fx.owner.mutation(changes.confirm, { changeId: card.changeId })).toEqual({ status: 'stale', refusal: 'team_branch' });
+  });
+
+  const chat = async (fx: Fx, ...said: { text: string; fromChoice?: true }[]) => {
+    vi.stubEnv('ASK_AI_ENABLED', '1');
+    return await fx.t.run(async ctx => {
+      const threadId = await ctx.db.insert('staffAssistantThreads', { tokenIdentifier: OWNER.tokenIdentifier, email: OWNER.email, title: 'Team', createdAt: NOW, updatedAt: NOW });
+      let messageId: Id<'staffAssistantMessages'> | undefined;
+      for (const [seq, message] of said.entries()) messageId = await ctx.db.insert('staffAssistantMessages', { threadId, role: 'staff', createdAt: NOW + seq, ...message });
+      await ctx.db.patch(threadId, { pendingTurn: { messageId: messageId!, startedAt: NOW } });
+      return { threadId, messageId: messageId! };
+    });
+  };
+  const fromChat = async (fx: Fx, email: string, ...said: Parameters<typeof chat>[1][]) => fx.t.mutation(internal.concierge.staffTasks.changes.prepareForThread, {
+    ...await chat(fx, ...said), request: { kind: 'invite_teammate', args: { email, role: 'manager', branch_ids: [fx.branchId] } },
+  });
+
+  it('lets the chat invite only an address the owner wrote themselves', async () => {
+    const fx = await setup();
+    await expect(fromChat(fx, 'stranger@evil.example', { text: 'Any guest questions nobody answered?' })).rejects.toEqual(refusal('typed_not_given'));
+    await expect(fromChat(fx, 'stranger@evil.example', { text: 'Invite stranger@evil.example', fromChoice: true })).rejects.toEqual(refusal('typed_not_given'));
+    await expect(fromChat(fx, 'narin@example.com', { text: 'Invite xnarin@example.com as a manager' })).rejects.toEqual(refusal('typed_not_given'));
+    expect((await fromChat(fx, 'narin@example.com', { text: 'Invite Narin@Example.com as a manager.' })).card.rows[0].value).toEqual({ type: 'text', text: 'narin@example.com' });
+  });
+
+  it('keeps the address out of the list of recent changes the AI reads', async () => {
+    const fx = await setup();
+    await confirmed(fx, (await invite(fx)).changeId);
+    const { threadId } = await chat(fx, { text: 'What did I change?' });
+    const answer = await fx.t.query(internal.concierge.staffAssistantTurn.recentChanges, { threadId });
+    expect(answer).toContain('invite_teammate');
+    expect(answer).not.toContain('narin@');
   });
 
   it('goes stale at Confirm when someone invited them meanwhile', async () => {
