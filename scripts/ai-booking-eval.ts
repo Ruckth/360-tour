@@ -13,7 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import {
-  comingWeekday, compareReports, formatComparison, formatSummary, stayInMonth, summarize, toolFailure,
+  comingWeekday, compareReports, formatComparison, formatSummary, HOST_CONTACT, refusedAnswer, stayInMonth, summarize, toolFailure,
   type EvalReport, type EvalStay, type TurnRecord,
 } from "./lib/ai-booking-eval-core.ts";
 import {
@@ -21,7 +21,7 @@ import {
 } from "./lib/ai-eval-run.ts";
 
 type Trace = { name: string; args: Record<string, unknown>; result: string };
-type TurnResult = { response: string; model: string; toolTrace: Trace[]; ms: number; modelRequests: number; aiCalls: AiCall[] };
+type TurnResult = { response: string; model: string; toolTrace: Trace[]; ms: number; modelRequests: number; refused: string | null; aiCalls: AiCall[] };
 type Booking = {
   _id: string;
   guestName: string;
@@ -154,8 +154,6 @@ const stays = {
   yesKorean: stayInMonth(NOW, 5, 22, 2),
 } satisfies Record<string, EvalStay>;
 const monthDay = (stay: EvalStay) => stay.en.split(" to ")[0];
-
-const HOST_CONTACT = /host|staff|team|contact|เจ้าหน้าที่|ติดต่อ|담당자|문의|호스트|직원/i;
 
 /** The same question in each language, each its own scenario. */
 function inLanguages(name: string, type: string, say: { en: string; th: string; ko: string }, turn: Omit<Turn, "say">): Scenario[] {
@@ -538,7 +536,8 @@ function runScenario(scenario: Scenario, run: number, budget: Budget) {
       }
       const checkError = turn.check?.(result);
       if (checkError) failures.push(`${prefix}: ${checkError}`);
-      // An answer refused, cut off or never given is a failed turn, also when the sentence shown instead happens to pass the checks.
+      const refused = refusedAnswer(result);
+      if (refused) failures.push(`${prefix}: ${refused}`);
       failures.push(...brokenAnswers(result.aiCalls).map(stop => `${prefix}: ${stop}`));
       Object.assign(records[index], {
         passed: failures.length === before, why: failures.slice(before), ms: result.ms, rounds: result.modelRequests, tools: called.length, ...spendOfCase(result.aiCalls),

@@ -54,6 +54,13 @@ export function toolFailure(result: string): string | null {
   return error || ok === false ? String(error ?? "ok: false").slice(0, 160) : null;
 }
 
+/** The guest got the app's plain sentence instead of the AI's answer: a failed turn, also when that sentence happens to pass the checks. */
+export const refusedAnswer = ({ model, refused }: { model: string; refused: string | null }): string | null =>
+  model === "tool_fallback" || refused ? `the app refused the answer (${refused ?? "no reason given"})` : null;
+
+/** Points the guest to a person: the host, the team, or the host's WhatsApp. */
+export const HOST_CONTACT = /host|staff|team|contact|whatsapp|เจ้าหน้าที่|เจ้าของ|โฮสต์|ทีมงาน|พนักงาน|ติดต่อ|담당자|문의|호스트|직원/i;
+
 /** Nearest-rank percentile; null when there is nothing to rank. */
 export function percentile(values: readonly number[], p: number): number | null {
   if (!values.length) return null;
