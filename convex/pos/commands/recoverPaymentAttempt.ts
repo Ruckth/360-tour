@@ -50,7 +50,7 @@ async function recoveryQuote(
   const lines = await readPaymentLines(ctx, order, { allowEmpty: true });
   const sellsAt = orderSellingBranch(order);
   const branch = review.vouchers.length ? sellsAt ?? (await defaultPaymentBranch(ctx))._id : undefined;
-  const vouchers = await availableRecoveryVouchers(ctx, review.vouchers, branch, now);
+  const vouchers = await availableRecoveryVouchers(ctx, order, review.vouchers, branch, now);
   const due = orderTotals(lines).due;
   const keptAmount = kept.reduce((sum, tender) => sum + tender.amount, 0);
   const giftAmount = vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);

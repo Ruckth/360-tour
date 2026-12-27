@@ -16,7 +16,7 @@ export const clearOrder = staffMutation({
 		const lines = await orderLines(ctx, order._id);
 		for (const line of lines) if (line.retailRange) await releaseDraftRange(ctx, line, admin.email);
 		for (const line of lines) await ctx.db.delete(line._id);
-		await ctx.db.patch(order._id, { promotion: undefined });
+		await ctx.db.patch(order._id, { promotion: undefined, enteredVouchers: undefined });
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: Date.now(), actor: admin.email, kind: 'cleared' });
 		await refreshOrder(ctx, order._id);
 		// The removed rows, so the history shows what was cleared (restoring them is the discard/restore task).

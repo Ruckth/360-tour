@@ -1,4 +1,7 @@
+import { addDays, isCalendarDate } from '../dates';
+import { resortDay, resortMidnight, resortTodayIso } from '../time';
 import { COMMERCE_LIMITS } from './caps';
+import { blocksVoucherSpend, type CommerceLine } from './eligibility';
 
 /** What a gift voucher may be: its amount in satang, its days, its name, and how many products can be on sale at once. */
 export const VOUCHER_SALE = { min: 100_00, max: 20_000_00, maxDays: 3650, nameMax: 80, onSale: 24, products: 100 } as const;
@@ -30,3 +33,20 @@ export function voucherUse<Id extends string>(entered: readonly EnteredVoucher<I
     return goodwill + paid ? [{ voucherId, paid, goodwill }] : [];
   });
 }
+
+/** Why a bill can't take a voucher, or null: it holds a stay, or it sells voucher value itself. */
+export function voucherBlock(lines: readonly CommerceLine[], bookingId?: string | null): 'roomStay' | 'sellsVoucherValue' | null {
+  const blocked = lines.filter(blocksVoucherSpend);
+  if (bookingId || blocked.some(line => line.kind !== 'voucher' && !line.issuesVoucher)) return 'roomStay';
+  return blocked.length ? 'sellsVoucherValue' : null;
+}
+
+/** The stored end for a last usable day (YYYY-MM-DD, until 23:59 Bangkok), or null when that isn't a day a voucher can end on. */
+export function voucherEnd(lastDay: string, now: number): number | null {
+  const today = resortTodayIso(now);
+  return isCalendarDate(lastDay) && lastDay >= today && lastDay <= addDays(today, VOUCHER_SALE.maxDays) ? resortMidnight(addDays(lastDay, 1)) : null;
+}
+
+/** The end after a pause: moved by the days it was paused (Bangkok), so it stays at midnight. */
+export const endAfterPause = (expiresAt: number, startedAt: number, now: number) =>
+  expiresAt + Math.max(0, resortDay(now) - resortDay(startedAt));

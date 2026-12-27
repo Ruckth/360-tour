@@ -10,6 +10,7 @@ import { correctedTender } from '../../shared/financeValidators';
 import { prepareRecollectionTakeBack, readRecollectionTarget, readTakeBackLots } from '../private/handoverCustody';
 import { readOrderProjection } from '../private/orderLifecycle';
 import { prepareAmendOrderPayment } from '../private/paymentCorrections';
+import { amountInput, lastDayInput, nameInput, voucherWriter } from '../private/voucherEdits';
 import { assertNoOpenReturn } from '../private/returnGuards';
 import { returnLotAllocation, returnLotOption } from '../validators';
 import { canReadCheckoutOrder } from '../private/checkoutAccess';
@@ -35,7 +36,9 @@ function refuse(code: string, message: string): never {
 }
 
 const writer: AdjustmentWriter = {
-  assertScope: async (ctx, actor, { target, kind, input, reasonCode }) => {
+  assertScope: async (ctx, actor, command) => {
+    if (command.target.targetType === 'voucher') return await voucherWriter.assertScope(ctx, actor, command);
+    const { target, kind, input, reasonCode } = command;
     if (reasonCode && !editReasons.some(reason => reason === reasonCode)) {
       refuse('INVALID_ADJUSTMENT_REASON', 'Choose an edit reason from the list.');
     }
@@ -64,7 +67,9 @@ const writer: AdjustmentWriter = {
     }
     refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
   },
-  prepare: async (ctx, actor, { target, kind, input, reasonCode, reasonText }) => {
+  prepare: async (ctx, actor, command) => {
+    if (command.target.targetType === 'voucher') return await voucherWriter.prepare(ctx, actor, command);
+    const { target, kind, input, reasonCode, reasonText } = command;
     if (target.targetType === 'order' && validate(paymentInput, input)) {
       const order = await readOrderProjection(ctx, () => ctx.db.get(target.targetId));
       if (!order || !orderAllows('receipt', order.status)) refuse('ADJUSTMENT_ORDER_NOT_PAID', 'Only a paid order can be corrected.');
@@ -125,7 +130,7 @@ export const takeBackLots = staffQuery({
 export const adjust = staffMutation({
   capability: 'checkout',
   args: {
-    target: adjustmentTarget, kind: adjustmentKind, input: v.union(paymentInput, takeBackInput, serviceInput, propertyInput),
+    target: adjustmentTarget, kind: adjustmentKind, input: v.union(paymentInput, takeBackInput, serviceInput, propertyInput, nameInput, lastDayInput, amountInput),
     expectedRevision: v.number(), clientKey: v.string(), reasonCode: v.optional(v.string()), reasonText: v.optional(v.string()),
   },
   returns: v.union(applied, v.object({

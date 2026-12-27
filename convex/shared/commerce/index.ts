@@ -31,7 +31,9 @@ export {
   pointsExpireOn, refundDueOn, splitPointsSpend, type BenefitState, type CommerceSettings,
 } from './settings';
 export { lastUsableAt } from './validity';
-export { isVoucherAmount, isVoucherDays, VOUCHER_SALE, voucherUse, WRONG_CODES, type EnteredVoucher } from './vouchers';
+export {
+  endAfterPause, isVoucherAmount, isVoucherDays, VOUCHER_SALE, voucherBlock, voucherEnd, voucherUse, WRONG_CODES, type EnteredVoucher,
+} from './vouchers';
 export { addIssuingOrder, isCredit } from './credit';
 export { freezePackageVatBases, freezeRowVatBase, receiptVat, type FrozenVatBase, type ReceiptVatInput } from './vat';
 export {
