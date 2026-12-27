@@ -347,7 +347,9 @@ export async function stillRight(ctx: Read, job: Job, now: number): Promise<Cove
 		if (!appointment) return null;
 		if (!isAppointmentNews(message)) return lead && !sameGuest(appointment, lead) || await appointmentBlocker(ctx, message, item.at, appointment, now) ? null : { ...item, appointment };
 		if (item.who && !isSamePerson(item.who, guestMarks(appointment))) return null;
-		const { news, refusal, told } = await newsOf(ctx, appointment, now, { except: job._id }), own = (job.told ?? []).filter(({ id }) => id === item.id).map((given) => given.told);
+		const { news, refusal, told } = await newsOf(ctx, appointment, now, { except: job._id });
+		// When it said so itself, if an app was asked, or staff.
+		const own = (job.told ?? []).filter(({ id, by, heard }) => id === item.id && (heard !== undefined || by !== undefined && counts(job.tries[by]))).map((given) => given.told);
 		return !refusal && news?.message === message && news.start === item.at && (!own.length || told <= Math.max(...own)) ? { ...item, appointment } : null;
 	}));
 	return rows.filter((row) => row !== null);
@@ -372,12 +374,14 @@ async function appointmentJobRefusal(ctx: Read, job: Job, now: number): Promise<
 	return job.last !== undefined && now > job.last ? 'too_late' : null;
 }
 
-/** Whether a "booked" puts right what this guest was told before, or should have been: no app takes it, and staff tell them. */
+/** Whether this guest was told something else of an appointment before, or was to be. */
+const toldElse = async (ctx: Read, { id, at, who = [] }: Cover, now: number, except?: Id<'notificationJobs'>) =>
+	(await tellings(ctx, id, now, except)).some((item) => isSamePerson(item.who ?? [], who) && !(item.on && item.at === at));
+
+/** Whether a "booked" puts right what was said before. The guest can't know that from booking it, so with no app to say it staff do. */
 export async function correctsEarlier(ctx: Read, job: Job, now: number): Promise<boolean> {
 	if (job.message !== 'booked') return false;
-	for (const { id, at, who = [] } of job.covers ?? []) {
-		if ((await tellings(ctx, id, now, job._id)).some((item) => isSamePerson(item.who ?? [], who) && !(item.on && item.at === at))) return true;
-	}
+	for (const item of job.covers ?? []) if (await toldElse(ctx, item, now, job._id)) return true;
 	return false;
 }
 
@@ -396,10 +400,11 @@ const asReached = async (ctx: Read, told: readonly Told[], by: number) => await 
 	return isSamePerson(item.who ?? [], who) ? { ...item, who } : item;
 }));
 
-/** They booked it themselves, so with no message to say so they still know: as written down here, unless they heard of it before. */
+/** They booked it themselves, so with no message to say so they still know: as written down here, unless they were told something else before. */
 export async function noteKnown(ctx: MutationCtx, jobId: Id<'notificationJobs'>, covers: readonly Cover[], now: number) {
-	const heard = await Promise.all(covers.map(async ({ id, who = [] }) => (await tellings(ctx, id, now)).some((item) => item.heard && isSamePerson(item.who ?? [], who))));
-	await noteTold(ctx, jobId, covers.filter((_, index) => !heard[index]), now);
+	const known = [];
+	for (const item of covers) if (!await toldElse(ctx, item, now)) known.push(item);
+	await noteTold(ctx, jobId, known, now);
 }
 
 /**
@@ -407,7 +412,7 @@ export async function noteKnown(ctx: MutationCtx, jobId: Id<'notificationJobs'>,
  * another event before it goes only starts its wait again.
  */
 async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appointment: Appointment, now: number, wait: number, knew?: Told) {
-	const jobs = await subjectJobs(ctx, 'appointment', appointment._id), { news, refusal, heard, sending } = await newsOf(ctx, appointment, now, { knew });
+	const jobs = await subjectJobs(ctx, 'appointment', appointment._id), { news, refusal, sending } = await newsOf(ctx, appointment, now, { knew }), own = { id: appointment._id, who: guestMarks(appointment) };
 	// While a message is on its way nothing is settled: whatever comes of it, the look decides afterwards.
 	const what = news && (!refusal || sending) ? { message: news.message, version: String(news.start), last: news.start } : null;
 	// Never later than a minute before the start.
@@ -420,15 +425,16 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 		if (due < waiting.nextAt) await scheduleStep(ctx, waiting._id, due, now);
 		return;
 	}
-	// Nothing goes: the owner sends no confirmation, so they know of it from booking it; or nothing is new, and only what they knew is kept.
+	// Nothing goes: the owner sends no confirmation, and they know of it from booking it; or nothing is new, and only what they knew is kept.
 	const says = what ?? (knew && refusal !== 'erased' ? { message: 'booked' as const, version: String(knew.at), last: knew.at } : null);
-	const silent = !what ? refusal : !sending && what.message === 'booked' && row.config.messages.booked?.on === false ? 'off' : null;
+	const unsaid = what?.message === 'booked' && row.config.messages.booked?.on === false && !sending && !await toldElse(ctx, { ...own, at: what.last }, now);
+	const silent = !what ? refusal : unsaid ? 'off' : null;
 	if (!says || !hasContact(appointment)) return;
 	const { message, version, last } = says;
 	const revision = String(appointment.revision ?? 0), key = jobKey(message, 'appointment', appointment._id, 0, wait ? revision : `${revision}-${jobs.length}`);
 	if (await jobByKey(ctx, key)) return;
 	const stay = await appointmentStay(ctx, appointment), due = Math.min(now + wait, soonest);
-	const told = [...(knew ? [knew] : []), ...(silent === 'off' && !heard ? [{ id: appointment._id, on: true, at: last, who: guestMarks(appointment), told: now }] : [])];
+	const told = [...(knew ? [knew] : []), ...(unsaid ? [{ ...own, on: true, at: last, told: now }] : [])];
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, version, last, audience: 'guest', subjectType: 'appointment', subjectId: appointment._id,
 		person: personOf({ ...appointment, customerId: appointmentCustomer(appointment, stay) }, `appointment:${appointment._id}`),

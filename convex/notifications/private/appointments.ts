@@ -4,7 +4,7 @@ import { getGuestPolicy } from '../../settings/model';
 import { isAirportRide } from '../../visits/model';
 import { addDaysIso } from '../../shared/dates';
 import type { GuestPolicy } from '../../shared/guestPolicy';
-import { GATHER_MAX_MS, guestMarks, hasContact, isBooked, resortDayOf, sameGuest, wasVisited } from '../../shared/notifications/appointment';
+import { GATHER_MAX_MS, guestMarks, hasContact, isBooked, isSamePerson, resortDayOf, sameGuest, wasVisited } from '../../shared/notifications/appointment';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
 import { schedule, type Happening, type Row } from '../../shared/notifications/rules';
 import { messageRules, timingRules, type NotificationConfig } from '../../shared/notifications/types';
@@ -83,6 +83,12 @@ async function looksAt(ctx: QueryCtx, id: Appointment['_id']): Promise<{ own: Jo
 	return found.filter((item) => item !== null);
 }
 
+/** Ends an appointment's own job as listed by this one. What the job that listed it before may have told of it stays with it. */
+async function carry(ctx: MutationCtx, own: Job, before: Job | null, job: Job, now: number) {
+	const kept = before && before._id !== own._id ? (before.told ?? []).filter((item) => item.id === own.subjectId && item.heard).map(({ id, on, at, who, told }) => ({ id, on, at, told, ...(who ? { who } : {}) })) : [];
+	await ctx.db.patch(own._id, { state: 'skipped', reason: 'together', carrier: job._id, nextAt: now, ...(kept.length ? { told: [...own.told ?? [], ...kept] } : {}) });
+}
+
 /** What comes of a look now: it waits, there is nothing to send and why, or the job with what it says. */
 type Decision = { wait: number } | { stop: string; job: Job } | { job: Job };
 
@@ -109,8 +115,9 @@ export async function decide(ctx: MutationCtx, job: Job, config: NotificationCon
 	const own = { id: lead._id, at: news.start, who: guestMarks(lead) }, stay = await appointmentStay(ctx, lead);
 	const said = { message: news.message, version: String(news.start), person: personOf({ ...lead, customerId: appointmentCustomer(lead, stay) }, `appointment:${lead._id}`) };
 	if (refusal || !config.messages[news.message].on) {
+		const decided = await says({ ...said, covers: [own], last: own.at });
 		if (!refusal && news.message === 'booked') await noteKnown(ctx, job._id, [own], now);
-		return { stop: refusal ?? 'off', job: await says({ ...said, covers: [own], last: own.at }) };
+		return { stop: refusal ?? 'off', job: decided };
 	}
 
 	const others = [];
@@ -133,7 +140,7 @@ export async function decide(ctx: MutationCtx, job: Job, config: NotificationCon
 	const covers = [own, ...group.map((item) => ({ id: item.row._id, at: item.at, who: guestMarks(item.row) }))].sort((a, b) => a.at - b.at), also: Appointment['_id'][] = [];
 	for (const { own: theirs, look } of [...await looksAt(ctx, lead._id), ...group.flatMap((item) => item.looks)]) {
 		if (theirs._id === job._id) continue;
-		await ctx.db.patch(theirs._id, { state: 'skipped', reason: 'together', carrier: job._id, nextAt: now });
+		await carry(ctx, theirs, look, job, now);
 		if (theirs._id === look._id) also.push(...(look.covers ?? []).map((item) => item.id));
 	}
 	const decided = await says({ ...said, covers, last: covers[covers.length - 1].at }, also);
@@ -195,7 +202,7 @@ export async function wasReminded(ctx: QueryCtx, job: Job): Promise<boolean> {
 	const ids = job.covers?.map((item) => item.id) ?? (await daysAppointments(ctx, lead)).filter(isBooked).map((row) => row._id);
 	for (const id of ids) {
 		const row = await ctx.db.get(id);
-		if (!row || !(await tellings(ctx, id, Date.now(), job._id)).some((item) => item.message === 'remind' && item.at === row.start && item.heard && !item.sending)) return false;
+		if (!row || !(await tellings(ctx, id, Date.now(), job._id)).some((item) => item.message === 'remind' && item.at === row.start && item.heard && !item.sending && isSamePerson(item.who ?? [], guestMarks(row)))) return false;
 	}
 	return true;
 }
@@ -205,9 +212,9 @@ async function takeAlong(ctx: MutationCtx, job: Job, row: Appointment, now: numb
 	const message = job.message, key = jobKey(message, 'appointment', row._id, timeOf(job), String(row.start));
 	const own = await jobByKey(ctx, key);
 	if (own) {
-		const before = own.carrier && await ctx.db.get(own.carrier);
+		const before = own.carrier ? await ctx.db.get(own.carrier) : null;
 		const left = own.reason === 'together' && !(before && wasTried(before)), untouched = (own.state === 'due' || own.state === 'held') && !own.tries.length;
-		if (untouched || opensAgain(own) || left) await ctx.db.patch(own._id, { state: 'skipped', reason: 'together', carrier: job._id, nextAt: now });
+		if (untouched || opensAgain(own) || left) await carry(ctx, own, before, job, now);
 		return;
 	}
 	await ctx.db.insert('notificationJobs', {

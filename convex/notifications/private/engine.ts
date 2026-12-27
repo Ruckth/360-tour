@@ -65,7 +65,8 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	if (came !== 'failed') return await endJob(ctx, job, { state: came, tries: job.tries }, now);
 	// It was due, and the guest never heard of it: someone has to tell them.
-	const contact = (reason === 'too_late' || reason === 'unreached') && await asksStaff(ctx, job, now) ? await contactTime(ctx, job, now) : null;
+	const missed = reason === 'too_late' || reason === 'unreached' ? await asksStaff(ctx, job, now) : reason === 'off' && await correctsEarlier(ctx, job, now);
+	const contact = missed ? await contactTime(ctx, job, now) : null;
 	await endJob(ctx, job, { ...(contact === null ? { state: 'skipped' } : { state: 'failed', contactAt: contact }), reason, tries: job.tries }, now);
 	// What it lists has changed since an app was asked, or still has to be told: each gets a look (one that never asked an app had it in `decide`).
 	if (isAppointmentNews(job.message) && wasTried(job) && reason !== 'stopped') await lookAgain(ctx, (job.covers ?? []).map((item) => item.id), now);

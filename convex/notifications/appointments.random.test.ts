@@ -10,7 +10,7 @@ import { DAY_MS } from '../shared/time';
 /**
  * Whatever staff do and however the email provider answers, each guest ends up knowing how their appointments are.
  * Every run is a random row of steps, judged only by what reached the guests and what staff see on their lists:
- * (a) at the end each guest last heard how it is, or staff have it on a list, or it is too late, off or unpaid;
+ * (a) at the end each guest last heard how it is, or staff have it on a list, or it is too late, or its deposit is open;
  * (b) no message says what they knew already, or anything but what is due; (c) nothing is called off that they never
  * heard of; (d) no message shows another guest's name, visit, time or price; (e) no list asks staff to say what is not so.
  *
@@ -44,7 +44,7 @@ const isSame = (a: Marks, b: Marks) => !(a.customer && b.customer && a.customer 
 /** What a guest knows of an appointment from one moment on: on at this start, or off. */
 type Fact = { on: boolean; at: number; marks: Marks };
 type Kind = 'booked' | 'moved' | 'dropped' | 'remind';
-type Visit = { id: Id<'appointments'>; revision: number; service: string; price: string; name: string; marks: Marks; status: string; start: number; unpaid: boolean; facts: Fact[] };
+type Visit = { id: Id<'appointments'>; revision: number; service: string; price: string; name: string; marks: Marks; status: string; start: number; offSince: number; unpaid: boolean; facts: Fact[] };
 
 const SERVICES = [['Herbal massage', 111_100], ['Stone massage', 444_400], ['Foot massage', 222_200], ['Aroma massage', 333_300]] as const;
 const DEPOSIT = 'Stone massage';
@@ -73,11 +73,15 @@ async function newWorld() {
 /** One run. Returns what went wrong, with every step, and counts which exceptions applied. */
 async function run(world: World, seed: number, begin: number, met: Map<string, number>) {
 	const log: string[] = [], wrong: string[] = [];
+	// The test server only writes it down when a scheduled step throws.
+	const thrown = vi.spyOn(console, 'error').mockImplementation(() => {});
 	try {
 		await steps(world, seed, begin, met, log, wrong);
 	} catch (error) {
 		wrong.push(String(error));
 	}
+	for (const [text, error] of thrown.mock.calls) if (String(text).includes('scheduled function')) wrong.push(`a step threw: ${String(error)}`);
+	thrown.mockRestore();
 	if (process.env.NEWS_LOG) {
 		if (wrong.length) log.push(...(await world.jobs()).map(({ _id, message, state, reason, subjectId, covers, told, tries, carrier }) => JSON.stringify({ _id, message, state, reason, subjectId, covers, told, tries, carrier })));
 		process.stderr.write(`seed ${seed}\n  ${log.join('\n  ')}\n`);
@@ -105,12 +109,12 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 	async function look() {
 		const { rows, off } = await t.run(async (ctx) => ({
 			rows: await Promise.all(visits.map((visit) => ctx.db.get(visit.id))),
-			off: (await ctx.db.query('notificationJobs').collect()).filter((job) => job.message === 'booked' && job.reason === 'off').map((job) => ({ job: job._id, id: job.subjectId })),
+			off: (await ctx.db.query('notificationJobs').collect()).filter((job) => job.message === 'booked' && job.state === 'skipped' && job.reason === 'off').map((job) => ({ job: job._id, id: job.subjectId })),
 		}));
 		for (const [index, visit] of visits.entries()) {
 			const row = rows[index]!;
 			Object.assign(visit, {
-				revision: row.revision ?? 0, name: row.guestName, status: row.status, start: row.start, unpaid: row.rangeOffer !== undefined && row.amountPaid === 0,
+				revision: row.revision ?? 0, name: row.guestName, status: row.status, start: row.start, offSince: row.cancelledAt ?? 0, unpaid: row.rangeOffer !== undefined && row.amountPaid === 0,
 				marks: { customer: row.attendeeId, phone: row.guestPhone.replace(/\D/g, ''), email: row.guestEmail ?? '' },
 			});
 		}
@@ -172,7 +176,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		await command(`book ${service} ${clock(at)}`, async () => {
 			const same = visits.find((visit) => visit.status === 'booked' && visit.start === at);
 			const { appointmentId } = await admin.mutation(commands.createAppointment.createAppointment, { serviceId: services[index], staffId: same ? otherStaffId : pick([staffId, otherStaffId]), start: at, ...people.guest });
-			visits.push({ id: appointmentId, revision: 0, service, price: money(price), name: '', marks: { phone: '', email: '' }, status: '', start: 0, unpaid: false, facts: [] });
+			visits.push({ id: appointmentId, revision: 0, service, price: money(price), name: '', marks: { phone: '', email: '' }, status: '', start: 0, offSince: 0, unpaid: false, facts: [] });
 		});
 		if (service === DEPOSIT && visits.length > index && chance(0.8)) await pay(visits[index]);
 		return true;
@@ -251,14 +255,12 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 			const visit = visits.find((item) => item.id === id)!;
 			if (kind === 'dropped' ? !off(visit) : off(visit) || visit.start !== at) fail(`(e) staff are asked to say "${kind}" ${clock(at)} of ${visit.service}`);
 		}
-		const bookedOff = (await world.settings()).config.messages.booked!.on === false;
 		for (const visit of visits) {
 			const due = news(heard(visit), { on: visit.status !== 'cancelled', start: visit.start });
 			if (!due) continue;
 			const why = [...toCall, ...toResend].some((item) => item.id === visit.id && item.kind === due.kind && item.at === due.at) ? 'on the staff list'
-				: due.at <= over ? 'too late'
-				: visit.unpaid && visit.status !== 'cancelled' ? 'waits for its deposit'
-				: due.kind === 'booked' && bookedOff ? '"booked" is off' : null;
+				: due.at <= Math.max(over, visit.offSince) ? 'too late'
+				: visit.unpaid && visit.status !== 'cancelled' ? 'waits for its deposit' : null;
 			if (why) { met.set(why, (met.get(why) ?? 0) + 1); note(`${visit.service}: "${due.kind}" is missing, ${why}`); }
 			else fail(`(a) ${visit.service}: the guest never heard "${due.kind}" ${clock(due.at)}`);
 		}

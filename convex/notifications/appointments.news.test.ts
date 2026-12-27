@@ -149,6 +149,18 @@ describe('who never got a message but knows of the booking', () => {
 		expect(heard()).toEqual(['cancelled 14:00']);
 	});
 
+	it('told that it is off, and it is on again while "booked" is switched off: staff tell them', async () => {
+		const { t, desk, cancel, restore, gathered, heard, toCall } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await cancel(id);
+		await gathered();
+		await t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, { config: config({ booked: { on: false } }) }); });
+		await restore(id);
+		await gathered();
+		expect([heard(), await toCall()]).toEqual([['booked 14:00', 'cancelled 14:00'], ['booked off: 14:00']]);
+	});
+
 	it('no app took the confirmation: staff tell them that it is off, once', async () => {
 		const { desk, move, cancel, provider, gathered, heard, toCall } = await world({});
 		const id = await desk(2, '14:00');
@@ -160,6 +172,52 @@ describe('who never got a message but knows of the booking', () => {
 		await move(id, 2, '16:00');
 		await gathered();
 		expect([heard(), await toCall()]).toEqual([[], ['dropped unreached: 14:00']]);
+	});
+});
+
+describe('what staff do counts too', () => {
+	it('staff told them of the new time: a cancellation after it names that one', async () => {
+		const { admin, desk, move, cancel, settle, provider, gathered, heard, toCall } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		provider.does = 'refuse';
+		await move(id, 2, '16:00');
+		await gathered();
+		provider.does = 'accept';
+		expect(await toCall()).toEqual(['moved no app: 16:00']);
+		const { failed } = await admin.query(api.notifications.admin.problems, { seenOn });
+		await admin.mutation(api.notifications.admin.contacted, { id: failed[0].id });
+		await settle();
+		await cancel(id);
+		await gathered();
+		expect([heard(), await toCall()]).toEqual([['booked 14:00', 'cancelled 16:00'], []]);
+	});
+
+	it('they let a held confirmation go: the guest knows of the booking, and hears that it is off', async () => {
+		const { admin, desk, cancel, pause, resume, settle, gathered, heard } = await world({});
+		await pause();
+		const id = await desk(2, '14:00');
+		await gathered();
+		const { held } = await admin.query(api.notifications.admin.problems, { seenOn });
+		await admin.mutation(api.notifications.admin.decideHeld, { ids: held.map((row) => row.id), send: false });
+		await settle();
+		await resume();
+		await cancel(id);
+		await gathered();
+		expect(heard()).toEqual(['cancelled 14:00']);
+	});
+
+	it('a guest with only a phone is on their list for what changes, not for the booking', async () => {
+		const { desk, move, cancel, gathered, heard, toCall } = await world({});
+		const id = await desk(2, '14:00', { guestEmail: undefined });
+		await gathered();
+		expect(await toCall()).toEqual([]);
+		await move(id, 2, '16:00');
+		await gathered();
+		expect(await toCall()).toEqual(['moved no app: 16:00']);
+		await cancel(id);
+		await gathered();
+		expect([heard(), await toCall()]).toEqual([[], ['dropped no app: 14:00']]);
 	});
 });
 
