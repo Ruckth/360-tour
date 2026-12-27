@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Search, Ticket, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useId, useState, type FormEvent } from "react";
+import { HowTo } from "@/components/admin/how-to/HowTo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,7 +66,10 @@ export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: I
     <section aria-label={t("kinds.vouchers")} className="grid max-w-3xl gap-4 pt-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase"><Ticket aria-hidden strokeWidth={1.5} className="size-5 text-gold-text" />{t("kinds.vouchers")}</h3>
-        <Button type="button" variant="outline" className="h-11" onClick={() => setChecking(true)}><Search aria-hidden className="size-4" />{t("vouchers.checkBalance")}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <HowTo page="/admin/checkout" />
+          <Button type="button" variant="outline" className="h-11" onClick={() => setChecking(true)}><Search aria-hidden className="size-4" />{t("vouchers.checkBalance")}</Button>
+        </div>
       </div>
       <form onSubmit={(event) => void submit(event)} className="grid gap-4">
         <div className="grid gap-2.5 @min-[34rem]:grid-cols-2 @min-[52rem]:grid-cols-3">

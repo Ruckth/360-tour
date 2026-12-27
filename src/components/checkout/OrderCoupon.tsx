@@ -1,7 +1,7 @@
 import { ChevronRight, TicketPercent, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatMoney } from "@/shared/format";
-import { CouponChip } from "@/components/admin/marketing/MarketingBits";
+import { CouponChip } from "@/components/admin/marketing/CouponChip";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";

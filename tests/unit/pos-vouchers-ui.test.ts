@@ -35,8 +35,8 @@ const button = (name: string) => buttons().find((item) => (item.getAttribute("ar
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await vi.advanceTimersByTimeAsync(50); }); };
 const tap = async (name: string) => {
   await settle();
-  // A chunk or a write can need longer than that on a busy machine.
-  for (let i = 0; i < 20 && !button(name); i++) await settle();
+  // A part that is still loading, or a write, can need longer than that on a busy machine.
+  for (let i = 0; i < 20 && !button(name); i++) { await act(() => vi.dynamicImportSettled()); await settle(); }
   const target = button(name);
   expect(target, `${name} in: ${text()}`).toBeTruthy();
   expect(target!.disabled, `${name} enabled`).toBe(false);
