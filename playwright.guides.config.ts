@@ -19,7 +19,8 @@ export default defineConfig({
   // Only a hang should fail here. A step at a reader's pace takes 3 to 4 s, and longer when a crowded runner draws slowly.
   timeout: process.env.CI ? 60_000 : 30_000,
   expect: { timeout: process.env.CI ? 15_000 : 5_000 },
-  use: { baseURL: `http://127.0.0.1:${port}`, trace: "retain-on-failure", screenshot: "only-on-failure" },
+  // Never the resort's own zone: a guide that shows the reader's date instead of the resort's must fail on every machine.
+  use: { timezoneId: "UTC", baseURL: `http://127.0.0.1:${port}`, trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     ...(everyBrowser ? [

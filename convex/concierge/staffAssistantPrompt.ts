@@ -5,6 +5,7 @@ import { NO_GUIDE, type AssistantNotice, type HowToShown } from '../shared/staff
 import type { UndoChain } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
 import type { ChatMessage } from './llm';
+import { maskEmails } from './metrics';
 import { outcomeNote } from './staffTasks/engine';
 import { ASK_TOOL, HOW_TO_TOOL, MENU_PAGES, RECENT_TOOL, UNDO_TOOL, writeToolName, type ToolTask } from './staffTasks/tools';
 
@@ -132,10 +133,10 @@ export function historyMessages(messages: readonly HistoryMessage[], changes: re
       ]
       : [{
         role: 'user',
-        content: `${DATA_LABEL} ${JSON.stringify({
+        content: `${DATA_LABEL} ${maskEmails(JSON.stringify({
           card_made_by_the_owner_with: madeWith(change), change_id: change._id, tool: name, args,
           ...(change.editedFrom ? { edit_of: change.editedFrom } : {}), outcome: note,
-        })}`,
+        }))}`,
       }];
     items.push({ at: change.createdAt, rank: RANK.change, seq, out });
   });

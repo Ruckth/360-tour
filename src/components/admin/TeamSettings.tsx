@@ -642,12 +642,12 @@ function InviteForm({
         </p>
       ) : null}
       <p className="min-w-0 break-words text-xs text-muted-foreground sm:col-span-3">
-        They sign in with this email to activate it. The invite expires in 14 days; editing its role or branches doesn’t change that.
+        The app sends no email. Save the invite, then copy the sign-in link from ⋯ beside their name and send it yourself. They have 14 days to sign in with this email; editing their role or branches doesn’t change that.
       </p>
       {error ? <p role="alert" className="min-w-0 break-words text-sm text-destructive sm:col-span-3">{error}</p> : null}
       <div className="flex flex-wrap gap-2 sm:col-span-3 sm:justify-end">
         <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={busy || !email.trim()}>Send invite</Button>
+        <Button type="submit" disabled={busy || !email.trim()}>Save invite</Button>
       </div>
     </form>
   );

@@ -1,5 +1,4 @@
 import type { UserIdentity } from 'convex/server';
-import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../../_generated/server';
@@ -36,11 +35,12 @@ export function staffInvitationExpiry(grant: Doc<'staffGrants'>) {
 
 export function validStaffEmail(raw: string) {
   const email = raw.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new ConvexError('Enter a valid email');
+  // Plain characters only: a letter that just looks like ours would name another address.
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^[!-~]+$/.test(email) || email.length > 254) refuse('team_email', 'Enter a valid email');
   return email;
 }
 
-export function findStaffGrantByEmail(ctx: QueryCtx, email: string) {
+export function findStaffGrantByEmail(ctx: Pick<QueryCtx, 'db'>, email: string) {
   return ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', email)).unique();
 }
 

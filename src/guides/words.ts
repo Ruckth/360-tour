@@ -33,5 +33,11 @@ export function parts(sentence: string, step: GuideStep, words: Words): { text: 
 }
 export const plain = (sentence: string, step: GuideStep, words: Words) => parts(sentence, step, words).map((part) => part.text).join("");
 
-export const stepsOf = (guide: Guide, path: GuidePath, screen: GuideScreen): GuideStep[] =>
-  (path === "steps" ? guide.steps : path === "way" ? [wayTo(guide, screen)] : guide.whatIf?.steps ?? []);
+export const stepsOf = (guide: Guide, path: GuidePath, screen: GuideScreen): GuideStep[] => {
+  const steps = path === "steps" ? guide.steps : path === "way" ? [wayTo(guide, screen)] : guide.whatIf?.steps ?? [];
+  return screen === "phone" ? steps.map(onPhone) : steps;
+};
+const phoneTarget = (target: Target): Target => (target.phoneRole ? { ...target, role: target.phoneRole } : target);
+const onPhone = (step: GuideStep): GuideStep => ({
+  ...step, moves: step.moves.map((move) => ({ ...move, on: phoneTarget(move.on) })), expect: { ...step.expect, on: phoneTarget(step.expect.on) },
+});

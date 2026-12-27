@@ -235,7 +235,7 @@ test.describe("Settings › Team", () => {
     const branches = people.getByRole("group", { name: "Branches" });
     await expect(branches.getByRole("checkbox", { name: /Koh Samui/ })).toBeChecked();
     await expect(branches.getByRole("checkbox", { name: /Phuket/ })).not.toBeChecked();
-    await people.getByRole("button", { name: "Send invite" }).click();
+    await people.getByRole("button", { name: "Save invite" }).click();
     await expect(people.getByRole("status")).toHaveText("Invited Fon. They sign in with fon@auraliscove.co to activate it.");
     expect(JSON.parse((await page.locator("body").getAttribute("data-submission"))!)).toEqual({ expectedGrant: null, email: "fon@auraliscove.co", role: "manager", branchIds: ["fxbranch-samui"] });
     const fon = people.getByTestId("team-person").filter({ hasText: "fon@auraliscove.co" });
