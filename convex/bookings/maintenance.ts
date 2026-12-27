@@ -7,6 +7,7 @@ import { getEffectiveSettings } from '../settings/model';
 import { resortLocalParts } from '../shared/time';
 import { expireHold } from './private/maintenance';
 import { readEnv } from '../lib/env';
+import { engineOn } from '../notifications/model';
 
 export const expireBookingHold = internalMutation({
   args: { bookingId: v.id('bookings'), expectedRevision: v.number() },
@@ -59,7 +60,8 @@ export const queueLifecycleEmails = internalMutation({
     today: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    if (maintenancePaused()) return 0;
+    // The notifications engine has messages of its own for these.
+    if (maintenancePaused() || await engineOn(ctx)) return 0;
     if (!readEnv('RESEND_API_KEY') || !readEnv('EMAIL_FROM')) {
       console.warn('RESEND_API_KEY or EMAIL_FROM not configured, skipping lifecycle emails');
       return 0;

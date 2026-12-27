@@ -43,6 +43,9 @@ function configuredAddresses(env: Env) {
   return (env.EMAIL_CHANNEL_ADDRESSES ?? '').split(',').map(normalizeAddress).filter((a): a is string => !!a);
 }
 
+/** The resort's own address that takes email into the inbox: the first one set up. */
+export const inboundEmailAddress = (env: Env): string | undefined => configuredAddresses(env)[0];
+
 /** Matches a recipient to a configured resort address, including its `local+token@domain` reply alias. */
 export function resortRecipient(recipients: unknown[], env: Env): { address: string; token?: string } | null {
   const addresses = configuredAddresses(env);

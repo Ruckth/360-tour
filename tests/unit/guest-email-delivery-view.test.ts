@@ -57,6 +57,13 @@ describe("GuestEmailDeliveryView (W5a-1)", () => {
     expect(state.resend).toHaveBeenCalledWith({ id: "job", providerChecked: false });
   });
 
+  it("names a message of the notifications by what it tells the guest", async () => {
+    state.failed = [row({ kind: "notification", message: "arrive" }), row({ id: "older", kind: "pre_arrival", message: null })];
+    await render();
+    expect(host.textContent).toContain("Arrival day");
+    expect(host.textContent).toContain("Before arrival");
+  });
+
   it("asks staff to check the provider first when the email may have arrived, and shows a refusal", async () => {
     state.failed = [row({ needsProviderCheck: true })];
     await render();

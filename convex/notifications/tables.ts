@@ -1,0 +1,63 @@
+import { defineTable } from 'convex/server';
+import { v } from 'convex/values';
+import { messageLanguage } from '../shared/guestProfileOptions';
+import { jobState, jobTry, messageId, notificationConfig } from '../shared/notifications/types';
+
+// Owned by notifications; assembled only by convex/schema.ts.
+export const notificationsTables = {
+	/** The owner's settings: one row. Without it, or with `on: false`, guests get the emails the app always sent. */
+	notificationSettings: defineTable({
+		key: v.literal('default'),
+		on: v.boolean(),
+		/** The last Start. Nothing due before it is ever sent. */
+		since: v.number(),
+		paused: v.optional(v.object({ at: v.number(), by: v.string() })),
+		config: notificationConfig,
+		revision: v.number(),
+		updatedAt: v.number(),
+		updatedBy: v.string(),
+	}).index('by_key', ['key']),
+
+	/**
+	 * One message about one booking and date, on every app it was tried on. `due` (made, or waiting for the
+	 * morning) → `trying` → `sent`, `unsure` (it may have arrived), `failed` (no app worked; with `reason`
+	 * `too_late`, it never went in time) or `skipped` (`reason`). `held`: it came due during a pause and waits for staff.
+	 */
+	notificationJobs: defineTable({
+		/** `<message>:<subject type>:<subject id>:<time id>:<date or revision>`: the same event never makes a second job. */
+		key: v.string(),
+		message: messageId,
+		audience: v.union(v.literal('guest'), v.literal('staff')),
+		subjectType: v.union(v.literal('stay'), v.literal('appointment'), v.literal('day')),
+		subjectId: v.string(),
+		/** The date or revision in the key: a booking that has moved since no longer gets this one. */
+		version: v.string(),
+		/** Who it is for, for the hours between two messages: the customer's id, else their phone or email. */
+		person: v.string(),
+		locale: messageLanguage,
+		/** When it should go: real time, like every time in this table. */
+		due: v.number(),
+		/** Of no use after this. */
+		last: v.optional(v.number()),
+		state: jobState,
+		/** Why it was skipped or held: a fixed code. */
+		reason: v.optional(v.string()),
+		tries: v.array(jobTry),
+		/** When the engine looks at it again; for an ended job, when it leaves the lists for staff. */
+		nextAt: v.number(),
+		/** How often in a row the tick had to start it again, because no step of it finished: `STUCK` and staff see it. */
+		restarts: v.optional(v.number()),
+		/** No app worked, or it could not go in time: when staff should contact them, in daytime for both. */
+		contactAt: v.optional(v.number()),
+		contacted: v.optional(v.object({ at: v.number(), by: v.string() })),
+		/** One My trip link for every app this message goes through. The link itself is a secret, kept only while the job runs. */
+		tripGrantId: v.optional(v.id('tripLinkGrants')),
+		tripLink: v.optional(v.string()),
+		createdAt: v.number(),
+	})
+		.index('by_key', ['key'])
+		.index('by_state_and_nextAt', ['state', 'nextAt'])
+		.index('by_subjectType_and_subjectId', ['subjectType', 'subjectId'])
+		.index('by_person_and_due', ['person', 'due'])
+		.index('by_restarts', ['restarts']),
+};
