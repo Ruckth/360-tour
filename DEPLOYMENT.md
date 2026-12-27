@@ -38,6 +38,16 @@ Orders › Returned starts at the orders marked as returned or refunded. Orders 
 
 Stock › Low stock and Today's low-stock number read the reorder points marked low. Points saved before the mark have none, so after the deploy that added it run the internal `commerce/stockLowMarks:backfill` mutation once with `{}`. It goes through every reorder point in batches, schedules its own next batch and is safe while people work and safe to run again. A branch keeps checking every point, as before, until all of its points are marked. A Low stock list that is open at that moment starts again from its first page.
 
+## Filling the report rows
+
+Marketing's reports and Staff pay › Month read stored rows made from the bills, stays and visits. After the deploy that adds them, or one that raises `REPORT_RULES`, run once:
+
+```bash
+bun run convex run --prod marketing/reportRows:fill '{}'
+```
+
+It goes through everything in batches of 25, schedules its own next batch, and is safe while people work and safe to run again (about a minute for 4,000 receipts on a local backend). Until it has finished, both pages say their figures are being prepared and show none. If nobody runs it, the nightly check starts it by itself. When it is done, `reportState` has `filledAt`; a sale it could not make is a row with `failed` in `reportGaps` and is named on the report.
+
 ## Imported staff names
 
 New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. Stock can still find a grant by email when it has no name.
