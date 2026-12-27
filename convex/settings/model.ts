@@ -52,7 +52,7 @@ export type GuestPaymentSettings = {
   stripeEmbeddedPromptPayProof: EmbeddedPromptPayProof | null;
 };
 export type EmbeddedPromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripeEmbeddedPromptPayProof']>;
-export type PromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripePromptPayProof']>;
+type PromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripePromptPayProof']>;
 
 export const TRANSFER_CHECK_HOURS = { min: 1, max: 24, fallback: 24 } as const;
 

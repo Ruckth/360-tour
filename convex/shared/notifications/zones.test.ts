@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cityOf, COUNTRY_ZONES, isKnownZone, knownZones, phoneZone, zoneOffset } from './zones';
 
 /** Changed their clock rules in 2026, after the zone data Node ships with. */
-const NEWER_THAN_NODE = ['America/Vancouver', 'Canada/Pacific', 'America/Edmonton', 'America/Yellowknife', 'America/Inuvik', 'Canada/Mountain'];
+const NEWER_THAN_NODE = ['America/Vancouver', 'Canada/Pacific', 'America/Edmonton', 'America/Yellowknife', 'America/Inuvik', 'Canada/Mountain', 'America/Winnipeg', 'America/Rainy_River', 'Canada/Central'];
 
 function intlOffsets(zone: string) {
 	const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
@@ -41,7 +41,7 @@ describe('zones', () => {
 	}, 60_000);
 
 	it('keeps summer time all year where the clocks stopped changing in 2026', () => {
-		for (const [zone, offset] of [['America/Vancouver', -420], ['America/Edmonton', -360], ['America/Inuvik', -360]] as const) {
+		for (const [zone, offset] of [['America/Vancouver', -420], ['America/Edmonton', -360], ['America/Inuvik', -360], ['America/Winnipeg', -300]] as const) {
 			expect(zoneOffset(zone, Date.UTC(2026, 0, 15))).toBe(offset - 60);
 			for (const instant of [Date.UTC(2026, 6, 15), Date.UTC(2027, 0, 15), Date.UTC(2028, 6, 15)]) expect(zoneOffset(zone, instant)).toBe(offset);
 		}

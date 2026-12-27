@@ -212,7 +212,9 @@ function bookingRow(booking: Doc<'bookings'>) {
 		createdAt: booking.createdAt,
 		/** Send it back with a correction so a change made meanwhile is not overwritten. */
 		revision: bookingRevision(booking),
-		...(booking.stayStatus ? { stayStatus: booking.stayStatus } : {})
+		...(booking.stayStatus ? { stayStatus: booking.stayStatus } : {}),
+		/** "Book spa" from a stay starts in its language. */
+		...(booking.guestLocale ? { guestLocale: booking.guestLocale } : {})
 	};
 }
 

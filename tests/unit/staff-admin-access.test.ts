@@ -70,7 +70,7 @@ describe("navigation by staff role", () => {
   it("gives a manager every section except Team, Customers and Ask AI, and Marketing only with a Marketing grant", () => {
     const items = nav("manager");
     expect(hrefs(items)).toEqual(ADMIN_NAV.map((item) => item.href).filter((href) => !href.startsWith("/admin/marketing") && href !== "/admin/customers" && href !== "/admin/ask-ai"));
-    expect(settingsLinks(items)).toEqual(["Business", "Booking rules", "Checkout rules", "AI assistant", "Email", "Channels"]);
+    expect(settingsLinks(items)).toEqual(["Business", "Booking rules", "Checkout rules", "AI assistant", "Notifications", "Channels"]);
     expect(settingsLinks(nav("owner"))).toContain("Team");
     expect(searchAdminNav("cashier", items)).toEqual([]);
     expect(hrefs(nav("manager", { marketing: true }))).toContain("/admin/marketing/dashboard");

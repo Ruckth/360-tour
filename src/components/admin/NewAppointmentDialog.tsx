@@ -1,5 +1,6 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
+import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
 import { staffDateTime, staffDate } from "@/shared/format/dates";
@@ -51,7 +52,7 @@ export type AppointmentDraft = {
   staffId?: Id<"staff">;
   start?: number;
   rebook?: Doc<"appointments">;
-  stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; villaName: string };
+  stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage; villaName: string };
 };
 
 const LAST_SERVICE_KEY = "admin.staff.lastServiceId";
@@ -171,7 +172,7 @@ export function NewAppointmentDialog({
   const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const [contact, setContact] = useState({ phone: rebook?.guestPhone ?? "", email: rebook?.guestEmail ?? "" });
-  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, rebook?.guestLocale);
+  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, rebook?.guestLocale ?? stay?.guestLocale);
   const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
   /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
   const [linkedByName, setLinkedByName] = useState(false);
@@ -558,7 +559,7 @@ export function NewAppointmentDialog({
                 </div>
               )}
               <div className="min-w-0 lg:col-span-2 sm:max-w-xs">
-                <GuestLanguageField id="na-language" value={language} onChange={setLanguage} disabled={saving} />
+                <GuestLanguageField id="na-language" value={language} onChange={setLanguage} noticed={rebook?.noticedLocale} disabled={saving} />
               </div>
               {intake ? <div className="min-w-0 lg:col-span-2"><AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
                 onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /></div> : null}

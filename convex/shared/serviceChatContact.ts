@@ -61,6 +61,8 @@ export function serviceListPatch(session: Session, items: ServiceQuote[], review
 		pendingServiceQuote: undefined,
 		pendingServiceQuotes: items.length ? { items, ...(reviewRequired ? { reviewRequired: true } : {}) } : undefined,
 		confirmedServiceContact: retainedServiceContact(session),
+		// A WhatsApp tick was for the list as it was shown.
+		serviceWhatsapp: undefined,
 	};
 }
 

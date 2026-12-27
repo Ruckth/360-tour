@@ -213,6 +213,16 @@ describe('Get updates on LINE', () => {
 		await says('Ua', waiting);
 		expect([await links(), await offer(mine.page), await offer({ token: issued!.token })]).toEqual([[], null, null]);
 	});
+
+	it('gives nothing to a My trip link made for another contact than the stay has now', async () => {
+		const { t, stay, offer } = await setup();
+		const mine = await stay();
+		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test' }));
+		expect(await offer({ token: issued!.token })).not.toBeNull();
+		await t.run((ctx) => ctx.db.patch(mine.id, { guestPhone: '+66810000009' }));
+		expect(await offer({ token: issued!.token })).toBeNull();
+		expect(await offer(mine.page)).not.toBeNull();
+	});
 });
 
 describe('booking messages on LINE', () => {
@@ -400,9 +410,9 @@ describe('booked in our LINE chat', () => {
 
 describe('what the flight question needs', () => {
 	const soon = (locale: 'en' | 'de', nights: number) => ({ guestLocale: locale, nights, checkIn: day(10), checkOut: day(10 + nights) });
-	const trip = { config: lineFirst({ trip: { on: true, times: [{ n: 7, unit: 'day', at: '09:00' }] }, before: { on: false, times: [{ n: 3, unit: 'day', at: '09:00' }] }, arrive: { on: false, times: [{ n: 0, unit: 'day', at: '09:00' }] } }) };
+	const trip = { config: lineFirst({ trip: { on: true, times: [{ id: 'a', n: 7, unit: 'day', at: '09:00' }] }, before: { on: false, times: [{ id: 'a', n: 3, unit: 'day', at: '09:00' }] }, arrive: { on: false, times: [{ id: 'a', n: 0, unit: 'day', at: '09:00' }] } }) };
 
-	it('the free pick-up is offered in the LINE text, in the guest’s language, and by email too', async () => {
+	it('the free pick-up is offered in the LINE text, in the guest’s language, and LINE is enough', async () => {
 		const world = await setup(trip), { stay, link, confirm, pushes, mails } = world;
 		const mine = await stay(soon('de', 3));
 		await link(mine.page, 'Ua');
@@ -412,8 +422,7 @@ describe('what the flight question needs', () => {
 		await world.until(at(3, '12:00'));
 		expect(pushes).toHaveLength(1);
 		expect(pushes[0].text).toContain('Schreiben Sie Flugnummer und Landezeit hier in diesen Chat');
-		expect(mails().length - before).toBe(1);
-		expect(mails()[mails().length - 1].text).toContain('Antworten Sie mit Flugnummer');
+		expect(mails().length - before).toBe(0);
 	}, 60_000);
 
 	it('without a question the message goes by LINE alone', async () => {
@@ -427,7 +436,7 @@ describe('what the flight question needs', () => {
 		expect(pushes[0].text).not.toContain('flight');
 	}, 60_000);
 
-	it('an airport ride without a flight asks for it on LINE, and by email', async () => {
+	it('an airport ride without a flight asks for it on LINE', async () => {
 		const world = await spa({ config: lineFirst({ booked: { on: true } }) }), line = fakeLine(), made = { ...world, ...guests(world) };
 		const rideId = await world.service('airport-transfer', 'Airport transfer', { price: 80_000 });
 		const mine = await made.stay({ guestEmail: 'guest@example.com', checkIn: day(2), checkOut: day(4) });
@@ -440,8 +449,95 @@ describe('what the flight question needs', () => {
 		await later(world);
 		expect(line.pushes).toHaveLength(1);
 		expect(line.pushes[0].text).toContain('Send it here in this chat, so your driver knows.');
-		expect(world.mails().length - before).toBe(1);
+		expect(world.mails().length - before).toBe(0);
 	}, 60_000);
+});
+
+describe('a guest answers the flight question on LINE', () => {
+	const trip = lineFirst({ trip: { on: true, times: [{ id: 'a', n: 7, unit: 'day', at: '09:00' }] }, before: { on: false, times: [] }, arrive: { on: false, times: [] } });
+	/** An AI that answers everything it is asked. */
+	const aiOn = () => {
+		vi.stubEnv('AI_API_KEY', 'test-only');
+		const before = globalThis.fetch;
+		vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => !String(url).endsWith('/chat/completions') ? await before(url, init)
+			: new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Happy to help. [[ANSWERED]]' }, finish_reason: 'stop' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+	};
+	/** "Before they fly" went to LINE at 09:00 on day 3 and asked for the flight; the chat's AI is on. */
+	const asked = async (chat: 'linked' | 'booked_there' = 'linked') => {
+		const world = await setup({ config: trip }), { t, stay, chatStay, link, confirm, pushes } = world;
+		aiOn();
+		const fields = { nights: 3, checkIn: day(10), checkOut: day(13) };
+		const mine = chat === 'linked' ? await stay(fields) : await chatStay('Ua', fields);
+		if (chat === 'linked') await link(mine.page, 'Ua');
+		await confirm(mine.id);
+		pushes.length = 0;
+		await world.until(at(3, '12:00'));
+		expect(pushes).toHaveLength(1);
+		/** Each line of the chat: who is to answer it and what staff read below it. */
+		const lines = async (lineUserId = 'Ua') => {
+			const { events, messages } = await t.run(async (ctx) => {
+				const session = (await ctx.db.query('conversations').collect()).find((row) => row.channelRecipientId === lineUserId)!;
+				return { events: await ctx.db.query('channelEvents').collect(), messages: await ctx.db.query('messages').withIndex('by_session', (q) => q.eq('sessionId', session._id)).collect() };
+			});
+			return messages.filter((line) => line.role === 'user').map((line) => [line.content, events.find((event) => event.userMessageId === line._id)?.status === 'ignored' ? 'staff' : 'AI', line.about?.asked ?? null]);
+		};
+		return { ...world, mine, lines };
+	};
+
+	it.each(['linked', 'booked_there'] as const)('%s: the flight goes to staff with the message it answers, anything else stays with the chat', async (chat) => {
+		const { says, lines, mine, t } = await asked(chat);
+		await says('Ua', 'Is there a gym?');
+		await says('Ua', 'XX 123, 14:20');
+		await says('Ua', 'Can we have dinner at 19:00?');
+		expect(await lines()).toEqual([['Is there a gym?', 'AI', 'flight'], ['XX 123, 14:20', 'staff', 'flight'], ['Can we have dinner at 19:00?', 'AI', null]]);
+		const about = (await t.run((ctx) => ctx.db.query('messages').collect())).find((line) => line.content === 'XX 123, 14:20')!.about;
+		expect(about).toEqual({ message: 'trip', at: at(3, '09:00'), subjectType: 'stay', subjectId: mine.id, asked: 'flight' });
+	});
+
+	it('a time said to the AI’s own question is the chat’s', async () => {
+		const { says, lines, mine, t } = await asked();
+		await says('Ua', 'Hello');
+		await t.run(async (ctx) => {
+			const session = (await ctx.db.query('conversations').collect()).find((row) => row.channelRecipientId === 'Ua')!;
+			await ctx.db.patch(session._id, { pendingCancellation: { bookingId: mine.id, createdAt: Date.now() - 5 * 60_000 } });
+		});
+		await says('Ua', 'Yes, 15:00 is fine');
+		await says('Ua', 'XX 123');
+		expect((await lines()).slice(1).map(([, to]) => to)).toEqual(['AI', 'staff']);
+	});
+
+	it.each([['almost three days later', at(6, '08:59'), 'staff'], ['more than three days later', at(6, '09:01'), 'AI']] as const)('%s', async (_name, time, to) => {
+		const { says, lines, until } = await asked();
+		await until(time);
+		await says('Ua', 'XX 123');
+		expect((await lines()).map(([, who]) => who)).toEqual([to]);
+	});
+
+	it('is not taken from another chat, nor from one the booking has left', async () => {
+		const { says, lines, link, mine } = await asked('booked_there');
+		await says('Ub', 'XX 123');
+		expect(await lines('Ub')).toEqual([['XX 123', 'AI', null]]);
+		await link(mine.page, 'Uc');
+		await says('Ua', 'XX 123');
+		expect(await lines()).toEqual([['XX 123', 'AI', null]]);
+	});
+
+	it('still goes to staff after STOP', async () => {
+		const { says, lines } = await asked();
+		await says('Ua', 'STOP');
+		await says('Ua', 'XX 123');
+		expect((await lines()).slice(-1)[0]).toEqual(['XX 123', 'staff', 'flight']);
+	});
+
+	it('is the chat’s as always once the owner turns LINE off', async () => {
+		const { says, lines, t } = await asked();
+		await t.run(async (ctx) => {
+			const row = (await ctx.db.query('notificationSettings').first())!;
+			await ctx.db.patch(row._id, { config: { ...row.config, allowed: { ...row.config.allowed, line: false } } });
+		});
+		await says('Ua', 'XX 123');
+		expect(await lines()).toEqual([['XX 123', 'AI', null]]);
+	});
 });
 
 describe('a booking that staff correct', () => {

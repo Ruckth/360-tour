@@ -88,6 +88,9 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     await expect(page.getByRole('button', { name: 'Record actual costs' })).toBeVisible();
     await page.getByRole('link', { name: 'Profitability overview' }).click();
     await page.getByRole('button', { name: 'Finance inputs', exact: true }).click();
+    // Once the report has loaded, this opens on the month without accounts, so pick the form by name.
+    await page.getByRole('combobox', { name: 'Finance entry' }).click();
+    await page.getByRole('option', { name: 'Service cost schedule', exact: true }).click();
     await page.getByLabel('Effective from').fill(from);
     await page.getByRole('combobox', { name: 'Service', exact: true }).click();
     await page.getByRole('option', { name: service, exact: true }).click();

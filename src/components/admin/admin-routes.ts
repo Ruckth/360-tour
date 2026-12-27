@@ -1,4 +1,5 @@
 import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Landmark, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, Sparkles, UsersRound, type LucideIcon } from "lucide-react";
+import { staffPageAt, staffPageLabel as label } from "convex/shared/staffPages";
 import type { RegisteredRouter } from "@tanstack/react-router";
 import type { AppHref } from "@/platform/href";
 
@@ -29,15 +30,12 @@ export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services", "add
 export type AdminStaffTab = (typeof ADMIN_STAFF_TABS)[number];
 
 export const ADMIN_STAFF_TAB_LABELS: Record<AdminStaffTab, string> = {
-  calendar: "Calendar",
-  roster: "Roster",
-  // Therapist profiles (who performs services); staff logins and access live in Settings → Team.
-  staff: "Therapists",
-  services: "Services",
-  // Spa add-ons such as Hot stones; never "Extras" on screen.
-  addons: "Add-ons",
-  // Owner only, while staff pay is switched on (adminNavFor, AdminStaffTabs).
-  pay: "Pay",
+  calendar: label("/admin/staff/calendar"),
+  roster: label("/admin/staff/roster"),
+  staff: label("/admin/staff/staff"),
+  services: label("/admin/staff/services"),
+  addons: label("/admin/staff/addons"),
+  pay: label("/admin/staff/pay"),
 };
 
 const STAFF_TAB_KEYWORDS: Record<AdminStaffTab, readonly string[]> = {
@@ -76,36 +74,36 @@ export function adminStaffProfilePath(staffId: string): AppHref {
 
 /** Staff pay pages: the Pay tab and the staff profiles. */
 export function isStaffPayPath(pathname: string): boolean {
-  return /^\/admin\/staff\/(pay|profile)(\/|$)/.test(pathname);
+  return staffPageAt(pathname)?.right === "staffPay";
 }
 
 /** Settings tabs; the first is the page's default and has no `?tab=`. */
 export const ADMIN_SETTINGS_TABS = [
-  { id: "business", label: "Business", keywords: ["profile", "contact"] },
-  { id: "bookingRules", label: "Booking rules", keywords: ["holds", "minimum nights", "cutoff", "booking limits", "rate limit"] },
-  { id: "checkoutRules", label: "Checkout rules", keywords: ["refunds", "VAT", "vouchers", "packages", "sale switches", "new payments"] },
-  { id: "guestPayments", label: "Guest payments", keywords: ["bank transfer", "PromptPay", "Stripe", "remember guest details", "pay links", "bill payments", "embedded PromptPay"] },
-  { id: "website", label: "Website", keywords: ["demo", "live", "launch", "all-in rates", "service charge", "Google reviews", "FAQ", "Good to know"] },
-  { id: "ai", label: "AI assistant", keywords: ["model", "concierge"] },
-  { id: "email", label: "Email", keywords: ["notifications"] },
-  { id: "channels", label: "Channels", keywords: ["LINE", "Facebook", "Messenger", "Instagram", "WhatsApp"] },
-  { id: "team", label: "Team", keywords: ["admins", "access", "users", "roles", "cashier", "manager", "invite"] },
-  { id: "branches", label: "Branches", keywords: ["locations", "setup", "suspend", "archive", "issuer"] },
+  { id: "business", label: label("/admin/settings"), keywords: ["profile", "contact"] },
+  { id: "bookingRules", label: label("/admin/settings?tab=bookingRules"), keywords: ["holds", "minimum nights", "cutoff", "booking limits", "rate limit"] },
+  { id: "checkoutRules", label: label("/admin/settings?tab=checkoutRules"), keywords: ["refunds", "VAT", "vouchers", "packages", "sale switches", "new payments"] },
+  { id: "guestPayments", label: label("/admin/settings?tab=guestPayments"), keywords: ["bank transfer", "PromptPay", "Stripe", "remember guest details", "pay links", "bill payments", "embedded PromptPay"] },
+  { id: "website", label: label("/admin/settings?tab=website"), keywords: ["demo", "live", "launch", "all-in rates", "service charge", "Google reviews", "FAQ", "Good to know"] },
+  { id: "ai", label: label("/admin/settings?tab=ai"), keywords: ["model", "concierge"] },
+  { id: "notifications", label: label("/admin/settings?tab=notifications"), keywords: ["email", "messages", "reminders", "guest messages"] },
+  { id: "channels", label: label("/admin/settings?tab=channels"), keywords: ["LINE", "Facebook", "Messenger", "Instagram", "WhatsApp"] },
+  { id: "team", label: label("/admin/settings?tab=team"), keywords: ["admins", "access", "users", "roles", "cashier", "manager", "invite"] },
+  { id: "branches", label: label("/admin/settings?tab=branches"), keywords: ["locations", "setup", "suspend", "archive", "issuer"] },
 ] as const;
 export type AdminSettingsTab = (typeof ADMIN_SETTINGS_TABS)[number]["id"];
 
 /** Tabs whose saves need the owner (the server's manageTeam or settings capability). */
 export function isOwnerOnlySettingsTab(tab: AdminSettingsTab): boolean {
-  return tab === "team" || tab === "branches" || tab === "guestPayments" || tab === "website";
+  return staffPageAt(adminSettingsTabPath(tab))?.right === "ownerSettings";
 }
 
 export function adminSettingsTabPath(tab: AdminSettingsTab): AdminHref {
   return tab === "business" ? "/admin/settings" : `/admin/settings?tab=${tab}`;
 }
 
-/** The settings tab a `?tab=` value opens; the old `admins` links open Team. */
+/** The settings tab a `?tab=` value opens; old links still work: `admins` opens Team and `email` opens Notifications. */
 export function adminSettingsTab(value: string | null): AdminSettingsTab {
-  const id = value === "admins" ? "team" : value;
+  const id = value === "admins" ? "team" : value === "email" ? "notifications" : value;
   return ADMIN_SETTINGS_TABS.find((tab) => tab.id === id)?.id ?? "business";
 }
 
@@ -129,13 +127,13 @@ export function adminPropertyTabPath(propertyId: string, tab: AdminPropertyTab):
 
 /** Stock sub-pages, in sidebar order. `/admin/stock` opens Balances. */
 export const ADMIN_STOCK_PAGES = [
-  { id: "balances", label: "Balances", keywords: ["inventory", "on hand", "on order", "recount", "receive", "count", "adjust"] },
-  { id: "counts", label: "Counts", keywords: ["stocktake", "count", "recount", "blind count", "cycle count"] },
-  { id: "activity", label: "Activity", keywords: ["movements", "history", "ledger", "corrections", "needs review"] },
-  { id: "valuation", label: "Valuation", keywords: ["stock value", "cost", "FIFO", "average cost", "needs a cost"] },
-  { id: "products", label: "Products", keywords: ["catalog", "variants", "SKU", "barcode", "archive"] },
-  { id: "purchasing", label: "Purchasing", keywords: ["requests", "PR", "orders", "PO", "suppliers", "receipts", "held goods"] },
-  { id: "expansion", label: "Transfers & Lots", keywords: ["transfers", "lots", "expiry", "holds", "reservations"] },
+  { id: "balances", label: label("/admin/stock/balances"), keywords: ["inventory", "on hand", "on order", "recount", "receive", "count", "adjust"] },
+  { id: "counts", label: label("/admin/stock/counts"), keywords: ["stocktake", "count", "recount", "blind count", "cycle count"] },
+  { id: "activity", label: label("/admin/stock/activity"), keywords: ["movements", "history", "ledger", "corrections", "needs review"] },
+  { id: "valuation", label: label("/admin/stock/valuation"), keywords: ["stock value", "cost", "FIFO", "average cost", "needs a cost"] },
+  { id: "products", label: label("/admin/stock/products"), keywords: ["catalog", "variants", "SKU", "barcode", "archive"] },
+  { id: "purchasing", label: label("/admin/stock/purchasing"), keywords: ["requests", "PR", "orders", "PO", "suppliers", "receipts", "held goods"] },
+  { id: "expansion", label: label("/admin/stock/expansion"), keywords: ["transfers", "lots", "expiry", "holds", "reservations"] },
 ] as const;
 export type AdminStockPage = (typeof ADMIN_STOCK_PAGES)[number]["id"];
 const ADMIN_STOCK_DEFAULT: AdminStockPage = "balances";
@@ -150,13 +148,13 @@ export function adminStockPath(page: AdminStockPage): AdminHref {
 
 /** Marketing sub-pages, in sidebar order. `/admin/marketing` opens the dashboard. */
 export const ADMIN_MARKETING_PAGES = [
-  { id: "dashboard", label: "Dashboard", keywords: ["report", "ROAS", "conversion", "attribution", "spend", "export"] },
-  { id: "profitability", label: "Profitability", keywords: ["profit", "LTV", "CAC", "costs", "transactions"] },
-  { id: "campaigns", label: "Campaigns", keywords: ["utm", "source", "medium", "budget"] },
-  { id: "links", label: "Links & QR", keywords: ["short links", "QR code", "tracking"] },
-  { id: "coupons", label: "Coupons", keywords: ["discount", "promo code", "offers"] },
-  { id: "affiliates", label: "Affiliates", keywords: ["partners", "referrals", "credits"] },
-  { id: "access", label: "Access", keywords: ["permissions", "roles", "invitations"] },
+  { id: "dashboard", label: label("/admin/marketing/dashboard"), keywords: ["report", "ROAS", "conversion", "attribution", "spend", "export"] },
+  { id: "profitability", label: label("/admin/marketing/profitability"), keywords: ["profit", "LTV", "CAC", "costs", "transactions"] },
+  { id: "campaigns", label: label("/admin/marketing/campaigns"), keywords: ["utm", "source", "medium", "budget"] },
+  { id: "links", label: label("/admin/marketing/links"), keywords: ["short links", "QR code", "tracking"] },
+  { id: "coupons", label: label("/admin/marketing/coupons"), keywords: ["discount", "promo code", "offers"] },
+  { id: "affiliates", label: label("/admin/marketing/affiliates"), keywords: ["partners", "referrals", "credits"] },
+  { id: "access", label: label("/admin/marketing/access"), keywords: ["permissions", "roles", "invitations"] },
 ] as const;
 export type AdminMarketingPage = (typeof ADMIN_MARKETING_PAGES)[number]["id"];
 const ADMIN_MARKETING_DEFAULT: AdminMarketingPage = "dashboard";
@@ -176,14 +174,14 @@ export function adminCouponPath(couponId: string): AdminHref {
 
 /** Hotel sub-pages, in sidebar order. `/admin/hotel` opens Bookings. */
 export const ADMIN_HOTEL_PAGES = [
-  { id: "bookings", href: "/admin/hotel", label: "Bookings", keywords: ["reservations", "calendar", "tourScenes"] },
-  { id: "stay-addons", href: "/admin/hotel/stay-addons", label: "Stay add-ons", keywords: ["addons", "breakfast", "extra bed", "catalogue", "upsell"] },
+  { id: "bookings", href: "/admin/hotel", label: label("/admin/hotel"), keywords: ["reservations", "calendar", "tourScenes"] },
+  { id: "stay-addons", href: "/admin/hotel/stay-addons", label: label("/admin/hotel/stay-addons"), keywords: ["addons", "breakfast", "extra bed", "catalogue", "upsell"] },
 ] as const;
 
 /** Sidebar sections, in order. Add a route `src/start-app/routes/admin.<section>.tsx` and list it here. */
 export const ADMIN_NAV: readonly AdminNavItem[] = [
-  { href: "/admin/today", label: "Today", icon: House, keywords: ["home", "summary", "arrivals", "departures", "dashboard"] },
-  { href: "/admin/chats", label: "Chats", icon: MessageCircle, tabBar: true, keywords: ["inbox", "messages", "conversations"] },
+  { href: "/admin/today", label: label("/admin/today"), icon: House, keywords: ["home", "summary", "arrivals", "departures", "dashboard"] },
+  { href: "/admin/chats", label: label("/admin/chats"), icon: MessageCircle, tabBar: true, keywords: ["inbox", "messages", "conversations"] },
   {
     href: "/admin/hotel",
     label: "Hotel bookings",
@@ -205,10 +203,10 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
       keywords: STAFF_TAB_KEYWORDS[tab],
     })),
   },
-  { href: "/admin/checkout", label: "Checkout", icon: ShoppingBag, tabBar: true, keywords: ["POS", "pay", "orders", "receipt", "till", "bill"] },
+  { href: "/admin/checkout", label: label("/admin/checkout"), icon: ShoppingBag, tabBar: true, keywords: ["POS", "pay", "orders", "receipt", "till", "bill"] },
   // W1a guest bank transfers staff check; for staff with Checkout (admin-access.ts).
-  { href: "/admin/transfers", label: "Guest transfers", icon: Landmark, keywords: ["bank transfer", "PromptPay", "payment checks", "money arrived"] },
-  { href: "/admin/customers", label: "Customers", icon: UsersRound, keywords: ["guests", "payers", "profiles", "contacts", "duplicates", "merge"] },
+  { href: "/admin/transfers", label: label("/admin/transfers"), icon: Landmark, keywords: ["bank transfer", "PromptPay", "payment checks", "money arrived"] },
+  { href: "/admin/customers", label: label("/admin/customers"), icon: UsersRound, keywords: ["guests", "payers", "profiles", "contacts", "duplicates", "merge"] },
   {
     href: adminStockPath(ADMIN_STOCK_DEFAULT),
     label: "Stock",
@@ -216,9 +214,9 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
     keywords: ["inventory", "warehouse", "goods", "replenish", "purchasing"],
     children: ADMIN_STOCK_PAGES.map(({ id, label, keywords }) => ({ href: adminStockPath(id), label, keywords })),
   },
-  { href: "/admin/questions", label: "Business facts", shortLabel: "Facts", icon: HelpCircle, keywords: ["questions", "answers", "FAQ"] },
-  { href: "/admin/properties", label: "Properties", icon: Building2, keywords: ["villas"] },
-  { href: "/admin/leads", label: "Leads", icon: Mail },
+  { href: "/admin/questions", label: label("/admin/questions"), shortLabel: "Facts", icon: HelpCircle, keywords: ["questions", "answers", "FAQ"] },
+  { href: "/admin/properties", label: label("/admin/properties"), icon: Building2, keywords: ["villas"] },
+  { href: "/admin/leads", label: label("/admin/leads"), icon: Mail },
   {
     href: adminMarketingPath(ADMIN_MARKETING_DEFAULT),
     label: "Marketing",
@@ -226,7 +224,7 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
     children: ADMIN_MARKETING_PAGES.filter(({ id }) => id !== "access").map(({ id, label, keywords }) => ({ href: adminMarketingPath(id), label, keywords })),
   },
   // Owners only (admin-access.ts); on the phone it is reached through Menu, not the tab bar.
-  { href: "/admin/ask-ai", label: "Ask AI", icon: Sparkles, keywords: ["assistant", "AI", "tasks", "undo"] },
+  { href: "/admin/ask-ai", label: label("/admin/ask-ai"), icon: Sparkles, keywords: ["assistant", "AI", "tasks", "undo"] },
   {
     href: "/admin/settings",
     label: "Settings",

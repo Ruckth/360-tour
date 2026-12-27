@@ -5,10 +5,11 @@ import { maintenancePaused } from '../../../lib/maintenance';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
 import { sameGuest } from '../../../shared/notifications/appointment';
 import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../../shared/lineQuota';
-import { appointmentStay, coveredNow, finishTry, jobAppointment, jobRefusal, jobStay, settingsRow } from '../../model';
+import { appointmentStay, coveredNow, finishTry, jobAppointment, jobRefusal, jobStay } from '../../model';
+import { settingsRow } from '../settingsRow';
 import type { Content } from '../content';
 import { APPOINTMENT_COPY, STAY_COPY } from '../copy';
-import { queue, type StaffSend } from '../staff/send';
+import { queue, type StaffSend } from '../staff/queue';
 import { stopOf } from '../stops';
 import { bookingLink, contactChangedSince, lineAccountReady, sameContact } from './links';
 
@@ -130,6 +131,8 @@ function appointmentLines(locale: MessageLanguage, blocks: Content['blocks']): s
 export async function startGuestLine(ctx: MutationCtx, job: Job, to: string, content: Content) {
 	const line = await guestLine(ctx, job, Date.now());
 	if (!line.ok) return { code: line.code };
+	// What we asked is kept with the booking's message: their answer goes to staff (reply.ts).
+	await ctx.db.patch(job._id, { lineAsked: flightAsk(job.message, content) ? {} : undefined });
 	await queue(ctx, { jobId: job._id, tryIndex: job.tries.length - 1, app: 'line', to, text: lineText(job.message, content), ...(line.accountId ? { accountId: line.accountId } : {}) });
 }
 

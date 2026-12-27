@@ -29,6 +29,12 @@ export type SettingsRecord = EffectiveSettings & {
 
 export const FAST_REPLIES_COST = "OpenAI charges 2× its standard token rates for fast replies. In our tests, the first replies after switching cost up to 5× as the prompt cache warmed up.";
 
+/** When today's two timed emails go. They count until sending guest messages is started, so they show only until then. */
+export const TODAYS_EMAIL_FIELDS: FieldDef[] = [
+  { name: "preArrivalDaysBefore", label: "Pre-arrival email", type: "number", unit: "days before", hint: "Includes late bookings up to the day before arrival." },
+  { name: "reviewDaysAfter", label: "Review request email", type: "number", unit: "days after", hint: "Catches up through 7 days after check-out." },
+];
+
 export const SECTIONS: Record<
   Section,
   { title: string; description: string; fields: (s: EffectiveSettings) => FieldDef[]; values: (s: EffectiveSettings) => Record<string, string> }
@@ -39,8 +45,6 @@ export const SECTIONS: Record<
     fields: () => [
       { name: "unpaidHoldMinutes", label: "Reservation held while awaiting payment", type: "number", unit: "min", hint: "Minutes the dates stay reserved while the guest pays. Opening the payment page extends this until that page expires." },
       { name: "chatQuoteValidityMinutes", label: "Guest confirmation window for chat quotes", type: "number", unit: "min", hint: "Minutes a guest has to confirm a booking summary sent in chat before the quote expires." },
-      { name: "preArrivalDaysBefore", label: "Pre-arrival email", type: "number", unit: "days before", hint: "Includes late bookings up to the day before arrival." },
-      { name: "reviewDaysAfter", label: "Review request email", type: "number", unit: "days after", hint: "Catches up through 7 days after check-out." },
       { name: "minNights", label: "Minimum stay", type: "number", unit: "nights" },
       { name: "maxAdvanceDays", label: "Book up to", type: "number", unit: "days ahead" },
       { name: "sameDayCutoff", label: "Same-day booking cutoff", type: "time", hint: "Resort time (Asia/Bangkok). Leave blank for no cutoff." },
@@ -113,9 +117,10 @@ export const SECTIONS: Record<
     }),
   },
   email: {
-    title: "Email",
-    description: "Resort-wide sender identity, guest emails and staff alerts",
+    title: "Notifications",
+    description: "What guests are sent, when, and on which app.",
     fields: () => [
+      ...TODAYS_EMAIL_FIELDS,
       {
         name: "fromName",
         label: "Sender name",
@@ -131,7 +136,10 @@ export const SECTIONS: Record<
       },
       { name: "footer", label: "Footer", type: "textarea", hint: "Shown at the bottom of guest emails. Leave blank for none.", wide: true },
     ],
-    values: (s) => ({ fromName: s.email.fromName, ownerNotificationEmail: s.email.ownerNotificationEmail, footer: s.email.footer }),
+    values: (s) => ({
+      fromName: s.email.fromName, ownerNotificationEmail: s.email.ownerNotificationEmail, footer: s.email.footer,
+      preArrivalDaysBefore: String(s.bookingRules.preArrivalDaysBefore), reviewDaysAfter: String(s.bookingRules.reviewDaysAfter),
+    }),
   },
 };
 
@@ -157,6 +165,16 @@ export function toInput(section: Section, values: Record<string, string>, change
         return [key, value.trim() === "" ? NaN : Number(value)];
       })),
     };
+  }
+  if (section === "email") {
+    // The days are booking rules; only those changed here are sent, so a save never rewrites them.
+    const bookingRules: Partial<EffectiveSettings["bookingRules"]> = {};
+    for (const { name } of TODAYS_EMAIL_FIELDS) {
+      const key = name as "preArrivalDaysBefore" | "reviewDaysAfter";
+      if (!changedOnlyFrom || values[key] !== changedOnlyFrom[key]) bookingRules[key] = values[key].trim() === "" ? NaN : Number(values[key]);
+    }
+    const email = { fromName: values.fromName, ownerNotificationEmail: values.ownerNotificationEmail, footer: values.footer };
+    return { email, ...(Object.keys(bookingRules).length ? { bookingRules } : {}) };
   }
   return { [section]: values };
 }

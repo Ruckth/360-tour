@@ -1,4 +1,4 @@
-import { maskContact } from "convex/shared/phone";
+import { maskContact } from "convex/shared/phoneText";
 import type { CustomerLens } from "convex/shared/customerLens";
 import { useContext, type ReactNode, type Ref } from "react";
 import type { CustomerDetail } from "@/components/checkout/types";

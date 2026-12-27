@@ -6,10 +6,11 @@ import { internalAction, internalMutation, internalQuery, maintenancePaused, typ
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import { runtimeEnv } from '../lib/env';
-import { whatsappReply, whatsappStop, whatsappStopSignal } from '../notifications/model';
+import { lineReply, whatsappReply, whatsappStop, whatsappStopSignal } from '../notifications/model';
 import { whatsappAddressFields, whatsappText } from '../shared/richMessages';
 import { resolveWhatsAppAccount } from '../shared/socialAccounts';
 import { patchSessionAfterMessages } from './adminChatMetadata';
+import { awaitingGuestYes } from './burst';
 import { array, object, string, type InboundEvent } from './channels/adapter';
 import { graphSend, graphUrl } from './channels/graphClient';
 import { normalizeWhatsAppPhone } from './channels/whatsapp';
@@ -23,9 +24,23 @@ function senderOf(event: InboundEvent) {
   return { phone, ...(event.recipient === phone ? {} : { userId: event.recipient }) };
 }
 
-/** The booking message a guest's WhatsApp message comes after, if it may be an answer to it. `staff`: we asked for something only staff can use. */
-export async function replyFromGuest(ctx: MutationCtx, event: InboundEvent, now: number) {
-  return event.eventType !== 'message' || event.standby || !event.recipient ? null : await whatsappReply(ctx, senderOf(event), event.eventTimestamp ?? now);
+/** The AI has just asked "Shall I book it?" (or cancel it): a time in the guest's next line may be about that. */
+function awaitsYesNow(session: Doc<'conversations'>, now: number) {
+  const asked = [session.pendingBookingQuote, session.pendingServiceQuote, session.pendingCancellation, session.pendingServiceCancellation, ...(session.pendingServiceQuotes?.items ?? [])].map((item) => item?.createdAt ?? 0);
+  return awaitingGuestYes(session) && now - Math.max(...asked) < 60 * 60_000;
+}
+
+/**
+ * The booking message a guest's WhatsApp or LINE message comes after, and whether it answers what that asked, which only staff
+ * can use. Not while staff have the chat, who read it anyway; nor a time said to the AI's own "Shall I book it?".
+ */
+export async function replyFromGuest(ctx: MutationCtx, event: InboundEvent, session: Doc<'conversations'>, now: number) {
+  if (event.eventType !== 'message' || event.standby || !event.recipient) return null;
+  const at = event.eventTimestamp ?? now;
+  const reply = session.channel === 'line'
+    ? await lineReply(ctx, { lineUserId: event.recipient, sessionId: session._id, text: event.messageText }, at)
+    : await whatsappReply(ctx, { ...senderOf(event), text: event.messageText }, at);
+  return reply && { about: reply.about, forStaff: !session.aiPaused && (reply.answer === 'sure' || (reply.answer === 'maybe' && !awaitsYesNow(session, now))) };
 }
 
 /** Whether this message is a guest's STOP that the chat must not answer. Notes it, and sends the one answer. */

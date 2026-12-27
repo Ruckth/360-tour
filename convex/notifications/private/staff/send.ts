@@ -6,22 +6,18 @@ import { finishTry, jobRefusal } from '../../model';
 import type { Content } from '../content';
 import { LINE_TEXT_MAX } from '../../../shared/lineQuota';
 import { normalizeEmail } from '../../../shared/validation';
+import { queue, type StaffSend } from './queue';
 import { jobRecipient } from './refusal';
 import { guestSendRefusal } from '../line/guest';
 
 type Job = Doc<'notificationJobs'>;
-export type StaffSend = Doc<'staffSends'>;
+export type { StaffSend };
 
 export const SEND_ATTEMPTS = 4;
 /** Waits before attempts 2, 3 and 4: one, two, then four minutes. All within LINE's 24 hours for a retry key. */
 const RETRY_MS = 60_000;
 /** An attempt with no outcome by then stopped on the way. */
 export const LEASE_MS = 5 * 60_000;
-
-export async function queue(ctx: MutationCtx, send: Pick<StaffSend, 'jobId' | 'tryIndex' | 'app' | 'to' | 'text'> & Partial<Pick<StaffSend, 'accountId' | 'subject' | 'html'>>) {
-	const sendId = await ctx.db.insert('staffSends', { ...send, retryKey: crypto.randomUUID(), state: 'queued', attempts: 0, createdAt: Date.now() });
-	await ctx.scheduler.runAfter(0, internal.notifications.staffSend.run, { sendId, attempt: 0 });
-}
 
 export async function startStaffLine(ctx: MutationCtx, job: Job, to: string, content: Content) {
 	const one = await jobRecipient(ctx, job);

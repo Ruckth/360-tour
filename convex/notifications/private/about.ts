@@ -1,6 +1,6 @@
 import type { Doc } from '../../_generated/dataModel';
-import type { MutationCtx } from '../../_generated/server';
-import { guestSiteBase, issueTripLink, markLifecycleEmail, tripLinkUrl } from '../../bookings/model';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { guestSiteBase, isForContact, issueTripLink, markLifecycleEmail, tripLinkUrl } from '../../bookings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { Happening } from '../../shared/notifications/rules';
 import type { AppointmentMessage, NotificationConfig, StayMessage } from '../../shared/notifications/types';
@@ -9,9 +9,9 @@ import { appointmentStay, coveredNow, jobAppointment, jobStay, languageOf } from
 import { appointmentContent } from './appointmentContent';
 import { appointmentHappening, appointmentPerson, gather, gatherUntil } from './appointments';
 import { stayContent, type Content } from './content';
-import type { Person } from './people';
+import { stayPerson, type Person } from './people';
 import { aboutStaff } from './staff/about';
-import { stayRows, staySubject, type StaySubject } from './subjects';
+import { stayHappening, stayRows, staySubject, type StaySubject } from './subjects';
 
 /** What the engine needs from whatever a job is about: a stay, or appointments of one day. */
 type Job = Doc<'notificationJobs'>;
@@ -33,10 +33,10 @@ export type About = {
 	sending(ctx: MutationCtx, job: Job, now: number): Promise<void>;
 };
 
-/** The stay's My trip link for this message. Null when those links are off or closed. */
+/** The stay's My trip link for this message: a new one once the guest's contact changed since. Null when those links are off or closed. */
 async function tripLink(ctx: MutationCtx, job: Job, stay: Doc<'bookings'>, locale: MessageLanguage, now: number): Promise<Link> {
 	const grant = job.tripGrantId && job.tripLink ? await ctx.db.get(job.tripGrantId) : null;
-	if (grant && grant.revokedAt === undefined) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
+	if (grant && grant.revokedAt === undefined && await isForContact(grant, stay)) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
 	const base = guestSiteBase();
 	const issued = base ? await issueTripLink(ctx, { bookingId: stay._id, scope: 'trip_view', actor: `system:message:${job.message}`, replace: false }, now) : null;
 	return { tripGrantId: issued?.grantId, tripLink: base && issued ? tripLinkUrl(base, locale, issued.token) : undefined };
@@ -76,6 +76,18 @@ async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments
 		},
 		sending: async () => {},
 	};
+}
+
+/** Who to call about a job and when its visit is, read with no more than that needs: it is asked about broken ones too. */
+export async function contactOf(ctx: QueryCtx, job: Job): Promise<Pick<About, 'person' | 'happening'> | null> {
+	if (job.subjectType === 'appointment') {
+		const appointment = await jobAppointment(ctx, job);
+		if (!appointment) return null;
+		const stay = await appointmentStay(ctx, appointment);
+		return { person: await appointmentPerson(ctx, appointment, stay), happening: await appointmentHappening(ctx, appointment, stay) };
+	}
+	const stay = await jobStay(ctx, job);
+	return stay && { person: stayPerson(stay), happening: await stayHappening(ctx, stay) };
 }
 
 export async function aboutJob(ctx: MutationCtx, job: Job): Promise<About | null> {

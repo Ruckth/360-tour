@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { commerceIntl } from "../support/commerce-intl";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { marketingCapabilities } from 'convex/shared/marketingAccess';
@@ -28,7 +29,7 @@ let host: HTMLDivElement;
 beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); mocked.client.query.mockReset().mockResolvedValue(firstRunReport()); mocked.query.mockClear(); mocked.mutate.mockClear(); mocked.bookingSheet.mockClear(); mocked.view = null; });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 async function render(role: MarketingRole) {
-  await act(async () => root.render(createElement(MarketingAccessProvider, { value: { email: "person@example.com", role, capabilities: marketingCapabilities(role), pendingInvitation: null } }, createElement(DashboardScreen))));
+  await act(async () => root.render(commerceIntl(createElement(MarketingAccessProvider, { value: { email: "person@example.com", role, capabilities: marketingCapabilities(role), pendingInvitation: null } }, createElement(DashboardScreen)))));
 }
 it.each(["manager", "marketer", "finance", "viewer"] as const)("keeps operational booking queries unmounted for Marketing %s", async role => {
   await render(role);

@@ -56,9 +56,11 @@ describe("Link LINE", () => {
     expect(state.unlink).toHaveBeenCalledWith({ ownerType: "staff", ownerId: "staff1" });
     state.status = { linkedAt: null, ready: true };
     await render();
-    // The used code does not come back.
+    // The used code does not come back, and no button appears where Unlink was.
     expect(document.querySelector('[data-slot="qr-code"]')).toBeNull();
-    expect(button("Link LINE")).toBeDefined();
+    expect(document.querySelector("button")).toBeNull();
+    // Focus stays in the panel, on what says it is done.
+    expect(document.activeElement?.textContent).toBe("LINE unlinked.");
   });
 
   it("says why a code could not be made", async () => {

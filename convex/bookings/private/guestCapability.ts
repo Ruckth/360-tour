@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { readTripLink } from './tripAccess';
+import { isForContact, readTripLink } from './tripAccess';
 
 /** What shows that somebody has a booking's success page, or its My trip link. */
 export type GuestCapability = { bookingId: string; accessToken: string } | { token: string };
@@ -12,7 +12,8 @@ export type GuestCapability = { bookingId: string; accessToken: string } | { tok
 export async function stayByCapability(ctx: QueryCtx, given: GuestCapability, now = Date.now()): Promise<{ stay: Doc<'bookings'>; since: number } | null> {
 	if ('token' in given) {
 		const open = await readTripLink(ctx, given.token, now);
-		return open?.access === 'trip' ? { stay: open.booking, since: open.issuedAt } : null;
+		// A link made for another contact than the stay has now may be in somebody else's hands.
+		return open?.access === 'trip' && await isForContact(open.grant, open.booking) ? { stay: open.booking, since: open.grant.issuedAt } : null;
 	}
 	const id: Id<'bookings'> | null = ctx.db.normalizeId('bookings', given.bookingId);
 	const stay = id ? await ctx.db.get(id) : null;

@@ -464,3 +464,14 @@ it('waits for the Day rail instead of flashing plain time chips', async () => {
   expect(document.querySelector('[role=status][aria-label="Finding open times"]')).not.toBeNull();
   expect(timeButton('14:00')).toBeUndefined();
 });
+
+it("booking again for a guest whose language was only noticed: nobody chose one yet, and picking English counts", async () => {
+  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [slotAt('15:00')]
+    : name.endsWith(':savedMessageLanguage') ? null : { warnings: [], needsReason: false, problem: null });
+  const rebook = { _id: 'old1', serviceId: service._id, staffId: staff._id, guestName: 'Lena', guestPhone: '+66810000001', noticedLocale: 'de' } as Doc<'appointments'>;
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2026-11-01', rebook }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn() }))));
+  expect(document.getElementById('na-language')?.textContent).toBe('Not chosen (guest used Deutsch)');
+  await chooseOption(document.getElementById('na-language')!, 'English');
+  await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rebookedFromId: rebook._id, guestLocale: 'en' }));
+});

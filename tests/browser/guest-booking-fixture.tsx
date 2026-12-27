@@ -40,7 +40,7 @@ registerFixtureFunctions({
   queries: {
     "catalog/properties:list": () => catalog,
     "catalog/properties:getOtaComparison": () => null,
-    "settings/settings:publicProfile": () => ({ bookingRules: BOOKING_RULE_DEFAULTS }),
+    "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS }),
     "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
   },
   mutations: {

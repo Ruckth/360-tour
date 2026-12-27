@@ -45,6 +45,9 @@ async function digest(value: string) {
 	return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** Two emails of one moment reach the provider in either order: by time, then by address. */
+const inOrder = (mails: unknown[]) => [...(mails as { at: string; to: string }[])].sort((a, b) => a.at.localeCompare(b.at) || String(a.to).localeCompare(String(b.to)));
+
 /** `off`: what the settings row says, when there is one. */
 type Off = 'no row' | 'stopped';
 
@@ -124,7 +127,7 @@ async function wholeStay(locale: MessageLanguage | undefined, off: Off) {
 	await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId: second, action: 'cancel', reason: 'Asked to' });
 	await wait();
 	await idle();
-	return mails;
+	return inOrder(mails);
 }
 
 it.each(MESSAGE_LANGUAGES)('a stay from booking to review sends today’s emails at today’s times (%s)', async (locale) => {
@@ -151,7 +154,7 @@ async function rangedStays(guestLocale: MessageLanguage, off: Off) {
 	await t.mutation(internal.bookings.emails.sendCancellation, { bookingId: refunded });
 	await wait();
 	await idle();
-	return mails;
+	return inOrder(mails);
 }
 
 it.each(['en', 'de', 'th'] as const)('a stay with a price range keeps its price, pay link and refund lines (%s)', async (guestLocale) => {
@@ -185,7 +188,7 @@ async function oddStays(off: Off) {
 	await wait();
 	for (const offset of [17, 18, 23]) await morning(offset);
 	await idle();
-	return mails;
+	return inOrder(mails);
 }
 
 it('a booking made late, moved, reopened or told not to email behaves as today', async () => {

@@ -44,6 +44,14 @@ describe('a guest who said yes', () => {
 		expect([texts(), sent[0].values.check_in]).toEqual([[`3 09:00 ${text}`], date]);
 	});
 
+	it('a language we only noticed counts too, but one they chose comes first', async () => {
+		const { book, until, texts } = await whatsappResort();
+		await book({ status: 'confirmed', whatsappUpdates: yes, noticedLocale: 'de' });
+		await book({ status: 'confirmed', whatsappUpdates: yes, noticedLocale: 'de', guestLocale: 'fr', guestPhone: '+66810000002', guestEmail: 'other@example.com' });
+		await until(at(3, '09:01'));
+		expect(texts()).toEqual(['3 09:00 stay_trip_pickup_v1 de', '3 09:00 stay_trip_pickup_v1 fr']);
+	});
+
 	it('what must be in writing goes to both apps, together, with one My trip link', async () => {
 		const { t, book, confirm, sent, mails, states, receipt } = await whatsappResort();
 		await confirm(await book({ whatsappUpdates: yes }));
@@ -156,6 +164,75 @@ describe('staff take a yes away', () => {
 	});
 });
 
+describe('several appointments in one message', () => {
+	/** Two on one day, on a stay whose guest said yes; one of them has an answer of its own. */
+	async function two(settings = both()) {
+		const world = await onWhatsapp(await spa({ config: settings })), { admin, t } = world;
+		const bookingId = await world.book({ status: 'confirmed', checkIn: day(1), checkOut: day(6), whatsappUpdates: yes });
+		const first = await world.desk(4, '14:00', { bookingId }), second = await world.desk(4, '16:00', { bookingId, staffId: world.otherStaffId });
+		const say = (appointmentId: Id<'appointments'>, on: boolean) => admin.mutation(api.services.commands.setAppointmentWhatsapp.setAppointmentWhatsapp, { appointmentId, on });
+		const tries = async () => (await t.run((ctx) => ctx.db.query('notificationJobs').collect())).filter((job) => job.covers && job.tries.length).map((job) => `${job.message} ${job.covers?.length} ${job.tries.map((item) => `${item.app}:${item.code ?? item.state}`).join(' ')}`);
+		return { ...world, first, second, say, tries };
+	}
+
+	it('go on WhatsApp together when every one has a yes', async () => {
+		const { gathered, texts, sent, sentMail, tries } = await two();
+		await gathered();
+		expect([texts(), sentMail(), await tries()]).toEqual([['0 12:05 appointment_booked_v1 en'], [], ['booked 2 whatsapp:sent']]);
+		expect(sent[0].values.list).toMatch(/14:00.*16:00/);
+	});
+
+	it.each(['first', 'second'] as const)('the yes of the %s was taken away: the booking and the reminder go by email, whole', async (which) => {
+		const world = await two(), { gathered, until, texts, mails, say, tries } = world;
+		await say(world[which], false);
+		await gathered();
+		await until(at(4, '13:00'));
+		expect([texts().filter((text) => text.includes('appointment')), await tries()]).toEqual([[], ['booked 2 whatsapp:no_yes email:sent', 'remind 2 whatsapp:no_yes email:sent']]);
+		const about = mails().filter((mail) => mail.text.includes('Thai massage'));
+		expect(about).toHaveLength(2);
+		for (const mail of about) expect(mail.text).toMatch(/14:00[^]*16:00/);
+	});
+
+	it('taken away between the try and the send: that goes by email too', async () => {
+		const { t, second, say, sends, until, texts, sentMail, tries } = await two();
+		await until(at(0, '12:05') - 1, []);
+		vi.advanceTimersByTime(1);
+		await t.finishInProgressScheduledFunctions();
+		expect(await sends()).toMatchObject([{ state: 'queued' }]);
+		await say(second, false);
+		await until(at(0, '12:06'), []);
+		expect([texts(), sentMail().length, await tries()]).toEqual([[], 1, ['booked 2 whatsapp:no_yes email:sent']]);
+	});
+
+	it('one yes is for another number: email', async () => {
+		const world = await two(), { t, second, gathered, texts, tries } = world;
+		const customerId = await t.run((ctx) => ctx.db.insert('customers', { name: 'Sample Guest', createdBy: 'test', createdAt: 1, updatedAt: 1 }));
+		await t.run(async (ctx) => { for (const id of [world.first, second]) await ctx.db.patch(id, { attendeeId: customerId }); await ctx.db.patch(second, { guestPhone: '+66810000002', whatsappUpdates: { ...yes, by: 'staff' } }); });
+		await gathered();
+		expect([texts(), await tries()]).toEqual([[], ['booked 2 whatsapp:no_yes email:sent']]);
+	});
+
+	it('one becomes somebody else’s between the try and the send: the message goes again without it, and that one gets its own by email', async () => {
+		const { t, second, until, texts, sent, mails, tries } = await two();
+		await until(at(0, '12:05') - 1, []);
+		vi.advanceTimersByTime(1);
+		await t.finishInProgressScheduledFunctions();
+		await t.run((ctx) => ctx.db.patch(second, { guestName: 'Other Guest', guestPhone: '+66810000009', guestEmail: 'other@example.com' }));
+		await until(at(0, '12:20'), []);
+		expect([texts(), sent[0].values.list, await tries()]).toEqual([['0 12:05 appointment_booked_v1 en'], expect.stringMatching(/^(?=.*14:00)(?!.*16:00)/), ['booked 1 whatsapp:rewrite whatsapp:sent', 'booked 1 whatsapp:no_yes email:sent']]);
+		expect(mails().map((mail) => [mail.to, /16:00/.test(mail.text), /14:00/.test(mail.text)])).toEqual([['other@example.com', true, false]]);
+	});
+
+	it('the reminder finds one more that day once WhatsApp is chosen, and that guest took the yes for it away: the whole goes by email', async () => {
+		const { desk, until, sends, tries, say, serviceId } = await two();
+		await until(at(2, '09:00'));
+		await say(await desk(4, '18:00', { serviceId }), false);
+		await until(at(3, '10:10'));
+		// Not even queued.
+		expect([(await sends()).filter((send) => send.text.includes('remind')), (await tries()).pop()]).toEqual([[], 'remind 3 whatsapp:no_yes email:sent']);
+	});
+});
+
 describe('nobody can tell whether it arrived', () => {
 	/** A guest with a phone only: no other app can take over. */
 	async function phoneOnly(change: Parameters<typeof both>[1] = {}, does: Awaited<ReturnType<typeof whatsappResort>>['meta']['does'] = 'accept') {
@@ -200,6 +277,88 @@ describe('nobody can tell whether it arrived', () => {
 		expect(listed).not.toContain('arrive');
 		await cancel(other);
 		expect((await unsure()).filter((row) => row.message !== 'cancelled')).toEqual([]);
+	});
+
+	/** An appointment of a guest with a phone only, cancelled half an hour before it starts. */
+	async function lastMinute(change: Parameters<typeof both>[1] = {}) {
+		const world = await onWhatsapp(await spa({ config: both({}, change) })), { problems } = api.notifications.admin;
+		const appointmentId = await world.desk(0, '14:00', { guestEmail: '' });
+		await world.t.run((ctx) => ctx.db.patch(appointmentId, { whatsappUpdates: { ...yes, by: 'staff' } }));
+		await world.until(at(0, '12:10'), []);
+		await world.receipt(0, 'delivered');
+		await world.until(at(0, '13:30'), []);
+		await world.cancel(appointmentId);
+		await world.until(at(0, '13:36'), []);
+		expect(world.texts()).toEqual(['0 12:05 appointment_booked_v1 en', '0 13:35 appointment_dropped_v1 en']);
+		return { ...world, appointmentId, lists: async () => await world.admin.query(problems, { seenOn: day(0) }) };
+	}
+
+	it('a last-minute one is on the list when it is of no more use, before the wait is over, and for a day', async () => {
+		const { appointmentId, until, lists } = await lastMinute();
+		await until(at(0, '13:59'), []);
+		expect((await lists()).unsure).toEqual([]);
+		await until(at(0, '14:00') + 1, []);
+		expect((await lists()).unsure).toMatchObject([{ message: 'dropped', appointmentId, phone: '+66810000001', contactAt: at(0, '14:00') + 1, appointments: [{ start: at(0, '14:00') }] }]);
+		await until(at(1, '13:00'), []);
+		expect((await lists()).unsure).toHaveLength(1);
+		await until(at(1, '14:01'), []);
+		expect((await lists()).unsure).toEqual([]);
+	});
+
+	it.each([['delivered', {}, 0, 0], ['failed', { errors: [{ code: 131026 }] }, 0, 1]] as const)('and a late receipt says %s: it is off that list, and stays with staff only if it failed', async (status, more, unsure, failed) => {
+		const { receipt, until, lists } = await lastMinute();
+		await until(at(0, '14:10'), []);
+		expect((await lists()).unsure).toHaveLength(1);
+		await receipt(1, status, more);
+		await until(at(0, '15:00'), []);
+		expect([(await lists()).unsure.length, (await lists()).failed.length]).toEqual([unsure, failed]);
+	});
+
+	it('a wait as long as the time that is left: at the end of its use', async () => {
+		const { until, lists } = await lastMinute({ waitMinutes: 120 });
+		await until(at(0, '14:00') + 1, []);
+		expect((await lists()).unsure).toMatchObject([{ message: 'dropped' }]);
+	});
+
+	it.each([['the owner stops sending', false, at(3, '09:30')], ['the owner turns this message off', true, at(3, '09:30')]] as const)('%s during the wait: at its end staff are still asked', async (_name, on, contactAt) => {
+		const { t, stop, until, unsure, texts } = await phoneOnly();
+		await until(at(3, '09:10'), []);
+		if (on) await t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, { config: { ...row.config, messages: { ...row.config.messages, trip: { ...row.config.messages.trip!, on: false } } } }); });
+		else await stop();
+		await until(at(3, '09:29'), []);
+		expect(await unsure()).toEqual([]);
+		await until(at(3, '09:31'), []);
+		expect([await unsure(), texts()]).toMatchObject([[{ message: 'trip', contactAt }], [TRIP]]);
+	});
+
+	it('stopped, and a receipt comes within the wait: nobody has to be asked', async () => {
+		const { stop, receipt, until, lists } = await phoneOnly();
+		await stop();
+		await receipt(0, 'delivered');
+		await until(at(3, '10:00'), []);
+		expect(await lists()).toMatchObject({ unsure: [], failed: [] });
+	});
+
+	it.each([['arrived', true, 0], ['may not have arrived either', false, 1]] as const)('the reminder two hours before, when the one the day before %s: staff are asked once at most', async (_name, came, asked) => {
+		const world = await onWhatsapp(await spa({ config: both() })), { admin, desk, t, until, receipt, texts, states } = world;
+		const appointmentId = await desk(2, '14:00', { guestEmail: '' });
+		await t.run((ctx) => ctx.db.patch(appointmentId, { whatsappUpdates: { ...yes, by: 'staff' } }));
+		await until(at(0, '12:10'), []);
+		await receipt(0, 'delivered');
+		await until(at(1, '10:01'));
+		if (came) await receipt(1, 'delivered');
+		await until(at(2, '12:45'), [9, 10, 11, 12]);
+		expect(texts().slice(1)).toEqual(['1 10:00 appointment_remind_v1 en', '2 12:00 appointment_remind_v1 en']);
+		expect((await states()).filter((row) => row.startsWith('remind')).map((row) => row.split(' ')[1])).toEqual([came ? 'sent' : 'unsure', 'unsure']);
+		expect((await admin.query(api.notifications.admin.problems, { seenOn: day(2) })).unsure).toHaveLength(asked);
+	});
+
+	it('the arrival message, when it stands in for "coming up": staff are asked about that one too', async () => {
+		const world = await whatsappResort();
+		await world.until(at(5, '08:00'));
+		const stay = await world.book({ status: 'confirmed', whatsappUpdates: yes, guestEmail: '', checkIn: day(5), checkOut: day(7) });
+		await world.until(at(5, '12:00'), [8, 9, 10, 11]);
+		expect((await world.admin.query(api.notifications.admin.problems, { seenOn: day(5) })).unsure).toMatchObject([{ message: 'arrive', bookingId: stay }]);
 	});
 
 	it('it failed after all: then nobody told them, and it moves to the other list', async () => {

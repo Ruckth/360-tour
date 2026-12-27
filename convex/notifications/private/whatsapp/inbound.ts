@@ -1,10 +1,10 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
+import { flightAnswer, freshFor } from '../../../shared/notifications/flightAnswer';
 import { stopWord } from '../../../shared/notifications/stopWords';
 import type { TryState } from '../../../shared/notifications/rules';
 import type { MessageAbout } from '../../../shared/notifications/types';
-import { DAY_MS } from '../../../shared/time';
 import { settingsRow } from '../settingsRow';
 import { recordStop, spellings, stopOf, whatsappNumber } from '../stops';
 import { sendCode } from './codes';
@@ -66,10 +66,6 @@ export async function whatsappStopSignal(ctx: MutationCtx, sender: Sender, at: n
 	for (const address of (await addressesOf(ctx, sender)).addresses) await recordStop(ctx, 'whatsapp', address, at, 'asked');
 }
 
-/** An answer to a question of ours is for staff for this long; any message of ours tells what a guest may be writing about for this long. */
-const ASKED_MS = 3 * DAY_MS, FRESH_MS = 2 * DAY_MS;
-/** One answer, typed in two or three lines. */
-const SAME_ANSWER_MS = 2 * 60_000;
 const LATEST = 5;
 
 /** The last message that went to this guest on WhatsApp before they wrote. */
@@ -84,26 +80,26 @@ async function lastSend(ctx: MutationCtx, { phone, userId }: Sender, at: number)
 }
 
 /**
- * The booking message a guest writes back to. `staff`: it asked for their flight, so this is the answer and goes to
- * staff. Null: we sent nothing lately, they wrote back before, or sending is off; then the chat is as always.
+ * The booking message a guest writes back to, noted on their first line after it and on every answer to our question
+ * for their flight. `answer`: how surely this line is one (flightAnswer). Null: we sent nothing lately, or sending is
+ * off; then the chat is as always.
  */
-export async function whatsappReply(ctx: MutationCtx, sender: Sender, at: number): Promise<{ staff: boolean; about?: MessageAbout } | null> {
+export async function whatsappReply(ctx: MutationCtx, sender: Sender & { text?: string }, at: number): Promise<{ answer: 'sure' | 'maybe' | null; about: MessageAbout } | null> {
 	const settings = await settingsRow(ctx);
 	if (!settings?.on || !settings.config.allowed.whatsapp) return null;
 	const send = await lastSend(ctx, sender, at), asked = send && askedBy(send.text);
-	if (!send || at - send.createdAt > (asked ? ASKED_MS : FRESH_MS)) return null;
-	if (send.repliedAt !== undefined) return asked && at - send.repliedAt <= SAME_ANSWER_MS ? { staff: true } : null;
-	const job = await ctx.db.get(send.jobId);
+	if (!send || at - send.createdAt > freshFor(asked)) return null;
+	const answer = asked ? flightAnswer(sender.text) : null, job = answer || send.repliedAt === undefined ? await ctx.db.get(send.jobId) : null;
 	if (!job || job.subjectType === 'day') return null;
-	await ctx.db.patch(send._id, { repliedAt: at });
-	return { staff: asked !== undefined, about: { message: job.message, at: send.createdAt, subjectType: job.subjectType, subjectId: job.subjectId, ...(asked ? { asked } : {}) } };
+	if (send.repliedAt === undefined) await ctx.db.patch(send._id, { repliedAt: at });
+	return { answer, about: { message: job.message, at: send.createdAt, subjectType: job.subjectType, subjectId: job.subjectId, ...(asked ? { asked } : {}) } };
 }
 
-/** Chat lines as the AI may read them: what they are about only while booking messages go out on WhatsApp, and not for long. */
+/** Chat lines as the AI may read them: what they are about only while booking messages go out in chat apps, and not for long. */
 export async function withFreshAbout<Line extends { about?: MessageAbout }>(ctx: Pick<QueryCtx, 'db'>, lines: Line[], now = Date.now()): Promise<Line[]> {
 	if (!lines.some((line) => line.about)) return lines;
-	const settings = await settingsRow(ctx), on = settings?.on === true && settings.config.allowed.whatsapp;
-	return lines.map((line) => line.about && !(on && now - line.about.at <= FRESH_MS) ? { ...line, about: undefined } : line);
+	const settings = await settingsRow(ctx), on = settings?.on === true && (settings.config.allowed.whatsapp || settings.config.allowed.line);
+	return lines.map((line) => line.about && !(on && now - line.about.at <= freshFor(line.about.asked)) ? { ...line, about: undefined } : line);
 }
 
 export type Receipt = { providerMessageId: string; /** The id we gave the send. */ ours?: string; status: 'sent' | 'delivered' | 'read' | 'failed'; errorCode?: number; userId?: string; waId?: string };
