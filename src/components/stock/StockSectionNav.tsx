@@ -9,7 +9,7 @@ import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { OpenHoldBadge } from "./open-hold-count";
 import { StockModeChip } from "./StockModeChip";
-import { StockGoLiveEntry } from "./StockGoLive";
+import { StockGoLiveEntry } from "./StockGoLiveEntry";
 import { StockKeyGuard } from "./scan/StockKeyGuard";
 import { cameraScanFormats } from "./scan/camera-support";
 import { useScanTarget } from "./scan/use-scan-target";

@@ -1,6 +1,6 @@
 import { createElement, useEffect, type ComponentProps } from "react";
 import type { StockVariantPickerDialog } from "./StockVariantPicker";
-import { lazySheet } from "./lazy-sheet";
+import { lazySheet } from "@/components/admin/lazy-sheet";
 
 // The Stock pages' large sheets. Each page imports these instead of the sheet's own module, so its code is not part
 // of what the page loads before it can show.

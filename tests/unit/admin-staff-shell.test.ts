@@ -29,6 +29,9 @@ const state = vi.hoisted(() => ({
   kept: new Set<object>(),
   client: {},
   user: 'user_lek',
+  auth: { isAuthenticated: true, isLoading: false },
+  /** Whether the shell has asked for staff access. */
+  asked: false,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: { id: state.user } }),
@@ -38,11 +41,11 @@ vi.mock('@clerk/tanstack-react-start', () => ({
 }));
 vi.mock('convex/react', () => ({
   useConvex: () => state.client,
-  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useConvexAuth: () => state.auth,
   useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined;
     const name = getFunctionName(ref);
-    if (name === 'auth/staffAccess:myAccess') return state.access;
+    if (name === 'auth/staffAccess:myAccess') { state.asked = true; return state.access; }
     return { businessName: 'Audit resort' };
   }, useMutation: (ref: FunctionReference<'mutation'>) => (getFunctionName(ref) === 'auth/staffAccess:claimInvite' ? state.claim : getFunctionName(ref) === 'marketing/access:claimInvite' ? state.claimMarketing : async () => null), usePaginatedQuery: (ref: FunctionReference<'query'>, args: unknown) => {
     if (state.approvalsUnavailable && args !== 'skip' && getFunctionName(ref) === 'pos/staffApprovals:pendingPage') throw new Error('Approval queue offline');
@@ -91,7 +94,7 @@ const button = (text: string) => [...document.querySelectorAll('button')].find((
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(state, { pathname: '/admin/chats', tab: null, page: null, access: undefined, pending: 0, stale: false, approvalsUnavailable: false });
+  Object.assign(state, { pathname: '/admin/chats', tab: null, page: null, access: undefined, pending: 0, stale: false, approvalsUnavailable: false, auth: { isAuthenticated: true, isLoading: false }, asked: false });
   state.replace.mockClear();
   state.claim.mockClear();
   // Wide enough for the full sidebar rather than the drawer.
@@ -109,6 +112,21 @@ it('waits for staff access before showing any page', async () => {
   await render();
   expect(document.getElementById('page')).toBeNull();
   expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Checking access');
+});
+
+it('asks for staff access while sign-in is still being confirmed, and never calls that No access', async () => {
+  state.auth = { isAuthenticated: false, isLoading: true };
+  // What the server says to nobody.
+  state.access = staffAccessFor(null);
+  await render();
+  expect(state.asked).toBe(true);
+  expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Connecting');
+  expect(document.body.textContent).not.toContain('No access');
+
+  state.auth = { isAuthenticated: true, isLoading: false };
+  state.access = staffAccessFor('owner');
+  await render();
+  expect(document.getElementById('page')).not.toBeNull();
 });
 
 it('sends a cashier from another admin page to checkout without rendering it', async () => {

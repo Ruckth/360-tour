@@ -3,7 +3,7 @@ import { IntlProvider } from "use-intl";
 import { act, createElement, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import messages from "../../messages/en.json";
+import messages from "../../messages/commerce/en.json";
 import CouponScanDialog from "@/components/checkout/CouponScanDialog";
 
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
@@ -52,7 +52,7 @@ it("closes on background and never silently restarts the camera when the tab ret
   await act(async () => root.render(createElement(IntlProvider, intl, createElement(Host))));
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(document.body.textContent).toContain(messages.PosCouponScan.scanning);
+    expect(document.body.textContent).toContain(messages.Commerce.couponScan.scanning);
   });
   hidden = true;
   await act(async () => document.dispatchEvent(new Event("visibilitychange")));

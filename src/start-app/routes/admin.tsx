@@ -1,14 +1,15 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { createServerFn, useServerFn } from "@tanstack/react-start";
+import { createServerFn } from "@tanstack/react-start";
 import { Suspense, useEffect, useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { CommerceMessages } from "@/components/checkout/commerce-messages";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import type { Locale } from "@/i18n/routing";
 import { useAuth } from "@clerk/tanstack-react-start";
 import type { AbstractIntlMessages } from "use-intl";
-import { pathLocale } from "../request-locale";
+import { loadAdminTexts } from "@/components/admin/admin-texts";
+import { isServerFnRpcRequest } from "../guest/room-route";
+import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import {
   AdminClerkSetupRequired,
   StartAdminNotFound,
@@ -18,27 +19,18 @@ import {
   buildAdminHead,
   createAdminRedirect,
   resolveAdminRedirect,
-  validateAdminLayoutInput,
 } from "../admin/admin-route";
-import type { StartAdminLayoutData } from "../admin/admin-layout.server";
 
 export const loadStartAdminLayoutServerFn = createServerFn({ method: "GET" })
-  .validator(validateAdminLayoutInput)
-  .handler(async ({ data }): Promise<StartAdminLayoutData> => {
-    // Return configuration only. Commerce messages never enter route loader hydration.
-    const { loadStartAdminLayoutData } = await import("../admin/admin-layout.server");
-    return loadStartAdminLayoutData(data);
-  });
-
-const loadStartAdminCommerceServerFn = createServerFn({ method: "GET" })
-  .validator(validateAdminLayoutInput)
-  .handler(async ({ data }) => {
-    const [{ auth }, { setResponseHeader }, { loadStartAdminCommerceData }] = await Promise.all([
-      import("@clerk/tanstack-react-start/server"),
-      import("@tanstack/react-start/server"),
+  .handler(async () => {
+    const [{ isStartClerkConfigured }, { getRequest, setResponseHeader }] = await Promise.all([
       import("../admin/admin-layout.server"),
+      import("@tanstack/react-start/server"),
     ]);
-    return loadStartAdminCommerceData(data, { getAuth: auth, setResponseHeader });
+    const clerkConfigured = isStartClerkConfigured();
+    // Only the server's own render of a page is marked (shared-pages.ts), never the browser's call.
+    if (clerkConfigured && !isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "static");
+    return { clerkConfigured };
   });
 
 export const Route = createFileRoute("/admin")({
@@ -48,10 +40,9 @@ export const Route = createFileRoute("/admin")({
       throw createAdminRedirect(target);
     }
   },
-  loader: ({ location }) =>
-    loadStartAdminLayoutServerFn({ data: { locale: pathLocale(location.pathname) } }),
-  // Per-deploy config (are Clerk keys set) and the path's locale, which no /admin page changes, so
-  // opening an admin page (even the current one again) never calls the server function again.
+  loader: () => loadStartAdminLayoutServerFn(),
+  // Per-deploy config (are Clerk keys set), so opening an admin page (even the current one again) never
+  // calls the server function again.
   staleTime: Infinity,
   head: ({ matches }) => buildAdminHead(matches.at(-1)),
   component: StartAdminLayoutRoute,
@@ -61,48 +52,48 @@ export const Route = createFileRoute("/admin")({
 
 function StartAdminLayoutRoute() {
   const data = Route.useLoaderData();
+  // Ahead of sign-in, so the words are usually here before Clerk is.
+  useEffect(() => { void loadAdminTexts().catch(() => {}); }, []);
   if (!data.clerkConfigured) {
     return <AdminClerkSetupRequired />;
   }
 
   return (
     <Suspense fallback={null}>
-      <AdminSession locale={data.locale} />
+      <AdminSession />
     </Suspense>
   );
 }
 
-function AdminSession({ locale }: { locale: Locale }) {
+function AdminSession() {
   const { isLoaded, isSignedIn, sessionId } = useAuth();
   if (!isLoaded || !isSignedIn || !sessionId) return <AdminShell><Outlet /></AdminShell>;
 
-  // The session is a client lifecycle key only. The server function authenticates
-  // its own request and never trusts an identity supplied by the browser.
-  return <SignedInAdmin key={`${sessionId}:${locale}`} locale={locale} />;
+  // Keyed: a changed session starts the admin from nothing.
+  return <SignedInAdmin key={sessionId} />;
 }
 
-function SignedInAdmin({ locale }: { locale: Locale }) {
-  const fetchMessages = useServerFn(loadStartAdminCommerceServerFn);
+function SignedInAdmin() {
   const [messages, setMessages] = useState<AbstractIntlMessages | null>();
-  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
-    void fetchMessages({ data: { locale } }).then(
+    void loadAdminTexts().then(
       (loaded) => { if (current) setMessages(loaded); },
       () => { if (current) setMessages(null); },
     );
     return () => { current = false; };
-  }, [fetchMessages, locale, attempt]);
+  }, []);
 
   if (messages === undefined) {
     return <div className="grid min-h-dvh place-items-center"><Spinner label="Loading admin" className="size-6" /></div>;
   }
   if (!messages) {
+    // A browser keeps a failed import for the life of the page, so only a reload can ask again.
     return (
       <main className="grid min-h-dvh place-content-center gap-4 px-5">
         <h1 role="alert" className="text-xl font-semibold">Admin messages could not load</h1>
-        <Button onClick={() => { setMessages(undefined); setAttempt(attempt + 1); }}>Try again</Button>
+        <Button onClick={() => window.location.reload()}>Try again</Button>
       </main>
     );
   }
