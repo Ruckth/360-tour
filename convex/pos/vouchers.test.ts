@@ -454,6 +454,22 @@ describe('the gift slip', () => {
   });
 });
 
+it('shows in the wallet of the guest it was sold for, with what is left and without its code', async () => {
+  const s = await voucherDesk();
+  const nicha = await s.owner.mutation(api.pos.customers.createCustomer, { name: 'Nicha', email: 'nicha@example.com' });
+  const guest = s.t.withIdentity({ tokenIdentifier: 'https://clerk.test|nicha', subject: 'nicha', issuer: 'https://clerk.test', email: 'nicha@example.com', emailVerified: true });
+  await guest.mutation(api.pos.guestAccount.claim, {});
+  const { voucherId, code } = await s.sell({ customerId: nicha });
+  // Only a name on the slip: that voucher is nobody's until somebody brings its code.
+  const named = await s.sell({ customerId: nicha, forWhom: { name: 'Aunt Dao' } });
+  const next = await s.bill(300_00);
+  await s.enter(next, code);
+  await s.pay(next, [{ voucherId, paid: 300_00, goodwill: 0 }]);
+  const wallet = (await guest.query(api.pos.guestAccount.wallet, { today: '2026-12-27' }))!;
+  expect(wallet.items).toMatchObject([{ kind: 'voucher', label: `GV-••••-${code.slice(-4)}`, balance: 700_00, total: 1_000_00, state: 'active', expiresAt: bangkok('2027-12-28T00:00:00') }]);
+  for (const secret of [code, named.code, voucherId]) expect(JSON.stringify(wallet)).not.toContain(secret);
+});
+
 it('tells nothing to someone who is not staff', async () => {
   const s = await voucherDesk();
   await expect(s.t.query(onOrder, { orderId: await s.bill(100_00) })).rejects.toMatchObject(refusal('not_authenticated'));
