@@ -28,6 +28,7 @@ const labels: Record<string, string> = {
   trip_stay_linked: "Stay linked",
   trip_stay_unlinked: "Stay unlinked",
   seller_changed: "Seller changed",
+  voucher_slip: "Gift slip opened",
 };
 const fields: Record<string, string> = {
   name: "Item",
@@ -62,6 +63,7 @@ const fields: Record<string, string> = {
   code: "Coupon",
   couponVersion: "Coupon version",
   couponDiscount: "Coupon share",
+  voucher: "Gift voucher",
 };
 
 /** Business fields only. Unknown metadata is never dumped into the UI. Empty strings are explicit. */

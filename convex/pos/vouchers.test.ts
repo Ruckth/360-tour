@@ -7,7 +7,7 @@ import { CUSTOMER_PERMISSIONS } from '../shared/customerPermissions';
 /** Gift vouchers from sale to last day, through the commands staff use (rules: docs/commerce/vouchers.md). */
 const { addToOrder, onOrder, removeFromOrder } = api.pos.vouchers;
 const { expireVouchers } = internal.pos.vouchers;
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 /** What starting a payment answers when a voucher on it can't pay that much, or its code isn't on the bill. */
 const cannotPay = { status: 'refused', code: 'voucher_changed' };
 const no = (code: string) => ({ status: 'refused', refusal: expect.objectContaining({ code }) });
@@ -410,6 +410,23 @@ describe('who may change a voucher', () => {
       await expect(s.manager.mutation(answer, { requestId: asked.requestId })).rejects.toMatchObject(refusal('ADJUSTMENT_TARGET_MISSING'));
     }
     expect(await s.voucher(voucherId)).toMatchObject({ goodwillBalance: 0 });
+  });
+
+  it('opens from a guest\'s profile for a manager only: a cashier needs the code or the receipt', async () => {
+    vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
+    const s = await voucherDesk();
+    const mia = await s.guest('Mia');
+    const { voucherId } = await s.sell({ customerId: mia });
+    await s.t.run(async ctx => {
+      for (const grant of await ctx.db.query('staffGrants').collect()) {
+        if (grant.role !== 'owner') await ctx.db.patch(grant._id, { customerAccess: [...CUSTOMER_PERMISSIONS] });
+      }
+    });
+    const profile = async (who: typeof s.owner) => (await who.query(api.pos.customerMoney.balances, { customerId: mia, today: '2026-12-27' })).items;
+    expect(await profile(s.manager)).toMatchObject([{ kind: 'voucher', voucherId }]);
+    const [seen] = await profile(s.cashier);
+    expect(seen).toMatchObject({ kind: 'voucher', balance: 1_000_00, voucherId: null });
+    expect(JSON.stringify(seen)).not.toContain(voucherId);
   });
 
   it('shows each person what they may do', async () => {
