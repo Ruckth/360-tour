@@ -464,7 +464,7 @@ function Instruction({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: P
     <section data-testid="pay-instruction" className="grid gap-3">
       <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
       <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
-        <Button ref={confirm} className="h-auto min-h-14 pointer-coarse:min-h-14 w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy} data-testid="pay-confirm" onClick={() => onRecord("taken")}>
+        <Button ref={confirm} className="h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy} data-testid="pay-confirm" onClick={() => onRecord("taken")}>
           {leg.direction === "giveBack" ? t("pay.givenBack") : t("pay.confirmAmount", { amount: money(leg.amount) })}
         </Button>
         <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{leg.direction === "giveBack" ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
@@ -519,7 +519,7 @@ function CashParts({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: Pay
         </>
       )}
       <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
-        <Button className="h-auto min-h-14 pointer-coarse:min-h-14 w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy || (!giveBack && value < leg.amount)} data-testid="pay-confirm"
+        <Button className="h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy || (!giveBack && value < leg.amount)} data-testid="pay-confirm"
           onClick={() => onRecord("taken", giveBack ? {} : { received: value })}>
           {giveBack ? t("pay.givenBack") : value < leg.amount ? t("pay.short", { amount: money(leg.amount - value) }) : t("buttons.confirmCashReceived", { amount: money(leg.amount) })}
         </Button>
