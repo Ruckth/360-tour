@@ -2,6 +2,7 @@ import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { type MutationCtx } from '../auth/model';
 import { staffNeeded } from './inboxState';
+import { notifyStaff } from '../notifications/model';
 
 // A staff request needs a "talk/contact" verb near a "person/staff" noun (either order), so plain
 // questions about staff ("is there cleaning staff?", "price per person") don't page the owner.
@@ -72,5 +73,7 @@ export async function queueStaffAlert(ctx: MutationCtx, sessionId: Id<'conversat
     guestName: session.visitorName?.trim() || 'Unknown guest',
     lastMessage: message.slice(0, 1000)
   });
+  // Adds the people the owner chose; today's alert above is untouched.
+  await notifyStaff(ctx, { type: 'help', conversationId: sessionId });
   return true;
 }

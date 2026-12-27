@@ -17,10 +17,13 @@ import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
 import { settingsRow } from './private/settingsRow';
+import { staffRefusal } from './private/staff/refusal';
 import { emailStopped, endEmailStop, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
 import { receiptNews, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout, type Receipt } from './private/whatsapp/inbound';
 import { whatsappReady } from './private/whatsappReady';
 
+export { notifyStaff, staffTold } from './private/staff/events';
+export { answerLinkCode } from './private/staff/webhook';
 export { settingsRow, whatsappAnswer, whatsappReady, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout };
 
 type Job = Doc<'notificationJobs'>;
@@ -115,6 +118,7 @@ export async function isErased(ctx: Read, { customerId }: Pick<Doc<'bookings'>, 
 
 /** Why this message must not go (any more), read from what it is about as that is now; null when it may. Asked before every try. */
 export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<string | null> {
+	if (job.audience === 'staff') return await staffRefusal(ctx, job, now);
 	if (job.subjectType === 'appointment') return await appointmentJobRefusal(ctx, job, now);
 	const stay = await jobStay(ctx, job);
 	if (!stay || !isStayMessage(job.message)) return 'gone';

@@ -1,0 +1,402 @@
+// @vitest-environment edge-runtime
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from '../_generated/api';
+import { queueStaffAlert } from '../messaging/model';
+import { at, closeResort, day, openResort } from '../testing/notifications.test-support';
+import { lineEnv, staffResort } from '../testing/staffNotifications.test-support';
+import { testGrantVersion } from '../testing/staff.test-support';
+
+beforeEach(() => { openResort(); lineEnv(); vi.stubEnv('STAFF_LINE_USER_ID', 'Ushared'); });
+afterEach(closeResort);
+
+type World = Awaited<ReturnType<typeof staffResort>>;
+const DESK = 'desk@example.com';
+const chat = async (world: World) => {
+	await world.t.run(async (ctx) => {
+		const sessionId = await ctx.db.insert('conversations', { channel: 'web', visitorId: 'web:sample', lastSeenAt: Date.now(), createdAt: Date.now(), messageCount: 0, visitorName: 'Sample Guest' });
+		await queueStaffAlert(ctx, sessionId, 'My back hurts, call +66 81 000 0099');
+	});
+	await world.settle();
+};
+/** A new direct stay, confirmed at the desk. */
+const newStay = async (world: World) => {
+	const stay = await world.book({ guestName: 'Emma Sample' });
+	await world.confirm(stay);
+	return stay;
+};
+
+describe('off, staff get exactly what they always got', () => {
+	/** Everything sent to the owner and the shared staff LINE. */
+	const staffSide = async (row: Parameters<typeof staffResort>[0], prepare?: (world: World) => Promise<void>) => {
+		const world = await staffResort(row);
+		await prepare?.(world);
+		await newStay(world);
+		await chat(world);
+		await world.desk(2, '14:00');
+		await world.later();
+		const fetched = vi.mocked(globalThis.fetch).mock.calls
+			.map(([url, init]) => ({ url: String(url), body: String(init?.body ?? '') }))
+			.filter(({ url, body }) => url.includes('/push') || body.includes('owner@example.com'))
+			.map(({ url, body }) => `${url} ${body.replace(/sessionId=[^&"\\]+|session=[^&"\\<]+/g, 'session=<id>').replace(/bookingId=[^&"\\<]+|booking=[^&"\\<]+/g, 'booking=<id>')}`);
+		return { fetched, jobs: await world.staffJobs() };
+	};
+	const chooseButOff = async (world: World) => {
+		await world.link('owner', 'Uowner');
+		await world.choose({});
+		await world.t.run(async (ctx) => {
+			const row = (await ctx.db.query('notificationSettings').first())!;
+			const messages = { ...row.config.messages };
+			for (const id of ['newb', 'help', 'smoved', 'tomorrow'] as const) messages[id] = { ...messages[id], on: false, people: [world.refs.owner, world.refs.mali] };
+			await ctx.db.patch(row._id, { config: { ...row.config, messages } });
+		});
+	};
+
+	it('with no row, with sending off, and with the staff messages off', async () => {
+		const plain = await staffSide(undefined);
+		expect(plain.fetched.filter((line) => line.includes('New Booking'))).toHaveLength(1);
+		expect(plain.fetched.filter((line) => line.includes('Guest needs help'))).toHaveLength(2);
+		closeResort(); openResort(); lineEnv(); vi.stubEnv('STAFF_LINE_USER_ID', 'Ushared');
+		const stopped = await staffSide({ on: false }, chooseButOff);
+		closeResort(); openResort(); lineEnv(); vi.stubEnv('STAFF_LINE_USER_ID', 'Ushared');
+		const on = await staffSide({}, chooseButOff);
+		expect([plain.jobs, stopped.jobs, on.jobs]).toEqual([[], [], []]);
+		expect(stopped.fetched).toEqual(plain.fetched);
+		expect(on.fetched).toEqual(plain.fetched);
+	}, 60_000);
+});
+
+describe('Link LINE', () => {
+	it('a code links one chat once, is answered once, and is neither chat nor stored', async () => {
+		const world = await staffResort({}), { says, code, links, replies, refs, t } = world;
+		const [, staffId] = refs.mali.split(':');
+		const text = await code('staff', staffId);
+		expect(text).toMatch(/^LINK-[A-Z2-9]{10}$/);
+		await says('Umali', text, { key: 'e1' });
+		// The provider delivers it again.
+		await says('Umali', text, { key: 'e1' });
+		expect((await links()).map((row) => [row.ownerType, row.ownerId, row.lineUserId])).toEqual([['staff', staffId, 'Umali']]);
+		expect(replies.map((reply) => reply.text)).toEqual([expect.stringContaining('Done.')]);
+		await says('Uother', text, { key: 'e2' });
+		expect(await links()).toHaveLength(1);
+		expect(replies[1].text).toContain('doesn’t work');
+		const kept = await t.run(async (ctx) => ({ chats: await ctx.db.query('conversations').collect(), lines: await ctx.db.query('messages').collect(), events: await ctx.db.query('channelEvents').collect(), codes: await ctx.db.query('lineLinkCodes').collect() }));
+		expect([kept.chats, kept.lines]).toEqual([[], []]);
+		expect(JSON.stringify([kept.events, kept.codes])).not.toContain(text.slice(5));
+	});
+
+	it('two chats sending one code at once: exactly one links', async () => {
+		const world = await staffResort({}), { t, code, links, refs, settle, replies } = world;
+		const text = await code('staff', refs.mali.split(':')[1]);
+		await Promise.all(['Ua', 'Ub'].map((user) => t.mutation(internal.messaging.ingress.accept, {
+			channel: 'line', events: [{ eventKey: `k-${user}`, eventType: 'message', recipient: user, replyToken: `r-${user}`, messageText: text, sourceType: 'user' }],
+		})));
+		await settle();
+		expect(await links()).toHaveLength(1);
+		expect(replies.map((reply) => reply.text.split('\n')[0]).sort()).toEqual(['Done. Work messages will come to this chat.', 'This code doesn’t work. Ask for a new one.']);
+	});
+
+	it('an old code, a wrong one and a replaced one never link; another app does nothing', async () => {
+		const world = await staffResort({}), { says, code, links, refs, replies } = world;
+		const id = refs.mali.split(':')[1];
+		const first = await code('staff', id), second = await code('staff', id);
+		await says('Ua', first);
+		await says('Ua', 'LINK-ABCDEFGHJK');
+		expect([await links(), replies.length]).toEqual([[], 2]);
+		await world.until(Date.now() + 24 * 3_600_000, []);
+		await says('Ua', second);
+		expect(await links()).toEqual([]);
+		// In another chat app it is an ordinary message: nobody is linked and no answer about codes goes.
+		const third = await code('staff', id), answers = replies.length;
+		await world.t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: [{ eventKey: 'wa', eventType: 'message', recipient: '66810000009', messageText: third, sourceType: 'user' }] });
+		expect([await links(), replies.length]).toEqual([[], answers]);
+	});
+
+	it('a code is for the person it was made for, and unlink or a new chat ends the old one', async () => {
+		const world = await staffResort({}), { link, links, admin, refs } = world;
+		await link('mali', 'Umali');
+		await link('dao', 'Udao');
+		await link('mali', 'Unewphone');
+		expect((await links()).map((row) => `${row.ownerId === refs.mali.split(':')[1] ? 'mali' : 'dao'} ${row.lineUserId}`).sort()).toEqual(['dao Udao', 'mali Unewphone']);
+		await admin.mutation(api.notifications.lineLinks.unlink, { ownerType: 'staff', ownerId: refs.mali.split(':')[1] });
+		expect((await links()).map((row) => row.lineUserId)).toEqual(['Udao']);
+	});
+
+	it('only people who manage the team make codes or unlink', async () => {
+		const world = await staffResort({}), manager = await world.staff('manager'), cashier = await world.staff('cashier');
+		const args = { ownerType: 'staff' as const, ownerId: world.refs.mali.split(':')[1] };
+		for (const who of [manager, cashier, world.t]) {
+			await expect(who.mutation(api.notifications.lineLinks.create, args)).rejects.toThrow();
+			await expect(who.mutation(api.notifications.lineLinks.unlink, args)).rejects.toThrow();
+			await expect(who.query(api.notifications.lineLinks.status, args)).rejects.toThrow();
+			await expect(who.query(api.notifications.staff.choices, {})).rejects.toThrow();
+		}
+		expect((await world.admin.query(api.notifications.staff.choices, {})).map((one) => one.name)).toContain('Mali Sample');
+	});
+});
+
+describe('new booking', () => {
+	it('goes to the chosen people instead of the owner’s email, without phone, email or money', async () => {
+		const world = await staffResort({}), { link, choose, pushes, staffJobs, ownerMails } = world;
+		await link('mali', 'Umali');
+		await choose({ newb: ['mali'] });
+		await newStay(world);
+		await world.later();
+		expect(await staffJobs()).toEqual(['newb sent line:sent']);
+		expect(pushes).toHaveLength(1);
+		expect(pushes[0]).toMatchObject({ to: 'Umali', key: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+		expect(pushes[0].text).toContain('New booking: Emma, Villa Sample, Fri, Nov 13, 2026 to Mon, Nov 16, 2026.');
+		expect(pushes[0].text).toContain('/admin/hotel?booking=');
+		for (const part of ['+66', '@', '฿', 'Sample Guest']) expect(pushes[0].text).not.toContain(part);
+		expect(await ownerMails()).toBe(0);
+		expect(await world.t.run((ctx) => ctx.db.query('staffSends').collect())).toEqual([]);
+	});
+
+	it('keeps the owner’s email when nobody chosen can be reached', async () => {
+		const world = await staffResort({});
+		await world.choose({ newb: ['mali'] });
+		await newStay(world);
+		await world.later();
+		expect([await world.staffJobs(), await world.ownerMails()]).toEqual([[], 1]);
+	});
+
+	it('keeps LINE’s retry key when an answer is lost, and takes “already accepted” as sent', async () => {
+		const world = await staffResort({}), { link, choose, line, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ newb: ['mali'] });
+		line.does = 'down';
+		await newStay(world);
+		line.does = 'taken';
+		await world.later();
+		expect(pushes).toHaveLength(2);
+		expect(pushes[1].key).toBe(pushes[0].key);
+		expect(await world.staffJobs()).toEqual(['newb sent line:sent']);
+	});
+
+	it('falls back to the owner’s email when LINE refuses and the person has no other app', async () => {
+		const world = await staffResort({}), { link, choose, line } = world;
+		await link('mali', 'Umali');
+		await choose({ newb: ['mali'] });
+		line.does = 'refuse';
+		await newStay(world);
+		await world.later();
+		expect([await world.staffJobs(), await world.ownerMails()]).toEqual([['newb failed line:refused email:no_address'], 1]);
+	});
+
+	it('LINE down: four tries with one key, then email for who has it', async () => {
+		const world = await staffResort({}), { link, choose, line, pushes, inbox } = world;
+		await link('owner', 'Uowner');
+		await choose({ newb: ['owner'] });
+		line.does = 'down';
+		await newStay(world);
+		await world.later(60);
+		expect([pushes.length, new Set(pushes.map((push) => push.key)).size]).toEqual([4, 1]);
+		expect(await world.staffJobs()).toEqual(['newb sent line:no_answer email:sent']);
+		expect(inbox(DESK).map((mail) => mail.subject)).toEqual(['New booking']);
+	});
+
+	it('both apps every time', async () => {
+		const world = await staffResort({}), { link, choose, pushes, inbox } = world;
+		await link('owner', 'Uowner');
+		await choose({ newb: ['owner'] }, { usual: { guest: { order: ['whatsapp', 'email', 'line'], use: { whatsapp: 'turn', email: 'turn', line: 'turn' } }, staff: { order: ['line', 'email', 'whatsapp'], use: { line: 'every', email: 'every', whatsapp: 'every' } } } });
+		await newStay(world);
+		await world.later();
+		expect([pushes.length, inbox(DESK).length]).toEqual([1, 1]);
+	});
+
+	it('when the free messages run low, everyday messages go by email and help still by LINE', async () => {
+		const world = await staffResort({}), { link, choose, line, pushes, inbox } = world;
+		await link('owner', 'Uowner');
+		await choose({ newb: ['owner'], help: ['owner'] });
+		line.quotaUsed = 280;
+		await newStay(world);
+		await world.later();
+		expect([pushes.length, inbox(DESK).length]).toEqual([0, 1]);
+		await chat(world);
+		await world.later();
+		expect(pushes.filter((push) => push.to === 'Uowner')).toHaveLength(1);
+		expect(await world.staffJobs()).toEqual(['newb sent line:quota_low email:sent', 'help sent line:sent']);
+	});
+
+	it('one person chosen as team member and as therapist gets one', async () => {
+		const world = await staffResort({}), { link, choose, pushes, admin, refs } = world;
+		await admin.mutation(api.services.intake.setFulfillmentAccount, { staffId: refs.mali.split(':')[1] as never, email: DESK });
+		await link('owner', 'Uboth');
+		await choose({ newb: ['owner', 'mali'] });
+		await newStay(world);
+		await world.later();
+		expect(pushes).toHaveLength(1);
+	});
+
+	it('at night it waits for the morning; help goes at once; a pause holds neither', async () => {
+		const world = await staffResort({}), { link, choose, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ newb: ['mali'], help: ['mali'] });
+		await world.until(at(0, '23:00'), []);
+		await world.t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, { paused: { at: Date.now(), by: DESK } }); });
+		await newStay(world);
+		await chat(world);
+		await world.settle();
+		const toMali = () => pushes.filter((push) => push.to === 'Umali').map((push) => push.text.split('\n')[0]);
+		expect(toMali()).toEqual(['A guest needs help in the chat.']);
+		await world.until(at(1, '08:30'), [8]);
+		expect(toMali()).toHaveLength(2);
+	});
+
+	it('stopping while it waits sends the owner’s email', async () => {
+		const world = await staffResort({}), { link, choose, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ newb: ['mali'] });
+		await world.until(at(0, '23:00'), []);
+		await newStay(world);
+		await world.stop();
+		await world.until(at(1, '09:00'), [8]);
+		expect([pushes.length, await world.ownerMails()]).toEqual([0, 1]);
+	});
+
+	it('help adds the chosen people and leaves today’s alert alone, also with LINE down', async () => {
+		const world = await staffResort({}), { link, choose, line, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ help: ['mali'] });
+		line.does = 'down';
+		await chat(world);
+		await world.later();
+		expect(pushes.filter((push) => push.to === 'Ushared')).toHaveLength(1);
+		const mine = pushes.filter((push) => push.to === 'Umali');
+		for (const push of mine) for (const part of ['+66', 'back hurts']) expect(push.text).not.toContain(part);
+		expect(mine.length).toBeGreaterThan(0);
+	});
+
+	it('a person who left gets nothing: unlinked, archived or access removed, also while it waited', async () => {
+		const world = await staffResort({}), { link, choose, pushes, admin, refs } = world;
+		const manager = await world.staff('manager');
+		const grant = await world.t.run(async (ctx) => (await ctx.db.query('staffGrants').collect()).find((row) => row.email === 'manager@example.com')!);
+		await admin.mutation(api.notifications.lineLinks.create, { ownerType: 'staffGrant', ownerId: grant._id });
+		await link('mali', 'Umali');
+		await link('dao', 'Udao');
+		await choose({ newb: ['mali', 'dao'] });
+		await world.until(at(0, '23:00'), []);
+		await newStay(world);
+		await admin.mutation(api.notifications.lineLinks.unlink, { ownerType: 'staff', ownerId: refs.mali.split(':')[1] });
+		await world.t.run((ctx) => ctx.db.patch(refs.dao.split(':')[1] as never, { status: 'archived' }));
+		await world.until(at(1, '08:30'), [8]);
+		expect(pushes).toEqual([]);
+		expect(await world.ownerMails()).toBe(1);
+		await admin.mutation(api.auth.staffAccess.setGrant, { email: 'manager@example.com', role: null, branchIds: [], expectedGrant: await testGrantVersion(admin, 'manager@example.com') });
+		await world.settle();
+		expect(await world.t.run(async (ctx) => (await ctx.db.query('lineLinkCodes').collect()).filter((row) => row.ownerId === grant._id))).toEqual([]);
+		expect(manager).toBeDefined();
+	});
+});
+
+describe('your appointment changed', () => {
+	const told = async () => {
+		const world = await staffResort({});
+		await world.link('mali', 'Umali');
+		await world.link('dao', 'Udao');
+		await world.choose({ smoved: ['mali', 'dao'] });
+		const heard = () => world.pushes.splice(0).map((push) => `${push.to} ${push.text.split('\n')[0]}`).sort();
+		return { ...world, heard };
+	};
+
+	it('new, moved and cancelled', async () => {
+		const world = await told(), { desk, move, cancel, later, heard } = world;
+		const id = await desk(2, '14:00', { guestName: 'Emma Sample' });
+		await later(5);
+		expect(heard()).toEqual(['Umali New for you: Thai massage with Emma, Thu, Nov 5, 2026 14:00.']);
+		await move(id, 2, '16:00');
+		await later(5);
+		expect(heard()).toEqual(['Umali Thai massage with Emma moved from Thu, Nov 5, 2026 14:00 to Thu, Nov 5, 2026 16:00.']);
+		await cancel(id);
+		await later(5);
+		expect(heard()).toEqual(['Umali Cancelled: Thai massage with Emma, Thu, Nov 5, 2026 16:00.']);
+	});
+
+	it('given to somebody else: the old one hears nothing new about the guest, the new one gets it as new', async () => {
+		const world = await told(), { desk, move, later, heard, otherStaffId, admin, appointmentRevision } = world;
+		const id = await desk(2, '14:00', { guestName: 'Emma Sample' });
+		await later(5);
+		heard();
+		await admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, { appointmentId: id, expectedRevision: await appointmentRevision(id), guestName: 'Olga Sample', guestPhone: '+66810000002' });
+		await move(id, 2, '15:00', otherStaffId);
+		await later(5);
+		expect(heard()).toEqual(['Udao New for you: Thai massage with Olga, Thu, Nov 5, 2026 15:00.', 'Umali Thai massage, Thu, Nov 5, 2026 14:00, is no longer yours.']);
+	});
+
+	it('changes overnight are one message about how things are in the morning; back again is none', async () => {
+		const world = await told(), { desk, move, cancel, until, heard, later } = world;
+		const id = await desk(2, '14:00'), other = await desk(3, '14:00');
+		await later(5);
+		heard();
+		await world.until(at(0, '23:00'), []);
+		await move(id, 2, '15:00');
+		await move(id, 2, '17:00');
+		await move(other, 3, '15:00');
+		await move(other, 3, '14:00');
+		const fresh = await desk(4, '10:00');
+		await cancel(fresh);
+		expect(heard()).toEqual([]);
+		await until(at(1, '08:30'), [8]);
+		expect(heard()).toEqual(['Umali Thai massage with Sample moved from Thu, Nov 5, 2026 14:00 to Thu, Nov 5, 2026 17:00.']);
+	});
+
+	it('goes in their LINE’s Thai', async () => {
+		const world = await staffResort({});
+		world.line.language = 'th';
+		await world.link('mali', 'Umali');
+		await world.choose({ smoved: ['mali'] });
+		await world.desk(2, '14:00');
+		await world.later(5);
+		expect(world.pushes[0].text).toContain('งานใหม่ของคุณ');
+	});
+
+	it('a booking the therapist hears as new isn’t told twice', async () => {
+		const world = await told();
+		await world.choose({ smoved: ['mali'], newb: ['mali', 'dao'] });
+		await world.desk(2, '14:00');
+		await world.later(5);
+		expect(world.heard().map((line) => line.split(' ').slice(0, 2).join(' '))).toEqual(['Udao New', 'Umali New']);
+		expect((await world.staffJobs()).map((job) => job.split(' ')[0]).sort()).toEqual(['newb', 'smoved']);
+	});
+});
+
+describe('your work tomorrow', () => {
+	const evening = async () => {
+		const world = await staffResort({});
+		await world.link('mali', 'Umali');
+		await world.link('dao', 'Udao');
+		await world.choose({ tomorrow: ['mali', 'dao'] });
+		const to18 = async () => { await world.until(at(0, '18:00'), []); await world.tick(); await world.later(15); await world.tick(); };
+		return { ...world, to18 };
+	};
+
+	it('at 18:00 to who works and has somebody, once', async () => {
+		const world = await evening();
+		await world.desk(1, '10:00', { guestName: 'Lukas Sample' });
+		await world.desk(1, '14:00', { guestName: 'Emma Sample' });
+		await world.to18();
+		expect(world.pushes.map((push) => `${push.to} ${push.text.split('\n').slice(0, 3).join(' | ')}`)).toEqual(['Umali Your work tomorrow: | 10:00 Thai massage, Lukas | 14:00 Thai massage, Emma']);
+		await world.choose({ tomorrow: ['mali', 'dao'] });
+		await world.t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; row.config.messages.tomorrow!.times = [{ n: 0, unit: 'day', at: '19:00' }]; await ctx.db.patch(row._id, { config: row.config }); });
+		await world.until(at(0, '19:30'), []);
+		await world.tick();
+		expect(world.pushes).toHaveLength(1);
+	});
+
+	it('not before a day off', async () => {
+		const world = await evening();
+		await world.desk(1, '10:00');
+		await world.off(1);
+		await world.to18();
+		expect([world.pushes, await world.staffJobs()]).toEqual([[], []]);
+	});
+
+	it('not when there is nothing, and not before 18:00', async () => {
+		const world = await evening();
+		await world.until(at(0, '17:00'), []);
+		await world.tick();
+		await world.desk(2, '10:00');
+		await world.to18();
+		expect(world.pushes).toEqual([]);
+		expect(day(1)).toBeDefined();
+	});
+});

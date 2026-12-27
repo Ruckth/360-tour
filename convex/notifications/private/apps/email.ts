@@ -9,6 +9,7 @@ import { TELLS } from '../../../shared/notifications/types';
 import type { EffectiveSettings } from '../../../shared/siteSettings';
 import { emailStopped } from '../stops';
 import type { Content } from '../content';
+import { forgetStaffSends, startStaffEmail } from '../staff/send';
 import type { AppAdapter } from './adapter';
 
 /** Where an answer to our email goes: the inbox when it takes email, else the contact address in Settings. */
@@ -31,8 +32,12 @@ export const email: AppAdapter = {
 		if (!person.email) return { ok: false, code: 'no_address' };
 		return await emailStopped(ctx, person.email) ? { ok: false, code: 'address_dead' } : { ok: true, to: person.email };
 	},
+	// Staff have their own sends; the guest outbox and its lists stay the guests'.
+	forget: forgetStaffSends,
 	start: async (ctx, job, to, content) => {
 		const envelope = await writeEmail(ctx, to, content);
+		// No sender or key any more: the next app.
+		if (job.audience === 'staff') return envelope ? await startStaffEmail(ctx, job, to, envelope) : { code: 'not_set_up' };
 		if (envelope) await queueNotificationEmail(ctx, { jobId: job._id, tryIndex: job.tries.length - 1, message: job.message, sourceId: job.subjectId, locale: content.locale, envelope });
 	},
 };

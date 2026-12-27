@@ -17,7 +17,11 @@ export const tick = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, { page }) => {
 		if (!await engineOn(ctx)) return null;
-		if (!page) await ctx.scheduler.runAfter(0, internal.notifications.run.recover, {});
+		if (!page) {
+			await ctx.scheduler.runAfter(0, internal.notifications.run.recover, {});
+			// "Your work tomorrow" has its own time of day.
+			await ctx.scheduler.runAfter(0, internal.notifications.staff.tomorrow, {});
+		}
 		const next = await tickPage(ctx, page ?? { phase: 'arrival', cursor: null });
 		if (next) await ctx.scheduler.runAfter(0, internal.notifications.run.tick, { page: next });
 		return null;

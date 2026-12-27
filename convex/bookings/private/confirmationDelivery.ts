@@ -2,7 +2,7 @@ import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import { normalizeEmail } from '../../shared/validation';
-import { notifyStay, stayConfirmation } from '../../notifications/model';
+import { notifyStaff, notifyStay, staffTold, stayConfirmation } from '../../notifications/model';
 import { bookingLocale, issueText, latestGuestEmail, needsProviderCheck, notificationEmail, queueGuestEmail, queueLifecycleGuestEmail, resendGuestEmail } from './deliveryJobs';
 import type { StayEvent } from '../../shared/notifications/types';
 import { ownerNotificationEmail } from '../../lib/email';
@@ -51,6 +51,7 @@ type DeliverySummary = {
 
 export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>) {
     const latest = await Promise.all(recipients.map(recipient => latestConfirmation(ctx, booking, recipient)));
+    const told = [false, await staffTold(ctx, booking._id)];
     return latest.flatMap(({ row, message }, index): DeliverySummary[] => {
         const recipient = recipients[index];
         // Another app told them, so an email that failed is nothing to send again.
@@ -58,6 +59,8 @@ export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>)
         if (row) return [jobSummary(recipient, row)];
         if (message && inHand(message)) return [{ recipient, status: 'queued' }];
         if (recipient === 'guest' && !booking.guestEmail) return [];
+        // Staff were told in its place: nothing is missing.
+        if (recipient === 'owner' && told[index]) return [];
         return [{ recipient, status: hasUntrackedConfirmation(booking) ? 'unknown' : 'unsent' }];
     });
 }
@@ -90,6 +93,11 @@ export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'booking
             tracked = true;
             continue;
         }
+        // The people the owner chose for new bookings are told, instead of the owner's email.
+        if (recipient === 'owner' && !told && ((!reopened && await staffTold(ctx, booking._id)) || await notifyStaff(ctx, { type: 'stay', bookingId: booking._id }))) {
+            tracked = true;
+            continue;
+        }
         if (recipient === 'guest' && !booking.guestEmail) continue;
         if (told) {
             tracked = true;
@@ -98,6 +106,13 @@ export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'booking
         tracked = await queueOutboxConfirmation(ctx, booking, recipient) || tracked;
     }
     if (tracked && (reopened || booking.confirmationEmailsQueuedAt === undefined)) await markTracked(ctx, booking);
+}
+
+/** The owner's email after all: nobody chosen for new bookings could be told of this one. */
+export async function queueOwnerNotice(ctx: MutationCtx, bookingId: Doc<'bookings'>['_id'], event: string) {
+    const booking = await ctx.db.get(bookingId);
+    const to = booking && await currentAddress(ctx, booking, 'owner');
+    if (booking && to) await queueGuestEmail(ctx, { key: `owner_confirmed:${bookingId}:${event}`, kind: 'owner_confirmed', booking, recipient: to, locale: 'en' });
 }
 
 /** Emails the guest an event the notifications engine had not told them about when the owner stopped it. */
@@ -139,6 +154,7 @@ export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings
             continue;
         }
         if (message && inHand(message)) continue;
+        if (recipient === 'owner' && await staffTold(ctx, booking._id)) continue;
         // A recipient without a job may already have received a confirmation queued before tracking began.
         if (hasUntrackedConfirmation(booking) && !(args.recipient && args.providerChecked)) continue;
         queued = await queueOutboxConfirmation(ctx, booking, recipient, actor) || queued;

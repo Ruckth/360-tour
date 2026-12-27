@@ -12,6 +12,7 @@ import { counts, jobRefusal, jobStay, scheduleStep, settingsRow, TRY_LIMIT_MS } 
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { aboutJob, type About } from './about';
+import { staffEnded } from './staff/fallback';
 import { type Content } from './content';
 import type { Person } from './people';
 
@@ -44,6 +45,7 @@ export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'>
 	}
 	const listed = end.state === 'failed' || end.contactAt !== undefined ? Math.max(job.last ?? now + LISTED_MS, end.contactAt ?? now) : now;
 	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, ...end, nextAt: listed, tripLink: undefined, ...(link === 'no' ? { tripGrantId: undefined } : {}) });
+	if (job.audience === 'staff') await staffEnded(ctx, job._id);
 }
 
 /** Whether the guest has this message's My trip link: not every app's text gives it. */
@@ -81,7 +83,8 @@ const isEvent = (message: Job['message']): message is StayEvent => message === '
 /** The app and this person's address on it, or a code for why it can't be used. */
 async function openApp(ctx: QueryCtx, app: App, job: Job, person: Person) {
 	const adapter = ADAPTERS[app];
-	if (!adapter) return { code: 'not_set_up' };
+	// A WhatsApp yes is a guest's: staff have none.
+	if (!adapter || (job.audience === 'staff' && app === 'whatsapp')) return { code: 'not_set_up' };
 	const ready = await adapter.ready(ctx);
 	if (!ready.ok) return { code: ready.code };
 	const reach = await adapter.reach(ctx, job, person);
@@ -144,7 +147,8 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		if (move.do === 'wait') return await wait(now + TRY_LIMIT_MS);
 
 		const told = outcome(tries, tells) !== 'failed';
-		if (row.paused) {
+		// Staff alerts go on through a pause: it holds what guests get.
+		if (row.paused && job.audience === 'guest') {
 			// It may have reached them already: then this pause leaves nothing to decide.
 			if (tries.some((item) => item.state === 'sending')) return await wait(now + TRY_LIMIT_MS);
 			if (told) break;
@@ -174,7 +178,8 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 
 	const ended: Job = { ...(gathered ?? job), ...link }, came = outcome(tries, tells);
 	// Nothing on record to reach them by: nobody can call them either.
-	const reachable = Boolean(person.phone || person.email), call = kind.call && reachable;
+	// Staff are never on the list of guests to contact.
+	const reachable = job.audience === 'staff' || Boolean(person.phone || person.email), call = kind.call && reachable && job.audience === 'guest';
 	if (came === 'failed' && !reachable) return await endJob(ctx, ended, { state: 'skipped', reason: 'no_contact', tries }, now);
 	if (came === 'unsure' && call) {
 		const proof = Math.max(...tries.filter((item) => item.state === 'sent' || item.state === 'unsure').map((item) => item.at)) + (config.waitMinutes || PROOF_MIN) * 60_000;

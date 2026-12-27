@@ -16,7 +16,7 @@ import { markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
 import type { appointmentAudit } from '../../shared/appointmentAudit';
 import { appendRecordHistory } from '../../audit/model';
-import { notifyAppointment } from '../../notifications/model';
+import { notifyAppointment, notifyStaff } from '../../notifications/model';
 import { appointmentEvent } from '../../shared/notifications/appointment';
 
 /**
@@ -177,6 +177,7 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 	});
 	const event = appointmentEvent(appointment, { ...appointment, ...patch });
 	if (event) await notifyAppointment(ctx, appointment._id, event);
+	await notifyStaff(ctx, { type: 'appointment', appointmentId: appointment._id, before: appointment });
 	return true;
 }
 

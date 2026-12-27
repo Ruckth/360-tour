@@ -1,10 +1,13 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { messageLanguage } from '../shared/guestProfileOptions';
+import { staffAbout } from '../shared/notifications/staff';
+import { staffNotificationTables } from './staffTables';
 import { appId, jobState, jobTry, messageId, notificationConfig } from '../shared/notifications/types';
 
 // Owned by notifications; assembled only by convex/schema.ts.
 export const notificationsTables = {
+	...staffNotificationTables,
 	/** The owner's settings: one row. Without it, or with `on: false`, guests get the emails the app always sent. */
 	notificationSettings: defineTable({
 		key: v.literal('default'),
@@ -53,6 +56,8 @@ export const notificationsTables = {
 		tripLink: v.optional(v.string()),
 		/** The appointments one message lists, each with the start it was written for; the job's own may be one of them. */
 		covers: v.optional(v.array(v.object({ id: v.id('appointments'), at: v.number() }))),
+		/** Staff messages: who and what about. */
+		staff: v.optional(staffAbout),
 		createdAt: v.number(),
 	})
 		.index('by_key', ['key'])

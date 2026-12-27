@@ -14,7 +14,7 @@ export { renderEmail, stayDate, stayEmailParts, bookingEmailParts, formatMoney, 
 export { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
 export { stayEmailFacts, stayPayUrl } from './private/stayEmailFacts';
 export { queueNotificationEmail } from './private/deliveryJobs';
-export { emailStayEvent, markLifecycleEmail } from './private/confirmationDelivery';
+export { emailStayEvent, markLifecycleEmail, queueOwnerNotice } from './private/confirmationDelivery';
 export { guestSiteBase, tripLinkUrl } from './private/tripDelivery';
 export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/money';
 export { recordStayStatusChange } from './private/stayStatus';

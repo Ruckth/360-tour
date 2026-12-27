@@ -74,6 +74,10 @@ export const ERASURE_RULES = {
   guestEmailDeliveries: { parents: [['sourceId', 'bookings'], ['sourceId', 'appointments']], erase: ['recipient', 'envelope.to', 'envelope.subject', 'envelope.html', 'envelope.text', 'issue'] },
   // Before the messages they hang on.
   whatsappSends: { parents: [['jobId', 'notificationJobs']], drop: true },
+  staffSends: { parents: [['jobId', 'notificationJobs']], drop: true },
+  // Staff's own chats, never a customer's. A guest's (part 7) hangs on their booking and goes with them.
+  lineLinks: { parents: [['ownerId', 'bookings']], drop: true },
+  lineLinkCodes: { parents: [['ownerId', 'bookings']], drop: true },
   // Who it was for can be a phone or an email; what went out and when stays.
   notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments']], erase: ['person', 'tripLink'] },
   tripLinkGrants: { ...byBooking, drop: true },
