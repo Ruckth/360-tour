@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { nightsBetween } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { Link2Off, Mail, MessageCircle } from "lucide-react";
+import { LineUpdates } from "@/components/booking/LineUpdates";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,7 +33,7 @@ export function TripPage({ token }: { token: string }) {
       {view === undefined ? <TripLoading />
         : view.state === "unavailable" ? <TripUnavailable />
           : view.state === "receipts" ? <TripReceiptsOnly view={view} />
-            : <TripOverview view={view} />}
+            : <TripOverview view={view} token={token} />}
     </div>
   );
 }
@@ -48,7 +49,7 @@ function TripHeading({ title, copy }: { title: string; copy: string }) {
   );
 }
 
-function TripOverview({ view }: { view: TripStay }) {
+function TripOverview({ view, token }: { view: TripStay; token: string }) {
   const t = useTranslations("Trip");
   const days = Math.max(0, nightsBetween(resortTodayIso(), view.checkIn));
   const title = view.stage === "before" ? t("stageBefore", { days })
@@ -64,6 +65,7 @@ function TripOverview({ view }: { view: TripStay }) {
       <TripHeading title={title} copy={copy} />
       <TripStayCard view={view} />
       <TripReceipts receipts={view.receipts} />
+      {view.stage === "cancelled" ? null : <LineUpdates page={{ token }} className="mt-6" />}
       {/* Times and the FAQ link only: TripHelp prints the stay's own terms, and the stay is already being paid. */}
       <GoodToKnow cancellationTerms={{ saved: false }} paymentMethods={[]} plainLinks className="mt-6" />
       <TripHelp terms={view.terms} />

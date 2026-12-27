@@ -1280,6 +1280,20 @@
     "cardNote": "I dati della tua carta non passano mai dai nostri server."
   },
   "Stay": {
+    "line": {
+      "title": "Aggiornamenti su LINE",
+      "intro": "Riceva su LINE i messaggi su questa prenotazione. Invii STOP lì per interromperli.",
+      "button": "Ricevi aggiornamenti su LINE",
+      "linked": "I messaggi su questa prenotazione arrivano sul suo LINE.",
+      "another": "Usa un altro LINE",
+      "scan": "Scansioni con la fotocamera del telefono. LINE si apre con un messaggio già scritto: lo invii.",
+      "send": "LINE si apre con un messaggio già scritto: lo invii.",
+      "open": "Apri LINE",
+      "qrLabel": "Codice QR per ricevere aggiornamenti su LINE",
+      "typed": "Oppure ci invii questo codice su LINE:",
+      "once": "Vale una sola volta, per 24 ore.",
+      "failed": "Non ha funzionato. Riprovi tra un momento."
+    },
     "checkInLabel": "Check-in",
     "checkOutLabel": "Check-out",
     "fromTime": "Dalle {time}",

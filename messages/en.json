@@ -1280,6 +1280,20 @@
     "cardNote": "Your card details never touch our servers."
   },
   "Stay": {
+    "line": {
+      "title": "Updates on LINE",
+      "intro": "Get messages about this booking in LINE. Send STOP there to end them.",
+      "button": "Get updates on LINE",
+      "linked": "Messages about this booking come to your LINE.",
+      "another": "Use another LINE",
+      "scan": "Scan with your phone’s camera. LINE opens with a message typed: send it.",
+      "send": "LINE opens with a message typed: send it.",
+      "open": "Open LINE",
+      "qrLabel": "QR code to get updates on LINE",
+      "typed": "Or send this code to us in LINE:",
+      "once": "It works once, for 24 hours.",
+      "failed": "That didn’t work. Please try again in a moment."
+    },
     "checkInLabel": "Check-in",
     "checkOutLabel": "Check-out",
     "fromTime": "From {time}",

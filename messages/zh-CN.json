@@ -1280,6 +1280,20 @@
     "cardNote": "您的银行卡信息绝不会经过我们的服务器。"
   },
   "Stay": {
+    "line": {
+      "title": "LINE 通知",
+      "intro": "在 LINE 上接收有关此预订的消息。在聊天中发送 STOP 可停止接收。",
+      "button": "在 LINE 上接收通知",
+      "linked": "有关此预订的消息会发送到您的 LINE。",
+      "another": "使用其他 LINE",
+      "scan": "用手机相机扫描。LINE 打开后消息已输入好，请直接发送。",
+      "send": "LINE 打开后消息已输入好，请直接发送。",
+      "open": "打开 LINE",
+      "qrLabel": "用于在 LINE 上接收通知的二维码",
+      "typed": "或在 LINE 上将此代码发送给我们：",
+      "once": "代码仅可使用一次，有效期 24 小时。",
+      "failed": "操作未成功，请稍后再试。"
+    },
     "checkInLabel": "入住",
     "checkOutLabel": "退房",
     "fromTime": "{time} 起",

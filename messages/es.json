@@ -1280,6 +1280,20 @@
     "cardNote": "Los datos de su tarjeta nunca pasan por nuestros servidores."
   },
   "Stay": {
+    "line": {
+      "title": "Avisos en LINE",
+      "intro": "Reciba en LINE los mensajes sobre esta reserva. Envíe STOP allí para dejar de recibirlos.",
+      "button": "Recibir avisos en LINE",
+      "linked": "Los mensajes sobre esta reserva llegan a su LINE.",
+      "another": "Usar otro LINE",
+      "scan": "Escanee con la cámara del teléfono. LINE se abre con un mensaje escrito: envíelo.",
+      "send": "LINE se abre con un mensaje escrito: envíelo.",
+      "open": "Abrir LINE",
+      "qrLabel": "Código QR para recibir avisos en LINE",
+      "typed": "O envíenos este código en LINE:",
+      "once": "Sirve una sola vez, durante 24 horas.",
+      "failed": "No ha funcionado. Vuelva a intentarlo en un momento."
+    },
     "checkInLabel": "Llegada",
     "checkOutLabel": "Salida",
     "fromTime": "Desde las {time}",
