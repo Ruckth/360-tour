@@ -9,6 +9,9 @@
  * A field where somebody can type, or a fingerprint of what was typed, is not on this list: it is in the
  * rule's `text`. What is left cannot hold a guest's words: the server writes it (ids, codes, hashes,
  * amounts, dates), or it names staff, a partner, a supplier or the resort's own products and wording.
+ * reportSales and commissionGaps are not looked at: they are copies, made again from their bill, stay or visit in the
+ * same mutation that changes it, so its new words replace the old ones there too (auth/private/reportSources).
+ * convex/reportErase.test.ts holds that.
  * Rows that are dropped are not listed: nothing of them is kept. A field that is neither here nor in
  * visits/private/erasure/rules fails tests/unit/customer-erasure-fields.test.ts.
  */
@@ -71,6 +74,9 @@ export const KEPT: Record<string, string> = {
   staffMonthMetrics: 'month',
   commissionEntries: 'month sourceKey label groupId actor',
   commissionSourceRules: 'sourceKey updatedBy',
+  commissionGaps: 'name',
+  reportSales: 'day createdDay visitDay sale.label sale.ref sale.last.slug sale.last.campaignName sale.last.source sale.last.medium sale.first.slug sale.first.campaignName sale.first.source sale.first.medium sale.paidDay sale.settlementDay sale.coupon.code sale.session.day sale.returnedVat.days[].day',
+  reportGaps: 'waiting[].row',
   payMonths: 'month closedBy paidBy',
   payLines: 'month challengeId actor',
   // A closed month's copy of the team: staff names and the pay programme's own level and group names.

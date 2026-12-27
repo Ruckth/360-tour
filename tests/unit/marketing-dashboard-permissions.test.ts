@@ -128,3 +128,31 @@ it("reads the previous period in parallel, waits for the current report to show 
   expect(mocked.view!.previous).toBeUndefined();
 });
 
+
+it("reads once more by itself while sales are still being added, then leaves it to Refresh", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const answer = (updating: number) => (_ref: unknown, args: object) => Promise.resolve({ ...firstRunReport(), ...args, health: { ready: true, updating, late: [], fixes: [] } });
+    const reads = () => mocked.client.query.mock.calls.filter(call => (call[1] as { to: string }).to === mocked.view!.request.range.to).length;
+    const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    mocked.client.query.mockImplementation(answer(2));
+    await render("admin");
+    expect(reads()).toBe(1);
+    await wait();
+    expect(reads()).toBe(2);
+    // Still not in: no reading on and on.
+    await wait();
+    await wait();
+    expect(reads()).toBe(2);
+    await act(async () => mocked.view!.onRetry());
+    expect(reads()).toBe(3);
+    mocked.client.query.mockImplementation(answer(0));
+    await wait();
+    expect(reads()).toBe(4);
+    expect(mocked.view!.state).toMatchObject({ status: "ready", report: { health: { updating: 0 } } });
+    await wait();
+    expect(reads()).toBe(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});

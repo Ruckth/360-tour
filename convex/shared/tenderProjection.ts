@@ -8,6 +8,28 @@ type TenderMethod =
 	| Doc<'bookingPayments'>['method']
 	| Doc<'orderRefunds'>['method'];
 
+/**
+ * Paid or void: an order that was settled and is history. Use this, not `status !== 'draft'`, wherever
+ * "an order that took money" is meant: a discarded order is neither open nor settled.
+ */
+export const isSettledOrder = (order: Pick<Doc<'orders'>, 'status'>) => order.status === 'paid' || order.status === 'void';
+
+/** Tender corrections replace the external methods. Voucher spend keeps its sale-time identity and amount. */
+export function orderPaymentRecord(order: Pick<Doc<'orders'>, 'amendedTenders' | 'paymentEffectiveAt' | 'paidAt' | 'amendedCustomer' | 'customerSnapshot'>, payments: readonly Doc<'orderPayments'>[]) {
+	const allTenders = payments.map(payment => payment.method === 'voucher'
+		? { method: payment.method, amount: payment.amount, voucherId: payment.voucherId }
+		: { method: payment.method, amount: payment.amount, ...(payment.received !== undefined ? { received: payment.received } : {}) });
+	const tenders = order.amendedTenders ?? allTenders.filter(tender => tender.method !== 'voucher');
+	const voucherTenders = allTenders.filter(tender => tender.method === 'voucher');
+	return {
+		effectiveAt: order.paymentEffectiveAt ?? order.paidAt ?? null,
+		// Reporting and external refund defaults consume the external column.
+		tenders,
+		...(voucherTenders.length ? { allTenders: order.amendedTenders ? [...tenders, ...voucherTenders] : allTenders } : {}),
+		customer: order.amendedCustomer !== undefined ? order.amendedCustomer : (order.customerSnapshot ?? null)
+	};
+}
+
 type DatedTender = {
 	method: TenderMethod;
 	amount: number;

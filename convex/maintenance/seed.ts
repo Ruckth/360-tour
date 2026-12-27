@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { internalMutation } from '../_generated/server';
+import { internalMutation } from '../auth/model';
 import { branchProfileFields } from '../branches/model';
 import { seedScenario } from './scenarios';
 

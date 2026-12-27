@@ -64,4 +64,6 @@ crons.cron('purge expired result links', '50 18 * * *', internal.visits.linkClea
 crons.interval('resume stopped customer erasures', { minutes: 10 }, internal.visits.erasureJob.resumeStale, {});
 // 02:20 Asia/Bangkok.
 crons.cron('forget hashes of changed records', '20 19 * * *', internal.visits.erasureJob.forgetMarks, { cursor: null });
+// 02:30 Asia/Bangkok. Report rows: starts the fill if it never finished, else compares recent and some older sales with their records.
+crons.cron('check report rows', '30 19 * * *', internal.marketing.reportRows.check, {});
 export default crons;

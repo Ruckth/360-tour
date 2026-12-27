@@ -205,7 +205,7 @@ const SPEND: ReportData["spend"] = [
   { id: "sp-spa" as Id<"marketingSpend">, campaignId: cid("c-spa"), amount: 120000, from: "2026-11-01", to: FIXTURE_TO, note: "Posters" },
 ];
 
-export function dashboardReport(options: { basis?: ReportBasis; spend?: boolean; truncated?: boolean; nonThb?: number } = {}): ReportData {
+export function dashboardReport(options: { basis?: ReportBasis; spend?: boolean; truncated?: boolean; nonThb?: number; health?: Partial<ReportData["health"]> } = {}): ReportData {
   const basis = options.basis ?? "cohort";
   const sales = makeSales();
   return {
@@ -226,6 +226,7 @@ export function dashboardReport(options: { basis?: ReportBasis; spend?: boolean;
     spend: options.spend === false ? [] : SPEND,
     excluded: { nonThb: options.nonThb ?? 0 },
     truncated: options.truncated ?? false,
+    health: { ready: true, checkedAt: FIXTURE_AS_OF - 6 * 3_600_000, updating: 0, late: [], fixes: [], ...options.health },
   };
 }
 

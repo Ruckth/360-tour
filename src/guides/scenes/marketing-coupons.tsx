@@ -26,7 +26,7 @@ export const marketingCoupons: SceneMaker = () => {
       return found ? { ...found, versions: [found.rules], links: [], redemptions: [] } : null;
     }),
     answer(api.marketing.report.couponRefusals)(() => ({ since: resortTodayIso(Date.now()), total: 0, byProblem: [], bySurface: [] })),
-    answer(api.marketing.listResults.listResults)(() => ({ ...listResultsRange(resortTodayIso(Date.now())), truncated: false, campaigns: [], links: [], coupons: [] })),
+    answer(api.marketing.listResults.listResults)(() => ({ ...listResultsRange(resortTodayIso(Date.now())), truncated: false, ready: true, behind: 0, campaigns: [], links: [], coupons: [] })),
     answer(api.marketing.affiliateOverview.needsDecision)(() => ({ count: 0, more: false })),
   ], [
     write(api.marketing.commands.saveCoupon.saveCoupon)(({ code, benefit }) => {

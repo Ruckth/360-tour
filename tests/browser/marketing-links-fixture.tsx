@@ -72,7 +72,7 @@ const properties: MarketingProperty[] = [
 ];
 // Last touch, sale dates 10 Oct – 8 Nov: paid stays and net in satang, as listResults returns them.
 const results: ListResults = {
-  from: "2026-10-10", to: "2026-11-08", truncated: false,
+  from: "2026-10-10", to: "2026-11-08", truncated: false, ready: true, behind: 0,
   campaigns: [
     { id: "c-fb" as Id<"marketingCampaigns">, bookings: 4, net: 8640000 },
     { id: "c-sk" as Id<"marketingCampaigns">, bookings: 3, net: 6120000 },

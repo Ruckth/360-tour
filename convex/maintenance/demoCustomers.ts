@@ -1,7 +1,8 @@
 // invariant-only: plain Errors here are operator tooling refusals. User-facing refusals use shared/refuse.
 import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
-import { internalMutation, type MutationCtx } from '../_generated/server';
+import type { MutationCtx } from '../_generated/server';
+import { internalMutation } from '../auth/model';
 import { requireLocalBackend } from './localOnly';
 import { flags } from '../lib/env';
 import { resolveCommerceSettings } from '../commerce/model';
@@ -135,13 +136,17 @@ export const addDemoCustomers = internalMutation({
       const propertyId = properties[stayCount++ % properties.length]._id;
       const checkIn = ymd(now + checkInDay * DAY);
       const checkOut = ymd(now + (checkInDay + nights) * DAY);
-      await ctx.db.insert('bookings', {
+      const bookingId = await ctx.db.insert('bookings', {
         propertyId, guestName: demo.name, guestPhone: demo.phone ?? '+66 80 000 0000', guestPhoneDigits: digits(demo.phone ?? '+66 80 000 0000'),
         ...(demo.email ? { guestEmail: demo.email, guestEmailNormalized: demo.email.toLowerCase() } : {}),
         source: 'admin', customerId, customerLink: { source: 'staff', at: now, by: ACTOR }, checkIn, checkOut, guests: 2, nights,
         subtotal: total, discountAmount: 0, total, currency: 'THB', amountPaid: paid, amountRefunded: 0,
         paymentStatus: paid >= total ? 'paid' : 'pending', status: fields.status, ...(fields.stayStatus ? { stayStatus: fields.stayStatus } : {}),
         createdAt: now - 30 * DAY, createdBy: ACTOR, guestEmailsOff: true,
+      });
+      // As every recorded payment: money on a stay always has its row.
+      if (paid > 0) await ctx.db.insert('bookingPayments', {
+        bookingId, origin: 'manual', amount: paid, currency: 'THB', method: 'cash', effectiveAt: now - 30 * DAY, recordedAt: now, recordedBy: ACTOR, refunded: 0, status: 'recorded',
       });
     };
     const order = async (customerId: Id<'customers'>, demo: Demo, total: number, item: string, paidAt: number | null) => {

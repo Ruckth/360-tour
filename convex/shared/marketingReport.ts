@@ -8,7 +8,7 @@ import { heardFromValidator, type HeardFrom } from './heardFrom';
 /**
  * Release 3b: what the marketing dashboard reads.
  *
- * The server (convex/marketingReport.ts getReport) returns one flat list of sales for the range,
+ * The server (convex/marketing/report.ts getReport, from the stored rows of marketing/private/saleRows) returns one flat list of sales for the range,
  * with their money and attribution already worked out. The admin UI groups them by source,
  * campaign, link or coupon, filters by property and switches last/first touch without another
  * read. The CSV export is built from the same data.
@@ -16,9 +16,8 @@ import { heardFromValidator, type HeardFrom } from './heardFrom';
  * Money rules (each fixed by a convex-test gate):
  * - One sale is counted once. A stay balance paid at the POS is on the stay (its bookingPayments row,
  *   origin `pos`), so the order that took it counts only its other money: tenders minus that stay part.
- *   Exception: an old order that charged a stay before stay payments were itemised has no such row, so
- *   that money and its refunds stay on the order and are taken off the stay.
- * - Older stay money with no payment row has no date of its own: it is dated by the stay's `paidAt`.
+ * - Money on a stay or visit with no payment row has no date and no method, so it is in no figure: the report names
+ *   the sale instead (`ReportHealth.late`). No code writes such a record.
  * - A desk payment for an appointment is its own sale, also when the appointment belongs to a stay.
  * - Collected is money received (recorded payments, never `orders.total`). Cancelled payment rows and
  *   orders voided with "no money received" count nothing. An order voided with the money kept counts.
@@ -139,6 +138,8 @@ export type ReportData = {
 	excluded: { nonThb: number };
 	/** The read budget ran out: figures are incomplete and the UI must say so. */
 	truncated: boolean;
+	/** Whether the figures are complete and checked. The UI must show what this says. */
+	health: ReportHealth;
 };
 
 const reportEntry = v.union(v.literal('link'), v.literal('qr'));
@@ -165,6 +166,42 @@ const reportSale = v.object({
   refundedVatBase: v.optional(v.number()), refundedVat: v.optional(v.number())
 });
 
+/**
+ * A sale as `reportSales` keeps it: what the report shows, without what the reader looks up fresh (a scanned link's
+ * campaign, a coupon's campaign) or works out for the chosen dates (VAT given back).
+ */
+export const storedSaleValidator = reportSale.omit('id', 'createdDay', 'coupon', 'session', 'refundedVatBase', 'refundedVat').extend({
+  coupon: v.optional(v.object({ couponId: v.id('coupons'), code: v.string() })),
+  /** Bills: the link whose code was scanned. */
+  viaLinkId: v.optional(v.id('marketingLinks')),
+  session: v.optional(reportSession),
+  /** VAT base of the whole receipt, and what was given back of it by day, when anything taxable was. */
+  returnedVat: v.optional(v.object({ base: v.number(), days: v.array(v.object({ day: v.string(), amount: v.number() })) })),
+});
+export type StoredSale = Infer<typeof storedSaleValidator>;
+
+/** A bill, stay or visit; a changed row whose bill is still to be looked up; or a stay with everything on it. */
+export const reportGapSource = v.union(
+  v.object({ id: v.union(v.id('orders'), v.id('bookings'), v.id('appointments')) }),
+  v.object({ row: v.string() }),
+  v.object({ villa: v.id('bookings') })
+);
+
+/** Whether the figures are complete, for the note beside them. Titles only for people who may see which sale it is. */
+export const reportHealthValidator = v.object({
+  /** Every record has its stored rows. Until then a report shows no figures. */
+  ready: v.boolean(),
+  /** When the nightly check last went through. */
+  checkedAt: v.optional(v.number()),
+  /** Sales changed a moment ago and still being added up. */
+  updating: v.number(),
+  /** Sales whose rows could not be made: the figures miss their last change. */
+  late: v.array(v.object({ title: v.optional(v.string()) })),
+  /** What the nightly check put right in the last 30 days: money that counted before and after. The newest 20, and one more when there are more. */
+  fixes: v.array(v.object({ title: v.optional(v.string()), was: v.number(), now: v.number(), at: v.number() })),
+});
+export type ReportHealth = Infer<typeof reportHealthValidator>;
+
 export const reportDataValidator = v.object({
   asOf: v.number(), from: v.string(), to: v.string(), basis: reportBasisValidator, timeZone: v.literal('Asia/Bangkok'),
   currency: v.literal('THB'), model: v.literal(ATTRIBUTION_MODEL),
@@ -181,7 +218,7 @@ export const reportDataValidator = v.object({
   /** Vouchers and credit: stored-value movements, prepaid guest credit (Customers Phase 4c) included. */
   voucherByDay: v.array(v.object({ day: v.string(), kind: v.union(v.literal('issued'), v.literal('redeemed'), v.literal('credited'), v.literal('revoked'), v.literal('expired')), paid: v.number(), goodwill: v.number() })),
   goodwillByDay: v.array(v.object({ day: v.string(), target: v.union(v.literal('voucher'), v.literal('grant')), reasonCode: v.optional(v.string()), units: v.number(), faceValue: v.number() })),
-  excluded: v.object({ nonThb: v.number() }), truncated: v.boolean()
+  excluded: v.object({ nonThb: v.number() }), truncated: v.boolean(), health: reportHealthValidator
 });
 
 /** Days from `from` to `to` inclusive, or null when either is not a YYYY-MM-DD date or to < from. */

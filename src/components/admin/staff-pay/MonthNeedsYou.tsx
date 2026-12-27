@@ -5,6 +5,7 @@ import { AlertTriangle, UserRound } from "lucide-react";
 import { useState, type ReactElement } from "react";
 import { adminStaffProfilePath } from "@/components/admin/admin-routes";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
+import { healthNotes } from "@/components/admin/report-health";
 import { StaffTag } from "@/components/admin/StaffTag";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import { newAttemptKey } from "@/components/checkout/pay-desk";
@@ -47,7 +48,7 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
         open={open === "seller"}
         onClick={() => toggle("seller")}
         leading={<AlertTriangle aria-hidden className="size-4 text-amber-700 dark:text-amber-300" />}
-        title={`${sellers.length} paid ${sellers.length === 1 ? "line has" : "lines have"} no seller`}
+        title={`${sellers.length}${alerts?.moreSellers ? "+" : ""} paid ${sellers.length === 1 ? "line has" : "lines have"} no seller`}
         subtitle="No one earns commission on these until a seller is set"
         detail={
           <ul className="grid gap-1.5 py-3">
@@ -66,6 +67,7 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
                 />
               </li>
             ))}
+            {alerts?.moreSellers ? <li className="text-xs text-muted-foreground">And more. They show here as you set these.</li> : null}
             <li className="text-xs text-muted-foreground">Counted in the bill’s month, with the rate that applied on the bill’s date. If that month is closed, in this month.</li>
           </ul>
         }
@@ -81,7 +83,7 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
         open={open === "therapist"}
         onClick={() => toggle("therapist")}
         leading={<AlertTriangle aria-hidden className="size-4 text-amber-700 dark:text-amber-300" />}
-        title={`${therapists.length} paid walk-in ${therapists.length === 1 ? "service has" : "services have"} no therapist`}
+        title={`${therapists.length}${alerts?.moreTherapists ? "+" : ""} paid walk-in ${therapists.length === 1 ? "service has" : "services have"} no therapist`}
         subtitle="Set the therapist on the receipt so they earn commission"
         detail={
           <ul className="grid gap-1.5 py-3">
@@ -91,6 +93,7 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
                 {" · "}{line.name} · {baht(line.amount)}
               </li>
             ))}
+            {alerts?.moreTherapists ? <li className="text-xs text-muted-foreground">And more. They show here as you set these.</li> : null}
           </ul>
         }
       />,
@@ -139,7 +142,11 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
   return (
     <>
       <PayRequests>{rows}</PayRequests>
-      {alerts?.partial ? <p className="text-xs text-muted-foreground">Some bills weren’t checked for a missing seller or therapist.</p> : null}
+      {alerts?.partial ? <p className="text-xs text-muted-foreground">Some sales weren’t checked for people in No commission.</p> : null}
+      {alerts && !alerts.health.ready ? <p role="status" className="text-xs text-muted-foreground">Past bills are still being checked for lines without a seller. This is done by tomorrow morning at the latest.</p> : null}
+      {alerts ? healthNotes(alerts.health).map(({ key, title, text, lines }) => (
+        <p key={key} role="status" className="text-xs text-muted-foreground">No seller or therapist: {[title + ".", text, ...(lines ?? [])].join(" ")}</p>
+      )) : null}
       <SellerSheet
         open={fixing !== null}
         onOpenChange={(next) => { if (!next) setFixing(null); }}

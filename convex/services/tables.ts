@@ -469,6 +469,15 @@ export const servicesTables = {
     shares: v.optional(v.array(v.object({ staffId: v.id('staff'), bps: v.number() }))),
     reason: v.string(), updatedAt: v.number(), updatedBy: v.string(), revision: v.number(),
   }).index('by_sourceKey', ['sourceKey']),
+  /**
+   * Paid lines nobody earns commission on, for Staff pay > Month: one row per line with money left and no seller, or no
+   * therapist on a walk-in service. Made with the bill's report rows (marketing/private/reportRows), whether staff pay is on or off.
+   */
+  commissionGaps: defineTable({
+    kind: v.union(v.literal('seller'), v.literal('therapist')),
+    orderId: v.id('orders'), lineId: v.id('orderLines'), receiptNumber: v.optional(v.number()),
+    name: v.string(), amount: v.number(), paidAt: v.number(),
+  }).index('by_orderId', ['orderId']).index('by_kind_and_paidAt', ['kind', 'paidAt']),
   payMonths: defineTable({
     month: v.string(), status: v.union(v.literal('open'), v.literal('closed'), v.literal('paid')),
     closedAt: v.optional(v.number()), closedBy: v.optional(v.string()), paidAt: v.optional(v.number()), paidBy: v.optional(v.string()),

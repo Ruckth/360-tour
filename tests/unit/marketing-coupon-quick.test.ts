@@ -238,14 +238,14 @@ describe("Net · 30 d", () => {
   const rows = [{ couponId: "k1" as Id<"coupons">, paidStays: 3, net: 1_234_500 }];
 
   it("reads a read that stopped early as Links and Campaigns do: Partial, ≥ on counted rows, — on the rest", async () => {
-    await render(view({ status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: true, rows }));
+    await render(view({ status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: true, ready: true, behind: 0, rows }));
     expect(document.querySelector("thead")!.textContent).toContain("Partial");
     expect(cell("SAMUI-15").textContent).toBe("≥at least ฿12,345≥at least 3 paid");
     expect(cell("SPA-10").textContent).toBe("—Not counted, the read stopped early");
   });
 
   it("shows exact figures, and — for no sales, from a complete read", async () => {
-    await render(view({ status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: false, rows }));
+    await render(view({ status: "ready", from: "2026-11-21", to: "2026-12-20", truncated: false, ready: true, behind: 0, rows }));
     expect(document.body.textContent).not.toContain("Partial");
     expect(cell("SAMUI-15").textContent).toBe("฿12,345" + "3 paid");
     expect(cell("SPA-10").querySelector("span")!.getAttribute("title")).toBe("No sales with this code in the last 30 days");

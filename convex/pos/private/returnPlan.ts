@@ -6,10 +6,11 @@ import {
   apportionMoney, COMMERCE_LIMITS, incrementalShare, isProtectedUnusedRefund, quotePackageVoucherReturn,
   isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
 } from '../../shared/commerce';
+import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { resortTodayIso } from '../../shared/time';
 import { handoverForLine } from './handoverCustody';
 import { activeLineLink } from './lineLinks';
-import { isCommerceReceipt, orderPaymentRecord, readOrderProjection, voucherOrderPayments } from './orderLifecycle';
+import { isCommerceReceipt, readOrderProjection, voucherOrderPayments } from './orderLifecycle';
 import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
