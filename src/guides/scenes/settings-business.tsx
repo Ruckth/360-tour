@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { SettingsForm } from "@/components/admin/AdminSettingsForm";
 import { HowTo } from "@/components/admin/how-to/HowTo";
 import { answer, createFakeConvex, write } from "../engine/fake-convex";
-import { sampleSettings } from "../sample/resort";
+import { sampleSettings } from "../sample/settings";
 import type { SceneMaker } from "./scene";
 
 /** Settings › Business as the owner sees it: the resort's profile form. */
