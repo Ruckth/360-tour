@@ -366,9 +366,12 @@ type News = {
 	/** A message about it is on its way, or about to be on the next app: what they last heard can still change. */
 	sending: boolean;
 };
-/** What there is to tell this appointment's guest, compared with what they last heard. `except`: as if that job had told nothing yet. `knew`: what they know that is not written down yet. */
-export async function newsOf(ctx: Read, appointment: Appointment, now: number, { except, knew }: { except?: Id<'notificationJobs'>; knew?: Told } = {}): Promise<News> {
-	const marks = guestMarks(appointment), all = await tellings(ctx, appointment._id, now, except);
+/**
+ * What there is to tell this appointment's guest, compared with what they last heard. `except`: as if that job had told
+ * nothing yet. `knew`: what they know that is not written down yet. `also`: more they went by, until staff corrected it.
+ */
+export async function newsOf(ctx: Read, appointment: Appointment, now: number, { except, knew, also = [] }: { except?: Id<'notificationJobs'>; knew?: Told; also?: readonly string[] } = {}): Promise<News> {
+	const marks = [...guestMarks(appointment), ...also], all = await tellings(ctx, appointment._id, now, except);
 	const told = [...all, ...(knew ? [{ ...knew, heard: true, sending: false }] : [])].filter((item) => isSamePerson(item.who ?? [], marks));
 	const last = told[told.length - 1], known = [...told].reverse().find((item) => item.heard);
 	const heard = known ? { on: known.on, start: known.at } : null;
@@ -393,11 +396,14 @@ export async function stillRight(ctx: Read, job: Job, now: number): Promise<Cove
 		const appointment = item.id === lead?._id ? lead : await ctx.db.get(item.id);
 		if (!appointment) return null;
 		if (!isAppointmentNews(message)) return lead && !sameGuest(appointment, lead) || await appointmentBlocker(ctx, message, item.at, appointment, now) ? null : { ...item, appointment };
-		if (item.who && !isSamePerson(item.who, guestMarks(appointment))) return null;
-		const { news, asTold, refusal, told } = await newsOf(ctx, appointment, now, { except: job._id });
-		// When it said so itself, if an app was asked, or staff.
-		const own = (job.told ?? []).filter(({ id, by, heard }) => id === item.id && (heard !== undefined || by !== undefined && counts(job.tries[by]))).map((given) => given.told);
-		if (refusal || !news || own.length > 0 && told > Math.max(...own)) return null;
+		const marks = guestMarks(appointment);
+		if (item.who && !isSamePerson(item.who, marks)) return null;
+		// What it said itself, if an app was asked, or staff.
+		const own = (job.told ?? []).filter(({ id, by, heard }) => id === item.id && (heard !== undefined || by !== undefined && counts(job.tries[by])));
+		// Whom it went out to is still them for the next app, also when the email was corrected before it and the phone after.
+		const also = own.flatMap(({ who = [], by, heard }) => (heard ?? (by !== undefined && REACHED[job.tries[by].state] !== undefined)) && isSamePerson(who, marks) ? who : []);
+		const { news, asTold, refusal, told } = await newsOf(ctx, appointment, now, { except: job._id, also });
+		if (refusal || !news || own.length > 0 && told > Math.max(...own.map((one) => one.told))) return null;
 		// An earlier message may turn out not to have arrived when this one is on its way: what it says of now still holds, but a cancellation names the time they know.
 		const at = message === 'dropped' ? news.start : item.at, says = own.length > 0 ? [news, asTold] : [news];
 		return says.some((one) => one?.message === message && one.start === at) ? { ...item, at, appointment } : null;

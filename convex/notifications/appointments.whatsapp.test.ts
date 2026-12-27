@@ -201,6 +201,23 @@ describe('a message is on its way when Meta says that the one before it did not 
 	});
 });
 
+it('the email is corrected before a cancellation goes, and the phone after it: still the same guest, so email follows', async () => {
+	const { admin, visit, appointment, appointmentRevision, cancel, wait, receipt, texts, mails } = await world();
+	const id = await visit('14:00');
+	const correct = async (change: object) => {
+		const { guestName, guestPhone, guestEmail } = await appointment(id);
+		await admin.mutation(commands.updateAppointmentDetails.updateAppointmentDetails, { appointmentId: id, expectedRevision: await appointmentRevision(id), guestName, guestPhone, guestEmail, notes: '', ...change });
+	};
+	await wait(6);
+	await receipt(0, 'delivered');
+	await correct({ guestEmail: 'guest3@example.com' });
+	await cancel(id);
+	await wait(6);
+	await correct({ guestPhone: '+66 81 000 0011' });
+	await wait(5 * 60);
+	expect([texts(), mails()]).toEqual([['booked 14:00', 'cancelled 14:00'], ['cancelled 14:00']]);
+});
+
 it('one of two in a message is moved between the try and the send: one message, with the new time', async () => {
 	const { visit, otherStaffId, tried, wait, move, receipt, texts, mails } = await world();
 	await visit('14:00');
