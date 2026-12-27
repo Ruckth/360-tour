@@ -36,11 +36,15 @@ import "@/app.css";
  *   desk=no                        the person doesn't see bookings here
  *   twins=1                        two guests with the same name
  *   times=crowded                  two messages about the arrival set to one moment
- *   whatsapp=connected|waiting|ready|on|refused|unread|sitemissing
+ *   whatsapp=connected|waiting|ready|on|refused|unread|sitemissing|unknown|stale|some|nottaken
  *                                  how far WhatsApp is (not set up by default). `on`: also turned on. `refused`: on,
  *                                  with one text refused and one changed at Meta. `unread`: on, but Meta refused the key
- *                                  at the last look. `sitemissing`: connected, without the website's address
- *   meta=silent                    Meta never answers a check
+ *                                  at the last look. `sitemissing`: connected, without the website's address.
+ *                                  `unknown`: the texts were sent, but Meta refused the key and never told us anything.
+ *                                  `stale`: on, but Meta last answered 3 days ago. `some`: on, with one English text
+ *                                  approved, the German ones refused and the others waiting. `nottaken`: on, and Meta
+ *                                  did not take two texts, so they can be sent again
+ *   meta=silent|refuses            Meta never answers a check; or it does not take a text that is sent again
  *   unsure=1                       a message nobody can tell the fate of (`only`: no others)
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
@@ -78,11 +82,15 @@ const crowded = () => {
 /* WhatsApp: our real texts, on a Meta that only this page knows. */
 type TextState = "no_site" | "not_sent" | "waiting" | "approved" | "refused" | "changed";
 const stage = params.get("whatsapp") ?? "none";
-const turnedOn = ["on", "refused", "unread"].includes(stage), texted = turnedOn || stage === "waiting" || stage === "ready";
+const turnedOn = ["on", "refused", "unread", "stale", "some", "nottaken"].includes(stage), texted = turnedOn || stage === "waiting" || stage === "ready";
+const NOT_TAKEN = "meta_2388043";
 const whatsapp = {
-  askedAt: texted ? at(-1, "09:30") : null, readAt: texted ? at(0, "09:12") : null, checks: 0, readCode: stage === "unread" ? "no_access" : null,
+  askedAt: texted ? at(-5, "09:30") : stage === "unknown" ? at(0, "09:30") : null, readAt: texted ? at(stage === "stale" ? -3 : 0, "09:12") : null, checks: 0,
+  readCode: stage === "unread" || stage === "unknown" ? "no_access" : stage === "stale" ? "no_answer" : null,
   states: ALL_TEXTS.map(({ id, language }) => {
     const text: Text = TEXTS[id];
+    if (stage === "some") return id === "stay_confirmed" && language === "en" ? { state: "approved" as TextState, code: null as string | null } : language === "de" ? { state: "refused" as TextState, code: "promotional" } : { state: "waiting" as TextState, code: null };
+    if (stage === "nottaken" && id === "stay_after" && language !== "en") return { state: "refused" as TextState, code: NOT_TAKEN };
     if (stage === "refused" && id === "stay_after" && language === "de") return { state: "refused" as TextState, code: "promotional" as string | null };
     if (stage === "refused" && id === "stay_leave" && language === "fr") return { state: "changed" as TextState, code: null };
     if (stage === "sitemissing" && (text.button === "trip" || text.button === "pay")) return { state: "no_site" as TextState, code: null };
@@ -90,7 +98,7 @@ const whatsapp = {
   }),
 };
 const whatsappKeys = stage !== "none";
-const whatsappCode = () => !whatsappKeys ? "not_set_up" : whatsapp.askedAt === null ? "texts_not_sent" : whatsapp.states.some(({ state }) => state === "approved") ? null : "texts_not_approved";
+const whatsappCode = () => !whatsappKeys ? "not_set_up" : whatsapp.askedAt === null ? "texts_not_sent" : whatsapp.readAt === null ? "texts_not_known" : Date.now() - whatsapp.readAt > 48 * 3_600_000 ? "texts_not_read" : whatsapp.states.some(({ state }) => state === "approved") ? null : "texts_not_approved";
 const overview = () => ({
   code: whatsappCode(), keys: whatsappKeys, askedAt: whatsapp.askedAt, readAt: whatsapp.readAt, readCode: whatsapp.readCode,
   checkedAt: whatsapp.askedAt === null ? null : (whatsapp.readAt ?? whatsapp.askedAt) + whatsapp.checks,
@@ -107,7 +115,7 @@ const overview = () => ({
 function askMeta(index = 0) {
   const next = whatsapp.states.findIndex(({ state }, i) => i >= index && state === "not_sent");
   if (next < 0) return;
-  whatsapp.states[next] = { state: "waiting", code: null };
+  whatsapp.states[next] = params.get("meta") === "refuses" ? { state: "refused", code: NOT_TAKEN } : { state: "waiting", code: null };
   if (next % 6 === 0) notifyFixtureStore();
   window.setTimeout(() => { askMeta(next + 1); notifyFixtureStore(); }, 15);
 }
@@ -247,9 +255,9 @@ registerFixtureFunctions({
       state.stuck = state.stuck.filter((row) => row.id !== id);
     },
     "notifications/whatsapp:askApproval": () => {
-      if (whatsapp.askedAt !== null && Date.now() - whatsapp.askedAt < 5 * 60_000) throw refused("The texts are on their way to Meta. Try again in 5 minutes.");
-      whatsapp.askedAt = Date.now();
-      window.setTimeout(() => { askMeta(); notifyFixtureStore(); }, 400);
+      if (whatsapp.askedAt !== null && whatsapp.readCode === null && Date.now() - whatsapp.askedAt < 5 * 60_000) throw refused("The texts are on their way to Meta. Try again in 5 minutes.");
+      Object.assign(whatsapp, { askedAt: Date.now(), readCode: null, states: whatsapp.states.map((text) => text.code?.startsWith("meta_") ? { state: "not_sent", code: null } : text) });
+      window.setTimeout(() => { whatsapp.readAt = Date.now(); askMeta(); notifyFixtureStore(); }, 400);
     },
     "notifications/whatsapp:readAgain": () => {
       if (params.get("meta") === "silent") return;

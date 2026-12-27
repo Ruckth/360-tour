@@ -18,7 +18,7 @@ const card = (page: Page) => page.getByRole("region", { name: "WhatsApp", exact:
 const state = (page: Page) => page.getByTestId("whatsapp-state");
 const title = (page: Page) => card(page).getByRole("heading", { name: "WhatsApp", exact: true });
 const text = (page: Page, name: string) => card(page).getByRole("button", { name: new RegExp(`^${name}`) });
-const server = (page: Page) => page.evaluate(() => (window as unknown as { fixture: { server(): unknown } }).fixture.server()) as Promise<{ askedAt: number | null; revision: number; whatsappTests: unknown[] }>;
+const server = (page: Page) => page.evaluate(() => (window as unknown as { fixture: { server(): unknown } }).fixture.server()) as Promise<{ askedAt: number | null; revision: number; whatsappTests: unknown[]; config: { allowed: { whatsapp: boolean } } }>;
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
 test.describe("desktop", () => {
@@ -124,6 +124,67 @@ test.describe("desktop", () => {
       await question.getByRole("button", { name: "Send test" }).click();
       await expect(card(page).getByRole("alert")).toContainText(words);
     }
+  });
+
+  test("texts Meta did not take go again: it shows how far it is, and no button waits to be refused", async ({ page }) => {
+    await open(page, "&state=on&whatsapp=nottaken");
+    const send = card(page).getByRole("button", { name: "Send texts to Meta" });
+    await send.click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Send 2 texts" }).click();
+    await expect(card(page)).toContainText(/Sending the texts to Meta: 7[67] of 78 done\./);
+    await expect(send).toHaveCount(0);
+    await expect(title(page)).toBeFocused();
+    await expect(card(page).locator("summary")).toContainText("2 waiting for Meta · 76 approved");
+    await expect(card(page)).not.toContainText("You can send");
+
+    // Not taken once more: done, not still sending, and it says when they can go again.
+    await open(page, "&state=on&whatsapp=nottaken&meta=refuses");
+    await send.click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Send 2 texts" }).click();
+    await expect(card(page)).toContainText("You can send 2 texts again at 10:05.");
+    await expect(card(page)).not.toContainText("Sending the texts");
+    await expect(send).toHaveCount(0);
+  });
+
+  test("Meta refused the key on the first press: nothing is known yet, and it can be sent again", async ({ page }) => {
+    await open(page, "&whatsapp=unknown");
+    await expect(state(page)).toHaveText("Not ready. Meta has not told us yet where the texts stand. Until then the next app is used.");
+    await expect(card(page).getByRole("alert")).toContainText("Last time we asked: Meta refused our key.");
+    await expect(card(page).getByRole("button", { name: "Send texts to Meta" })).toBeVisible();
+  });
+
+  test("on names only the languages guests can get, and says when it is paused", async ({ page }) => {
+    await open(page, "&state=on&whatsapp=some");
+    await expect(state(page)).toHaveText("On. For guests who said yes to it and read English. Some texts are still missing. For those, and for everyone else, the next app is used.");
+    await open(page, "&state=paused&whatsapp=on");
+    await expect(state(page)).toContainText("On, but paused. For guests who said yes to it");
+    await open(page, "&state=paused&whatsapp=on&role=manager");
+    await expect(card(page)).toContainText("On, but paused. Only the owner can set it up.");
+  });
+
+  test("no answer from Meta for days: it says so, and the owner can still turn WhatsApp off", async ({ page }) => {
+    await open(page, "&state=on&whatsapp=stale");
+    await expect(state(page)).toContainText("Not used for now. We could not check our texts with Meta for 2 days");
+    await page.locator("summary", { hasText: "General rules" }).click();
+    const apps = page.getByRole("group", { name: "Apps we may use" }), use = apps.getByRole("switch", { name: "Use WhatsApp" }), bar = page.getByTestId("settings-save-bar");
+    await expect(use).toBeChecked();
+    await expect(use).toHaveAccessibleDescription("Not ready now");
+    await expect(page.getByRole("list", { name: "Usual app order for guests" }).getByRole("listitem").filter({ hasText: "WhatsApp" })).toContainText("Not ready now");
+    // It stays under the finger, so a slip can be undone before it is saved.
+    await use.click();
+    await expect(use).not.toBeChecked();
+    await use.click();
+    await expect(bar).toHaveCount(0);
+    await use.click();
+    await bar.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(use).toHaveCount(0);
+    expect((await server(page)).config.allowed.whatsapp).toBe(false);
+
+    // While Meta checks the texts there is nothing to turn on, but it is set up.
+    await open(page, "&whatsapp=waiting");
+    await page.locator("summary", { hasText: "General rules" }).click();
+    await expect(apps).toContainText("WhatsAppNot ready now");
+    await expect(use).toHaveCount(0);
   });
 
   test("Meta can't be asked, or does not answer", async ({ page }) => {
@@ -267,6 +328,9 @@ test.describe("screens", () => {
       await open(page, "&state=on&whatsapp=on");
       await card(page).scrollIntoViewIfNeeded();
       await view("07-on");
+      await open(page, "&state=on&whatsapp=stale");
+      await expect(state(page)).toBeVisible();
+      await only("11-no-answer-from-meta-for-days");
       await open(page, "&view=bookings&state=on&whatsapp=on&unsure=1");
       await page.setViewportSize({ width: viewport.width, height: 1900 });
       await expect(page.getByRole("region", { name: "We can't tell if this arrived" })).toBeVisible();

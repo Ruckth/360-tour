@@ -2,7 +2,7 @@ import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_LANGUAGE_NAMES } from "convex/shared/guestProfileOptions";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
-import type { MessageId } from "convex/shared/notifications/types";
+import type { MessageId, NotificationConfig } from "convex/shared/notifications/types";
 import { count } from "./words";
 
 /* Plain words for the WhatsApp card: what is set up, where each text stands at Meta, and why something failed. Pure. */
@@ -113,6 +113,7 @@ const TEST: Record<string, string> = {
   not_on_app: "This number can't be reached on WhatsApp.",
   no_text: "Meta has not approved this text, so nothing was sent.",
   text_refused: "Meta did not take this text. Check with Meta again.",
+  texts_not_read: "Not sent, because we could not check our texts with Meta for 2 days. Check with Meta first.",
   held_back: "WhatsApp held it back: this number got too many messages lately, or its country is not allowed.",
   no_answer: "Meta did not answer, so it may still arrive. Check the phone before you try again.",
 };
@@ -125,18 +126,29 @@ const SETUP: Record<string, [string, string]> = {
   no_business_account: ["Almost connected.", `${HELPER} adds the number of the WhatsApp business account on the server.`],
   no_webhook: ["Almost connected.", `${HELPER} finishes this on the server: WhatsApp can't reach us yet, so a guest's STOP would not arrive.`],
   texts_not_sent: ["Connected.", "Meta has to approve our texts before a guest can get one."],
+  texts_not_known: ["Not ready.", "Meta has not told us yet where the texts stand. Until then the next app is used."],
   texts_not_read: ["Not used for now.", "We could not check our texts with Meta for 2 days, so the next app is used."],
 };
-/** Where WhatsApp stands, and what comes next. `waiting`: texts Meta still checks, when known. */
-export function setupWords({ code, waiting, on, allowed }: { code: string | null; waiting: number | null; on: boolean; allowed: boolean }): { title: string; next: string } {
-  if (code === "texts_not_approved") return waiting === 0
+const READ: Record<WhatsappText["language"], string> = { en: "English", de: "German", fr: "French" };
+const either = (words: string[]) => words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words.join("");
+
+type Standing = { code: string | null; on: boolean; paused: boolean; allowed: boolean; language: NotificationConfig["language"]; /** Null for someone who may not see them. */ texts: readonly WhatsappText[] | null };
+/** Where WhatsApp stands, and what comes next. */
+export function setupWords({ code, on, paused, allowed, language, texts }: Standing): { title: string; next: string } {
+  if (code === "texts_not_approved") return texts && !texts.some((text) => text.state === "waiting")
     ? { title: "No text is approved.", next: "The next app is used instead. Open the texts to see why." }
     : { title: "Waiting for Meta.", next: "Meta checks the texts, up to 24 hours. Until then the next app is used." };
   if (code !== null) { const [title, next] = SETUP[code] ?? SETUP.not_set_up; return { title, next }; }
   if (!allowed) return { title: "Ready, but not turned on.", next: "Turn it on in General rules, under Apps we may use." };
-  return on
-    ? { title: "On.", next: "For guests who said yes to it and read English, German or French. For everyone else the next app is used." }
-    : { title: "Ready.", next: "It starts when you press Start sending." };
+  if (!on) return { title: "Ready.", next: "It starts when you press Start sending." };
+  const title = paused ? "On, but paused." : "On.";
+  if (!texts) return { title, next: "" };
+  // Only what a guest can really get: a language without an approved text goes on the next app.
+  const used = texts.filter((text) => language === "guest" || text.language === "en"), approved = used.filter((text) => text.state === "approved");
+  if (!approved.length) return { title: "No text can be used.", next: "The next app is used instead. Open the texts to see why." };
+  const languages = (Object.keys(READ) as WhatsappText["language"][]).filter((id) => approved.some((text) => text.language === id)).map((id) => READ[id]);
+  const who = language === "guest" ? `For guests who said yes to it and read ${either(languages)}.` : "For guests who said yes to it, always in English.";
+  return { title, next: `${who} ${approved.length === used.length ? "For everyone else" : "Some texts are still missing. For those, and for everyone else,"} the next app is used.` };
 }
 
 /** The question before anything goes to Meta. */
