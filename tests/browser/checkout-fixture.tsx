@@ -11,6 +11,8 @@ import "./layout/fixture-mode";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
+import commerceEn from "../../messages/commerce/en.json";
+import commerceTh from "../../messages/commerce/th.json";
 import "@/app.css";
 
 /*
@@ -138,7 +140,7 @@ function Harness({ initialOrder }: { initialOrder: OrderId | null }) {
 
 void seed().then((initialOrder) =>
   createRoot(document.getElementById("root")!).render(
-    <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={locale === "th" ? th : en}>
+    <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={locale === "th" ? { ...th, ...commerceTh } : { ...en, ...commerceEn }}>
       <ConfirmProvider><UnsavedChangesBlocker /><Harness initialOrder={initialOrder} /></ConfirmProvider>
     </IntlProvider>,
   ),

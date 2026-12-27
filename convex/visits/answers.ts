@@ -9,10 +9,11 @@ import { formConfig, formQuestion, type FormQuestion } from '../shared/visitActi
 import { pressureAllowed } from '../shared/massagePressure';
 import { visitStarted } from '../shared/visitSteps';
 import { HEALTH_CARD_FORMS, isSafetyQuestion, questionPrivacy, takesAnswer } from '../shared/visitAnswers';
-import {
-  ensureVisit, freezeFormVersion, gentleRuns, lastAnswer, readForms, readFormVersion, requireCareRead, requireCustomerSubject, requireVisitSubject, requireVisitWrite,
-  saveVisit, visitState, type CustomerSubject,
-} from './model';
+import { requireCustomerSubject, type CustomerSubject } from './model';
+import { ensureVisit, requireVisitSubject, requireVisitWrite, saveVisit, visitState } from './private/visits';
+import { freezeFormVersion, readForms, readFormVersion } from './private/settings';
+import { gentleRuns, lastAnswer } from './private/gate';
+import { requireCareRead } from './private/careReads';
 import { keepAnsweredChoices } from './private/care';
 import { answerRows, answerViews } from './private/answerViews';
 import { healthOpen } from './private/gate';

@@ -27,7 +27,7 @@ export const SHARED_GUEST_NAMESPACES = [
 
 /**
  * Route-scoped namespaces omitted from the default root shell payload and loaded only on their
- * owning routes. `PosCouponScan` is admin-only (loaded via `admin-layout.server.ts`).
+ * owning routes. The coupon scanner is admin only; its words are in messages/commerce.
  */
 export const ROUTE_SCOPED_NAMESPACES = {
   // Home opens the villa 360 tour overlay in place (VillaCard → TourViewer), so it needs the tour text too.

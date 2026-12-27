@@ -4,7 +4,7 @@ import { internalAction, internalMutation } from '../_generated/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
-import { createTurnId, generateConciergeReply, startTurnMetrics, type GenerateConciergeReplyArgs } from '../concierge/model';
+import { callRow, createTurnId, generateConciergeReply, startTurnMetrics, type GenerateConciergeReplyArgs, type LlmCallTrace } from '../concierge/model';
 import { requireLocalBackend } from './localOnly';
 import { cancelStayRecord } from '../bookings/model';
 import { cancelAppointmentRecord } from '../services/model';
@@ -12,7 +12,7 @@ import { cancelAppointmentRecord } from '../services/model';
 // Eval-only helpers for the AI booking eval (scripts/ai-booking-eval.ts). They write test conversations and the turn
 // calls the paid model, so every handler refuses unless this deployment is a LOCAL backend (production included, they
 // deploy everywhere like every function). Internal: run them through the eval against a local or anonymous backend:
-//   bun run eval:ai-booking [runs=1] [scenario-filter]
+//   bun run eval:ai-booking --help
 const EVAL = 'The AI booking eval';
 
 export const createSession = internalMutation({
@@ -57,7 +57,7 @@ export const writeMessage = internalMutation({
 });
 
 type EvalTurn = Awaited<ReturnType<typeof generateConciergeReply>> & {
-  toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']>; ms: number; modelRequests: number;
+  toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']>; ms: number; modelRequests: number; aiCalls: ReturnType<typeof callRow>[];
 };
 
 /** Frees the dates and therapists an eval conversation took, so repeat runs and two versions start alike. */
@@ -89,12 +89,13 @@ export const messagingTurn = internalAction({
 		if (!session?.visitorId?.startsWith('eval:') || session.channel === 'email' || session.channel === 'sms') throw new Error('Requires an eval session');
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'user', content: args.userMessage });
 		const toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']> = [];
+		const aiCalls: LlmCallTrace[] = [];
 		const channel = session.channel === 'web' ? 'whatsapp' : session.channel;
 		const metrics = startTurnMetrics(createTurnId(), channel), startedAt = Date.now();
-		const result = await generateConciergeReply(ctx, { ...args, channel, bookingFlow: true, toolTrace, metrics }, session);
+		const result = await generateConciergeReply(ctx, { ...args, channel, bookingFlow: true, toolTrace, metrics, aiCalls }, session);
 		// The reply's own time, without the CLI around it.
 		const ms = Date.now() - startedAt;
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'assistant', content: result.response });
-		return { ...result, toolTrace, ms, modelRequests: metrics.modelRequests };
+		return { ...result, toolTrace, ms, modelRequests: metrics.modelRequests, aiCalls: aiCalls.map(callRow) };
 	}
 });

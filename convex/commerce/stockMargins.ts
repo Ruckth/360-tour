@@ -10,7 +10,7 @@ import { requireCostReader } from './private/stockAccess';
 import { stockItemReader } from './private/stockAvailability';
 import { stockError, stockRead } from './private/stockLedger';
 import {
-  backfillMarginPage, marginBackfillState, MOVEMENT_ROWS_MAX, readMovementRows, refreshOrdersWithin, refreshSalesMargins,
+  backfillMarginPage, marginBackfillState, MOVEMENT_ROWS_USUAL, readMovementRows, refreshOrdersWithin, refreshSalesMargins,
   resumeMarginBackfill, startMarginBackfill,
 } from './private/stockMargins';
 import { readValuationBackfill, transferLineOf } from './private/stockValuation';
@@ -185,7 +185,7 @@ export const losses = staffQuery({
         if (movements.length > LOSS_READ_LIMIT) whole = false;
         for (const movement of movements.slice(0, LOSS_READ_LIMIT)) {
           // Each movement reads its cost rows, and a correction its original or a shortfall its transfer line too.
-          if (!roomFor(ctx, 2, MOVEMENT_ROWS_MAX + 2)) {
+          if (!roomFor(ctx, 2, MOVEMENT_ROWS_USUAL + 2)) {
             partial = true;
             break scan;
           }
@@ -199,7 +199,12 @@ export const losses = staffQuery({
           }
           const short = movement.kind === 'transfer_short';
           if (movement.delta === 0 && !short) continue;
-          const { rows: costRows, more } = await readMovementRows(ctx, movement._id);
+          const { rows: costRows, more, outOfRoom } = await readMovementRows(ctx, movement._id);
+          // A long one this report has no room left for: it stops here, as it does before a movement it can't start.
+          if (outOfRoom) {
+            partial = true;
+            break scan;
+          }
           const moved = movementValue(costRows, movement.branchId);
           const key = `${movement.branchId}:${kind}:${movement.reasonCode ?? ''}`;
           const row = groups.get(key) ?? {

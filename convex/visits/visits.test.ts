@@ -6,10 +6,9 @@ import type { MutationCtx } from '../_generated/server';
 import { addDays } from '../shared/dates';
 import { PRESET_FORMS } from '../shared/visitActivities';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
-import {
-  appointmentSource, ensureVisit, freezeFormVersion, healthConsent, lastAnswer, openWarnings, readActivities, readForms, readFormVersion, readVisit, readVisitSource,
-  requireVisitSubject, SETTINGS_LIMIT, sourceKey, visitState, WARNINGS_SHOWN, isRepeat, operationOf, saveVisit,
-} from './model';
+import { appointmentSource, ensureVisit, readVisit, readVisitSource, requireVisitSubject, sourceKey, visitState, isRepeat, operationOf, saveVisit } from './private/visits';
+import { freezeFormVersion, readActivities, readForms, readFormVersion, SETTINGS_LIMIT } from './private/settings';
+import { healthConsent, lastAnswer, openWarnings, WARNINGS_SHOWN } from './private/gate';
 
 const modules = import.meta.glob('../**/*.ts');
 type World = Awaited<ReturnType<typeof visitWorld>>;

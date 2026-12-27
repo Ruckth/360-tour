@@ -3,7 +3,8 @@
 
 /** Every variable the backend reads by name. */
 export type EnvName =
-  | 'AI_API_BASE_URL' | 'AI_API_KEY' | 'AI_COMPLEX_MODEL' | 'AI_SIMPLE_MODEL' | 'AI_STAFF_MODEL'
+  | 'AI_API_BASE_URL' | 'AI_API_KEY' | 'AI_COMPLEX_MODEL' | 'AI_GUEST_MODEL' | 'AI_SIMPLE_MODEL' | 'AI_STAFF_MODEL'
+  | 'ANTHROPIC_API_KEY' | 'ANTHROPIC_BASE_URL'
   | 'EMAIL_FROM' | 'OWNER_NOTIFICATION_EMAIL' | 'RESEND_API_KEY'
   | 'LINE_CHANNEL_ACCESS_TOKENS' | 'LINE_CHANNEL_DESTINATION' | 'LINE_CHANNEL_SECRETS' | 'STAFF_LINE_USER_ID'
   | 'MESSAGING_IMAGE_SECRET' | 'META_APP_ID' | 'META_APP_SECRET' | 'WHATSAPP_APP_SECRET' | 'WHATSAPP_GRAPH_API_VERSION'
@@ -16,6 +17,15 @@ export type EnvName =
 
 export function readEnv(name: EnvName): string | undefined {
   return process.env[name];
+}
+
+/**
+ * The key one use of the AI needs. Claude answers a use only when that use's own model setting names a Claude model;
+ * a stored Claude key alone changes nothing.
+ */
+export function aiKeyName(use: 'guest' | 'staff'): 'ANTHROPIC_API_KEY' | 'AI_API_KEY' {
+  const model = readEnv(use === 'guest' ? 'AI_GUEST_MODEL' : 'AI_STAFF_MODEL')?.trim();
+  return model?.startsWith('claude-') ? 'ANTHROPIC_API_KEY' : 'AI_API_KEY';
 }
 
 /** Per-channel variables: `<CHANNEL>_APP_SECRET`, `<CHANNEL>_GRAPH_API_VERSION` and `<CHANNEL>_VERIFY_TOKEN`. */

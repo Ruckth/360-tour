@@ -8,9 +8,8 @@ import { adminSettingsTabPath, adminStockPath } from "@/components/admin/admin-r
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { refusal, refusalText as settingsRefusalText, t, when } from "@/components/admin/checkout-rules/checkout-rules-copy";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
-import { useStaffAccess } from "@/components/admin/staff-access";
-import { commerceRefusal, refusalText as commerceRefusalText } from "@/components/checkout/commerce-refusals";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { commerceRefusal, refusalText as commerceRefusalText } from "@/components/checkout/commerce-refusals";
 import type { CommerceCopy } from "@/components/checkout/types";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -58,33 +57,6 @@ export const GO_LIVE_FIX_HREF: Record<Check["fix"]["kind"], AppHref> = {
   openingStock: adminStockPath("balances"),
   costs: withSearch(adminStockPath("purchasing"), "tab=receipts"),
 };
-
-/**
- * The owner's go-live entry in the Stock header: "Set up stock selling" until stock selling is live,
- * then a plain "Setup tips" link. Neither waits on the checks, which load only while the sheet is open:
- * the button shows while access loads and if its read fails.
- */
-export function StockGoLiveEntry() {
-  const { capabilities } = useStaffAccess();
-  const [open, setOpen] = useState(false);
-  if (!capabilities.manageTeam) return null;
-  const setupButton = <Button type="button" size="sm" onClick={() => setOpen(true)}>{g("open")}</Button>;
-  return (
-    <>
-      <InlineErrorBoundary message="" renderFallback={() => setupButton}>
-        <GoLiveEntryState setupButton={setupButton} onOpen={() => setOpen(true)} />
-      </InlineErrorBoundary>
-      {open ? <StockGoLiveSheet onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
-
-function GoLiveEntryState({ setupButton, onOpen }: { setupButton: ReactNode; onOpen: () => void }) {
-  const { current: branch } = useAdminBranch();
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
-  if (!access?.stockGoLive) return setupButton;
-  return <Button type="button" variant="ghost" size="sm" onClick={onOpen}>{g("setupTips")}</Button>;
-}
 
 /** One sheet: the checks on top, the start options below with their defaults, and one Start button. */
 export function StockGoLiveSheet({ onClose }: { onClose: () => void }) {

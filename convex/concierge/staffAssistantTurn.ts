@@ -7,14 +7,16 @@ import {
   internalAction, internalMutation, internalQuery, maintenancePaused, staffActorForToken,
   type ActionCtx, type QueryCtx,
 } from '../auth/model';
-import { flags, readEnv } from '../lib/env';
+import { flags } from '../lib/env';
 import { getEffectiveSettings, noteMissingGuide } from '../settings/model';
 import { refuse } from '../shared/refuse';
 import { assistantNotice, cleanChoices, howToShown, MAX_MESSAGE_CHARS, ownsThread, SUPERSEDED_TURN, type HowToShown } from '../shared/staffAssistant';
 import { effectiveStatus, shownStatus, UNDO_WINDOW_MS, undoEligibility } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
-import { callAI, type ChatMessage } from './llm';
-import { ASSISTANT_LIMITS, assistantOutputTokens, refusedResult, runAssistantLoop, staffAssistantModel, type ToolOutcome } from './staffAssistantLoop';
+import { aiFor } from './ai';
+import { spendOf } from './aiPrices';
+import type { ChatMessage, LlmCallTrace } from './llm';
+import { ASSISTANT_LIMITS, refusedResult, runAssistantLoop, type ToolOutcome } from './staffAssistantLoop';
 import { historyMessages, staffAssistantSystemPrompt } from './staffAssistantPrompt';
 import { undoChainLookup } from './staffTasks/chain';
 import { nameLookup, openUndosPastWindow } from './staffTasks/changes';
@@ -263,31 +265,30 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
   };
   let changeId: Id<'staffTaskChanges'> | undefined;
   const startedAt = Date.now();
+  const calls: LlmCallTrace[] = [];
+  /** For both log lines: why each model call ended (a wrong key, a cut-off and a time-out look different), tokens and dollars. */
+  const spent = () => ({ stops: calls.map(call => call.finishReason ?? 'unknown'), ...spendOf(calls) });
   try {
     if (!flags.askAiChat()) return await reply({ notice: 'off' });
     if (maintenancePaused()) return await reply({ notice: 'unavailable' });
     const loaded = await ctx.runQuery(internal.concierge.staffAssistantTurn.load, { threadId, messageId });
     if (loaded.state === 'stale') return;
     if (loaded.state === 'noAccess') return await reply({ notice: 'noAccess' });
-    const apiKey = readEnv('AI_API_KEY');
-    if (!apiKey) return await reply({ notice: 'unavailable' });
-    const { apiBase, model } = staffAssistantModel();
+    const ai = aiFor(ctx, 'staff', { fast: loaded.fastReplies, onResponse: call => { calls.push(call); } });
+    if (!ai) return await reply({ notice: 'unavailable' });
     const tools = assistantToolsFor(loaded.access);
     const messages: ChatMessage[] = [{ role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt, tools.byName.has(HOW_TO_TOOL)) }, ...loaded.history];
     // Milliseconds per model call, for the turn log.
     const modelMs: number[] = [];
     const result = await runAssistantLoop({
       messages, tools, deadlineAt: startedAt + ASSISTANT_LIMITS.turnMs,
-      request: async (current, defs, timeoutMs) => {
+      request: async (current, offered, timeoutMs) => {
         // Switching the chat off or starting maintenance stops a running turn's next model call too; the catch below
         // stores the notice (or points at a card it already prepared).
         if (!flags.askAiChat() || maintenancePaused()) throw new Error('Ask AI was switched off during the turn.'); // invariant-only: caught by this turn, which stores the notice the owner sees
         const calledAt = Date.now();
         try {
-          // A malformed call is refused by the loop (invalid_args) instead of failing the whole turn.
-          return await callAI(apiBase, apiKey, model, current, defs, undefined, {
-            timeoutMs, maxOutputTokens: assistantOutputTokens(model), lenientToolArgs: true, fast: loaded.fastReplies,
-          });
+          return await ai.request(current, tools.defs, { timeoutMs, noTools: !offered.length });
         } finally {
           modelMs.push(Date.now() - calledAt);
         }
@@ -302,14 +303,16 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
     // A name the model made up is logged as 'unknown', so the log holds only the app's own tool names.
     const toolNames = result.trace.map(call => (tools.byName.has(call.name) ? call.name : 'unknown'));
     console.info(JSON.stringify({
-      event: 'ask_ai_turn', model, modelCalls: modelMs.length, modelMs, tools: toolNames, toolMs: result.trace.map(call => call.ms),
+      event: 'ask_ai_turn', model: ai.model, modelCalls: modelMs.length, modelMs, ...spent(), tools: toolNames, toolMs: result.trace.map(call => call.ms),
       card: changeId !== undefined, latencyMs: Date.now() - startedAt,
     }));
-    await reply(result.text
-      ? { text: result.text, ...(result.choices ? { choices: result.choices } : {}), ...(result.howTo ? { howTo: result.howTo } : {}), ...(result.topic ? { topic: result.topic } : {}), ...(changeId ? { changeId } : {}) }
+    // Refused after a card was prepared: the card is still good, so say it is ready, not "I can't help".
+    const text = changeId && calls[calls.length - 1]?.finishReason?.startsWith('refusal') ? null : result.text;
+    await reply(text
+      ? { text, ...(result.choices ? { choices: result.choices } : {}), ...(result.howTo ? { howTo: result.howTo } : {}), ...(result.topic ? { topic: result.topic } : {}), ...(changeId ? { changeId } : {}) }
       : changeId ? { notice: 'cardReady', changeId } : { notice: 'unavailable' });
   } catch (error) {
-    console.error(JSON.stringify({ event: 'ask_ai_turn_failed', error: error instanceof Error ? error.name : 'unknown', latencyMs: Date.now() - startedAt }));
+    console.error(JSON.stringify({ event: 'ask_ai_turn_failed', error: error instanceof Error ? error.name : 'unknown', ...spent(), latencyMs: Date.now() - startedAt }));
     await reply(changeId ? { notice: 'cardReady', changeId } : { notice: 'unavailable' });
   }
 }
