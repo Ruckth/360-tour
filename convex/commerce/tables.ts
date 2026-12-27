@@ -220,7 +220,7 @@ export const commerceTables = {
   voucherTemplates: defineTable({
     name: v.string(), faceValue: v.number(), validityDays: v.number(),
     status: catalogueStatus, sort: v.number(), revision: v.number(),
-  }),
+  }).index('by_status_and_sort', ['status', 'sort']),
 
   vouchers: defineTable({
     faceValue: v.number(), paidBalance: v.number(), goodwillBalance: v.number(),
@@ -233,7 +233,9 @@ export const commerceTables = {
   // A customer's vouchers by status and end (the profile's Packages & vouchers reads usable ones first).
   }).index('by_customerId_and_status_and_effectiveExpiresAt', ['customerId', 'status', 'effectiveExpiresAt'])
     // A customer's prepaid credit account at a branch (one per customer and branch; a merge can leave two).
-    .index('by_customerId_and_sourceKind_and_branchId', ['customerId', 'source.kind', 'branchId']),
+    .index('by_customerId_and_sourceKind_and_branchId', ['customerId', 'source.kind', 'branchId'])
+    // The nightly expiry reads the active ones whose last day has passed.
+    .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt']),
 
   voucherCodes: defineTable({
     voucherId: v.id('vouchers'), code: v.string(), mask: v.string(), status: voucherCodeStatus,

@@ -207,6 +207,7 @@ import type * as commerce_stockValuationTables from "../commerce/stockValuationT
 import type * as commerce_tables from "../commerce/tables.js";
 import type * as commerce_tills from "../commerce/tills.js";
 import type * as commerce_validators from "../commerce/validators.js";
+import type * as commerce_vouchers from "../commerce/vouchers.js";
 import type * as concierge_ai from "../concierge/ai.js";
 import type * as concierge_aiCall from "../concierge/aiCall.js";
 import type * as concierge_aiPrices from "../concierge/aiPrices.js";
@@ -714,6 +715,7 @@ import type * as shared_commerce_stockMargins from "../shared/commerce/stockMarg
 import type * as shared_commerce_validators from "../shared/commerce/validators.js";
 import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
+import type * as shared_commerce_vouchers from "../shared/commerce/vouchers.js";
 import type * as shared_completionClaim from "../shared/completionClaim.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
 import type * as shared_conciergeLocale from "../shared/conciergeLocale.js";
@@ -1123,6 +1125,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/tables": typeof commerce_tables;
   "commerce/tills": typeof commerce_tills;
   "commerce/validators": typeof commerce_validators;
+  "commerce/vouchers": typeof commerce_vouchers;
   "concierge/ai": typeof concierge_ai;
   "concierge/aiCall": typeof concierge_aiCall;
   "concierge/aiPrices": typeof concierge_aiPrices;
@@ -1630,6 +1633,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/validators": typeof shared_commerce_validators;
   "shared/commerce/validity": typeof shared_commerce_validity;
   "shared/commerce/vat": typeof shared_commerce_vat;
+  "shared/commerce/vouchers": typeof shared_commerce_vouchers;
   "shared/completionClaim": typeof shared_completionClaim;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
   "shared/conciergeLocale": typeof shared_conciergeLocale;
