@@ -221,7 +221,11 @@ test.describe("Settings panels", () => {
         await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(fastReplies).not.toBeChecked();
         await expect(panel.getByText("Default total: 2,500 guest messages/hour across five channels", { exact: true })).toBeVisible();
-        await panel.getByRole("button", { name: "About reply limits" }).click();
+        // The page glides back to the switch after the dialog, and any scroll closes a tooltip: end the glide first.
+        await expect(fastReplies).toBeFocused();
+        const about = panel.getByRole("button", { name: "About reply limits" });
+        await about.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+        await about.click();
         await expect(page.getByRole("tooltip")).toContainText("The five channel allowances add together");
         await expect(page.getByRole("tooltip")).toContainText("website guests keep their unsent draft");
         await page.keyboard.press("Escape");
