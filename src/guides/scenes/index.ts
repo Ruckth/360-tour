@@ -19,5 +19,6 @@ export const SCENES: Record<string, Entry> = {
   "marketing-campaigns": { texts: [], load: () => import("./marketing-campaigns").then((m) => m.marketingCampaigns) },
   "settings-team": { texts: [], load: () => import("./settings-team").then((m) => m.settingsTeam) },
   "staff-roster": { texts: [], load: () => import("./staff-roster").then((m) => m.staffRoster) },
+  "staff-time-off": { texts: [], load: () => import("./staff-time-off").then((m) => m.staffTimeOff) },
   "settings-business": { texts: [], load: () => import("./settings-business").then((m) => m.settingsBusiness) },
 };

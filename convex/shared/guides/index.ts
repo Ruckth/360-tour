@@ -2,6 +2,7 @@ import { marketingCoupon } from "./marketingCoupon";
 import { marketingLink } from "./marketingLink";
 import { marketingSpend } from "./marketingSpend";
 import { rosterChange } from "./rosterChange";
+import { rosterTimeOff } from "./rosterTimeOff";
 import { settingsPhone } from "./settingsPhone";
 import type { GuideId } from "./list";
 import { stockAddProduct } from "./stockAddProduct";
@@ -28,6 +29,7 @@ export const GUIDES = {
   "marketing.spend": marketingSpend,
   "team.invite": teamInvite,
   "roster.change": rosterChange,
+  "roster.time_off": rosterTimeOff,
   "settings.phone": settingsPhone,
 } as const satisfies Record<GuideId, Guide>;
 export type { GuideId };

@@ -19,6 +19,7 @@ export const GUIDE_LIST = {
   "marketing.spend": { page: "/admin/marketing/campaigns", title: { en: "Record ad spend", th: "บันทึกค่าโฆษณา" } },
   "team.invite": { page: "/admin/settings?tab=team", title: { en: "Invite a teammate", th: "เชิญเพื่อนร่วมทีม" } },
   "roster.change": { page: "/admin/staff/roster", title: { en: "Change the roster", th: "เปลี่ยนตารางกะ" } },
+  "roster.time_off": { page: "/admin/staff/staff", title: { en: "Record time off", th: "บันทึกวันลา" } },
   "settings.phone": { page: "/admin/settings", title: { en: "Change the resort’s phone number", th: "เปลี่ยนเบอร์โทรของรีสอร์ต" } },
 } as const satisfies Record<string, { page: StaffPageHref; title: Say }>;
 export type GuideId = keyof typeof GUIDE_LIST;
