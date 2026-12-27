@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";
 import { GuestLanguageField } from "./GuestLanguageField";
+import { SubjectMessages } from "@/components/admin/notifications/SubjectMessages";
 import { WhatsappYesRow } from "./WhatsappYesRow";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSource";
@@ -488,6 +489,10 @@ function BookingDetails({
           />
         </InlineErrorBoundary>
       ) : null}
+
+      <InlineErrorBoundary resetKey={booking._id} message="Couldn't load the messages.">
+        <SubjectMessages subjectType="stay" subjectId={booking._id} />
+      </InlineErrorBoundary>
 
       {showCustomer ? (
         <Card className="grid gap-2 p-4 shadow-none">

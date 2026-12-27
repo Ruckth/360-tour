@@ -224,7 +224,8 @@ describe('saving', () => {
 		const { admin } = await resort();
 		expect(await admin.query(settings.get, {})).toEqual({
 			on: false, since: null, paused: null, revision: 0, config: config(), updatedAt: null, updatedBy: null,
-			apps: [{ id: 'whatsapp', ready: false, code: 'not_set_up' }, { id: 'email', ready: true, code: null }, { id: 'line', ready: false, code: 'not_set_up' }],
+			desk: true,
+			apps: [{ id: 'whatsapp', ready: false, code: 'not_set_up', tells: true }, { id: 'email', ready: true, code: null, tells: false }, { id: 'line', ready: false, code: 'not_set_up', tells: false }],
 		});
 	});
 });

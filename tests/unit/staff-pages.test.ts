@@ -22,7 +22,7 @@ const MENU = [
   "stock/valuation", "stock/products", "stock/purchasing", "stock/expansion", "questions", "properties", "leads",
   "marketing/dashboard", "marketing/profitability", "marketing/campaigns", "marketing/links", "marketing/coupons",
   "marketing/affiliates", "settings", "settings?tab=bookingRules", "settings?tab=checkoutRules",
-  "settings?tab=guestPayments", "settings?tab=website", "settings?tab=ai", "settings?tab=email",
+  "settings?tab=guestPayments", "settings?tab=website", "settings?tab=ai", "settings?tab=notifications",
   "settings?tab=channels", "settings?tab=team", "settings?tab=branches",
 ].map((path) => `/admin/${path}`);
 const OTHER = [

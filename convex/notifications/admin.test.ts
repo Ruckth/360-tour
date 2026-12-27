@@ -22,12 +22,12 @@ describe('upcoming', () => {
 		const { page, isDone } = await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: firstPage, seenOn });
 		expect(isDone).toBe(true);
 		expect(page).toEqual([
-			{ bookingId: expect.anything(), guestName: 'Late Guest', checkIn: day(0), checkOut: day(3), messages: [
+			{ bookingId: expect.anything(), person: expect.any(String), guestName: 'Late Guest', checkIn: day(0), checkOut: day(3), messages: [
 				{ message: 'trip', at: null, planned: at(0, '13:00'), note: 'other_goes', instead: 'arrive' },
 				{ message: 'before', at: null, planned: at(0, '13:00'), note: 'other_goes', instead: 'arrive' },
 				{ message: 'arrive', at: at(0, '13:00'), planned: at(0, '13:00'), note: 'booked_late', instead: null },
 			] },
-			{ bookingId: stay, guestName: 'Sample Guest', checkIn: day(8), checkOut: day(9), messages: [
+			{ bookingId: stay, person: expect.any(String), guestName: 'Sample Guest', checkIn: day(8), checkOut: day(9), messages: [
 				{ message: 'trip', at: at(1, '09:00'), planned: at(1, '09:00'), note: null, instead: null },
 				{ message: 'before', at: at(5, '09:00'), planned: at(5, '09:00'), note: null, instead: null },
 			] },

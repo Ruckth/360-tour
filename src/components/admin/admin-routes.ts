@@ -85,7 +85,7 @@ export const ADMIN_SETTINGS_TABS = [
   { id: "guestPayments", label: label("/admin/settings?tab=guestPayments"), keywords: ["bank transfer", "PromptPay", "Stripe", "remember guest details", "pay links", "bill payments", "embedded PromptPay"] },
   { id: "website", label: label("/admin/settings?tab=website"), keywords: ["demo", "live", "launch", "all-in rates", "service charge", "Google reviews", "FAQ", "Good to know"] },
   { id: "ai", label: label("/admin/settings?tab=ai"), keywords: ["model", "concierge"] },
-  { id: "email", label: label("/admin/settings?tab=email"), keywords: ["notifications"] },
+  { id: "notifications", label: label("/admin/settings?tab=notifications"), keywords: ["email", "messages", "reminders", "guest messages"] },
   { id: "channels", label: label("/admin/settings?tab=channels"), keywords: ["LINE", "Facebook", "Messenger", "Instagram", "WhatsApp"] },
   { id: "team", label: label("/admin/settings?tab=team"), keywords: ["admins", "access", "users", "roles", "cashier", "manager", "invite"] },
   { id: "branches", label: label("/admin/settings?tab=branches"), keywords: ["locations", "setup", "suspend", "archive", "issuer"] },
@@ -101,9 +101,9 @@ export function adminSettingsTabPath(tab: AdminSettingsTab): AdminHref {
   return tab === "business" ? "/admin/settings" : `/admin/settings?tab=${tab}`;
 }
 
-/** The settings tab a `?tab=` value opens; the old `admins` links open Team. */
+/** The settings tab a `?tab=` value opens; old links still work: `admins` opens Team and `email` opens Notifications. */
 export function adminSettingsTab(value: string | null): AdminSettingsTab {
-  const id = value === "admins" ? "team" : value;
+  const id = value === "admins" ? "team" : value === "email" ? "notifications" : value;
   return ADMIN_SETTINGS_TABS.find((tab) => tab.id === id)?.id ?? "business";
 }
 

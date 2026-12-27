@@ -425,10 +425,13 @@
     ]
    },
    {
-    "href": "/admin/settings?tab=email",
-    "label": "Email",
+    "href": "/admin/settings?tab=notifications",
+    "label": "Notifications",
     "keywords": [
-     "notifications"
+     "email",
+     "messages",
+     "reminders",
+     "guest messages"
     ]
    },
    {

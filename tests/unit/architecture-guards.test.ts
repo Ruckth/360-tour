@@ -427,22 +427,10 @@ const functionReferenceAllowlist: Record<string, string> = {
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
-  "notifications/settings:get": "Staged: the notification settings screen (notifications part 4) reads the message settings.",
-  "notifications/settings:save": "Staged: the notification settings screen (notifications part 4) saves the message settings.",
-  "notifications/settings:start": "Staged: the notification settings screen (notifications part 4) starts sending.",
-  "notifications/settings:pause": "Staged: the notification settings screen (notifications part 4) pauses guest messages.",
-  "notifications/settings:resume": "Staged: the notification settings screen (notifications part 4) goes on after a pause.",
-  "notifications/settings:stop": "Staged: the notification settings screen (notifications part 4) goes back to today's emails.",
-  "notifications/admin:upcoming": "Staged: the notification settings screen (notifications part 4) shows what would go out.",
-  "notifications/admin:sendTest": "Staged: the notification settings screen (notifications part 4) sends staff a test.",
-  "notifications/admin:decideHeld": "Staged: the notification settings screen (notifications part 4) sends or skips what waited during a pause.",
-  "notifications/admin:problems": "Staged: the Bookings screens (notifications part 4) list messages that did not arrive.",
-  "notifications/admin:contacted": "Staged: the Bookings screens (notifications part 4) mark a guest as contacted.",
   "notifications/whatsapp:overview": "Staged: the notification settings screen (notifications part 5) shows what WhatsApp still needs and where each text stands.",
   "notifications/whatsapp:askApproval": "Staged: the notification settings screen (notifications part 5) sends our texts to Meta for approval.",
   "notifications/whatsapp:readAgain": "Staged: the notification settings screen (notifications part 5) looks at Meta now.",
   "notifications/whatsapp:sendTest": "Staged: the notification settings screen (notifications part 5) sends the owner a test.",
-  "notifications/admin:forSubject": "Staged: the Bookings screens (notifications part 4) show a booking's messages.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };
 

@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { appendRecordHistory } from '../audit/model';
-import { adminQuery, staffMutation, type MutationCtx } from '../auth/model';
+import { adminQuery, canAccessResortDesk, staffMutation, type MutationCtx } from '../auth/model';
 import { APPS, configProblem, sentNotificationConfig, withTimeIds } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { TRY_LIMIT_MS } from './model';
@@ -18,11 +18,11 @@ export const get = adminQuery({
 		const row = await settingsRow(ctx);
 		const apps = await Promise.all(APPS.map(async (id) => {
 			const ready = await ADAPTERS[id]?.ready(ctx) ?? { ok: false as const, code: 'not_set_up' };
-			return { id, ready: ready.ok, code: ready.ok ? null : ready.code };
+			return { id, ready: ready.ok, code: ready.ok ? null : ready.code, tells: ADAPTERS[id]?.tells ?? false };
 		}));
 		return {
 			on: row?.on ?? false, since: row?.on ? row.since : null, paused: row?.paused ?? null, revision: row?.revision ?? 0,
-			config: await readConfig(ctx, row), apps, updatedAt: row?.updatedAt ?? null, updatedBy: row?.updatedBy ?? null,
+			config: await readConfig(ctx, row), apps, desk: await canAccessResortDesk(ctx, 'bookings'), updatedAt: row?.updatedAt ?? null, updatedBy: row?.updatedBy ?? null,
 		};
 	},
 });

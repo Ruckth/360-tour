@@ -7,7 +7,7 @@ import {
   CHAT_REPLY_LIMIT_RANGES,
   validateSettingsInput,
 } from "convex/shared/siteSettings";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Card } from "@/components/ui/card";
@@ -34,6 +34,7 @@ import { Panel } from "./AdminSettingsPanel";
 import {
   FAST_REPLIES_COST,
   SECTIONS,
+  TODAYS_EMAIL_FIELDS,
   formatCompareValue,
   formatTimerMinutes,
   toInput,
@@ -104,7 +105,22 @@ function EmailPreview({ sender, footer, recipient, unavailable }: { sender: stri
   );
 }
 
-export function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { section: Section; settings: SettingsRecord; readOnly?: boolean; onDirtyChange: (dirty: boolean) => void }) {
+/** More of the same page with changes of its own: the one Save bar saves and discards them too. */
+export type AlsoSaved = {
+  dirty: boolean; blocked: boolean; problem: string | null; note: ReactNode;
+  save: () => Promise<void>; discard: () => void;
+  /** Above and below today's emails. */
+  before: ReactNode; after: ReactNode;
+};
+
+const READ_ONLY_FIELDS = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 [&[data-readonly]_input]:opacity-100 [&[data-readonly]_textarea]:opacity-100 [&[data-readonly]_button]:opacity-100 [&[data-readonly]_input]:text-foreground [&[data-readonly]_textarea]:text-foreground";
+
+export function SettingsForm({ section, settings, readOnly = false, onDirtyChange, todaysEmails = false, also }: {
+  section: Section; settings: SettingsRecord; readOnly?: boolean; onDirtyChange: (dirty: boolean) => void;
+  /** Email section: show when today's timed emails go. */
+  todaysEmails?: boolean;
+  also?: AlsoSaved;
+}) {
   const config = SECTIONS[section];
   const pending = useRef(false);
   const currentSettings = useRef(settings);
@@ -118,19 +134,23 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const [values, setValues] = useState(() => config.values(settings));
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [submitted, setSubmitted] = useState(false);
-  const [state, setState] = useState({ saving: false, saved: false, error: "" });
+  // `further`: the error is about the changes further up the page, and goes with them.
+  const [state, setState] = useState<{ saving: boolean; saved: boolean; error: string; further?: boolean }>({ saving: false, saved: false, error: "" });
 
   const errors = validateSettingsInput(toInput(section, values)).errors;
   const errorFor = (name: string) => {
-    const key = section === "business" || name.startsWith("chatReplyLimits.") ? name : `${section}.${name}`;
+    const key = section === "business" || name.startsWith("chatReplyLimits.") ? name
+      : TODAYS_EMAIL_FIELDS.some((field) => field.name === name) ? `bookingRules.${name}` : `${section}.${name}`;
     return submitted || touched.has(name) ? errors[key] : undefined;
   };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || readOnly) return;
+    if (pending.current || readOnly || (also?.dirty && also.blocked)) return;
+    // With changes only further up the page, these fields are left as they are.
+    const own = dirty || !also?.dirty;
     setSubmitted(true);
-    if (Object.keys(errors).length) {
+    if (own && Object.keys(errors).length) {
       const form = event.currentTarget;
       setState({ saving: false, saved: false, error: "Fix the highlighted fields and save again." });
       requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
@@ -138,16 +158,21 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     }
     pending.current = true;
     setState({ saving: true, saved: false, error: "" });
+    let further = false;
     try {
-      const payload = section === "bookingRules" && dirty
-        ? toInput(section, values, savedValues)
-        : toInput(section, values);
-      await update({ ...payload, expectedRevision: revision });
-      setRevision(revision + 1);
-      setSavedValues(values);
+      if (own) {
+        const payload = (section === "bookingRules" || section === "email") && dirty
+          ? toInput(section, values, savedValues)
+          : toInput(section, values);
+        await update({ ...payload, expectedRevision: revision });
+        setRevision(revision + 1);
+        setSavedValues(values);
+      }
+      further = true;
+      await also?.save();
       setState({ saving: false, saved: true, error: "" });
     } catch (err) {
-      setState({ saving: false, saved: false, error: errorText(err, "Could not save settings.") });
+      setState({ saving: false, saved: false, error: errorText(err, "Could not save settings."), further });
     } finally {
       pending.current = false;
     }
@@ -155,8 +180,11 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
 
   const dirty = JSON.stringify(values) !== JSON.stringify(savedValues);
   const usingDefaults = section === "business" && !settings.updatedAt && revision === settings.revision;
-  const showSaveBar = !readOnly && (dirty || Boolean(state.error));
-  useEffect(() => { onDirtyChange(dirty && !readOnly); return () => onDirtyChange(false); }, [dirty, readOnly, onDirtyChange]);
+  const anyDirty = dirty || Boolean(also?.dirty);
+  const saveError = state.further && !also?.dirty ? "" : state.error;
+  const showSaveBar = !readOnly && (anyDirty || Boolean(saveError));
+  const barError = saveError || also?.problem || "";
+  useEffect(() => { onDirtyChange(anyDirty && !readOnly); return () => onDirtyChange(false); }, [anyDirty, readOnly, onDirtyChange]);
   useEffect(() => {
     if (!state.saved) return;
     const timer = window.setTimeout(() => setState((current) => ({ ...current, saved: false })), 2500);
@@ -363,10 +391,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       names: ["minNights", "maxAdvanceDays", "sameDayCutoff"],
     },
     {
-      title: "Guest reminders",
-      names: ["preArrivalDaysBefore", "reviewDaysAfter"],
-    },
-    {
       title: "Booking limits",
       description: "Villa and service bookings each have their own hourly count",
       names: ["guestBookingsPerHour", "siteBookingsPerHour"],
@@ -408,8 +432,18 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
           </AlertDescription>
         </Alert>
       ) : null}
+        {also?.before}
+        {todaysEmails ? (
+          <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className={READ_ONLY_FIELDS}>
+            <Card role="region" aria-label="Emails that go out today" className="grid min-w-0 gap-3 p-4 sm:p-5 lg:p-6">
+              <h3 className="text-lg font-semibold">Emails that go out today</h3>
+              <div className="grid gap-4 sm:grid-cols-2">{TODAYS_EMAIL_FIELDS.map(renderField)}</div>
+            </Card>
+          </fieldset>
+        ) : null}
+        {also ? <fieldset disabled={state.saving} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{also.after}</fieldset> : null}
         {/* Read-only for managers: the fields show the settings, and nothing can be saved. */}
-        <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 [&[data-readonly]_input]:opacity-100 [&[data-readonly]_textarea]:opacity-100 [&[data-readonly]_button]:opacity-100 [&[data-readonly]_input]:text-foreground [&[data-readonly]_textarea]:text-foreground">
+        <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className={READ_ONLY_FIELDS}>
           {section === "business" ? businessGroups.map((group) => (
             <Card key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:grid-cols-[1fr_2fr] lg:gap-8 lg:p-6">
               <header className="min-w-0">
@@ -430,10 +464,10 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
               <section className="grid gap-3" aria-label="Sender identity">
                 <h3 className="text-[15px] font-semibold">Sender identity</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name !== "ownerNotificationEmail").map(renderField)}</div>
+                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "fromName" || field.name === "footer").map(renderField)}</div>
               </section>
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Notifications">
-                <h3 className="text-[15px] font-semibold">Notifications</h3>
+              <section className="grid gap-3 border-t border-border pt-4" aria-label="Alerts to you">
+                <h3 className="text-[15px] font-semibold">Alerts to you</h3>
                 <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "ownerNotificationEmail").map(renderField)}</div>
               </section>
               <EmailPreview
@@ -489,9 +523,12 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       </Card>
 
         {showSaveBar ? <StickyActionBar data-testid="settings-save-bar">
-          <span role={state.error ? "alert" : "status"} className={cn("mr-auto text-sm", state.error ? "text-destructive" : "text-muted-foreground")}>{state.error || "Unsaved changes"}</span>
-          {dirty ? <Button type="button" variant="ghost" disabled={state.saving} onClick={() => { setValues(savedValues); setTouched(new Set()); setSubmitted(false); setState({ saving: false, saved: false, error: "" }); }}>Discard</Button> : null}
-          <Button type="submit" disabled={state.saving}>{state.saving ? <Spinner label="Saving" className="text-current" /> : null}Save</Button>
+          <div className="mr-auto min-w-0 text-sm">
+            <p role={barError ? "alert" : "status"} className={barError ? "text-destructive" : "text-muted-foreground"}>{barError || "Unsaved changes"}</p>
+            {also?.note}
+          </div>
+          {anyDirty ? <Button type="button" variant="ghost" className="min-h-11" disabled={state.saving} onClick={() => { setValues(savedValues); setTouched(new Set()); setSubmitted(false); setState({ saving: false, saved: false, error: "" }); also?.discard(); }}>Discard</Button> : null}
+          <Button type="submit" className="min-h-11" disabled={state.saving || Boolean(also?.dirty && also.blocked)}>{state.saving ? <Spinner label="Saving" className="text-current" /> : null}Save</Button>
         </StickyActionBar> : null}
       </form>
       {state.saved ? <Toast current={{ id: revision, message: "Saved" }} /> : null}

@@ -35,6 +35,8 @@ import { AppointmentFinancials, AppointmentMoneyBlock } from "@/components/admin
 import { AppointmentHistory } from "@/components/admin/AppointmentHistory";
 import { BookingOrders } from "@/components/admin/BookingOrders";
 import { CancelAppointmentDialog } from "@/components/admin/CancelAppointmentDialog";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { SubjectMessages } from "@/components/admin/notifications/SubjectMessages";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -341,6 +343,7 @@ export function AppointmentSheet({
                     {sourceLabel(appointment.source)}
                   </Detail>
                 </dl><WhatsappYesRow record={{ appointmentId: appointment._id }} /></Card>
+                <InlineErrorBoundary resetKey={appointment._id} message="Couldn't load the messages."><SubjectMessages subjectType="appointment" subjectId={appointment._id} /></InlineErrorBoundary>
                 {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} onDirtyChange={setIntakeDirty} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
                   <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>

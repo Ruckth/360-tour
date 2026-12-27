@@ -10,7 +10,7 @@ import { schedule, type Happening, type Row } from '../../shared/notifications/r
 import { messageRules, timingRules, type NotificationConfig } from '../../shared/notifications/types';
 import { phoneZone } from '../../shared/notifications/zones';
 import { DAY_MS, resortDateTime, resortMidnight } from '../../shared/time';
-import { appointmentBlocker, appointmentCustomer, appointmentLanguage, appointmentStay, confirmation, confirming, coveredNow, jobAppointment, isAppointmentMessage, isUntouched, jobByKey, jobKey, opensAgain, personOf, scheduleStep, startIn, subjectJobs, wasTried } from '../model';
+import { appointmentBlocker, appointmentCustomer, appointmentLanguage, appointmentStay, confirmation, confirming, coveredNow, jobAppointment, isAppointmentMessage, isUntouched, jobKey, opensAgain, personOf, scheduleStep, startIn, subjectJobs, wasTried } from '../model';
 import type { Person } from './people';
 import { safely } from './safely';
 import { stayTimes } from './subjects';
@@ -183,7 +183,7 @@ export async function wasReminded(ctx: QueryCtx, job: Job): Promise<boolean> {
 /** Another appointment's reminder for this time of day, ended as sent along with this one. */
 async function takeAlong(ctx: MutationCtx, job: Job, row: Appointment, now: number) {
 	const message = job.message, key = jobKey(message, 'appointment', row._id, timeOf(job), String(row.start));
-	const own = await jobByKey(ctx, key);
+	const own = await ctx.db.query('notificationJobs').withIndex('by_key', (q) => q.eq('key', key)).first();
 	if (own) {
 		const before = own.carrier && await ctx.db.get(own.carrier);
 		const left = own.reason === 'together' && !(before && wasTried(before));

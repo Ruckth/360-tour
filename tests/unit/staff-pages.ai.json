@@ -34,7 +34,7 @@
  "guest-payments": "/admin/settings?tab=guestPayments",
  "website": "/admin/settings?tab=website",
  "ai": "/admin/settings?tab=ai",
- "email": "/admin/settings?tab=email",
+ "notifications": "/admin/settings?tab=notifications",
  "channels": "/admin/settings?tab=channels",
  "team": "/admin/settings?tab=team",
  "branches": "/admin/settings?tab=branches"
