@@ -203,7 +203,7 @@
           ],
           "breaks": [],
           "appointments": 0,
-          "time_off": []
+          "time_off": false
         }
       ]
     }
