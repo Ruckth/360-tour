@@ -366,7 +366,8 @@ it('many that are due at once start one by one, also from page to page', async (
 
 it('goes through 120 stays page by page, a few emails a second', async () => {
 	const { t, book, until, tick, mails } = await resort({});
-	for (let i = 0; i < 120; i++) await book({ status: 'confirmed', guestEmail: `guest${i}@example.com`, guestPhone: `+6681${String(1_000_000 + i)}`, checkIn: day(3 + (i % 5)), checkOut: day(9), nights: 3 });
+	// More than one page, but only every fourth has somewhere to write to, on both pages: sending is the slow part.
+	for (let i = 0; i < 120; i++) await book({ status: 'confirmed', guestEmail: i % 4 ? undefined : `guest${i}@example.com`, guestPhone: i % 4 ? '' : `+6681${String(1_000_000 + i)}`, checkIn: day(3 + (i % 5)), checkOut: day(9), nights: 3 });
 	await until(at(0, '18:00'), []);
 	await tick();
 	await until(at(0, '18:05'), []);
@@ -374,5 +375,6 @@ it('goes through 120 stays page by page, a few emails a second', async () => {
 	for (const mail of mails()) seconds.set(Math.floor(mail.at / 1000), (seconds.get(Math.floor(mail.at / 1000)) ?? 0) + 1);
 	expect(Math.max(...seconds.values())).toBeLessThan(10);
 	expect(new Set(mails().map((mail) => String(mail.to))).size).toBe(mails().length);
-	expect((await t.run((ctx) => ctx.db.query('notificationJobs').collect())).map((job) => job.state)).toEqual(Array(120).fill('sent'));
+	const states = (await t.run((ctx) => ctx.db.query('notificationJobs').collect())).map((job) => job.reason ?? job.state);
+	expect([mails().length, states.filter((state) => state === 'sent').length, states.filter((state) => state === 'no_contact').length]).toEqual([30, 30, 90]);
 });
