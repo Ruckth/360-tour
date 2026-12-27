@@ -59,8 +59,9 @@ export const notificationsTables = {
 		covers: v.optional(v.array(v.object({ id: v.id('appointments'), at: v.number(), who: v.optional(v.array(v.string())) }))),
 		/**
 		 * What a guest was told through this job of each appointment, for good: that it is on at this start, or off.
-		 * Written when a try (`by`) starts. `heard`: an earlier copy by that try may have arrived, whatever comes of the
-		 * next. Without `by` they know it anyway: they booked it before there was a message to say so, or staff told them.
+		 * Written when a try (`by`) starts. Without `by` they know it anyway: they booked it before there was a message to
+		 * say so, or staff told them. `heard`, when that is not all: true, an earlier copy by the same try may have
+		 * arrived, whatever comes of the next; false, no app is asked, and staff still have to tell them.
 		 */
 		told: v.optional(v.array(v.object({
 			id: v.id('appointments'), on: v.boolean(), at: v.number(), who: v.optional(v.array(v.string())), told: v.number(), by: v.optional(v.number()), heard: v.optional(v.boolean()),

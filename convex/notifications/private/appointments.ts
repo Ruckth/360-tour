@@ -12,7 +12,7 @@ import { phoneZone } from '../../shared/notifications/zones';
 import { DAY_MS, resortDateTime, resortMidnight } from '../../shared/time';
 import {
 	appointmentBlocker, appointmentCustomer, appointmentLanguage, appointmentStay, coveredNow, isAppointmentMessage, isAppointmentNews, isLook, jobAppointment, jobByKey, jobKey, lookAgain,
-	newsOf, noteKnown, opensAgain, personOf, scheduleStep, subjectJobs, tellings, wasTried,
+	newsOf, noteKnown, noteTold, opensAgain, personOf, scheduleStep, subjectJobs, tellings, wasTried,
 } from '../model';
 import type { Person } from './people';
 import { safely } from './safely';
@@ -137,8 +137,10 @@ export async function decide(ctx: MutationCtx, job: Job, config: NotificationCon
 		if (theirs._id === look._id) also.push(...(look.covers ?? []).map((item) => item.id));
 	}
 	const decided = await says({ ...said, covers, last: covers[covers.length - 1].at }, also);
-	// No app is asked: they were never told that it was on, only staff know what they think.
-	return unreached ? { stop: 'unreached', job: decided } : { job: decided };
+	if (!unreached) return { job: decided };
+	// No app is asked: no message ever told them that it was on, so staff do.
+	await noteTold(ctx, job._id, covers, now, { heard: false });
+	return { stop: 'unreached', job: decided };
 }
 
 /**

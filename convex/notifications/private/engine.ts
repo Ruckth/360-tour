@@ -67,8 +67,8 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 	// It was due, and the guest never heard of it: someone has to tell them.
 	const contact = (reason === 'too_late' || reason === 'unreached') && await asksStaff(ctx, job, now) ? await contactTime(ctx, job, now) : null;
 	await endJob(ctx, job, { ...(contact === null ? { state: 'skipped' } : { state: 'failed', contactAt: contact }), reason, tries: job.tries }, now);
-	// What it was to list is still to be told, by a message of its own.
-	if (isAppointmentNews(job.message) && reason !== 'stopped') await lookAgain(ctx, (job.covers ?? []).map((item) => item.id), now);
+	// What it lists has changed since an app was asked, or still has to be told: each gets a look (one that never asked an app had it in `decide`).
+	if (isAppointmentNews(job.message) && wasTried(job) && reason !== 'stopped') await lookAgain(ctx, (job.covers ?? []).map((item) => item.id), now);
 }
 /** Whether staff contact the guest when no app works: for the arrival message only when it went in place of "coming up", which asks for that. */
 async function asksStaff(ctx: QueryCtx, job: Job, now: number): Promise<boolean> {
@@ -189,7 +189,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 			await about.sending(ctx, job, now);
 		}
 		tries.push({ app: move.app, at: now, state: 'sending' });
-		if (job.subjectType === 'appointment') await noteTold(ctx, jobId, gathered.covers ?? [], now, tries.length - 1);
+		if (job.subjectType === 'appointment') await noteTold(ctx, jobId, gathered.covers ?? [], now, { by: tries.length - 1 });
 		await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
 	}
 
@@ -214,7 +214,7 @@ export async function rewriteEmail(ctx: MutationCtx, jobId: Id<'notificationJobs
 	const content = await about.content(ctx, job, { locale, link: link.tripLink ?? null, config, settings: await getEffectiveSettings(ctx), now });
 	const envelope = await writeEmail(ctx, recipient, content);
 	if (!envelope) return null;
-	if (job.subjectType === 'appointment') await noteTold(ctx, jobId, job.covers ?? [], now, tryIndex);
+	if (job.subjectType === 'appointment') await noteTold(ctx, jobId, job.covers ?? [], now, { by: tryIndex });
 	await ctx.db.patch(jobId, { tries: job.tries.map((item, index) => index === tryIndex ? { app: item.app, at: now, state: 'sending' as const } : item) });
 	return { envelope, grantId: link.tripGrantId };
 }

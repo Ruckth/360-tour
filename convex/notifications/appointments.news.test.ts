@@ -1,0 +1,289 @@
+// @vitest-environment edge-runtime
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { api } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
+import { at, config, spa } from '../testing/appointments.test-support';
+import { closeResort, day, HOUR, openResort } from '../testing/notifications.test-support';
+
+/** The one rule for "booked", "moved" and "cancelled": what this guest last heard, against how the appointment is now. */
+beforeEach(openResort);
+afterEach(closeResort);
+
+const commands = api.services.commands;
+const seenOn = day(0);
+const sample = { guestName: 'Sample Guest', guestPhone: '+66810000001', guestEmail: 'guest@example.com' };
+const other = { guestName: 'Other Guest', guestPhone: '+66810000002', guestEmail: 'other@example.com' };
+const kindOf = (subject: string) => subject.startsWith('Reminder') ? 'reminder' : subject.includes('cancelled') ? 'cancelled' : subject.includes('changed') ? 'moved' : 'booked';
+
+async function world(...args: Parameters<typeof spa>) {
+	const made = await spa(...args);
+	const { admin, appointmentRevision, settle, t } = made;
+	const fresh = async (id: Id<'appointments'>) => ({ appointmentId: id, expectedRevision: await appointmentRevision(id) });
+	return {
+		...made,
+		restore: async (id: Id<'appointments'>) => {
+			await admin.mutation(commands.correctAppointmentStatus.correctAppointmentStatus, { ...await fresh(id), status: 'booked', reason: 'Wrong one', effectiveAt: Date.now() });
+			await settle();
+		},
+		details: async (id: Id<'appointments'>, guest: Partial<typeof sample>) => {
+			await admin.mutation(commands.updateAppointmentDetails.updateAppointmentDetails, { ...await fresh(id), notes: '', ...sample, ...guest });
+			await settle();
+		},
+		link: async (id: Id<'appointments'>, name: string) => {
+			const customerId = await t.run((ctx) => ctx.db.insert('customers', { name, revision: 0, createdBy: 'desk@example.com', createdAt: 1, updatedAt: 1 }));
+			await admin.mutation(commands.setAppointmentAttendee.setAppointmentAttendee, { ...await fresh(id), customerId, reason: 'Known guest' });
+			await settle();
+		},
+		/** That many minutes, with nothing but what the server scheduled. */
+		wait: (minutes: number) => made.until(Date.now() + minutes * 60_000, []),
+		/** Staff press Send again on the one email that failed. */
+		again: async () => {
+			const [row] = await admin.query(api.bookings.guestEmailDelivery.failed, { seenOn });
+			await admin.mutation(api.bookings.guestEmailDelivery.resend, { id: row.id, providerChecked: true });
+			await settle();
+		},
+		/** What the guests got: what it says, to whom, and the times it names. */
+		heard: () => made.mails().map((mail) => [kindOf(mail.subject), ...(String(mail.to) === sample.guestEmail ? [] : [String(mail.to)]), ...(mail.text.match(/Time: \d\d:\d\d/g) ?? []).map((line) => line.slice(6))].join(' ')),
+		/** Whom staff should contact: about what, and the times. */
+		toCall: async () => (await admin.query(api.notifications.admin.problems, { seenOn })).failed.map((row) => `${row.message} ${row.reason ?? 'no app'}: ${'appointments' in row ? row.appointments!.map((item) => new Date(item.start + 7 * HOUR).toISOString().slice(11, 16)).join(', ') : ''}`),
+	};
+}
+
+describe('what is sent, by what they last heard and how it is now', () => {
+	it('nothing, and it is on: booked', async () => {
+		const { desk, gathered, heard } = await world({});
+		await desk(2, '14:00');
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00']);
+	});
+
+	it('nothing, and it is off: nothing', async () => {
+		const { desk, cancel, gathered, wait, heard, toCall } = await world({});
+		const id = await desk(2, '14:00');
+		await wait(2);
+		await cancel(id);
+		await gathered();
+		expect([heard(), await toCall()]).toEqual([[], []]);
+	});
+
+	it('on, and it is on at the same time: nothing', async () => {
+		const { desk, cancel, restore, move, gathered, wait, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await move(id, 2, '16:00');
+		await wait(1);
+		await cancel(id);
+		await wait(1);
+		await restore(id);
+		await move(id, 2, '14:00');
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00']);
+	});
+
+	it('on, and it is on at another time: moved, to that', async () => {
+		const { desk, move, gathered, wait, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await move(id, 2, '16:00');
+		await wait(2);
+		await move(id, 2, '17:00');
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'moved 17:00']);
+	});
+
+	it('on, and it is off: cancelled, at the time they know', async () => {
+		const { desk, move, cancel, gathered, wait, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await move(id, 3, '16:00');
+		await wait(2);
+		await cancel(id);
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'cancelled 14:00']);
+	});
+
+	it('off, and it is on: booked', async () => {
+		const { desk, cancel, restore, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await cancel(id);
+		await gathered();
+		await restore(id);
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'cancelled 14:00', 'booked 14:00']);
+	});
+
+	it('off, and it is off: nothing', async () => {
+		const { desk, cancel, restore, gathered, wait, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await cancel(id);
+		await gathered();
+		await restore(id);
+		await wait(2);
+		await cancel(id);
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'cancelled 14:00']);
+	});
+});
+
+describe('who never got a message but knows of the booking', () => {
+	const cases: [string, Parameters<typeof spa>[0], boolean][] = [
+		['booked before sending was on', { on: false }, true],
+		['"booked" is switched off', { config: config({ booked: { on: false } }) }, false],
+	];
+
+	it.each(cases)('%s: moved away and back says nothing, a cancellation names the time they booked', async (_name, row, starts) => {
+		const { start, desk, move, cancel, gathered, wait, heard } = await world(row);
+		const id = await desk(2, '14:00');
+		if (starts) await start();
+		await gathered();
+		await move(id, 2, '16:00');
+		await wait(2);
+		await move(id, 2, '14:00');
+		await gathered();
+		expect(heard()).toEqual([]);
+		await move(id, 2, '16:00');
+		await cancel(id);
+		await gathered();
+		expect(heard()).toEqual(['cancelled 14:00']);
+	});
+
+	it('no app took the confirmation: staff tell them that it is off, once', async () => {
+		const { desk, move, cancel, provider, gathered, heard, toCall } = await world({});
+		const id = await desk(2, '14:00');
+		provider.does = 'refuse';
+		await gathered();
+		provider.does = 'accept';
+		await cancel(id);
+		await gathered();
+		await move(id, 2, '16:00');
+		await gathered();
+		expect([heard(), await toCall()]).toEqual([[], ['dropped unreached: 14:00']]);
+	});
+});
+
+describe('another guest', () => {
+	it('who gets the appointment hears that it is booked, and nothing of what the first was told', async () => {
+		const { desk, details, cancel, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await details(id, other);
+		await gathered();
+		await cancel(id);
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'booked other@example.com 14:00', 'cancelled other@example.com 14:00']);
+	});
+
+	it('is one with another customer, not the same one with a phone put right', async () => {
+		const { desk, details, link, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await link(id, 'Saved Guest');
+		await gathered();
+		await details(id, { guestPhone: '+66810000009' });
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00']);
+		await link(id, 'Second Saved Guest');
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'booked 14:00']);
+	});
+
+	it('an address put right after the email was refused gets the confirmation', async () => {
+		const { desk, details, provider, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		provider.does = 'refuse';
+		await gathered();
+		provider.does = 'accept';
+		await details(id, { guestEmail: 'right@example.com' });
+		await gathered();
+		expect(heard()).toEqual(['booked right@example.com 14:00']);
+	});
+});
+
+describe('what the audits found', () => {
+	it.each(['accept', 'busy'] as const)('B1: a cancelled one whose time is corrected before the message went is still called off (%s)', async (does) => {
+		const { desk, cancel, move, provider, gathered, wait, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await cancel(id);
+		await wait(2);
+		provider.does = does;
+		await move(id, 2, '12:00');
+		await wait(6);
+		provider.does = 'accept';
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'cancelled 14:00']);
+	});
+
+	it.each([['waits', 0], ['is being retried', 6]])('B2: cancelled again while the first cancellation %s and it was booked again in between: called off', async (_name, minutes) => {
+		const { desk, move, cancel, restore, provider, gathered, wait, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await gathered();
+		await move(id, 2, '16:00');
+		await gathered();
+		if (minutes) provider.does = 'busy';
+		await cancel(id);
+		await wait(minutes || 4);
+		await restore(id);
+		await wait(3);
+		await cancel(id);
+		provider.does = 'accept';
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'moved 16:00', 'cancelled 16:00']);
+	});
+
+	it.each(['accept', 'busy', 'refuse'] as const)('B3: a cancellation taken back makes no second confirmation (%s)', async (does) => {
+		const { desk, move, cancel, restore, provider, gathered, wait, heard } = await world({});
+		const id = await desk(2, '14:00');
+		await move(id, 2, '16:00');
+		await gathered();
+		provider.does = does;
+		await cancel(id);
+		await wait(does === 'accept' ? 1 : 6);
+		await restore(id);
+		provider.does = 'accept';
+		await gathered();
+		expect(heard()).toEqual(['booked 16:00']);
+	});
+
+	it('S1: Send again takes nothing away from what a listed one was told: it is still called off', async () => {
+		const { desk, cancel, again, provider, gathered, wait, heard } = await world({});
+		await desk(2, '10:00');
+		const second = await desk(2, '13:00');
+		provider.does = 'lose';
+		await gathered();
+		provider.does = 'accept';
+		await cancel(second);
+		await wait(1);
+		await again();
+		await gathered();
+		expect(heard()).toEqual(['booked 10:00 13:00', 'booked 10:00', 'cancelled 13:00']);
+	});
+
+	it.each([['its phone was corrected', { guestPhone: '+66810000009' }, 'booked 13:00'], ['it went to another guest', other, 'booked other@example.com 13:00']])('S2: a listed one is confirmed by itself when %s and the one that carried it is cancelled', async (_name, change, expected) => {
+		const { desk, details, cancel, provider, gathered, wait, heard } = await world({});
+		const first = await desk(2, '10:00'), second = await desk(2, '13:00');
+		provider.does = 'busy';
+		await wait(6);
+		await details(second, change);
+		await cancel(first);
+		provider.does = 'accept';
+		await gathered();
+		expect(heard()).toEqual([expected]);
+	});
+
+	it('N1: a cancellation does not wait for a reminder that was put off to the morning', async () => {
+		const { desk, move, cancel, until, tick, wait, heard, jobs } = await world({ config: config({ booked: { on: false }, remind: { on: true, times: [{ n: 1, unit: 'day', at: '20:30' }] } }) });
+		const id = await desk(2, '14:00'), later = await desk(4, '10:00');
+		await until(at(1, '19:45'), []);
+		await move(later, 4, '11:00');
+		await until(at(1, '20:30'), []);
+		await tick();
+		// Too close to the message before it.
+		const reminder = (await jobs()).find((job) => job.message === 'remind')!;
+		expect([reminder.state, reminder.tries, reminder.nextAt > at(2, '06:00')]).toEqual(['due', [], true]);
+		await cancel(id);
+		await wait(8);
+		expect(heard()).toEqual(['moved 11:00', 'cancelled 14:00']);
+	});
+});
