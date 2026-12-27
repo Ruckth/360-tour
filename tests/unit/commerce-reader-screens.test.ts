@@ -141,7 +141,7 @@ describe("commerce receipt", () => {
 
   it("says each part's own last day where a package's sessions end before the voucher in it", async () => {
     const line = commerceReceipt.lines.find((row) => row.kind === "package")!;
-    const voucher = commerceReceipt.commerce!.issuedBenefits.find((benefit) => benefit.lineId === line._id && benefit.codeMask)!;
+    const voucher = commerceReceipt.commerce!.issuedBenefits.find((benefit) => benefit.lineId === line._id && "codeMask" in benefit)!;
     const later: typeof commerceReceipt = {
       ...commerceReceipt,
       commerce: { ...commerceReceipt.commerce!, issuedBenefits: commerceReceipt.commerce!.issuedBenefits.map((benefit) => benefit === voucher ? { ...benefit, issuedExpiresAt: benefit.issuedExpiresAt + 10 * 86_400_000 } : benefit) },

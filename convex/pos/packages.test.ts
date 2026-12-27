@@ -438,17 +438,20 @@ describe('changes to a sold package', () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia'), noi = await s.guest('Noi');
     const { grantId } = await s.sellPackage(mia);
-    s.at(NOON + DAY);
+    const kai = await s.guest('Kai');
     await s.t.run(async ctx => {
       const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'manager@example.com')).unique())!;
       await ctx.db.patch(grant._id, { customerAccess: CUSTOMER_PERMISSIONS.filter(key => key !== 'openAll') });
     });
-    // Mia comes today, so this manager may open her; Noi doesn't.
-    s.at(NOON + DAY);
+    // Mia and Kai come tomorrow, so that day this manager may open them; Noi doesn't come.
     await s.visit(mia);
-    const pass = s.edit(grantId, { kind: 'transfer', input: { customerId: noi, consent: 'Yes' } }, s.manager);
-    await expect(pass).rejects.toMatchObject(refusal('customer_unavailable'));
+    await s.visit(kai);
+    s.at(NOON + DAY);
+    const pass = (customerId: typeof mia) => s.edit(grantId, { kind: 'transfer', input: { customerId, consent: 'Yes' } }, s.manager);
+    await expect(pass(noi)).rejects.toMatchObject(refusal('customer_unavailable'));
     expect((await s.grant(grantId)).ownerId).toBe(mia);
+    await pass(kai);
+    expect((await s.grant(grantId)).ownerId).toBe(kai);
   });
 
   it('adds the paused days to the last day', async () => {
