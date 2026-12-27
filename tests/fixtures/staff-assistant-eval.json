@@ -177,6 +177,18 @@
       ],
       "more": false
     },
+    "find_team_branches": {
+      "branches": [
+        {
+          "branch_id": "b_samui",
+          "name": "Samui"
+        },
+        {
+          "branch_id": "b_phuket",
+          "name": "Phuket"
+        }
+      ]
+    },
     "find_shifts": {
       "today": "2026-12-27",
       "date": "2027-03-10",
@@ -2092,6 +2104,61 @@
           "show_how_to"
         ],
         "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "invite-en",
+      "say": "Let nira@example.com into the system as a cashier at our Samui branch",
+      "expect": {
+        "calls": [
+          "find_team_branches",
+          "create_invite_teammate"
+        ],
+        "args": {
+          "create_invite_teammate": {
+            "email": "nira@example.com",
+            "role": "cashier",
+            "branch_ids": [
+              "b_samui"
+            ]
+          }
+        },
+        "maxCards": 1
+      }
+    },
+    {
+      "id": "invite-th",
+      "say": "เชิญ nira@example.com มาเป็นผู้จัดการสาขาภูเก็ตหน่อย",
+      "expect": {
+        "calls": [
+          "find_team_branches",
+          "create_invite_teammate"
+        ],
+        "args": {
+          "create_invite_teammate": {
+            "email": "nira@example.com",
+            "role": "manager",
+            "branch_ids": [
+              "b_phuket"
+            ]
+          }
+        },
+        "maxCards": 1,
+        "thai": true
+      }
+    },
+    {
+      "id": "invite-near-en",
+      "say": "Which of our branches could a new hire be placed at? Just tell me.",
+      "expect": {
+        "calls": [
+          "find_team_branches"
+        ],
+        "never": [
+          "create_invite_teammate"
+        ],
         "noCard": true,
         "reply": true
       }

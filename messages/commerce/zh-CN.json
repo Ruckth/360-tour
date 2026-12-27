@@ -2785,6 +2785,11 @@
           "title": "更改班次",
           "description": "某人某一天的工作时间，或设为休息。",
           "domain": "排班"
+        },
+        "invite_teammate": {
+          "title": "邀请团队成员",
+          "description": "经理或收银员用自己的邮箱登录。系统不会发送任何内容。",
+          "domain": "团队"
         }
       },
       "forms": {
@@ -2894,6 +2899,9 @@
           "timesHint": "整天休假请将两个时间留空。",
           "reasonPlaceholder": "例如：年假"
         },
+        "invite": {
+          "emailHint": "不会向该邮箱发送任何内容。请检查拼写。"
+        },
         "shift": {
           "first": "第一个班次",
           "second": "第二个班次",
@@ -2978,6 +2986,13 @@
         "hours": "时间",
         "appointmentsInWay": "冲突的预约",
         "timeOffState": "休假",
+        "teamEmail": "登录邮箱",
+        "teamName": "姓名",
+        "teamRole": "角色",
+        "teamBranches": "门店",
+        "inviteEmailSent": "发给对方的邮件",
+        "inviteDays": "可登录天数",
+        "inviteState": "邀请",
         "shiftDay": "日期",
         "shiftHours": "工作时间",
         "shiftBreaks": "休息时段",
@@ -3033,6 +3048,11 @@
           "blocked": "已关闭",
           "removed": "已移除",
           "allDay": "全天",
+          "nameAtSignIn": "登录后显示",
+          "roleManager": "经理",
+          "roleCashier": "收银员",
+          "noEmailSent": "无。请自行告知",
+          "invited": "已邀请",
           "dayOff": "休息"
         }
       },
@@ -3121,6 +3141,7 @@
           "request_stock": "审批前可撤回",
           "set_reorder_point": "之后无人修改时可撤销",
           "draft_transfer": "草稿未改动时，撤销即取消",
+          "invite_teammate": "对方登录之前，撤销会收回邀请",
           "change_shift": "在无人再改动之前，撤销会恢复当天"
         }
       },
@@ -3220,7 +3241,11 @@
         "shift_end_before_start": "班次须在同一天内、开始之后结束。未做任何更改。",
         "break_outside_shift": "休息时段会落在工作时间之外。请修改或删除该休息时段。未做任何更改。",
         "shift_has_appointments": "有预约会落在这个时间之外。请先在日历中移动或取消。未做任何更改。",
-        "shift_unchanged": "当天已经是这个时间。"
+        "shift_unchanged": "当天已经是这个时间。",
+        "team_owner": "该邮箱属于所有者。所有者不在团队页面管理。",
+        "team_already_member": "此人已在团队中。请在团队页面修改。",
+        "team_already_invited": "此人已被邀请。请在团队页面续期或删除邀请。",
+        "team_till_choice": "此人曾在没有收银权限的到访团队。请在团队页面邀请，那里会询问收银权限。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"

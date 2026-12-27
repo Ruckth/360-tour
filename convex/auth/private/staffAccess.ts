@@ -40,7 +40,7 @@ export function validStaffEmail(raw: string) {
   return email;
 }
 
-export function findStaffGrantByEmail(ctx: QueryCtx, email: string) {
+export function findStaffGrantByEmail(ctx: Pick<QueryCtx, 'db'>, email: string) {
   return ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', email)).unique();
 }
 

@@ -23,7 +23,7 @@ export const isVisitTeam = (grant: Grant) => closesDesk(grant.role, grant.custom
 export const VISIT_TEAM_HISTORY = 'visitTeam';
 
 /** Whoever last left under this email was Visit team, and the owner hasn't chosen the till for them since. */
-export async function leftVisitTeam(ctx: QueryCtx, email: string) {
+export async function leftVisitTeam(ctx: Pick<QueryCtx, 'db'>, email: string) {
   const last = await ctx.db.query('recordChanges')
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', VISIT_TEAM_HISTORY).eq('entityId', email)).order('desc').first();
   return last?.kind === 'left';
@@ -119,7 +119,7 @@ export async function unlinkOnRevoke(ctx: MutationCtx, grant: Doc<'staffGrants'>
 }
 
 /** 1 or more branches, each once and none archived. */
-export async function chosenBranches(ctx: QueryCtx, branchIds: readonly Id<'branches'>[]) {
+export async function chosenBranches(ctx: Pick<QueryCtx, 'db'>, branchIds: readonly Id<'branches'>[]) {
   if (branchIds.length === 0) throw new ConvexError('Select at least one branch.');
   if (new Set(branchIds).size !== branchIds.length) throw new ConvexError('Select each branch only once.');
   const branches = await Promise.all(branchIds.map(id => readBranch(ctx, id)));

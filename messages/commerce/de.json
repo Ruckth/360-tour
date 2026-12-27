@@ -2785,6 +2785,11 @@
           "title": "Schicht ändern",
           "description": "Die Zeiten einer Person an einem Tag, oder frei.",
           "domain": "Dienstplan"
+        },
+        "invite_teammate": {
+          "title": "Teammitglied einladen",
+          "description": "Manager oder Kassenkraft meldet sich mit der E-Mail an. Es wird nichts versendet.",
+          "domain": "Personal"
         }
       },
       "forms": {
@@ -2894,6 +2899,9 @@
           "timesHint": "Für ganze Tage beide Zeiten leer lassen.",
           "reasonPlaceholder": "z. B. Jahresurlaub"
         },
+        "invite": {
+          "emailHint": "Dorthin wird nichts gesendet. Schreibweise prüfen."
+        },
         "shift": {
           "first": "Erste Schicht",
           "second": "Zweite Schicht",
@@ -2978,6 +2986,13 @@
         "hours": "Uhrzeit",
         "appointmentsInWay": "Termine im Weg",
         "timeOffState": "Abwesenheit",
+        "teamEmail": "Anmelde-E-Mail",
+        "teamName": "Name",
+        "teamRole": "Rolle",
+        "teamBranches": "Standorte",
+        "inviteEmailSent": "E-Mail an die Person",
+        "inviteDays": "Tage zum Anmelden",
+        "inviteState": "Einladung",
         "shiftDay": "Tag",
         "shiftHours": "Zeiten",
         "shiftBreaks": "Pausen",
@@ -3033,6 +3048,11 @@
           "blocked": "Gesperrt",
           "removed": "Entfernt",
           "allDay": "Ganztägig",
+          "nameAtSignIn": "Erscheint nach der Anmeldung",
+          "roleManager": "Manager",
+          "roleCashier": "Kassenkraft",
+          "noEmailSent": "Keine. Bitte selbst Bescheid geben",
+          "invited": "Eingeladen",
           "dayOff": "Frei"
         }
       },
@@ -3121,6 +3141,7 @@
           "request_stock": "Rücknahme möglich, solange sie wartet",
           "set_reorder_point": "Rücknahme möglich, solange niemand sie geändert hat",
           "draft_transfer": "Rücknahme storniert den unveränderten Entwurf",
+          "invite_teammate": "Rückgängig zieht die Einladung zurück, solange sich die Person nicht angemeldet hat",
           "change_shift": "Rückgängig stellt den Tag wieder her, solange niemand ihn geändert hat"
         }
       },
@@ -3220,7 +3241,11 @@
         "shift_end_before_start": "Eine Schicht muss am selben Tag nach ihrem Beginn enden. Nichts wurde geändert.",
         "break_outside_shift": "Eine Pause läge außerhalb der Zeiten. Pause ändern oder entfernen. Nichts wurde geändert.",
         "shift_has_appointments": "Ein Termin läge außerhalb dieser Zeiten. Erst im Kalender verschieben oder absagen. Nichts wurde geändert.",
-        "shift_unchanged": "Das sind an dem Tag schon die Zeiten."
+        "shift_unchanged": "Das sind an dem Tag schon die Zeiten.",
+        "team_owner": "Diese E-Mail gehört einem Inhaber. Inhaber werden nicht unter Team verwaltet.",
+        "team_already_member": "Die Person ist schon im Team. Bitte auf der Team-Seite ändern.",
+        "team_already_invited": "Die Person wurde schon eingeladen. Einladung auf der Team-Seite erneuern oder entfernen.",
+        "team_till_choice": "Die Person war im Besuchsteam ohne Kasse. Bitte auf der Team-Seite einladen; dort wird nach der Kasse gefragt."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."

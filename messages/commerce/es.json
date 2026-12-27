@@ -2785,6 +2785,11 @@
           "title": "Cambiar un turno",
           "description": "El horario de una persona en un día, o día libre.",
           "domain": "Turnos"
+        },
+        "invite_teammate": {
+          "title": "Invitar a un compañero",
+          "description": "Un gerente o cajero entra con su correo. No se envía nada.",
+          "domain": "Equipo"
         }
       },
       "forms": {
@@ -2894,6 +2899,9 @@
           "timesHint": "Deja ambas horas vacías para días completos.",
           "reasonPlaceholder": "p. ej. vacaciones"
         },
+        "invite": {
+          "emailHint": "No se envía nada a este correo. Revise la ortografía."
+        },
         "shift": {
           "first": "Primer turno",
           "second": "Segundo turno",
@@ -2978,6 +2986,13 @@
         "hours": "Horario",
         "appointmentsInWay": "Citas en conflicto",
         "timeOffState": "Ausencia",
+        "teamEmail": "Correo de acceso",
+        "teamName": "Nombre",
+        "teamRole": "Función",
+        "teamBranches": "Sucursales",
+        "inviteEmailSent": "Correo para esa persona",
+        "inviteDays": "Días para entrar",
+        "inviteState": "Invitación",
         "shiftDay": "Día",
         "shiftHours": "Horario",
         "shiftBreaks": "Descansos",
@@ -3033,6 +3048,11 @@
           "blocked": "Bloqueado",
           "removed": "Quitado",
           "allDay": "Todo el día",
+          "nameAtSignIn": "Aparece cuando entre",
+          "roleManager": "Gerente",
+          "roleCashier": "Cajero",
+          "noEmailSent": "Ninguno. Avísele usted",
+          "invited": "Invitado",
           "dayOff": "Día libre"
         }
       },
@@ -3121,6 +3141,7 @@
           "request_stock": "Se puede retirar mientras siga pendiente",
           "set_reorder_point": "Se puede deshacer si nadie lo ha cambiado",
           "draft_transfer": "Deshacer cancela el borrador si no ha cambiado",
+          "invite_teammate": "Deshacer retira la invitación mientras no haya entrado",
           "change_shift": "Deshacer restaura el día mientras nadie lo haya cambiado"
         }
       },
@@ -3220,7 +3241,11 @@
         "shift_end_before_start": "Un turno debe terminar después de empezar, el mismo día. No se cambió nada.",
         "break_outside_shift": "Un descanso quedaría fuera del horario. Cambie o quite el descanso. No se cambió nada.",
         "shift_has_appointments": "Una cita quedaría fuera de este horario. Muévala o cancélela antes en el calendario. No se cambió nada.",
-        "shift_unchanged": "Ese ya es el horario de ese día."
+        "shift_unchanged": "Ese ya es el horario de ese día.",
+        "team_owner": "Ese correo es de un propietario. Los propietarios no se gestionan en Equipo.",
+        "team_already_member": "Esta persona ya está en el equipo. Cámbiela en la página Equipo.",
+        "team_already_invited": "Esta persona ya fue invitada. Renueve o quite la invitación en la página Equipo.",
+        "team_till_choice": "Esta persona era del equipo de visitas, sin caja. Invítela en la página Equipo, que pregunta por la caja."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."

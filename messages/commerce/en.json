@@ -2785,6 +2785,11 @@
           "title": "Change a shift",
           "description": "One person’s hours on one day, or a day off.",
           "domain": "Roster"
+        },
+        "invite_teammate": {
+          "title": "Invite a teammate",
+          "description": "A manager or cashier signs in with their email. Nothing is sent.",
+          "domain": "Team"
         }
       },
       "forms": {
@@ -2894,6 +2899,9 @@
           "timesHint": "Leave both times empty for whole days.",
           "reasonPlaceholder": "e.g. Annual leave"
         },
+        "invite": {
+          "emailHint": "Nothing is sent to it. Check the spelling."
+        },
         "shift": {
           "first": "First shift",
           "second": "Second shift",
@@ -2978,6 +2986,13 @@
         "hours": "Hours",
         "appointmentsInWay": "Booked appointments in the way",
         "timeOffState": "Time off",
+        "teamEmail": "Sign-in email",
+        "teamName": "Name",
+        "teamRole": "Role",
+        "teamBranches": "Branches",
+        "inviteEmailSent": "Email to them",
+        "inviteDays": "Days to sign in",
+        "inviteState": "Invitation",
         "shiftDay": "Day",
         "shiftHours": "Hours",
         "shiftBreaks": "Breaks",
@@ -3033,6 +3048,11 @@
           "blocked": "Blocked",
           "removed": "Removed",
           "allDay": "All day",
+          "nameAtSignIn": "Shows after they sign in",
+          "roleManager": "Manager",
+          "roleCashier": "Cashier",
+          "noEmailSent": "None. Tell them yourself",
+          "invited": "Invited",
           "dayOff": "Day off"
         }
       },
@@ -3121,6 +3141,7 @@
           "request_stock": "Undo takes it back while it still waits",
           "set_reorder_point": "Undo puts it back while nobody has changed it since",
           "draft_transfer": "Undo cancels the draft while it is unchanged",
+          "invite_teammate": "Undo takes the invitation back while they haven’t signed in",
           "change_shift": "Undo puts the day back while nobody has changed it since"
         }
       },
@@ -3220,7 +3241,11 @@
         "shift_end_before_start": "A shift must end after it starts, on the same day. Nothing was changed.",
         "break_outside_shift": "A break would fall outside the hours. Change or remove the break. Nothing was changed.",
         "shift_has_appointments": "A booked appointment would be outside these hours. Move or cancel it on the calendar first. Nothing was changed.",
-        "shift_unchanged": "Those are already the hours that day."
+        "shift_unchanged": "Those are already the hours that day.",
+        "team_owner": "That email is an owner’s. Owners aren’t managed from Team.",
+        "team_already_member": "This person is already on the team. Change them on the Team page.",
+        "team_already_invited": "This person was already invited. Renew or remove the invitation on the Team page.",
+        "team_till_choice": "This person was Visit team, without Checkout. Invite them on the Team page, which asks about Checkout."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."

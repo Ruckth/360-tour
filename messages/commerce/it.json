@@ -2785,6 +2785,11 @@
           "title": "Cambiare un turno",
           "description": "Le ore di una persona in un giorno, o riposo.",
           "domain": "Turni"
+        },
+        "invite_teammate": {
+          "title": "Invitare un collega",
+          "description": "Un responsabile o un cassiere accede con la sua email. Non viene inviato nulla.",
+          "domain": "Personale"
         }
       },
       "forms": {
@@ -2894,6 +2899,9 @@
           "timesHint": "Lascia vuoti entrambi gli orari per giorni interi.",
           "reasonPlaceholder": "es. ferie annuali"
         },
+        "invite": {
+          "emailHint": "Non viene inviato nulla. Controlla l’ortografia."
+        },
         "shift": {
           "first": "Primo turno",
           "second": "Secondo turno",
@@ -2978,6 +2986,13 @@
         "hours": "Orario",
         "appointmentsInWay": "Appuntamenti in conflitto",
         "timeOffState": "Assenza",
+        "teamEmail": "Email di accesso",
+        "teamName": "Nome",
+        "teamRole": "Ruolo",
+        "teamBranches": "Filiali",
+        "inviteEmailSent": "Email alla persona",
+        "inviteDays": "Giorni per accedere",
+        "inviteState": "Invito",
         "shiftDay": "Giorno",
         "shiftHours": "Ore",
         "shiftBreaks": "Pause",
@@ -3033,6 +3048,11 @@
           "blocked": "Bloccato",
           "removed": "Rimosso",
           "allDay": "Tutto il giorno",
+          "nameAtSignIn": "Compare dopo l’accesso",
+          "roleManager": "Responsabile",
+          "roleCashier": "Cassiere",
+          "noEmailSent": "Nessuna. Avvisala tu",
+          "invited": "Invitato",
           "dayOff": "Riposo"
         }
       },
@@ -3121,6 +3141,7 @@
           "request_stock": "Si può ritirare finché è in attesa",
           "set_reorder_point": "Si può annullare finché nessuno l’ha modificato",
           "draft_transfer": "Annulla la bozza se non è cambiata",
+          "invite_teammate": "Annulla ritira l’invito finché la persona non ha effettuato l’accesso",
           "change_shift": "Annulla ripristina il giorno finché nessuno lo ha modificato"
         }
       },
@@ -3220,7 +3241,11 @@
         "shift_end_before_start": "Un turno deve finire dopo l’inizio, nello stesso giorno. Nulla è cambiato.",
         "break_outside_shift": "Una pausa sarebbe fuori orario. Cambia o togli la pausa. Nulla è cambiato.",
         "shift_has_appointments": "Un appuntamento sarebbe fuori da queste ore. Spostalo o annullalo prima dal calendario. Nulla è cambiato.",
-        "shift_unchanged": "Sono già le ore di quel giorno."
+        "shift_unchanged": "Sono già le ore di quel giorno.",
+        "team_owner": "Questa email è di un titolare. I titolari non si gestiscono da Team.",
+        "team_already_member": "Questa persona è già nel team. Modificala nella pagina Team.",
+        "team_already_invited": "Questa persona è già stata invitata. Rinnova o rimuovi l’invito nella pagina Team.",
+        "team_till_choice": "Questa persona era nel team visite, senza cassa. Invitala dalla pagina Team, che chiede della cassa."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."
