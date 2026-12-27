@@ -17,7 +17,9 @@
         // so all of it is fetched together instead of one file naming the next.
         const { files, needs } = /*FILES*/{ files: [], needs: {} }/*END*/;
         const fetched = [];
-        for (const part of ["frame", ...location.hash.slice(1).split(",")]) for (const file of needs[part] ?? []) {
+        // The first word names the guide, so a language also means that guide's own texts ("stock.count/th").
+        const wants = location.hash.slice(1).split(","), parts = ["frame", ...wants, ...wants.slice(1).map((part) => wants[0] + "/" + part)];
+        for (const file of new Set(parts.flatMap((part) => needs[part] ?? []))) {
           const link = document.createElement("link");
           fetched.push(new Promise((resolve, reject) => { link.onload = resolve; link.onerror = reject; }));
           Object.assign(link, { rel: "modulepreload", crossOrigin: "", href: own + "assets/" + files[file] });

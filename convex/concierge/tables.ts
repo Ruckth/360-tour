@@ -78,6 +78,14 @@ export const conciergeTables = {
 		createdAt: v.number()
 	}).index('by_threadId_and_createdAt', ['threadId', 'createdAt']),
 
+	// The answer being written right now, at most one row per thread, gone once it is stored (liveWords.ts).
+	staffAssistantWords: defineTable({
+		threadId: v.id('staffAssistantThreads'),
+		// The staff message it answers, as in pendingTurn.
+		messageId: v.id('staffAssistantMessages'),
+		text: v.string()
+	}).index('by_threadId', ['threadId']),
+
 	// One row per card: prepared by the server, run only by its asker's Confirm. An undo is a new row (undoOf).
 	staffTaskChanges: defineTable(staffTaskChangeFields)
 		// The shared history: every owner sees every Ask AI change from the last 30 days.

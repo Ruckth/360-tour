@@ -1,6 +1,7 @@
 import type { ConvexReactClient } from "convex/react";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
+import { BUSINESS } from "../sample/resort";
 
 /**
  * A stand-in Convex client: the real convex/react hooks read and write a scene's sample data in memory through it.
@@ -25,7 +26,7 @@ const LATENCY_MS = 260;
 
 /** What the menu itself asks for, on every page: the business name and its small counters. */
 const MENU = [
-  answer(api.settings.settings.publicProfile)(() => ({ businessName: "Auralis Cove" }) as FunctionReturnType<typeof api.settings.settings.publicProfile>),
+  answer(api.settings.settings.publicProfile)(() => ({ businessName: BUSINESS }) as FunctionReturnType<typeof api.settings.settings.publicProfile>),
   answer(api.services.pay.me.available)(() => false),
   answer(api.commerce.purchasing.openHoldCount)(() => ({ count: 0, capped: false })),
   answer(api.messaging.adminChat.queueCounts)(() => ({ waiting: 0 }) as FunctionReturnType<typeof api.messaging.adminChat.queueCounts>),

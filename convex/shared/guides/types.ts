@@ -1,7 +1,9 @@
 /**
  * The guide language: one script per job that the player shows, the reader practises, the paper prints and CI checks.
- * Plain data without browser code, because Ask AI's tool list reads it on the server.
+ * Plain data without browser code, because Ask AI reads it on the server.
  */
+import type { StaffPageHref } from "../staffPages";
+
 export type GuideLanguage = "en" | "th";
 /** What a guide says itself. Every guide speaks both languages. */
 export type Say = Record<GuideLanguage, string>;
@@ -39,10 +41,10 @@ export type Expect = { on: Target; value?: string; checked?: true };
 export type GuideStep = { id: string; do: Say; why?: Say; moves: Move[]; expect: Expect };
 
 export type Guide = {
-  /** Fixed for good: links, saved chats and counts keep it. "stock.count". */
+  /** Fixed for good: links, saved chats and counts keep it. "stock.count". Its title and page stand in ./list.ts. */
   id: string;
   title: Say;
-  /** When to show it, in English: Ask AI picks a guide by this line. */
+  /** What it is for, in a few English words: Ask AI picks a guide by its ID, its page and this. The How-to list searches it. */
   use: string;
   /** Extra words people search for, in both languages. */
   words?: string;
@@ -56,7 +58,7 @@ export type Guide = {
    * The page it is done on. Its name and the way there come from the app's menu, so they are never written down.
    * `enter`: what to press once there, when the job starts one page further. `there`: the proof of having arrived.
    */
-  page: { href: string; enter?: Target; there: Target };
+  page: { href: StaffPageHref; enter?: Target; there: Target };
   steps: GuideStep[];
   whatIf?: { ask: Say; steps: GuideStep[] };
 };

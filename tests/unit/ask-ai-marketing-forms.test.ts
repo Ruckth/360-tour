@@ -13,6 +13,7 @@ import { RecordAdSpendForm } from "@/components/admin/ask-ai/forms/RecordAdSpend
 import { TASK_FORMS, type TaskFormProps } from "@/components/admin/ask-ai/forms/task-forms";
 import { TrackingLinkForm } from "@/components/admin/ask-ai/forms/TrackingLinkForm";
 import { formatCardValue } from "@/lib/ask-ai/card-format";
+import { TASKS } from "../../convex/concierge/staffTasks/registry";
 import en from "../../messages/commerce/en.json";
 import th from "../../messages/commerce/th.json";
 
@@ -87,8 +88,10 @@ const pick = (value: string) => act(async () => { input(`input[type="radio"][val
 const press = (name: string) => act(async () => { [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === name)!.click(); });
 
 describe("Tasks menu forms", () => {
-  it("offers all four marketing tasks", () => {
-    expect(Object.keys(TASK_FORMS)).toEqual(expect.arrayContaining(["create_coupon", "change_coupon", "record_ad_spend", "make_tracking_link"]));
+  it("has a form, an icon and words for every job of the server, and none for a job that is gone", () => {
+    const kinds = TASKS.map((task) => task.kind).sort();
+    expect(Object.keys(TASK_FORMS).sort()).toEqual(kinds);
+    expect(Object.keys(en.Commerce.assistant.taskInfo).filter((kind) => kind !== "unknown").sort()).toEqual(kinds);
   });
 
   it("create coupon: upper-cases the code, takes a preset or a typed amount, and says when % reads as baht", async () => {

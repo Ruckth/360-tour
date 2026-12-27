@@ -57,7 +57,7 @@ export const writeMessage = internalMutation({
 });
 
 type EvalTurn = Awaited<ReturnType<typeof generateConciergeReply>> & {
-  toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']>; ms: number; modelRequests: number; aiCalls: ReturnType<typeof callRow>[];
+  toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']>; ms: number; modelRequests: number; refused: string | null; rewritten: string | null; aiCalls: ReturnType<typeof callRow>[];
 };
 
 /** Frees the dates and therapists an eval conversation took, so repeat runs and two versions start alike. */
@@ -96,6 +96,6 @@ export const messagingTurn = internalAction({
 		// The reply's own time, without the CLI around it.
 		const ms = Date.now() - startedAt;
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'assistant', content: result.response });
-		return { ...result, toolTrace, ms, modelRequests: metrics.modelRequests, aiCalls: aiCalls.map(callRow) };
+		return { ...result, toolTrace, ms, modelRequests: metrics.modelRequests, refused: metrics.refused ?? null, rewritten: metrics.rewritten ?? null, aiCalls: aiCalls.map(callRow) };
 	}
 });

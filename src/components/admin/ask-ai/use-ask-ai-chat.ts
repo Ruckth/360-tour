@@ -16,6 +16,7 @@ import { toAskAiChange } from "./use-ask-ai";
 const status = api.concierge.staffAssistant.status;
 const threadList = api.concierge.staffAssistant.threads;
 const threadView = api.concierge.staffAssistant.thread;
+const wordsShown = api.concierge.liveWords.shown;
 const send = api.concierge.staffAssistant.send;
 const newThread = api.concierge.staffAssistant.newThread;
 const prepare = api.concierge.staffTasks.changes.prepare;
@@ -93,6 +94,11 @@ export function useAskAiThread(threadId: string | null, now: number): ChatThread
       changes: view.changes.map((change) => toAskAiChange(change, { isOwner }, now)),
     };
   }, [threadId, view, isOwner, now]);
+}
+
+/** The words of the answer being written in this thread; empty before the first. */
+export function useAskAiWords(threadId: string): string {
+  return useQuery(wordsShown, { threadId: threadId as Id<"staffAssistantThreads"> }) ?? "";
 }
 
 export type AskAiChatActions = {

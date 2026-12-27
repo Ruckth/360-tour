@@ -1,3 +1,4 @@
+import { GUIDE_LIST } from "./list";
 import type { Guide, Target } from "./types";
 
 const ROW = "Commerce.stock.balances.row";
@@ -13,13 +14,13 @@ const moreOnOil: Target = { role: "button", name: "More actions for Lemongrass m
 
 export const stockWriteOff: Guide = {
   id: "stock.write_off",
-  title: { en: "Take broken or lost items out of stock", th: "ตัดของเสียหรือของหายออกจากสต็อก" },
-  use: "Writing off broken, expired or lost items, or adding stock back after a mistake. Not for supplies a treatment uses: finishing the visit takes those out.",
+  title: GUIDE_LIST["stock.write_off"].title,
+  use: "broken, lost or expired items; putting back what was found",
   words: "write off damaged expired broken lost adjust remove add back ตัดสต็อก ของเสีย หมดอายุ หาย ชำรุด",
   who: { en: "Anyone with the Stock lead role", th: "คนที่มีสิทธิ์ Stock lead" },
   scene: "stock-balances",
   screens: ["phone", "computer"],
-  page: { href: "/admin/stock/balances", there: searchBox },
+  page: { href: GUIDE_LIST["stock.write_off"].page, there: searchBox },
   steps: [
     {
       id: "find",

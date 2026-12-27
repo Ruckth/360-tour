@@ -1,6 +1,6 @@
 import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/shared/format/dates";
-import { useAction, useMutation } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import {
   CHAT_CHANNEL_LABELS,
@@ -24,6 +24,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
+import { AiModelsCard } from "./AiModelsCard";
 import { useConfirm } from "./ConfirmDialog";
 import { HistoryDisclosure, RecordHistoryPanel, type HistoryEntry } from "./RecordHistoryPanel";
 import { useStaffAccess } from "./staff-access";
@@ -113,6 +114,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const restore = useMutation(api.settings.settings.restore);
   const confirm = useConfirm();
   const account = useStaffAccess();
+  const aiModels = useQuery(api.settings.settings.aiModels, section === "ai" ? {} : "skip");
+  // Only OpenAI has them; the saved choice stays for when it answers again.
+  const hasFastReplies = Boolean(aiModels?.fastReplies);
   const [revision, setRevision] = useState(settings.revision);
   const [savedValues, setSavedValues] = useState(() => config.values(settings));
   const [values, setValues] = useState(() => config.values(settings));
@@ -165,7 +169,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   async function applyHistory(entry: HistoryEntry, side: "before" | "after") {
     if (pending.current || dirty) return;
     const snapshot: unknown = entry[side];
-    const restoresFast = !settings.ai.fastReplies && typeof snapshot === "object" && snapshot !== null
+    // Only the AI tab knows whether the switch does anything; the others warn to be safe.
+    const restoresFast = aiModels?.fastReplies !== false && !settings.ai.fastReplies && typeof snapshot === "object" && snapshot !== null
       && (snapshot as { ai?: { fastReplies?: unknown } }).ai?.fastReplies === true;
     const ok = await confirm({
       title: "Restore settings to before this change?",
@@ -206,7 +211,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const sectionFieldLabels = new Map<string, string>([
     ...fields.map((field) => [field.name, field.label] as const),
     ...(section === "ai"
-      ? [["fastReplies", "Fast replies"] as const, ...replyFields.map((field) => [field.name, field.label] as const)]
+      ? [...(hasFastReplies ? [["fastReplies", "Fast replies"] as const] : []), ...replyFields.map((field) => [field.name, field.label] as const)]
       : []),
   ]);
   const latestValues = config.values(settings);
@@ -453,7 +458,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
               </div>
             </Disclosure>
           </Card>}
-          {section === "ai" ? <FastRepliesCard
+          {section === "ai" ? <AiModelsCard models={aiModels} /> : null}
+          {hasFastReplies ? <FastRepliesCard
             checked={values.fastReplies === "true"}
             disabled={state.saving || readOnly}
             onChange={(on) => { void toggleFastReplies(on); }}
