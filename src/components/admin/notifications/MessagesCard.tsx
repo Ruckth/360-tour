@@ -18,7 +18,7 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { errorText } from "@/shared/format/errors";
 import { AppMark, AppOrder } from "./AppOrder";
 import { peopleWords, StaffEditor, StaffFailed, staffPlan } from "./StaffMessages";
-import { anchorWords, APP_NAMES, crowdedWords, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, sameTime, usedApps, whenWords, type Ready } from "./words";
+import { anchorWords, APP_NAMES, crowdedWords, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, sameTime, staffApps, usedApps, whenWords, type Ready } from "./words";
 
 /** Every message but the staff ones can be read and tried. */
 type Testable = Exclude<MessageId, "newb" | "help" | "smoved" | "tomorrow">;
@@ -60,7 +60,7 @@ export function MessagesCard(props: Props) {
                   <ChevronRight aria-hidden className={`size-4 shrink-0 text-muted-foreground motion-reduce:transition-none ${shown ? "rotate-90" : ""}`} />
                   <span className="grid min-w-0 flex-1 gap-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-center sm:gap-4">
                     <span className="break-words font-medium">{MESSAGE_NAMES[id]}</span>
-                    <span className="break-words text-[13px] text-muted-foreground">{[whenWords(id, setting), staff ? peopleWords(id, setting, people) : ""].filter(Boolean).join(" · ")}</span>
+                    <span className="break-words text-[13px] text-muted-foreground">{[whenWords(id, setting), staff ? peopleWords(id, setting, people, staffApps(staffPlan(config, id), config.allowed, ready)) : ""].filter(Boolean).join(" · ")}</span>
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground sm:justify-end">
                       {apps.length ? apps.map((app) => <span key={app} className="flex items-center gap-1"><AppMark app={app} />{APP_NAMES[app]}</span>) : <span>No app</span>}
                     </span>

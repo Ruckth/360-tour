@@ -222,3 +222,21 @@ export function tryWords({ app, at, state, code }: TryView) {
   const why = state === "failed" && code && code !== "refused" && REASONS[code];
   return `${APP_NAMES[app]} ${TRY_WORDS[state]} ${staffDateTime(at)}${why ? `: ${why}` : ""}`;
 }
+
+/** Which of the staff apps go out for a message now. */
+export type StaffApps = { line: boolean; email: boolean };
+type Contact = { line: boolean; email: boolean };
+
+export const staffApps = (plan: Plan<App>, allowed: NotificationConfig["allowed"], ready: Ready): StaffApps => {
+  const open = (app: "line" | "email") => Boolean(allowed[app] && ready[app] && plan.use[app] !== "never");
+  return { line: open("line"), email: open("email") };
+};
+export const canBeReached = (person: Contact, apps: StaffApps) => (person.line && apps.line) || (person.email && apps.email);
+
+/** The line under a person's name: how a staff message gets to them as things are now. */
+export function contactWords(person: Contact, apps: StaffApps) {
+  if (person.line && apps.line) return "LINE linked";
+  const email = person.email && apps.email;
+  if (person.line) return email ? "Email, while LINE is off" : "Can't be reached while LINE is off";
+  return email ? "Email only" : "Can't be reached";
+}

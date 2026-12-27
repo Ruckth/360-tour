@@ -250,7 +250,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	if (came === 'failed' && job.audience === 'guest' && !reachable(person)) return await endJob(ctx, ended, { state: 'skipped', reason: 'no_contact', tries }, now);
 	// An earlier reminder reached them: this one is nothing to call about.
 	if (came === 'failed' && await wasReminded(ctx, ended)) return await endJob(ctx, ended, { state: 'skipped', reason: 'reminded', tries }, now);
-	const call = came !== 'sent' && reachable(person) && await asksStaff(ctx, ended);
+	const call = job.audience === 'guest' && came !== 'sent' && reachable(person) && await asksStaff(ctx, ended);
 	if (came === 'unsure' && call) {
 		const proof = proofUntil(ended, tries, config);
 		if (proof > now) {

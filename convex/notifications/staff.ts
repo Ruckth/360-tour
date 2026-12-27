@@ -52,7 +52,10 @@ export const failed = staffQuery({
 		const since = Date.now() - FAILED_MS;
 		const jobs = (await Promise.all((['failed', 'unsure'] as const).map((state) => ctx.db.query('notificationJobs')
 			.withIndex('by_audience_and_state', (q) => q.eq('audience', 'staff').eq('state', state).gt('createdAt', since)).order('desc').take(FAILED_ROWS))))
-			.flat().sort((a, b) => b.createdAt - a.createdAt).slice(0, FAILED_ROWS);
+			.flat()
+			// The person who has the owner's inbox hears of a stay by the owner's email, which the booking shows.
+			.filter((job) => !(job.message === 'newb' && job.staff?.bookingId && job.staff.inbox))
+			.sort((a, b) => b.createdAt - a.createdAt).slice(0, FAILED_ROWS);
 		return await Promise.all(jobs.map(async (job) => ({
 			id: job._id, message: job.message, name: job.staff ? (await recipient(ctx, job.staff.to))?.name ?? null : null, at: job.createdAt,
 			state: job.state as 'failed' | 'unsure', tries: job.tries.map((item) => ({ app: item.app, code: item.code ?? null })),

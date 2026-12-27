@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { TimePicker } from "@/components/ui/time-picker";
 import { staffDateTime } from "@/shared/format/dates";
 import { AppOrder } from "./AppOrder";
-import { APP_NAMES, planOf, reasonWords, resultWords, type Ready } from "./words";
+import { APP_NAMES, canBeReached, contactWords, planOf, reasonWords, resultWords, staffApps, type Ready, type StaffApps } from "./words";
 
 export type Person = FunctionReturnType<typeof api.notifications.staff.choices>[number];
 
@@ -19,11 +19,13 @@ const THERAPIST_ONLY = new Set<MessageId>(["smoved", "tomorrow"]);
 const isTicked = (person: Person, setting: MessageSetting) => person.refs.some((ref) => setting.people?.includes(ref));
 const offered = (id: MessageId, people: readonly Person[]) => THERAPIST_ONLY.has(id) ? people.filter((person) => person.therapist) : people;
 
-/** "2 people", for the closed row. Empty while the people load. */
-export function peopleWords(id: MessageId, setting: MessageSetting, people: readonly Person[] | undefined) {
+/** "2 people", for the closed row: those who can be reached now. Empty while the people load. */
+export function peopleWords(id: MessageId, setting: MessageSetting, people: readonly Person[] | undefined, apps: StaffApps) {
   if (!people) return "";
-  const ticked = offered(id, people).filter((person) => isTicked(person, setting)).length;
-  return ticked === 0 ? "Nobody chosen" : ticked === 1 ? "1 person" : `${ticked} people`;
+  const ticked = offered(id, people).filter((person) => isTicked(person, setting));
+  const reached = ticked.filter((person) => canBeReached(person, apps)).length;
+  if (!ticked.length) return "Nobody chosen";
+  return reached === 0 ? "Nobody can be reached" : reached === 1 ? "1 person" : `${reached} people`;
 }
 
 /** Staff have no WhatsApp: their apps are LINE and email. */
@@ -38,7 +40,7 @@ export function StaffEditor({ id, config, ready, tells, people, readOnly, onChan
   onChange: (next: (setting: MessageSetting) => MessageSetting) => void;
 }) {
   const setting = config.messages[id], plan = staffPlan(config, id), time = setting.times?.[0];
-  const list = people && offered(id, people);
+  const list = people && offered(id, people), apps = staffApps(plan, config.allowed, ready);
   const tick = (person: Person, on: boolean) => onChange((old) => {
     const others = (old.people ?? []).filter((ref) => !person.refs.includes(ref));
     return { ...old, people: on ? [...others, person.ref] : others };
@@ -56,14 +58,14 @@ export function StaffEditor({ id, config, ready, tells, people, readOnly, onChan
                 <li key={person.ref} className="flex min-h-11 min-w-0 items-center justify-between gap-3 border-b border-border last:border-b-0">
                   <span className="min-w-0 py-1">
                     <span className="block break-words text-sm font-medium">{person.name}</span>
-                    <span className="block text-[13px] text-muted-foreground">{person.line ? "LINE linked" : person.email ? "Email only" : "Can't be reached"}</span>
+                    <span className="block text-[13px] text-muted-foreground">{contactWords(person, apps)}</span>
                   </span>
                   <Switch checked={isTicked(person, setting)} disabled={readOnly} aria-label={`${MESSAGE_NAMES[id]} for ${person.name}`} onCheckedChange={(on) => tick(person, on)} />
                 </li>
               ))}
             </ul>
           )}
-        {id === "newb" ? <p className="text-sm">Your ‘New direct booking’ email still comes, unless you choose yourself here.</p> : null}
+        {id === "newb" ? <p className="text-sm">Your ‘New direct booking’ email still comes, unless an owner you choose here gets it.</p> : null}
       </div>
       <fieldset disabled={readOnly} className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-5">
         {time ? (
