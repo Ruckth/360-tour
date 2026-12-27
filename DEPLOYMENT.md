@@ -30,6 +30,10 @@ If a batch reports duplicate SKUs, inspect both reported variants. Choose which 
 
 Stock › Valuation › Margins reads a monthly rollup that a one-time backfill fills from past receipts. On a deployment where valuation was started before margins shipped, run the internal `commerce/stockMargins:backfill` mutation once after the deploy with `{"restart":true}`. It schedules its own next page until every paid and voided receipt has been read; running it again recomputes the same totals. Until it finishes, Margins says earlier sales are still being added. If a run fails, Margins shows that adding past sales has stopped and the owner can resume it from that page. Where valuation has not been started yet, nothing needs to be run: the backfill starts by itself when valuing existing stock finishes.
 
+## Marking orders that came back
+
+Orders › Returned starts at the orders marked as returned or refunded. Orders from before the mark have none, so after the deploy that added it run the internal `pos/returnedOrders:backfill` mutation once with `{}`. It goes through every order in batches, schedules its own next batch and only adds marks, so it is safe while people work and safe to run again. Until it has finished, Returned reads the orders as before and shows the same rows.
+
 ## Imported staff names
 
 New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. Stock can still find a grant by email when it has no name.

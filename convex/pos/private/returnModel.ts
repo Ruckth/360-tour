@@ -395,6 +395,8 @@ async function startReturn(
   await ctx.db.patch(order._id, {
     revision: order.revision + 1, returnedTotal: order.returnedTotal ?? 0, updatedAt: now,
     rowReturnedTotal: prepared.previouslyReturned + (pending ? 0 : returnedDelta(parts.rows)),
+    // Completed here, or money had come back already; otherwise the first payout marks it.
+    ...(!pending || (order.returnedTotal ?? 0) > 0 || prepared.previouslyReturned > 0 ? { returned: true } : {}),
   });
   await bumpOrderCommerceRevision(ctx, changedOrders);
   await returnAudit(ctx, row, actor, pending ? 'return_authorized' : 'return_completed', { amount: prepared.amount });
@@ -720,7 +722,7 @@ export async function recordReturnPayout(ctx: MutationCtx, actor: StaffActor, ar
     });
     const finishing = claims.every(item => item.state === 'given');
     await ctx.db.patch(order._id, {
-      returnedTotal: (order.returnedTotal ?? 0) + claim.amount, revision: order.revision + 1, updatedAt: now,
+      returnedTotal: (order.returnedTotal ?? 0) + claim.amount, returned: true, revision: order.revision + 1, updatedAt: now,
       // Every row was read above, so this is the exact receipt total after the snapshots below are written.
       rowReturnedTotal: rowsReturned(lines) + (finishing ? returnedDelta(planned.rows) : 0),
     });
