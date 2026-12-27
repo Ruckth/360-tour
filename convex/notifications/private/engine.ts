@@ -57,6 +57,14 @@ async function linkCame(ctx: QueryCtx, jobId: Job['_id'], tries: Tries): Promise
 	return came;
 }
 
+/** The email with an ended message's My trip link came back, and no other app gave it: nobody has it, so the one it replaced opens again. */
+async function dropLostLink(ctx: MutationCtx, job: Job): Promise<Job> {
+	if (!job.tripGrantId || job.tripLink || await linkCame(ctx, job._id, job.tries) !== 'no') return job;
+	await withdrawTripLink(ctx, job.tripGrantId);
+	await ctx.db.patch(job._id, { tripGrantId: undefined });
+	return { ...job, tripGrantId: undefined };
+}
+
 /**
  * Ends a message that must not go (any more), or says what became of it when it went already. When the owner
  * stopped sending, the guest still hears what happened to their booking, by today's email.
@@ -92,9 +100,11 @@ async function goodTime(ctx: QueryCtx, job: Job, about: About, config: Notificat
 
 /** One step of one job. */
 export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, now = Date.now()): Promise<void> {
-	const found = await ctx.db.get(jobId);
+	const stored = await ctx.db.get(jobId);
 	// During maintenance nothing moves; the tick picks it up afterwards.
-	if (!found || (found.state !== 'due' && found.state !== 'trying') || maintenancePaused()) return;
+	if (!stored || maintenancePaused()) return;
+	const found = await dropLostLink(ctx, stored);
+	if (found.state !== 'due' && found.state !== 'trying') return;
 	// No answer by now means none is coming: it may have gone out, so not on this app again.
 	const silent = (item: Tries[number]) => item.state === 'sending' && now - item.at >= TRY_LIMIT_MS;
 	for (const [index, item] of found.tries.entries()) if (silent(item)) await ADAPTERS[item.app]?.forget?.(ctx, jobId, index);

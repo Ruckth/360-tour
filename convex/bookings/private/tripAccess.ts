@@ -137,13 +137,23 @@ export async function issueTripLink(
 export async function confirmTripLink(ctx: MutationCtx, grantId: Id<'tripLinkGrants'>, now = Date.now()): Promise<boolean> {
 	const grant = await ctx.db.get(grantId);
 	if (!grant || grant.revokedAt !== undefined) return false;
-	await closeStayLinks(ctx, grant.bookingId, grant.scope, 'replaced', now, grant.version);
+	await closeStayLinks(ctx, grant.bookingId, grant.scope, 'replaced', now, grant);
 	return true;
 }
 
-/** A link that was never delivered: deleted, so it opens nothing and the stay's older link stays live. */
-export async function withdrawTripLink(ctx: MutationCtx, grantId: Id<'tripLinkGrants'>): Promise<void> {
-	if (await ctx.db.get(grantId)) await ctx.db.delete(grantId);
+/**
+ * A link that was never delivered: deleted, so it opens nothing and the stay's older link stays live. When it
+ * seemed delivered at first (its email came back later), the older link it had closed opens again, unless
+ * another link took over, somebody closed it, or the stay is cancelled or over.
+ */
+export async function withdrawTripLink(ctx: MutationCtx, grantId: Id<'tripLinkGrants'>, now = Date.now()): Promise<void> {
+	const grant = await ctx.db.get(grantId);
+	if (!grant) return;
+	await ctx.db.delete(grantId);
+	const closed = (await stayGrants(ctx, grant.bookingId, grant.scope, grant.version).take(REPLACE_SCAN)).filter((older) => older.replacedBy === grantId);
+	const stay = closed.length ? await ctx.db.get(grant.bookingId) : null;
+	const live = grant.revokedAt === undefined && stay !== null && stay.status !== 'cancelled' && now < tripWindows(stay).receiptsUntil;
+	for (const older of closed) await ctx.db.patch(older._id, live ? { revokedAt: undefined, revokedReason: undefined, replacedBy: undefined } : { replacedBy: grant.replacedBy });
 }
 
 /** One stay's grants of one scope, newest first; with `belowVersion`, only those older than it. */
@@ -159,7 +169,7 @@ function stayGrants(ctx: Pick<QueryCtx, 'db'>, bookingId: Id<'bookings'>, scope:
 
 /**
  * Closes the live links of one stay and scope (only the newest few can be live), in the caller's
- * transaction; with `belowVersion`, only those older than that grant. Returns how many it closed and the
+ * transaction; with `newer`, only those older than that grant. Returns how many it closed and the
  * newest version seen, so a replacement numbers after it.
  */
 export async function closeStayLinks(
@@ -168,13 +178,13 @@ export async function closeStayLinks(
 	scope: TripLinkScope,
 	reason: NonNullable<Doc<'tripLinkGrants'>['revokedReason']>,
 	now: number,
-	belowVersion?: number,
+	newer?: Pick<Doc<'tripLinkGrants'>, '_id' | 'version'>,
 ): Promise<{ closed: number; latestVersion: number }> {
-	const recent = await stayGrants(ctx, bookingId, scope, belowVersion).take(REPLACE_SCAN);
+	const recent = await stayGrants(ctx, bookingId, scope, newer?.version).take(REPLACE_SCAN);
 	let closed = 0;
 	for (const grant of recent) {
 		if (grant.revokedAt !== undefined) continue;
-		await ctx.db.patch(grant._id, { revokedAt: now, revokedReason: reason });
+		await ctx.db.patch(grant._id, { revokedAt: now, revokedReason: reason, ...(newer ? { replacedBy: newer._id } : {}) });
 		closed += 1;
 	}
 	return { closed, latestVersion: recent[0]?.version ?? 0 };

@@ -92,6 +92,82 @@ describe('a returned email', () => {
 	});
 });
 
+describe('the My trip link in it', () => {
+	/** The link from the confirmation works, until an email a week before arrival brings a newer one. */
+	async function replaced(settings = emailFirst()) {
+		const world = await whatsappResort({ config: settings }), { t } = world;
+		const stay = await world.book({ whatsappUpdates: yes });
+		await world.confirm(stay);
+		await world.receipt(0, 'delivered');
+		await world.until(at(3, '09:31'), [9]);
+		const links = world.mails().map((mail) => /\/trip\/([\w-]+)/.exec(mail.text)![1]);
+		const open = async () => await Promise.all([...new Set(links)].map(async (token) => (await t.query(api.bookings.trip.view, { token })).state));
+		expect([links.length, await open()]).toEqual([2, ['unavailable', 'trip']]);
+		/** News about the last email this guest got, or an earlier one. */
+		const last = async (event: Event = 'bounced', earlier = 0) => {
+			const rows = (await t.run((ctx) => ctx.db.query('guestEmailDeliveries').collect())).filter((row) => row.kind === 'notification').sort((a, b) => b.sentAt! - a.sentAt!);
+			await tell(world, event, rows[earlier].providerId!, permanent);
+			return rows[earlier]._id;
+		};
+		return { ...world, stay, links, open, last };
+	}
+
+	it('the older one it had replaced opens again, at once', async () => {
+		const world = await replaced();
+		await world.last();
+		// WhatsApp's own text about the trip has no link.
+		expect([world.texts()[1], await world.open()]).toEqual(['3 09:31 stay_trip_pickup_v1 en', ['trip', 'unavailable']]);
+		await world.receipt(1, 'delivered');
+		expect([await world.open(), (await world.states())[1]]).toEqual([['trip', 'unavailable'], 'trip sent email:returned whatsapp:delivered']);
+	});
+
+	it('also when WhatsApp had told them before: nothing more goes, and the link works', async () => {
+		const world = await replaced(both());
+		await world.receipt(1, 'delivered');
+		await world.last();
+		expect([world.texts().length, await world.open(), (await world.states())[1]]).toEqual([2, ['trip', 'unavailable'], 'trip sent whatsapp:delivered email:returned']);
+	});
+
+	it('not when another link took over since, nor for a stay that was cancelled', async () => {
+		const world = await replaced();
+		await world.until(at(7, '09:01'), [9]);
+		const later = /\/trip\/([\w-]+)/.exec(world.mails()[2].text)![1];
+		await world.last('bounced', 1);
+		expect([await world.open(), (await world.t.query(api.bookings.trip.view, { token: later })).state]).toEqual([['unavailable', 'unavailable'], 'trip']);
+		// That one comes back too: then the first is the newest they ever got.
+		await world.last();
+		expect(await world.open()).toEqual(['trip', 'unavailable']);
+
+		closeResort(); openResort(); vi.stubEnv('RESEND_INBOUND_WEBHOOK_SECRET', SECRET);
+		const other = await replaced();
+		await other.t.run((ctx) => ctx.db.patch(other.stay, { status: 'cancelled' }));
+		await other.last();
+		expect(await other.open()).toEqual(['unavailable', 'unavailable']);
+	});
+
+	it('nor when somebody closed every link', async () => {
+		const world = await replaced();
+		await world.t.mutation(internal.bookings.trip.revokeTripLinks, { bookingId: world.stay });
+		await world.last();
+		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
+	});
+
+	it('staff sent it again and that one comes back: the link they had before both opens', async () => {
+		const world = await replaced();
+		await world.admin.mutation(api.bookings.guestEmailDelivery.resend, { id: await world.last('delivered') });
+		await world.settle();
+		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
+		await world.last();
+		expect(await world.open()).toEqual(['trip', 'unavailable']);
+	});
+
+	it('marked as spam: it arrived, so its link stays', async () => {
+		const world = await replaced();
+		await world.last('complained');
+		expect(await world.open()).toEqual(['unavailable', 'trip']);
+	});
+});
+
 describe('staff send to the address once more', () => {
 	/** The email about a trip came back, and staff press Resend on it. */
 	async function resent(event: 'bounced' | 'complained') {

@@ -174,6 +174,8 @@ export async function finishTry(
 		return;
 	}
 	await ctx.db.patch(jobId, { tries, ...(arrived && job.state !== 'sent' && job.state !== 'held' ? { state: 'sent', reason: undefined, contactAt: undefined, nextAt: now } : {}) });
+	// It ended, but its My trip link may have been in what did not arrive.
+	if (result.state === 'failed' && job.tripGrantId) await scheduleStep(ctx, jobId, now, now);
 }
 
 /** A receipt from Meta about a booking message on WhatsApp; false when it is about something else. News for a message another app has told since only changes the record. */

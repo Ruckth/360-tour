@@ -248,6 +248,8 @@ export async function emailReturned(ctx: MutationCtx, providerId: string, how: '
 	const row = await ctx.db.query('guestEmailDeliveries').withIndex('by_providerId', (q) => q.eq('providerId', providerId)).first();
 	if (!row) return false;
 	if (how !== 'failed' && row.kind !== 'owner_confirmed') await emailCameBack(ctx, row.recipient, how, now);
+	// One that staff had sent again carried a My trip link of its own; the engine sees to the others.
+	if (how !== 'complained' && row.kind === 'notification' && row.grantId) await withdrawTripLink(ctx, row.grantId, now);
 	// Marked as spam: it arrived, so nothing goes out again.
 	if (how !== 'complained' && row.jobId && row.tryIndex !== undefined) await finishTry(ctx, row.jobId, row.tryIndex, { state: 'failed', code: how === 'returned' ? 'returned' : 'not_delivered' }, now);
 	return true;
