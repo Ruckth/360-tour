@@ -266,11 +266,15 @@ export const listActivity = staffQuery({
     const query = ctx.db.query('stockMovements');
     const range = variantId ? query.withIndex('by_variantId_and_branchId_and_createdAt', q =>
       q.eq('variantId', variantId).eq('branchId', branchId).gte('createdAt', lower).lte('createdAt', upper))
+      // Stored as the filter is normalized (writeStockMovement), so the index starts at the answer.
+      : reasonFilter ? query.withIndex('by_branch_and_reason_and_date', q =>
+        q.eq('branchId', branchId).eq('reasonCode', reasonFilter).gte('createdAt', lower).lte('createdAt', upper))
       : kind ? query.withIndex('by_branch_and_kind_and_date', q =>
         q.eq('branchId', branchId).eq('kind', kind).gte('createdAt', lower).lte('createdAt', upper))
       : query.withIndex('by_branch_and_date', q => q.eq('branchId', branchId).gte('createdAt', lower).lte('createdAt', upper));
     const options = stockPage(paginationOpts);
-    if (!actorFilter && !reasonFilter && !(variantId && kind)) {
+    // Whatever the chosen index doesn't cover is matched after reading.
+    if (!actorFilter && !(variantId && (kind || reasonFilter)) && !(reasonFilter && kind)) {
       const result = budgetPage(ctx, await range.order('desc').paginate(options));
       return { ...result, page: await listRows(result.page) };
     }
@@ -279,10 +283,10 @@ export const listActivity = staffQuery({
     const result = budgetPage(ctx, await range.order('desc').paginate({
       ...options, numItems: ACTIVITY_SCAN, maximumRowsRead: 2 * ACTIVITY_SCAN, maximumBytesRead: 512 * 1024,
     }));
-    // Checked on each row's shown label, so historical rows whose search keys were never populated match too.
+    // The staff name is checked on each row's shown label, so rows without a search key match too.
     return { ...result, page: await listRows(result.page.filter(row => (!kind || row.kind === kind) &&
       (!actorFilter || Boolean(normalizeStockFilter(stockActorLabel(row.actor, row.actorLabel), 400, 'Staff member')?.includes(actorFilter))) &&
-      (!reasonFilter || row.reasonCode?.normalize('NFKC').toLowerCase().trim() === reasonFilter))) };
+      (!reasonFilter || row.reasonCode === reasonFilter))) };
   },
 });
 

@@ -124,6 +124,7 @@ export const commerceTables = {
     .index('by_variantId_and_branchId_and_createdAt', ['variantId', 'branchId', 'createdAt'])
     .index('by_branch_and_date', ['branchId', 'createdAt'])
     .index('by_branch_and_kind_and_date', ['branchId', 'kind', 'createdAt'])
+    .index('by_branch_and_reason_and_date', ['branchId', 'reasonCode', 'createdAt'])
     .index('by_branch_and_source', ['branchId', 'sourceId'])
     .index('by_originalMovementId', ['originalMovementId']),
 

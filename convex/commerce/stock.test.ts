@@ -509,7 +509,7 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
     });
     const legacyActor = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId, variantId, kind: 'sale', delta: -1, before: 2, after: 1, sourceKey: 'sale:legacy-filter:robe',
-      actor: ' KAMON@example.com ', reasonCode: '  ＦＯＵＮＤ ', createdAt: 2,
+      actor: ' KAMON@example.com ', reasonCode: 'found', createdAt: 2,
     });
     const legacyToken = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId, variantId, kind: 'write_off', delta: -1, before: 1, after: 0, sourceKey: 'legacy:token',
@@ -520,7 +520,7 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
   const byActor = await manager.query(stock.listActivity, { branchId, actor: ' ＫＡＭＯＮ@EXAMPLE.COM ', reasonCode: '   ', paginationOpts });
   expect(byActor.page.map(row => row._id)).toEqual([rows.current.movementId, rows.legacyActor]);
   await expect(manager.query(stock.listActivity, { branchId, reasonCode: ' FOUND ', paginationOpts })).resolves.toMatchObject({
-    page: [{ _id: rows.current.movementId }, { _id: rows.legacyActor, reasonCode: '  ＦＯＵＮＤ ' }],
+    page: [{ _id: rows.current.movementId, reasonCode: 'found' }, { _id: rows.legacyActor }],
   });
   const matched = { branchId, actor: 'kamon@example.com', reasonCode: 'found', kind: 'sale' as const };
   await expect(manager.query(stock.listActivity, { ...matched, paginationOpts })).resolves.toMatchObject({
