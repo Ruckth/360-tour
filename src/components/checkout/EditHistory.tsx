@@ -1,5 +1,5 @@
 import { Pencil } from "lucide-react";
-import { useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,10 +15,13 @@ import { useHistory } from "./commerce";
 
 /**
  * Edit · History for one sold or catalogue item (D19): its history, newest first, 20 at a time, with
- * Show guest for the plain-words view the guest may see (journey 12). Read-only until edits ship;
- * Edit is there, switched off, so the sheet keeps its shape when it opens. The guest view is shaped
- * on the server; this screen also never draws staff, notes or a full code in it.
+ * Show guest for the plain-words view the guest may see (journey 12). A gift voucher shows what is left
+ * and its changes first (VoucherPanel); for the rest Edit is switched off until their edits ship. The guest
+ * view is shaped on the server; this screen also never draws staff, notes or a full code in it.
  */
+
+// Loaded for a voucher only: Settings' own history lists use this file too.
+const VoucherPanel = lazy(() => import("./VoucherPanel"));
 
 /** An opaque scrim over the whole staff screen while the guest looks at their history. */
 const GUEST_SCRIM = "bg-background md:bg-background backdrop-blur-none md:backdrop-blur-none";
@@ -161,12 +164,13 @@ export function HistoryEntries({ page, copy, audience, describe }: {
   );
 }
 
-/** The sheet, opened from a receipt row, package card or voucher card. */
-export default function EditHistory({ target, title, onClose, audience: initial = "staff" }: { target: AdjustTarget; title: string; onClose: () => void; audience?: HistoryAudience }) {
+/** The sheet, opened from a receipt row, package card or voucher card. `showSlip`: a voucher's opens on its gift slip. */
+export default function EditHistory({ target, title, onClose, audience: initial = "staff", showSlip }: { target: AdjustTarget; title: string; onClose: () => void; audience?: HistoryAudience; showSlip?: boolean }) {
   const copy = useCommerceCopy();
   const [audience, setAudience] = useState<HistoryAudience>(initial);
   const noteId = useId();
   const guest = audience === "guest";
+  const voucherId = target.targetType === "voucher" ? target.targetId : null;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       {/* Shown to the guest, the whole screen behind the sheet is covered: no staff names, notes or codes show through (D19). */}
@@ -175,8 +179,9 @@ export default function EditHistory({ target, title, onClose, audience: initial 
           <DialogTitle className="[overflow-wrap:anywhere]">{guest ? copy.t("history.guestTitle") : title}</DialogTitle>
           <DialogDescription>{guest ? title : copy.t("buttons.editHistory")}</DialogDescription>
         </DialogHeader>
+        {voucherId && !guest ? <Suspense fallback={<Spinner />}><VoucherPanel voucherId={voucherId} showSlip={showSlip} /></Suspense> : null}
         <div className="flex flex-wrap gap-2">
-          {guest ? null : (
+          {guest || voucherId ? null : (
             <Button type="button" variant="outline" className="h-11" disabled aria-describedby={noteId}>
               <Pencil aria-hidden className="size-4" />{copy.t("buttons.edit")}
             </Button>
@@ -185,7 +190,7 @@ export default function EditHistory({ target, title, onClose, audience: initial 
             {guest ? copy.t("history.showStaff") : copy.t("buttons.showGuest")}
           </Button>
         </div>
-        {guest ? null : <p id={noteId} className="text-xs text-muted-foreground">{copy.t("edits.notYet")}</p>}
+        {guest || voucherId ? null : <p id={noteId} className="text-xs text-muted-foreground">{copy.t("edits.notYet")}</p>}
         <HistoryList key={audience} target={target} audience={audience} />
       </CheckoutDialogContent>
     </Dialog>

@@ -85,10 +85,8 @@ export function paidFundingRows({ vouchers, credit }: { vouchers: readonly { pai
   return vouchers.filter((voucher) => voucher.paid > 0).length + Number((credit?.paid ?? 0) > 0);
 }
 
-/** The split's external parts, before or after the server captures the funding. */
-export function externalTenderSlots(attempt: Pick<PaymentAttemptView, "vouchers" | "credit"> | null, paidCreditTender: boolean) {
-  return MAX_TENDERS - (attempt ? paidFundingRows(attempt) : Number(paidCreditTender));
-}
+/** The split's external parts beside the vouchers and credit: as chosen on the order, then as the server captured them. */
+export const externalTenderSlots = (funding: Parameters<typeof paidFundingRows>[0]) => MAX_TENDERS - paidFundingRows(funding);
 
 /** Rows payment counts stock for: products and packages (which may hold products). */
 export const hasGoods = (view: OrderView) => view.lines.some((line) => line.kind === "product" || line.kind === "package");

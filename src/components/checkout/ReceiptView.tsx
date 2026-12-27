@@ -543,7 +543,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                     <Suspense fallback={null}><ReceiptCommission line={line} bill={commissionLines.get(line._id)!} editable={paid} /></Suspense>
                   </InlineErrorBoundary>
                 ) : null}
-                {commerce && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} /> : null}
+                {commerce && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} slips={paid} /> : null}
                 {paid && line.retailRange && line.retailRangeState === "reserved" ? <div className="mt-3 grid gap-2 text-sm">
                   <p>{line.detail}</p>
                   <ReservationActions branchId={line.retailRange.branchId}

@@ -1,0 +1,118 @@
+import { useMutation, useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import type { FunctionReturnType } from "convex/server";
+import { ChevronRight, Ticket } from "lucide-react";
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { voucherUse } from "convex/shared/commerce/vouchers";
+import { lastUsableAt } from "convex/shared/commerce/validity";
+import { eligibleGoodwill } from "convex/shared/membership";
+import { useCommerceCopy } from "./commerce-copy";
+import { refusalText } from "./commerce-refusals";
+import type { CommerceRefusal, OrderView } from "./types";
+import type { Run } from "./useOrderWrites";
+import { withSwapOwner } from "./pay-desk-backend";
+import { VoucherCodeField } from "./VoucherCodeField";
+
+type OnOrder = NonNullable<FunctionReturnType<typeof api.pos.vouchers.onOrder>>;
+/** One gift voucher paying part of the bill, as the payment sends it. */
+export type VoucherPart = { voucherId: Id<"vouchers">; paid: number; goodwill: number };
+export type OrderVouchers = OnOrder & {
+  parts: VoucherPart[]; total: number; goodwill: number;
+  /** A voucher is on the bill but its balance isn't here yet: payment waits, so nobody pays the whole amount another way. */
+  loading: boolean;
+  /** Vouchers are in use here, or one is on the bill: the bill shows "Use a voucher". */
+  shown: boolean;
+};
+
+const NONE: OrderVouchers = { offered: false, max: 0, block: null, vouchers: [], parts: [], total: 0, goodwill: 0, loading: false, shown: false };
+
+/** The gift vouchers entered on an open bill and what each pays: in the order they were entered, as much as the bill needs. */
+export function useOrderVouchers(view: OrderView | null | undefined): OrderVouchers {
+  const open = view?.order.state === "unpaid" && view.lines.length > 0;
+  const answer = useQuery(api.pos.vouchers.onOrder, open ? { orderId: view.order._id } : "skip");
+  if (!open) return NONE;
+  if (!answer) return { ...NONE, loading: Boolean(view.order.enteredVouchers?.length) };
+  const parts = answer.block ? [] : voucherUse(answer.vouchers.filter((voucher) => !voucher.problem), view.totals.due, eligibleGoodwill(view.lines));
+  return {
+    ...answer, parts, loading: false, shown: answer.vouchers.length > 0 || (answer.offered && view.totals.due > 0),
+    total: parts.reduce((sum, part) => sum + part.paid + part.goodwill, 0), goodwill: parts.reduce((sum, part) => sum + part.goodwill, 0),
+  };
+}
+
+/** Why credit can't be used too: the bill already has its two vouchers. */
+export function CreditOff() {
+  return useCommerceCopy().t("vouchers.creditOff");
+}
+
+/**
+ * Use a voucher: a code pays its part of the bill first, the rest by cash, card or transfer. On a bill that can't take
+ * one the button is off, with the reason. Only the masked code shows here.
+ */
+export function UseVoucher({ view, vouchers, branchId, run, disabled }: {
+  view: OrderView; vouchers: OrderVouchers; branchId?: Id<"branches">; run: Run; disabled?: boolean;
+}) {
+  const copy = useCommerceCopy();
+  const { t, money, date } = copy;
+  const id = useId();
+  const enter = withSwapOwner(useMutation(api.pos.vouchers.enterCode));
+  const takeOff = withSwapOwner(useMutation(api.pos.vouchers.removeFromOrder));
+  const [open, setOpen] = useState(false);
+  const { block, vouchers: rows, parts, total } = vouchers;
+  const orderId = view.order._id;
+  const more = rows.length < vouchers.max && total < view.totals.due;
+
+  /** Sent after any edit still saving. A refusal or a failure shows under the field, not on the page. */
+  async function use(code: string) {
+    const result: { refusal?: CommerceRefusal; failure?: unknown } = {};
+    await run(async () => {
+      try {
+        const answer = await enter({ orderId, code, ...(branchId ? { branchId } : {}) });
+        if (answer.status === "refused") result.refusal = answer.refusal;
+      } catch (failure) {
+        result.failure = failure;
+      }
+    });
+    if (result.failure) throw result.failure;
+    if (!result.refusal) setOpen(false);
+    return result.refusal ?? null;
+  }
+
+  return (
+    <div className="mb-2 grid gap-2" data-testid="order-vouchers">
+      {rows.map((voucher) => {
+        const part = parts.find((item) => item.voucherId === voucher.voucherId);
+        const uses = part ? part.paid + part.goodwill : 0;
+        const left = voucher.paid + voucher.goodwill - uses;
+        const note = voucher.problem ? refusalText(voucher.problem, copy)
+          : block ? null
+          : !uses ? t("vouchers.notNeeded")
+          : [t("vouchers.staysOn", { amount: money(left) }), voucher.expiresAt === null ? null : t("vouchers.validUntil", { date: date(lastUsableAt(voucher.expiresAt)) })].filter(Boolean).join(" · ");
+        return (
+          <div key={voucher.voucherId} data-testid="order-voucher" className={cn("flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg border px-3 py-1.5", voucher.problem ? "border-amber-300/80 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200" : "border-gold/40 bg-gold/5")}>
+            <span className="min-w-0 flex-1 basis-40 text-sm font-medium [overflow-wrap:anywhere]">{t("vouchers.onOrder", { code: voucher.maskedCode })}</span>
+            {uses ? <span className="font-sans text-sm font-medium tabular-nums">−{money(uses)}</span> : null}
+            <Button type="button" size="sm" variant="ghost" className="-mr-2 h-9 px-2 text-xs" disabled={disabled} aria-label={`${t("vouchers.takeOff")}: ${t("vouchers.onOrder", { code: voucher.maskedCode })}`}
+              onClick={() => void run(() => takeOff({ orderId, voucherId: voucher.voucherId }))}>{t("vouchers.takeOff")}</Button>
+            {note ? <span className={cn("basis-full text-xs", !voucher.problem && "text-muted-foreground")}>{note}</span> : null}
+          </div>
+        );
+      })}
+      {open && !block ? (
+        <VoucherCodeField submitLabel={t("vouchers.useCode")} autoFocus disabled={disabled} onCode={use} onCancel={() => setOpen(false)} />
+      ) : more || block ? (
+        <>
+          <button type="button" disabled={disabled || Boolean(block)} aria-describedby={block ? `${id}-why` : undefined} onClick={() => setOpen(true)}
+            className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed border-border px-3 py-1.5 text-left text-sm font-medium text-muted-foreground transition hover:border-gold/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60">
+            <Ticket aria-hidden className="size-4 shrink-0 text-gold-text" />
+            <span className="min-w-0 flex-1">{t("vouchers.use")}</span>
+            {block ? null : <ChevronRight aria-hidden className="size-4 shrink-0" />}
+          </button>
+          {block ? <p id={`${id}-why`} data-testid="voucher-blocked" className="-mt-1 text-xs text-muted-foreground">{t(block === "roomStay" ? "vouchers.unavailableRoomStay" : "vouchers.unavailableSellsVoucher")}</p> : null}
+        </>
+      ) : null}
+    </div>
+  );
+}

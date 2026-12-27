@@ -31,6 +31,7 @@ import { useWaitingTaps, waitingBill } from "./waiting-items";
 import { useCommerceCopy } from "./commerce-copy";
 import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
 
+const CheckoutVouchers = lazy(() => import("./CheckoutVouchers"));
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
 
 /**
@@ -65,7 +66,7 @@ type CheckoutViewProps = {
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
   const copy = useCommerceCopy();
-  return <CheckoutContent {...props} retailLabels={{ products: copy.t("kinds.products"), loading: copy.t("retail.loading") }} refusalCopy={copy} />;
+  return <CheckoutContent {...props} retailLabels={{ products: copy.t("kinds.products"), loading: copy.t("retail.loading"), gifts: copy.t("tabs.packagesGifts") }} refusalCopy={copy} />;
 }
 
 function CheckoutContent({
@@ -80,7 +81,7 @@ function CheckoutContent({
   preferredRetailBranchId,
   ordersFilterScope,
   pendingPayer,
-}: CheckoutViewProps & { retailLabels?: { products: string; loading: string }; refusalCopy?: CommerceCopy }) {
+}: CheckoutViewProps & { retailLabels?: { products: string; loading: string; gifts: string }; refusalCopy?: CommerceCopy }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
   const commerceAccess = useCommerceAccess();
@@ -224,7 +225,8 @@ function CheckoutContent({
   const request = shownRequest(approvals, now);
   const requestLabel = request?.status === "pending" ? "Request waiting" : "Request update";
   // Not while a change is still saving: the panel would open on an order about to change.
-  const quickCash = !cannotPay && !membership?.stale && !membership?.merging && !busy && due > 0 && view?.order.state !== "discarded";
+  // With a gift voucher on the bill the cash amount is not the whole due: the order panel shows it.
+  const quickCash = !cannotPay && !view?.order.enteredVouchers?.length && !membership?.stale && !membership?.merging && !busy && due > 0 && view?.order.state !== "discarded";
 
   // A paid or void order opened by link goes straight to its receipt.
   useEffect(() => {
@@ -277,7 +279,7 @@ function CheckoutContent({
     <OrderPanel
       key={orderId ?? `new-${saleId}`}
       view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy} waitingBill={waiting} onTap={track}
-      payerCredit={payerCredit} pendingMembershipPayer={pendingMembershipPayer} membership={membership} topUp={topUp} openTopUp={initialPay === "topUp"}
+      branchId={preferredRetailBranchId} payerCredit={payerCredit} pendingMembershipPayer={pendingMembershipPayer} membership={membership} topUp={topUp} openTopUp={initialPay === "topUp"}
       onPaid={toReceipt} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
       discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }}
     />
@@ -308,7 +310,8 @@ function CheckoutContent({
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts branches={commerceAccess.branches} onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts branches={commerceAccess.branches} onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined}
+          gifts={retailLabels && commerceAccess?.canSell.vouchers ? { label: retailLabels.gifts, content: <Suspense fallback={<Spinner label={retailLabels.gifts} />}><CheckoutVouchers branchId={preferredRetailBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside
