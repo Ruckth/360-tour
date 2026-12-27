@@ -183,7 +183,7 @@ export async function finishTry(
 	const job = await ctx.db.get(jobId), current = job?.tries[index];
 	if (!job || !current || !isNews(current.state, result.state)) return;
 	const tries = job.tries.map((item, i) => i === index ? { app: item.app, at: item.at, ...result } : item);
-	if (job.told && current.state === 'sending') await ctx.db.patch(jobId, { told: await asReached(ctx, job.told, index) });
+	if (job.told && current.state === 'sending' && !AGAIN.has(result.code ?? '')) await ctx.db.patch(jobId, { told: await asReached(ctx, job.told, index) });
 	// `unsure` and then failed: it did not arrive after all, so another app may still tell them. Not after staff
 	// sent an ended message once more (`sending` in an ended job): that was only that one.
 	if (job.state === 'trying' || (job.state === 'unsure' && result.state === 'failed' && current.state !== 'sending')) {
@@ -333,7 +333,7 @@ export async function newsOf(ctx: Read, appointment: Appointment, now: number, {
 	if (!news) return { ...nothing, refusal: heard ? 'unchanged' : 'never_told' };
 	// Written down after it began: nobody has anything to learn from it.
 	if (standing.on && appointment.createdAt > news.start) return { ...nothing, refusal: 'over' };
-	return { ...nothing, news, unreached, refusal: now >= news.start ? 'too_late' : null };
+	return { ...nothing, news, unreached, refusal: now > news.start ? 'too_late' : null };
 }
 
 type Covered = Cover & { appointment: Appointment };
@@ -394,7 +394,7 @@ export async function noteTold(ctx: MutationCtx, jobId: Id<'notificationJobs'>, 
 	await ctx.db.patch(jobId, { told: [...before, ...told] });
 }
 
-/** Who a try reached: a contact put right or a customer linked while it was on its way is still the same guest. */
+/** Who a try reached: a contact put right or a customer linked while it was on its way is still the same guest. Not for a try that stopped because of such a change: only its earlier copy may have arrived. */
 const asReached = async (ctx: Read, told: readonly Told[], by: number) => await Promise.all(told.map(async (item): Promise<Told> => {
 	const appointment = item.by === by ? await ctx.db.get(item.id) : null, who = appointment ? guestMarks(appointment) : [];
 	return isSamePerson(item.who ?? [], who) ? { ...item, who } : item;

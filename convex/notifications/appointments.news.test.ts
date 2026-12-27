@@ -150,8 +150,8 @@ describe('who never got a message but knows of the booking', () => {
 	});
 
 	it('told that it is off, and it is on again while "booked" is switched off: staff tell them', async () => {
-		const { t, desk, cancel, restore, gathered, heard, toCall } = await world({});
-		const id = await desk(2, '14:00');
+		const { t, desk, cancel, restore, gathered, wait, heard, toCall } = await world({});
+		const id = await desk(0, '14:00');
 		await gathered();
 		await cancel(id);
 		await gathered();
@@ -159,6 +159,9 @@ describe('who never got a message but knows of the booking', () => {
 		await restore(id);
 		await gathered();
 		expect([heard(), await toCall()]).toEqual([['booked 14:00', 'cancelled 14:00'], ['booked off: 14:00']]);
+		// Nobody looked in time: it still shows after the start, for a day.
+		await wait(120);
+		expect(await toCall()).toEqual(['booked off: 14:00']);
 	});
 
 	it('no app took the confirmation: staff tell them that it is off, once', async () => {
@@ -255,6 +258,21 @@ describe('another guest', () => {
 		await details(id, { guestEmail: 'right@example.com' });
 		await gathered();
 		expect(heard()).toEqual(['booked right@example.com 14:00']);
+	});
+});
+
+describe('a contact that changes while the email is on its way', () => {
+	it('the address it went to still counts when its answer never came', async () => {
+		const { desk, details, provider, wait, gathered, heard } = await world({});
+		const id = await desk(2, '14:00');
+		provider.does = 'lose';
+		await wait(5);
+		await details(id, { guestEmail: 'typo@example.com' });
+		provider.does = 'accept';
+		await wait(2);
+		await details(id, { guestPhone: '+66810000009' });
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00']);
 	});
 });
 
