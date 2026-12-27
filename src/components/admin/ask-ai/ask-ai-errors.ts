@@ -5,10 +5,11 @@ import type { AskAiRefusal } from "./ask-ai-types";
 export function refusalOf(error: unknown): AskAiRefusal | null {
   const data = refusalData(error);
   if (!data || typeof data.code !== "string") return null;
-  const { from, to, count } = data;
+  const { from, to, count, times } = data;
   const details = {
     ...(typeof from === "string" && typeof to === "string" ? { from, to } : {}),
     ...(typeof count === "number" ? { count } : {}),
+    ...(typeof times === "string" ? { times } : {}),
   };
   return { reasonKey: data.code, ...(Object.keys(details).length ? { details } : {}) };
 }

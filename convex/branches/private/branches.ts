@@ -44,7 +44,7 @@ export const PRIMARY_BRANCH = {
   },
 } as const;
 
-export function readBranch(ctx: QueryCtx, branchId: Id<'branches'>) {
+export function readBranch(ctx: Pick<QueryCtx, 'db'>, branchId: Id<'branches'>) {
   return ctx.db.get('branches', branchId);
 }
 
@@ -52,7 +52,7 @@ export function readBranchByKey(ctx: QueryCtx, key: string) {
   return ctx.db.query('branches').withIndex('by_key', q => q.eq('key', key)).unique();
 }
 
-export async function listBranches(ctx: QueryCtx): Promise<Branch[]> {
+export async function listBranches(ctx: Pick<QueryCtx, 'db'>): Promise<Branch[]> {
   const branches = await ctx.db.query('branches').take(BRANCH_LIST_LIMIT + 1);
   if (branches.length > BRANCH_LIST_LIMIT) throw new ConvexError(BRANCH_LIST_LIMIT_MESSAGE);
   return branches;

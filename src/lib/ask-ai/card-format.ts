@@ -108,7 +108,7 @@ export function askerName(format: CardFormat, name: string | null): string {
 }
 
 /** Why the server refused: its code, and what the clash was when it said. */
-export type Refusal = { reasonKey: string; details?: { from?: string; to?: string; count?: number } };
+export type Refusal = { reasonKey: string; details?: { from?: string; to?: string; count?: number; times?: string } };
 
 /**
  * The words for a refusal's code (`refuse(code, …)`, verbatim); an unknown (newer) code reads generically. A clash
@@ -118,7 +118,7 @@ export function reasonText(format: CardFormat, { reasonKey, details }: Refusal):
   const key = REASON_ALIASES[reasonKey] ?? reasonKey;
   if (details && format.has(`reasonDetail.${key}`)) {
     const day = (value = "") => (value ? formatDate(value, { locale: dateLocale(format.locale) }) : "");
-    return format.t(`reasonDetail.${key}`, { from: day(details.from), to: day(details.to), count: details.count ?? 0 });
+    return format.t(`reasonDetail.${key}`, { from: day(details.from), to: day(details.to), count: details.count ?? 0, times: details.times ?? "" });
   }
   return format.t(format.has(`reasons.${key}`) ? `reasons.${key}` : "reasons.default");
 }

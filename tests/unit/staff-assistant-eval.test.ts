@@ -6,7 +6,7 @@ import { claimsDone, deploymentRefusal, sameValue, scoreCase, summary, type Eval
 import { readHowTo } from "../../convex/concierge/staffTasks/tools";
 import fixtureJson from "../fixtures/staff-assistant-eval.json";
 
-/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 80 cases name real tools and are not in the prompt, and its scoring. */
+/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 104 cases name real tools and are not in the prompt, and its scoring. */
 
 const fixture = fixtureJson as unknown as EvalFixture;
 const owner = { role: "owner" as const, capabilities: staffCapabilities("owner"), companyScope: true };
@@ -23,9 +23,9 @@ function longestShared(text: string, corpus: string): string {
 }
 
 describe("the eval fixture", () => {
-  it("has 80 distinct English and Thai cases and a 90% bar", () => {
-    expect(fixture.cases).toHaveLength(80);
-    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(80);
+  it("has 104 distinct English and Thai cases and a 90% bar", () => {
+    expect(fixture.cases).toHaveLength(104);
+    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(104);
     const inThai = fixture.cases.filter((item) => thai(item.say) || (item.history ?? []).some((entry) => "text" in entry && thai(entry.text)));
     expect(inThai.length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.length - inThai.length).toBeGreaterThanOrEqual(12);
@@ -44,7 +44,7 @@ describe("the eval fixture", () => {
 
   it("asks for guides, steps and pages the tool really has", () => {
     const tool = howToFor(owner)!.tool, cases = fixture.cases.filter((item) => item.expect.calls?.includes("show_how_to"));
-    expect(cases).toHaveLength(19);
+    expect(cases).toHaveLength(37);
     for (const { id, expect: { args, guide: wanted } } of cases) {
       const { page, path, step, share } = args?.show_how_to ?? {};
       if (page !== undefined) expect(tool.pages.has(String(page)), id).toBe(true);

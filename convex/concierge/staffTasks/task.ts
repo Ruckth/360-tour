@@ -109,6 +109,11 @@ export type StaffTask<Fields extends PropertyValidators = PropertyValidators, Ex
    */
   recheck?(ctx: TaskReadCtx, actor: StaffActor, args: ObjectType<Fields>): Promise<Expect>;
   run(ctx: MutationCtx, actor: StaffActor, args: ObjectType<Fields>, expect: Expect, meta: RunMeta): Promise<TaskRun>;
+  /**
+   * A text arg the chat may only copy from what the owner wrote in that conversation (whom to give access to), so words
+   * the AI read elsewhere, a guest's question among them, can never fill it. `wrote` says whether a message holds it.
+   */
+  fromOwner?: { field: keyof Fields & string; wrote(text: string, value: string): boolean };
 } & ({ impact: 'normal' } | {
   impact: 'high';
   /** A required, non-blank string arg the person types again before Confirm (on the forward card and on a redo). */

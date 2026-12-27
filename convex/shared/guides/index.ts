@@ -1,3 +1,8 @@
+import { marketingCoupon } from "./marketingCoupon";
+import { marketingLink } from "./marketingLink";
+import { marketingSpend } from "./marketingSpend";
+import { rosterChange } from "./rosterChange";
+import { rosterTimeOff } from "./rosterTimeOff";
 import { settingsPhone } from "./settingsPhone";
 import type { GuideId } from "./list";
 import { stockAddProduct } from "./stockAddProduct";
@@ -7,6 +12,7 @@ import { stockSendTransfer } from "./stockSendTransfer";
 import { stockSetCost } from "./stockSetCost";
 import { stockTraceChange } from "./stockTraceChange";
 import { stockWriteOff } from "./stockWriteOff";
+import { teamInvite } from "./teamInvite";
 import type { Guide } from "./types";
 
 /** Every guide's script, in the order of ./list.ts. Adding one: ARCHITECTURE.md, "How-to guides". */
@@ -18,6 +24,12 @@ export const GUIDES = {
   "stock.add_product": stockAddProduct,
   "stock.receive_delivery": stockReceiveDelivery,
   "stock.send_transfer": stockSendTransfer,
+  "marketing.coupon": marketingCoupon,
+  "marketing.link": marketingLink,
+  "marketing.spend": marketingSpend,
+  "team.invite": teamInvite,
+  "roster.change": rosterChange,
+  "roster.time_off": rosterTimeOff,
   "settings.phone": settingsPhone,
 } as const satisfies Record<GuideId, Guide>;
 export type { GuideId };

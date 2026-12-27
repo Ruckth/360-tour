@@ -14,6 +14,12 @@ export const GUIDE_LIST = {
   "stock.add_product": { page: "/admin/stock/products", title: { en: "Add a product", th: "เพิ่มสินค้าใหม่" } },
   "stock.receive_delivery": { page: "/admin/stock/purchasing", title: { en: "Receive a delivery", th: "รับของเข้าสต็อก" } },
   "stock.send_transfer": { page: "/admin/stock/expansion", title: { en: "Send stock to another branch", th: "โอนสต็อกไปสาขาอื่น" } },
+  "marketing.coupon": { page: "/admin/marketing/coupons", title: { en: "Make a coupon", th: "สร้างคูปองส่วนลด" } },
+  "marketing.link": { page: "/admin/marketing/links", title: { en: "Make a tracking link", th: "สร้างลิงก์ติดตาม" } },
+  "marketing.spend": { page: "/admin/marketing/campaigns", title: { en: "Record ad spend", th: "บันทึกค่าโฆษณา" } },
+  "team.invite": { page: "/admin/settings?tab=team", title: { en: "Invite a teammate", th: "เชิญเพื่อนร่วมทีม" } },
+  "roster.change": { page: "/admin/staff/roster", title: { en: "Change the roster", th: "เปลี่ยนตารางกะ" } },
+  "roster.time_off": { page: "/admin/staff/staff", title: { en: "Record time off", th: "บันทึกวันลา" } },
   "settings.phone": { page: "/admin/settings", title: { en: "Change the resort’s phone number", th: "เปลี่ยนเบอร์โทรของรีสอร์ต" } },
 } as const satisfies Record<string, { page: StaffPageHref; title: Say }>;
 export type GuideId = keyof typeof GUIDE_LIST;
