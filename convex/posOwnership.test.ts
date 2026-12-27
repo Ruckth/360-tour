@@ -9,6 +9,7 @@ import { ensureLinkedOrder } from './pos/model';
 import { orderLines } from './pos/private/orderLines';
 import { executeOrderRefund, orderRefunds } from './pos/private/orderRefunds';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 afterEach(() => { vi.restoreAllMocks(); });
@@ -37,7 +38,7 @@ it('rolls back refund money, order revision and both audits when the outer calle
   const t = convexTest(schema, modules);
   const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner' });
   const { orderId } = await owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Tea', price: 10000 } });
-  await owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, expectedRevision: 1, expectedDue: 10000, idempotencyKey: 'settle-model-test', tenders: [{ method: 'cash', amount: 10000 }] });
+  await takePayment(owner, { orderId, expectedRevision: 1, expectedDue: 10000, idempotencyKey: 'settle-model-test', tenders: [{ method: 'cash', amount: 10000 }] });
   const [line] = await t.run(ctx => orderLines(ctx, orderId));
   const input = { orderId, lineId: line._id, amount: 1000, currency: 'THB', method: 'cash' as const, reason: 'Short service', idempotencyKey: 'refund-model-test' };
   const snapshot = () => t.run(async ctx => ({ order: await ctx.db.get(orderId), refunds: await orderRefunds(ctx, orderId),

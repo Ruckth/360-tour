@@ -71,7 +71,7 @@ export async function createFixtureBackend(
   };
   registerFixtureBackend({
     // Checkout's own reads and writes; the page's other functions keep their fixture answers.
-    handles: (name) => /^(pos\/|commerce\/(paymentCutover|settings):)/.test(name) || name === "settings/settings:publicProfile" || name === "marketing/report:noteCouponRefusal",
+    handles: (name) => /^(pos\/|commerce\/(tills|settings):)/.test(name) || name === "settings/settings:publicProfile" || name === "marketing/report:noteCouponRefusal",
     read(name, args) {
       const key = JSON.stringify([name, args]);
       let entry = cache.get(key);
@@ -85,7 +85,7 @@ export async function createFixtureBackend(
     },
     write,
   });
-  /** Checkout's writes by their short names (addItem, settleOrder…), for seeding; the page's own writes go through convex/react. */
+  /** Checkout's writes by their short names (addItem, takePayment…), for seeding; the page's own writes go through convex/react. */
   const actions = new Proxy({}, {
     get: (_, key) => async (args: unknown) => {
       const result = await call(`action:${String(key)}`, [args]);
@@ -96,10 +96,6 @@ export async function createFixtureBackend(
   return {
     /** True when this page reopened an existing fixture database (a reload). */
     reused: kept !== null,
-    async setCommerceSettings(patch: Parameters<ServerBackend["setCommerceSettings"]>[0]) {
-      await call("setCommerceSettings", [patch]);
-      await refresh();
-    },
     readFixtureQuery: <Ref extends Q>(ref: Ref, args: FunctionArgs<Ref>) =>
       call<FunctionReturnType<Ref>>("readFixtureQuery", [getFunctionName(ref), args]),
     runFixtureMutation: async (...args: Parameters<ServerBackend["runFixtureMutation"]>) => {

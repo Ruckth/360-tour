@@ -136,7 +136,7 @@ describe("scanning a coupon with the camera", () => {
     expect(scanners[0].destroy).toHaveBeenCalled();
     await settle();
     expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply).toHaveBeenLastCalledWith({ orderId, slug: "q1" });
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ orderId, slug: "q1" }));
     expect(panel().querySelector('[data-testid="order-coupon"]')?.textContent).toContain("DCNT-SPA-500");
   });
 
@@ -155,7 +155,7 @@ describe("scanning a coupon with the camera", () => {
     await openScanner();
     await act(async () => scanners[1].decode({ data: "DCNT-NOPE" }));
     await settle();
-    expect(apply).toHaveBeenLastCalledWith({ orderId, code: "DCNT-NOPE" });
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ orderId, code: "DCNT-NOPE" }));
     expect(field().value).toBe("DCNT-NOPE");
     expect(panel().textContent).toContain("No coupon has this code. Check the spelling.");
   });

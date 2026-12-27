@@ -119,6 +119,7 @@ async function order(page: Page, size: Size, c: Census) {
 }
 
 const tenders = (page: Page) => page.evaluate(() => window.fixture.settledTenders());
+const payments = (page: Page) => page.evaluate(() => window.fixture.payments());
 const receipt = (page: Page) => page.getByRole("article", { name: "Receipt", includeHidden: true });
 
 for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
@@ -134,7 +135,7 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     const panel = await order(page, size, c);
     await expect(panel.getByTestId("order-due")).toHaveText("฿900");
     await c.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-    await c.tap(panel.getByRole("button", { name: "Confirm ฿900 card" }), "Confirm ฿900 card");
+    await c.tap(panel.getByRole("button", { name: "Confirm ฿900", exact: true }), "Confirm ฿900");
     await expect(page.getByRole("heading", { name: /^Receipt R-/ })).toBeVisible();
     c.screen("receipt");
     c.expect({ ipad: { screens: 2, taps: 4, typed: 0, scrollPx: 0 }, phone: { screens: 3, taps: 5, typed: 0, scrollPx: 0 } });
@@ -147,26 +148,25 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     const panel = await order(page, size, c);
     await c.tap(panel.getByRole("button", { name: "Split payment", exact: true }), "Split");
     await c.type(panel.getByLabel("Payment 1 amount"), "700", "cash part");
-    if (!BASELINE) {
-      const notes = panel.getByRole("group", { name: "Notes handed over for payment 1" });
-      await expect(notes.getByRole("button")).toHaveText(["฿1,000", "฿2,000"]);
-      await expect(panel.getByTestId("split-change-1")).toBeEmpty();
-      await c.tap(notes.getByRole("button", { name: "฿1,000", exact: true }), "฿1,000 handed over");
-      await expect(panel.getByTestId("split-change-1")).toHaveText("Give change ฿300 (not printed on receipt)");
-    }
     await c.tap(panel.getByRole("radiogroup", { name: "Payment 2 method" }).getByRole("radio", { name: "Card", exact: true }), "part 2 Card");
-    if (!BASELINE) await expect(panel.getByTestId("split-change-1")).toHaveText("Give change ฿300 (not printed on receipt)");
-    await c.tap(panel.getByRole("button", { name: "Confirm ฿700 cash + ฿500 card" }), "Confirm");
+    // Each part is taken on its own: the cash first, with the note and its change, then the card.
+    await c.tap(panel.getByRole("button", { name: "Collect ฿700", exact: true }), "Collect ฿700");
+    const notes = panel.getByRole("group", { name: "Notes handed over" });
+    await expect(notes.getByRole("button")).toHaveText(["Exact", "฿1,000", "฿2,000"]);
+    await expect(panel.getByTestId("cash-change")).toHaveCount(0);
+    await c.tap(notes.getByRole("button", { name: "฿1,000", exact: true }), "฿1,000 handed over");
+    await expect(panel.getByTestId("cash-change")).toHaveText("฿300");
+    await c.tap(panel.getByRole("button", { name: "Confirm · ฿700 cash received" }), "Confirm ฿700 cash");
+    await expect(panel.getByText("Cash ฿700 · taken")).toBeVisible();
+    await c.tap(panel.getByRole("button", { name: "Charge ฿500", exact: true }), "Charge ฿500");
+    await c.tap(panel.getByRole("button", { name: "Confirm ฿500", exact: true }), "Confirm ฿500");
     await expect(page.getByRole("heading", { name: /^Receipt R-/ })).toBeVisible();
     c.screen("receipt");
-    // Before: the same 4 taps (Split, the amount field, Card, Confirm) and the change worked out in
-    // one's head. Now Split opens on the amount and the ฿1,000 note shows ฿300 to give back.
-    c.expect({ ipad: { screens: 2, taps: 4, typed: 1, scrollPx: 0 }, phone: { screens: 3, taps: 5, typed: 1, scrollPx: 0 } });
-    // The note only shows the change: what is recorded is exactly the two parts.
+    c.expect({ ipad: { screens: 2, taps: 7, typed: 1, scrollPx: 0 }, phone: { screens: 3, taps: 8, typed: 1, scrollPx: 0 } });
     expect(await tenders(page)).toEqual([[{ method: "cash", amount: 70_000 }, { method: "card", amount: 50_000 }]]);
-    const rows = await page.evaluate(() => window.fixture.payments());
-    expect(rows.map(({ method, amount, received }) => ({ method, amount, received }))).toEqual([
-      { method: "cash", amount: 70_000, received: undefined },
+    // The parts are what was sold; the note handed over is kept beside the cash part.
+    expect((await payments(page)).map(({ method, amount, received }) => ({ method, amount, received }))).toEqual([
+      { method: "cash", amount: 70_000, received: 100_000 },
       { method: "card", amount: 50_000, received: undefined },
     ]);
   });
@@ -181,7 +181,7 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     await expect(panel.getByTestId("order-coupon")).toContainText("Saves ฿500");
     await expect(panel.getByTestId("order-due")).toHaveText("฿1,750");
     await c.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-    await c.tap(panel.getByRole("button", { name: "Confirm ฿1,750 card" }), "Confirm ฿1,750 card");
+    await c.tap(panel.getByRole("button", { name: "Confirm ฿1,750", exact: true }), "Confirm ฿1,750");
     await expect(page.getByRole("heading", { name: /^Receipt R-/ })).toBeVisible();
     c.screen("receipt");
     c.expect({ ipad: { screens: 2, taps: 4, typed: 1, scrollPx: 0 }, phone: { screens: 3, taps: 5, typed: 1, scrollPx: 0 } });
@@ -200,7 +200,7 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     await expect(page.locator("[data-route=order]")).toBeVisible();
     const panel = await order(page, size, c);
     await c.tap(panel.getByRole("button", { name: "Cash ฿27,500", exact: true }), "Cash ฿27,500");
-    await c.tap(page.getByRole("button", { name: "Confirm cash · ฿27,500 received · no change" }), "Confirm cash");
+    await c.tap(page.getByRole("button", { name: "Confirm · ฿27,500 cash received" }), "Confirm cash");
     c.screen("receipt");
     const print = page.getByRole("button", { name: "Print", exact: true });
     if (!BASELINE) await expect(print).toContainText(/^Print/);
@@ -233,7 +233,7 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     await page.addInitScript(() => { window.print = () => { document.body.dataset.printed = "1"; }; });
     await open(page, "/tests/browser/staff-roles.html?role=manager&scenario=paid");
     await page.getByRole("button", { name: "New sale", exact: true }).click();
-    const paid = (await tenders(page)).length;
+    const paid = await payments(page);
     const c = new Census(page, "f", size);
     await c.tap(page.getByRole("button", { name: "Orders", exact: true }), "Orders");
     c.screen("orders");
@@ -256,101 +256,91 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
     c.expect({ ipad: { screens: 3, taps: 4, typed: 0, scrollPx: 0 }, phone: { screens: 3, taps: 4, typed: 0, scrollPx: 0 } });
     // Reprinting records nothing.
-    expect(await tenders(page)).toHaveLength(paid);
+    expect(paid).toHaveLength(1);
+    expect(await payments(page)).toEqual(paid);
   });
 });
 
 /*
- * The split's change is a calculator value: it shows only for a valid split, a chosen note goes
- * when its part leaves Cash or stops covering it, and the notes fit at 320 px with 200% text.
+ * A split's cash part takes its note once it is the part being collected: the change is for that part
+ * alone, a part that can't be paid yet has no button, and it fits at 320 px with 200% text.
  */
 test.describe("split change rules", () => {
   test.use({ viewport: VIEWPORTS.ipad, hasTouch: true });
-  const change = (panel: Locator, part: number) => panel.getByTestId(`split-change-${part}`);
   async function split(page: Page) {
     await open(page, "/tests/browser/staff-roles.html?role=cashier&scenario=spa");
     const panel = page.getByRole("complementary", { name: "Order", exact: true });
     await panel.getByRole("button", { name: "Split payment", exact: true }).click();
     return panel;
   }
+  const collect = (panel: Locator, amount: string) => panel.getByRole("button", { name: `Collect ${amount}`, exact: true });
+  const change = (panel: Locator) => panel.getByTestId("cash-change");
 
-  test("an over-covering cash part shows no change", async ({ page }) => {
+  test("a part over the bill can't be collected and shows no change", async ({ page }) => {
     const panel = await split(page);
     await panel.getByLabel("Payment 1 amount").fill("1300");
-    await panel.getByRole("group", { name: "Notes handed over for payment 1" }).getByRole("button", { name: "฿1,500", exact: true }).click();
-    await expect(panel.getByTestId("split-remaining")).toHaveText("Over by ฿100");
-    await expect(panel.getByRole("button", { name: "Confirm split" })).toBeDisabled();
-    await expect(change(panel, 1)).toHaveText("");
+    await expect(panel.getByText("Over by ฿100")).toBeVisible();
+    await expect(collect(panel, "฿1,300")).toBeDisabled();
+    await expect(change(panel)).toHaveCount(0);
+    await panel.getByLabel("Payment 1 amount").fill("1200");
+    await expect(collect(panel, "฿1,200")).toBeDisabled();
+    expect(await tenders(page)).toEqual([]);
   });
 
-  test("a cash remainder shows change only once every earlier part has an amount", async ({ page }) => {
+  test("a cash remainder is collected only once every earlier part has an amount, and its change is its own", async ({ page }) => {
     const panel = await split(page);
     await panel.getByRole("radiogroup", { name: "Payment 1 method" }).getByRole("radio", { name: "Card", exact: true }).click();
     await panel.getByRole("radiogroup", { name: "Payment 2 method" }).getByRole("radio", { name: "Cash", exact: true }).click();
-    await panel.getByRole("group", { name: "Notes handed over for payment 2" }).getByRole("button", { name: "฿1,500", exact: true }).click();
-    await expect(change(panel, 2)).toHaveText("");
+    await expect(collect(panel, "฿1,200")).toBeDisabled();
     await panel.getByLabel("Payment 1 amount").fill("200");
-    // The remainder changed from ฿1,200 to ฿1,000: the note picked for ฿1,200 is dropped.
-    const notes = panel.getByRole("group", { name: "Notes handed over for payment 2" });
-    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
-    await expect(change(panel, 2)).toHaveText("");
-    await notes.getByRole("button", { name: "฿1,500", exact: true }).click();
-    await expect(change(panel, 2)).toHaveText("Give change ฿500 (not printed on receipt)");
+    await collect(panel, "฿1,000").click();
+    await panel.getByRole("group", { name: "Notes handed over" }).getByRole("button", { name: "฿1,500", exact: true }).click();
+    await expect(change(panel)).toHaveText("฿500");
   });
 
-  test("after the cutover starts, change follows only the split that is saved", async ({ page, context }) => {
-    await page.goto("/tests/browser/pay-desk.html?mode=direct");
+  test("Not taken drops the note: another method, or a larger part, starts clean", async ({ page }) => {
+    const panel = await split(page);
+    const notes = panel.getByRole("group", { name: "Notes handed over" });
+    await panel.getByLabel("Payment 1 amount").fill("700");
+    await collect(panel, "฿700").click();
+    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
+    await expect(change(panel)).toHaveText("฿300");
+    // The plan is fixed while the cash is being counted.
+    await expect(panel.getByRole("radiogroup", { name: "Payment 2 method" }).getByRole("radio", { name: "Card", exact: true })).toBeDisabled();
+    await panel.getByRole("button", { name: "Not taken", exact: true }).click();
+    await expect(change(panel)).toHaveCount(0);
+    await panel.getByLabel("Payment 1 amount").fill("1100");
+    await collect(panel, "฿1,100").click();
+    // A cash part opens on its exact amount: the ฿1,000 note is gone.
+    await expect(panel.getByLabel("Cash received")).toHaveValue("1100");
+    await expect(change(panel)).toHaveCount(0);
+    await panel.getByRole("button", { name: "Confirm · ฿1,100 cash received" }).click();
+    await expect(panel.getByText("Cash ฿1,100 · taken")).toBeVisible();
+  });
+
+  test("a part edited while the line is down keeps its amount, and is collected once it is back", async ({ page, context }) => {
+    await page.goto("/tests/browser/pay-desk.html");
     await page.locator("[data-fixture-ready]").waitFor();
-    // The owner's cutover has started (a pause, lifted): each split is saved before it can be confirmed.
-    const settings = (patch: object) => page.evaluate((p) => (window as unknown as { payDesk: { setCommerceSettings(p: object): Promise<void> } }).payDesk.setCommerceSettings(p), patch);
-    await settings({ paused: true });
-    await settings({ paused: false });
     const panel = page.getByRole("complementary", { name: "Order", exact: true });
     await panel.getByRole("button", { name: "Split payment", exact: true }).click();
-    await panel.getByLabel("Payment 1 amount").fill("700");
-    await expect(panel.getByTestId("instruction-saving")).toHaveCount(0);
-    const notes = panel.getByRole("group", { name: "Notes handed over for payment 1" });
-    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
-    await expect(change(panel, 1)).toHaveText("Give change ฿300 (not printed on receipt)");
-    // The edit to ฿800 can't be saved: Confirm is off, and so is the change.
-    await context.setOffline(true);
     await panel.getByLabel("Payment 1 amount").fill("800");
-    await expect(panel.getByTestId("instruction-unsaved")).toBeVisible();
-    await expect(panel.getByRole("button", { name: "Confirm ฿800 cash + ฿400 PromptPay" })).toBeDisabled();
-    await expect(change(panel, 1)).toHaveText("");
-    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
-    // Saved on the retry: the change is for what Confirm sends.
+    await expect(collect(panel, "฿800")).toBeEnabled();
+    await context.setOffline(true);
+    await expect(collect(panel, "฿800")).toBeDisabled();
+    await expect(panel.getByLabel("Payment 1 amount")).toHaveValue("800");
     await context.setOffline(false);
-    await panel.getByRole("button", { name: "Try again" }).click();
-    await expect(panel.getByTestId("instruction-unsaved")).toHaveCount(0);
-    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
-    await expect(change(panel, 1)).toHaveText("Give change ฿200 (not printed on receipt)");
-    await panel.getByRole("button", { name: "Confirm ฿800 cash + ฿400 PromptPay" }).click();
+    await collect(panel, "฿800").click();
+    await panel.getByRole("group", { name: "Notes handed over" }).getByRole("button", { name: "฿1,000", exact: true }).click();
+    await expect(change(panel)).toHaveText("฿200");
+    await panel.getByRole("button", { name: "Confirm · ฿800 cash received" }).click();
+    await panel.getByRole("button", { name: "Charge ฿400", exact: true }).click();
+    await panel.getByRole("button", { name: "Confirm ฿400", exact: true }).click();
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
     const rows = await page.evaluate(() => (window as unknown as { payDesk: { fixtureRows(t: string): Promise<{ method: string; amount: number }[]> } }).payDesk.fixtureRows("orderPayments"));
     expect(rows.map(({ method, amount }) => ({ method, amount }))).toEqual([{ method: "cash", amount: 80_000 }, { method: "promptpay", amount: 40_000 }]);
   });
 
-  test("leaving Cash, or a larger amount, drops the chosen note", async ({ page }) => {
-    const panel = await split(page);
-    const notes = panel.getByRole("group", { name: "Notes handed over for payment 1" });
-    await panel.getByLabel("Payment 1 amount").fill("700");
-    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
-    await expect(change(panel, 1)).toContainText("฿300");
-    const method = panel.getByRole("radiogroup", { name: "Payment 1 method" });
-    await method.getByRole("radio", { name: "Card", exact: true }).click();
-    await method.getByRole("radio", { name: "Cash", exact: true }).click();
-    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
-    await expect(change(panel, 1)).toHaveText("");
-    // ฿1,000 again, then a ฿1,100 part: the note no longer covers it, and stays unpicked after.
-    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
-    await panel.getByLabel("Payment 1 amount").fill("1100");
-    await panel.getByLabel("Payment 1 amount").fill("700");
-    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
-    await expect(change(panel, 1)).toHaveText("");
-  });
-
-  test("the change region is mounted before its first value, and notes wrap at 320 px with 200% text", async ({ page }) => {
+  test("notes and the change stay inside the part at 320 px with 200% text", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await open(page, "/tests/browser/staff-roles.html?role=cashier&scenario=spa");
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
@@ -358,16 +348,17 @@ test.describe("split change rules", () => {
     const panel = page.getByRole("dialog");
     await panel.getByRole("button", { name: "Split payment", exact: true }).click();
     await panel.getByLabel("Payment 1 amount").fill("700");
-    const notes = panel.getByRole("group", { name: "Notes handed over for payment 1" });
-    const part = panel.locator("li").filter({ has: page.getByRole("group", { name: "Notes handed over for payment 1" }) });
+    await collect(panel, "฿700").click();
+    const notes = panel.getByRole("group", { name: "Notes handed over" });
+    const part = panel.locator('[data-testid="split-part"]').filter({ has: page.getByRole("group", { name: "Notes handed over" }) });
     const edge = (await part.boundingBox())!;
     for (const note of await notes.getByRole("button").all()) {
       const box = (await note.boundingBox())!;
       expect.soft(box.x + box.width, "note inside its part").toBeLessThanOrEqual(edge.x + edge.width + 0.5);
     }
-    const status = change(panel, 1);
-    expect(await status.evaluate((el) => getComputedStyle(el).display)).not.toBe("none");
     await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
-    await expect(status).toHaveText("Give change ฿300 (not printed on receipt)");
+    await expect(change(panel)).toHaveText("฿300");
+    const box = (await change(panel).boundingBox())!;
+    expect.soft(box.x + box.width, "change inside its part").toBeLessThanOrEqual(edge.x + edge.width + 0.5);
   });
 });

@@ -11,12 +11,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
+import { resetTillAdmission } from "@/components/checkout/pay-desk-backend";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 /*
- * PR #93 round-1 audit, major 9: the payments cutover leaves staff on the just-paid receipt and
- * asks each till to reload once. Reloading that receipt must acknowledge the till, as opening the
- * checkout workspace does: the receipt reads commerce access (useCommerceAccess acknowledges there).
+ * Staff often reload on the just-paid receipt. The receipt reads commerce access too, so a device that
+ * opens there becomes a till, as it does in the checkout workspace, and the next sale can be paid at once.
  */
 
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
@@ -39,21 +39,23 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
+  localStorage.clear();
+  resetTillAdmission();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-it("reads commerce access on the receipt, so a reloaded till acknowledges from where the cutover leaves staff", async () => {
+it("makes a device that opens on the receipt a till, once", async () => {
   const fixture = await createFixtureBackend();
   const actions = fixture.useActions();
   const { orderId } = await run(actions.addItem({ item: { kind: "extra", name: "Massage", price: 65000 } }));
   await show(fixture, createElement(Probe, { orderId }));
-  await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: 65000, idempotencyKey: "ack-receipt-0001", tenders: [{ method: "card", amount: 65000 }] }));
+  await run(actions.takePayment({ orderId, expectedRevision: view!.order.revision, expectedDue: 65000, idempotencyKey: "ack-receipt-0001", tenders: [{ method: "card", amount: 65000 }] }));
 
-  const getAccess = vi.fn((args: unknown, next: (args: never) => unknown) => next(args as never));
-  fixture.override(api.commerce.settings.getAccess, getAccess as never);
+  const acknowledged: unknown[] = [];
+  fixture.override(api.commerce.tills.acknowledge, ((args: unknown, next: (args: never) => unknown) => { acknowledged.push(args); return next(args as never); }) as never);
   await show(fixture, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
-  await tick();
+  await tick(); await tick();
   expect(document.querySelector('[aria-label="Receipt"]')).not.toBeNull();
-  expect(getAccess).toHaveBeenCalled();
+  expect(acknowledged).toEqual([{ deviceKey: localStorage.getItem("checkout.deviceKey") }]);
 });

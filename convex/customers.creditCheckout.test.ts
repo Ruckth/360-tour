@@ -19,14 +19,13 @@ const record = api.pos.commands.recordPaymentLeg.recordPaymentLeg;
 const settle = api.pos.commands.settleOrder.settlePaymentAttempt;
 const DEVICE = 'test-payment-device-credit';
 const TAB = 'test-payment-tab-credit-aa';
-const { saleSwitches: _switches, paymentsMode: _mode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
+const { saleSwitches: _switches, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
 void _switches;
-void _mode;
 
 afterEach(() => { vi.restoreAllMocks(); });
 
 /**
- * Checkout on the new payments (attempts), one till acknowledged, with the `credit` switch as given.
+ * Checkout with one till acknowledged, with the `credit` switch as given.
  * The owner works the till; amounts are satang.
  */
 async function setup(credit: 'off' | 'everyone' = 'everyone') {
@@ -34,11 +33,11 @@ async function setup(credit: 'off' | 'everyone' = 'everyone') {
   const owner = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'owner', name: 'Desk Owner' });
   const branchId = await t.run(ctx => seedTestBranch(ctx));
   await t.run(ctx => ctx.db.insert('commerceSettings', {
-    key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts',
+    key: 'default', ...resolveCommerceSettings(null),
     saleSwitches: { products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off', ...(credit === 'off' ? {} : { credit }) },
   }));
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: DEVICE, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey: DEVICE, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey: DEVICE });
+  const load = { tillId, deviceKey: DEVICE };
   const create = (name: string) => owner.mutation(api.pos.customers.createCustomer, { name });
   let keys = 0;
   /** A new order for the payer with one extra (`price` satang, `qty` of them). */

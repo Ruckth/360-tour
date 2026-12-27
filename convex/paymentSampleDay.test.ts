@@ -37,7 +37,7 @@ async function openDesk() {
   const seeded = await t.run(async ctx => {
     const branchId = await seedTestBranch(ctx);
     await ctx.db.insert('commerceSettings', {
-      key: 'default', ...settings, paymentsMode: 'attempts',
+      key: 'default', ...settings,
       saleSwitches: { products: 'everyone', vouchers: 'everyone', sessionPackages: 'everyone', mixedPackages: 'everyone', memberships: 'everyone', credit: 'everyone' },
     });
     const service = (name: string, price: number) => ctx.db.insert('services', {
@@ -81,7 +81,7 @@ async function openDesk() {
   });
   const tills = {} as Record<keyof typeof TILLS, Id<'tills'>>;
   for (const [name, deviceKey] of Object.entries(TILLS) as [keyof typeof TILLS, string][]) {
-    tills[name] = (await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 })).tillId;
+    tills[name] = (await owner.mutation(api.commerce.tills.acknowledge, { deviceKey })).tillId;
   }
   return { t, owner, ...seeded, tills };
 }
@@ -98,7 +98,7 @@ function till(desk: Desk) {
   const view = async (orderId: Id<'orders'>) => (await owner.query(api.pos.orders.getOrder, { orderId }))!;
   const at = (name: keyof typeof TILLS) => ({
     tillId: tills[name], tabKey: `sample-day-tab-of-till-${name}`,
-    load: { tillId: tills[name], deviceKey: TILLS[name], loadedMode: 'attempts' as const, loadedRevision: 0 },
+    load: { tillId: tills[name], deviceKey: TILLS[name] },
   });
   const revisionOf = async (customerId: Id<'customers'>) => (await t.run(ctx => ctx.db.get(customerId)))!.revision ?? 0;
 

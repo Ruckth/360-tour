@@ -10,6 +10,7 @@ import type { DisplayOrderState } from 'convex/shared/displayTypes';
 import { IntlProvider } from "use-intl";
 import { createElement, useState, type ComponentProps, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { withCommerceMessages } from "../support/commerce-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../messages/display/en.json";
 import type { OrderId, OrderView } from "@/components/checkout/types";
@@ -82,7 +83,7 @@ async function readOrder(backend: CheckoutFixture, orderId: OrderId) {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -161,12 +162,12 @@ describe("adding a coupon at checkout", () => {
     expect(apply).not.toHaveBeenCalled();
 
     await enter(`${window.location.origin}/f`);
-    expect(apply).toHaveBeenLastCalledWith({ orderId, slug: "f" });
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ orderId, slug: "f" }));
     expect(panel().textContent).toContain("This link has no active offer.");
 
     // A scanner types the poster QR's URL and Enter.
     await enter(`${window.location.origin}/q1`);
-    expect(apply).toHaveBeenLastCalledWith({ orderId, slug: "q1" });
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ orderId, slug: "q1" }));
     expect(panel().querySelector('[data-testid="order-coupon"]')?.textContent).toContain("DCNT-SPA-500");
   });
 
@@ -277,15 +278,13 @@ describe("a coupon that no longer fits", () => {
 describe("paying with a coupon", () => {
   async function payByCard(fixture: Fixture, orderId: OrderId) {
     await show(fixture, orderId);
+    // Card is the payment: the server checks the coupon before it shows what to charge.
     await click(button("Card"));
-    const confirm = await vi.waitFor(async () => {
+    await vi.waitFor(async () => {
       await settle();
-      const tender = button(/^Confirm ฿[\d,.]+ card$/);
-      expect(tender).toBeDefined();
-      return tender;
+      expect(panel().querySelector('[data-testid="pay-coupon-problem"]')).not.toBeNull();
     });
-    await click(confirm);
-    await settle();
+    expect(panel().querySelector('[data-testid="pay-instruction"]')).toBeNull();
   }
 
   it("refuses a coupon sold out at payment, records no payment, and offers a re-check or removal", async () => {
@@ -300,7 +299,7 @@ describe("paying with a coupon", () => {
     expect(alert.textContent).toContain("Payment not recorded.");
     expect(alert.textContent).not.toContain("Nothing was charged");
     expect(alert.textContent).toContain("This coupon has no uses left.");
-    expect(button("Retry payment")).toBeUndefined();
+    expect(button("Retry")).toBeUndefined();
     expect((await readOrder(fixture, orderId)).order.state).toBe("unpaid");
 
     await click(button(/Check coupon again/, alert));
@@ -339,9 +338,11 @@ describe("paying with a coupon", () => {
     const { orderId } = await spaOrder(fixture);
     await write(fixture.useActions().applyOrderCoupon({ orderId, code: "DCNT-SPA-500" }));
     await show(fixture, orderId);
+    expect(panel().querySelector('[data-testid="order-coupon-total"]')?.textContent).toContain("Coupon DCNT-SPA-500-฿500");
     await click(button("Card"));
-    expect(panel().textContent).toContain("Includes coupon DCNT-SPA-500 · -฿500");
-    await click(button("Confirm ฿1,750 card"));
+    await vi.waitFor(async () => { await settle(); expect(button("Confirm ฿1,750")).toBeDefined(); });
+    expect(panel().querySelector('[data-testid="pay-instruction"]')?.textContent).toContain("฿1,750");
+    await click(button("Confirm ฿1,750"));
     await settle();
     const view = await readOrder(fixture, orderId);
     expect(view.order.state).toBe("paid");
@@ -354,7 +355,7 @@ describe("receipts with a coupon", () => {
     const fixture = await createFixtureBackend();
     const { orderId } = await spaOrder(fixture);
     const applied = await write(fixture.useActions().applyOrderCoupon({ orderId, code: "DCNT-SPA-500" }));
-    await write(fixture.useActions().settleOrder({ orderId, expectedRevision: applied.revision, expectedDue: 175000, idempotencyKey: "coupon-receipt", tenders: [{ method: "cash", amount: 175000, received: 200000 }] }));
+    await write(fixture.useActions().takePayment({ orderId, expectedRevision: applied.revision, expectedDue: 175000, idempotencyKey: "coupon-receipt", tenders: [{ method: "cash", amount: 175000, received: 200000 }] }));
     return { fixture, orderId, view: await readOrder(fixture, orderId) };
   }
 

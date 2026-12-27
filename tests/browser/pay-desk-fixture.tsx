@@ -1,5 +1,6 @@
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { api } from "convex/_generated/api";
+import { resolveCommerceSettings } from "convex/commerce/validators";
 import { getFunctionName } from "convex/server";
 import { registerFixtureFunctions } from "./convex-mock";
 import type { Id } from "convex/_generated/dataModel";
@@ -19,8 +20,6 @@ import "@/app.css";
 /*
  * The real checkout on the fixture database with the pay desk wired as in production. The
  * database survives page reloads in this tab, so reload and resume can be checked for real.
- *   mode=attempts|direct   payments mode at first load (direct by default)
- *   paused=1               checkout paused for update (direct only)
  *   scenario=              tea (฿1,200) · big (฿3,000 + ฿2,000) · room (a dense stay with a room-bill tote)
  *                          · tote (a ฿1,900 product sale; shortage=1 tests physical availability review)
  *                          · stay (Anna's Lagoon Pool Villa balance, the guest has an email: the booking confirmation choice)
@@ -47,7 +46,7 @@ Object.assign(window, { productSales });
 
 async function seed(): Promise<OrderId | null> {
   const actions = backend.useActions();
-  await backend.setCommerceSettings({ paymentsMode: params.get("mode") === "attempts" ? "attempts" : "direct", ...(params.get("paused") ? { paused: true } : {}) });
+  await backend.insertFixtureRows([{ alias: "fxsettings01", table: "commerceSettings", fields: { key: "default", ...resolveCommerceSettings(null) } }]);
   if (rangedProducts) {
     const branch = (await backend.fixtureRows("branches")).find(row => row.key === "koh-samui");
     if (!branch) throw new Error("The pay-desk fixture needs its seeded Koh Samui branch.");
@@ -136,7 +135,6 @@ if (initialOrder) sessionStorage.setItem(ORDER_KEY, initialOrder);
 if (role === "cashier") await backend.setStaff(staff);
 
 if (rangedProducts) {
-  const branches = await backend.readFixtureQuery(api.pos.retail.branches, {});
   const branchId = (await backend.fixtureRows("branches")).find(row => row.key === "koh-samui")?._id as Id<"branches"> | undefined;
   if (!branchId) throw new Error("The pay-desk fixture needs its seeded Koh Samui branch.");
   const products = await backend.readFixtureQuery(api.pos.retail.browse, {
@@ -144,7 +142,6 @@ if (rangedProducts) {
   });
   registerFixtureFunctions({
     queries: {
-      [getFunctionName(api.pos.retail.branches)]: () => branches,
       [getFunctionName(api.pos.retail.browse)]: () => products.page,
     },
     mutations: {

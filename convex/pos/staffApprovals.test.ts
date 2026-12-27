@@ -16,12 +16,13 @@ import { sha256 } from '../shared/displayTokens';
 import { APPROVAL_TTL_MS } from '../shared/staffTypes';
 import { insertFixture } from '../testing/completeFixture.test-support';
 import { encodeReturnApprovalReview, requesterFingerprint, returnApprovalCheckpoint, rulesFingerprint } from './private/staffApprovalState';
+import { takePayment } from '../testing/takePayment.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.parse('2026-11-19T04:00:00Z');
 const approvals = api.pos.staffApprovals;
 const firstPage = { paginationOpts: { numItems: 20, cursor: null } } as const;
-const { saleSwitches, paymentsMode, revision, ...terms } = resolveCommerceSettings(null);
+const { saleSwitches, revision, ...terms } = resolveCommerceSettings(null);
 type ReturnRequest = Extract<Doc<'staffApprovalRequests'>, { kind: 'returnItems' }>;
 type AdjustmentRequest = Extract<Doc<'staffApprovalRequests'>, { kind: 'adjustment' }>;
 
@@ -116,7 +117,7 @@ it('pages both request shapes at 500 pending while another till pays, reading no
   const ranges = vi.spyOn(ReadBudget.prototype, 'range');
   const [first, payment] = await Promise.all([
     s.manager.query(approvals.pendingPage, firstPage),
-    s.cashier.mutation(api.pos.commands.settleOrder.settleOrder, {
+    takePayment(s.cashier, {
       orderId: sale.orderId, expectedDue: 30000, expectedRevision: view!.order.revision,
       idempotencyKey: 'other-till-payment', tenders: [{ method: 'cash', amount: 30000 }],
     }),
@@ -124,10 +125,11 @@ it('pages both request shapes at 500 pending while another till pays, reading no
   expect(payment.replayed).toBe(false);
   expect(first.page).toHaveLength(20);
   expect(new Set(first.page.map(row => row.kind))).toEqual(new Set(['discount', 'adjustment', 'returnItems']));
-  // The concurrent fixed service sale rechecks the current pricing mode before it can take money.
+  // The concurrent fixed service sale rechecks the current pricing mode when it starts and when it instructs its part.
   const saleReads = reads.mock.calls.filter(([row]) => row && typeof row === 'object' && '_id' in row && row._id === serviceId);
-  expect(saleReads).toHaveLength(1);
-  expect(reads.mock.calls.length - saleReads.length).toBe(21); // Requests plus one shared cashier-rule read.
+  expect(saleReads).toHaveLength(2);
+  // The page itself reads its 20 requests and nothing of what they ask for (the pages below count every read).
+  expect(reads.mock.calls.filter(([row]) => row && typeof row === 'object' && 'requesterTokenIdentifier' in row)).toHaveLength(20);
   expect(reads.mock.calls.map(([row]) => row)).toEqual(expect.arrayContaining([
     expect.objectContaining({ kind: 'adjustment' }), expect.objectContaining({ kind: 'returnItems' }),
   ]));
@@ -266,7 +268,7 @@ it('keeps owner-only settings out of manager views', async () => {
   const s = await setup();
   const requestId = await s.t.run(async ctx => {
     const target = { targetType: 'settings' as const, targetId: await ctx.db.insert('commerceSettings', {
-      key: 'default', ...terms, saleSwitches, paymentsMode, revision,
+      key: 'default', ...terms, saleSwitches, revision,
     }) };
     return await ctx.db.insert('staffApprovalRequests', {
       ...s.adjustmentRequest,

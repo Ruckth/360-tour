@@ -44,7 +44,7 @@ async function fixture(initialQuantity: number, { tracked = false } = {}) {
     const variantId = await variant('Natural', 'HAT-N');
     const otherVariantId = await variant('Black', 'HAT-B');
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     const lotReceipt = tracked ? { code: '2026-A', expiresAt: Date.now() + 30 * 86_400_000 } : undefined;
     if (tracked) await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: Date.now() });
     if (initialQuantity) {
@@ -53,8 +53,8 @@ async function fixture(initialQuantity: number, { tracked = false } = {}) {
     }
     return { branchId, variantId, otherVariantId };
   });
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+  const load = { tillId, deviceKey };
   return { t, owner, ...data, tillId, load };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;

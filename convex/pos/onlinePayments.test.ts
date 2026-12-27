@@ -12,6 +12,7 @@ import {
 } from './private/onlinePayment';
 import { finishPaidOrder, type PaymentActor } from './private/finalizeOrderPayment';
 import { issueGuestPayGrant, payTokenHash } from './guestPay';
+import { takePayment } from '../testing/takePayment.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const CARD: GuestPayChoice = { method: 'card', providerId: 'stripe', mode: 'hosted' };
@@ -72,7 +73,7 @@ it('locks the bill against staff edits, direct settlement and discard while a gu
   const order = (await t.run(ctx => ctx.db.get(orderId)))!;
   await expect(owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Cake', price: 1000 } }))
     .rejects.toThrow(/paying this bill online/);
-  await expect(owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+  await expect(takePayment(owner, {
     orderId, idempotencyKey: 'desk-settle-1', expectedRevision: order.revision, expectedDue: 60000, tenders: [{ method: 'cash', amount: 60000 }],
   })).rejects.toThrow(/paying this bill online/);
   await expect(owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId, reason: 'Guest left', expectedRevision: order.revision, idempotencyKey: 'discard-online-1' }))

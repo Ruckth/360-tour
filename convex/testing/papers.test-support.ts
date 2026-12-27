@@ -3,6 +3,7 @@ import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { NOON, visitWorld } from './customerVisit.test-support';
+import { takePayment } from './takePayment.test-support';
 
 /** An invented tax ID with a right last digit. */
 export const TAX_ID = '0105561000003';
@@ -42,7 +43,7 @@ export async function papersWorld(modules: Record<string, () => Promise<unknown>
   const order = (orderId: Id<'orders'>) => t.run(async ctx => (await ctx.db.get(orderId))!);
   const pay = async (orderId: Id<'orders'>, more: { received?: number; idempotencyKey?: string } = {}) => {
     const row = await order(orderId), payer = row.customerId ? await t.run(ctx => ctx.db.get(row.customerId!)) : null;
-    await owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: more.idempotencyKey ?? key(), expectedDue: row.due, expectedRevision: row.revision!, notifyGuest: false, ...(payer ? { expectedCustomerRevision: payer.revision ?? 0 } : {}), tenders: [{ method: 'cash', amount: row.due, ...(more.received ? { received: more.received } : {}) }] });
+    await takePayment(owner, { orderId, idempotencyKey: more.idempotencyKey ?? key(), expectedDue: row.due, expectedRevision: row.revision!, notifyGuest: false, ...(payer ? { expectedCustomerRevision: payer.revision ?? 0 } : {}), tenders: [{ method: 'cash', amount: row.due, ...(more.received ? { received: more.received } : {}) }] });
     return t.run(async ctx => (await ctx.db.query('receiptSnapshots').withIndex('by_orderId', q => q.eq('orderId', orderId)).first())!._id);
   };
   const refund = async (orderId: Id<'orders'>, amount: number, line = 0) => {

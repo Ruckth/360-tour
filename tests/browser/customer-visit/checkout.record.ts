@@ -47,7 +47,7 @@ for (const size of ["phone", "desktop"] as const) {
       const context = await browser.newContext({ viewport: size === "phone" ? VIEWPORTS.phone : { width: 1440, height: 900 }, hasTouch: size === "phone", isMobile: size === "phone" });
       const page = await context.newPage();
       await page.addInitScript(WATCH);
-      await page.goto(`/tests/browser/pay-desk.html?mode=attempts&scenario=${scenario}&net=${NET}`);
+      await page.goto(`/tests/browser/pay-desk.html?scenario=${scenario}&net=${NET}`);
       if (scenario === "tea" && size === "phone") await page.getByRole("button", { name: /open the order/ }).tap({ timeout: 60_000 });
       await measure(page, size, `${what}, first time on this device`, [...wants]);
       await page.reload();
@@ -62,10 +62,10 @@ for (const size of ["phone", "desktop"] as const) {
     const page = await context.newPage();
     let shots = 0;
     const shot = async (label: string) => { await page.waitForTimeout(500); await page.screenshot({ path: path.join(OUT, `${size}-${String(++shots).padStart(2, "0")}-${label}.png`) }); };
-    const open = async (query: string) => { await page.goto(`/tests/browser/pay-desk.html?mode=attempts&${query}`); await page.locator("[data-fixture-ready]").waitFor(); };
+    const open = async (query: string) => { await page.goto(`/tests/browser/pay-desk.html?${query}`); await page.locator("[data-fixture-ready]").waitFor(); };
     const order = async () => { if (size === "phone") await page.getByRole("button", { name: /open the order/ }).tap(); return size === "phone" ? page.getByRole("dialog") : page.getByRole("complementary", { name: "Order", exact: true }); };
     // What the till shows two answers in, over the slow line.
-    await page.goto(`/tests/browser/pay-desk.html?mode=attempts&scenario=shop&net=1500`);
+    await page.goto(`/tests/browser/pay-desk.html?scenario=shop&net=1500`);
     await page.waitForFunction(() => window.fixtureReads?.length > 0);
     await page.waitForTimeout(3_600);
     await shot("opening-after-two-answers");
@@ -80,25 +80,32 @@ for (const size of ["phone", "desktop"] as const) {
     await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeEnabled();
     await shot("bill");
     await panel.getByRole("button", { name: /^Cash/ }).first().click();
+    await expect(panel.getByRole("textbox").first()).toBeVisible();
     await shot("cash");
-    await page.reload();
-    await page.locator("[data-fixture-ready]").waitFor();
+    await page.evaluate(() => sessionStorage.clear());
+    await open("scenario=tea");
     panel = await order();
-    await panel.getByRole("button", { name: "Split", exact: true }).click();
+    await panel.getByRole("button", { name: "Split payment", exact: true }).click();
     await shot("split");
     await page.evaluate(() => sessionStorage.clear());
     await open("scenario=tea");
     panel = await order();
     await panel.getByRole("button", { name: "Card", exact: true }).click();
+    await expect(panel.getByRole("button", { name: /^(Confirm|Taken)/ }).first()).toBeVisible();
     await shot("card");
     await panel.getByRole("button", { name: /^(Confirm|Taken)/ }).first().click();
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
     await shot("receipt");
-    for (const role of ["owner", "manager"]) {
-      await page.goto(`/tests/browser/checkout-rules.html?role=${role}&stage=ready`);
-      await expect(page.getByTestId("payments-cutover").or(page.getByTestId("checkout-tills"))).toBeVisible();
+    await context.close();
+  });
+  test(`${size}: settings`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: size === "phone" ? VIEWPORTS.phone : { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    for (const [index, role] of ["owner", "manager"].entries()) {
+      await page.goto(`/tests/browser/checkout-rules.html?path=/admin/settings&tab=checkoutRules&role=${role}`);
+      await expect(page.getByTestId("checkout-tills")).toBeVisible();
       await page.waitForTimeout(500);
-      await page.screenshot({ path: path.join(OUT, `${size}-${String(++shots).padStart(2, "0")}-settings-${role}.png`), fullPage: true });
+      await page.getByTestId("checkout-rules").screenshot({ path: path.join(OUT, `${size}-0${8 + index}-settings-${role}.png`) });
     }
     await context.close();
   });

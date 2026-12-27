@@ -102,7 +102,7 @@ async function seedCheckout(): Promise<{ orderId: OrderId | null; receipt: boole
   const actions = backend.useActions();
   if (scenario === "order-lookup") {
     const { orderId } = await actions.addItem({ item: service(1) });
-    await actions.settleOrder({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: "browser-order-lookup", tenders: [{ method: "cash", amount: 120000 }] });
+    await actions.takePayment({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: "browser-order-lookup", tenders: [{ method: "cash", amount: 120000 }] });
     const now = Date.now();
     const older = now - 2 * 86_400_000;
     await backend.patchFixtureRow("orders", orderId, { paidAt: older, paymentEffectiveAt: older, updatedAt: older });
@@ -124,7 +124,7 @@ async function seedCheckout(): Promise<{ orderId: OrderId | null; receipt: boole
     spaLineId = lineId;
     spaOrderId = orderId;
     if (scenario === "paid") {
-      await actions.settleOrder({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: "browser-staff-paid", tenders: [{ method: "cash", amount: 120000 }] });
+      await actions.takePayment({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: "browser-staff-paid", tenders: [{ method: "cash", amount: 120000 }] });
       return { orderId, receipt: true };
     }
     return { orderId, receipt: false };
@@ -137,7 +137,7 @@ async function seedCheckout(): Promise<{ orderId: OrderId | null; receipt: boole
       await actions.attach({ orderId: massage.orderId, appointmentId: "fxappt000002" as Id<"appointments"> });
       due += 160000;
     }
-    await actions.settleOrder({ orderId: massage.orderId, expectedRevision: params.get("attached") === "1" ? 3 : 2, expectedDue: due, idempotencyKey: "browser-refund-paid", tenders: [{ method: "card", amount: due }] });
+    await actions.takePayment({ orderId: massage.orderId, expectedRevision: params.get("attached") === "1" ? 3 : 2, expectedDue: due, idempotencyKey: "browser-refund-paid", tenders: [{ method: "card", amount: due }] });
     if (scenario === "refund-pending") {
       await backend.setStaff({ role: "cashier", email: EMAILS.cashier, rules: serverRules });
       await backend.seedApproval({
@@ -200,10 +200,7 @@ declare global {
       loseNextRefundResponse: () => void;
       lineId: (name: string) => string | undefined;
       refundFromAnotherTill: (lineName: string, satang: number) => Promise<void>;
-      holdNextPayment: () => void;
-      finishPayment: (loseAnswer?: boolean) => void;
-      paymentAttempts: () => string[];
-      /** The tenders each settleOrder call sent, in order. */
+      /** The parts each payment planned as it started, in order. */
       settledTenders: () => unknown[][];
       /** The orderPayments rows the database holds. */
       payments: () => Promise<Record<string, unknown>[]>;
@@ -227,23 +224,9 @@ backend.intercept(api.pos.commands.updateLine.updateLine, async (args, next) => 
   }
   return next(args);
 });
-let holdPayment = false;
-let finishPayment: ((loseAnswer?: boolean) => void) | undefined;
-const paymentAttempts: string[] = [];
 const settledTenders: unknown[][] = [];
-backend.intercept(api.pos.commands.settleOrder.settleOrder, async (args, next) => {
-  paymentAttempts.push(args.idempotencyKey);
-  settledTenders.push(args.tenders);
-  if (holdPayment) {
-    holdPayment = false;
-    await new Promise<void>((resolve, reject) => {
-      finishPayment = (loseAnswer) => {
-        finishPayment = undefined;
-        if (loseAnswer) reject(new Error("Payment answer lost"));
-        else resolve();
-      };
-    });
-  }
+backend.intercept(api.pos.commands.startPaymentAttempt.startPaymentAttempt, (args, next) => {
+  settledTenders.push(args.legs.map(({ method, amount }) => ({ method, amount })));
   return next(args);
 });
 window.fixture = {
@@ -257,9 +240,6 @@ window.fixture = {
   loseNextRefundResponse: () => backend.loseNextRefundResponse(),
   lineId: (name) => document.querySelector<HTMLElement>(`[data-refund-trigger][aria-label="Refund ${name}"]`)?.dataset.refundTrigger,
   refundFromAnotherTill: (lineName, satang) => backend.refundFromAnotherTill(lineName, satang),
-  holdNextPayment: () => { holdPayment = true; },
-  finishPayment: (loseAnswer) => { if (!finishPayment) throw new Error("No payment is waiting"); finishPayment(loseAnswer); },
-  paymentAttempts: () => paymentAttempts,
   settledTenders: () => settledTenders,
   payments: () => backend.fixtureRows("orderPayments"),
   holdNextDiscountWrite: () => { holdDiscount = true; },

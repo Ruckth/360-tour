@@ -12,6 +12,7 @@ import { PAID_SHOWN_MS } from './shared/displayTypes';
 import { randomSecret, sha256 } from './shared/displayTokens';
 import { DAY_MS } from './shared/time';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const HERE = 'checkout-here-0001';
@@ -39,7 +40,7 @@ async function setup() {
 	const view = async (orderId: Id<'orders'>) => (await admin.query(api.pos.orders.getOrder, { orderId }))!;
 	const settle = async (orderId: Id<'orders'>) => {
 		const { order, totals, customer } = await view(orderId);
-		await admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		await takePayment(admin, {
 			orderId, idempotencyKey: `attempt-${orderId}`, expectedDue: totals.due, expectedRevision: order.revision,
 			...(customer && 'revision' in customer && typeof customer.revision === 'number' ? { expectedCustomerRevision: customer.revision } : {}),
 			tenders: [{ method: 'cash', amount: totals.due }]
