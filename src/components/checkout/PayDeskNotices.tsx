@@ -6,13 +6,12 @@ import type { OrderId, OrderView } from "./types";
 import type { PayMode } from "./pay-desk";
 import { hasGoods, reviewedCustomers, todayBusinessDate } from "./pay-desk-rules";
 import { payCopy } from "./pay-desk-copy";
-import { CheckoutPaused, ConnectionNotice, PaymentLock, ProblemNotice, TillReload, payProblem, type Problem } from "./PayRecovery";
+import { ConnectionNotice, PaymentLock, ProblemNotice, TillReload, payProblem, type Problem } from "./PayRecovery";
 import { usePayActions, usePaymentAttempt } from "./pay-desk-backend";
 
 /*
- * What the order panel shows in place of its pay buttons outside the direct flow: the payment
- * lock, the checkout pause and the reload screen, and the ฿0 close as a keyed attempt. Loaded
- * only when one of them applies, so the direct checkout carries none of it.
+ * What the order panel shows in place of its pay buttons: the payment lock and the reload screen,
+ * and the ฿0 close as a keyed attempt. Loaded only when one of them applies.
  */
 
 const { t, money } = payCopy;
@@ -21,32 +20,22 @@ const { t, money } = payCopy;
  * This till's own payment reopens where it was as soon as the order shows (after a reload, or the
  * phone sheet reopening); another till's shows who is taking it.
  */
-export function OrderPayNotice({ view, mode, onResume, autoResume, onCheckPrevious }: {
+export function OrderPayNotice({ view, mode, onResume, autoResume }: {
   view: OrderView; mode: PayMode; onResume: () => void; autoResume: boolean;
-  /** During the pause: reopen a direct panel this cashier left, to record money it may have taken. */
-  onCheckPrevious?: () => void;
 }) {
   const active = view.paymentAttempt?._id;
   const attempt = usePaymentAttempt(active ? view.order._id : null, active);
   const resumed = useRef<string | null>(null);
   // Only money in flight reopens by itself: leaving a panel with nothing taken releases the order.
-  const mine = Boolean(active && attempt?.mine && mode === "attempts" &&
+  const mine = Boolean(active && attempt?.mine && mode === "ready" &&
     (attempt.status !== "collecting" || attempt.legs.some((leg) => leg.state !== "planned" && leg.state !== "declined")));
   useEffect(() => {
     if (!mine || !autoResume || resumed.current === active) return;
     resumed.current = active ?? null;
     onResume();
   }, [mine, autoResume, active, onResume]);
-  if (active && mode === "attempts") return <PaymentLock view={view} attempt={attempt} onResume={onResume} />;
-  if (mode === "paused") {
-    return (
-      <div className="grid gap-2">
-        <CheckoutPaused />
-        {onCheckPrevious ? <Button variant="outline" className="h-12 bg-transparent" data-pay-return onClick={onCheckPrevious}>{t("pay.checkPreviousPayment")}</Button> : null}
-      </div>
-    );
-  }
-  if (mode === "reload" || active) return <TillReload />;
+  if (active && mode === "ready") return <PaymentLock view={view} attempt={attempt} onResume={onResume} />;
+  if (mode === "reload" || mode === "retired") return <TillReload retired={mode === "retired"} />;
   return <div className="grid h-14 place-items-center"><Spinner /></div>;
 }
 
@@ -59,7 +48,7 @@ export function CloseWithAttempt({ view, disabled, onPaid, onReview, mode }: { v
   const key = useRef<{ key: string; revision: number } | null>(null);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
-  if (mode === "reload") return <TillReload />;
+  if (mode === "reload" || mode === "retired") return <TillReload retired={mode === "retired"} />;
   if (mode === "loading") return <Button className="h-12 w-full rounded-xl" disabled><Spinner className="text-current" /></Button>;
   if (hasGoods(view)) {
     return <Button className="h-12 w-full rounded-xl" data-testid="close-nothing-due-stock" disabled={disabled} onClick={onReview}>{t("pay.closeNothingDue", { amount: money(0) })}</Button>;

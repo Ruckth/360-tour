@@ -152,9 +152,11 @@ it('says when more messages are held than it lists, and shows those once the fir
 		});
 	});
 	const list = async () => { const { held, more } = await admin.query(desk.problems, { seenOn }); return [held.length, more]; };
-	expect(await list()).toEqual([100, { failed: false, unsure: false, stuck: false, held: true }]);
+	expect(await list()).toEqual([50, { failed: false, unsure: false, stuck: false, held: true }]);
 	await admin.mutation(desk.decideHeld, { ids: (await jobs()).slice(0, 50).map((job) => job._id), send: false });
-	expect(await list()).toEqual([55, { failed: false, unsure: false, stuck: false, held: false }]);
+	expect(await list()).toEqual([50, { failed: false, unsure: false, stuck: false, held: true }]);
+	await admin.mutation(desk.decideHeld, { ids: (await jobs()).slice(50, 100).map((job) => job._id), send: false });
+	expect(await list()).toEqual([5, { failed: false, unsure: false, stuck: false, held: false }]);
 });
 
 describe('a test message', () => {

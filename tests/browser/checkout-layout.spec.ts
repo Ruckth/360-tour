@@ -65,7 +65,7 @@ test("360px cash receipt shows the change without opening the preview", async ({
   await page.getByTestId("bar-cash").click();
   const sheet = page.getByRole("dialog");
   await sheet.getByLabel("Cash received").fill("1500");
-  await sheet.getByRole("button", { name: /^Confirm cash · ฿1,500 received/ }).click();
+  await sheet.getByRole("button", { name: "Confirm · ฿1,200 cash received" }).click();
   const change = page.getByTestId("receipt-change");
   await expect(change).toHaveText("Cash received ฿1,500 · Change due ฿300");
   await expect(change).toBeInViewport();
@@ -202,44 +202,48 @@ test.describe("order panel under enlarged text (RA-01)", () => {
     const sheet = await openOrderSheet(page);
     await setRootFont(page, ENLARGED);
 
-    await sheet.getByRole("button", { name: /^Cash(?: ฿[\d,.]+)?$/, exact: true }).click();
-    await sheet.getByRole("button", { name: "Edit payment time" }).click();
+    await sheet.getByRole("button", { name: "Split payment", exact: true }).click();
+    // The tender row stays on top of the panel; the payment date opens below it.
+    const tenders = sheet.getByRole("group", { name: "Take payment by" });
+    for (const label of TENDERS) await expectReachable(page, tenders.getByRole("button", { name: label, exact: true }), label);
+    await sheet.getByRole("button", { name: "Change date" }).click();
     await expectReachable(page, sheet.getByLabel("Money received date · Bangkok time"), "payment business date");
-    await expectReachable(page, sheet.getByLabel("Money received time · Bangkok time"), "payment business time");
     const paymentWidth = await sheet.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
     expect.soft(paymentWidth.scroll, "payment sheet has no horizontal overflow").toBeLessThanOrEqual(paymentWidth.client + 1);
-    // The tender row stays on top of the panel and does Back's job.
-    for (const label of TENDERS) await expectReachable(page, sheet.getByRole("button", { name: label === "Cash" ? /^Cash(?: ฿[\d,.]+)?$/ : label, exact: true }), label);
-    const notes = sheet.getByRole("group", { name: "Notes handed over" }).getByRole("button");
-    await expect(notes).toHaveCount(3);
-    for (const index of [0, 1, 2]) await expectReachable(page, notes.nth(index), `note chip ${index + 1}`);
-    await expectReachable(page, sheet.getByRole("button", { name: /^Confirm cash · ฿[\d,.]+ received · no change$/ }), "Confirm cash");
-    await expectReachable(page, sheet.getByLabel("Cash received"), "Cash received");
-    const confirm = await sheet.getByRole("button", { name: /^Confirm cash · ฿[\d,.]+ received/ }).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-    expect.soft(confirm.scroll, "the money button's label wraps inside it").toBeLessThanOrEqual(confirm.client + 1);
-    await shot(page, "pay-cash-text200");
-
-    await sheet.getByRole("button", { name: "Split payment", exact: true }).click();
-    const controls = [
-      sheet.getByRole("radiogroup", { name: "Payment 1 method" }).getByRole("radio", { name: /^Cash(?: ฿[\d,.]+)?$/, exact: true }),
-      sheet.getByRole("radiogroup", { name: "Payment 1 method" }).getByRole("radio", { name: "Transfer", exact: true }),
-      sheet.getByLabel("Payment 1 amount"),
-      sheet.getByRole("radiogroup", { name: "Payment 2 method" }).getByRole("radio", { name: "Card", exact: true }),
-      sheet.getByLabel("Payment 2 amount"),
-      sheet.getByRole("button", { name: "Add payment" }),
-      sheet.getByRole("button", { name: "Confirm split" }),
-    ];
-    for (const [index, control] of controls.entries()) await expectReachable(page, control, `split control ${index + 1}`);
-    const boxes = await boxesOf(controls.slice(0, 3));
-    for (let i = 0; i < 3; i += 1) {
-      for (let j = i + 1; j < 3; j += 1) expect.soft(overlaps(boxes[i], boxes[j]), `split row controls ${i + 1} and ${j + 1}`).toBe(false);
-    }
-    // The summary appears once every payment has an amount.
+    // The summary appears, and a part can be collected, once every payment has an amount.
     await sheet.getByLabel("Payment 1 amount").fill("500");
     await expect(sheet.getByTestId("split-remaining")).toContainText(/Covered · ฿[\d,.]+ in 2 payments/);
+    const controls = [
+      sheet.getByRole("radiogroup", { name: "Payment 1 method" }).getByRole("radio", { name: "Cash", exact: true }),
+      sheet.getByRole("radiogroup", { name: "Payment 1 method" }).getByRole("radio", { name: "Transfer", exact: true }),
+      sheet.getByLabel("Payment 1 amount"),
+      sheet.getByRole("button", { name: "Collect ฿500", exact: true }),
+      sheet.getByRole("radiogroup", { name: "Payment 2 method" }).getByRole("radio", { name: "Card", exact: true }),
+      sheet.getByLabel("Payment 2 amount"),
+      sheet.getByRole("button", { name: /^Charge ฿[\d,.]+$/ }),
+      sheet.getByRole("button", { name: "Add payment" }),
+    ];
+    for (const [index, control] of controls.entries()) await expectReachable(page, control, `split control ${index + 1}`);
+    await controls[2].scrollIntoViewIfNeeded();
+    const boxes = await boxesOf(controls.slice(0, 4));
+    for (let i = 0; i < 4; i += 1) {
+      for (let j = i + 1; j < 4; j += 1) expect.soft(overlaps(boxes[i], boxes[j]), `split row controls ${i + 1} and ${j + 1}`).toBe(false);
+    }
     const amount = await sheet.getByLabel("Payment 1 amount").boundingBox();
     expect.soft(amount!.width, "amount field keeps room to type").toBeGreaterThanOrEqual(96);
     await shot(page, "pay-split-text200");
+
+    await tenders.getByRole("button", { name: "Cash", exact: true }).click();
+    const notes = sheet.getByRole("group", { name: "Notes handed over" }).getByRole("button");
+    await expect(notes).toHaveCount(3);
+    for (const index of [0, 1, 2]) await expectReachable(page, notes.nth(index), `note chip ${index + 1}`);
+    await expectReachable(page, sheet.getByLabel("Cash received"), "Cash received");
+    const confirm = sheet.getByRole("button", { name: /^Confirm · ฿[\d,.]+ cash received$/ });
+    await expectReachable(page, confirm, "Confirm cash");
+    await expectReachable(page, sheet.getByRole("button", { name: "Not taken", exact: true }), "Not taken");
+    const label = await confirm.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect.soft(label.scroll, "the money button's label wraps inside it").toBeLessThanOrEqual(label.client + 1);
+    await shot(page, "pay-cash-text200");
   });
 });
 
@@ -252,7 +256,7 @@ test("phone cash entry and confirmation stay visible above a reduced keyboard vi
   await page.setViewportSize({ width: 360, height: 464 });
   await input.fill("1200");
   // Whatever the total, the money button (Confirm, or Short while too little) stays in view.
-  const confirm = sheet.getByRole("button", { name: /^Confirm cash/ });
+  const confirm = sheet.getByTestId("pay-confirm");
   await expect.poll(async () => {
     const [field, action] = await boxesOf([input, confirm]);
     return field.y >= 0 && field.y + field.height <= action.y && action.y + action.height <= 464.5;
@@ -370,7 +374,7 @@ test.describe("receipt print page size (PM-01)", () => {
     test(`${paper} mm: the browser accepts the page size and prints one page that wide`, async ({ page }) => {
       await open(page, { width: 1280, height: 800 }, "?lines=3");
       await page.getByRole("button", { name: /^Cash(?: ฿[\d,.]+)?$/, exact: true }).click();
-      await page.getByRole("button", { name: /^Confirm cash · ฿[\d,.]+ received/ }).click();
+      await page.getByRole("button", { name: /^Confirm · ฿[\d,.]+ cash received$/ }).click();
       const receipt = page.getByRole("article", { name: "Receipt" });
       await expect(receipt).toBeVisible();
       // The business name arrives after the first paint; the page length is measured again then.

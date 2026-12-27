@@ -1,5 +1,4 @@
 import { releaseDraftRange } from '../private/retailRange';
-import { assertStayRowsRemovable } from '../private/directPanels';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
@@ -15,7 +14,6 @@ export const clearOrder = staffMutation({
 		const order = await editableOrder(ctx, args.orderId, admin);
 		await assertHandoverEditable(ctx, order);
 		const lines = await orderLines(ctx, order._id);
-		await assertStayRowsRemovable(ctx, order._id, lines);
 		for (const line of lines) if (line.retailRange) await releaseDraftRange(ctx, line, admin.email);
 		for (const line of lines) await ctx.db.delete(line._id);
 		await ctx.db.patch(order._id, { promotion: undefined });

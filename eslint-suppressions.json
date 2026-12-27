@@ -39,11 +39,6 @@
       "count": 2
     }
   },
-  "src/components/checkout/PayPanel.tsx": {
-    "layout/no-bare-fr-track": {
-      "count": 2
-    }
-  },
   "src/components/checkout/RefundForm.tsx": {
     "layout/no-bare-fr-track": {
       "count": 2

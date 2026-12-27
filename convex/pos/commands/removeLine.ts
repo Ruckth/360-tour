@@ -1,5 +1,4 @@
 import { releaseDraftRange } from '../private/retailRange';
-import { assertStayRowsRemovable } from '../private/directPanels';
 import { assertNoActivePayment } from '../private/paymentAttempt';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { v } from 'convex/values';
@@ -17,7 +16,6 @@ export const removeLine = staffMutation({
 		if (args.expected) assertLineAsSeen(line, args.expected);
 		if (isSourceRow(line)) assertNoActivePayment(order);
 		await assertHandoverEditable(ctx, order, line);
-		await assertStayRowsRemovable(ctx, order._id, [line]);
 		await releaseDraftRange(ctx, line, admin.email);
 		await ctx.db.delete(line._id);
 		await refreshOrder(ctx, order._id);

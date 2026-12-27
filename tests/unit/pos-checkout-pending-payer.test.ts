@@ -2,7 +2,7 @@
 import { act } from "../support/checkout-act";
 // Checkout's ?customer= payer: nothing is written until the first item, which links them.
 import { createElement, StrictMode, useEffect, useState } from "react";
-import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
+import { resetTillAdmission } from "@/components/checkout/pay-desk-backend";
 import { rememberTill } from "@/components/checkout/pay-desk";
 import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
 import type { Id } from "convex/_generated/dataModel";
@@ -38,11 +38,11 @@ const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); }
 const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 const tile = () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Thai massage 60"))!;
 
-/** Payments use attempts and this staff member may sell prepaid credit. */
+/** This staff member may sell prepaid credit. */
 function creditOn(backend: CheckoutFixture) {
   backend.override(api.commerce.settings.getAccess, (args, next) => {
     const access = next(args);
-    return access && { ...access, paymentsMode: "attempts" as const, tillReady: true, canSell: { ...access.canSell, credit: true } };
+    return access && { ...access, canSell: { ...access.canSell, credit: true } };
   });
 }
 
@@ -64,7 +64,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
-  resetPinnedAccess();
+  resetTillAdmission();
 });
 
 it("shows the payer until the first item, then links them to the one order two quick taps make", { timeout: 30_000 }, async () => {
@@ -223,12 +223,11 @@ it("refreshes stale member prices with the owning tab’s credentials during pay
   } };
   const resume = (mine: boolean) => backend.override(api.pos.commands.resumePaymentAttempt.resumePaymentAttempt, (args) => (args.orderId === orderId ? (mine ? resumed : elsewhere) : { status: "none" }) as never);
   resume(false);
-  // This till is a made-up id: access answers for the device alone, as an admitted attempts till.
+  // This till is a made-up id: access answers that the device is that till.
   backend.override(api.commerce.settings.getAccess, (args, next) => {
-    const access = next({ deviceKey: args.deviceKey });
-    return access && { ...access, paymentsMode: "attempts" as const, tillReady: true };
+    const access = next(args);
+    return access && { ...access, till: { tillId, retired: false } };
   });
-  resetPinnedAccess({ mode: "attempts", revision: 0 });
   rememberTill(tillId);
   try {
     await showPage(backend, customerId);
@@ -244,7 +243,7 @@ it("refreshes stale member prices with the owning tab’s credentials during pay
     expect(refreshMemberPrices).toHaveBeenCalledExactlyOnceWith({ orderId, swapOwner: { tillId, tabKey: await claimTabKey() } });
   } finally {
     resetTabKey();
-    resetPinnedAccess();
+    resetTillAdmission();
     localStorage.removeItem("checkout.tillId");
   }
 });

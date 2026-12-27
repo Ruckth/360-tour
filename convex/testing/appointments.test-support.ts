@@ -8,8 +8,8 @@ import { at, config, resort } from './notifications.test-support';
 const HOURS = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: '07:00', end: '22:00' }));
 const commands = api.services.commands;
 
-export async function spa(row?: Parameters<typeof resort>[0]) {
-	const world = await resort(row);
+export async function spa(row?: Parameters<typeof resort>[0], options?: Parameters<typeof resort>[1]) {
+	const world = await resort(row, options);
 	const { t, admin, settle, read } = world;
 	const therapist = (name: string) => admin.mutation(commands.createStaff.createStaff, { name, role: 'Therapist', color: '#0f766e', workingHours: HOURS, breaks: [] });
 	const staffId = await therapist('Mali Sample'), otherStaffId = await therapist('Dao Sample');

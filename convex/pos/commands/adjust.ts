@@ -9,7 +9,6 @@ import { amendedCustomerValidator } from '../../shared/staffTypes';
 import { correctedTender } from '../../shared/financeValidators';
 import { prepareRecollectionTakeBack, readRecollectionTarget, readTakeBackLots } from '../private/handoverCustody';
 import { readOrderProjection } from '../private/orderLifecycle';
-import { checkoutPaymentSettings } from '../private/paymentAttempt';
 import { prepareAmendOrderPayment } from '../private/paymentCorrections';
 import { assertNoOpenReturn } from '../private/returnGuards';
 import { returnLotAllocation, returnLotOption } from '../validators';
@@ -45,11 +44,6 @@ const writer: AdjustmentWriter = {
         if (kind !== 'amendPayment') break;
         const order = await readOrderProjection(ctx, () => ctx.db.get(target.targetId));
         if (!order || !canReadCheckoutOrder(actor, order)) refuse('ADJUSTMENT_TARGET_MISSING', 'Order not found.');
-        if (actor.role === 'cashier') {
-          const { paymentsMode, cutover } = await checkoutPaymentSettings(ctx);
-          if (cutover && !cutover.activatedAt) refuse('CHECKOUT_PAUSED', 'Checkout is paused for update.');
-          if (paymentsMode !== 'attempts') refuse('SALE_SWITCH_OFF', 'Receipt adjustments are unavailable before checkout cutover.');
-        }
         return;
       }
       case 'handover': {

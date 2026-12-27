@@ -11,23 +11,26 @@ import type { Id } from "convex/_generated/dataModel";
 import type { OrderId, OrderView, PaymentAttemptView } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { PayPanel } from "@/components/checkout/PayPanel";
-import { deviceKey, payMode, resetLoadedPayMode, resumeMode } from "@/components/checkout/pay-desk";
+import { deviceKey, resumeMode } from "@/components/checkout/pay-desk";
 import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
 import { deskStep, externalTenderSlots, methodsWithinRows, paidFundingRows, stillToCharge } from "@/components/checkout/pay-desk-rules";
-import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
+import { cashNotes } from "@/components/checkout/checkout-ui";
+import { resetTillAdmission } from "@/components/checkout/pay-desk-backend";
 import { payRefusal, tillLabelOf } from "@/components/checkout/pay-desk-attempts";
 import { resortTodayIso } from "convex/shared/time";
 import { createPayDeskBackend } from "../support/paydesk-backend";
 
 /*
- * W2A·L3 · Pay desk on attempts (v27 Paying, D18): Card in two taps, cash received and change,
+ * The pay desk (v27 Paying, D18): Card in two taps, cash received and change,
  * resume on the same till, another till's payment, a lost answer, split with a reload, money taken
- * but the sale not saved, Pay the room first, and the direct panel unchanged before the cutover.
+ * but the sale not saved, Pay the room first, and a device that isn't a till yet or was retired.
  * Every step crosses the registered Convex functions through the checkout's own Convex hooks.
  */
 
 let root: Root;
 type Desk = Awaited<ReturnType<typeof createPayDeskBackend>>;
+const ACKNOWLEDGE = "commerce/tills:acknowledge";
+const START = "pos/commands/startPaymentAttempt:startPaymentAttempt";
 const ARM = "pos/commands/armPaymentLeg:armPaymentLeg";
 const RECORD = "pos/commands/recordPaymentLeg:recordPaymentLeg";
 const SETTLE = "pos/commands/settleOrder:settlePaymentAttempt";
@@ -83,8 +86,7 @@ async function mount(desk: Desk, orderId: OrderId, mode: ComponentProps<typeof P
 /** A reload: the page goes, the same till (localStorage) comes back to the same order. */
 async function reload(desk: Desk, orderId: OrderId) {
   await act(async () => root.unmount());
-  resetLoadedPayMode();
-  resetPinnedAccess();
+  resetTillAdmission();
   // A new page keeps nothing it read: every reader starts from loading, as on the live transport.
   desk.forget();
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -124,8 +126,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-19T07:00:00Z"));
   localStorage.setItem("checkout.deviceKey", "front-desk-ipad-0000000000000001");
   sessionStorage.clear();
-  resetLoadedPayMode();
-  resetPinnedAccess();
+  resetTillAdmission();
   resetTabKey();
   taps = [];
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -140,17 +141,6 @@ afterEach(async () => {
 });
 
 describe("pay desk rules", () => {
-  it("pins the mode this page loaded with, so a till behind the cutover reloads", () => {
-    const access = { settingsRevision: 1, switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" } as const, canSell: { products: false, vouchers: false, sessionPackages: false, mixedPackages: false }, paymentsMode: "direct" as const, paused: false, tillReady: true };
-    expect(payMode(undefined)).toBe("loading");
-    expect(payMode(access)).toBe("direct");
-    expect(payMode({ ...access, paused: true })).toBe("paused");
-    expect(payMode({ ...access, paymentsMode: "attempts" })).toBe("reload");
-    resetLoadedPayMode();
-    expect(payMode({ ...access, paymentsMode: "attempts" })).toBe("attempts");
-    expect(payMode({ ...access, paymentsMode: "attempts", tillReady: false })).toBe("reload");
-  });
-
   it("shows a fresh instruction only for a part armed by this panel", () => {
     const leg = { key: "k-1", direction: "collect" as const, method: "card" as const, amount: 120000, state: "instructed" as const, received: null, change: null, reference: null, instructedAt: 1 };
     const attempt = { attemptId: "a" as Id<"paymentAttempts">, orderId: "o" as OrderId, status: "collecting" as const, ownerRevision: 0, tillLabel: "", staffName: "", mine: true, due: 120000, legs: [leg], vouchers: [], refusal: null, recovery: null, startedAt: 0 };
@@ -255,14 +245,44 @@ describe("this browser and this tab", () => {
     expect(count(desk, ARM)).toBe(1);
   }, 30000);
 
-  it("shows the reload screen when the page has no admitted load for this till", async () => {
-    const desk = await createPayDeskBackend();
+  it("makes a new device a till as the pay panel opens, then takes the payment on it", async () => {
+    const desk = await createPayDeskBackend({ newDevice: true });
     const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    localStorage.removeItem("checkout.tillId");
+    // Another till was here first: this device gets its own, found by its key.
+    await desk.otherAcknowledgedTill();
+    const { onPaid } = await mount(desk, orderId, "card");
+    const mine = localStorage.getItem("checkout.tillId");
+    expect((await desk.tills()).filter((till) => till.key === "payment")).toHaveLength(2);
+    expect(count(desk, ACKNOWLEDGE)).toBe(1);
+    expect(text()).toContain("Charge ฿1,200 on the terminal");
+    await tap("Confirm ฿1,200");
+    expect(onPaid).toHaveBeenCalledOnce();
+    expect((await desk.attempts())[0]).toMatchObject({ status: "settled", tillId: mine });
+  }, 30000);
+
+  it("asks for a reload when the device couldn't become a till, and takes the payment after it", async () => {
+    const desk = await createPayDeskBackend({ newDevice: true });
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    desk.sendFirst(ACKNOWLEDGE, async () => { throw new Error("Connection lost"); });
     await mount(desk, orderId, "card");
     expect(document.querySelector('[data-testid="till-reload"]')?.textContent).toContain("Reload this till to take payments again");
     expect(text()).not.toContain("on the terminal");
     expect(await desk.attempts()).toHaveLength(0);
+    await reload(desk, orderId);
+    expect(text()).toContain("Collect ฿1,200 cash");
+    expect(count(desk, ACKNOWLEDGE)).toBe(1);
+  }, 30000);
+
+  it("says a retired till can't take payment, instead of asking for a reload that wouldn't help", async () => {
+    const desk = await createPayDeskBackend({ role: "manager" });
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    await desk.rawMutation(api.commerce.tills.retire, { tillId: localStorage.getItem("checkout.tillId") as Id<"tills">, reason: "Lost tablet" });
+    await mount(desk, orderId, "card");
+    expect(document.querySelector('[data-testid="till-retired"]')?.textContent).toContain("This till can't take payment any more");
+    expect(document.querySelector('[data-testid="till-reload"]')).toBeNull();
+    expect(text()).not.toContain("on the terminal");
+    expect(await desk.attempts()).toHaveLength(0);
+    expect(count(desk, ACKNOWLEDGE)).toBe(0);
   }, 30000);
 });
 
@@ -302,7 +322,7 @@ async function denseStay() {
   return { desk, orderId };
 }
 
-describe("pay desk on attempts", () => {
+describe("taking a payment", () => {
   it("takes a card in two taps, with the part armed on the server before the instruction shows", async () => {
     const desk = await createPayDeskBackend();
     const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
@@ -317,7 +337,6 @@ describe("pay desk on attempts", () => {
     expect(onPaid).toHaveBeenCalledOnce();
     expect(await desk.payments()).toMatchObject([{ method: "card", amount: 120000 }]);
     expect((await desk.attempts())[0]).toMatchObject({ status: "settled", legs: [{ state: "taken" }] });
-    expect(count(desk, "pos/commands/settleOrder:settleOrder")).toBe(0);
   }, 30000);
 
   it("collects cash with what was handed over and the change on the same panel", async () => {
@@ -580,7 +599,7 @@ describe("pay desk on attempts", () => {
     await mount(desk, orderId, "split");
     expect(document.querySelector('[data-testid="pay-offline"]')?.textContent).toContain("New payments can't start until the connection is back");
     for (const label of ["Cash", "PromptPay", "Card", "Transfer", "Split payment"]) expect(button(label)?.disabled, label).toBe(true);
-    expect(count(desk, "pos/commands/startPaymentAttempt:startPaymentAttempt")).toBe(0);
+    expect(count(desk, START)).toBe(0);
   }, 30000);
 
   it("shows Money taken · sale not saved with what was kept, and finishes the sale once", async () => {
@@ -635,143 +654,203 @@ describe("pay desk on attempts", () => {
     expect(onPaid).toHaveBeenCalledOnce();
   }, 30000);
 
-  it("asks a till that loaded the direct panel to reload once payments switch to attempts", async () => {
-    const desk = await createPayDeskBackend({ mode: "direct" });
+
+  // Every step of a payment, with its answer lost after the server saved it: never a second sale, never a second charge.
+  it.each((["card", "cash"] as const).flatMap((method) => [START, ARM, RECORD, SETTLE].map((step) => [method, step] as const)))(
+    "records a %s payment once when the answer to %s is lost", async (method, step) => {
+      const desk = await createPayDeskBackend();
+      const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+      desk.loseNext(step);
+      const { onPaid } = await mount(desk, orderId, method);
+      const lost = () => document.querySelector('[data-testid="pay-offline"]')?.textContent;
+      const confirm = method === "card" ? "Confirm ฿1,200" : "Confirm · ฿1,200 cash received";
+      if (step === START || step === ARM) {
+        expect(lost()).toContain("No answer from the server");
+        expect(text()).not.toMatch(/on the terminal|Collect ฿1,200/);
+        await tap("Retry");
+      }
+      if (step === ARM) {
+        // The instruction may have been acted on: it is checked, never shown a second time.
+        expect(document.querySelector('[data-testid="check-previous"]')).not.toBeNull();
+        expect(text()).not.toMatch(/on the terminal|Collect ฿1,200/);
+        if (method === "cash") await input('[data-testid="check-previous"] input', "1200");
+        await tap("Taken");
+      } else {
+        await tap(confirm);
+      }
+      if (step === RECORD || step === SETTLE) {
+        expect(lost()).toContain("No answer from the server");
+        expect(onPaid).not.toHaveBeenCalled();
+        await tap("Retry");
+      }
+      expect(onPaid).toHaveBeenCalledOnce();
+      expect(await desk.payments()).toMatchObject([{ method, amount: 120000 }]);
+      expect(await desk.attempts()).toMatchObject([{ status: "settled", legs: [{ state: "taken" }] }]);
+      // Typing the cash handed over saves it on the part; that is not a second instruction.
+      const sent = desk.calls.filter((call) => call.name === step && !(call.args as { updateTendered?: boolean }).updateTendered).map((call) => call.args);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toEqual(sent[0]);
+    }, 30000);
+
+  it("shows no instruction until the server has saved it, and shows it on Retry when the request never arrived", async () => {
+    const desk = await createPayDeskBackend();
     const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    desk.sendFirst(ARM, async () => { throw new Error("Connection lost"); });
     await mount(desk, orderId, "card");
-    expect(text()).toContain("Confirm ฿1,200 card");
-    await desk.setAccess({ paymentsMode: "attempts" });
-    await settle();
-    expect(text()).toContain("Reload this till to take payments again");
-    expect(text()).not.toContain("Confirm ฿1,200 card");
+    expect(text()).not.toContain("on the terminal");
+    expect(buttons().some((b) => b.textContent?.startsWith("Confirm"))).toBe(false);
+    expect((await desk.attempts())[0].legs).toMatchObject([{ state: "planned" }]);
+    await tap("Retry");
+    expect(text()).toContain("Charge ฿1,200 on the terminal");
+  }, 30000);
+
+  it("takes no money when the bill changed a moment before the payment started", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    desk.sendFirst(START, () => desk.rawMutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: "extra", name: "Oil", price: 50000 } }));
+    await mount(desk, orderId, "card");
+    expect(text()).toContain("The order changed");
+    expect(text()).not.toContain("on the terminal");
+    expect(await desk.attempts()).toHaveLength(0);
+    await tap("Card");
+    await tap("Confirm ฿1,700");
+    expect(await desk.payments()).toMatchObject([{ method: "card", amount: 170000 }]);
+  }, 30000);
+
+  it("records what the guest was asked for: a reopened panel never turns PromptPay into the card it opens on, nor moves the day", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Massage", price: 500000 }]);
+    await mount(desk, orderId, "promptpay");
+    expect(text()).toContain("Request ฿5,000 by PromptPay");
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    const { onPaid } = await mount(desk, orderId, "card");
+    expect(document.querySelector('[data-testid="check-previous"]')?.textContent).toMatch(/PromptPay ฿5,000 · \d\d:\d\d/);
+    expect(button("Card")?.disabled).toBe(true);
+    // The panel stays open across Bangkok midnight before the cashier answers.
+    const day = (await desk.attempts())[0].reviewedRequest.businessDate;
+    vi.setSystemTime(Date.now() + 86_400_000);
+    await tap("Taken");
+    expect(onPaid).toHaveBeenCalledOnce();
+    const [payment] = await desk.payments();
+    expect(payment).toMatchObject({ method: "promptpay", amount: 500000 });
+    expect(resortTodayIso((payment as { effectiveAt?: number }).effectiveAt)).toBe(day);
+  }, 30000);
+
+  it("changes the method only once the first part is answered Not taken, and records only the second", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    const { onPaid, onBack } = await mount(desk, orderId, "card");
+    expect(button("Card")?.getAttribute("aria-pressed")).toBe("true");
+    for (const label of ["Cash", "PromptPay", "Transfer", "Split payment"]) expect(button(label)?.disabled, label).toBe(true);
+    await tap("Not taken");
+    await tap("Cash");
+    expect(button("Cash")?.getAttribute("aria-pressed")).toBe("true");
+    await tap("Confirm · ฿1,200 cash received");
+    expect(onPaid).toHaveBeenCalledOnce();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(await desk.payments()).toMatchObject([{ method: "cash", amount: 120000 }]);
+  }, 30000);
+
+  it("leaves on Escape while nothing is asked for, freeing the order; not while a part is out", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    const { onBack } = await mount(desk, orderId, "card");
+    const escape = async () => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement!.dispatchEvent(event); });
+      await settle();
+      return event.defaultPrevented;
+    };
+    button("Confirm ฿1,200")!.focus();
+    expect(await escape()).toBe(false);
+    expect(onBack).not.toHaveBeenCalled();
+    await tap("Not taken");
+    button("Card")!.focus();
+    expect(await escape()).toBe(true);
+    expect(onBack).toHaveBeenCalledOnce();
+    expect((await desk.attempts())[0].status).toBe("cancelled");
+    expect((await desk.orderDoc(orderId))?.activeAttemptId).toBeUndefined();
+  }, 30000);
+
+  it("opens cash at the amount due; a note sets what was handed over, typing replaces it, and too little can't be confirmed", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    const { onPaid } = await mount(desk, orderId, "cash");
+    const box = () => document.querySelector<HTMLInputElement>('[data-testid="pay-instruction"] input')!;
+    const change = () => document.querySelector('[data-testid="cash-change"]')?.textContent;
+    const confirm = () => document.querySelector<HTMLButtonElement>('[data-testid="pay-confirm"]')!;
+    expect(box().value).toBe("1200");
+    expect(confirm().disabled).toBe(false);
+    await tap("฿1,500");
+    expect(button("฿1,500")?.getAttribute("aria-pressed")).toBe("true");
+    expect(change()).toBe("฿300");
+    await tap("฿2,000");
+    expect(change()).toBe("฿800");
+    await input('[data-testid="pay-instruction"] input', "1100");
+    expect(confirm().textContent).toBe("Short ฿100");
+    expect(confirm().disabled).toBe(true);
+    await tap("฿1,500");
+    await tap("Confirm · ฿1,200 cash received");
+    expect(onPaid).toHaveBeenCalledOnce();
+    expect(await desk.payments()).toMatchObject([{ method: "cash", amount: 120000, received: 150000 }]);
+  }, 30000);
+
+  it("splits with the rest on the last part, and refuses parts that already cover the bill", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    const { onPaid } = await mount(desk, orderId, "split");
+    await chip("Payment 2 method", "Card");
+    // Not covered while payment 1 is still empty.
+    expect(document.querySelector('[data-testid="split-remaining"]')).toBeNull();
+    const charges = () => buttons().filter((b) => /^(Charge|Collect) /.test(b.textContent ?? ""));
+    expect(charges().every((b) => b.disabled)).toBe(true);
+    await input('[aria-label="Payment 1 amount"]', "1500");
+    expect(text()).toContain("Over by ฿300");
+    expect(charges().every((b) => b.disabled)).toBe(true);
+    await input('[aria-label="Payment 1 amount"]', "500");
+    expect(document.querySelector('[data-testid="split-remaining"]')?.textContent).toBe("Covered · ฿1,200 in 2 payments");
+    expect(document.querySelector('[aria-label="Payment 2 amount"]')?.textContent).toBe("700");
+    expect(await desk.attempts()).toHaveLength(0);
+    desk.loseNext(RECORD);
+    await tap("Collect ฿500");
+    await tap("Confirm · ฿500 cash received");
+    await tap("Retry");
+    await tap("Charge ฿700");
+    await tap("Confirm ฿700");
+    expect(onPaid).toHaveBeenCalledOnce();
+    expect(await desk.payments()).toMatchObject([{ method: "cash", amount: 50000 }, { method: "card", amount: 70000 }]);
+  }, 30000);
+
+  it("says Received today until another day is chosen, and records the payment on that day", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    const { onPaid } = await mount(desk, orderId, "split");
+    expect(text()).toContain("Received today");
+    expect(document.querySelector('input[type="date"]')).toBeNull();
+    await tap("Change date");
+    const yesterday = resortTodayIso(Date.now() - 86_400_000);
+    await input('input[type="date"]', yesterday);
+    await tap("Card");
+    expect(button("Change date")?.disabled).toBe(true);
+    await tap("Confirm ฿1,200");
+    expect(onPaid).toHaveBeenCalledOnce();
+    const [payment] = await desk.payments();
+    expect(resortTodayIso((payment as { effectiveAt?: number }).effectiveAt)).toBe(yesterday);
   }, 30000);
 });
 
-const OPEN_PANEL = "commerce/paymentCutover:openDirectPanel";
-const CLOSE_PANEL = "commerce/paymentCutover:closeDirectPanel";
-const openPanels = (desk: Desk) => desk.t.run((ctx) => ctx.db.query("directPaymentPanels").take(20));
-
-describe("before the cutover", () => {
-  it("keeps the direct panel as today, registered under its own key before its instruction, released by the sale", async () => {
-    const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
-    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    const { onPaid } = await mount(desk, orderId, "card");
-    expect(document.querySelector("[data-pay-desk]")).toBeNull();
-    expect(text()).toContain("Charge the amount on the card terminal");
-    expect(desk.calls.findIndex((call) => call.name === OPEN_PANEL)).toBeGreaterThanOrEqual(0);
-    const [registered] = await openPanels(desk);
-    expect(registered).toMatchObject({ orderId, panelKey: expect.stringMatching(/^[A-Za-z0-9_-]{20,128}$/) });
-    expect(registered.panelKey).not.toContain(localStorage.getItem("checkout.deviceKey")!);
-    await tap("Confirm ฿1,200 card");
-    expect(onPaid, text()).toHaveBeenCalledOnce();
-    expect(count(desk, "pos/commands/settleOrder:settleOrder")).toBe(1);
-    expect(await desk.attempts()).toHaveLength(0);
-    // The recorded sale released the registration on the server; the panel has nothing to close.
-    expect(await openPanels(desk)).toEqual([]);
-    await act(async () => root.unmount());
-    await settle();
-    expect(count(desk, CLOSE_PANEL)).toBe(0);
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-  }, 30000);
-
-  it("releases a recorded direct payment even if its response is lost", async () => {
-    const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
-    const second = await desk.order([{ name: "Oil", price: 50000 }]);
-    await mount(desk, second, "card");
-    desk.loseNext("pos/commands/settleOrder:settleOrder");
-    await tap("Confirm ฿500 card");
-    expect(text()).toContain("Connection lost");
-    await act(async () => root.unmount());
-    await settle();
-    expect(await desk.orderDoc(second)).toMatchObject({ status: "paid" });
-    expect(await openPanels(desk)).toEqual([]);
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-  }, 30000);
-
-  it("shows the pause screen when a new direct panel opens during the checkout pause", async () => {
-    const desk = await createPayDeskBackend({ mode: "direct", paused: true, liveAccess: true });
-    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    await mount(desk, orderId, "card");
-    expect(document.querySelector('[data-testid="checkout-paused"]')?.textContent).toContain("Checkout paused for update");
-    expect(text()).not.toContain("Charge the amount on the card terminal");
-    expect(await openPanels(desk)).toEqual([]);
-  }, 30000);
-
-  it("before any pause, reopens a left direct panel as today's panel under the same registration", async () => {
-    const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
-    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    await mount(desk, orderId, "card");
-    const [first] = await openPanels(desk);
-    await act(async () => root.unmount());
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-    const { onPaid } = await mount(desk, orderId, "card");
-    expect(text()).toContain("Charge the amount on the card terminal");
-    expect(document.querySelector('[data-testid="check-previous"]')).toBeNull();
-    expect(await openPanels(desk)).toHaveLength(1);
-    await tap("Confirm ฿1,200 card");
-    expect(onPaid).toHaveBeenCalledOnce();
-    const sent = desk.calls.filter((call) => call.name === "pos/commands/settleOrder:settleOrder").map((call) => call.args as { panelKey?: string });
-    expect(sent.map((args) => args.panelKey)).toEqual([first.panelKey]);
-    expect(await openPanels(desk)).toEqual([]);
-  }, 30000);
-
-  it("continues the cashier's unrecorded direct panel: Check previous payment, recorded during the pause (r3 blocker)", async () => {
-    const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
-    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    await mount(desk, orderId, "card");
-    expect(text()).toContain("Charge the amount on the card terminal");
-    const [first] = await openPanels(desk);
-    // The terminal approved; the cashier left before Confirm. Then checkout pauses.
-    await act(async () => root.unmount());
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-    await desk.t.run(async (ctx) => {
-      const row = (await ctx.db.query("commerceSettings").first())!;
-      await ctx.db.patch(row._id, { cutover: { pausedAt: Date.now(), actor: "owner" } });
-    });
-    await act(() => desk.refresh());
-    await settle();
-    const { onPaid } = await mount(desk, orderId, "card");
-    expect(document.querySelector('[data-testid="check-previous"]')?.textContent).toMatch(/Check previous payment.*Card ฿1,200 · \d\d:\d\d/);
-    expect(text()).not.toContain("Charge the amount on the card terminal");
-    await tap("Taken");
-    expect(text()).toContain("Record the payment that was taken");
-    expect(text()).not.toContain("Charge the amount on the card terminal");
-    await tap("Confirm ฿1,200 card");
-    expect(onPaid).toHaveBeenCalledOnce();
-    const sent = desk.calls.filter((call) => call.name === "pos/commands/settleOrder:settleOrder").map((call) => call.args as { panelKey?: string });
-    expect(sent.map((args) => args.panelKey)).toEqual([first.panelKey]);
-    expect(await openPanels(desk)).toEqual([]);
-    expect(await desk.payments()).toMatchObject([{ method: "card", amount: 120000 }]);
-  }, 30000);
-
-  it("acknowledges the new panel with the revision this page loaded, then takes payment by attempt", async () => {
-    const desk = await createPayDeskBackend({ mode: "attempts", liveAccess: true, cutover: { revision: 4 } });
-    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    // The first till on the new payments: acknowledge creates its till record.
-    await desk.t.run((ctx) => ctx.db.insert("tills", { key: "default" }));
-    const { onPaid } = await mount(desk, orderId, "card");
-    // This browser's own till (found by its device key), not the shared default one.
-    const mine = (await desk.tills()).find((till) => till.key === "payment")!;
-    expect(mine.paymentRollout?.acknowledged).toMatchObject({ mode: "attempts", revision: 4 });
-    expect(text()).toContain("Charge ฿1,200 on the terminal");
-    expect(localStorage.getItem("checkout.tillId")).toBe(mine._id);
-    await tap("Confirm ฿1,200");
-    expect(onPaid).toHaveBeenCalledOnce();
-  }, 30000);
-
-  it("asks for a reload when the cutover revision moves after this page loaded", async () => {
-    const desk = await createPayDeskBackend({ mode: "attempts", liveAccess: true, cutover: { revision: 4 } });
-    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    await desk.t.run((ctx) => ctx.db.insert("tills", { key: "default" }));
-    await mount(desk, orderId, "none");
-    await desk.t.run(async (ctx) => {
-      const row = (await ctx.db.query("commerceSettings").first())!;
-      await ctx.db.patch(row._id, { cutover: { ...row.cutover!, revision: 5 } });
-    });
-    await act(() => desk.refresh());
-    await settle();
-    expect(document.querySelector('[data-testid="till-reload"]')?.textContent).toContain("Reload this till to take payments again");
-  }, 30000);
+it("offers the next notes up for what is due", () => {
+  expect(cashNotes(120000)).toEqual([150000, 200000]);
+  expect(cashNotes(100000)).toEqual([150000, 200000]);
+  expect(cashNotes(145000)).toEqual([150000, 200000]);
+  expect(cashNotes(18000)).toEqual([20000, 50000]);
+  expect(cashNotes(6000)).toEqual([10000, 50000]);
+  expect(cashNotes(45000)).toEqual([50000, 100000]);
+  expect(cashNotes(95000)).toEqual([100000, 200000]);
+  expect(cashNotes(3030)).toEqual([10000, 50000]);
+  expect(cashNotes(999900000)).toEqual([999950000, 1000000000]);
+  expect(cashNotes(1000000000)).toEqual([]);
 });
 
 // W2B before payments go live (docs/commerce/deferred.md): the owner's Hand over, accepted at the
@@ -805,8 +884,7 @@ describe("Hand over to another till", () => {
     localStorage.setItem("checkout.deviceKey", tillB.load.deviceKey);
     localStorage.setItem("checkout.tillId", tillB.tillId);
     sessionStorage.clear();
-    resetLoadedPayMode();
-    resetPinnedAccess();
+    resetTillAdmission();
     resetTabKey();
     await desk.setStaff({ role: "cashier", email: "nok@example.com" });
     desk.forget();

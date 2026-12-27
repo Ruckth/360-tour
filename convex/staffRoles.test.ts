@@ -8,6 +8,7 @@ import type { Id } from './_generated/dataModel';
 import { APPROVAL_TTL_MS, DEFAULT_CASHIER_RULES, STAFF_INVITATION_TTL_MS, type ApprovalPayload, type CashierRules } from './shared/staffTypes';
 import schema from './schema';
 import { requireAdmin } from './auth/private/adminAuth';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-12T03:00:00Z');
@@ -39,7 +40,7 @@ async function setup() {
   const view = async (orderId: Id<'orders'>) => (await cashier.query(api.pos.orders.getOrder, { orderId }))!;
   const pay = async (orderId: Id<'orders'>) => {
     const current = await view(orderId);
-    return await cashier.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: `payment:${orderId}`, expectedDue: current.totals.due,
+    return await takePayment(cashier, { orderId, idempotencyKey: `payment:${orderId}`, expectedDue: current.totals.due,
       expectedRevision: current.order.revision, tenders: current.totals.due ? [{ method: 'cash', amount: current.totals.due }] : [],
       ...(current.customer && 'revision' in current.customer ? { expectedCustomerRevision: current.customer.revision } : {}),
     });
@@ -350,7 +351,7 @@ describe('atomic manager approvals', () => {
     await expect(s.manager.mutation(api.pos.staffApprovals.approve, { requestId: invalid.requestId })).rejects.toThrow('Payments add up');
     const view = await s.view(orderId);
     expect(view.corrections).toEqual([]);
-    expect(view.paymentRecord.tenders).toEqual([{ method: 'cash', amount: 89999 }]);
+    expect(view.paymentRecord.tenders).toEqual([{ method: 'cash', amount: 89999, received: 89999 }]);
     expect((await s.cashier.query(api.pos.staffApprovals.forOrder, { orderId }))[0].status).toBe('pending');
   });
 

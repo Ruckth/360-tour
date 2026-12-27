@@ -4,20 +4,18 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { MAX_TENDERS } from "convex/shared/orderMath";
 import { refusalFromData } from "./commerce-refusals";
-import type { CommerceRefusal, OrderId, PayRefusal, PaymentAttemptView, PaymentLeg, RecoveryPreview } from "./types";
+import type { CommerceRefusal, OrderId, PayActions, PayRefusal, PaymentAttemptView, PaymentLeg, RecoveryPreview } from "./types";
 import { paidFundingRows } from "./pay-desk-rules";
 import { serverTillId, tillId } from "./pay-desk";
 import { claimTabKey } from "./pay-desk-tab";
 
 export { currentTab, subscribeTab } from "./pay-desk-tab";
-import type { AttemptActions, AttemptCalls, Fns, tillLoad } from "./pay-desk-backend";
+import type { AttemptCalls, Fns, tillLoad } from "./pay-desk-backend";
 
 /*
- * The attempt flow over the settle lane's commands (convex/pos/commands), loaded only once a till
- * is on the new payments (or a recovery, pause or reload screen shows): the direct checkout carries
- * none of it. The server answers refusals as values; here they become thrown CommerceRefusals, or
+ * The attempt flow over the settle lane's commands (convex/pos/commands), loaded once a till can take
+ * payment (or a recovery or reload screen shows). The server answers refusals as values; here they become thrown CommerceRefusals, or
  * ServerRefusals with the server's own words, so the panel handles every refusal in one place.
- * Nothing here calls the direct settleOrder.
  */
 
 type ServerAttempt = Extract<FunctionReturnType<Fns["start"]>, { status: "ready" }>["attempt"];
@@ -33,17 +31,17 @@ const leg = (direction: PaymentLeg["direction"]) => (row: ServerLeg): PaymentLeg
 /** The server's codes that have a CommerceRefusal of their own. */
 const KNOWN: Record<string, (message: string) => CommerceRefusal> = {
   payment_handed_over: () => ({ code: "PAYMENT_HANDED_OVER" }),
-  checkout_paused: () => ({ code: "CHECKOUT_PAUSED" }),
-  payments_direct: () => ({ code: "TILL_NEEDS_RELOAD" }),
-  attempt_required: () => ({ code: "TILL_NEEDS_RELOAD" }),
   payment_limit: () => ({ code: "PAYMENT_ROWS_LIMIT", max: MAX_TENDERS }),
   voucher_limit: () => ({ code: "VOUCHER_LIMIT", max: 2 }),
   payment_key_conflict: () => ({ code: "KEY_CONFLICT" }),
 };
 
+const couponProblem = (code: string, args?: Record<string, string | number>) =>
+  code === "coupon_changed" ? { couponProblem: code } : code === "coupon_unavailable" && typeof args?.problem === "string" ? { couponProblem: args.problem } : {};
+
 /** A stored or returned refusal in the client's terms. */
-export function payRefusal({ code, message, ...rest }: { code: string; message: string }): PayRefusal {
-  return refusalFromData({ code, ...rest }) ?? KNOWN[code]?.(message) ?? { code: "SERVER", reason: code, message };
+export function payRefusal({ code, message, ...rest }: { code: string; message: string; args?: Record<string, string | number> }): PayRefusal {
+  return refusalFromData({ code, ...rest }) ?? KNOWN[code]?.(message) ?? { code: "SERVER", reason: code, message, ...couponProblem(code, rest.args) };
 }
 
 function refuse(result: Refused): never {
@@ -79,7 +77,7 @@ export const staffLabel = (email: string) => email ? email.split("@")[0].replace
 const NEXT = { collect: "collect", finish: "finish", give_back: "giveBack", swap_or_give_back: "swapOrGiveBack" } as const;
 
 /** The attempt commands, each refusal thrown in the client's terms. */
-export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): AttemptActions {
+export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): PayActions {
   const till = tillId;
   // Every owner command names this till and this tab; another tab of the same browser is another operator.
   const owner = async (ref: { attemptId: Id<"paymentAttempts">; ownerRevision: number }) =>
