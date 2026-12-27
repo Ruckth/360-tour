@@ -81,7 +81,7 @@ An expired voucher that is brought back gets its lost value as goodwill: it can 
   made. Each opening is written in the bill's history, with who did it.
 - Everywhere else it is masked: `GV-••••-Q9XD`. Receipts, history, the customer display, approvals, the guest's account,
   Ask AI, logs, errors and addresses never carry it. `convex/shared/voucherCode` finds and masks codes in free text.
-- The slip names the business (Settings › Website) and the branch. A voucher with nothing left has no slip.
+- The slip names the business (its name in Settings) and the branch. A voucher with nothing left has no slip.
 - The slip prints alone, or goes to the phone's share sheet as text. Its QR holds the code only, never a link.
 - Ten failed codes a minute for each staff member, counted on the server, whatever the reason. After that nothing is
   looked up for the rest of the minute.

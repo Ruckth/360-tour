@@ -155,7 +155,8 @@ const roomOrder = {
   ],
 } as const;
 
-const SLIP = { businessName: "Auralis Cove Retreat", code: "GV-7K2M-Q9XD", amount: 200000, expiresAt: Date.parse("2027-12-28T00:00:00+07:00"), name: "Aunt Dao", branchName: "Koh Samui" };
+// The longest names both can have: the slip must still fit its one page.
+const SLIP = { businessName: "Palm Bay Resort and Spa ".repeat(4).trim(), code: "GV-7K2M-Q9XD", amount: 200000, expiresAt: Date.parse("2027-12-28T00:00:00+07:00"), name: "Aunt Dao and Uncle Lek ".repeat(3).trim(), branchName: "Koh Samui" };
 
 /** Checkout on the empty state, or (receipt=1 | redemption) a commerce receipt, with Approvals once a commerce state is set. */
 function CommerceScreens() {
