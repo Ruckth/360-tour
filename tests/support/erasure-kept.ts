@@ -5,8 +5,8 @@
  * say, a typed item name on them included; the bill's own line does not (orderLines `name` is in the rules).
  * careErasureJobs.identity and .chats hold the person's words and chat ids until its erasing ends, or for a day
  * after a look; careErasureFinds holds ids and a hash, blank once a line is done or its row changed or is gone.
- * notificationStops.address is a number or email that gets nothing more from us, without a name: whoever else
- * uses it must not be written to again because one person was erased.
+ * notificationStops.address is a number that gets nothing more from us, without a name: whoever else uses it
+ * must not be written to again because one person was erased. An email address goes (erasure/run.ts).
  * creditKey is the bank's own reference that stops one credit from being used twice.
  * A field where somebody can type, or a fingerprint of what was typed, is not on this list: it is in the
  * rule's `text`. What is left cannot hold a guest's words: the server writes it (ids, codes, hashes,

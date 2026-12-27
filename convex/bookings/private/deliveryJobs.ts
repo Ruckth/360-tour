@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { attemptRefusal, emailCameBack, finishTry } from '../../notifications/model';
+import { attemptRefusal, emailCameBack, emailWorksAgain, finishTry } from '../../notifications/model';
 import type { MessageId } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
@@ -300,6 +300,7 @@ export async function resendGuestEmail(ctx: MutationCtx, row: Delivery, actor: s
 	const written: { envelope: NonNullable<Delivery['envelope']>; grantId?: Id<'tripLinkGrants'> } | null = row.jobId && row.tryIndex !== undefined
 		? await ctx.runMutation(internal.notifications.run.rewriteEmail, { jobId: row.jobId, tryIndex: row.tryIndex, recipient: row.recipient }) : null;
 	if (row.kind === 'notification' && !written) return 'Email sending is not set up.';
+	await emailWorksAgain(ctx, row.recipient);
 	await ctx.db.patch(row._id, {
 		state: 'queued', attempts: 0, nextAt: now, sendKey: `guest-email/${row.key}/resend-${now}-${crypto.randomUUID().slice(0, 8)}`,
 		firstSendAt: undefined, issue: undefined, uncertain: undefined, envelope: written?.envelope, grantId: written?.grantId,

@@ -30,6 +30,12 @@ export async function recordStop(ctx: MutationCtx, app: Stop['app'], address: st
 	else if (at > before.at) await ctx.db.patch(before._id, { at, why });
 }
 
+/** Ends the stop of an email address, or only one with this reason. */
+export async function endEmailStop(ctx: MutationCtx, email: string, why?: Stop['why']): Promise<void> {
+	const stop = await stopOf(ctx, 'email', normalizeEmail(email));
+	if (stop && (!why || stop.why === why)) await ctx.db.delete(stop._id);
+}
+
 /** Whether this address can't get email: it was returned, or they called our email spam. */
 export const emailStopped = async (ctx: Read, email: string) => await stopOf(ctx, 'email', normalizeEmail(email)) !== null;
 

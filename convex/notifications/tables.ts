@@ -63,8 +63,8 @@ export const notificationsTables = {
 	/**
 	 * Who gets nothing more on an app: a number that wrote STOP (or told WhatsApp so), an email address that no
 	 * longer exists. A yes given after `at` ends a stop; another address has no row. `address`: digits for
-	 * WhatsApp, or `id:` and WhatsApp's own id for a guest whose number we don't see yet. Kept when a customer is
-	 * erased: someone else may use the same number.
+	 * WhatsApp, or `id:` and WhatsApp's own id for a guest whose number we don't see yet. A number stays when a
+	 * customer is erased: someone else may use it. Their email address goes.
 	 */
 	notificationStops: defineTable({
 		app: appId,

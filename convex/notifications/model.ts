@@ -17,7 +17,7 @@ import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
 import { settingsRow } from './private/settingsRow';
-import { emailStopped, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
+import { emailStopped, endEmailStop, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
 import { receiptNews, whatsappStop, whatsappStopSignal, type Receipt } from './private/whatsapp/inbound';
 import { whatsappReady } from './private/whatsappReady';
 
@@ -187,8 +187,13 @@ export async function whatsappReceipt(ctx: MutationCtx, receipt: Receipt): Promi
 
 /** An email came back, or its reader called it spam: this address gets no more messages from here. */
 export async function emailCameBack(ctx: MutationCtx, address: string, why: 'returned' | 'complained', now = Date.now()): Promise<void> {
-	await recordStop(ctx, 'email', normalizeEmail(address), now, why);
+	// The outbox forgets the address of a guest who was erased.
+	if (address) await recordStop(ctx, 'email', normalizeEmail(address), now, why);
 }
+/** Staff send to an address that came back once more: they know it works now. Someone who called our email spam still gets none. */
+export const emailWorksAgain = async (ctx: MutationCtx, address: string) => await endEmailStop(ctx, address, 'returned');
+/** A guest was erased: their email address is not kept, not even to leave it alone. */
+export const forgetEmail = async (ctx: MutationCtx, address: string) => await endEmailStop(ctx, address);
 export { emailStopped };
 
 /** Whether this record already has a yes that still counts. After a stop, the guest can say yes again. */

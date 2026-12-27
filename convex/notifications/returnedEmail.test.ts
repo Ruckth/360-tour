@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { internal } from '../_generated/api';
+import { api, internal } from '../_generated/api';
 import { at, closeResort, day, openResort, resort } from '../testing/notifications.test-support';
 import { both, whatsappResort, yes } from '../testing/whatsapp.test-support';
 
@@ -92,6 +92,36 @@ describe('a returned email', () => {
 	});
 });
 
+describe('staff send to the address once more', () => {
+	/** The email about a trip came back, and staff press Resend on it. */
+	async function resent(event: 'bounced' | 'complained') {
+		const world = await resort({});
+		await world.book({ status: 'confirmed' });
+		await world.until(at(3, '09:00'));
+		await tell(world, event, 'email-1', permanent);
+		const row = (await world.t.run((ctx) => ctx.db.query('guestEmailDeliveries').first()))!, stops = () => world.t.run((ctx) => ctx.db.query('notificationStops').collect());
+		expect(await stops()).toHaveLength(1);
+		await world.admin.mutation(api.bookings.guestEmailDelivery.resend, { id: row._id });
+		await world.settle();
+		return { ...world, stops };
+	}
+
+	it('it works again: later messages go there too, until it comes back again', async () => {
+		const world = await resent('bounced');
+		expect([await world.stops(), world.sent().length, await world.states()]).toEqual([[], 2, [expect.stringMatching(/^trip sent email:sent/)]]);
+		await world.until(at(7, '09:00'));
+		expect((await world.states())[1]).toMatch(/^before sent email:sent/);
+		await tell(world, 'bounced', 'email-3', permanent);
+		expect(await world.stops()).toMatchObject([{ app: 'email', why: 'returned' }]);
+	});
+
+	it('someone who called our email spam still gets no later ones', async () => {
+		const world = await resent('complained');
+		await world.until(at(7, '09:00'));
+		expect([(await world.stops()).length, (await world.states())[1]]).toEqual([1, expect.stringMatching(/^before failed email:address_dead/)]);
+	});
+});
+
 describe('the webhook stays what it was for everything else', () => {
 	it('inbound mail off: other events, unsigned ones and no secret get today’s answer and leave nothing', async () => {
 		const world = await mailed(), dropped = { status: 200, body: { ok: true, processed: 0 } };
@@ -136,6 +166,13 @@ describe('while notifications are off', () => {
 		await world.until(at(8, '12:00'));
 		expect([world.texts(), await world.states()]).toEqual([[], ['trip skipped stopped email:returned']]);
 	});
+});
+
+it('an email of a guest erased since comes back: nothing about them is noted', async () => {
+	const world = await mailed();
+	await world.t.run(async (ctx) => { const row = (await ctx.db.query('guestEmailDeliveries').first())!; await ctx.db.patch(row._id, { recipient: '' }); });
+	await tell(world, 'bounced', 'email-1', permanent);
+	expect(await world.stops()).toEqual([]);
 });
 
 it('the owner’s own copy that comes back says nothing about a guest', async () => {

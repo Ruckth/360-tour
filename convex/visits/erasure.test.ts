@@ -315,6 +315,18 @@ describe('erasing a customer', () => {
     expect(await at.owner.query(api.visits.erasure.status, { customerId: at.zelda })).toMatchObject({ state: 'running' });
   });
 
+  it('forgets that their email came back, not that a number asked us to stop', async () => {
+    const at = await world();
+    await at.t.run(async ctx => {
+      for (const [app, address] of [['email', ZELDA.email], ['email', ALIAS.email], ['email', ORSON.email], ['whatsapp', ZELDA.digits]] as const) await ctx.db.insert('notificationStops', { app, address, at: 1, why: app === 'email' ? 'returned' : 'asked' });
+    });
+    await at.look();
+    expect(await at.t.run(async ctx => (await ctx.db.query('notificationStops').collect()).length)).toBe(4);
+    await at.start();
+    await at.run();
+    expect((await at.t.run(ctx => ctx.db.query('notificationStops').collect())).map(stop => stop.address)).toEqual([ORSON.email, ZELDA.digits]);
+  });
+
   it('leaves an erased record that can be neither restored nor edited', async () => {
     const at = await world();
     await at.erase();
@@ -330,11 +342,19 @@ describe('erasing a customer', () => {
 
 describe('erasing one of two people who share something', () => {
   /** Zelda and Orson, with nothing else in the database. */
-  async function pair(shared: { phone?: boolean } = {}) {
+  async function pair(shared: { phone?: boolean; email?: boolean } = {}) {
     const at = await erasureWorld(modules, ZELDA);
-    return { ...at, zelda: at.customerId, other: await at.customer({ ...ORSON, phone: shared.phone ? ZELDA.phone : ORSON.phone }) };
+    return { ...at, zelda: at.customerId, other: await at.customer({ ...ORSON, phone: shared.phone ? ZELDA.phone : ORSON.phone, email: shared.email ? ZELDA.email : ORSON.email }) };
   }
   const contactOf = (person: { name: string; phone: string; email: string }) => ({ guestName: person.name, guestPhone: person.phone, guestEmail: person.email });
+
+  it('the same email on two people: that it came back still counts for the other one', async () => {
+    const at = await pair({ email: true });
+    const stop = await at.insert('notificationStops', { app: 'email', address: ZELDA.email, at: 1, why: 'returned' });
+    await at.erase();
+    expect(await at.texts([stop])).toHaveLength(1);
+    expect((await at.texts([stop]))[0]).toContain(ZELDA.email);
+  });
 
   it('a shared bill: the payer keeps their bill when the friend on a line is erased', async () => {
     const at = await pair();
