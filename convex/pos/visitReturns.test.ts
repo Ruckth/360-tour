@@ -351,7 +351,7 @@ async function coveredVisit(
   await ctx.db.patch(grantId, { grantServiceIds: [serviceProjection] });
   const useId = await ctx.db.insert('sessionUses', {
     grantId, lineId, serviceId: roster.serviceId, activeAppointmentId: appointmentId, beneficiaryId: ownerId,
-    kind: 'use', bucket, sourceKey: 'thai-use', createdAt: now - 1000, actor: 'owner',
+    kind: 'use', bucket, ...(bucket === 'paid' ? { unit: 1 } : {}), sourceKey: 'thai-use', createdAt: now - 1000, actor: 'owner',
     before: { paid: Number(bucket === 'paid'), goodwill: Number(bucket === 'goodwill') }, after: { paid: 0, goodwill: 0 }, guestFact: 'Used for visit',
   });
   await ctx.db.patch(appointmentId, { attendeeId: ownerId, coverage: { grantId, useId, priceBefore: price } });

@@ -56,13 +56,19 @@ export function quoteSessionReturn(input: SessionReturn, settings: { sessionRefu
 }
 
 /**
- * The paid share of the session a package is about to use. Refunds take their shares from the first session on and
- * uses from the last, so whatever the order, what was used and what went back add up to the price to the satang.
+ * Which of a package's sessions the next one is, counted from 1. Refunds take theirs from the first on, so uses take
+ * the last one that is free. Each session keeps its own share of the price: whatever the order, and when some come back
+ * and are used again, what was used and what went back add up to the satang.
  */
-export function sessionUseShare({ paidShare, total, paidUnits, returnedUnits }: { paidShare: number; total: number; paidUnits: number; returnedUnits: number }) {
-  const through = returnedUnits + paidUnits;
-  return incrementalShare(paidShare, { unitsSold: total, unitsBefore: through - 1, unitsThrough: through }).amount;
+export function nextSessionUnit({ total, returnedUnits, usedUnits = [] }: { total: number; returnedUnits: number; usedUnits?: readonly number[] }) {
+  let unit = total;
+  while (usedUnits.includes(unit)) unit--;
+  assertCount('Session of the package', unit, returnedUnits + 1, total);
+  return unit;
 }
+/** What session number `unit` of a package is worth. */
+export const sessionShare = (paidShare: number, total: number, unit: number) =>
+  incrementalShare(paidShare, { unitsSold: total, unitsBefore: unit - 1, unitsThrough: unit }).amount;
 
 /** A package voucher spends at face; revoking unused face returns its frozen paid value. */
 export function quotePackageVoucherReturn(input: {

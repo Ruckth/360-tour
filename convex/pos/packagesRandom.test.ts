@@ -4,23 +4,28 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { packageDesk } from '../../tests/support/package-desk-fixture';
 import { seededRandom } from '../../tests/support/random';
 import { NOON } from '../../tests/support/voucher-desk-fixture';
-import { internal } from '../_generated/api';
+import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { resortTodayIso } from '../shared/time';
+import { expectSameProfit, expectStoredRows } from '../testing/reportCompare.test-support';
+import { reportsOn } from '../testing/reports.test-support';
+import { sessionBooks } from '../testing/sessionBooks.test-support';
 
 /**
  * Random steps over session packages, with the test's own cash book beside the app's: sold, used, given back, passed on,
  * paused, ended, voided. After every step each session is somewhere (left, used or given back), each ledger adds up, no
- * visit is paid twice, and every satang taken is kept for something sold, still owed on a voucher, or lost.
+ * visit is paid twice, and every satang taken is kept for something sold, still owed on a voucher, or lost. The stored
+ * rows of the reports are what the records make now, and every used session earned its share less its VAT.
  */
-const DAY = 86_400_000, STEPS = 60;
+const DAY = 86_400_000, STEPS = 80;
 afterEach(() => { vi.useRealTimers(); });
 
-const reached = new Set<string>();
+const reached = new Set<string>(), profit = { before: 0, packages: 0 };
 it.each([3, 11, 24, 35])('keeps every session and every satang through random steps (seed %i)', async seed => {
   const { next, int, pick } = seededRandom(seed);
   const s = await packageDesk();
-  const all = <T extends 'sessionGrants' | 'sessionUses' | 'vouchers' | 'voucherEntries' | 'orderLines' | 'orders' | 'appointments'>(table: T) => s.t.run(ctx => ctx.db.query(table).collect()) as Promise<Doc<T>[]>;
+  await reportsOn(s.t);
+  const all = <T extends 'sessionGrants' | 'sessionUses' | 'vouchers' | 'voucherEntries' | 'orderLines' | 'orders' | 'appointments' | 'orderReturns'>(table: T) => s.t.run(ctx => ctx.db.query(table).collect()) as Promise<Doc<T>[]>;
   const guests = await Promise.all(['Mia', 'Noi', 'Ton'].map(name => s.guest(name)));
   let now = NOON, cash = 0;
   const paid = new Map<Id<'orders'>, number>(), done = new Set<string>();
@@ -42,6 +47,8 @@ it.each([3, 11, 24, 35])('keeps every session and every satang through random st
     const row = pick(await all('sessionGrants'));
     if (row) await s.edit(row._id, { kind, input } as Parameters<typeof s.edit>[1]);
   };
+  const money = (row: Doc<'appointments'>, effectiveAt: number) => s.owner.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, {
+    appointmentId: row._id, expectedRevision: row.revision ?? 0, method: 'cash', effectiveAt, idempotencyKey: `visit-money-${effectiveAt}-${row._id}` });
   const packageRows = async () => (await all('orderLines')).filter(line => line.kind === 'package' && paid.has(line.orderId));
   const day = (days: number) => resortTodayIso(now + days * DAY);
 
@@ -70,6 +77,17 @@ it.each([3, 11, 24, 35])('keeps every session and every satang through random st
       cash -= await s.giveBack(line.orderId, [{ kind: 'restoreSession', lineId: line._id, useId: row.coverage!.useId }]);
       // Sometimes the guest pays for that same visit instead.
       if (next() < 0.5) await take((await s.visitBill(row._id)).orderId);
+    },
+    // Finished once it took place; the desk may write it down days later.
+    finish: async () => {
+      const row = pick((await all('appointments')).filter(visit => visit.status === 'booked' && visit.end < now));
+      if (row) await s.owner.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: row._id, status: 'completed', expectedRevision: row.revision ?? 0 });
+    },
+    // Paid in money after its session went back, some of it days before that and only written down now.
+    payInstead: async () => {
+      const returned = new Set((await all('orderReturns')).flatMap(row => (row.visitReturns ?? []).map(quote => quote.appointmentId)));
+      const row = pick((await all('appointments')).filter(visit => returned.has(visit._id) && !visit.coverage && visit.paymentStatus === 'unpaid'));
+      if (row) await money(row, now - int(0, 6) * DAY);
     },
     cancelPackage: async () => {
       const row = pick(await packageRows());
@@ -140,8 +158,9 @@ it.each([3, 11, 24, 35])('keeps every session and every satang through random st
       if (grant.returnedUnits !== sold.returnedUnits) continue; // voided
       const restored = uses.filter(use => use.grantId === grant._id && use.kind === 'restore').length;
       const share = grant.paidShare * (paidUses.length + grant.returnedUnits) / grant.total;
-      expect(Math.abs(counted + sold.returnedAmount - share), `${step}: VAT follows the sessions`).toBeLessThanOrEqual(1 + restored);
-      if (!restored && paidUses.length + grant.returnedUnits === grant.total) expect(counted + sold.returnedAmount, `${step}: to the satang`).toBe(grant.paidShare);
+      expect(Math.abs(counted + sold.returnedAmount - share), `${step}: VAT follows the sessions`).toBeLessThanOrEqual(1);
+      // One case can miss it by a satang: a refund counts from the first session on, also where a later one came back and is the free one.
+      if (paidUses.length + grant.returnedUnits === grant.total && !(restored && grant.returnedUnits)) expect(counted + sold.returnedAmount, `${step}: to the satang`).toBe(grant.paidShare);
     }
     // A visit is paid once: with a session on a ฿0 row, or with money.
     const live = new Set(orders.filter(order => order.status === 'paid').map(order => order._id));
@@ -156,16 +175,25 @@ it.each([3, 11, 24, 35])('keeps every session and every satang through random st
     expect(kept + owed + lost, `${step}: kept + owed + lost = money taken`).toBe(cash);
   }
 
+  const seen = { before: 0, packages: 0 };
   await steps.sell();
   for (let step = 0; step < STEPS; step++) {
-    const name = pick([...Object.keys(steps), 'sell', 'use', 'use', 'use', 'use', 'giveBackSession', 'void'] as Array<keyof typeof steps>);
+    const name = pick([...Object.keys(steps), 'sell', 'use', 'use', 'use', 'use', 'giveBackSession', 'giveBackSession', 'finish', 'finish', 'finish', 'payInstead', 'payInstead', 'time', 'resume', 'void'] as Array<keyof typeof steps>);
     // A step the package doesn't allow is refused whole: the books stay as they were.
     try { await steps[name](); done.add(name); reached.add(name); } catch (error) { if (!(error instanceof ConvexError)) throw error; }
     await check(`step ${step} ${name}`);
+    expect(await expectStoredRows(s.t, `seed ${seed}, step ${step} ${name}`)).toEqual([]);
+    await sessionBooks(s.t, `seed ${seed}, step ${step} ${name}`);
+    if (step % 20 !== 19) continue;
+    const found = await expectSameProfit(s.t, `seed ${seed}, step ${step}`, [{ from: '2026-12-01', to: '2028-12-31' }, { from: '2026-12-01', to: '2027-01-31' }]);
+    seen.before += found.before; seen.packages += found.packages;
   }
   expect([...done]).toEqual(expect.arrayContaining(['sell', 'use', 'time', 'giveBackSession', 'cancelPackage']));
-}, 90_000);
+  profit.before += seen.before; profit.packages += seen.packages;
+}, 180_000);
 
 it('reached every kind of step in the runs above', () => {
-  expect([...reached].sort()).toEqual(['addGoodwill', 'cancelPackage', 'extend', 'giveBackSession', 'passOn', 'pause', 'refundOne', 'removeGoodwill', 'resume', 'sell', 'shorten', 'terms', 'time', 'use', 'useVoucher', 'void']);
+  expect([...reached].sort()).toEqual(['addGoodwill', 'cancelPackage', 'extend', 'finish', 'giveBackSession', 'passOn', 'pause', 'payInstead', 'refundOne', 'removeGoodwill', 'resume', 'sell', 'shorten', 'terms', 'time', 'use', 'useVoucher', 'void']);
+  // Visits paid in money that carries a day before their session went back, and sessions taken or given back on a delivered visit.
+  expect(Math.min(profit.before, profit.packages)).toBeGreaterThan(0);
 });

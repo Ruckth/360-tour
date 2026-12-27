@@ -66,6 +66,13 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - A session given back takes its VAT back on the day it goes back. If the visit is then paid with money, that payment has
   its own VAT.
 - A refund paper takes back the VAT of the part that goes back, not a share of the whole package.
+- Each used session keeps its number in the package, and with it its share of the price and its VAT. Uses take the last
+  free one and refunds count from the first. In Profitability a session earns that share less its VAT; what the sessions
+  earned, their VAT and what was paid back are the price. One rare case can miss a satang: a session came back, and more
+  were then refunded than came before the ones still used.
+- Every visit a package pays for has its VAT worked out by itself, on its receipt, in Marketing and in Profitability.
+- Money taken for a visit after its session was given back counts once in Profitability, on the day of the visit or
+  later, also when the payment is dated before the giving back.
 - Sessions nobody used by the last day count no VAT. The app makes no tax invoice for a ฿0 visit.
 
 ## Changing a sold package
@@ -95,6 +102,7 @@ so when there is one. A package sold as fixed to its guest can't be passed on.
 ## Tests
 
 `convex/pos/packages.test.ts` holds the money rules and who may do what; `convex/commerce/packages.test.ts` the editor's.
-`convex/pos/packagesVat.test.ts` holds the VAT rules. `convex/pos/packagesRandom.test.ts` takes random steps and checks after each that no session and no satang appears or
-disappears. `tests/unit/pos-packages-ui.test.ts` and `tests/unit/admin-packages-ui.test.ts` work through the screens.
+`convex/pos/packagesVat.test.ts` holds the VAT rules, `convex/pos/packagesProfit.test.ts` what the reports and
+papers say after each command. `convex/pos/packagesRandom.test.ts` takes random steps and checks after each that no
+session and no satang appears or disappears, and that the stored report rows are right. `tests/unit/pos-packages-ui.test.ts` and `tests/unit/admin-packages-ui.test.ts` work through the screens.
 `tests/e2e/session-race.spec.ts` lets four tills use one session at the same moment on a real local backend.

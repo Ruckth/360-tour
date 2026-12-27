@@ -5,11 +5,12 @@ import { readBudget, ReadBudgetExceeded, readRangeWithinBudget } from '../lib/re
 import { sourceEntries } from '../services/private/pay/ledger';
 import { apportionMoney } from '../shared/commerce/allocation';
 import { incrementalShare } from '../shared/commerce/returns';
+import { prepaidVatBase } from '../shared/tenderProjection';
 import { reportRangeBounds } from '../shared/marketingReport';
 import { lineNet, lineVatBase } from '../shared/orderMath';
 import type { CustomerHistory, DirectCosts, ProfitLine } from '../shared/profitability';
 import { refuse } from '../shared/refuse';
-import { includedServiceVat, revenueRemaining, serviceReceiptShares } from '../shared/serviceVat';
+import { includedServiceVat, revenueRemaining, serviceReceiptShares, sessionWorth } from '../shared/serviceVat';
 import { resortTodayIso } from '../shared/time';
 
 /**
@@ -34,7 +35,7 @@ function profitReceiptReader(ctx: QueryCtx) {
         ctx,
         ctx.db.query('orderLines').withIndex('by_orderId', (q) => q.eq('orderId', line.orderId)),
       );
-      const shares = serviceReceiptShares(rows.map((row) => row.saleSnapshot?.vatBase ?? lineVatBase(row)));
+      const shares = serviceReceiptShares(rows.map((row) => prepaidVatBase(row) ? 0 : row.saleSnapshot?.vatBase ?? lineVatBase(row)));
       table = new Map(rows.map((row, index) => [row._id, shares[index]]));
       cache.set(line.orderId, table);
     }
@@ -69,12 +70,21 @@ function profitReceiptReader(ctx: QueryCtx) {
   return { tax, visitTax };
 }
 
+/** Visits whose money the old reader lost: see `paidBeforeInstead` in reportCompare. */
+type Counted = ReadonlySet<Id<'appointments'>>;
+/**
+ * It shared a package from its first session on, as refunds do, so after a part refund what was earned and given back missed
+ * the price by a satang, and it knew no VAT at each use (a session's VAT is no part of its bill's). A use that says which session it was counts as the app counts it now, and that is
+ * never further than this from what the old rule says. packagesProfit.test.ts holds the new rule by itself.
+ */
+const SESSION_SATANG = 3;
 type UseId = Id<'sessionUses'>;
 type Event = { id: string; at: number; revenue: number; kind: 'Refund' | 'Settlement' };
 async function packageTimeline(
   ctx: QueryCtx,
   visit: Doc<'appointments'>,
   receipts: ReturnType<typeof profitReceiptReader>,
+  counted: Counted,
 ) {
   if (!visit.coverage && !visit.restoredCoverageAt && !(visit.attendeeId && visit.financialRevision)) return null;
   const uses = new Map<UseId, number | null>();
@@ -127,7 +137,7 @@ async function packageTimeline(
       : 0;
     const tax =
       part.vatProfile === 'standard' && !part.vatBase ? includedServiceVat(part.paidShare) : receiptShare;
-    const revenue =
+    let revenue =
       use.bucket === 'goodwill'
         ? 0
         : incrementalShare(part.paidShare - tax, {
@@ -135,6 +145,11 @@ async function packageTimeline(
             unitsBefore: part.units - use.before.paid,
             unitsThrough: part.units - use.after.paid,
           }).amount;
+    if (use.unit) {
+      const worth = sessionWorth(part, use.unit, part.vatProfile === 'standard' && !part.vatBase ? null : receiptShare), now = worth.share - worth.vat;
+      if (Math.abs(now - revenue) > SESSION_SATANG) throw new Error(`A session worth ${now} and not ${revenue}`);
+      revenue = now;
+    }
     entries.push({ id, createdAt: use.createdAt, creation: use._creationTime, revenue, restoredAt });
   }
   entries.sort((a, b) => a.createdAt - b.createdAt || a.creation - b.creation || a.id.localeCompare(b.id));
@@ -161,13 +176,13 @@ async function packageTimeline(
     last.restoredAt !== null &&
     !visit.coverage &&
     visit.paidAt !== undefined &&
-    visit.paidAt >= last.restoredAt &&
+    (visit.paidAt >= last.restoredAt || counted.has(visit._id)) &&
     visit.amountPaid > 0
   ) {
     const tax = (await receipts.visitTax(visit)) ?? includedServiceVat(visit.amountPaid);
     events.push({
       id: 'recollection-' + visit._id,
-      at: visit.paidAt,
+      at: counted.has(visit._id) ? Math.max(visit.end, visit.paidAt) : visit.paidAt,
       revenue: visit.amountPaid - tax,
       kind: 'Settlement',
     });
@@ -202,6 +217,7 @@ async function profitVisitPage(
   start: number,
   end: number,
   cursor: string | null,
+  counted: Counted,
   scan: { from?: number; to: number } = { to: end },
 ) {
   const budget = readBudget(ctx);
@@ -219,7 +235,7 @@ async function profitVisitPage(
     if (!budget.document(visit)) throw new ReadBudgetExceeded();
     visits.set(visit._id, visit);
   }
-  return { ...await projectVisitFinance(ctx, start, end, visits), cursor: isDone ? null : continueCursor };
+  return { ...await projectVisitFinance(ctx, start, end, visits, counted), cursor: isDone ? null : continueCursor };
 }
 
 async function visitRefundRevenue(ctx: QueryCtx, visit: Visit, tax: number) {
@@ -268,6 +284,7 @@ async function projectVisitFinance(
   start: number,
   end: number,
   visits: Map<Id<'appointments'>, Visit>,
+  counted: Counted,
 ) {
   const budget = readBudget(ctx);
   const get = budgetedGet(ctx);
@@ -354,7 +371,7 @@ async function projectVisitFinance(
       continue;
     }
     const day = resortTodayIso(visit.end);
-    const timeline = await packageTimeline(ctx, visit, receipt);
+    const timeline = await packageTimeline(ctx, visit, receipt, counted);
     if (!timeline && visit.rangeOffer && !visit.rangeFinal) continue;
     const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
     const earned = timeline?.earned ?? visit.price - tax;
@@ -582,13 +599,13 @@ async function profitFees(ctx: QueryCtx, start: number, end: number): Promise<Pr
 }
 
 /** What the paged job put together from its pages (it read them in four lanes at once; one lane reads the same visits). */
-export async function oldPagedLines(ctx: QueryCtx, from: string, to: string) {
+export async function oldPagedLines(ctx: QueryCtx, from: string, to: string, counted: Counted = new Set()) {
   const { start, end } = reportRangeBounds(from, to);
   // Each page was a transaction of its own, with its own read budget.
   const lines = await profitFees({ ...ctx }, start, end), customers = new Map<string, CustomerHistory>();
   let excludedCurrency = 0;
   for (let cursor: string | null = null, first = true; first || cursor; first = false) {
-    const page = await profitVisitPage({ ...ctx }, start, end, cursor);
+    const page = await profitVisitPage({ ...ctx }, start, end, cursor, counted);
     lines.push(...page.lines);
     excludedCurrency += page.excludedCurrency;
     for (const incoming of page.customers) {

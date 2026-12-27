@@ -93,7 +93,7 @@ describe('at each use', () => {
     const day = resortTodayIso(NOON + 2 * DAY);
     const rows = await report(s, row.orderId);
     expect(rows.map(item => item.day)).toEqual([resortTodayIso(NOON), day]);
-    expect(rows[1].sale).toMatchObject({ vatBase: 333_33, returnedVat: { base: 333_33, days: [{ day, amount: 333_33 }] } });
+    expect(rows[1].sale).toMatchObject({ vatBase: 333_33, returnedVat: { base: 0, days: [{ day, amount: 333_33, vat: 21_81 }] } });
     const again = await s.visitBill(row.appointmentId);
     await s.pay(again.orderId);
     expect(await vatOf(s, again.lineId)).toBe(1_200_00);

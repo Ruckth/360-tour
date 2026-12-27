@@ -76,7 +76,7 @@ async function delivery(ctx: MutationCtx, r: Random, n: Names) {
     const lineId = await line('package', share, { contents }), grantId = await add('sessionGrants', { orderId, lineId, contentKey: 'sessions', ownerId: person ?? n.customers[0] });
     await line('extra', water);
     const id = await visit({ attendeeId: person ?? n.customers[0], reportCustomerId: undefined });
-    const redeem = (at: number) => { const before = int(1, units), goodwill = chance(0.15); return add('sessionUses', { grantId, kind: 'use', bucket: goodwill ? 'goodwill' : 'paid', createdAt: at, before: { paid: before, goodwill: 1 }, after: { paid: goodwill ? before : before - 1, goodwill: goodwill ? 0 : 1 } }); };
+    const redeem = (at: number) => { const before = int(1, units), goodwill = chance(0.15); return add('sessionUses', { grantId, kind: 'use', ...(goodwill ? { bucket: 'goodwill' } : { bucket: 'paid', unit: units - before + 1 }), createdAt: at, before: { paid: before, goodwill: 1 }, after: { paid: goodwill ? before : before - 1, goodwill: goodwill ? 0 : 1 } }); };
     let at = time(int(Math.max(0, day - 3), LAST)), useId = await redeem(at), taken = 0;
     for (; taken < 2 && chance(0.4); taken++) {
       const visitOrder = await add('orders', { status: 'paid', currency, total: 0, paidAt: at, createdAt: at, updatedAt: at }), visitLine = await add('orderLines', { orderId: visitOrder, kind: 'appointment', appointmentId: id, unitPrice: 0, qty: 1, currency });

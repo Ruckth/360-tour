@@ -2,8 +2,7 @@ import type { Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../auth/model';
 import { readBudget, readRangeWithinBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { apportionMoney } from '../../shared/commerce/allocation';
-import { incrementalShare } from '../../shared/commerce/returns';
-import { includedServiceVat } from '../../shared/serviceVat';
+import { includedServiceVat, sessionWorth } from '../../shared/serviceVat';
 import { refuse } from '../../shared/refuse';
 import type { ReportDoc } from '../../shared/reportSources';
 import type { profitReceiptReader } from './profitReceipt';
@@ -58,22 +57,12 @@ export async function packageTimeline(
       index = contents.findIndex((p) => p.contentKey === grant.contentKey);
     const part = contents[index];
     if (!part) refuse('refused', 'Missing package sale allocation for ' + visit.confirmationCode);
-    const receiptShare = part.vatBase
-      ? apportionMoney(
-          await receipts.tax(original),
-          contents.map((p) => p.vatBase),
-        )[index]
-      : 0;
-    const tax =
-      part.vatProfile === 'standard' && !part.vatBase ? includedServiceVat(part.paidShare) : receiptShare;
-    const revenue =
-      use.bucket === 'goodwill'
-        ? 0
-        : incrementalShare(part.paidShare - tax, {
-            unitsSold: part.units,
-            unitsBefore: part.units - use.before.paid,
-            unitsThrough: part.units - use.after.paid,
-          }).amount;
+    if (use.bucket === 'paid' && !use.unit) refuse('refused', 'Review the package use for ' + visit.confirmationCode);
+    // Counted with each visit when nothing of the sessions was taxed at the sale.
+    const atUse = part.vatProfile === 'standard' && !part.vatBase;
+    const tax = atUse ? null : part.vatBase ? apportionMoney(await receipts.tax(original), contents.map((p) => p.vatBase))[index] : 0;
+    const worth = use.unit ? sessionWorth(part, use.unit, tax) : { share: 0, vat: 0 };
+    const revenue = worth.share - worth.vat;
     entries.push({ id, createdAt: use.createdAt, creation: use._creationTime, revenue, restoredAt });
   }
   entries.sort((a, b) => a.createdAt - b.createdAt || a.creation - b.creation || a.id.localeCompare(b.id));
@@ -96,17 +85,12 @@ export async function packageTimeline(
   }
   const last = entries[entries.length - 1],
     first = entries[0];
-  if (
-    last.restoredAt !== null &&
-    !visit.coverage &&
-    visit.paidAt !== undefined &&
-    visit.paidAt >= last.restoredAt &&
-    visit.amountPaid > 0
-  ) {
+  // Giving a session back empties the visit's payment, so money on it now was taken instead, whatever day it carries.
+  if (last.restoredAt !== null && !visit.coverage && visit.paidAt !== undefined && visit.amountPaid > 0) {
     const tax = (await receipts.visitTax(visit)) ?? includedServiceVat(visit.amountPaid);
     events.push({
       id: 'recollection-' + visit._id,
-      at: visit.paidAt,
+      at: Math.max(visit.end, visit.paidAt),
       revenue: visit.amountPaid - tax,
       kind: 'Settlement',
     });

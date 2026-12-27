@@ -158,17 +158,32 @@ async function paidEarlyInstead(t: Test) {
 }
 
 /**
+ * The other one: a visit paid in money after its package session was given back, when that payment carries a date before
+ * the giving back (written down later, with the day the money came). The old reader showed the service and the session going back, and never the
+ * money. These visits; told to count it on the visit's day or later, the old reader must say the same as the stored rows.
+ */
+async function paidBeforeInstead(t: Test) {
+  return new Set(await t.run(async ctx => {
+    const back = new Map<Id<'appointments'>, number>();
+    for (const row of await ctx.db.query('orderReturns').collect()) for (const quote of row.visitReturns ?? []) {
+      if (row.status === 'completed' && row.completedAt !== undefined && quote.restore) back.set(quote.appointmentId, Math.max(back.get(quote.appointmentId) ?? 0, row.completedAt));
+    }
+    return (await ctx.db.query('appointments').collect()).flatMap(row => !row.coverage && row.amountPaid > 0 && row.paidAt !== undefined && row.paidAt < (back.get(row._id) ?? 0) ? [row._id] : []);
+  }));
+}
+
+/**
  * Profitability from the stored rows and from the old reader, which went through every visit up to the last day: the
  * same lines at the same cost for the same people, and with them the same totals, new customers and lifetime values.
  */
-export async function expectSameProfit(t: Test, where: string, ranges: readonly { from: string; to: string }[]): Promise<Record<'lines' | 'new' | 'refunds' | 'packages' | 'commissions' | 'early' | 'late' | 'months', number>> {
-  const early = await paidEarlyInstead(t), seen = { lines: 0, new: 0, refunds: 0, packages: 0, commissions: 0, early: early.length, late: 0, months: early.filter(row => resortTodayIso(row.paidAt!).slice(0, 7) !== resortTodayIso(row.end).slice(0, 7)).length };
+export async function expectSameProfit(t: Test, where: string, ranges: readonly { from: string; to: string }[]): Promise<Record<'lines' | 'new' | 'refunds' | 'packages' | 'commissions' | 'early' | 'late' | 'months' | 'before', number>> {
+  const early = await paidEarlyInstead(t), before = await paidBeforeInstead(t), seen = { before: before.size, lines: 0, new: 0, refunds: 0, packages: 0, commissions: 0, early: early.length, late: 0, months: early.filter(row => resortTodayIso(row.paidAt!).slice(0, 7) !== resortTodayIso(row.end).slice(0, 7)).length };
   for (const { from, to } of ranges) {
     // A read budget belongs to a context, so the new reader's is its own.
     const [was, now] = await t.run(async ctx => {
       const now = await profitLinesOf({ ...ctx }, from, to);
       for (const { _id, end } of early) await ctx.db.patch(_id, { paidAt: end });
-      const was = await oldPagedLines(ctx, from, to);
+      const was = await oldPagedLines(ctx, from, to, before);
       for (const { _id, paidAt } of early) await ctx.db.patch(_id, { paidAt });
       return [was, now];
     });

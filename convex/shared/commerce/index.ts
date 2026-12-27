@@ -43,5 +43,6 @@ export {
   quoteStandaloneVoucherReturn, routeReceiptRefund, splitBenefitUse,
   type BenefitBuckets, type SessionRefundMode, type SessionReturn, type UnitProgress,
   type VoucherRefundBalance, type VoucherRefundStatus,
-  sessionUseShare,
+  nextSessionUnit,
+  sessionShare,
 } from './returns';

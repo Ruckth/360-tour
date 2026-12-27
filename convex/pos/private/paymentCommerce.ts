@@ -12,7 +12,7 @@ import { requireBranchAccess } from '../../branches/model';
 import {
   addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
   benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
-  packageSwitch, quotePackageVoucherReturn, sessionUseShare, splitBenefitUse, splitPackagePrice, stayRowsBlock, type PackageContent, type TenderCells,
+  packageSwitch, quotePackageVoucherReturn, nextSessionUnit, sessionShare, splitBenefitUse, splitPackagePrice, stayRowsBlock, type PackageContent, type TenderCells,
 } from '../../shared/commerce';
 import { skuVariantName } from '../../shared/commerce/skuRepair';
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
@@ -390,7 +390,7 @@ export async function prepareCommercePayment(
   funding.push(...(credit?.funding ?? []).map(entry => ({ ...entry, packageUnusedPaid: undefined })));
   /** VAT counted at each use: what a used session is worth, by its row. */
   const usedVat = new Map<Id<'orderLines'>, number>();
-  const usedGrants = new Map<Id<'sessionGrants'>, { grant: Doc<'sessionGrants'>; paid: number; goodwill: number; uses: SessionDebit[] }>();
+  const usedGrants = new Map<Id<'sessionGrants'>, { grant: Doc<'sessionGrants'>; paid: number; goodwill: number; usedUnits: number[]; uses: SessionDebit[] }>();
   for (const line of lines) {
     if (!line.coverage) continue;
     const { grantId, attendeeId, useId } = line.coverage;
@@ -405,16 +405,18 @@ export async function prepareCommercePayment(
         (grant.issuedTerms.durationMins && !grant.issuedTerms.durationMins.includes(serviceMinutes(visit)))) {
       paymentError('coverage_changed', 'The session is no longer available for this attendee and visit.');
     }
-    const state = usedGrants.get(grantId) ?? { grant, paid: grant.paidUnits, goodwill: grant.goodwillUnits, uses: [] };
+    const state = usedGrants.get(grantId) ?? { grant, paid: grant.paidUnits, goodwill: grant.goodwillUnits, usedUnits: [...grant.usedUnits ?? []], uses: [] };
     const before = { paid: state.paid, goodwill: state.goodwill };
     // Another till, or another visit on this bill, took the last one.
     if (before.paid + before.goodwill < 1) paymentError('coverage_changed', 'No session is left for this visit. Take the session off, then take payment.');
     const taken = splitBenefitUse(before, 1);
+    const unit = taken.paid ? nextSessionUnit({ ...grant, usedUnits: state.usedUnits }) : undefined;
+    if (unit) state.usedUnits.push(unit);
     // By the terms the package was sold under. A goodwill session was never paid for.
-    if (taken.paid && grant.terms.packageVatTiming === 'atUse') usedVat.set(line._id, sessionUseShare({ ...grant, paidUnits: before.paid }));
+    if (taken.paid && grant.terms.packageVatTiming === 'atUse') usedVat.set(line._id, sessionShare(grant.paidShare, grant.total, unit!));
     state.paid -= taken.paid;
     state.goodwill -= taken.goodwill;
-    state.uses.push({ line, visit, before, after: { paid: state.paid, goodwill: state.goodwill }, bucket: taken.paid ? 'paid' : 'goodwill' });
+    state.uses.push({ line, visit, before, after: { paid: state.paid, goodwill: state.goodwill }, bucket: taken.paid ? 'paid' : 'goodwill', ...(unit ? { unit } : {}) });
     usedGrants.set(grantId, state);
   }
 
@@ -512,7 +514,7 @@ export function stockReviewMatches(shortages: Shortage[], review: Infer<typeof r
 }
 
 type SessionDebit = { line: Line; visit: Doc<'appointments'>; before: { paid: number; goodwill: number };
-  after: { paid: number; goodwill: number }; bucket: 'paid' | 'goodwill' };
+  after: { paid: number; goodwill: number }; bucket: 'paid' | 'goodwill'; unit?: number };
 type SalePlan = Awaited<ReturnType<typeof prepareCommercePayment>>;
 
 /** The attempt being settled and the stock tick it holds, for the oversell records. */
@@ -555,10 +557,10 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     await markChaseStale(ctx, [voucher.customerId]);
   }
   const coverage = new Map<Id<'orderLines'>, Line['coverage']>();
-  for (const { grant, paid, goodwill, uses } of usedGrants.values()) {
+  for (const { grant, paid, goodwill, usedUnits, uses } of usedGrants.values()) {
     changedOrders.add(grant.orderId);
     reserveWrites(ctx, 1 + uses.length * 3 + (paid + goodwill === 0 ? grant.grantServiceIds.length : 0));
-    await ctx.db.patch(grant._id, { paidUnits: paid, goodwillUnits: goodwill, used: grant.used + uses.length, revision: grant.revision + 1 });
+    await ctx.db.patch(grant._id, { paidUnits: paid, goodwillUnits: goodwill, used: grant.used + uses.length, usedUnits, revision: grant.revision + 1 });
     await markChaseStale(ctx, [grant.ownerId]);
     if (paid + goodwill === 0) {
       for (const id of grant.grantServiceIds) await ctx.db.patch(id, { usable: false });
@@ -566,7 +568,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     for (const use of uses) {
       const useId = await ctx.db.insert('sessionUses', {
         grantId: grant._id, kind: 'use', sourceKey: `sale:${use.line._id}`, createdAt: now, actor,
-        before: use.before, after: use.after, bucket: use.bucket, guestFact: { key: 'used', args: { service: use.visit.serviceNameSnapshot } },
+        before: use.before, after: use.after, bucket: use.bucket, ...(use.unit ? { unit: use.unit } : {}), guestFact: { key: 'used', args: { service: use.visit.serviceNameSnapshot } },
         lineId: use.line._id, serviceId: use.visit.serviceId, beneficiaryId: grant.ownerId, activeAppointmentId: use.visit._id,
       });
       coverage.set(use.line._id, { ...use.line.coverage!, useId });

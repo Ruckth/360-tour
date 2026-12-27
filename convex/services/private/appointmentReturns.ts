@@ -198,7 +198,8 @@ async function restoreVisit(
   const reopen = !expired && !grant.pause && before.paid + before.goodwill === 0;
   reserveWrites(ctx, 5 + (reopen ? grant.grantServiceIds.length : 0));
   await ctx.db.patch(grant._id, {
-    paidUnits: after.paid, goodwillUnits: after.goodwill, used: grant.used - 1, revision: grant.revision + 1, pendingReturnId: undefined,
+    paidUnits: after.paid, goodwillUnits: after.goodwill, used: grant.used - 1,
+    ...(use.unit ? { usedUnits: (grant.usedUnits ?? []).filter(unit => unit !== use.unit) } : {}), revision: grant.revision + 1, pendingReturnId: undefined,
   });
   if (reopen) await Promise.all(grant.grantServiceIds.map(id => ctx.db.patch(id, { usable: true })));
   await ctx.db.patch(use._id, { activeAppointmentId: undefined });
