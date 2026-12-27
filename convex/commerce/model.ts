@@ -9,6 +9,8 @@ export {
   adjust, adjustmentRoute, catalogueFields, catalogueRevision, executeApprovedAdjustment, recordCatalogueEdit,
   type AdjustmentChange, type AdjustmentWriter,
 } from './private/adjustments';
+export { transferHistorySourceKey } from './private/history';
+export { packagePart, packageReader } from './private/packageContents';
 export { writeStockMovement } from './private/stockLedger';
 export { placeCheckoutHolds, releaseCheckoutHolds, reserveStock, consumeStock, releaseStock, extendPaidPickupHold } from './private/stockReservations';
 export { allocateStockLots, maxActiveReservations, readStockAvailability } from './private/stockAvailability';

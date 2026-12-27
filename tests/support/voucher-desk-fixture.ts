@@ -4,6 +4,7 @@ import { expect, vi } from 'vitest';
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import { resolveCommerceSettings } from '../../convex/commerce/model';
+import { keptProfile } from '../../convex/pos/private/customerIds';
 import schema from '../../convex/schema';
 import { DEFAULT_CASHIER_RULES } from '../../convex/shared/staffTypes';
 import { resortTodayIso } from '../../convex/shared/time';
@@ -59,9 +60,18 @@ export async function voucherDesk() {
   const start = async (orderId: Id<'orders'>, vouchers: Array<{ voucherId: Id<'vouchers'>; paid: number; goodwill: number }> = [], who: Staff = owner) => {
     const { order, totals } = await view(orderId, who);
     const rest = totals.due - vouchers.reduce((sum, item) => sum + item.paid + item.goodwill, 0);
+    // The payer, and the guest of each visit a package session pays for.
+    const customers = await t.run(async ctx => {
+      const ids = new Set(order.customerId ? [order.customerId] : []);
+      for (const line of await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', orderId)).collect()) {
+        const attendee = line.coverage && line.appointmentId ? (await ctx.db.get(line.appointmentId))?.attendeeId : undefined;
+        if (attendee) ids.add((await keptProfile(ctx, attendee))!._id);
+      }
+      return await Promise.all([...ids].map(async customerId => ({ customerId, revision: (await ctx.db.get(customerId))!.revision ?? 0 })));
+    });
     return await who.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
       orderId, tillId, tabKey, load: { tillId, deviceKey }, clientKey: `voucher-attempt-${++keys}`, expectedRevision: order.revision, expectedDue: totals.due,
-      businessDate: resortTodayIso(), customers: order.customerId ? [{ customerId: order.customerId, revision: (await t.run(ctx => ctx.db.get(order.customerId!)))!.revision ?? 0 }] : [],
+      businessDate: resortTodayIso(), customers,
       vouchers, legs: rest > 0 ? [{ key: `card-${keys}`, method: 'card' as const, amount: rest }] : [],
     });
   };

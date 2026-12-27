@@ -12,7 +12,7 @@ import { requireBranchAccess } from '../../branches/model';
 import {
   addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
   benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
-  packageSwitch, quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, type PackageContent, type TenderCells,
+  packageSwitch, quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, stayRowsBlock, type PackageContent, type TenderCells,
 } from '../../shared/commerce';
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
@@ -102,6 +102,9 @@ export async function prepareCommercePayment(
     packageVatTiming: terms.packageVatTiming === 'atUse' ? 'at_use' as const : 'at_sale' as const,
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
+  if (!frozen && stayRowsBlock(lines) && lines.some(line => line.kind === 'package' || line.coverage)) {
+    paymentError('stay_package', 'Pay the stay on its own bill, without the package or session.');
+  }
   const hasGoods = lines.some(isCommerceLine);
   const sellsAt = paymentSellsAt(order, lines);
   const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
@@ -557,7 +560,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
       const useId = await ctx.db.insert('sessionUses', {
         grantId: grant._id, kind: 'use', sourceKey: `sale:${use.line._id}`, createdAt: now, actor,
         before: use.before, after: use.after, bucket: use.bucket, guestFact: 'Used for a visit',
-        lineId: use.line._id, serviceId: use.visit.serviceId, beneficiaryId: use.line.coverage!.attendeeId, activeAppointmentId: use.visit._id,
+        lineId: use.line._id, serviceId: use.visit.serviceId, beneficiaryId: grant.ownerId, activeAppointmentId: use.visit._id,
       });
       coverage.set(use.line._id, { ...use.line.coverage!, useId });
       await recordAppointmentChange(ctx, use.visit, {

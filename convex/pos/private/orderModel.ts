@@ -494,6 +494,13 @@ export async function linkFirstSource(ctx: MutationCtx, order: Order, source: Or
 	await ctx.db.patch(order._id, { ...('bookingId' in link ? { bookingId: link.bookingId } : { appointmentId: link.appointmentId }), implicitSourceLink: true });
 }
 
+/** A bill with a package or a package session takes no stay: a stay is paid on its own bill. */
+export async function assertNoPackages(ctx: MutationCtx, orderId: Id<'orders'>) {
+	if ((await orderLines(ctx, orderId)).some(line => line.kind === 'package' || line.coverage)) {
+		refuse('PACKAGE_NOT_ALLOWED', 'This bill has a package. Put the stay on its own bill.');
+	}
+}
+
 /** Charges a booking or appointment on the order. Customer and guest details are left alone. */
 async function prepareAttach(ctx: MutationCtx, order: Order, source: OrderSource, actor: StaffActor) {
 	await requireSource(ctx, actor, order, source);
@@ -510,6 +517,7 @@ async function prepareAttach(ctx: MutationCtx, order: Order, source: OrderSource
 		const blocked = bookingCheckoutBlock(booking);
 		if (blocked) throw new ConvexError(blocked);
 		assertBaht(booking.currency, 'This booking');
+		await assertNoPackages(ctx, order._id);
 		line = await bookingLine(ctx, booking);
 	} else {
 		appointment = (await ctx.db.get(source.appointmentId)) ?? undefined;

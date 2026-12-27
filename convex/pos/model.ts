@@ -1,6 +1,6 @@
 // POS model interface. Implementations stay private; endpoints are never re-exported.
 export { orderLineLinks, sourceLineLinks, activeSourceLink } from './private/lineLinks';
-export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, openOrderCharging } from './private/orderLinks';
+export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, isOpenOrder, openOrderCharging } from './private/orderLinks';
 export { assertDeskStayReleased } from './private/deskStays';
 export { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 export { receiptPaidBy } from './private/orderLifecycle';
@@ -27,7 +27,7 @@ export { issueReferralCredit, revokeReferralCredit } from './private/referralCre
 export { guestOwnerIds, linkedGuest } from './private/guestSession';
 export { activeMemberships } from './private/membershipStanding';
 // One customer with every profile merged into them, for records that keep the id they were written with.
-export { CUSTOMER_ID_LIMIT, customerIdSet, customerProfiles } from './private/customerIds';
+export { CUSTOMER_ID_LIMIT, customerIdSet, customerProfiles, samePerson } from './private/customerIds';
 export { billsOwedBy } from './private/billOwners';
 export { unlinkTag } from './private/customerTagModel';
 export { usableGrants, usableSessions } from './private/usableSessions';

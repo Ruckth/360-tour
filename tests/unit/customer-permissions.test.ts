@@ -228,7 +228,7 @@ test('off, on and off again: a list keeps closing what it closed, and opens noth
 
 /** Till actions that stop at another rule before the customer: their own tests cover who the customer may be. The last is given a phone number, and answers nothing about a customer. */
 const OTHER_RULE_FIRST = [
-  'pos/checkoutCredit:addCreditTopUp', 'pos/commands/attach:attach', 'pos/commands/openOrderForLink:openOrderForLink', 'pos/memberships:addMembershipSale', 'pos/memberships:orderMembership', 'pos/retail:add', 'pos/vouchers:addToOrder', 'messaging/smsPilot:recordSmsConsent',
+  'pos/checkoutCredit:addCreditTopUp', 'pos/commands/attach:attach', 'pos/commands/openOrderForLink:openOrderForLink', 'pos/memberships:addMembershipSale', 'pos/memberships:orderMembership', 'pos/retail:add', 'pos/packages:addToOrder', 'pos/vouchers:addToOrder', 'messaging/smsPilot:recordSmsConsent',
 ];
 /** Company-wide customer work, which stays outside every list. */
 const OUTSIDE_LISTS = 'Your access doesn\'t include this part of a customer.';

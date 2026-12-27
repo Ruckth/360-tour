@@ -25,6 +25,9 @@ export function blocksVoucherSpend(line: CommerceLine) {
     || !!line.roomCharge || !!line.issuesVoucher;
 }
 
+/** Whether a bill charges a stay itself: such a bill takes no package and no session. */
+export const stayRowsBlock = (lines: readonly Pick<CommerceLine, 'kind'>[]) => lines.some(line => line.kind === 'booking' || line.kind === 'room');
+
 /** Applies to either voucher bucket, even if the forbidden row itself has nothing due. */
 export function canSpendVoucher(lines: readonly CommerceLine[], bookingId?: string | null): boolean {
   return !bookingId && !lines.some(blocksVoucherSpend) && lines.some((line) => !line.covered && !line.coverage);

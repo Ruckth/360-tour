@@ -131,7 +131,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		const itemState = ledgerState(grantUsable(grant, now), balance, { ended: now >= grant.expiresAt, pendingReturnId: grant.pendingReturnId, pause: grant.pause });
 		const [label, branch] = spent ? [null, null] : await Promise.all([name(grant.packageVersionId), name(grant.branchId)]);
 		return {
-			sourceId: grant._id, voucherId: null, kind: 'package', label: label ?? 'Package', branch,
+			sourceId: grant._id, voucherId: null, grantId: grant._id, kind: 'package', label: label ?? 'Package', branch,
 			balance, total: grant.total, state: itemState, expiresAt: grant.expiresAt, ...timing(grant.expiresAt, itemState),
 			lastUsedAt: lastUse?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		};
@@ -153,7 +153,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		]);
 		return {
 			// Prepaid credit (Phase 4c) has no code or name: its row says Credit and names its branch.
-			sourceId: voucher._id, voucherId: credit || !voucher.activeCodeId ? null : voucher._id, kind: credit ? 'credit' : 'voucher', branch, label,
+			sourceId: voucher._id, voucherId: credit || !voucher.activeCodeId ? null : voucher._id, grantId: null, kind: credit ? 'credit' : 'voucher', branch, label,
 			balance, total: voucher.faceValue, state: itemState, expiresAt: voucher.effectiveExpiresAt, ...timing(voucher.effectiveExpiresAt, itemState),
 			lastUsedAt: lastSpend?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		};
@@ -167,6 +167,8 @@ export type LedgerRow = {
 	sourceId: Id<'sessionGrants'> | Id<'vouchers'>;
 	/** A gift voucher with a code: the one a manager can open. */
 	voucherId: Id<'vouchers'> | null;
+	/** A sold package: a manager can open it too. */
+	grantId: Id<'sessionGrants'> | null;
 	kind: 'package' | 'voucher' | 'credit'; label: string; branch: string | null; balance: number; total: number; state: LedgerState;
 	expiresAt: number | null; validThrough: number | null; expiringSoon: boolean; lastUsedAt: number | null; from: string | null;
 };
@@ -178,14 +180,14 @@ export function orderedLedgerRows(rows: readonly LedgerRow[]) {
 
 /**
  * Staff ledger keys follow display order. Checkout's spendable instrument ids stay on the server; only `canOpen` (a
- * manager or the owner, for a guest who lost their slip) gets a gift voucher's own.
+ * manager or the owner, for a guest who lost their slip) gets a gift voucher's or a package's own.
  */
 export function ledgerList(rows: readonly LedgerRow[], canOpen: boolean) {
 	return orderedLedgerRows(rows).map((row, index) => ({
 		id: `${row.kind}:${index}`, kind: row.kind, label: row.label, branch: row.branch, balance: row.balance,
 		total: row.total, state: row.state, expiresAt: row.expiresAt, validThrough: row.validThrough,
 		expiringSoon: row.expiringSoon, lastUsedAt: row.lastUsedAt, from: row.from,
-		voucherId: canOpen ? row.voucherId : null,
+		voucherId: canOpen ? row.voucherId : null, grantId: canOpen ? row.grantId : null,
 	}));
 }
 

@@ -174,6 +174,8 @@ export const returnEffect = v.union(
 );
 export const returnItemsApprovalPayload = v.object({
   kind: v.literal('returnItems'), parts: v.array(returnPart), idempotencyKey: v.string(),
+  /** How the holder of a passed-on package agreed (orderReturns.consent). */
+  consent: v.optional(v.string()),
 });
 
 export const checkoutApprovalKind = v.union(

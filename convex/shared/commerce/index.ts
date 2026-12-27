@@ -14,6 +14,7 @@
  * incrementalShare / quoteSessionReturn / quotePackageVoucherReturn — cumulative reversal math.
  * assertStandaloneVoucherPrice / quoteStandaloneVoucherReturn — D8 pricing and mistaken-sale exception.
  * VOUCHER_SALE / voucherUse / WRONG_CODES — what a gift voucher may be, how much of it a bill uses, wrong-code limit.
+ * stayRowsBlock — a bill that charges a stay takes no package and no session.
  * PACKAGE_SALE / packageSwitch — what a package may be, and which sale switch it follows.
  * splitBenefitUse — separate paid and goodwill use so undo can restore both.
  * assertExternalCorrection / routeReceiptRefund — preserve sale cells and plan receipt-wide destinations.
@@ -21,7 +22,7 @@
  * Callers own persistence, replay keys, eligibility against live records, and application of effects.
  */
 export { assertCommerceCaps, COMMERCE_LIMITS, type CommerceCapsInput } from './caps';
-export { canSpendVoucher, commerceLineEligibility, type CommerceLine } from './eligibility';
+export { canSpendVoucher, commerceLineEligibility, stayRowsBlock, type CommerceLine } from './eligibility';
 export {
   allocateGoodwillDiscount, allocateSalePayments, apportionMoney,
   type CommerceTender, type ExternalTender, type PaymentRow, type TenderCells, type VoucherTender,

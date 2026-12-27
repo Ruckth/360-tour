@@ -25,7 +25,7 @@ function requireReconciliation(message: string): never {
   throw new ConvexError({ code: 'COMMERCE_VOID_RECONCILIATION_REQUIRED', message });
 }
 
-async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) {
+async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[], now: number) {
   const grants: Doc<'sessionGrants'>[] = [];
   const vouchers: Voucher[] = [];
   /** Prepaid credit top-ups (Customers Phase 4c): each credit account and how much this receipt added to it. */
@@ -46,6 +46,13 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
             grant.contentKey !== content.contentKey || grant.pendingReturnId || grant.used > 0 ||
             grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant) {
           requireReconciliation('Reconcile any used or reserved package sessions before voiding this sale.');
+        }
+        // The guest on this receipt no longer holds it. A return asks the guest who does.
+        if (grant.passedOnAt !== undefined) requireReconciliation('This package was passed on, so the sale can no longer be voided. Return its unused sessions instead.');
+        // Sold under terms that end the money with the last day: past it, the value is gone and stays gone.
+        if (grant.paidUnits + grant.returnedUnits !== grant.total ||
+            !grant.terms.preserveExpiredPackageValue && !grant.pause && now >= grant.expiresAt) {
+          requireReconciliation('This package has expired, so the sale can no longer be voided.');
         }
         grants.push(grant);
       }
@@ -179,7 +186,7 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
     requireReconciliation('The deposit is linked to a pickup balance. Resolve that balance before reversing the deposit receipt.');
   }
   const [benefits, funding, goods] = await Promise.all([
-    loadOwnedBenefits(ctx, order, lines), loadFunding(ctx, order, lines), recollectionRows(ctx, order, lines, now),
+    loadOwnedBenefits(ctx, order, lines, now), loadFunding(ctx, order, lines), recollectionRows(ctx, order, lines, now),
   ]);
   const credits = funding.map(item => {
     const status = voucherStatus(item.voucher, now);
