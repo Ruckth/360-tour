@@ -13,13 +13,13 @@ import { makeWaiting, reportsOn } from './reports.test-support';
 import { takePayment, testTill } from './takePayment.test-support';
 
 /**
- * Random months at a resort through the real commands: bills with services, products, memberships, coupons and seller
+ * Random months at a resort through the real commands: bills with services, products, memberships, gift vouchers sold and spent, coupons and seller
  * changes; part refunds, returns, corrected payments, days and payers, voids; stays paid at the desk and on a bill,
  * moved to another villa, cancelled and refunded; visits paid at the desk, corrected and refunded; lines linked to
  * visits; merged customers. After every step the stored rows are made again and compared; every few steps the whole
  * report is compared with the old reader. Invented people and an invented resort.
  */
-const FIRST = '2026-11-02', DAYS = 55, STEPS = 80;
+const FIRST = '2026-11-02', DAYS = 55, STEPS = 120;
 const commands = api.pos.commands, stays = api.bookings.commands, visits = api.services.commands;
 
 type Tally = Map<string, { done: number; refused: Map<string, number> }>;
@@ -41,7 +41,7 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
 
   const things = await t.run(async ctx => {
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone', memberships: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone', memberships: 'everyone', vouchers: 'everyone' } });
     const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
     const productId = await ctx.db.insert('products', { categoryId, name: 'Travel pouch', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 1, sort: 0, revision: 0 });
     const variantId = await ctx.db.insert('productVariants', { productId, label: 'Blue', sku: 'POUCH', normalizedSku: 'pouch', productName: 'Travel pouch', productStatus: 'active', searchText: 'Travel pouch Blue POUCH', price: 30000, status: 'active', optionValueIds: [], revision: 0 });
@@ -72,10 +72,11 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
   const correction = async (orderId: Id<'orders'>) => ({ orderId, expectedCorrectionRevision: (await get(orderId)).correctionRevision ?? 0, idempotencyKey: key(), reason: 'Entered wrongly' });
   const paidBill = (more: (bill: Doc<'orders'>) => boolean = () => true) => one('orders', bill => bill.status === 'paid' && more(bill));
 
-  async function pay(orderId: Id<'orders'>) {
-    const bill = await get(orderId), payer = bill.customerId ? await get(bill.customerId) : null;
+  async function pay(orderId: Id<'orders'>, voucher?: Doc<'vouchers'>) {
+    const bill = await get(orderId), spent = voucher && bill.due ? Math.min(voucher.paidBalance, chance(0.4) ? bill.due : int(1, bill.due)) : 0, rest = bill.due - spent, payer = bill.customerId ? await get(bill.customerId) : null;
     await takePayment(owner, { orderId, idempotencyKey: key(), expectedDue: bill.due, expectedRevision: bill.revision, notifyGuest: false, ...(payer ? { expectedCustomerRevision: payer.revision ?? 0 } : {}),
-      tenders: bill.due ? parts(bill.due, 3).map((amount, index) => ({ method: index ? pick(['card', 'transfer', 'promptpay'] as const) : 'cash' as const, amount })) : [], ...(chance(0.3) ? { effectiveAt: when() } : {}) });
+      ...(spent ? { vouchers: [{ voucherId: voucher!._id, paid: spent, goodwill: 0 }] } : {}),
+      tenders: rest ? parts(rest, spent ? 2 : 3).map((amount, index) => ({ method: index ? pick(['card', 'transfer', 'promptpay'] as const) : 'cash' as const, amount })) : [], ...(chance(0.3) ? { effectiveAt: when() } : {}) });
   }
   async function fill(orderId?: Id<'orders'>) {
     let bill = orderId;
@@ -100,6 +101,16 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
   const ACTIONS: Record<string, () => Promise<unknown>> = {
     'sell': async () => pay(await fill()),
     'sell again': async () => pay(await fill()),
+    'sell a gift voucher': async () => {
+      const { orderId, lineId } = await owner.mutation(commands.addItem.addItem, { item: { kind: 'extra', name: 'Gift voucher', price: int(1000, 90_000) } });
+      await t.run(ctx => ctx.db.patch(lineId, { kind: 'voucher', ...(chance(0.5) ? { sellerId: things.seller } : {}) }));
+      if (chance(0.4)) await fill(orderId);
+      await pay(orderId);
+    },
+    'pay with a voucher': async () => {
+      const held = (await t.run(ctx => ctx.db.query('vouchers').collect())).filter(row => row.status === 'active' && row.paidBalance > 0);
+      return held.length ? pay(await fill(), pick(held)) : false;
+    },
     'refund a line': async () => {
       const back = await t.run(ctx => ctx.db.query('orderRefunds').collect()), left = (row: Doc<'orderLines'>) => (row.saleSnapshot?.paidShare ?? 0) - back.filter(refund => refund.lineId === row._id).reduce((sum, refund) => sum + refund.amount, 0);
       const line = await one('orderLines', row => (row.kind === 'extra' || row.kind === 'service') && !row.membershipPlanId && left(row) > 0);
@@ -251,7 +262,7 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
     vi.setSystemTime(Math.max(Date.now() + 60_000, resortDateTime(day, `${int(10, 23)}:${int(10, 59)}`)));
     day = resortTodayIso(Date.now());
     // Rare ones, that need a row of another step first, get more turns.
-    const name = pick([...names, 'link a paid line', 'link a paid line', 'unlink a paid line', 'unlink a paid line', 'correct a visit payment', 'change the seller', 'change the seller']), where = `seed ${seed}, step ${step}, ${name}`;
+    const name = pick([...names, 'link a paid line', 'link a paid line', 'unlink a paid line', 'unlink a paid line', 'correct a visit payment', 'change the seller', 'change the seller', 'pay with a voucher']), where = `seed ${seed}, step ${step}, ${name}`;
     try {
       if (await ACTIONS[name]!() !== false) row(tally, name).done++;
     } catch (error) {
