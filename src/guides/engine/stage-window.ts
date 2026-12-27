@@ -38,10 +38,12 @@ export function setUpStageWindow() {
   Object.defineProperty(navigator, "locks", { configurable: true, value: {
     request: async (_name: string, options: unknown, run?: (lock: object) => unknown) => await (run ?? (options as (lock: object) => unknown))({}),
   } });
-  window.Date = class extends RealDate {
-    constructor(...args: unknown[]) { super(...((args.length ? args : [now()]) as [number])); }
-    static override now() { return now(); }
-  } as DateConstructor;
+  // The real Date with another "now", not a subclass: @date-fns/tz copies its methods from Date.prototype, and with a
+  // subclass it finds none and shows the reader's own zone instead of the resort's.
+  window.Date = new Proxy(RealDate, {
+    construct: (date, args, made) => Reflect.construct(date, args.length ? args : [now()], made) as object,
+    get: (date, key) => key === "now" ? now : Reflect.get(date, key) as unknown,
+  });
   const sinceStart = performance.now.bind(performance), stamp = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp")!.get!;
   performance.now = () => sinceStart() + ahead;
   const nextFrame = window.requestAnimationFrame.bind(window);

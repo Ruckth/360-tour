@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { ArrowLeftRight, Barcode, BookOpenCheck, CalendarClock, CalendarOff, Gauge, Link2, Mail, PackagePlus, Receipt, Scale, Ticket, TicketPercent, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Barcode, BookOpenCheck, CalendarClock, CalendarOff, CalendarRange, Gauge, Link2, Mail, PackagePlus, Receipt, Scale, Ticket, TicketPercent, UserPlus, type LucideIcon } from "lucide-react";
 import { ClearDuplicateSkuForm } from "./ClearDuplicateSkuForm";
 import { CostMethodForm } from "./CostMethodForm";
 import { ResumeEmailForm } from "./ResumeEmailForm";
@@ -11,6 +11,8 @@ import { DraftTransferForm, RequestStockForm, SetReorderPointForm } from "./Stoc
 import { TeachAnswerForm } from "./TeachAnswerForm";
 import { BlockDatesForm } from "./BlockDatesForm";
 import { TimeOffForm } from "./TimeOffForm";
+import { ChangeShiftForm } from "./ChangeShiftForm";
+import { InviteTeammateForm } from "./InviteTeammateForm";
 
 /**
  * A Tasks-menu form: fields for one task. It reports the request it would make (`null` while the fields are not
@@ -40,4 +42,6 @@ export const TASK_FORMS: Record<string, { Form: ComponentType<TaskFormProps>; Ic
   teach_answer: { Form: TeachAnswerForm, Icon: BookOpenCheck },
   block_villa_dates: { Form: BlockDatesForm, Icon: CalendarOff },
   record_time_off: { Form: TimeOffForm, Icon: CalendarClock },
+  change_shift: { Form: ChangeShiftForm, Icon: CalendarRange },
+  invite_teammate: { Form: InviteTeammateForm, Icon: UserPlus },
 };

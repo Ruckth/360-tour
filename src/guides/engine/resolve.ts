@@ -66,10 +66,11 @@ function nameOf(element: Element): string {
     const legend = element.querySelector("legend");
     return legend ? squash(readText(legend)) : "";
   }
-  // A radio or checkbox made of a button, named by the label around it or pointing at it.
+  // A radio or checkbox made of a button, named by the label around it or pointing at it. A choice box is named by
+  // that label too: the words on it are its value.
   if (element.id) {
     const outside = document.querySelector(`label[for="${CSS.escape(element.id)}"]`);
-    if (outside && !squash(readText(element))) return squash(readText(outside));
+    if (outside && (element.getAttribute("role") === "combobox" || !squash(readText(element)))) return squash(readText(outside));
   }
   const text = squash(readText(element));
   if (text) return text;

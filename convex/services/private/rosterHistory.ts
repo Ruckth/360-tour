@@ -6,7 +6,7 @@ import { assertValidIsoDate } from '../../shared/validation';
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
 
-type ReadCtx = QueryCtx | MutationCtx;
+type ReadCtx = Pick<QueryCtx, 'db'>;
 
 export type WeeklyPattern = Pick<Doc<'staff'>, 'workingHours' | 'breaks'>;
 

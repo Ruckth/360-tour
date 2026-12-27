@@ -63,7 +63,7 @@ export default function InvitePanel({ people, branches, onClose, onInvited }: {
       });
       onInvited(address);
     } catch (cause) {
-      setError({ text: errorText(cause, "Couldn’t send the invite. Try again.") });
+      setError({ text: errorText(cause, "Couldn’t save the invite. Try again.") });
       setSaving(false);
     }
   }

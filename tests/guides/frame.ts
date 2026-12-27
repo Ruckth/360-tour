@@ -70,7 +70,9 @@ export async function doByHand(frame: FrameLocator, step: Guide["steps"][number]
   };
   const find = (target: Guide["steps"][number]["expect"]["on"]) => {
     const part = target.within ? named(target.within) : null;
-    const root = part ? frame.getByRole(part.role, part.options) : frame.locator("body");
+    // As the player does: a question the app asks ("Publish SUMMER15?") is an alertdialog, and a dialog to a guide.
+    const around = part && (part.role === ("dialog" as string) ? frame.getByRole("dialog", part.options).or(frame.getByRole("alertdialog", part.options)) : frame.getByRole(part.role, part.options));
+    const root = around ?? frame.locator("body");
     const { role, options, text, starts } = named(target);
     return target.role === "text" ? root.getByText(starts ? new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) : text, { exact: true }).locator("visible=true").first() : root.getByRole(role, options);
   };
