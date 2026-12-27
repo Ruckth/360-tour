@@ -15,7 +15,7 @@ const client = vi.hoisted(() => ({
   mutation: vi.fn(),
   action: vi.fn(),
 }));
-vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), useConvex: () => client }));
+vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), useConvex: () => client, useQuery: () => false }));
 let root: Root;
 const summary = {
   property: "Pool Villa",

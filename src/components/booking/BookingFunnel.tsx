@@ -17,6 +17,8 @@ import {
 import { BookingStepNav } from "@/components/booking/BookingStepNav";
 import { BookingTermsAgreement } from "@/components/booking/BookingTermsAgreement";
 import { RememberMeChoice, useRememberMe } from "@/components/booking/RememberMeChoice";
+import { WhatsappUpdatesChoice } from "@/components/booking/WhatsappUpdatesChoice";
+import { viewerTimeZone } from "@/shared/format/dates";
 import { VillaSelector } from "@/components/booking/VillaSelector";
 import { BookingActionBar, BookingDatePickerSkeleton, SavedBooking } from "@/components/booking/BookingFunnelChrome";
 import {
@@ -228,6 +230,7 @@ function LiveBookingFunnel({
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState<GuestPhoneDraft>(emptyGuestPhone);
   const guestPhoneValue = guestPhoneE164(guestPhone);
+  const [whatsappUpdates, setWhatsappUpdates] = useState(false);
   const rememberMe = useRememberMe({ name: guestName, email: guestEmail, phone: guestPhone, setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone });
   const [visibleMonth, setVisibleMonth] = useState(() =>
     monthOf(startingCheckOut || startingCheckIn || todayIso),
@@ -463,6 +466,8 @@ function LiveBookingFunnel({
         ...(couponSent && couponVia ? { couponVia } : {}),
         marketing: captureForBooking(),
         acceptedTerms: { version: terms.version, locale },
+        guestTimeZone: viewerTimeZone(),
+        ...(whatsappUpdates ? { whatsappUpdates } : {}),
         policyRevision: agreed?.revision,
       });
       rememberMe.save({ name: guestName.trim(), email: guestEmail.trim(), phone: guestPhoneValue ?? "" });
@@ -596,6 +601,7 @@ function LiveBookingFunnel({
                 onGuestEmailChange={setGuestEmail}
                 onGuestPhoneChange={setGuestPhone}
               >
+                <WhatsappUpdatesChoice label={t("whatsappUpdates")} checked={whatsappUpdates} onChange={setWhatsappUpdates} />
                 <RememberMeChoice memory={rememberMe} />
               </GuestDetailsPanel>
               <ReviewPanel

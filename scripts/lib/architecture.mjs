@@ -24,7 +24,7 @@ const roots = new Set(['schema', 'http', 'crons', 'aiTasks', 'auth.config', 'con
 // Invocation accounting and backend configuration, not homes for business ctx implementations.
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
-const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce', 'visits'];
+const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce', 'visits', 'notifications'];
 /** What a domain's own Ask AI job is written with; convex/aiTasks.ts lists the jobs. */
 const AI_TASK_CONTRACT = 'convex/concierge/aiTaskContract';
 const infrastructure = new Set(['email', 'env', 'maintenance', 'readBudget', 'streams'].map(p => `convex/lib/${p}`));

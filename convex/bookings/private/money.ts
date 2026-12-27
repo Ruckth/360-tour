@@ -14,7 +14,8 @@ const HISTORY_FIELDS = [
 	'propertyId', 'checkIn', 'checkOut', 'guests', 'nights', 'guestName', 'guestPhone', 'guestEmail',
 	'subtotal', 'discountAmount', 'total', 'currency', 'priceOverride', 'status', 'paymentStatus', 'paymentMethod',
 	'amountPaid', 'amountRefunded', 'paidAt', 'refundedAt', 'adminNotes', 'cancelledAt', 'cancelledBy', 'cancelReason',
-	'confirmationCode', 'guestEmailsOff', 'promotion', 'cancellationException', 'termsAcceptance', 'rangeOffer', 'rangeReview', 'rangeFinal', 'rangeCancelRefundTarget'
+	'confirmationCode', 'guestEmailsOff', 'promotion', 'cancellationException', 'termsAcceptance', 'rangeOffer', 'rangeReview', 'rangeFinal', 'rangeCancelRefundTarget',
+	'guestLocale', 'whatsappUpdates'
 ] as const satisfies ReadonlyArray<keyof Booking>;
 
 type HistoryField = (typeof HISTORY_FIELDS)[number];

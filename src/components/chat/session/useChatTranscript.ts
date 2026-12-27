@@ -59,6 +59,7 @@ export function useChatTranscript(credentials: GuestCredentials | null) {
     handoffAccepted: !!session?.handoffAccepted,
     aiPaused: !!session?.aiPaused,
     pendingServiceConfirmation: Boolean(session?.pendingServiceConfirmation),
+    whatsappUpdates: Boolean(session?.whatsappUpdates),
     loading: !!credentials && transcript === undefined,
   };
 }

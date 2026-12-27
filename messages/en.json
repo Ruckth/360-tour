@@ -142,6 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "Confirm and pay",
+    "whatsappUpdates": "Send my booking updates on WhatsApp.",
     "summaryExpired": "This summary has expired. Ask in the chat for a new one.",
     "summaryPriceChanged": "The price or coupon changed. Review the updated summary above and confirm again to continue.",
     "cancellationPolicy": "Cancellation policy",
@@ -349,6 +350,7 @@
     "initialPrompt": "Ask anything?",
     "thinking": "Thinking...",
     "serviceForMe": "If this message confirms a service, I’m the attendee. Add it to my account.",
+    "whatsappUpdates": "Send my booking updates on WhatsApp.",
     "shareContact": "Share contact details",
     "name": "Name",
     "email": "Email",
@@ -758,7 +760,7 @@
     "privacy": {
       "title": "Privacy policy",
       "collectTitle": "Information we collect",
-      "collectBody": "When you use this site, we may receive your name, email address, phone number, stay dates, guest count, booking details, and messages you send through chat or connected messaging services. Technical information such as browser details and page context may accompany chat messages.",
+      "collectBody": "When you use this site, we may receive your name, email address, phone number, your device’s time zone, stay dates, guest count, booking details, and messages you send through chat or connected messaging services. Technical information such as browser details and page context may accompany chat messages.",
       "useTitle": "How we use it",
       "useBody": "We use this information to answer inquiries, manage bookings and availability, send booking messages, prevent abuse, and support the service. AI services may process chat messages to produce replies. Payment card details are entered on Stripe Checkout and are not stored by this site.",
       "measurementTitle": "Visit measurement",

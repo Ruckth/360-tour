@@ -19,6 +19,7 @@ import { marketingAttributionValidator } from '../shared/marketingAttribution';
 import { heardFromValidator } from '../shared/heardFrom';
 import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
+import { notificationBookingFields } from '../shared/notifications/types';
 import { transferTables } from './transferTables';
 import { tripTables } from './tripTables';
 import { lifecycleEmailTables } from './lifecycleEmailTables';
@@ -222,8 +223,9 @@ export const bookingsTables = {
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** W11: the guest policy in force when the stay was created (shared/guestPolicy); its cancellation text stays this version when Settings change. */
 		policySnapshot: v.optional(policySnapshotValidator),
-		/** W1a: the guest's site language when they booked online (one of the 11 site locales); absent for staff and older stays. */
+		/** W1a: the language the guest booked in online, or the one staff chose; absent reads as English. */
 		guestLocale: v.optional(messageLanguage),
+		...notificationBookingFields,
 		/**
 		 * W1a: the guest bank transfer check that holds this stay (bookings/transferChecks.ts). While set, no
 		 * other payment, edit or cancellation may touch the stay until staff confirm or close the check.

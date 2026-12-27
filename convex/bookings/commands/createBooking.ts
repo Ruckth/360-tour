@@ -10,6 +10,7 @@ import { normalizeCouponCode } from '../../shared/offers';
 import { cleanPriceOverride, priceOverrideInput, queueBookingEmails } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 import { heardFromValidator } from '../../shared/heardFrom';
+import { messageLanguage } from '../../shared/guestProfileOptions';
 import { onlyToday } from '../../pos/model';
 
 /**
@@ -36,14 +37,16 @@ export const createBooking = adminMutation({
 		/** Release 2: optional coupon, same rules and errors as the public create. */
 		couponCode: v.optional(v.string()),
 		/** Optional: how the guest said they heard of us (shared/heardFrom). */
-		heardFrom: v.optional(heardFromValidator)
+		heardFrom: v.optional(heardFromValidator),
+		/** The language to write to the guest in. */
+		guestLocale: v.optional(messageLanguage)
 	},
 	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, ...args }) => {
 		const admin = ctx.admin;
 		requireListed(ctx.operationsAccess, 'book');
 		const key = idempotencyKey === undefined ? undefined : attemptKey(idempotencyKey);
 		const couponCode = normalizeCouponCode(args.couponCode ?? '');
-		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : [])]);
+		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : []), ...(args.guestLocale ? [`language:${args.guestLocale}`] : [])]);
 		if (key) {
 			const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
 			if (previous) {

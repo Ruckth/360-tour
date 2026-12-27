@@ -334,9 +334,9 @@ async function filterMatchingSessions(
  * and there it comes from the live per-resort consent ledger, never the cached copy.
  */
 function adminSessionMetadata(session: Doc<'conversations'>) {
-  const { pendingBookingQuote, pendingCancellation, pendingServiceQuote, pendingServiceQuotes, pendingServiceCancellation, confirmedServiceContact,
+  const { pendingBookingQuote, pendingCancellation, pendingServiceQuote, pendingServiceQuotes, pendingServiceCancellation, confirmedServiceContact, serviceWhatsapp,
     guestTokenHash, customerId, customerLink, emailThread, emailFollowUpConsent, smsConsent, ...metadata } = session;
-  void pendingBookingQuote; void pendingCancellation; void pendingServiceQuote; void pendingServiceQuotes; void emailThread; void emailFollowUpConsent; void smsConsent;
+  void pendingBookingQuote; void pendingCancellation; void pendingServiceQuote; void pendingServiceQuotes; void serviceWhatsapp; void emailThread; void emailFollowUpConsent; void smsConsent;
   void pendingServiceCancellation; void confirmedServiceContact; void guestTokenHash; void customerId; void customerLink;
   delete metadata.lastMessagePreview;
   delete metadata.lastDeliveryStatus;
