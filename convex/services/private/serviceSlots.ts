@@ -54,7 +54,7 @@ export async function* boundedIntegrityRows<T>(rows: AsyncIterable<T>, limit = 2
 }
 
 /** Time off overlapping [from, to). Count even expired candidates against the read limit. */
-export async function* overlappingTimeOff(ctx: ReadCtx, staffId: Id<'staff'>, from: number, to: number) {
+export async function* overlappingTimeOff(ctx: Pick<ReadCtx, 'db'>, staffId: Id<'staff'>, from: number, to: number) {
 	const rows = ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staffId).gt('start', from - TIME_OFF_LOOKBACK).lt('start', to)
 	);

@@ -258,6 +258,211 @@
    }
   ]
  },
+ "marketing.coupon": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "marketing.coupon-new.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.183,
+    "step": "new"
+   },
+   {
+    "file": "marketing.coupon-code.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.444,
+    "step": "code"
+   },
+   {
+    "file": "marketing.coupon-discount.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.444,
+    "step": "discount"
+   },
+   {
+    "file": "marketing.coupon-publish.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.242,
+    "step": "publish"
+   },
+   {
+    "file": "marketing.coupon-confirm.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "confirm"
+   }
+  ]
+ },
+ "marketing.link": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "marketing.link-new.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.158,
+    "step": "new"
+   },
+   {
+    "file": "marketing.link-name.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.276,
+    "step": "name"
+   },
+   {
+    "file": "marketing.link-campaign.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.499,
+    "step": "campaign"
+   },
+   {
+    "file": "marketing.link-create.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.931,
+    "step": "create"
+   }
+  ]
+ },
+ "marketing.spend": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "marketing.spend-open.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "open"
+   },
+   {
+    "file": "marketing.spend-amount.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.475,
+    "step": "amount"
+   },
+   {
+    "file": "marketing.spend-days.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "days"
+   },
+   {
+    "file": "marketing.spend-save.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.691,
+    "step": "save"
+   }
+  ]
+ },
+ "team.invite": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "team.invite-open.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.121,
+    "step": "open"
+   },
+   {
+    "file": "team.invite-email.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.3,
+    "step": "email"
+   },
+   {
+    "file": "team.invite-role.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "role"
+   },
+   {
+    "file": "team.invite-send.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "send"
+   },
+   {
+    "file": "team.invite-link.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "link"
+   }
+  ]
+ },
+ "roster.change": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "roster.change-day.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.389,
+    "step": "day"
+   },
+   {
+    "file": "roster.change-hours.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.223,
+    "step": "hours"
+   },
+   {
+    "file": "roster.change-check.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.333,
+    "step": "check"
+   }
+  ]
+ },
+ "roster.time_off": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "roster.time_off-open.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.198,
+    "step": "open"
+   },
+   {
+    "file": "roster.time_off-who.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.497,
+    "step": "who"
+   },
+   {
+    "file": "roster.time_off-why.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.516,
+    "step": "why"
+   },
+   {
+    "file": "roster.time_off-save.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.681,
+    "step": "save"
+   }
+  ]
+ },
  "settings.phone": {
   "made": "2026-12-27",
   "shots": [

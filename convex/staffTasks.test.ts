@@ -16,7 +16,7 @@ import { changeViewValidator, type StaffTaskUndo } from './concierge/staffTasks/
 import { createHarness, fixedClock } from './testing/harness';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import type schema from './schema';
-import { CHANGE_TTL_MS, UNDO_CHAIN_MAX, UNDO_WINDOW_MS, effectiveStatus, ownerWroteValue, shownStatus, typedMatches, undoEligibility } from './shared/staffTasks';
+import { CHANGE_TTL_MS, UNDO_CHAIN_MAX, UNDO_WINDOW_MS, effectiveStatus, ownerWroteEmail, ownerWroteValue, shownStatus, typedMatches, undoEligibility } from './shared/staffTasks';
 import { refuse } from './shared/refuse';
 
 type T = TestConvex<typeof schema>;
@@ -761,6 +761,17 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
       expect(ownerWroteValue(said, value), value).toBe(false);
     }
     expect(ownerWroteValue('ref RD-65/2026', 'rd-65/2026')).toBe(false);
+  });
+
+  it('finds an email the owner wrote only as the whole address, in any capitals and beside letters written without spaces', () => {
+    const email = 'kanya@example.com';
+    for (const said of ['Invite Kanya@Example.com.', "add 'kanya@example.com', please", '<kanya@example.com>', 'เชิญkanya@example.comเป็นแคชเชียร์', '请邀请kanya@example.com。', 'kanya＠example.com']) {
+      expect(ownerWroteEmail(said, email), said).toBe(true);
+    }
+    for (const said of ['Invite Kanya', 'xkanya@example.com', 'a.kanya@example.com', 'kanya@example.com.au', 'kanya@example.community', 'k\u0430nya@example.com', 'kanya at example.com', '']) {
+      expect(ownerWroteEmail(said, email), said).toBe(false);
+    }
+    expect(ownerWroteEmail('kanya', 'kanya')).toBe(false);
   });
 });
 

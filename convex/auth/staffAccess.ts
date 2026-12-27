@@ -4,18 +4,17 @@ import { authenticatedMutation, internalQuery, publicQuery, staffMutation, staff
 import { listAssignedBranches, listBranchesForAccess } from '../branches/model';
 import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
 import { cashierRules } from '../settings/model';
-import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry, validStaffEmail } from './private/staffAccess';
-import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
+import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry } from './private/staffAccess';
 import { customerPermissionsFor } from '../shared/customerPermissions';
 import { cashierRulesOf } from './private/customerAccess';
-import { chosenBranches, isVisitTeam, leftVisitTeam, linkOnClaim, MAX_REGISTER_VILLAS, recordLeft, recordTillChosen, refuseLoneRefund, refuseTill, requireResendable, unlinkOnRevoke } from './private/visitTeam';
+import { linkOnClaim, requireResendable } from './private/visitTeam';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 import { refuse } from '../shared/refuse';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from './private/marketingAccess';
 import { branchesWithStockRole } from './private/stockGrants';
 import { appendRecordHistory } from '../audit/model';
 import { flags } from '../lib/env';
-import { internal } from '../_generated/api';
+import { saveStaffGrant } from './private/saveStaffGrant';
 
 export const currentInternal = internalQuery({ args: {}, handler: staffAccess });
 
@@ -80,7 +79,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   }
   const now = Date.now();
   const expiresAt = staffInvitationExpiry(invite);
-  if (expiresAt !== null && expiresAt <= now) throw new ConvexError('Invitation expired. Ask an owner to resend it.');
+  if (expiresAt !== null && expiresAt <= now) throw new ConvexError('Invitation expired. Ask an owner to renew it.');
   if (invite.role !== 'owner' && !(await listAssignedBranches(ctx, invite.branchIds)).length) {
     throw new ConvexError('This invitation has no available branches. Ask an owner to update it.');
   }
@@ -152,51 +151,8 @@ export const setGrant = staffMutation({
     expectedGrant: v.union(v.null(), v.object({ id: v.id('staffGrants'), revision: v.number() })),
     confirmTill: v.optional(v.boolean()),
   },
-  returns: v.union(v.id('staffGrants'), v.null()), handler: async (ctx, args) => {
-  const actor = ctx.staff;
-  const email = validStaffEmail(args.email);
-  const old = await findStaffGrantByEmail(ctx, email);
-  if (old?.role === 'owner') throw new ConvexError(OWNER_MANAGEMENT_MESSAGE);
-  const expected = args.expectedGrant;
-  if (expected === null && old) throw new ConvexError('This person already has desk access or an invitation. Review their Team entry.');
-  if (expected && (old?._id !== expected.id || (old.revision ?? 0) !== expected.revision)) {
-    throw new ConvexError('Desk access changed. Review the current role and branches before trying again.');
-  }
-  if (args.role === null) {
-    if (old) {
-      const staffId = await unlinkOnRevoke(ctx, old);
-      // Their LINE links end with their access (notifications; this layer can't import it).
-      await ctx.scheduler.runAfter(0, internal.notifications.staff.accessRemoved, { grantId: old._id, ...(old.tokenIdentifier && staffId ? { staffId } : {}) });
-      await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: old._id, actor: actor.email, kind: 'revoked', before: { email, role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [], ...(old.customerAccess ? { customerAccess: old.customerAccess, staffId } : {}) } });
-      await recordLeft(ctx, old, actor.email);
-      await ctx.db.delete(old._id);
-    }
-    return null;
-  }
-  if (old?.customerAccess && args.role !== 'manager') refuseLoneRefund(old.customerAccess);
-  const { branchIds } = args;
-  const branches = await chosenBranches(ctx, branchIds);
-  const opensTill = old ? isVisitTeam(old) && !isVisitTeam({ ...old, role: args.role }) : await leftVisitTeam(ctx, email);
-  if (opensTill && !args.confirmTill) refuseTill();
-  // Villas are a resort manager's, or anyone's whose own list opens guest registration.
-  const opensRegister = args.role === 'manager' || customerPermissionsFor(args.role, old?.customerAccess).includes('ids');
-  const registrationPropertyIds = opensRegister && branches.some(branch => branch.key === RESORT_BRANCH_KEY)
-    ? args.registrationPropertyIds ?? old?.registrationPropertyIds ?? [] : [];
-  if (registrationPropertyIds.length > MAX_REGISTER_VILLAS || new Set(registrationPropertyIds).size !== registrationPropertyIds.length) {
-    throw new ConvexError('Select at most 100 distinct villas.');
-  }
-  if (args.registrationPropertyIds?.length && (registrationPropertyIds.length === 0 ||
-    (await Promise.all(registrationPropertyIds.map(id => ctx.db.get(id)))).some(property => !property))) {
-    throw new ConvexError('Choose existing villas for a resort manager.');
-  }
-  const now = Date.now();
-  const fields = { email, role: args.role, branchIds, registrationPropertyIds, revision: (old?.revision ?? 0) + 1, updatedAt: now, updatedByEmail: actor.email };
-  const id = old ? old._id : await ctx.db.insert('staffGrants', { ...fields, inviteExpiresAt: now + STAFF_INVITATION_TTL_MS, createdAt: now });
-  if (old) await ctx.db.patch(id, fields);
-  if (opensTill) await recordTillChosen(ctx, email, actor.email);
-  await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: id, actor: actor.email, kind: old ? 'updated' : 'invited', ...(old ? { before: { role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [] } } : {}), after: { email, role: args.role, branchIds, registrationPropertyIds } });
-  return id;
-} });
+  returns: v.union(v.id('staffGrants'), v.null()), handler: (ctx, args) => saveStaffGrant(ctx, ctx.staff.email, args),
+});
 
 /** Resending renews the existing invitation; expiring prevents claim. Neither sends an email. */
 export const updateInvitation = staffMutation({
