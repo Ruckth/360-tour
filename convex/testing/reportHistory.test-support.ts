@@ -109,7 +109,11 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
     },
     'pay with a voucher': async () => {
       const held = (await t.run(ctx => ctx.db.query('vouchers').collect())).filter(row => row.status === 'active' && row.paidBalance > 0);
-      return held.length ? pay(await fill(), pick(held)) : false;
+      if (!held.length) return false;
+      const orderId = await fill(), voucher = pick(held);
+      // The bill pays only with a voucher whose code staff entered on it.
+      await owner.mutation(api.pos.vouchers.enterCode, { orderId, code: (await t.run(ctx => ctx.db.get(voucher.activeCodeId!)))!.code });
+      await pay(orderId, voucher);
     },
     'refund a line': async () => {
       const back = await t.run(ctx => ctx.db.query('orderRefunds').collect()), left = (row: Doc<'orderLines'>) => (row.saleSnapshot?.paidShare ?? 0) - back.filter(refund => refund.lineId === row._id).reduce((sum, refund) => sum + refund.amount, 0);
