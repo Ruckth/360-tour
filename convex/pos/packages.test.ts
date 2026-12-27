@@ -569,6 +569,25 @@ describe('changes to a sold package', () => {
     expect((await s.packageSheet(ended.grantId))!.state).toBe('expired');
   });
 
+  it('keeps the follow-up of a package that is paused past its old last day', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { grantId } = await s.sellPackage(mia, { days: 10 });
+    const refresh = () => s.t.mutation(internal.pos.customerFollowUps.refreshChaseOne, { customerId: mia });
+    const tasks = () => s.t.run(async ctx => (await ctx.db.query('followUps').collect()).map(row => row.status));
+    await refresh();
+    await s.owner.mutation(api.pos.customerFollowUps.updateChaseItem, { customerId: mia, item: { kind: 'expiring' }, action: { type: 'claim' }, expected: null });
+    await s.edit(grantId, { kind: 'pause', input: {} });
+    s.at(NOON + 20 * DAY);
+    await refresh();
+    expect(await tasks()).toEqual(['open']);
+    // Resumed and really over: the task closes.
+    await s.edit(grantId, { kind: 'resume', input: {} });
+    s.at((await s.grant(grantId)).expiresAt + DAY);
+    await refresh();
+    expect(await tasks()).toEqual(['done']);
+  });
+
   it('brings an ended package back as it was, or as goodwill when its money ended with it', async () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia');
