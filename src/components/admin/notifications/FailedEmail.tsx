@@ -65,7 +65,7 @@ export function FailedEmailRow({ row }: { row: FailedEmail }) {
     <li tabIndex={-1} className="space-y-2 rounded-md border border-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{kindOf(row)}</Badge>
-        <span className="min-w-0 break-words font-medium">{row.guestName ?? "Deleted booking"}</span>
+        <span className="min-w-0 break-words font-medium">{row.guestName ?? (row.kind === "notification" ? "Guest no longer on record" : "Deleted booking")}</span>
         {row.checkIn && <span className="text-muted-foreground">Arrives {staffDate(Date.parse(`${row.checkIn}T00:00:00+07:00`))}</span>}
       </div>
       <p className="break-all text-muted-foreground">To {row.recipient} · {staffDateTime(row.endedAt)}</p>

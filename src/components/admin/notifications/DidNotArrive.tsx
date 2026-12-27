@@ -45,7 +45,9 @@ export function DidNotArrive() {
   const heading = useRef<HTMLHeadingElement>(null);
   // Both lists together: a row that goes from the first also moves the second up.
   const { ref: card, onClickCapture } = useRows<HTMLDivElement>([...contacts, ...rest].map((row) => row.id), heading);
-  if (!contacts.length && !rest.length) return null;
+  // The server can hold more than it could list, also when it listed none.
+  const more = Boolean(problems?.more.failed || problems?.more.stuck);
+  if (!contacts.length && !rest.length && !more) return null;
   return (
     <Card ref={card} onClickCapture={onClickCapture} className="space-y-3 p-4">
       <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">Messages that did not arrive</h2>
@@ -59,9 +61,10 @@ export function DidNotArrive() {
           <ul className="space-y-2">
             {contacts.map((row) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} />)}
           </ul>
-          {problems?.more.failed || problems?.more.stuck ? <p className="text-sm text-muted-foreground">There are more than these. They show as you clear this list.</p> : null}
+          {more ? <p className="text-sm text-muted-foreground">There are more than these. They show as you clear this list.</p> : null}
         </section>
       ) : null}
+      {more && !contacts.length ? <p className="text-sm text-muted-foreground">Some guests to contact can&apos;t be listed here. Open their bookings to see their messages.</p> : null}
       {rest.length ? (
         <section aria-label="Emails that can be sent again" className="space-y-2">
           {contacts.length ? <h3 className="text-sm font-semibold">Other emails</h3> : null}

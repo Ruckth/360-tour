@@ -35,6 +35,7 @@ import "@/app.css";
  *   twins=1                        two guests with the same name
  *   times=crowded                  two messages about the arrival set to one moment
  *   news=1                         a guest to tell that their appointment is on again, and one who knew of it
+ *   email=unset                    no app is set up: email lacks its key and sender, and returned emails go unnoticed
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
  */
@@ -68,6 +69,9 @@ const crowded = () => {
   made.messages.trip.times = [{ id: "first", n: 3, unit: "day", at: "09:00" }];
   return made;
 };
+/** window.fixture.setUpEmail() sets it up while the page is open. */
+let emailSetUp = params.get("email") !== "unset";
+const noEmail = () => !emailSetUp;
 const config = () => server.config ?? (params.get("times") === "crowded" ? crowded() : configFrom(undefined, site.bookingRules));
 const refused = (message: string) => new ConvexError({ code: "refused", message });
 function write(expectedRevision: number, change: () => void) {
@@ -159,7 +163,10 @@ registerFixtureFunctions({
     "settings/settings:setupChecklist": () => undefined,
     "notifications/settings:get": () => loading ? undefined : {
       on: server.on, since: server.since, paused: server.paused, revision: server.revision, updatedAt: null, updatedBy: null, config: config(), desk: params.get("desk") !== "no",
-      apps: APPS.map((id) => ({ id, ready: id === "email", code: id === "email" ? null : "not_set_up", tells: id !== "email" })),
+      apps: APPS.map((id) => {
+        const ready = id === "email" && !noEmail();
+        return { id, ready, code: ready ? null : "not_set_up", keys: id === "email" && !ready && role === "owner" ? ["RESEND_API_KEY", "EMAIL_FROM"] : [], tells: id !== "email" };
+      }), returnsUnnoticed: noEmail() && role === "owner",
     },
     "notifications/admin:upcoming": upcoming,
     "notifications/admin:preview": preview,
@@ -202,6 +209,7 @@ registerFixtureFunctions({
 
 Object.assign(window, {
   fixture: {
+    setUpEmail() { emailSetUp = true; notifyFixtureStore(); },
     otherScreen() { server.config = { ...config(), gapHours: 4 }; server.revision += 1; notifyFixtureStore(); },
     server() { return { ...server, config: config(), bookingRules: site.bookingRules, tests: state.tests }; },
   },

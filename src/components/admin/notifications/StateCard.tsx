@@ -15,7 +15,7 @@ import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
 import { useRows } from "./useRows";
 import { totals, useUpcoming, type ComingGuest } from "./useUpcoming";
-import { comingWords, count } from "./words";
+import { APP_NAMES, comingWords, count, missingWords } from "./words";
 
 export type NotificationState = FunctionReturnType<typeof api.notifications.settings.get>;
 type Problems = FunctionReturnType<typeof api.notifications.admin.problems>;
@@ -92,6 +92,8 @@ export function StateCard({ state, unsaved, own }: {
     if (yes) await run(resume);
   }
 
+  // With no app to send through, Start would only fill the contact list. The server refuses it too.
+  const canStart = state.apps.some((app) => app.ready && state.config.allowed[app.id]);
   const heading = !state.on ? "Guest messages are off" : paused ? "Guest messages are paused" : "Guest messages are on";
   const line = !state.on ? "Guests get today's emails only."
     : paused ? `Paused ${staffDateTime(state.paused!.at)}. Messages due now wait here.`
@@ -111,7 +113,11 @@ export function StateCard({ state, unsaved, own }: {
                 {preview ? "Hide what would go out" : "See what would go out"}
               </Button>
             ) : null}
-            {!readOnly ? <Button type="button" className="min-h-11" disabled={unsaved || busy} onClick={() => setStarting(true)}>Start sending</Button> : null}
+            {!readOnly ? (
+              // Still reachable by keyboard when it can't start, so a screen reader says why.
+              <Button type="button" className="min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" disabled={unsaved || busy}
+                aria-disabled={!canStart || undefined} aria-describedby={canStart ? undefined : "cannot-start"} onClick={() => { if (canStart) setStarting(true); }}>Start sending</Button>
+            ) : null}
           </>
         ) : (
           <>
@@ -127,6 +133,16 @@ export function StateCard({ state, unsaved, own }: {
           </>
         )}
       </div>
+      {!state.on && !canStart ? (
+        <Alert variant="warning" id="cannot-start">
+          <AlertDescription className="grid gap-1">
+            <p className="font-medium">Guest messages can&apos;t start yet: no app is ready, so nothing would reach your guests.</p>
+            {state.apps.map((app) => app.keys.length ? <p key={app.id} className="break-words">{missingWords(app.id, app.keys)}</p>
+              : app.ready ? <p key={app.id}>{APP_NAMES[app.id]} is set up but turned off under General rules.</p> : null)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {state.returnsUnnoticed ? <p className="break-words text-sm text-muted-foreground">Returned emails can&apos;t be noticed yet: the inbound email secret (RESEND_INBOUND_WEBHOOK_SECRET) is missing in Convex.</p> : null}
       {readOnly ? <p className="text-sm text-muted-foreground">Only the owner can start, pause or stop.</p> : null}
       {!state.on && !readOnly && unsaved ? <p className="text-sm text-muted-foreground">Save or discard your changes before you start.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
