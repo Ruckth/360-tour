@@ -302,8 +302,10 @@ export type AppointmentInput = {
 	attendeeId?: Id<'customers'>;
 	chatSessionId?: Id<'conversations'>;
 	rebookedFromId?: Id<'appointments'>;
-	/** The language to write to the guest in (staff choice); a chat booking takes the chat's. */
+	/** The language staff chose to write to the guest in. */
 	guestLocale?: MessageLanguage;
+	/** A language noticed earlier; else the chat's is noticed. */
+	noticedLocale?: MessageLanguage;
 	guestTimeZone?: string;
 	/** A yes the guest already gave, or that staff took away. */
 	whatsappUpdates?: WhatsappUpdates;
@@ -411,7 +413,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		: undefined;
 	const holdExpiresAt = rangeOffer && !completed ? now + APPOINTMENT_HOLD_MS : undefined;
 	const chat = input.chatSessionId ? await chatGuestDetails(ctx, input.chatSessionId) : {};
-	const details = await guestDetailFields(ctx, { locale: input.guestLocale ?? chat.locale, timeZone: input.guestTimeZone ?? chat.timeZone });
+	const details = await guestDetailFields(ctx, { noticedLocale: input.noticedLocale ?? chat.locale, timeZone: input.guestTimeZone ?? chat.timeZone });
 	const appointmentId = await ctx.db.insert('appointments', {
 		...(status === 'completed' ? await deliveryCostVersion(ctx, service._id, end) : {}),
 		...(intake ? { intakeRevision: intake.revision } : {}),
@@ -426,6 +428,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		guestName,
 		guestPhone,
 		...(guestEmail ? { guestEmail } : {}),
+		...(input.guestLocale ? { guestLocale: input.guestLocale } : {}),
 		...details,
 		...(input.whatsappUpdates ? { whatsappUpdates: input.whatsappUpdates } : {}),
 		...(input.whatsappRefused ? { whatsappRefused: input.whatsappRefused } : {}),

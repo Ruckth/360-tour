@@ -5,10 +5,11 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
 import { STAY_MESSAGES, type StayMessage } from '../shared/notifications/types';
 import { insertFixture } from '../testing/completeFixture.test-support';
-import { at, closeResort, day, HOUR, openResort, resort } from '../testing/notifications.test-support';
+import { at, closeResort, day, HOUR, openResort, resort, when } from '../testing/notifications.test-support';
 import { notifyStay } from './model';
 import { writeEmail } from './private/apps/email';
 import { stayContent } from './private/content';
+import { STAY_COPY } from './private/copy';
 import { staySubject } from './private/subjects';
 
 beforeEach(openResort);
@@ -42,6 +43,13 @@ describe.each(MESSAGE_LANGUAGES)('in %s', (guestLocale) => {
 			else expect((await email(world, english, message)).subject, message).not.toBe(mail.subject);
 		}
 		expect((await email(world, stay, 'pay')).text).toContain((await email(world, stay, 'pay')).values.amountDue);
+	});
+
+	it('the check-out message gives the free late check-out that the Terms promise, and none when the usual time is that late', async () => {
+		const world = await resort({}), leave = async (checkOutLocal: string) => await email(world, await world.book({ status: 'confirmed', guestLocale, policySnapshot: { policyRevision: 1, cancellationText: null, checkInLocal: '15:00', checkOutLocal, at: at(0, '12:00') } }), 'leave');
+		const [early, late] = [await leave('11:00'), await leave('14:00')], promise = STAY_COPY[guestLocale].leave.late.replace('{time}', '14:00');
+		expect([early.text.includes('11:00'), early.text.includes(promise), early.values.lateCheckOutTime]).toEqual([true, true, '14:00']);
+		expect([late.text.includes('14:00'), late.text.includes(promise), late.values.lateCheckOutTime]).toEqual([true, false, '']);
 	});
 
 	/** The words of every email about these stays, sent the way the app sends them today or by the engine. */
@@ -114,9 +122,13 @@ describe('for this guest', () => {
 		['on arrival day without a flight', at(10, '13:00'), undefined, /Your airport ride is booked\. What is your flight number/],
 		['on arrival day with one', at(10, '13:00'), { airport: true, flight: 'AB 123' }, null],
 		['on arrival day, from the station', at(10, '13:00'), { airport: false }, null],
+		['after midnight, for a late flight', at(11, '00:30'), undefined, /Your airport ride is booked\. What is your flight number/],
+		['after midnight with a flight: the pick-up is not offered again', at(11, '00:30'), { airport: true, flight: 'AB 123' }, null],
 		['only for the way back', at(12, '09:00'), undefined, null],
-	])('a ride %s', async (_name, start, answers, question) => {
-		const world = await resort({}), stay = await world.book({ status: 'confirmed', ...TWO });
+		['only for the way back, after one night', at(11, '09:00'), undefined, null],
+	])('a ride %s', async (name, start, answers, question) => {
+		const world = await resort({}), nights = name.endsWith('one night') ? { checkIn: day(10), checkOut: day(11), nights: 1 } : name.startsWith('after midnight') ? THREE : TWO;
+		const stay = await world.book({ status: 'confirmed', ...nights });
 		await ride(world, stay, start, answers);
 		for (const message of ['trip', 'before'] as const) {
 			const { text } = await email(world, stay, message);
@@ -125,14 +137,15 @@ describe('for this guest', () => {
 		}
 	});
 
-	it('someone Thai with nothing to arrange gets no message a week ahead', async () => {
-		const { t, book, until, sent } = await resort({});
+	it('someone Thai with nothing to arrange gets no message a week ahead; once they book a ride it asks for the flight', async () => {
+		const { t, book, until, sent, jobs } = await resort({});
 		const none = await book({ status: 'confirmed', guestLocale: 'th', ...TWO });
 		await until(at(5, '12:00'));
 		expect(sent()).toEqual([]);
 		await ride({ t } as World, none, at(10, '13:00'));
 		await until(at(7, '12:00'));
-		expect(sent()).toHaveLength(1);
+		expect((await jobs()).map(({ message, due }) => [message, when(due)])).toEqual([['trip', '5 18:00'], ['before', '7 09:00']]);
+		expect(sent()).toHaveLength(2);
 	});
 
 	it('check-in and check-out times are the ones they booked with', async () => {
@@ -141,6 +154,7 @@ describe('for this guest', () => {
 		expect((await email(world, stay, 'arrive')).text).toContain('Check-in is from 16:30');
 		expect((await email(world, stay, 'before')).text).toContain('Check-in is from 16:30');
 		expect((await email(world, stay, 'leave')).text).toContain('Check-out is by 10:15');
+		expect((await email(world, stay, 'leave')).text).toContain('Your direct booking includes free late check-out until 14:00.');
 	});
 
 	it('a confirmation says that more follows only when it does', async () => {

@@ -1,6 +1,7 @@
 import type { QueryCtx } from '../../_generated/server';
 import { bookingEmailParts, stayDate, stayEmailFacts, stayEmailParts, stayPayUrl, type EmailBlock, type EmailParts } from '../../bookings/model';
 import { getEffectiveSettings } from '../../settings/model';
+import { directLateCheckout } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import { stayOwes } from '../../shared/notifications/stay';
 import type { StayMessage } from '../../shared/notifications/types';
@@ -11,7 +12,7 @@ import type { StaySubject } from './subjects';
 /** Thailand's own page for its arrival card: free, filled in within 3 days before landing. */
 const ARRIVAL_CARD = 'https://tdac.immigration.go.th';
 
-type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'nights' | 'guests' | 'total' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight';
+type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight';
 
 /** What one message says, in one language: written out for email, and fact by fact for apps with approved texts. */
 export type Content = {
@@ -40,6 +41,8 @@ export async function stayContent(
 	const owes = stayOwes(stay), payLink = owes > 0 ? stayPayUrl(stay, locale) : null;
 	const contact = [settings.contactPhone, settings.contactEmail].map((part) => part.trim()).filter(Boolean).join(' · '), address = settings.address.trim();
 	const button = (label: string, href: string): EmailBlock => ({ type: 'button', label, href });
+	// Every stay in the app is a direct booking.
+	const late = directLateCheckout(times.checkOutLocal);
 	const checkInLine = text(own.checkIn, { time: times.checkInLocal, date: checkIn });
 	// By the guest's own language: whose Thai is their first doesn't need a card to come home.
 	const card = person.locale === 'th' ? [] : [text(own.card.text), button(own.card.button, ARRIVAL_CARD)];
@@ -57,12 +60,12 @@ export async function stayContent(
 			text(own.arrive.lead), checkInLine,
 			{ type: 'rows', rows: ([[own.arrive.address, address], [own.arrive.contact, contact]] satisfies [string, string][]).filter(([, value]) => value) },
 		]),
-		leave: () => written(own.leave, [text(own.leave.lead, { time: times.checkOutLocal, date: checkOut })]),
+		leave: () => written(own.leave, [text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...(late ? [text(own.leave.late, { time: late })] : [])]),
 	};
 	return {
 		locale, ...parts[message](), link,
 		values: {
-			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal,
+			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
 			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '',
 		} satisfies Record<StayValue, string>,

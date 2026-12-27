@@ -8,7 +8,7 @@ import { runtimeEnv } from '../lib/env';
 import { enforceRateLimit, graphSend, graphUrl } from '../messaging/model';
 import { refuse } from '../shared/refuse';
 import { DAY_MS } from '../shared/time';
-import { settingsRow } from './model';
+import { settingsRow } from './private/settingsRow';
 import { stopOf, whatsappNumber } from './private/stops';
 import { textApproved } from './private/whatsapp/approved';
 import { sendCode } from './private/whatsapp/codes';

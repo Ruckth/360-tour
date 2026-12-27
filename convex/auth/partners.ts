@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
-import { authenticatedMutation, authenticatedQuery, claimPartner, partnerInvitePreview, partnerStatus, publicQuery } from './model';
+import { authenticatedMutation, authenticatedQuery, publicQuery } from './model';
+import { claimPartner, partnerInvitePreview, partnerStatus } from './private/partnerAccess';
 import { flags } from '../lib/env';
 import { partnerClaimResult, partnerInvitePreviewResult, partnerStatusResult } from './validators';
 

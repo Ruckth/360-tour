@@ -1,5 +1,5 @@
 import type { Doc } from '../../_generated/dataModel';
-import type { MutationCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { guestSiteBase, isForContact, issueTripLink, markLifecycleEmail, tripLinkUrl } from '../../bookings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { Happening } from '../../shared/notifications/rules';
@@ -9,8 +9,8 @@ import { appointmentStay, coveredNow, jobAppointment, jobStay, languageOf } from
 import { appointmentContent } from './appointmentContent';
 import { appointmentHappening, appointmentPerson, gather, gatherUntil } from './appointments';
 import { stayContent, type Content } from './content';
-import type { Person } from './people';
-import { stayRows, staySubject, type StaySubject } from './subjects';
+import { stayPerson, type Person } from './people';
+import { stayHappening, stayRows, staySubject, type StaySubject } from './subjects';
 
 /** What the engine needs from whatever a job is about: a stay, or appointments of one day. */
 type Job = Doc<'notificationJobs'>;
@@ -75,6 +75,18 @@ async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments
 		},
 		sending: async () => {},
 	};
+}
+
+/** Who to call about a job and when its visit is, read with no more than that needs: it is asked about broken ones too. */
+export async function contactOf(ctx: QueryCtx, job: Job): Promise<Pick<About, 'person' | 'happening'> | null> {
+	if (job.subjectType === 'appointment') {
+		const appointment = await jobAppointment(ctx, job);
+		if (!appointment) return null;
+		const stay = await appointmentStay(ctx, appointment);
+		return { person: await appointmentPerson(ctx, appointment, stay), happening: await appointmentHappening(ctx, appointment, stay) };
+	}
+	const stay = await jobStay(ctx, job);
+	return stay && { person: stayPerson(stay), happening: await stayHappening(ctx, stay) };
 }
 
 export async function aboutJob(ctx: MutationCtx, job: Job): Promise<About | null> {

@@ -35,17 +35,6 @@ function checkDate(today: string) {
 	if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 }
 
-/** Whether this person sees value scores, margin and VIP (for the VIP view and the score panel). */
-export const customerValueAccess = deskCustomerQuery({
-	capability: 'customers',
-	permission: 'any',
-	args: {},
-	handler: async ctx => {
-		openCustomerSection(ctx.staff, 'directory');
-		return { finance: (await readCustomerLens(ctx, ctx.staff)).finance };
-	}
-});
-
 /** A profile's Value card: null until the customer's first recompute. Finance fields only for finance. */
 export const customerValue = deskCustomerQuery({
 	capability: 'customers',

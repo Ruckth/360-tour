@@ -390,24 +390,26 @@ function bookedChatCoupon(booking: Doc<'bookings'>): ChatCouponSnapshot | undefi
 }
 
 /** A stay confirmed in chat and then opened on the proposal page: the page says where the guest is and takes their tick. */
-async function recordProposalPageDetails(ctx: MutationCtx, bookingId: Id<'bookings'>, guest: { guestLocale?: string; guestTimeZone?: string; whatsappUpdates?: boolean } | undefined) {
+async function recordProposalPageDetails(ctx: MutationCtx, bookingId: Id<'bookings'>, guest: ProposalPageGuest | undefined) {
 	const booking = guest ? await ctx.db.get(bookingId) : null;
 	if (!guest || !booking) return;
-	const sent = await guestDetailFields(ctx, { locale: guest.guestLocale, timeZone: guest.guestTimeZone, whatsappUpdates: guest.whatsappUpdates });
-	const patch = {
-		// The chat's language stays; the browser knows the zone best.
-		...(booking.guestLocale || !sent.guestLocale ? {} : { guestLocale: sent.guestLocale }),
-		...(sent.guestTimeZone && sent.guestTimeZone !== booking.guestTimeZone ? { guestTimeZone: sent.guestTimeZone } : {}),
-		...(!sent.whatsappUpdates || await hasWhatsappYes(ctx, booking) ? {} : saidYes(sent.whatsappUpdates))
+	const { noticedLocale, guestTimeZone, whatsappUpdates } = await guestDetailFields(ctx, { noticedLocale: guest.noticedLocale, timeZone: guest.guestTimeZone, whatsappUpdates: guest.whatsappUpdates });
+	const seen = {
+		// The page may replace the chat's guess; a zone already known stays.
+		...(noticedLocale && noticedLocale !== booking.noticedLocale ? { noticedLocale } : {}),
+		...(guestTimeZone && !booking.guestTimeZone ? { guestTimeZone } : {}),
 	};
-	if (Object.keys(patch).length) await writeBooking(ctx, booking, patch, { actor: 'guest:web', kind: 'edited' });
+	// Neither is in the history, so no row for them.
+	if (Object.keys(seen).length) await ctx.db.patch(bookingId, seen);
+	if (whatsappUpdates && !await hasWhatsappYes(ctx, booking)) await writeBooking(ctx, booking, saidYes(whatsappUpdates), { actor: 'guest:web', kind: 'edited' });
 }
+
+/** What the proposal page sends about the guest. */
+type ProposalPageGuest = { noticedLocale?: string; guestTimeZone?: string; whatsappUpdates?: boolean };
 
 async function confirmPreparedBooking(
 	ctx: MutationCtx,
-	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture; termsAcceptance?: TermsAcceptance;
-		/** What the proposal page sends about the guest. */
-		guest?: { guestLocale?: string; guestTimeZone?: string; whatsappUpdates?: boolean } }
+	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture; termsAcceptance?: TermsAcceptance; guest?: ProposalPageGuest }
 ) {
 	const session = await loadChatSession(ctx, args.sessionId);
 	// The guest pressing Confirm & pay is not an AI write, so a staff takeover does not block it.
@@ -610,7 +612,7 @@ export const confirmProposal = publicMutation({
 		if (!result) throw new ConvexError({ code: 'PROPOSAL_UNAVAILABLE', message: 'This summary has expired. Ask in the chat for a new one.' });
 		const termsAcceptance = result.booking?.termsAcceptance ? undefined : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link', stayPolicyText(result.booking));
 		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing, termsAcceptance,
-			guest: { guestLocale: args.acceptedTerms?.locale, guestTimeZone: args.guestTimeZone, whatsappUpdates: args.whatsappUpdates } });
+			guest: { noticedLocale: args.acceptedTerms?.locale, guestTimeZone: args.guestTimeZone, whatsappUpdates: args.whatsappUpdates } });
 	}
 });
 

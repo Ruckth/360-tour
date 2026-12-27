@@ -4,6 +4,7 @@
  */
 import { addDays } from "../../convex/shared/dates.ts";
 import { resortTodayIso } from "../../convex/shared/time.ts";
+import type { CaseSpend } from "./ai-eval-run.ts";
 
 const WEEKDAYS = {
   en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
@@ -61,8 +62,15 @@ export function percentile(values: readonly number[], p: number): number | null 
 }
 
 /** One guest turn. A turn that never got a reply has null timings and counts as failed. */
-export type TurnRecord = { scenario: string; run: number; type: string; passed: boolean; ms: number | null; rounds: number | null; tools: number | null };
-export type EvalReport = { createdAt: string; label?: string; runs: number; filter?: string; turns: TurnRecord[] };
+export type TurnRecord = {
+  scenario: string; run: number; type: string; passed: boolean; ms: number | null; rounds: number | null; tools: number | null;
+  /** What failed, and answers of the model that were cut off, refused or never came. */
+  why?: string[];
+} & Partial<CaseSpend>;
+/** Results from before the model options have no model, limit or cost; `compare` still reads them. */
+export type EvalReport = {
+  createdAt: string; label?: string; runs: number; filter?: string; model?: string; maxUsd?: number; spentUsd?: number; stopped?: string | null; turns: TurnRecord[];
+};
 export type TypeSummary = { type: string; turns: number; accuracy: number; p50: number | null; p95: number | null; rounds: number | null; tools: number | null };
 
 const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;

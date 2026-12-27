@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
+import { spa } from '../testing/appointments.test-support';
 import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
 
 beforeEach(openResort);
@@ -32,7 +33,7 @@ describe('upcoming', () => {
 			] },
 		]);
 		const leaving = await admin.query(desk.upcoming, { about: 'departure', paginationOpts: firstPage, seenOn });
-		expect(leaving.page.map(({ guestName, messages }) => [guestName, messages.map(({ message, at: time }) => [message, time])])).toEqual([['Late Guest', [['leave', at(2, '18:00')], ['after', at(5, '10:00')]]]]);
+		expect(leaving.page.map(({ guestName, messages }) => [guestName, messages!.map(({ message, at: time }) => [message, time])])).toEqual([['Late Guest', [['leave', at(2, '18:00')], ['after', at(5, '10:00')]]]]);
 	});
 
 	it('comes in pages, and shows nothing to someone without the bookings desk', async () => {
@@ -51,7 +52,7 @@ describe('upcoming', () => {
 		await until(at(1, '12:00'));
 		await start();
 		const { page } = await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: firstPage, seenOn: day(1) });
-		expect(page[0].messages.map(({ message, note }) => [message, note])).toEqual([['arrive', null]]);
+		expect(page[0].messages!.map(({ message, note }) => [message, note])).toEqual([['arrive', null]]);
 	});
 });
 
@@ -65,7 +66,7 @@ describe('one booking', () => {
 		const view = (await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(7) }))!;
 		expect(view).toMatchObject({ on: true, paused: false, messagesOff: false, emails: [{ kind: 'stay_confirmed', state: 'sent', at: at(0, '12:00') }] });
 		expect(view.messages.map(({ message, state, tries }) => [message, state, tries.map((item) => [item.app, item.state])])).toEqual([['trip', 'sent', [['email', 'sent']]], ['before', 'sent', [['email', 'sent']]]]);
-		expect(view.coming.map(({ message, at: time }) => [message, time])).toEqual([['arrive', at(10, '09:00')], ['leave', at(12, '18:00')], ['after', at(15, '10:00')]]);
+		expect(view.coming!.map(({ message, at: time }) => [message, time])).toEqual([['arrive', at(10, '09:00')], ['leave', at(12, '18:00')], ['after', at(15, '10:00')]]);
 		expect(JSON.stringify(view)).not.toMatch(/example\.com|\+66|trip\//);
 	});
 
@@ -142,6 +143,20 @@ describe('guests no app reached', () => {
 	});
 });
 
+it('says when more messages are held than it lists, and shows those once the first are decided on', async () => {
+	const { t, admin, book, jobs } = await resort({});
+	const stay = await book({ status: 'confirmed' });
+	await t.run(async (ctx) => {
+		for (let i = 0; i < 105; i++) await ctx.db.insert('notificationJobs', {
+			key: `trip:stay:${stay}:${i}:x`, message: 'trip', audience: 'guest', subjectType: 'stay', subjectId: stay, version: day(10), person: 'x', locale: 'en', due: at(0, '12:00'), state: 'held', reason: 'paused', tries: [], nextAt: at(9, '12:00') + i, createdAt: at(0, '12:00'),
+		});
+	});
+	const list = async () => { const { held, more } = await admin.query(desk.problems, { seenOn }); return [held.length, more]; };
+	expect(await list()).toEqual([100, { failed: false, unsure: false, stuck: false, held: true }]);
+	await admin.mutation(desk.decideHeld, { ids: (await jobs()).slice(0, 50).map((job) => job._id), send: false });
+	expect(await list()).toEqual([55, { failed: false, unsure: false, stuck: false, held: false }]);
+});
+
 describe('a test message', () => {
 	it('goes to the person’s own email with sample data and no guest’s link, a few times a minute', async () => {
 		const { admin, book, mails } = await resort();
@@ -153,6 +168,14 @@ describe('a test message', () => {
 		await expect(admin.action(desk.sendTest, { message: 'after' })).rejects.toThrow();
 		vi.advanceTimersByTime(61_000);
 		expect(await admin.action(desk.sendTest, { message: 'after', locale: 'th' })).toEqual({ ok: true, code: null });
+	});
+
+	it('sends a sample of each appointment message too, with nobody’s data', async () => {
+		const { admin, mails } = await spa({ config: config() });
+		const messages = ['booked', 'remind', 'thanks', 'moved', 'dropped'] as const;
+		for (const message of messages) expect(await admin.action(desk.sendTest, { message })).toEqual({ ok: true, code: null });
+		expect(mails().map((mail) => [String(mail.to), mail.subject.startsWith('[Test] '), mail.text.includes('Sample Guest')])).toEqual(messages.map(() => ['desk@example.com', true, true]));
+		expect(mails()[0].text).toContain('Service: Thai massage');
 	});
 
 	it('says so when email is not set up or the provider refuses, without the provider’s words', async () => {

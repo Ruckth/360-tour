@@ -169,6 +169,9 @@ function villaFacts(villa: Doc<'properties'>) {
 	return `- ${villa.name} (slug: ${villa.slug}): ${[`up to ${plural(villa.maxGuests, 'guest')}`, plural(villa.bedrooms, 'bedroom'), plural(villa.bathrooms, 'bathroom'), `${villa.area} m²`].join(', ')}.${villa.amenities.length ? ` Amenities: ${villa.amenities.join(', ')}.` : ''}`;
 }
 
+/** Where the prompt stops being the same for every guest of a channel: a provider's cache may keep what comes before it. */
+export const CONVERSATION_MARK = '\n\nTHIS CONVERSATION:\n';
+
 /** Most replies need two or three short sentences; the owner's own limit still caps the rest. */
 const USUAL_REPLY_WORDS = 45;
 
@@ -253,10 +256,7 @@ ${isMessaging ? '' : `- If the guest is ready to book a villa or asks about vill
 ${serviceBookingGuidance}
 `}- If a question is beyond your knowledge, offer to connect them with the host via WhatsApp
 - LENGTH: answer the question in the first sentence, then stop. Aim for about ${Math.min(USUAL_REPLY_WORDS, settings.ai.maxWords)} words (two or three short sentences), with at most one offer or question at the end. Leave out greetings, thanks, compliments and facts the guest did not ask for. Offer more detail instead of giving it unasked.
-- Never shorten away a price, date, deposit, cancellation term, link, confirmation code or booking step the reply needs. Lists and detail the guest asks for may be longer. Stay under ${settings.ai.maxWords} words unless detailed info is requested.${channelGuidance(channel, input.siteUrl)}${settings.ai.extraInstructions ? `\n\nOWNER INSTRUCTIONS:\n${settings.ai.extraInstructions}` : ''}
-
-THIS CONVERSATION:
-- ${resortTodayLine(now)}
+- Never shorten away a price, date, deposit, cancellation term, link, confirmation code or booking step the reply needs. Lists and detail the guest asks for may be longer. Stay under ${settings.ai.maxWords} words unless detailed info is requested.${channelGuidance(channel, input.siteUrl)}${settings.ai.extraInstructions ? `\n\nOWNER INSTRUCTIONS:\n${settings.ai.extraInstructions}` : ''}${CONVERSATION_MARK}- ${resortTodayLine(now)}
 - ${currentProperty ? `The guest is currently viewing: ${currentProperty.name} (${currentProperty.slug})` : 'The guest is browsing all properties.'}
 - Reply in guest locale ${input.locale ?? "detected from the latest message"}; explicit menu locale takes precedence for translated menus.
 - Staff sentence for [[NEEDS_STAFF]]: "${handoffAcceptedReply('en', staffReplyHoursFor(properties, session.propertySlug))}"${input.burstText ? `

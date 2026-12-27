@@ -4,10 +4,11 @@ import { getEffectiveSettings } from '../../settings/model';
 import { addDaysIso } from '../../shared/dates';
 import { guestPolicyFrom } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import type { StayMessage } from '../../shared/notifications/types';
-import { resortTodayIso } from '../../shared/time';
+import { APPOINTMENT_MESSAGES, type AppointmentMessage, type StayMessage } from '../../shared/notifications/types';
+import { resortDateTime, resortTodayIso } from '../../shared/time';
 import { writeEmail } from './apps/email';
-import { stayContent } from './content';
+import { appointmentContent } from './appointmentContent';
+import { stayContent, type Content } from './content';
 import type { StaySubject } from './subjects';
 
 const NIGHTS = 5;
@@ -24,10 +25,30 @@ async function sampleStay(ctx: QueryCtx, locale: MessageLanguage, now: number): 
 	return { stay, person: { name: stay.guestName, locale }, times: guestPolicyFrom(site), happening: { booked: now, start: now, end: now }, flight: 'pickup' };
 }
 
+/** An invented appointment for one of the resort's services that isn't the airport ride: nobody's data. */
+async function sampleAppointment(ctx: QueryCtx, locale: MessageLanguage, now: number) {
+	const service = (await ctx.db.query('services').take(20)).find((row) => row.slug !== 'airport-transfer');
+	if (!service) return null;
+	const start = resortDateTime(addDaysIso(resortTodayIso(now), 7), '14:00');
+	const appointment = {
+		_id: '' as Doc<'appointments'>['_id'], _creationTime: now, serviceId: service._id, serviceNameSnapshot: service.name, staffNameSnapshot: 'Sample', source: 'admin',
+		guestName: 'Sample Guest', guestPhone: '', start, end: start + service.durationMin * 60_000, serviceDurationMin: service.durationMin,
+		price: service.price, currency: service.currency, status: 'booked', createdAt: now,
+	} as Doc<'appointments'>;
+	return { appointment, person: { name: appointment.guestName, locale } };
+}
+
 /** What a guest would get, with sample data, for the signed-in person to look at. */
-export async function sampleEmail(ctx: QueryCtx, message: StayMessage, locale: MessageLanguage, to: string, now = Date.now()) {
-	const subject = await sampleStay(ctx, locale, now);
-	if (!subject) return null;
-	const content = await stayContent(ctx, message, subject, { locale, link: null, more: true });
+export async function sampleEmail(ctx: QueryCtx, message: StayMessage | AppointmentMessage, locale: MessageLanguage, to: string, now = Date.now()) {
+	let content: Content;
+	if ((APPOINTMENT_MESSAGES as readonly string[]).includes(message)) {
+		const sample = await sampleAppointment(ctx, locale, now);
+		if (!sample) return null;
+		content = await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now });
+	} else {
+		const subject = await sampleStay(ctx, locale, now);
+		if (!subject) return null;
+		content = await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
+	}
 	return await writeEmail(ctx, to, { ...content, subject: `[Test] ${content.subject}` });
 }

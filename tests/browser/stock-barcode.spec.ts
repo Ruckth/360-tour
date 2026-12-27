@@ -93,6 +93,8 @@ test("count sheet: a scan moves to the item's box and never becomes a count, loa
   await add.tap();
   const picker = page.getByRole("dialog", { name: "Add this barcode to an item" });
   await picker.getByRole("textbox").or(picker.getByRole("searchbox")).first().fill("Bath towel White");
+  // The list is drawn again when the search is answered, and a tap in that moment is lost.
+  await expect.poll(() => page.evaluate(() => window.fixtureReads.some((read) => read.name === "commerce/stock:listBalances" && read.args.search && read.answered))).toBe(true);
   await picker.getByRole("button", { name: /Bath towel.*White/ }).first().tap();
   const confirm = page.getByTestId("add-barcode");
   await expect(confirm).toContainText("8850000100000");

@@ -10,9 +10,10 @@ type Closable = { onClose: () => void; onCloseAutoFocus?: (event: Event) => void
 export type LazySheet<P> = ((props: P) => ReactElement) & { preload: () => Promise<void> };
 
 /**
- * A sheet whose code arrives when it is first wanted. Once fetched (the usual case: the page warms its sheets up) it
- * renders in the same commit as the tap that opened it, so its own focus rules work as before. Until then a sheet
- * frame stands in at once, with the same ways out; a failed load says so and offers Retry.
+ * A sheet whose code arrives when it is first wanted. Once fetched (the usual case: the page warms its sheets up, or
+ * calls `preload` on hover, focus and touch) it renders in the same commit as the tap that opened it, so its own focus
+ * rules work as before. Until then a sheet frame stands in at once, with the same ways out; a failed load says so and
+ * offers Retry. The frame is open for as long as this is drawn: draw it only while the sheet should show.
  */
 export function lazySheet<P extends Closable>(load: () => Promise<ComponentType<P>>): LazySheet<P> {
   let loaded: ComponentType<P> | null = null;

@@ -30,6 +30,18 @@ it('a paid or confirmed stay is confirmed once, and the owner still gets their o
 	expect([sent(), await states(), await toOwner(world)]).toEqual([[`0 12:00 ${CONFIRMED}`, `0 12:00 ${CONFIRMED}`], ['confirmed sent email:sent', 'confirmed sent email:sent'], ['sent', 'sent']]);
 });
 
+it('a language we only noticed: new messages are written in it, today’s emails are not', async () => {
+	const languages = async (row?: object) => {
+		openResort();
+		const { book, confirm, until, mails } = await resort(row);
+		await confirm(await book({ noticedLocale: 'fr' }));
+		await until(at(9, '12:00'));
+		return mails().map((mail) => mail.html.match(/lang="([\w-]+)"/)![1]);
+	};
+	expect(await languages({})).toEqual(['fr', 'fr', 'fr']);
+	expect(await languages()).toEqual(['en', 'en']);
+});
+
 it('cancelled, opened again and cancelled again: each is told once', async () => {
 	const { admin, book, confirm, cancel, revision, settle, sent } = await resort({});
 	const stay = await book();

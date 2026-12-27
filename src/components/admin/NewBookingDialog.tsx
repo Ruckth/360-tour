@@ -343,7 +343,7 @@ export function NewBookingDialog({
                 <Input id="nb-email" type="email" autoComplete="off" {...field("email")} />
               </div>
               </div>
-              <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} disabled={saving} />
+              <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} emails disabled={saving} />
               {suggestions.length ? (
                 <div className="grid gap-1 rounded-lg border border-border bg-muted/40 p-1" aria-label="Previous guests">
                   <p className="admin-eyebrow px-2 pt-1">Returning guest?</p>

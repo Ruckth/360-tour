@@ -70,7 +70,7 @@ add(-420, 'none', `${america('Phoenix Creston Dawson_Creek Fort_Nelson Whitehors
 add(-420, 'us', `${america('Denver Boise Cambridge_Bay Shiprock')} US/Mountain`);
 add(-360, 'none', `${america('Regina Swift_Current')} Canada/Saskatchewan`);
 add(-360, 'us', `${america(`Chicago Indiana/Knox Indiana/Tell_City Knox_IN Menominee North_Dakota/Beulah North_Dakota/Center North_Dakota/New_Salem
-	Winnipeg Rainy_River Rankin_Inlet Resolute`)} US/Central US/Indiana-Starke Canada/Central`);
+	Rankin_Inlet Resolute`)} US/Central US/Indiana-Starke`);
 add(-300, 'none', america('Atikokan Coral_Harbour'));
 add(-300, 'us', `${america(`New_York Detroit Kentucky/Louisville Louisville Kentucky/Monticello Indiana/Indianapolis Indianapolis Fort_Wayne
 	Indiana/Marengo Indiana/Petersburg Indiana/Vevay Indiana/Vincennes Indiana/Winamac Toronto Montreal Nipigon Thunder_Bay Iqaluit Pangnirtung`)}
@@ -78,9 +78,10 @@ add(-300, 'us', `${america(`New_York Detroit Kentucky/Louisville Louisville Kent
 add(-240, 'none', america('Blanc-Sablon'));
 add(-240, 'us', `${america('Halifax Glace_Bay Goose_Bay Moncton')} Canada/Atlantic`);
 add(-210, 'us', `${america('St_Johns')} Canada/Newfoundland`);
-// British Columbia, Alberta and the Northwest Territories stopped changing their clocks in 2026.
+// British Columbia, Alberta, Manitoba and the Northwest Territories stopped changing their clocks in 2026.
 add(-480, 'alwaysSummer', `${america('Vancouver')} Canada/Pacific`);
 add(-420, 'alwaysSummer', `${america('Edmonton Yellowknife Inuvik')} Canada/Mountain`);
+add(-360, 'alwaysSummer', `${america('Winnipeg Rainy_River')} Canada/Central`);
 
 const HOUR = 3_600_000;
 /** 00:00 UTC on the nth (from 1) `weekday` (0 = Sunday) of a month (from 0); `n` of -1 is the last one. */

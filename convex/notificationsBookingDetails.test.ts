@@ -7,7 +7,7 @@ import { whatsappReady } from './notifications/private/whatsappReady';
 import schema from './schema';
 import { resortDateTime } from './shared/time';
 import { fixtureGuestToken, fixtureGuestTokenHash } from './testing/fixtures.test-support';
-import { asTestOwner } from './testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 vi.mock('./notifications/private/whatsappReady', () => ({ whatsappReady: vi.fn(async () => false) }));
 
@@ -53,6 +53,7 @@ describe('the online stay form', () => {
 		const made = await s.t.mutation(api.bookings.bookings.create, { ...web, acceptedTerms: await terms(s, 'de'), guestTimeZone: 'Europe/Berlin', whatsappUpdates: true });
 		const row = await s.booking(made.bookingId);
 		expect(row).toMatchObject({ guestTimeZone: 'Europe/Berlin', guestLocale: 'de' });
+		expect(row.noticedLocale).toBeUndefined();
 		expect(row.whatsappUpdates).toBeUndefined();
 	});
 
@@ -86,37 +87,62 @@ async function terms(s: Awaited<ReturnType<typeof setup>>, locale: string) {
 }
 
 describe('stays confirmed from a chat', () => {
-	it('takes the chat language and zone', async () => {
+	const prepare = async (s: Awaited<ReturnType<typeof setup>>, sessionId: Id<'conversations'>) => {
+		const prepared = await s.t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, guestName: 'Example Guest', guestPhone: phone });
+		if (!('confirmToken' in prepared)) throw new Error('expected a proposal');
+		return prepared.confirmToken!;
+	};
+	/** A French page, accents and a Thai word: nothing anybody chose. */
+	const frenchChat = async (s: Awaited<ReturnType<typeof setup>>, extra: Record<string, unknown> = {}) => {
+		const sessionId = await s.chat({ currentPath: '/fr/chat', visitorEmail: 'guest@example.com', ...extra });
+		await s.says(sessionId, 'Is there a café near ตลาด? oui, réserver');
+		return sessionId;
+	};
+	/** The language the guest's confirmation is queued in once cash is recorded, and what the pay page orders by. */
+	async function todaysLanguage(s: Awaited<ReturnType<typeof setup>>) {
+		const [row] = await s.bookings();
+		await s.admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId: row._id, action: 'markPaid', notifyGuest: true });
+		const queued = await s.t.run(async (ctx) => (await ctx.db.query('guestEmailDeliveries').take(10)).find((job) => job.kind === 'stay_confirmed'));
+		const page = await s.t.query(api.bookings.transferChecks.stayPayOptions, { bookingId: row._id, accessToken: row.accessToken! });
+		return { email: queued?.locale, payPage: page.guestLocale, stored: (await s.booking(row._id)).guestLocale };
+	}
+	const asOnMain = { email: 'en', payPage: null, stored: undefined };
+
+	it('keeps the guessed language out of today\'s emails and pay page', async () => {
 		const s = await setup();
-		const sessionId = await s.chat({ timeZone: 'Europe/Paris', currentPath: '/fr/chat' });
-		await s.says(sessionId, 'yes please');
-		await s.t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, guestName: 'Example Guest', guestPhone: phone });
+		const sessionId = await frenchChat(s, { timeZone: 'Europe/Paris' });
+		await prepare(s, sessionId);
 		await s.t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
-		expect((await s.bookings())[0]).toMatchObject({ guestLocale: 'fr', guestTimeZone: 'Europe/Paris' });
+		expect((await s.bookings())[0]).toMatchObject({ noticedLocale: 'fr', guestTimeZone: 'Europe/Paris' });
+		expect(await todaysLanguage(s)).toEqual(asOnMain);
 	});
 
-	it('takes what the proposal page sends', async () => {
+	it('stays so when the confirmed stay is then opened on the proposal page', async () => {
+		ready();
+		const s = await setup();
+		const sessionId = await frenchChat(s);
+		const token = await prepare(s, sessionId);
+		await s.t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		const confirm = async (locale: string, guestTimeZone: string) =>
+			s.t.mutation(api.bookings.bookings.confirmProposal, { token, acceptedTerms: await terms(s, locale), guestTimeZone, whatsappUpdates: true });
+		await confirm('it', 'Asia/Tokyo');
+		const history = () => s.t.run((ctx) => ctx.db.query('recordChanges').take(20));
+		const rows = (await history()).length;
+		await confirm('de', 'Europe/Rome');
+		expect(await history()).toHaveLength(rows);
+		const stays = await s.bookings();
+		expect(stays).toHaveLength(1);
+		expect(stays[0]).toMatchObject({ noticedLocale: 'de', guestTimeZone: 'Asia/Tokyo', whatsappUpdates: { by: 'guest' } });
+		expect(await todaysLanguage(s)).toEqual(asOnMain);
+	});
+
+	it('takes the terms language for a stay first made on the proposal page, as before', async () => {
 		ready();
 		const s = await setup();
 		const sessionId = await s.chat({ timeZone: 'Europe/Paris' });
-		const prepared = await s.t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, guestName: 'Example Guest', guestPhone: phone });
-		if (!('confirmToken' in prepared)) throw new Error('expected a proposal');
-		await s.t.mutation(api.bookings.bookings.confirmProposal, { token: prepared.confirmToken!, acceptedTerms: await terms(s, 'it'), guestTimeZone: 'Europe/Rome', whatsappUpdates: true });
-		const [row] = await s.bookings();
-		expect(row).toMatchObject({ guestLocale: 'it', guestTimeZone: 'Europe/Rome', whatsappUpdates: { by: 'guest' } });
-	});
-
-	it('adds the proposal page details to a stay already confirmed by "yes", keeping the chat language', async () => {
-		ready();
-		const s = await setup();
-		const sessionId = await s.chat({});
-		await s.says(sessionId, 'สวัสดีค่ะ');
-		const prepared = await s.t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, guestName: 'Example Guest', guestPhone: phone });
-		await s.t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
-		await s.t.mutation(api.bookings.bookings.confirmProposal, { token: (prepared as { confirmToken: string }).confirmToken, acceptedTerms: await terms(s, 'en'), guestTimeZone: 'Asia/Tokyo', whatsappUpdates: true });
-		const rows = await s.bookings();
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({ guestLocale: 'th', guestTimeZone: 'Asia/Tokyo', whatsappUpdates: { by: 'guest' } });
+		const token = await prepare(s, sessionId);
+		await s.t.mutation(api.bookings.bookings.confirmProposal, { token, acceptedTerms: await terms(s, 'it'), guestTimeZone: 'Europe/Rome', whatsappUpdates: true });
+		expect((await s.bookings())[0]).toMatchObject({ guestLocale: 'it', noticedLocale: 'it', guestTimeZone: 'Europe/Rome', whatsappUpdates: { by: 'guest' } });
 	});
 });
 
@@ -133,8 +159,25 @@ describe('appointments booked in web chat', () => {
 		expect(await s.t.query(api.messaging.chat.getSession, { sessionId, guestToken: fixtureGuestToken })).toMatchObject({ whatsappUpdates: true });
 		await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId });
 		const [row] = await s.t.run((ctx) => ctx.db.query('appointments').take(2));
-		expect(row).toMatchObject({ guestLocale: 'ja', guestTimeZone: 'Asia/Tokyo', whatsappUpdates: { by: 'guest' } });
+		expect(row).toMatchObject({ noticedLocale: 'ja', guestTimeZone: 'Asia/Tokyo', whatsappUpdates: { by: 'guest' } });
+		expect(row!.guestLocale).toBeUndefined();
 		expect((await s.t.run((ctx) => ctx.db.get(sessionId)))!.serviceWhatsapp).toBeUndefined();
+	});
+
+	it('forgets the tick when the waiting list is replaced or dropped', async () => {
+		ready();
+		const s = await setup();
+		const sessionId = await s.chat();
+		const tick = () => s.t.mutation(api.messaging.chat.setServiceWhatsapp, { sessionId, guestToken: fixtureGuestToken, on: true });
+		const ticked = async () => Boolean((await s.t.run((ctx) => ctx.db.get(sessionId)))!.serviceWhatsapp);
+		await prepare(s, sessionId);
+		await tick();
+		expect(await ticked()).toBe(true);
+		await prepare(s, sessionId);
+		expect(await ticked()).toBe(false);
+		await tick();
+		await s.t.mutation(internal.bookings.bookings.invalidateChatProposal, { sessionId, kind: 'service' });
+		expect(await ticked()).toBe(false);
 	});
 
 	it('keeps nothing ticked while WhatsApp is not ready', async () => {
@@ -258,5 +301,10 @@ describe('the saved message language', () => {
 		expect(await saved({ phone })).toBe('fr');
 		expect(await saved({ phone: otherPhone, email: 'nobody@example.com' })).toBeNull();
 		await expect(s.t.query(api.pos.guestProfileOptions.savedMessageLanguage, { phone })).rejects.toThrow();
+		// Someone who may book but whose list reaches only today's customers.
+		await s.t.run(async (ctx) => ctx.db.insert('staffGrants', { role: 'manager', email: 'floor@example.com', tokenIdentifier: 'floor',
+			branchIds: [await seedTestBranch(ctx)], customerAccess: ['book'], createdAt: now, updatedAt: now, updatedByEmail: email }));
+		const desk = s.t.withIdentity({ email: 'floor@example.com', emailVerified: true, tokenIdentifier: 'floor' });
+		expect(await desk.query(api.pos.guestProfileOptions.savedMessageLanguage, { phone })).toBeNull();
 	});
 });

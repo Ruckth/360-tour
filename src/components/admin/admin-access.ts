@@ -1,7 +1,8 @@
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
+import { opensStaffPage, staffPageAt } from "convex/shared/staffPages";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, adminStaffTabPath, isOwnerOnlySettingsTab, isStaffPayPath, type AdminHref, type AdminNavItem } from "./admin-routes";
+import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, adminSettingsTabPath, adminStaffTabPath, type AdminHref, type AdminNavItem } from "./admin-routes";
 
 /** auth/staffAccess.myAccess: the signed-in person's role, capabilities and the cashier rules. */
 export type StaffAccessView = FunctionReturnType<typeof api.auth.staffAccess.myAccess>;
@@ -14,8 +15,11 @@ export function canOpenResortDesk(
   access: Pick<StaffAccessView, "capabilities" | "branches" | "companyScope">,
   capability: "chats" | "bookings",
 ) {
-  return access.capabilities[capability] && (access.companyScope ||
-    access.branches.some(branch => branch.key === RESORT_BRANCH_KEY && branch.state !== "archived"));
+  return access.capabilities[capability] && worksAtResort(access);
+}
+
+function worksAtResort(access: Pick<StaffAccessView, "branches" | "companyScope">) {
+  return access.companyScope || access.branches.some(branch => branch.key === RESORT_BRANCH_KEY && branch.state !== "archived");
 }
 
 export const CASHIER_HOME: AdminHref = "/admin/checkout";
@@ -31,34 +35,18 @@ function restricted(access: Access | null | undefined): access is Access {
   return access != null && access.role !== "owner";
 }
 
-/**
- * Whether these capabilities open a page: its section's area (Guest transfers with Checkout), and Settings' owner
- * tabs (Team, Branches, Guest payments, Website) for owners only.
- * Customers is company-wide data until customers carry a branch, so it also needs company scope. Someone
- * whose own list opens customer pages (`customerPages`) has the list and the pages behind it, never the
- * shared tag list. Staff pay (the Pay tab and staff profiles) needs `staffPay`: the owner, while the switch is on.
- */
-export function adminPageAllowed(pathname: string, tab: string | null, caps: StaffCapabilities, companyScope = false, customerPages = false): boolean {
-  const section = adminNavItem(pathname)?.href;
+/** Whether these capabilities open a page (shared/staffPages): the page guard's question, and the menu's. */
+export function adminPageAllowed(pathname: string, tab: string | null, caps: StaffCapabilities, companyScope = false, customerPages = false, resortDesk?: boolean): boolean {
+  // Which Settings tab `?tab=` means, so an old or unknown value is read as the page reads it.
+  const page = staffPageAt(/^\/admin\/settings(\/|$)/.test(pathname) ? adminSettingsTabPath(adminSettingsTab(tab)) : pathname);
   // Unknown paths are redirected by the proxy before they render.
-  if (!section) return true;
-  if (isStaffPayPath(pathname)) return caps.staffPay === true;
-  if (section === "/admin/checkout" || section === "/admin/transfers") return caps.checkout;
-  if (section === "/admin/customers") return (caps.customers && companyScope) || (customerPages && !/^\/admin\/customers\/tags(\/|$)/.test(pathname));
-  // Leads are people without a visit to link them to: they open and close with Chats.
-  if (section === "/admin/chats" || section === "/admin/leads") return caps.chats;
-  if (section === "/admin/hotel") return caps.bookings;
-  if (section === "/admin/stock/balances") return caps.operations || caps.stock === true;
-  if (section.startsWith("/admin/marketing")) return caps.marketing;
-  // Ask AI runs owner-only tasks (convex/concierge/staffTasks): `manageTeam` is the owner's capability.
-  if (section === "/admin/ask-ai") return caps.manageTeam;
-  if (section === "/admin/settings") return caps.operations && (!isOwnerOnlySettingsTab(adminSettingsTab(tab)) || caps.manageTeam);
-  return caps.operations;
+  return !page || opensStaffPage(page, { can: caps, companyScope, customerPages, resortDesk }, pathname);
 }
 
-function linkAllowed(href: string, access: Access) {
-  const url = new URL(href, "http://admin.local");
-  return adminPageAllowed(url.pathname, url.searchParams.get("tab"), access.capabilities, access.companyScope, access.customerPages);
+function linkAllowed(href: string, access: Access & Partial<Pick<StaffAccessView, "branches">>) {
+  const url = new URL(href, "http://admin.local"), { branches, companyScope } = access;
+  const resortDesk = branches && companyScope !== undefined ? worksAtResort({ branches, companyScope }) : undefined;
+  return adminPageAllowed(url.pathname, url.searchParams.get("tab"), access.capabilities, companyScope, access.customerPages, resortDesk);
 }
 
 /** Customer settings beside the list, for people with the `setup` switch. */
@@ -88,11 +76,6 @@ export function adminNavFor(access: (Access & Partial<Pick<StaffAccessView, "bra
   if (!restricted(access)) return staffPay ? [...items] : items.map(withoutPay);
   return items.flatMap((item) => {
     if (!linkAllowed(item.href, access)) return [];
-    if (access.branches && access.companyScope !== undefined) {
-      const desk = { ...access, branches: access.branches, companyScope: access.companyScope };
-      if (item.href === "/admin/chats" && !canOpenResortDesk(desk, "chats")) return [];
-      if (item.href === "/admin/hotel" && !canOpenResortDesk(desk, "bookings")) return [];
-    }
     return [item.children ? { ...item, children: item.children.filter((child) => linkAllowed(child.href, access)) } : item];
   });
 }

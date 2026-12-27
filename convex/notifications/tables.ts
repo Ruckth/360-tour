@@ -20,11 +20,11 @@ export const notificationsTables = {
 
 	/**
 	 * One message about one booking and date, on every app it was tried on. `due` (made, or waiting for the
-	 * morning) → `trying` → `sent`, `unsure` (it may have arrived; on the list for staff with a `contactAt`), `failed` (no app worked) or `skipped`
-	 * (`reason`). `held`: it came due during a pause and waits for staff.
+	 * morning) → `trying` → `sent`, `unsure` (it may have arrived; on the list for staff with a `contactAt`), `failed` (no app
+	 * worked; with `reason` `too_late`, it never went in time) or `skipped` (`reason`). `held`: it came due during a pause and waits for staff.
 	 */
 	notificationJobs: defineTable({
-		/** `<message>:<subject type>:<subject id>:<time index>:<date or revision>`: the same event never makes a second job. */
+		/** `<message>:<subject type>:<subject id>:<time id>:<date or revision>`: the same event never makes a second job. */
 		key: v.string(),
 		message: messageId,
 		audience: v.union(v.literal('guest'), v.literal('staff')),
@@ -45,7 +45,9 @@ export const notificationsTables = {
 		tries: v.array(jobTry),
 		/** When the engine looks at it again; for an ended job, when it leaves the lists for staff. */
 		nextAt: v.number(),
-		/** No app worked, or none can tell: when staff should contact them, in daytime for both. */
+		/** How often in a row the tick had to start it again, because no step of it finished: `STUCK` and staff see it. */
+		restarts: v.optional(v.number()),
+		/** No app worked, none can tell, or it could not go in time: when staff should contact them, in daytime for both. */
 		contactAt: v.optional(v.number()),
 		contacted: v.optional(v.object({ at: v.number(), by: v.string() })),
 		/** One My trip link for every app this message goes through. The link itself is a secret, kept only while the job runs. */
@@ -53,12 +55,15 @@ export const notificationsTables = {
 		tripLink: v.optional(v.string()),
 		/** The appointments one message lists, each with the start it was written for; the job's own may be one of them. */
 		covers: v.optional(v.array(v.object({ id: v.id('appointments'), at: v.number() }))),
+		/** On a job ended as `together`: the job whose message lists its appointment instead. */
+		carrier: v.optional(v.id('notificationJobs')),
 		createdAt: v.number(),
 	})
 		.index('by_key', ['key'])
 		.index('by_state_and_nextAt', ['state', 'nextAt'])
 		.index('by_subjectType_and_subjectId', ['subjectType', 'subjectId'])
-		.index('by_person_and_due', ['person', 'due']),
+		.index('by_person_and_due', ['person', 'due'])
+		.index('by_restarts', ['restarts']),
 
 	/**
 	 * Who gets nothing more on an app: a number that wrote STOP (or told WhatsApp so), an email address that no

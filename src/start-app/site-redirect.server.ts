@@ -56,7 +56,7 @@ export async function siteRedirect(request: Request) {
   }
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     const target = adminRedirectPath(pathname);
-    if (target) return new Response(null, { status: 307, headers: { location: new URL(target, url).href } });
+    if (target) return new Response(null, { status: 307, headers: { location: new URL(target, url).href, "cache-control": "no-store" } });
   }
   if (/\.[^/]+$/.test(pathname) || pathname.startsWith("/api/")) return;
   if (pathname !== "/display") setResponseHeader("cache-control", "private, no-store, max-age=0");

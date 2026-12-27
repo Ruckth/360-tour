@@ -287,6 +287,18 @@ describe('settings.channelHealth', () => {
 });
 
 describe('setup checklist', () => {
+	it('asks for the key of whichever AI answers guests', async () => {
+		const { admin } = await setup();
+		const ready = async () => [(await admin.query(api.settings.settings.setupChecklist, {})).aiKey, (await admin.query(api.settings.settings.serverConfig, {})).AI_API_KEY];
+		vi.stubEnv('ANTHROPIC_API_KEY', 'k');
+		expect(await ready()).toEqual([false, false]);
+		vi.stubEnv('AI_GUEST_MODEL', 'claude-haiku-5-5');
+		expect(await ready()).toEqual([true, true]);
+		vi.stubEnv('ANTHROPIC_API_KEY', '');
+		vi.stubEnv('AI_API_KEY', 'k');
+		expect(await ready()).toEqual([false, false]);
+	});
+
 	it('reports env keys, villa readiness, iCal sync, saved profile and replied channels', async () => {
 		const { t, admin } = await setup();
 		expect(await admin.query(api.settings.settings.setupChecklist, {})).toMatchObject({

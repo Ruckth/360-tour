@@ -1,8 +1,9 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { maintenancePaused } from '../../../lib/maintenance';
-import { coveredNow, finishTry, jobRefusal, settingsRow } from '../../model';
+import { coveredNow, finishTry, jobRefusal } from '../../model';
 import { guestNumber } from '../apps/whatsapp';
+import { settingsRow } from '../settingsRow';
 import { recordStop } from '../stops';
 import { textApproved } from './approved';
 import { whatsappSetup } from './setup';

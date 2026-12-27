@@ -5,7 +5,7 @@ import { looksLikeBarcode } from "convex/shared/commerce/barcode";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { lazySheet } from "../lazy-sheet";
+import { lazySheet } from "@/components/admin/lazy-sheet";
 import { ScanDoubtNote } from "./ScanDoubtNote";
 import type { ScanDoubt } from "./scan-past";
 

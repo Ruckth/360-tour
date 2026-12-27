@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { customerMutation, customerQuery } from '../auth/model';
 import { recordStayStatusChange } from '../bookings/model';
-import { requireVisitSubject, requireVisitWrite } from './model';
+import { requireVisitSubject, requireVisitWrite } from './private/visits';
 import { stayBalance, stayDetails, stayOf, stayRegistration } from './private/stay';
 import { visitStatus } from './private/visitView';
 import { seen } from './validators';

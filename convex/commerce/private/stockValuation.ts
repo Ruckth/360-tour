@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget, readRangeWithinBudget, reserveWrites } from '../../lib/readBudget';
 import { purchaseValue, type PurchasePack } from '../../shared/commerce/stock';
 import {
-  averageIssue, averageQuality, drainPlan, fillDeficits, ledgerValue, methodAt, originalCostShare, proportionalValue,
+  averageIssue, averageQuality, drainPlan, fillDeficits, ledgerValue, methodAt, originalCostShare, proportionalValue, takeFrom,
   STOCK_FILLS_PER_CALL, valueAt, worstQuality, type CostMethod, type CostQuality, type UnitCost,
 } from '../../shared/commerce/stockCost';
 import type { CommerceSettings } from '../validators';
@@ -155,32 +155,40 @@ function averageBasis(values: ValuesState) {
  * for those deficits (an uncapped inbound would have filled them already, so an issue never sees them). Each part sits
  * in the rows that set it aside, in turn up to what each holds (a part folded past `RESERVED_PARTS_MAX` names several).
  * A row's units and value shrink together: taking all an issue may leaves the set-aside units' share of its value.
- * `upTo` counts only that many set-aside units, oldest first (those ahead of a part a fill takes out of turn).
+ * `turns` takes only so many set-aside units, oldest first, one waiting deficit's units at a time: each takes its share
+ * of what the ones before it left, as an uncapped inbound fills them (those ahead of a part a fill takes out of turn).
  */
-function freeRows(values: ValuesState, rows: Row[], upTo = Number.POSITIVE_INFINITY): Row[] {
+function freeRows(values: ValuesState, rows: Row[], turns: readonly number[] = [Number.POSITIVE_INFINITY]): Row[] {
   const reserved = values.pending?.reserved ?? [];
-  if (!reserved.length || upTo <= 0) return rows;
+  if (!reserved.length || !turns.length) return rows;
   const byId = new Map(rows.map(row => [row._id, row]));
-  const aside = new Map<Id<'stockValuationLayers'>, number>();
-  let room = upTo;
-  for (const part of reserved) {
-    if (room <= 0) break;
-    let left = Math.min(part.quantity, room);
-    room -= left;
-    for (const id of part.layerIds) {
-      const row = byId.get(id);
-      if (left <= 0) break;
-      const units = row ? Math.min(left, row.remainingQty - (aside.get(id) ?? 0)) : 0;
-      if (units <= 0) continue;
-      aside.set(id, (aside.get(id) ?? 0) + units);
-      left -= units;
+  let index = 0;
+  /** Units of `reserved[index]` that earlier turns took. */
+  let used = 0;
+  for (const turn of turns) {
+    const aside = new Map<Id<'stockValuationLayers'>, number>();
+    for (let room = turn; room > 0 && index < reserved.length;) {
+      const part = reserved[index];
+      const taken = Math.min(part.quantity - used, room);
+      let left = taken;
+      for (const id of part.layerIds) {
+        const row = byId.get(id);
+        if (left <= 0) break;
+        const units = row ? Math.min(left, row.remainingQty - (aside.get(id) ?? 0)) : 0;
+        if (units <= 0) continue;
+        aside.set(id, (aside.get(id) ?? 0) + units);
+        left -= units;
+      }
+      room -= taken;
+      used += taken;
+      if (used === part.quantity) [index, used] = [index + 1, 0];
+    }
+    for (const [id, units] of aside) {
+      const row = byId.get(id)!;
+      byId.set(id, { ...row, remainingQty: row.remainingQty - units, remainingValue: row.remainingValue - takeFrom(row, units) });
     }
   }
-  return rows.map(row => {
-    const units = aside.get(row._id) ?? 0;
-    if (!units) return row;
-    return { ...row, remainingQty: row.remainingQty - units, remainingValue: row.remainingValue - proportionalValue(row.remainingValue, units, row.remainingQty) };
-  });
+  return rows.map(row => byId.get(row._id)!);
 }
 
 /** A row's whole cost: its entered or balance cost, else what it came in at (never a rounded remainder of a few units). */
@@ -891,6 +899,10 @@ const COVER_ROWS_MAX = 2_000;
  * as the uncapped inbound would have before a reversal came. It reads the waiting deficits only as far as the call
  * can, and fills only with a fill of the call's budget left: past either, the reversal just cancels its own deficit
  * (the stock set aside for those units is free again). Returns whether it filled any.
+ *
+ * The sale filled out of turn costs what an uncapped inbound would have made it, to the satang. Known limit: a deficit
+ * still waiting ahead of it takes its share later, of a row those units have left, so it (and, under FIFO, stock left
+ * in that row) can round a satang apart from the uncapped run. No value is lost: the shares still add up to the row's.
  */
 async function fillCovered(store: Store, values: ValuesState, method: CostMethod, deficit: Row) {
   const reserved = reservedTotal(values).quantity;
@@ -899,11 +911,11 @@ async function fillCovered(store: Store, values: ValuesState, method: CostMethod
   const older = await store.openRows(values.branchId, 'deficit', reserved, { scan });
   const index = older.findIndex(row => row._id === deficit._id);
   if (index < 0) return false;
-  const ahead = older.slice(0, index).reduce((sum, row) => sum - row.remainingQty, 0);
+  const ahead = older.slice(0, index).map(row => -row.remainingQty);
   // Claimed before the fill, so lines posted together can't both take the call's last fill.
   const fills = claimFills(store, 1);
   if (!fills.claimed) return false;
-  const part = takeReserved(values.pending, Math.min(-deficit.remainingQty, reserved - ahead), ahead);
+  const part = takeReserved(values.pending, Math.min(-deficit.remainingQty, reserved - ahead.reduce((sum, units) => sum + units, 0)), ahead);
   fills.settle(part.quantity > 0 ? 1 : 0);
   if (part.quantity === 0) return false;
   await fillFromReserved(store, values, method, deficit, part, stockRows(store, values, method, part.quantity), ahead);
@@ -1071,6 +1083,11 @@ export async function valueStockMovement(ctx: MutationCtx, movement: ValuedMovem
  * so "return, then correction" replaces the pool too. Reversing a capped return is also inexact: the units come back at
  * what the return took, and the pool keeps its uncapped loss, so a cost entered later for a row from before the return
  * can leave the value short by what the return took past the stock's value (#300). Both errors last until the item runs out.
+ *
+ * Kept on purpose (#311): under FIFO, a cost entered for a row while units of it are set aside for waiting deficits
+ * reaches those sales when the scheduled fill runs. Filled at once, they would have kept the row's estimate for good. The
+ * stock's value is the same either way; only which sale carries the difference changes, and the entered cost is the
+ * better one. Moving average fills them at the value set aside when the receipt came in, as an uncapped run would.
  */
 export async function revalueLayer(ctx: MutationCtx, args: {
   layerId: Id<'stockValuationLayers'>; branchId: Id<'branches'>; price: { unitCost: number; pack?: PurchasePack }; actor: string; reason: string;
@@ -1185,12 +1202,18 @@ function takeParts(pending: Pending, quantity: number) {
 }
 
 /**
- * Takes up to `quantity` units of the set-aside stock, oldest first, past the first `skip` units (which stay, for the
- * older deficits they will fill): their value (each part's last unit exact), worst cost, latest time and the rows that
- * hold them.
+ * Takes up to `quantity` units of the set-aside stock, oldest first, past the units of each older deficit in `ahead`
+ * (which stay, to fill them): their value (each part's last unit exact), worst cost, latest time and the rows that hold
+ * them. The units ahead are counted one deficit at a time, as they would fill, so the shares round as they would in turn.
  */
-function takeReserved(pending: Pending, quantity: number, skip = 0) {
-  const kept = takeParts(pending, skip);
+function takeReserved(pending: Pending, quantity: number, ahead: readonly number[] = []) {
+  const kept: Reserved[] = [];
+  for (const piece of ahead.flatMap(units => takeParts(pending, units))) {
+    const last = kept[kept.length - 1];
+    // Pieces of one part stay one part (they share its list of rows): one per deficit would outgrow the running total.
+    if (last?.layerIds === piece.layerIds) kept[kept.length - 1] = { ...last, quantity: last.quantity + piece.quantity, value: last.value + piece.value };
+    else kept.push(piece);
+  }
   const parts = takeParts(pending, quantity);
   pending.reserved.unshift(...kept);
   // A part split around the take is one more part: past the most, the newest folds into the one before.
@@ -1234,17 +1257,17 @@ function stockRows(store: Store, values: ValuesState, method: CostMethod, need: 
  * meanwhile; at that inbound's own cost under moving average (FIFO takes the rows' own costs, oldest first), with a
  * correction on the original issue dated when the cost became known (the inbound's time, or the issue's own if later).
  * Under FIFO a row's units go to the waiting deficits in turn: `part` (already off the set-aside stock) is the units
- * past the `ahead` still set aside for older deficits, at the shares the uncapped inbound gave them, and the units
- * after it stay for the deficits after it (`freeRows`). Once its rows no longer hold it, it drains other stock past
- * every unit still set aside.
+ * past those still set aside for the older deficits (`ahead`: each one's units), at the share the uncapped inbound gave
+ * them, and the units after it stay for the deficits after it (`freeRows`). Once its rows no longer hold it, it drains
+ * other stock past every unit still set aside.
  */
-async function fillFromReserved(store: Store, values: ValuesState, method: CostMethod, deficit: Row, part: ReturnType<typeof takeReserved>, rows: StockRows, ahead = 0) {
+async function fillFromReserved(store: Store, values: ValuesState, method: CostMethod, deficit: Row, part: ReturnType<typeof takeReserved>, rows: StockRows, ahead: readonly number[] = []) {
   const own: Row[] = [];
   for (const id of new Set(part.layerIds)) {
     const row = await rows.row(id);
     if (row && row.scope === 'branch' && row.branchId === values.branchId && row.open && row.remainingQty > 0) own.push(row);
   }
-  const free = (list: Row[], upTo?: number) => method === 'fifo' ? freeRows(values, list, upTo) : list;
+  const free = (list: Row[], turns?: readonly number[]) => method === 'fifo' ? freeRows(values, list, turns) : list;
   let from = own;
   let view = free(own, ahead);
   if (free(own).reduce((sum, row) => sum + row.remainingQty, 0) < part.quantity) {

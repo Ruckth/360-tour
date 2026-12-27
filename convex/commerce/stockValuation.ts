@@ -16,6 +16,7 @@ import { canReadStockCost, readStockAccess, requireCostReader } from './private/
 import { stockItemReader } from './private/stockAvailability';
 import { stockSearchTerm } from './private/stockCatalog';
 import { stockError, stockQuantity, stockRead, stockText } from './private/stockLedger';
+import { readMovementRows } from './private/stockMargins';
 import { stockPage } from './private/stockOperations';
 import {
   fillPendingDeficits, mergeForMethod, readStockValues, readValuationBackfill, receiptLineOf, revalueLayer, rowCost, stillListed,
@@ -188,7 +189,8 @@ export const listNeedsCost = staffQuery({
 
 /**
  * The movement's cost for the inspect sheet: the value it moved at the branch (else in transit) and its quality,
- * corrections and entered costs included. Balance rows (seed, merge) belong to no movement and never count here.
+ * corrections and entered costs included, over the same rows as Losses (`readMovementRows`); `partial` when it has more
+ * than one read takes. Balance rows (seed, merge) belong to no movement and never count here.
  */
 export const movementCost = staffQuery({
   capability: 'checkout', scope: selected,
@@ -197,9 +199,9 @@ export const movementCost = staffQuery({
     await requireCostReader(ctx, ctx.staff, branchId);
     const movement = await stockRead(ctx, () => ctx.db.get('stockMovements', movementId));
     if (!movement || movement.branchId !== branchId) stockError('STOCK_MOVEMENT_NOT_FOUND', 'This movement was not found in the selected branch.');
-    const rows = await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', movementId)).take(100));
+    const { rows, more } = await readMovementRows(ctx, movementId);
     const moved = movementValue(rows, branchId);
-    return moved && { value: moved.value, cost: moved.cost, inTransit: moved.inTransit };
+    return moved && { value: moved.value, cost: moved.cost, inTransit: moved.inTransit, ...(more ? { partial: true as const } : {}) };
   },
 });
 
