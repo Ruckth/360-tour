@@ -44,6 +44,14 @@ describe('a guest who said yes', () => {
 		expect([texts(), sent[0].values.check_in]).toEqual([[`3 09:00 ${text}`], date]);
 	});
 
+	it('a language we only noticed counts too, but one they chose comes first', async () => {
+		const { book, until, texts } = await whatsappResort();
+		await book({ status: 'confirmed', whatsappUpdates: yes, noticedLocale: 'de' });
+		await book({ status: 'confirmed', whatsappUpdates: yes, noticedLocale: 'de', guestLocale: 'fr', guestPhone: '+66810000002', guestEmail: 'other@example.com' });
+		await until(at(3, '09:01'));
+		expect(texts()).toEqual(['3 09:00 stay_trip_pickup_v1 de', '3 09:00 stay_trip_pickup_v1 fr']);
+	});
+
 	it('what must be in writing goes to both apps, together, with one My trip link', async () => {
 		const { t, book, confirm, sent, mails, states, receipt } = await whatsappResort();
 		await confirm(await book({ whatsappUpdates: yes }));
@@ -203,6 +211,26 @@ describe('several appointments in one message', () => {
 		await gathered();
 		expect([texts(), await tries()]).toEqual([[], ['booked 2 whatsapp:no_yes email:sent']]);
 	});
+
+	it('one becomes somebody else’s between the try and the send: the message goes again without it, and that one gets its own by email', async () => {
+		const { t, second, until, texts, sent, mails, tries } = await two();
+		await until(at(0, '12:05') - 1, []);
+		vi.advanceTimersByTime(1);
+		await t.finishInProgressScheduledFunctions();
+		await t.run((ctx) => ctx.db.patch(second, { guestName: 'Other Guest', guestPhone: '+66810000009', guestEmail: 'other@example.com' }));
+		await until(at(0, '12:20'), []);
+		expect([texts(), sent[0].values.list, await tries()]).toEqual([['0 12:05 appointment_booked_v1 en'], expect.stringMatching(/^(?=.*14:00)(?!.*16:00)/), ['booked 1 whatsapp:rewrite whatsapp:sent', 'booked 1 whatsapp:no_yes email:sent']]);
+		expect(mails().map((mail) => [mail.to, /16:00/.test(mail.text), /14:00/.test(mail.text)])).toEqual([['other@example.com', true, false]]);
+	});
+
+	it('the reminder finds one more that day once WhatsApp is chosen, and that guest took the yes for it away: the whole goes by email', async () => {
+		const { desk, until, sends, tries, say, serviceId } = await two();
+		await until(at(2, '09:00'));
+		await say(await desk(4, '18:00', { serviceId }), false);
+		await until(at(3, '10:10'));
+		// Not even queued.
+		expect([(await sends()).filter((send) => send.text.includes('remind')), (await tries()).pop()]).toEqual([[], 'remind 3 whatsapp:no_yes email:sent']);
+	});
 });
 
 describe('nobody can tell whether it arrived', () => {
@@ -309,6 +337,28 @@ describe('nobody can tell whether it arrived', () => {
 		await receipt(0, 'delivered');
 		await until(at(3, '10:00'), []);
 		expect(await lists()).toMatchObject({ unsure: [], failed: [] });
+	});
+
+	it.each([['arrived', true, 0], ['may not have arrived either', false, 1]] as const)('the reminder two hours before, when the one the day before %s: staff are asked once at most', async (_name, came, asked) => {
+		const world = await onWhatsapp(await spa({ config: both() })), { admin, desk, t, until, receipt, texts, states } = world;
+		const appointmentId = await desk(2, '14:00', { guestEmail: '' });
+		await t.run((ctx) => ctx.db.patch(appointmentId, { whatsappUpdates: { ...yes, by: 'staff' } }));
+		await until(at(0, '12:10'), []);
+		await receipt(0, 'delivered');
+		await until(at(1, '10:01'));
+		if (came) await receipt(1, 'delivered');
+		await until(at(2, '12:45'), [9, 10, 11, 12]);
+		expect(texts().slice(1)).toEqual(['1 10:00 appointment_remind_v1 en', '2 12:00 appointment_remind_v1 en']);
+		expect((await states()).filter((row) => row.startsWith('remind')).map((row) => row.split(' ')[1])).toEqual([came ? 'sent' : 'unsure', 'unsure']);
+		expect((await admin.query(api.notifications.admin.problems, { seenOn: day(2) })).unsure).toHaveLength(asked);
+	});
+
+	it('the arrival message, when it stands in for "coming up": staff are asked about that one too', async () => {
+		const world = await whatsappResort();
+		await world.until(at(5, '08:00'));
+		const stay = await world.book({ status: 'confirmed', whatsappUpdates: yes, guestEmail: '', checkIn: day(5), checkOut: day(7) });
+		await world.until(at(5, '12:00'), [8, 9, 10, 11]);
+		expect((await world.admin.query(api.notifications.admin.problems, { seenOn: day(5) })).unsure).toMatchObject([{ message: 'arrive', bookingId: stay }]);
 	});
 
 	it('it failed after all: then nobody told them, and it moves to the other list', async () => {
