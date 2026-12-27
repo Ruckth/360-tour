@@ -154,12 +154,15 @@ describe('Ask AI chat tools', () => {
       expect(imports.filter(spec => /_generated\/(api|server)|convex\/server|\bmodel\b.*\b(internal|api)\b/.test(spec)), path).toEqual([]);
       expect(readFileSync(path, 'utf8'), path).not.toMatch(/ctx\.|runMutation|runQuery|runAction|makeFunctionReference|anyApi/);
     }
-    // Asking the AI may start only the action that asks Claude, and that one reaches nothing in the app.
+    // Asking the AI may start only the action that asks Claude, and that one may only save the words the owner sees meanwhile.
     const ai = backendReferences('convex/concierge/ai.ts');
     expect([ai.roots, ai.calls, ai.loose]).toEqual([['internal'], [], ['internal.concierge.claude.request']]);
     expect(readFileSync('convex/concierge/ai.ts', 'utf8')).not.toMatch(/runMutation|runQuery|scheduler|makeFunctionReference|anyApi/);
-    expect(backendReferences('convex/concierge/claude.ts').roots).toEqual([]);
-    expect(readFileSync('convex/concierge/claude.ts', 'utf8')).not.toMatch(/ctx\.|makeFunctionReference|anyApi/);
+    const claude = backendReferences('convex/concierge/claude.ts');
+    expect([claude.roots, claude.calls, claude.loose]).toEqual([['internal'], ['runMutation internal.concierge.liveWords.save'], []]);
+    expect(readFileSync('convex/concierge/claude.ts', 'utf8').replace('ctx.runMutation(internal.concierge.liveWords.save,', '')).not.toMatch(/ctx\.|makeFunctionReference|anyApi/);
+    const words = readFileSync('convex/concierge/liveWords.ts', 'utf8');
+    expect(words.match(/ctx\.(runMutation|scheduler)|ctx\.db\.(insert|patch|replace|delete)\([^,)]+/g)).toEqual(['ctx.db.patch(row._id', "ctx.db.insert('staffAssistantWords'"]);
   });
 
   it('sends each tool type to its own backend function, and counts AI cards against their own limit', () => {
@@ -181,8 +184,8 @@ describe('Ask AI chat tools', () => {
     const writers = sections.filter(section => /ctx\.db\.(insert|patch|replace|delete)\(/.test(section)).map(section => section.split(' ')[0]);
     expect(writers).toEqual(['finish']);
     const finish = sections.find(section => section.startsWith('finish '))!;
-    expect([...finish.matchAll(/ctx\.db\.(insert|patch|replace|delete)\(\s*([^,]+),/g)].map(match => `${match[1]} ${match[2]}`)).toEqual([
-      "insert 'staffAssistantMessages'", 'patch threadId',
+    expect([...finish.matchAll(/ctx\.db\.(insert|patch|replace|delete)\(\s*([^,)]+)[,)]/g)].map(match => `${match[1]} ${match[2]}`)).toEqual([
+      "insert 'staffAssistantMessages'", 'delete words._id', 'patch threadId',
     ]);
     const undo = sections.find(section => section.startsWith('prepareUndoForThread '))!;
     expect(undo).toMatch(/return await prepareUndo\(ctx, actor, \{ changeId: id, threadId, source: 'assistant' \}\)/);

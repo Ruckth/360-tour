@@ -47,5 +47,5 @@ export function spendOf(calls: readonly LlmCallTrace[]): AiSpend {
   return total;
 }
 
-/** One call for the evals: its time, how it ended, and what it cost. */
-export const callRow = (call: LlmCallTrace) => ({ ms: call.latencyMs, stop: call.finishReason ?? 'unknown', ...spendOf([call]) });
+/** One call for the evals: its time (`firstWordMs` null when it was not streamed, or had no words), how it ended, and what it cost. */
+export const callRow = (call: LlmCallTrace) => ({ ms: call.latencyMs, firstWordMs: call.firstWordMs ?? null, stop: call.finishReason ?? 'unknown', ...spendOf([call]) });

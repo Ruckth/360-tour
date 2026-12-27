@@ -10,7 +10,7 @@ import {
 import { flags } from '../lib/env';
 import { getEffectiveSettings, noteMissingGuide } from '../settings/model';
 import { refuse } from '../shared/refuse';
-import { assistantNotice, cleanChoices, howToShown, MAX_MESSAGE_CHARS, ownsThread, SUPERSEDED_TURN, type HowToShown } from '../shared/staffAssistant';
+import { assistantNotice, cleanChoices, howToShown, ownsThread, replyText, SUPERSEDED_TURN, type HowToShown } from '../shared/staffAssistant';
 import { effectiveStatus, shownStatus, UNDO_WINDOW_MS, undoEligibility } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
 import { aiFor } from './ai';
@@ -81,7 +81,7 @@ export const load = internalQuery({
   },
 });
 
-/** Stores the reply (or notice) and clears pendingTurn, unless a newer message already took the thread over. */
+/** Stores the reply (or notice) in place of the words shown so far and clears pendingTurn, unless a newer message already took the thread over. */
 export const finish = internalMutation({
   args: {
     threadId: v.id('staffAssistantThreads'), messageId: v.id('staffAssistantMessages'),
@@ -95,17 +95,18 @@ export const finish = internalMutation({
     if (!thread || !ownsThread(thread, messageId)) return null;
     const now = Date.now();
     const offered = cleanChoices(choices);
-    // Cut by code points, so a Thai or emoji character is never split in half.
-    const reply = [...(text ?? '').trim()].slice(0, MAX_MESSAGE_CHARS).join('');
     // Checked again: access or the switch may have changed while the AI wrote.
     const actor = howTo ? await staffActorForToken(ctx, thread.tokenIdentifier) : null;
     const shown = howTo && actor && stillShown(actor, howTo);
     if (shown && topic) await noteMissingGuide(ctx, topic);
     await ctx.db.insert('staffAssistantMessages', {
-      threadId, role: 'assistant', text: reply, createdAt: now,
+      threadId, role: 'assistant', text: replyText(text ?? ''), createdAt: now,
       ...(notice ? { notice } : {}), ...(changeId ? { changeId } : {}), ...(offered.length ? { choices: offered } : {}),
       ...(shown ? { howTo: shown } : {}),
     });
+    // The words shown while the AI wrote (liveWords.ts) go in the same step, so they never stand beside the reply.
+    const words = await ctx.db.query('staffAssistantWords').withIndex('by_threadId', q => q.eq('threadId', threadId)).unique();
+    if (words) await ctx.db.delete(words._id);
     await ctx.db.patch(threadId, { pendingTurn: undefined, updatedAt: now });
     return null;
   },
@@ -274,18 +275,20 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
     const loaded = await ctx.runQuery(internal.concierge.staffAssistantTurn.load, { threadId, messageId });
     if (loaded.state === 'stale') return;
     if (loaded.state === 'noAccess') return await reply({ notice: 'noAccess' });
-    const ai = aiFor(ctx, 'staff', { fast: loaded.fastReplies, onResponse: call => { calls.push(call); } });
+    const ai = aiFor(ctx, 'staff', { showIn: { threadId, messageId }, fast: loaded.fastReplies, onResponse: call => { calls.push(call); } });
     if (!ai) return await reply({ notice: 'unavailable' });
     const tools = assistantToolsFor(loaded.access);
     const messages: ChatMessage[] = [{ role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt, tools.byName.has(HOW_TO_TOOL)) }, ...loaded.history];
-    // Milliseconds per model call, for the turn log.
+    // For the turn log: milliseconds per model call, and when the latest one was asked.
     const modelMs: number[] = [];
+    let askedAt = startedAt;
     const result = await runAssistantLoop({
       messages, tools, deadlineAt: startedAt + ASSISTANT_LIMITS.turnMs,
       request: async (current, offered, timeoutMs) => {
         // Switching the chat off or starting maintenance stops a running turn's next model call too; the catch below
         // stores the notice (or points at a card it already prepared).
         if (!flags.askAiChat() || maintenancePaused()) throw new Error('Ask AI was switched off during the turn.'); // invariant-only: caught by this turn, which stores the notice the owner sees
+        askedAt = Date.now();
         return await ai.request(current, tools.defs, { timeoutMs, noTools: !offered.length });
       },
       onModel: ms => { modelMs.push(ms); },
@@ -297,10 +300,13 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
     });
     // Sizes, names and milliseconds only: never the owner's words, the reply or tool data.
     // A name the model made up is logged as 'unknown', so the log holds only the app's own tool names.
+    const firstWord = calls[calls.length - 1]?.firstWordMs;
     const toolNames = result.trace.map(call => (tools.byName.has(call.name) ? call.name : 'unknown'));
     console.info(JSON.stringify({
       event: 'ask_ai_turn', model: ai.model, modelCalls: modelMs.length, modelMs, ...spent(), tools: toolNames, toolMs: result.trace.map(call => call.ms),
       card: changeId !== undefined, latencyMs: Date.now() - startedAt,
+      // How long the owner waited for the first word of the answer. Not there when it came whole: with a question or a guide.
+      ...(firstWord === undefined ? {} : { firstWordMs: askedAt - startedAt + firstWord }),
     }));
     // Refused after a card was prepared: the card is still good, so say it is ready, not "I can't help".
     const text = changeId && calls[calls.length - 1]?.finishReason?.startsWith('refusal') ? null : result.text;

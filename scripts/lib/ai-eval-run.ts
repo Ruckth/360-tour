@@ -8,14 +8,19 @@ import { parseArgs } from "node:util";
 import { deploymentRefusal } from "./staff-assistant-eval-score.ts";
 
 /** One question to the model, as convex/concierge/aiPrices.ts `callRow` returns it. */
-export type AiCall = { ms: number; stop: string; tokensIn: number; cached: number; tokensOut: number; cost: number | null };
-/** What a case took. `ttftMs` is null: answers are read whole, so the time to the first word is not known. */
-export type CaseSpend = { tokensIn: number; cached: number; tokensOut: number; cost: number | null; ttftMs: null; aiCalls: AiCall[] };
+export type AiCall = { ms: number; firstWordMs: number | null; stop: string; tokensIn: number; cached: number; tokensOut: number; cost: number | null };
+/**
+ * What a case took. `ttftMs`: the AI's time up to the first word of its last answer, tools not counted. Null for a guest,
+ * whose answer is read whole, and for an answer without words of its own (a question to the owner, a guide).
+ */
+export type CaseSpend = { tokensIn: number; cached: number; tokensOut: number; cost: number | null; ttftMs: number | null; aiCalls: AiCall[] };
 
 export function spendOfCase(aiCalls: AiCall[]): CaseSpend {
+  const last = aiCalls.at(-1);
+  const ttftMs = typeof last?.firstWordMs === "number" ? aiCalls.slice(0, -1).reduce((total, call) => total + call.ms, last.firstWordMs) : null;
   const sum = (key: "tokensIn" | "cached" | "tokensOut") => aiCalls.reduce((total, call) => total + call[key], 0);
   const cost = aiCalls.reduce<number | null>((total, call) => (total === null || call.cost === null ? null : total + call.cost), 0);
-  return { tokensIn: sum("tokensIn"), cached: sum("cached"), tokensOut: sum("tokensOut"), cost, ttftMs: null, aiCalls };
+  return { tokensIn: sum("tokensIn"), cached: sum("cached"), tokensOut: sum("tokensOut"), cost, ttftMs, aiCalls };
 }
 
 /** The questions that got no whole answer: cut off, refused, failed. */

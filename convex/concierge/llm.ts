@@ -1,5 +1,5 @@
 // invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
-
+import type { Id } from '../_generated/dataModel';
 
 export const DEFAULT_AI_MODEL = 'openai/gpt-6-luna';
 
@@ -47,6 +47,8 @@ export type LlmCallTrace = {
   /** The tier OpenAI actually used; a Fast request may run, and is billed, as `default`. */
   serviceTier?: string;
   latencyMs: number;
+  /** When its first word came, for a streamed answer in words. */
+  firstWordMs?: number;
   finishReason?: string;
   usage?: {
     prompt_tokens?: number;
@@ -72,6 +74,10 @@ export type ClaudeRequest = {
   /** Reasoning counts too. */
   maxTokens: number;
   timeoutMs: number;
+  /** Read it word by word. Without this the answer is read whole. */
+  stream?: boolean;
+  /** The Ask AI chat, and the message there it answers, that shows a streamed answer's words as they come. */
+  showIn?: { threadId: Id<'staffAssistantThreads'>; messageId: Id<'staffAssistantMessages'> };
 };
 
 /** `failed` is a status, `timeout`, `connection` or an error's class; `invalid` the names an unusable answer called. */

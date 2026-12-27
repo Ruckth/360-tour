@@ -2,12 +2,14 @@
 import { BaseAnthropic } from '@anthropic-ai/sdk/client';
 import { APIConnectionError, APIError } from '@anthropic-ai/sdk/core/error';
 import {
-  Messages, type ContentBlock, type ContentBlockParam, type Message, type MessageCreateParamsNonStreaming, type MessageParam, type ToolUseBlock,
+  Messages, type ContentBlock, type ContentBlockParam, type Message, type MessageCreateParamsNonStreaming, type MessageParam, type MessageStreamEvent, type ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/messages';
 import { v } from 'convex/values';
+import { internal } from '../_generated/api';
 import { internalAction } from '../_generated/server';
 import { readEnv } from '../lib/env';
 import { InvalidAiResponseError, validateToolCalls, type ChatMessage, type ClaudeAnswer, type ClaudeRequest, type LlmCallTrace, type ToolCall } from './llm';
+import { wordsSaver } from './wordsSaver';
 
 /**
  * Claude, through its own SDK. This is the only file that imports the SDK (about 0.3 MB), and only `request` below runs
@@ -81,30 +83,54 @@ function claudeParams({ model, messages, tools, noTools, changesAfter, effort, m
   };
 }
 
+/** An error in the middle of a streamed answer comes without a status: this is the one it has when it comes at once. */
+const STREAM_ERRORS: Record<string, number> = { rate_limit_error: 429, api_error: 500, timeout_error: 504, overloaded_error: 529 };
+const statusOf = (error: unknown) => (error instanceof APIError ? error.status ?? STREAM_ERRORS[error.type ?? ''] : undefined);
+
 /** How long to wait before the one second try, or null when trying again cannot help. */
 function retryWait(error: unknown): number | null {
   if (error instanceof APIConnectionError) return RETRY_WAIT_MS;
-  if (!(error instanceof APIError) || typeof error.status !== 'number') return null;
-  const headers = error.headers as Headers | undefined;
-  if (headers?.get('x-should-retry') === 'false' || !([408, 409, 429].includes(error.status) || error.status >= 500)) return null;
+  const status = statusOf(error);
+  if (status === undefined) return null;
+  const headers = (error as APIError).headers as Headers | undefined;
+  if (headers?.get('x-should-retry') === 'false' || !([408, 409, 429].includes(status) || status >= 500)) return null;
   const seconds = Number(headers?.get('retry-after') ?? NaN);
   return seconds > 0 ? seconds * 1000 : RETRY_WAIT_MS;
 }
 
+/** Hears a streamed answer's words as they come, up to its first tool call (`called`); never its reasoning, nor a call. `clear`: it starts (again). */
+type Words = { add: (text: string) => void; called: () => void; clear: () => void };
+
+/**
+ * Tool arguments are not read as they come (`eager_input_streaming` stays off): a call runs only once it is whole, and the
+ * API checks the arguments of a whole call.
+ */
+function readStream(client: Messages, params: MessageCreateParamsNonStreaming, signal: AbortSignal, words: Words): Promise<Message> {
+  let called = false;
+  words.clear();
+  return client.stream(params, { signal }).on('streamEvent', (event: MessageStreamEvent) => {
+    if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') { called = true; words.called(); }
+    if (called) return;
+    // Text blocks are joined the way readAnswer joins them.
+    if (event.type === 'content_block_start' && event.content_block.type === 'text') words.add('\n');
+    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') words.add(event.delta.text);
+  }).finalMessage();
+}
+
 /** The SDK never tries again by itself: its own wait can outlast the turn, so a long "try later" fails here at once. */
-async function send(params: MessageCreateParamsNonStreaming, timeoutMs: number, signal: AbortSignal): Promise<Message> {
+async function send(params: MessageCreateParamsNonStreaming, timeoutMs: number, signal: AbortSignal, words?: Words): Promise<Message> {
   const deadlineAt = Date.now() + timeoutMs;
   const client = new Messages(new BaseAnthropic({
     apiKey: readEnv('ANTHROPIC_API_KEY')?.trim(), baseURL: readEnv('ANTHROPIC_BASE_URL'), maxRetries: 0,
     // `signal` keeps the time limit. The SDK's own must never fire first: in Convex's runtime it breaks the whole action
     // ("The stream is not in a state that permits close") instead of failing this one call.
-    timeout: Math.ceil(timeoutMs) + 30_000,
+    timeout: Math.ceil(timeoutMs) + 30_000, streamIdleTimeout: null,
     // The SDK's own logs and traces could carry a prompt.
     logLevel: 'off', openTelemetry: false,
   }));
   for (let tries = 1; ; tries++) {
     try {
-      return await client.create(params, { signal });
+      return words ? await readStream(client, params, signal, words) : await client.create(params, { signal });
     } catch (error) {
       const wait = tries === 1 ? retryWait(error) : null;
       if (wait === null || Date.now() + wait + RETRY_NEEDS_MS > deadlineAt) throw error;
@@ -156,34 +182,53 @@ function readAnswer(message: Message, trace: LlmCallTrace): ClaudeAnswer {
 /** A status or a class name, never the message: that one can quote the request. */
 function failureCode(error: unknown): string {
   if (error instanceof APIConnectionError) return 'connection';
-  if (error instanceof APIError && typeof error.status === 'number') return String(error.status);
+  const status = statusOf(error);
+  if (status !== undefined) return String(status);
   return error instanceof Error ? error.name : 'unknown';
 }
 
-/** One question to Claude. Never throws for what Claude or the network did, and never passes on the provider's own words. */
-export async function askClaude(request: ClaudeRequest): Promise<ClaudeAnswer> {
+/**
+ * One question to Claude. Never throws for what Claude or the network did, and never passes on the provider's own words.
+ * `save` gets a streamed answer's words as they grow, and says whether anybody still waits for them.
+ */
+export async function askClaude(request: ClaudeRequest, save: (text: string) => Promise<boolean> = async () => false): Promise<ClaudeAnswer> {
   const params = claudeParams(request);
   const startedAt = Date.now();
+  const took = () => Date.now() - startedAt;
+  let firstWordMs: number | undefined;
+  const saver = wordsSaver(save);
+  const words: Words | undefined = request.stream ? {
+    add(text) { if (text.trim()) firstWordMs ??= took(); saver.add(text); },
+    // Those words only lead up to a call. They stay until the next answer's first words, or the reply, take their place.
+    called() { firstWordMs = undefined; saver.pause(); },
+    clear() { firstWordMs = undefined; saver.clear(); },
+  } : undefined;
   const late = new AbortController();
   const timer = setTimeout(() => late.abort(), request.timeoutMs);
   let message: Message;
+  let latencyMs: number;
   try {
-    message = await send(params, request.timeoutMs, late.signal);
+    message = await send(params, request.timeoutMs, late.signal, words);
+    latencyMs = took();
   } catch (error) {
     const failed = late.signal.aborted ? 'timeout' : failureCode(error);
-    return { failed, trace: { model: request.model, latencyMs: Date.now() - startedAt, finishReason: `failed:${failed}` } };
+    return { failed, trace: { model: request.model, latencyMs: took(), finishReason: `failed:${failed}` } };
   } finally {
     clearTimeout(timer);
+    await saver.end();
   }
-  const latencyMs = Date.now() - startedAt;
   // No usage means no known bill: the trace says so, and an eval with a dollar limit stops on it.
   if (!message?.usage) return { invalid: [], trace: { model: request.model, latencyMs, finishReason: 'invalid' } };
-  return readAnswer(message, traceOf(message, latencyMs));
+  return readAnswer(message, { ...traceOf(message, latencyMs), firstWordMs });
 }
 
 /** Both sides as JSON text: Claude's blocks must come back exactly as they were, and tool arguments may use any key. */
 export const request = internalAction({
   args: { json: v.string() },
   returns: v.string(),
-  handler: async (_ctx, { json }) => JSON.stringify(await askClaude(JSON.parse(json) as ClaudeRequest)),
+  handler: async (ctx, { json }): Promise<string> => {
+    const question = JSON.parse(json) as ClaudeRequest;
+    const { showIn } = question;
+    return JSON.stringify(await askClaude(question, showIn && (text => ctx.runMutation(internal.concierge.liveWords.save, { ...showIn, text }))));
+  },
 });

@@ -33,17 +33,22 @@ type AiSetup = {
   hard?: boolean;
   /** The account's Fast replies setting; OpenAI only. */
   fast?: boolean;
+  /** Ask AI only: the chat that shows the answer's words while they are written. */
+  showIn?: ClaudeRequest['showIn'];
   onResponse?: (trace: LlmCallTrace) => void;
 };
 
 /** Reasoning counts towards it, so a small cap would cut answers off. */
 const CLAUDE_MAX_TOKENS = 4096;
 
-/** Where each use's system text starts to change, and the answer when Claude's safety check refuses. */
+/**
+ * Where each use's system text starts to change, the answer when Claude's safety check refuses, and whether the answer is
+ * read word by word: a guest sees an answer only after its checks, so only Ask AI's is.
+ */
 const CLAUDE_USES = {
   // The guest's turn reads this as "not known" and hands the chat to a person.
-  guest: { changesAfter: CONVERSATION_MARK, refused: '[[UNKNOWN]]' },
-  staff: { changesAfter: TODAY_MARK, refused: "I can't help with that one. Please ask in another way, or use the Tasks menu." },
+  guest: { changesAfter: CONVERSATION_MARK, refused: '[[UNKNOWN]]', stream: false },
+  staff: { changesAfter: TODAY_MARK, refused: "I can't help with that one. Please ask in another way, or use the Tasks menu.", stream: true },
 } as const;
 
 /**
@@ -60,19 +65,19 @@ function modelFor(use: AiUse, hard: boolean): string {
 }
 
 /** The AI for one turn, or null when the key it needs is not set. */
-export function aiFor(ctx: Pick<ActionCtx, 'runAction'>, use: AiUse, { hard = false, fast, onResponse }: AiSetup = {}): Ai | null {
+export function aiFor(ctx: Pick<ActionCtx, 'runAction'>, use: AiUse, { hard = false, fast, showIn, onResponse }: AiSetup = {}): Ai | null {
   const model = modelFor(use, hard);
   const keyName = aiKeyName(use);
   const apiKey = readEnv(keyName)?.trim();
   if (!apiKey) return null;
   if (keyName === 'ANTHROPIC_API_KEY') {
-    const { changesAfter, refused } = CLAUDE_USES[use];
+    const { changesAfter, refused, stream } = CLAUDE_USES[use];
     // One guest model: a hard question gets more thinking instead of another model. The same for every call of a turn.
     const effort = use === 'guest' && !hard ? 'low' : 'medium';
     return {
       model,
       request: async (messages, tools, { timeoutMs, noTools = false }) => {
-        const question: ClaudeRequest = { model, messages, tools, noTools, changesAfter, effort, maxTokens: CLAUDE_MAX_TOKENS, timeoutMs };
+        const question: ClaudeRequest = { model, messages, tools, noTools, changesAfter, effort, maxTokens: CLAUDE_MAX_TOKENS, timeoutMs, stream, showIn };
         const answer = JSON.parse(await ctx.runAction(internal.concierge.claude.request, { json: JSON.stringify(question) })) as ClaudeAnswer;
         if (answer.trace) onResponse?.(answer.trace);
         if ('response' in answer) return answer.response;

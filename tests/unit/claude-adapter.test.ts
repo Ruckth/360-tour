@@ -10,21 +10,29 @@ import { runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
 import { TODAY_MARK } from '../../convex/concierge/staffAssistantPrompt';
 import { assistantToolsFor } from '../../convex/concierge/staffTasks/tools';
 import { runConciergeTurn } from '../../convex/concierge/turn';
+import { claudeEvents, eventText, type ClaudeBlock as Block, type ClaudeMessage } from '../../convex/testing/claude.test-support';
 
 /** The Claude adapter over real HTTP, against a stand-in server that answers and caches the way the API is documented to. */
 
-type Block = Record<string, unknown>;
 type Body = {
   model: string; max_tokens: number; system: Block[]; tools?: Block[]; tool_choice?: { type: string }; output_config: { effort: string };
-  cache_control?: Block; messages: Array<{ role: string; content: string | Block[] }>;
+  cache_control?: Block; messages: Array<{ role: string; content: string | Block[] }>; stream?: true;
 };
-type Reply = { content?: unknown; stop?: string | null; details?: Block; status?: number; headers?: Record<string, string>; hang?: boolean; half?: boolean; raw?: unknown; broken?: string };
+type Reply = {
+  content?: unknown; stop?: string | null; details?: Block; status?: number; headers?: Record<string, string>; hang?: boolean; raw?: unknown; broken?: string;
+  /** Goes silent in the middle of the answer. */
+  half?: boolean;
+  /** Streamed only: breaks off after its words, with this error or by dropping the line, and milliseconds between two pieces. */
+  midway?: string; pace?: number;
+};
 
 let server: Server;
 let bodies: Body[];
 let requests: IncomingMessage[];
 let replies: Reply[];
 let cache: Set<string>;
+/** Whether `question` and the turns below read the answer word by word. The stand-in answers the way it is asked. */
+let streamed = false;
 
 const text = (value: string): Block => ({ type: 'text', text: value, citations: null });
 const thinking = (signature: string): Block => ({ type: 'thinking', thinking: '', signature });
@@ -52,7 +60,25 @@ function usageOf(body: Body) {
   return { input_tokens: 0, cache_read_input_tokens: cached, cache_creation_input_tokens: all - cached, output_tokens: 20, output_tokens_details: { thinking_tokens: 8 } };
 }
 
+async function stream(res: ServerResponse, reply: Reply, message: ClaudeMessage) {
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const send = (event: Block) => res.write(eventText(event));
+  for (const event of claudeEvents(message)) {
+    if (reply.pace) await new Promise(resolve => setTimeout(resolve, reply.pace));
+    if (event.type === 'content_block_stop' && reply.half) return;
+    if (event.type === 'message_delta' && reply.midway === 'dropped') { res.destroy(); return; }
+    if (event.type === 'message_delta' && reply.midway) {
+      send({ type: 'error', error: { type: reply.midway, message: 'private words about the guest' } });
+      res.end();
+      return;
+    }
+    send(event);
+  }
+  res.end();
+}
+
 beforeEach(async () => {
+  streamed = false;
   bodies = []; requests = []; replies = []; cache = new Set();
   server = createServer((req: IncomingMessage, res: ServerResponse) => {
     let raw = '';
@@ -63,6 +89,11 @@ beforeEach(async () => {
       requests.push(req);
       const reply = replies[bodies.length - 1] ?? { status: 500 };
       if (reply.hang) return;
+      const message = {
+        id: `msg_${bodies.length}`, type: 'message', role: 'assistant', model: body.model, content: (reply.content ?? []) as (Block | null)[], stop_sequence: null,
+        stop_reason: 'stop' in reply ? reply.stop : 'end_turn', stop_details: reply.details ?? null, usage: usageOf(body),
+      };
+      if (body.stream && !reply.status && !('raw' in reply) && !reply.broken) { void stream(res, reply, message); return; }
       if (reply.half) { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"id":'); return; }
       if (reply.status) {
         res.writeHead(reply.status, { 'content-type': 'application/json', ...reply.headers });
@@ -70,10 +101,7 @@ beforeEach(async () => {
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(reply.broken ?? JSON.stringify('raw' in reply ? reply.raw : {
-        id: `msg_${bodies.length}`, type: 'message', role: 'assistant', model: body.model, content: reply.content ?? [], stop_sequence: null,
-        stop_reason: 'stop' in reply ? reply.stop : 'end_turn', stop_details: reply.details ?? null, usage: usageOf(body),
-      }));
+      res.end(reply.broken ?? JSON.stringify('raw' in reply ? reply.raw : message));
     });
   });
   await new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve); });
@@ -92,10 +120,15 @@ const tools = [tool('list_services'), tool('prepare_booking'), tool('confirm_boo
 const system = (rest: string) => `You answer guests.${CONVERSATION_MARK}${rest}`;
 const question = (over: Partial<ClaudeRequest> = {}): ClaudeRequest => ({
   model: 'claude-haiku-5-5', messages: [{ role: 'system', content: system('Today is Monday.') }, { role: 'user', content: 'Hello' }], tools, noTools: false,
-  changesAfter: CONVERSATION_MARK, effort: 'low', maxTokens: 4096, timeoutMs: 5_000, ...over,
+  changesAfter: CONVERSATION_MARK, effort: 'low', maxTokens: 4096, timeoutMs: 5_000, ...(streamed ? { stream: true } : {}), ...over,
 });
 /** The action ctx of a turn: its one Claude action, run here instead of in Convex. */
-const ctx = { runAction: (async (_ref: unknown, { json }: { json: string }) => JSON.stringify(await askClaude(JSON.parse(json) as ClaudeRequest))) as never };
+const ctx = {
+  runAction: (async (_ref: unknown, { json }: { json: string }) => {
+    const asked = JSON.parse(json) as ClaudeRequest;
+    return JSON.stringify(await askClaude(streamed ? { ...asked, stream: true } : asked));
+  }) as never,
+};
 
 async function guestTurn(messages: ChatMessage[], options: { hard?: boolean; lookups?: { name: string; args: Record<string, unknown> }[] } = {}) {
   vi.stubEnv('AI_GUEST_MODEL', 'claude-haiku-5-5');
@@ -111,7 +144,12 @@ async function guestTurn(messages: ChatMessage[], options: { hard?: boolean; loo
 }
 const opening = (day = 'Monday'): ChatMessage[] => [{ role: 'system', content: system(`Today is ${day}.`) }, { role: 'user', content: 'Which massage?' }];
 
-describe('a tool turn with Claude', () => {
+/** Everything an answer can be is the same whether it is read whole (guest chat) or word by word (Ask AI). */
+const readings = [['read whole', false], ['read word by word', true]] as const;
+
+describe.each(readings)('a tool turn with Claude, %s', (_reading, wordByWord) => {
+  beforeEach(() => { streamed = wordByWord; });
+
   it('sends its own answer back unchanged, all results of one answer together, and nothing earlier changed', async () => {
     const first = [thinking('sig-1'), text('Let me look.'), use('tu_1', 'list_services', { q: 'spa' }), use('tu_2', 'list_services', { q: 'thai' })];
     replies = [{ content: first, stop: 'tool_use' }, { content: [thinking('sig-2'), text('The Thai massage.')] }];
@@ -123,6 +161,7 @@ describe('a tool turn with Claude', () => {
     expect(requests.map(req => req.url)).toEqual(['/v1/messages', '/v1/messages']);
     expect(requests[0].headers['anthropic-version']).toBe('2026-10-21');
     expect(one).toEqual({
+      ...(wordByWord ? { stream: true } : {}),
       model: 'claude-haiku-5-5', max_tokens: 4096, output_config: { effort: 'low' }, cache_control: { type: 'ephemeral' },
       system: [
         { type: 'text', text: 'You answer guests.', cache_control: { type: 'ephemeral' } },
@@ -197,7 +236,9 @@ describe('a tool turn with Claude', () => {
   });
 });
 
-describe('how an answer ends', () => {
+describe.each(readings)('how an answer ends, %s', (_reading, wordByWord) => {
+  beforeEach(() => { streamed = wordByWord; });
+
   it.each(['end_turn', 'stop_sequence'])('%s: reads the text', async stop => {
     replies = [{ content: [thinking('s'), text('Hello'), text('there.')], stop }];
     expect(await askClaude(question())).toMatchObject({ response: { content: 'Hello\nthere.', finishReason: stop } });
@@ -246,18 +287,22 @@ describe('how an answer ends', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('an empty block beside a call is a malformed answer, and the turn hears which call it lost', async () => {
-    replies = [{ content: [null, use('tu_1', 'prepare_booking')], stop: 'tool_use' }];
-    expect(await askClaude(question())).toMatchObject({ invalid: ['prepare_booking'], trace: { finishReason: 'tool_use' } });
-  });
-
   it.each([{}, '<html>', null])('a body that is no answer (%j) is thrown away', async raw => {
     replies = [{ raw }];
-    expect(await askClaude(question())).toEqual({ invalid: [], trace: { model: 'claude-haiku-5-5', latencyMs: expect.any(Number), finishReason: 'invalid' } });
+    // A stream without an answer in it is one that never began.
+    const [answer, finishReason] = wordByWord ? [{ failed: 'AnthropicError' }, 'failed:AnthropicError'] : [{ invalid: [] }, 'invalid'];
+    expect(await askClaude(question())).toEqual({ ...answer, trace: { model: 'claude-haiku-5-5', latencyMs: expect.any(Number), finishReason } });
   });
 });
 
-describe('when Claude is busy or silent', () => {
+it('an empty block beside a call is a malformed answer, and the guest turn hears which call it lost', async () => {
+  replies = [{ content: [null, use('tu_1', 'prepare_booking')], stop: 'tool_use' }];
+  expect(await askClaude(question())).toMatchObject({ invalid: ['prepare_booking'], trace: { finishReason: 'tool_use' } });
+});
+
+describe.each(readings)('when Claude is busy or silent, %s', (_reading, wordByWord) => {
+  beforeEach(() => { streamed = wordByWord; });
+
   it('tries once more after a short wait, and no more than once', async () => {
     replies = [{ status: 529 }, { content: [text('Hello')] }];
     expect(await askClaude(question())).toMatchObject({ response: { content: 'Hello' } });
@@ -280,7 +325,7 @@ describe('when Claude is busy or silent', () => {
     expect(Date.now() - startedAt).toBeLessThan(1_000);
   });
 
-  it.each([['before', { hang: true }], ['in the middle of', { half: true }]])('stops at the time limit it was given when Claude goes silent %s its answer, without a second try', async (_when, reply) => {
+  it.each([['before', { hang: true }], ['in the middle of', { half: true, content: [text('The villa costs')] }]])('stops at the time limit it was given when Claude goes silent %s its answer, without a second try', async (_when, reply) => {
     replies = [reply, { content: [text('Hello')] }];
     const startedAt = Date.now();
     expect(await askClaude(question({ timeoutMs: 300 }))).toEqual({ failed: 'timeout', trace: expect.objectContaining({ finishReason: 'failed:timeout' }) });
@@ -298,8 +343,88 @@ describe('when Claude is busy or silent', () => {
     await expect(aiFor(ctx, 'guest')!.request(question().messages, tools, { timeoutMs: 5_000 })).rejects.toThrow(/^AI API error \(400\)$/);
     // An answer cut off on its way: the reader's own error would quote it.
     replies.push({ broken: '{"content":[{"text":"private words' });
-    expect(await askClaude(question())).toMatchObject({ failed: 'SyntaxError' });
+    expect(await askClaude(question())).toMatchObject({ failed: wordByWord ? 'AnthropicError' : 'SyntaxError' });
     expect(written.flatMap(spy => spy.mock.calls)).toEqual([]);
+  });
+});
+
+describe('the words of an answer while it is written', () => {
+  const LONG = 'The Thai massage is sixty minutes, and the oil massage is ninety minutes. Both are at the spa.';
+  beforeEach(() => { streamed = true; });
+  /** Asks, and collects what the owner would have seen at each save. */
+  const watch = async (over: Partial<ClaudeRequest> = {}, goOn = true) => {
+    const seen: string[] = [];
+    const answer = await askClaude(question(over), async words => { seen.push(words.trim()); return goOn; });
+    return { answer, seen };
+  };
+
+  it('come in steps, each with everything so far, and the first one early', async () => {
+    replies = [{ content: [thinking('sig'), text(LONG)], pace: 60 }];
+    const { answer, seen } = await watch();
+    expect(seen.length).toBeGreaterThan(1);
+    // Twelve pieces, 60 ms apart: a save for each would be twelve.
+    expect(seen.length).toBeLessThan(7);
+    for (const words of seen) expect(LONG.startsWith(words) && words).toBeTruthy();
+    expect(seen).toEqual([...seen].sort((a, b) => a.length - b.length));
+    expect(answer).toMatchObject({ response: { content: LONG } });
+    expect(answer.trace!.firstWordMs).toBeGreaterThan(0);
+    expect(answer.trace!.firstWordMs).toBeLessThan(answer.trace!.latencyMs);
+  });
+
+  it('stay whole when a tool call follows them, and nothing of the call or the reasoning is ever shown', async () => {
+    replies = [{ content: [{ ...thinking('sig'), thinking: 'secret plan' }, text('Let me look at the spa list first.'), use('tu_1', 'list_services', { q: 'a very long search text here' }), text('And some words after the call.')], stop: 'tool_use', pace: 20 }];
+    const { answer, seen } = await watch();
+    expect(seen[0]).toMatch(/^Let me look/);
+    expect(seen[seen.length - 1]).toBe('Let me look at the spa list first.');
+    for (const words of seen) expect('Let me look at the spa list first.').toContain(words);
+    // Those were not the answer's first words.
+    expect(answer.trace!.firstWordMs).toBeUndefined();
+  });
+
+  it.each(['overloaded_error', 'dropped'])('start again when the answer breaks off (%s) and the second try answers', async midway => {
+    replies = [{ content: [text('The villa costs nothing at all today')], midway, pace: 20 }, { content: [text(LONG)] }];
+    const { answer, seen } = await watch();
+    expect(answer).toMatchObject({ response: { content: LONG } });
+    expect(bodies).toHaveLength(2);
+    expect(seen.slice(0, 2)).toEqual([expect.stringMatching(/^The villa costs/), '']);
+  });
+
+  it('say which error broke an answer off, by its number', async () => {
+    replies = [{ content: [text('One')], midway: 'overloaded_error' }, { content: [text('Two')], midway: 'rate_limit_error' }];
+    expect((await watch()).answer).toMatchObject({ failed: '429' });
+    replies = [...replies, { content: [text('Three')], midway: 'invalid_request_error' }];
+    expect((await watch()).answer).toMatchObject({ failed: 'APIError' });
+    expect(bodies).toHaveLength(3);
+  });
+
+  it('stop being saved once nobody waits for them, and a save that fails spoils nothing', async () => {
+    replies = [{ content: [text(LONG)], pace: 60 }, { content: [text(LONG)], pace: 60 }];
+    const { answer, seen } = await watch({}, false);
+    expect(seen).toHaveLength(1);
+    expect(answer).toMatchObject({ response: { content: LONG } });
+    expect(await askClaude(question(), async () => { throw new Error('busy'); })).toMatchObject({ response: { content: LONG } });
+  });
+
+  it('are all saved before the answer is given back, so none can land on what comes next', async () => {
+    replies = [{ content: [text(LONG)] }];
+    let saving = 0;
+    await askClaude(question(), async () => {
+      saving += 1;
+      await new Promise(resolve => { setTimeout(resolve, 50); });
+      saving -= 1;
+      return true;
+    });
+    expect(saving).toBe(0);
+  });
+
+  it('are asked for by Ask AI only: a guest sees an answer after its checks', async () => {
+    streamed = false;
+    vi.stubEnv('AI_GUEST_MODEL', 'claude-haiku-5-5');
+    vi.stubEnv('AI_STAFF_MODEL', 'claude-haiku-5-5');
+    replies = [{ content: [text('Hello')] }, { content: [text('Hello')] }];
+    const showIn = { threadId: 't', messageId: 'm' } as never;
+    for (const use of ['guest', 'staff'] as const) await aiFor(ctx, use, { showIn })!.request(question().messages, tools, { timeoutMs: 5_000 });
+    expect(bodies.map(body => body.stream)).toEqual([undefined, true]);
   });
 });
 
@@ -368,6 +493,6 @@ describe('what an answer cost', () => {
     expect(callCost(call({ usage: { cost: 0.5, prompt_tokens: 9 } }))).toBe(0.5);
     expect(callCost(call({ model: 'gpt-6-luna-pro' }))).toBeUndefined();
     expect(spendOf([call(), call({ model: 'unknown' }), call()]).cost).toBeNull();
-    expect(callRow({ model: 'claude-opus-5-6', latencyMs: 15_000, finishReason: 'failed:timeout' })).toEqual({ ms: 15_000, stop: 'failed:timeout', tokensIn: 0, cached: 0, tokensOut: 0, cost: 0 });
+    expect(callRow({ model: 'claude-opus-5-6', latencyMs: 15_000, finishReason: 'failed:timeout' })).toEqual({ ms: 15_000, firstWordMs: null, stop: 'failed:timeout', tokensIn: 0, cached: 0, tokensOut: 0, cost: 0 });
   });
 });

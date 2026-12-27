@@ -176,6 +176,8 @@ This example adds a bounded admin-only note list to **catalog**. It is documenta
 
 Both use one loop, `convex/concierge/loop.ts`: ask the model, run its calls, ask again. It keeps the time and tool limits, runs neighbouring look-ups together and gives every call one result, in order. What differs is in the rules each brings: guest chat (`turn.ts`: nothing without the guest's own yes, checked words only) and Ask AI (`staffAssistantLoop.ts`: one card per message, a question or a guide ends the turn). Their tools stay apart. `tests/unit/ai-loops.test.ts` holds every way a turn can end.
 
+Ask AI's words show while they are written (`liveWords.ts`): at most five saves a second into one row per chat, apart from the messages, so a save re-runs one small query and not the chat. The row goes in the same write that stores the reply. Words before a look-up show; its arguments and the AI's reasoning never do. A guest sees an answer only after its checks, so guest chat does not stream.
+
 A new Ask AI job:
 
 1. Write it in the module that owns the work: `convex/<module>/private/aiTasks/<job>.ts`, with `defineStaffTask` from `concierge/aiTaskContract` (what the card shows, what Confirm runs, Undo). It calls that module's own code. An endpoint only the job needs goes in `convex/<module>/aiTasks.ts`.

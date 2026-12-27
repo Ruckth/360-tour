@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { brokenAnswers, Budget, evalEnv, parseEvalArgs, spendLine, spendOfCase, type AiCall } from '../../scripts/lib/ai-eval-run';
 
-const call = (cost: number | null, stop = 'end_turn'): AiCall => ({ ms: 900, stop, tokensIn: 8_000, cached: 6_000, tokensOut: 300, cost });
+const call = (cost: number | null, stop = 'end_turn'): AiCall => ({ ms: 900, firstWordMs: null, stop, tokensIn: 8_000, cached: 6_000, tokensOut: 300, cost });
 
 describe('the dollar limit of an AI eval', () => {
   it('stops while one more case like the dearest still fits, never past the limit', () => {
@@ -73,6 +73,10 @@ describe('what a case took', () => {
   it('adds its questions, and says a cost is unknown rather than too low', () => {
     expect(spendOfCase([call(0.01), call(0.02)])).toMatchObject({ tokensIn: 16_000, cached: 12_000, tokensOut: 600, cost: 0.03, ttftMs: null });
     expect(spendOfCase([call(0.01), call(null)]).cost).toBeNull();
+    // The wait for the first word: the questions before it, and its own start.
+    expect(spendOfCase([call(0.01), { ...call(0.02), firstWordMs: 250 }]).ttftMs).toBe(1_150);
+    expect(spendOfCase([{ ...call(0.02), firstWordMs: 250 }, call(0.01)]).ttftMs).toBeNull();
+    expect(spendOfCase([]).ttftMs).toBeNull();
     expect(spendLine(spendOfCase([call(0.01), call(0.02)]))).toBe('$0.0300; 16,000 tokens in (75% cached), 600 out');
     expect(brokenAnswers(['end_turn', 'tool_use', 'stop', 'tool_calls', 'refusal:bio', 'max_tokens', 'failed:timeout'].map(stop => call(0, stop)))).toEqual(['model: refusal:bio', 'model: max_tokens', 'model: failed:timeout']);
   });
