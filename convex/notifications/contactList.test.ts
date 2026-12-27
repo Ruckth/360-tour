@@ -111,11 +111,11 @@ describe('Start while no app can send', () => {
 		const world = await resort();
 		const { admin, settings } = world;
 		noEmail();
-		await expect(admin.mutation(owner.start, { expectedRevision: 0 })).rejects.toThrow('No app that is allowed is set up');
+		await expect(admin.mutation(owner.start, { expectedRevision: 0 })).rejects.toThrow('Email or WhatsApp has to be set up and turned on first');
 		vi.stubEnv('RESEND_API_KEY', 're_test_only');
 		vi.stubEnv('EMAIL_FROM', 'stay@example.com');
 		await admin.mutation(owner.save, { expectedRevision: 0, config: config({}, { allowed: { whatsapp: true, email: false, line: true } }) });
-		await expect(admin.mutation(owner.start, { expectedRevision: 1 })).rejects.toThrow('No app that is allowed is set up');
+		await expect(admin.mutation(owner.start, { expectedRevision: 1 })).rejects.toThrow('Email or WhatsApp has to be set up and turned on first');
 		await admin.mutation(owner.save, { expectedRevision: 1, config: config() });
 		await admin.mutation(owner.start, { expectedRevision: 2 });
 		expect((await settings()).on).toBe(true);
