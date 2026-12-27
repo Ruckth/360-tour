@@ -156,6 +156,55 @@ describe('staff take a yes away', () => {
 	});
 });
 
+describe('several appointments in one message', () => {
+	/** Two on one day, on a stay whose guest said yes; one of them has an answer of its own. */
+	async function two(settings = both()) {
+		const world = await onWhatsapp(await spa({ config: settings })), { admin, t } = world;
+		const bookingId = await world.book({ status: 'confirmed', checkIn: day(1), checkOut: day(6), whatsappUpdates: yes });
+		const first = await world.desk(4, '14:00', { bookingId }), second = await world.desk(4, '16:00', { bookingId, staffId: world.otherStaffId });
+		const say = (appointmentId: Id<'appointments'>, on: boolean) => admin.mutation(api.services.commands.setAppointmentWhatsapp.setAppointmentWhatsapp, { appointmentId, on });
+		const tries = async () => (await t.run((ctx) => ctx.db.query('notificationJobs').collect())).filter((job) => job.covers && job.tries.length).map((job) => `${job.message} ${job.covers?.length} ${job.tries.map((item) => `${item.app}:${item.code ?? item.state}`).join(' ')}`);
+		return { ...world, first, second, say, tries };
+	}
+
+	it('go on WhatsApp together when every one has a yes', async () => {
+		const { gathered, texts, sent, sentMail, tries } = await two();
+		await gathered();
+		expect([texts(), sentMail(), await tries()]).toEqual([['0 12:05 appointment_booked_v1 en'], [], ['booked 2 whatsapp:sent']]);
+		expect(sent[0].values.list).toMatch(/14:00.*16:00/);
+	});
+
+	it.each(['first', 'second'] as const)('the yes of the %s was taken away: the booking and the reminder go by email, whole', async (which) => {
+		const world = await two(), { gathered, until, texts, mails, say, tries } = world;
+		await say(world[which], false);
+		await gathered();
+		await until(at(4, '13:00'));
+		expect([texts().filter((text) => text.includes('appointment')), await tries()]).toEqual([[], ['booked 2 whatsapp:no_yes email:sent', 'remind 2 whatsapp:no_yes email:sent']]);
+		const about = mails().filter((mail) => mail.text.includes('Thai massage'));
+		expect(about).toHaveLength(2);
+		for (const mail of about) expect(mail.text).toMatch(/14:00[^]*16:00/);
+	});
+
+	it('taken away between the try and the send: that goes by email too', async () => {
+		const { t, second, say, sends, until, texts, sentMail, tries } = await two();
+		await until(at(0, '12:05') - 1, []);
+		vi.advanceTimersByTime(1);
+		await t.finishInProgressScheduledFunctions();
+		expect(await sends()).toMatchObject([{ state: 'queued' }]);
+		await say(second, false);
+		await until(at(0, '12:06'), []);
+		expect([texts(), sentMail().length, await tries()]).toEqual([[], 1, ['booked 2 whatsapp:no_yes email:sent']]);
+	});
+
+	it('one yes is for another number: email', async () => {
+		const world = await two(), { t, second, gathered, texts, tries } = world;
+		const customerId = await t.run((ctx) => ctx.db.insert('customers', { name: 'Sample Guest', createdBy: 'test', createdAt: 1, updatedAt: 1 }));
+		await t.run(async (ctx) => { for (const id of [world.first, second]) await ctx.db.patch(id, { attendeeId: customerId }); await ctx.db.patch(second, { guestPhone: '+66810000002', whatsappUpdates: { ...yes, by: 'staff' } }); });
+		await gathered();
+		expect([texts(), await tries()]).toEqual([[], ['booked 2 whatsapp:no_yes email:sent']]);
+	});
+});
+
 describe('nobody can tell whether it arrived', () => {
 	/** A guest with a phone only: no other app can take over. */
 	async function phoneOnly(change: Parameters<typeof both>[1] = {}, does: Awaited<ReturnType<typeof whatsappResort>>['meta']['does'] = 'accept') {

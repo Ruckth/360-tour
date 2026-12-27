@@ -21,7 +21,7 @@ async function sendRefusal(ctx: QueryCtx, send: Send, job: Job, now: number): Pr
 	if (refusal) return refusal;
 	// One of several listed has changed: the message is written again without it, or with its new time.
 	if (job.covers && (await coveredNow(ctx, job, now)).length < job.covers.length) return 'rewrite';
-	const number = await guestNumber(ctx, job);
+	const number = await guestNumber(ctx, job, now);
 	if (!number.ok) return number.code;
 	return number.to === send.to ? null : 'recipient_changed';
 }

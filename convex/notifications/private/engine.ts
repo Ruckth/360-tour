@@ -189,7 +189,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		}
 		// From here on the message is this day's: what else it lists is settled before any app is asked.
 		gathered ??= await about.gather(ctx, job, now);
-		const { adapter, to, code } = await openApp(ctx, move.app, { ...job, locale }, person);
+		const { adapter, to, code } = await openApp(ctx, move.app, { ...gathered, locale }, person);
 		if (!adapter) { skip(move.app, code); continue; }
 		if (!content) {
 			link = await about.link(ctx, job, locale, now);
