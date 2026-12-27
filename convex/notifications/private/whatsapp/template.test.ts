@@ -47,11 +47,21 @@ describe('asking for approval', () => {
 			components: [
 				{ type: 'BODY', example: { body_text_named_params: expect.arrayContaining([{ param_name: 'check_in', example: 'Sa., 14. Nov. 2026' }]) } },
 				{ type: 'FOOTER', text: FOOTER.de },
-				{ type: 'BUTTONS', buttons: [{ type: 'URL', text: BUTTONS.trip.de, url: `${SITE}/de/trip/{{1}}`, param_name: 'url_suffix_1', example: ['sample-page'] }] },
+				{ type: 'BUTTONS', buttons: [{ type: 'URL', text: BUTTONS.trip.de, url: `${SITE}/de/trip/{{page_end}}`, example: ['sample-page'] }] },
 			],
 		});
 		expect(approvalRequest('stay_trip', 'en', SITE)).toMatchObject({ message_send_ttl_seconds: 43_200, components: [{}, {}, { buttons: [{ url: 'https://tdac.immigration.go.th' }] }] });
 		expect(approvalRequest('stay_confirmed', 'en', null)).not.toHaveProperty('message_send_ttl_seconds');
+	});
+	it('a button names its value in the address, and the send uses that name: only small letters and underscores, once, at the end', () => {
+		for (const { id, language } of ALL_TEXTS) {
+			const buttons = JSON.parse(JSON.stringify(approvalRequest(id, language, SITE))).components[2]?.buttons as { url: string; param_name?: string; example?: string[] }[] | undefined;
+			const [, name] = /^https:\/\/[^{}]+\{\{([a-z_]+)\}\}$/.exec(buttons?.[0].url ?? '') ?? [];
+			const sent = sendBody(id, language, sampleValues(id, language)).template.components.find((part) => part.type === 'button');
+			expect(sent?.parameters.map((item) => item.parameter_name)).toEqual(name ? [name] : undefined);
+			expect(Object.keys(buttons?.[0] ?? {})).not.toContain('param_name');
+			if (name) expect(placesOf(TEXTS[id].body[language])).not.toContain(name);
+		}
 	});
 	it('a text with a page of ours can’t be asked for without a site address', () => {
 		expect(approvalRequest('stay_pay', 'en', null)).toBeNull();
@@ -69,6 +79,9 @@ describe('an approved text against ours', () => {
 		const parts = components().reverse();
 		parts.find((part) => part.type === 'BODY')!.text = `${TEXTS.stay_confirmed_link.body.en.replaceAll('\n', '\r\n')} `;
 		expect(state(meta({ components: parts, parameter_format: 'named' }))).toEqual({ state: 'approved' });
+		// Meta may write the button's one value as a number.
+		parts.find((part) => part.type === 'BUTTONS')!.buttons![0].url = `${SITE}/trip/{{1}}`;
+		expect(state(meta({ components: parts }))).toEqual({ state: 'approved' });
 	});
 	it.each([
 		['one word', (parts: ReturnType<typeof components>) => { parts[0].text = parts[0].text!.replace('thank you', 'thanks'); }],
@@ -105,7 +118,7 @@ describe('a guest’s values', () => {
 		expect(sendBody('stay_confirmed_link', 'en', text as { values: Record<string, string> })).toMatchObject({
 			type: 'template', template: {
 				name: 'stay_confirmed_link_v1', language: { code: 'en' },
-				components: [{ type: 'body', parameters: expect.arrayContaining([{ type: 'text', parameter_name: 'villa', text: 'Villa Sample' }]) }, { type: 'button', sub_type: 'url', index: '0', parameters: [{ text: 'secret' }] }],
+				components: [{ type: 'body', parameters: expect.arrayContaining([{ type: 'text', parameter_name: 'villa', text: 'Villa Sample' }]) }, { type: 'button', sub_type: 'url', index: '0', parameters: [{ parameter_name: 'page_end', text: 'secret' }] }],
 			},
 		});
 		expect(fill('stay_pay')).toMatchObject({ suffix: 'bookingId=b1&token=t1' });

@@ -9,8 +9,8 @@ import { BUTTONS, EXAMPLES, FOOTER, TEXTS, TEXT_IDS, TEXT_LANGUAGES, type Text, 
 export const LIMITS = { body: 1024, footer: 60, button: 40, name: 512, value: 1000 };
 /** Meta stops trying to deliver a text about a set time after this long; its longest for booking texts. */
 const TIMED_SECONDS = 43_200;
-/** The one value of a button: the end of its web address. */
-const SUFFIX = 'url_suffix_1';
+/** The one value of a button: the end of its web address. Named like the values in the words, and the same when a text is asked for as when it is sent. */
+const PAGE_END = 'page_end';
 const PLACE = /\{\{(\w+)\}\}/g;
 
 export const isTextLanguage = (locale: string): locale is TextLanguage => (TEXT_LANGUAGES as readonly string[]).includes(locale);
@@ -44,7 +44,7 @@ export function approvalRequest(id: TextId, language: TextLanguage, site: string
 			{ type: 'FOOTER', text: FOOTER[language] },
 			...(text.button && address ? [{ type: 'BUTTONS', buttons: [{
 				type: 'URL', text: BUTTONS[text.button][language],
-				...(address.own ? { url: `${address.start}{{1}}`, param_name: SUFFIX, example: [EXAMPLE_END[text.button]] } : { url: address.start }),
+				...(address.own ? { url: `${address.start}{{${PAGE_END}}}`, example: [EXAMPLE_END[text.button]] } : { url: address.start }),
 			}] }] : []),
 		],
 	};
@@ -148,7 +148,7 @@ export function sendBody(id: TextId, language: TextLanguage, { values, suffix }:
 			name: textName(id), language: { code: language },
 			components: [
 				{ type: 'body', parameters: Object.entries(values).map(([name, value]) => ({ type: 'text', parameter_name: name, text: value })) },
-				...(suffix ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', parameter_name: SUFFIX, text: suffix }] }] : []),
+				...(suffix ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', parameter_name: PAGE_END, text: suffix }] }] : []),
 			],
 		},
 	};

@@ -70,12 +70,12 @@ export const TEXTS = {
 		{ en: 'If you have a question, reply to this message and we will help.', de: 'Wenn Sie eine Frage haben, antworten Sie auf diese Nachricht. Wir helfen gern.', fr: 'Si vous avez une question, répondez à ce message et nous vous aiderons.' },
 	), { button: 'trip' }),
 	stay_changed: v1(joined(
-		{ en: 'Hello {{name}}, your booking at {{villa}} has changed. These are the details now.', de: 'Hallo {{name}}, Ihre Buchung in {{villa}} wurde geändert. Das sind jetzt die Angaben.', fr: 'Bonjour {{name}}, votre réservation à {{villa}} a été modifiée. Voici les informations à jour.' },
+		{ en: 'Hello {{name}}, your booking at {{villa}} has changed. These are the details now.', de: 'Hallo {{name}}, Ihre Buchung in {{villa}} wurde geändert. Hier sind die aktuellen Angaben.', fr: 'Bonjour {{name}}, votre réservation à {{villa}} a été modifiée. Voici les informations à jour.' },
 		DETAILS,
 		{ en: 'If anything looks wrong, reply to this message.', de: 'Wenn etwas nicht stimmt, antworten Sie auf diese Nachricht.', fr: 'Si quelque chose ne va pas, répondez à ce message.' },
 	)),
 	stay_changed_link: v1(joined(
-		{ en: 'Hello {{name}}, your booking at {{villa}} has changed. These are the details now, and the button below opens your trip page.', de: 'Hallo {{name}}, Ihre Buchung in {{villa}} wurde geändert. Das sind jetzt die Angaben, und die Schaltfläche unten öffnet Ihre Reiseseite.', fr: 'Bonjour {{name}}, votre réservation à {{villa}} a été modifiée. Voici les informations à jour, et le bouton ci-dessous ouvre la page de votre voyage.' },
+		{ en: 'Hello {{name}}, your booking at {{villa}} has changed. These are the details now, and the button below opens your trip page.', de: 'Hallo {{name}}, Ihre Buchung in {{villa}} wurde geändert. Hier sind die aktuellen Angaben, und die Schaltfläche unten öffnet Ihre Reiseseite.', fr: 'Bonjour {{name}}, votre réservation à {{villa}} a été modifiée. Voici les informations à jour, et le bouton ci-dessous ouvre la page de votre voyage.' },
 		DETAILS,
 		{ en: 'If anything looks wrong, reply to this message.', de: 'Wenn etwas nicht stimmt, antworten Sie auf diese Nachricht.', fr: 'Si quelque chose ne va pas, répondez à ce message.' },
 	), { button: 'trip' }),
@@ -113,13 +113,13 @@ export const TEXTS = {
 	stay_after: v1({
 		en: 'Hello {{name}}, thank you for staying at {{villa}} from {{check_in}} to {{check_out}}. How was your stay? Reply to this message to tell us, also if something was not right.',
 		de: 'Hallo {{name}}, danke für Ihren Aufenthalt in {{villa}} vom {{check_in}} bis {{check_out}}. Wie war Ihr Aufenthalt? Antworten Sie auf diese Nachricht und sagen Sie es uns, auch wenn etwas nicht gestimmt hat.',
-		fr: 'Bonjour {{name}}, merci d’avoir séjourné à {{villa}} du {{check_in}} au {{check_out}}. Comment s’est passé votre séjour ? Répondez à ce message pour nous le dire, aussi si quelque chose n’allait pas.',
+		fr: 'Bonjour {{name}}, merci d’avoir séjourné à {{villa}} du {{check_in}} au {{check_out}}. Comment s’est passé votre séjour ? Répondez à ce message pour nous le dire, même si quelque chose n’allait pas.',
 	}, { timed: true }),
 
 	appointment_booked: v1({
 		en: 'Hello {{name}}, we have booked this for you on {{day}}: {{list}}.\n\nAddress: {{address}}\n\nIf you need to change something, reply to this message.',
-		de: 'Hallo {{name}}, wir haben am {{day}} für Sie gebucht: {{list}}.\n\nAdresse: {{address}}\n\nWenn Sie etwas ändern möchten, antworten Sie auf diese Nachricht.',
-		fr: 'Bonjour {{name}}, nous avons réservé pour vous le {{day}} : {{list}}.\n\nAdresse : {{address}}\n\nSi vous souhaitez modifier quelque chose, répondez à ce message.',
+		de: 'Hallo {{name}}, für {{day}} haben wir für Sie gebucht: {{list}}.\n\nAdresse: {{address}}\n\nWenn Sie etwas ändern möchten, antworten Sie auf diese Nachricht.',
+		fr: 'Bonjour {{name}}, nous avons réservé pour vous, pour le {{day}} : {{list}}.\n\nAdresse : {{address}}\n\nSi vous souhaitez modifier quelque chose, répondez à ce message.',
 	}),
 	appointment_booked_ride: v1({
 		en: 'Hello {{name}}, your pick-up on {{day}} is booked: {{list}}. If you need to change it, reply to this message.',
@@ -164,7 +164,7 @@ export const TEXTS = {
 	appointment_thanks: v1({
 		en: 'Hello {{name}}, thank you for your visit on {{day}} ({{list}}). How do you feel today? Reply to this message to tell us, also if something was not right.',
 		de: 'Hallo {{name}}, danke für Ihren Besuch am {{day}} ({{list}}). Wie fühlen Sie sich heute? Antworten Sie auf diese Nachricht und sagen Sie es uns, auch wenn etwas nicht gestimmt hat.',
-		fr: 'Bonjour {{name}}, merci de votre visite du {{day}} ({{list}}). Comment vous sentez-vous aujourd’hui ? Répondez à ce message pour nous le dire, aussi si quelque chose n’allait pas.',
+		fr: 'Bonjour {{name}}, merci de votre visite du {{day}} ({{list}}). Comment vous sentez-vous aujourd’hui ? Répondez à ce message pour nous le dire, même si quelque chose n’allait pas.',
 	}, { timed: true }),
 } as const satisfies Record<string, Text>;
 
