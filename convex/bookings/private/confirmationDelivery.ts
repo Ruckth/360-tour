@@ -2,7 +2,9 @@ import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import { normalizeEmail } from '../../shared/validation';
-import { bookingLocale, issueText, latestGuestEmail, needsProviderCheck, queueGuestEmail, resendGuestEmail } from './deliveryJobs';
+import { notifyStay, stayConfirmation } from '../../notifications/model';
+import { bookingLocale, issueText, latestGuestEmail, needsProviderCheck, notificationEmail, queueGuestEmail, queueLifecycleGuestEmail, resendGuestEmail } from './deliveryJobs';
+import type { StayEvent } from '../../shared/notifications/types';
 import { ownerNotificationEmail } from '../../lib/email';
 
 type Recipient = 'guest' | 'owner';
@@ -26,6 +28,19 @@ function jobSummary(recipient: Recipient, job: Job) {
     return { recipient, status, issue: issueText(job.issue) ?? undefined, generation: job.sendKey, attempt: job.attempts };
 }
 
+/**
+ * What last confirmed the stay to this person: the outbox's own confirmation, or the notifications engine's
+ * message with its last email. An address corrected since then is confirmed to by the outbox.
+ */
+async function latestConfirmation(ctx: QueryCtx, booking: Doc<'bookings'>, recipient: Recipient) {
+    const row = await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient]);
+    const message = recipient === 'guest' ? await stayConfirmation(ctx, booking._id) : null;
+    if (!message || (row && row.createdAt > message.createdAt)) return { row, message: null };
+    return { row: await notificationEmail(ctx, message._id, message.tries.map(item => item.app).lastIndexOf('email')), message };
+}
+/** The engine still has this confirmation in hand: it goes, or waits for staff, without a second one. */
+const inHand = (message: Doc<'notificationJobs'>) => message.state === 'due' || message.state === 'trying' || message.state === 'held';
+
 type DeliverySummary = {
     recipient: Recipient;
     status: ReturnType<typeof jobSummary>['status'] | 'unknown' | 'unsent';
@@ -35,10 +50,13 @@ type DeliverySummary = {
 };
 
 export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>) {
-    const jobs = await Promise.all(recipients.map(recipient => latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient])));
-    return jobs.flatMap((job, index): DeliverySummary[] => {
+    const latest = await Promise.all(recipients.map(recipient => latestConfirmation(ctx, booking, recipient)));
+    return latest.flatMap(({ row, message }, index): DeliverySummary[] => {
         const recipient = recipients[index];
-        if (job) return [jobSummary(recipient, job)];
+        // Another app told them, so an email that failed is nothing to send again.
+        if (message?.state === 'sent' && row?.state !== 'sent') return [{ recipient, status: 'accepted' }];
+        if (row) return [jobSummary(recipient, row)];
+        if (message && inHand(message)) return [{ recipient, status: 'queued' }];
         if (recipient === 'guest' && !booking.guestEmail) return [];
         return [{ recipient, status: hasUntrackedConfirmation(booking) ? 'unknown' : 'unsent' }];
     });
@@ -65,14 +83,34 @@ export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'booking
     // Tracked only once a confirmation is on record: a stay whose sends were all skipped stays unsent, never unknown.
     let tracked = false;
     for (const recipient of recipients) {
+        const { row, message } = reopened ? { row: null, message: null } : await latestConfirmation(ctx, booking, recipient);
+        const told = row !== null || message !== null;
+        // On the guest's own apps when the owner has started that; otherwise by email, as always.
+        if (recipient === 'guest' && !told && await notifyStay(ctx, booking._id, 'confirmed', { again: reopened })) {
+            tracked = true;
+            continue;
+        }
         if (recipient === 'guest' && !booking.guestEmail) continue;
-        if (!reopened && await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient])) {
+        if (told) {
             tracked = true;
             continue;
         }
         tracked = await queueOutboxConfirmation(ctx, booking, recipient) || tracked;
     }
     if (tracked && (reopened || booking.confirmationEmailsQueuedAt === undefined)) await markTracked(ctx, booking);
+}
+
+/** Emails the guest an event the notifications engine had not told them about when the owner stopped it. */
+export async function emailStayEvent(ctx: MutationCtx, bookingId: Doc<'bookings'>['_id'], event: StayEvent) {
+    const booking = await ctx.db.get(bookingId);
+    if (!booking?.guestEmail || booking.guestEmailsOff) return;
+    if (event === 'confirmed') await queueOutboxConfirmation(ctx, booking, 'guest');
+    else await queueLifecycleGuestEmail(ctx, bookingId, event === 'changed' ? 'updated' : 'cancellation');
+}
+
+/** The engine's own arrival and after-stay messages count as today's emails, so none is sent twice when it is stopped. */
+export async function markLifecycleEmail(ctx: MutationCtx, bookingId: Doc<'bookings'>['_id'], message: 'before' | 'after', now: number) {
+    await ctx.db.patch(bookingId, message === 'before' ? { preArrivalEmailQueuedAt: now } : { reviewEmailQueuedAt: now });
 }
 
 /**
@@ -95,11 +133,12 @@ export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings
     let queued = false;
     for (const recipient of args.recipient ? [args.recipient] : recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
-        const job = await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient]);
+        const { row: job, message } = await latestConfirmation(ctx, booking, recipient);
         if (job) {
             queued = await retryJob(ctx, booking, recipient, job, actor, args) || queued;
             continue;
         }
+        if (message && inHand(message)) continue;
         // A recipient without a job may already have received a confirmation queued before tracking began.
         if (hasUntrackedConfirmation(booking) && !(args.recipient && args.providerChecked)) continue;
         queued = await queueOutboxConfirmation(ctx, booking, recipient, actor) || queued;

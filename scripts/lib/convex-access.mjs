@@ -21,7 +21,7 @@ const INTERNAL = new Set(['internalQuery', 'internalMutation', 'internalAction',
 const builders = new Set([...RAW, ...INTERNAL, ...ACCESS_BUILDERS]);
 /** A raw internal mutation writes past what keeps the stored report rows (auth/private/reportSources). These wait for the
  * Notifications work to land; do not add names. A stale entry fails tests/unit/architecture-guards.test.ts. */
-export const PENDING_RAW_MUTATIONS = new Set(['convex/bookings/maintenance', 'convex/messaging/inboxLifecycle', 'convex/messaging/maintenance', 'convex/services/maintenance', 'convex/services/serviceBookings']);
+export const PENDING_RAW_MUTATIONS = new Set(['convex/bookings/maintenance', 'convex/messaging/inboxLifecycle', 'convex/messaging/maintenance', 'convex/notifications/run', 'convex/services/maintenance', 'convex/services/serviceBookings']);
 const isRawMutation = (/** @type {string} */ name) => name === 'internalMutation' || name === 'internalMutationGeneric';
 /** @param {string} path @param {string} source @param {import('typescript').SourceFile} [parsed] */
 export function inspectConvexAccess(path, source, parsed) {

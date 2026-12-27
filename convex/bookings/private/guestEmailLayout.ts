@@ -97,8 +97,9 @@ export function renderEmail(input: { lang: string; subject: string; title: strin
 	return { subject: input.subject, html, text };
 }
 
-/** The guest-facing booking emails the outbox sends; `owner_confirmed` is the owner's English notice. */
-export type BookingEmailKind = Exclude<Doc<'guestEmailDeliveries'>['kind'], 'owner_confirmed'>;
+/** The guest-facing booking emails built here; `owner_confirmed` is the owner's English notice, `notification` the engine's. */
+export type BookingEmailKind = Exclude<Doc<'guestEmailDeliveries'>['kind'], 'owner_confirmed' | 'notification'>;
+export type EmailParts = { subject: string; title: string; blocks: EmailBlock[] };
 
 export type StayFacts = {
 	guestName: string; villa: string; checkIn: string; checkOut: string; nights: number; guests: number; total: number; currency: string;
@@ -106,24 +107,33 @@ export type StayFacts = {
 	tripLink: string | null;
 	rangeUpdate?: { minimumTotal: number; maximumTotal: number; condition?: string; credit: number; amountDue: number; payLink: string | null };
 	unavailableRefund?: number;
+	/** What a confirmation says will follow, when that is not the usual line; null: nothing. */
+	next?: string | null;
 };
 
-/** A guest booking email in the stay's language (English when it has none). */
-export function bookingEmail(kind: BookingEmailKind, locale: MessageLanguage, stay: StayFacts, settings: EffectiveSettings): RenderedEmail {
+/** What every guest email about a stay is made of, in one language (English when the stay has none). */
+export function stayEmailParts(locale: MessageLanguage, stay: StayFacts) {
 	const copy = GUEST_EMAIL_COPY[locale] ?? GUEST_EMAIL_COPY.en;
 	const money = (amount: number) => formatMoney(amount, stay.currency);
-	const values = { name: stay.guestName, villa: stay.villa };
-	const details: EmailBlock = {
-		type: 'rows',
-		rows: [[copy.villa, stay.villa], [copy.checkIn, stayDate(stay.checkIn, locale)], [copy.checkOut, stayDate(stay.checkOut, locale)], [copy.nights, String(stay.nights)], [copy.guests, String(stay.guests)]],
-		total: kind === 'stay_confirmed' || (kind === 'booking_update' && !stay.rangeUpdate) ? [copy.total, money(stay.total)] : undefined,
-	};
-	const hi: EmailBlock = { type: 'text', text: fill(copy.hi, values) };
+	const say = (template: string, extra: Record<string, string> = {}) => fill(template, { name: stay.guestName, villa: stay.villa, ...extra });
+	const text = (template: string, extra?: Record<string, string>): EmailBlock => ({ type: 'text', text: say(template, extra) });
 	const trip: EmailBlock[] = stay.tripLink ? [{ type: 'button', label: copy.myTrip, href: stay.tripLink }] : [];
 	const help: EmailBlock = { type: 'text', text: copy.help, muted: true };
-	const text = (template: string, extra: Record<string, string> = {}): EmailBlock => ({ type: 'text', text: fill(template, { ...values, ...extra }) });
-	const parts: Record<BookingEmailKind, () => { subject: string; title: string; blocks: EmailBlock[] }> = {
-		stay_confirmed: () => ({ subject: copy.confirmed.subject, title: copy.confirmed.title, blocks: [hi, text(copy.confirmed.lead), details, ...trip, text(copy.confirmed.next), help] }),
+	const details = (total: boolean): EmailBlock => ({
+		type: 'rows',
+		rows: [[copy.villa, stay.villa], [copy.checkIn, stayDate(stay.checkIn, locale)], [copy.checkOut, stayDate(stay.checkOut, locale)], [copy.nights, String(stay.nights)], [copy.guests, String(stay.guests)]],
+		total: total ? [copy.total, money(stay.total)] : undefined,
+	});
+	return { copy, money, say, text, hi: text(copy.hi), details, trip, help };
+}
+
+/** The content of a guest booking email, before the common look. */
+export function bookingEmailParts(kind: BookingEmailKind, locale: MessageLanguage, stay: StayFacts): EmailParts {
+	const { copy, money, say, text, hi, trip, help, details: rows } = stayEmailParts(locale, stay);
+	const details = rows(kind === 'stay_confirmed' || (kind === 'booking_update' && !stay.rangeUpdate));
+	const next = stay.next === undefined ? copy.confirmed.next : stay.next;
+	const parts: Record<BookingEmailKind, () => EmailParts> = {
+		stay_confirmed: () => ({ subject: copy.confirmed.subject, title: copy.confirmed.title, blocks: [hi, text(copy.confirmed.lead), details, ...trip, ...(next ? [text(next)] : []), help] }),
 		stay_cancelled: () => ({
 			subject: copy.cancelled.subject, title: copy.cancelled.title,
 			blocks: [hi, text(copy.cancelled.lead), details, ...(stay.unavailableRefund ? [text(copy.cancelled.refund, { amount: money(stay.unavailableRefund) })] : []), ...trip, help],
@@ -144,8 +154,12 @@ export function bookingEmail(kind: BookingEmailKind, locale: MessageLanguage, st
 		post_stay: () => ({ subject: copy.postStay.subject, title: copy.postStay.title, blocks: [hi, text(copy.postStay.lead), ...trip, help] }),
 	};
 	const { subject, title, blocks } = parts[kind]();
-	return renderEmail({ lang: locale, subject: fill(subject, values), title, blocks, settings });
+	return { subject: say(subject), title, blocks };
 }
+
+/** A guest booking email in the stay's language. */
+export const bookingEmail = (kind: BookingEmailKind, locale: MessageLanguage, stay: StayFacts, settings: EffectiveSettings): RenderedEmail =>
+	renderEmail({ lang: locale, ...bookingEmailParts(kind, locale, stay), settings });
 
 /** The owner's notice of a new confirmed stay (staff email is English). */
 export function ownerEmail(stay: StayFacts & { guestEmail: string; guestPhone: string }, settings: EffectiveSettings): RenderedEmail {

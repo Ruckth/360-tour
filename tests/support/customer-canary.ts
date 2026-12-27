@@ -146,7 +146,7 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     ids.customers = await db.insert('customers', { name: CANARY.name, phone: CANARY.phone, phoneDigits: CANARY.digits, phoneLast4: '0199', email: CANARY.email, emailNormalized: CANARY.email, notes: CANARY.words, createdBy: 'x', createdAt: 1, updatedAt: 1 });
     const guest = { guestName: CANARY.name, guestPhone: CANARY.phone, guestEmail: CANARY.email, guestPhoneDigits: CANARY.digits, guestEmailNormalized: CANARY.email, adminNotes: CANARY.words, notes: CANARY.words };
     const stay = { ...guest, customerId: ids.customers, total: CANARY.money, paymentStatus: 'pending', amountPaid: 0, revision: 1 };
-    ids.bookings = await copyOf(ctx, 'bookings', row => row.status === 'confirmed', { ...stay, checkIn: '2026-12-28', checkOut: '2026-12-30', confirmationCode: 'QUILL-1' });
+    ids.bookings = await copyOf(ctx, 'bookings', row => row.status === 'confirmed', { ...stay, guestEmailsOff: undefined, checkIn: '2026-12-28', checkOut: '2026-12-30', confirmationCode: 'QUILL-1' });
     ids.properties = (await ctx.db.get(ids.bookings as Id<'bookings'>))!.propertyId;
     ids.pastStay = await copyOf(ctx, 'bookings', row => row.status === 'confirmed', { ...stay, checkIn: '2026-11-20', checkOut: '2026-11-22', confirmationCode: 'QUILL-0' });
     const visit = { ...guest, attendeeId: ids.customers, status: 'booked', paymentStatus: 'unpaid', amountPaid: 0, price: CANARY.money, bookingId: undefined, coverage: undefined, restoredCoverageAt: undefined, revision: 1 };
@@ -160,7 +160,7 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     ids._storage = await (ctx.storage as unknown as { store: (blob: Blob) => Promise<string> }).store(new Blob(['x']));
     ids.conversations = await db.insert('conversations', { channel: 'web', visitorName: CANARY.name, visitorEmail: CANARY.email, visitorPhone: CANARY.phone, adminSearchText: `${CANARY.name} ${CANARY.phone}`, lastSeenAt: Date.now(), latestMessageAt: Date.now(), adminSortAt: Date.now(), messageCount: 2, inboxState: 'needs_staff', createdAt: Date.now() });
     // Rows point at each other, so what fails for a row that isn't there yet is tried again.
-    let open = TABLES.filter(table => !/^(staffGrants|conversations|customers|bookings|appointments|orders|orderLines|branches|properties|siteSettings|commerceSettings|reportSales|commissionGaps|reportState)$/.test(table));
+    let open = TABLES.filter(table => !/^(staffGrants|conversations|customers|bookings|appointments|orders|orderLines|branches|properties|siteSettings|commerceSettings|notificationSettings|reportSales|commissionGaps|reportState)$/.test(table));
     for (let pass = 0; pass < 6 && open.length; pass++) {
       const later: string[] = [];
       for (const table of open) {
@@ -178,6 +178,7 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     const [before, after] = [{ name: CANARY.name, phone: CANARY.phone }, { name: CANARY.name, email: CANARY.email }];
     await more('orderCorrections', { orderId: ids.paidOrder, sellerAfter: undefined, customerBefore: before, customerAfter: after, customerIdBefore: ids.customers, customerIdAfter: ids.customers });
     await more('guestEmailDeliveries', { state: 'failed', sourceId: ids.bookings });
+    await more('notificationJobs', { key: 'arrive:stay:canary', message: 'arrive', audience: 'guest', subjectType: 'stay', subjectId: ids.bookings, version: '2026-12-28', state: 'failed', due: at('27T09:00'), last: at('28T14:00'), nextAt: at('28T14:00'), contactAt: at('27T10:00'), contacted: undefined });
     const details = { guestName: CANARY.name, guestPhone: CANARY.phone, adminNotes: CANARY.words, total: CANARY.money };
     const profile = { name: CANARY.name, phone: CANARY.phone, notes: CANARY.words };
     for (const [entityType, entityId, was] of [['booking', ids.bookings, details], ['customer', ids.customers, profile], ['bookingCustomer', ids.bookings, profile], ['customerOccasions', ids.customers, profile]] as const) {
@@ -403,6 +404,7 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
   'bookings/admin:searchAttachableStays': () => [{ query: 'Quill', date: '2026-12-29' }, { query: CANARY.email, date: '2026-12-29' }],
   'bookings/admin:listCleanupCandidates': () => [{ olderThanDays: 2 }],
   'bookings/guestLinks:linkReviewQueue': () => [{ today: '2026-12-23', paginationOpts: page }],
+  'notifications/admin:forSubject': ids => [{ subjectType: 'stay', subjectId: ids.bookings }],
   'bookings/bookings:getById': ids => [{ id: ids.bookings }, { id: ids.pastStay }],
   'marketing/queries:getCoupon': ids => [{ couponId: ids.coupons }],
   'marketing/profitability:suggestCustomers': ids => [{ appointmentId: ids.unlinkedVisit }],

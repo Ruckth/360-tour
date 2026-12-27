@@ -16,6 +16,7 @@ import {
 } from '../private/stripeHostedEvents';
 import { recordOrphan } from './stripeSessions';
 import { refuse } from '../../shared/refuse';
+import { notifyStay } from '../../notifications/model';
 import { notePromptPayProof } from './config';
 
 /** Stripe ids: cards use `ch_`/`re_`; local methods such as PromptPay may use `py_`/`pyr_`. */
@@ -292,9 +293,10 @@ export async function applyRecordRefund(ctx: MutationCtx, snapshot: RecordRefund
     const refund = payment.rangeRefund;
     const rangeRefund = refund && refunded >= refund.refundedBefore + refund.amount ? { ...refund, status: 'succeeded' as const } : refund;
     await ctx.db.patch(payment._id, { refunded, rangeRefund });
-    if (booking.status === 'cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe') && booking.guestEmail && !booking.cancellationEmailQueuedAt && rangeRefund?.status === 'succeeded') {
-      await ctx.db.patch(booking._id, { cancellationEmailQueuedAt: Date.now() });
-      await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
+    if (booking.status === 'cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe') && !booking.cancellationEmailQueuedAt && rangeRefund?.status === 'succeeded') {
+      const told = await notifyStay(ctx, booking._id, 'cancelled');
+      if (told || booking.guestEmail) await ctx.db.patch(booking._id, { cancellationEmailQueuedAt: Date.now() });
+      if (!told && booking.guestEmail) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
     }
   }
   const netAfter = roundMoney(moneyState.net - applied);

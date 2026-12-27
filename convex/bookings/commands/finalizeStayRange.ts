@@ -14,6 +14,7 @@ import { requestStayStripeRefund } from '../private/rangeRefunds';
 import { writeBooking } from '../private/money';
 import { loadBooking, queueBookingEmails } from '../private/stays';
 import { refuse } from '../../shared/refuse';
+import { notifyStay } from '../../notifications/model';
 
 export const finalizeStayRange = adminMutation({
   args: { bookingId: v.id('bookings'), expectedRevision: v.number(), offerVersion: v.string(), rate: v.number(), condition: v.string() },
@@ -84,7 +85,7 @@ export const finalizeStayRange = adminMutation({
     }
     if (!booking.guestEmailsOff) {
       if (settled) await queueBookingEmails(ctx, updated);
-      else if (booking.guestEmail) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
+      else if (!await notifyStay(ctx, booking._id, 'changed') && booking.guestEmail) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
     }
   },
 });

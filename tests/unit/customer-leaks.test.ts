@@ -87,6 +87,8 @@ const ROWS = table(`
   messaging/leads:list                                      C     -     -     -
   messaging/smsPilot:listConsentedContacts                  NC    -     -     -
   messaging/smsPilot:recordSmsConsent                       C     -     -     -
+  notifications/admin:problems                              NC    -     -     N
+  notifications/admin:upcoming                              N     -     -     N
   pos/catalog:stableCatalog                                 $     -     $     $
   pos/commands/returnItems:get                              $     -     $     $
   pos/customerConsent:customerConsent                       W     W     -     -
@@ -204,6 +206,7 @@ const HERE_ROWS = `
   commerce/history:guestPage                                $     $     $     $     $     $
   commerce/history:staffPage                                $     $     $     $     $     $
   marketing/invites:forCustomer                             -     $     $     $     $     $
+  notifications/admin:problems                              -     C     -     -     -     -
   pos/customerCompanies:list                                NC    NC    NC    NC    NC    NC
   pos/customerConsent:customerConsent                       W     W     -     -     -     -
   pos/customerHistory:customerBalances                      N$    N$    N$    N$    N$    N$
