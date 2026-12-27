@@ -4,6 +4,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const rules = { benefit: { kind: 'percent' as const, percent: 2000 }, scope: 'accommodation' as const, minNights: 2, maxSaving: 300000 };
@@ -458,7 +459,7 @@ describe('POS coupon ledger', () => {
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
     await admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'SPA-500' });
     const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'ledger-pos-pay-001', expectedRevision: view.order.revision, expectedDue: 130000, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: 130000 }] });
+    await takePayment(admin, { orderId, idempotencyKey: 'ledger-pos-pay-001', expectedRevision: view.order.revision, expectedDue: 130000, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: 130000 }] });
     const detail = await admin.query(api.marketing.queries.getCoupon, { couponId });
     expect(detail?.redemptions).toMatchObject([{ state: 'consumed', discount: 50000, order: { orderId, title: 'Order #1', receiptNumber: 'R-000001', customerName: 'Anna Lee' } }]);
     expect(detail?.redemptions[0].booking).toBeUndefined();

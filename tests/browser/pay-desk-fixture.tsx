@@ -1,5 +1,6 @@
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { api } from "convex/_generated/api";
+import { resolveCommerceSettings } from "convex/commerce/validators";
 import { getFunctionName } from "convex/server";
 import { registerFixtureFunctions } from "./convex-mock";
 import type { Id } from "convex/_generated/dataModel";
@@ -12,18 +13,19 @@ import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { createFixtureBackend } from "./checkout-transport";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
+import commerceEn from "../../messages/commerce/en.json";
 import commerceTh from "../../messages/commerce/th.json";
 import "@/app.css";
 
 /*
  * The real checkout on the fixture database with the pay desk wired as in production. The
  * database survives page reloads in this tab, so reload and resume can be checked for real.
- *   mode=attempts|direct   payments mode at first load (direct by default)
- *   paused=1               checkout paused for update (direct only)
  *   scenario=              tea (฿1,200) · big (฿3,000 + ฿2,000) · room (a dense stay with a room-bill tote)
  *                          · tote (a ฿1,900 product sale; shortage=1 tests physical availability review)
  *                          · stay (Anna's Lagoon Pool Villa balance, the guest has an email: the booking confirmation choice)
  *                          · range (Thai product review, deposit and fixed co-purchase)
+ *                          · shop (a new bill, nothing on it yet, with six products for sale)
+ *   net=600                every answer takes this long (slow-line.ts)
  *   role=cashier           sign in as a cashier (manager otherwise)
  */
 const params = new URLSearchParams(location.search);
@@ -42,9 +44,9 @@ async function productSales(flag: "everyone" | "off") {
 }
 Object.assign(window, { productSales });
 
-async function seed(): Promise<OrderId> {
+async function seed(): Promise<OrderId | null> {
   const actions = backend.useActions();
-  await backend.setCommerceSettings({ paymentsMode: params.get("mode") === "attempts" ? "attempts" : "direct", ...(params.get("paused") ? { paused: true } : {}) });
+  await backend.insertFixtureRows([{ alias: "fxsettings01", table: "commerceSettings", fields: { key: "default", ...resolveCommerceSettings(null) } }]);
   if (rangedProducts) {
     const branch = (await backend.fixtureRows("branches")).find(row => row.key === "koh-samui");
     if (!branch) throw new Error("The pay-desk fixture needs its seeded Koh Samui branch.");
@@ -67,6 +69,21 @@ async function seed(): Promise<OrderId> {
       branchId: branch._id, variantId: "fxvar0fixed", expectedPrice: 15000, quantity: 1, clientKey: "fixture-fixed-case",
     }) as { orderId: OrderId };
     return fixed.orderId;
+  }
+  if (scenario === "shop") {
+    const branch = (await backend.fixtureRows("branches")).find(row => row.key === "koh-samui");
+    if (!branch) throw new Error("The pay-desk fixture needs its seeded Koh Samui branch.");
+    await productSales("everyone");
+    const goods = [["Spa robe", 129000], ["Lemongrass oil", 45000], ["Beach tote", 35000], ["Tea set", 120000], ["Silk scarf", 89000], ["Candle", 29000]] as const;
+    await backend.insertFixtureRows([
+      { alias: "fxcat0shop", table: "productCategories", fields: { name: "Shop", sort: 0 } },
+      ...goods.flatMap(([name, price], sort) => [
+        { alias: `fxprod0shop${sort}`, table: "products" as const, fields: { categoryId: "fxcat0shop", name, status: "active", vatProfile: "standard", options: [], minPrice: price, maxPrice: price, variantCount: 1, sort, revision: 0 } },
+        { alias: `fxvar0shop${sort}`, table: "productVariants" as const, fields: { productId: `fxprod0shop${sort}`, productName: name, productStatus: "active", optionValueIds: [], label: name, price, status: "active", revision: 0 } },
+        { alias: `fxstock0shop${sort}`, table: "stockLevels" as const, fields: { branchId: branch._id, productId: `fxprod0shop${sort}`, variantId: `fxvar0shop${sort}`, onHand: 8, revision: 0 } },
+      ]),
+    ]);
+    return null;
   }
   if (scenario === "big") {
     const { orderId } = await actions.addItem({ item: { kind: "extra", name: "Spa robe", price: 300000 } });
@@ -113,12 +130,11 @@ async function seed(): Promise<OrderId> {
 }
 
 const ORDER_KEY = "pay-desk-fixture-order";
-const initialOrder = (backend.reused ? sessionStorage.getItem(ORDER_KEY) as OrderId | null : null) ?? await seed();
-sessionStorage.setItem(ORDER_KEY, initialOrder);
+const initialOrder = (backend.reused ? sessionStorage.getItem(ORDER_KEY) as OrderId | null : null) ?? (backend.reused && scenario === "shop" ? null : await seed());
+if (initialOrder) sessionStorage.setItem(ORDER_KEY, initialOrder);
 if (role === "cashier") await backend.setStaff(staff);
 
 if (rangedProducts) {
-  const branches = await backend.readFixtureQuery(api.pos.retail.branches, {});
   const branchId = (await backend.fixtureRows("branches")).find(row => row.key === "koh-samui")?._id as Id<"branches"> | undefined;
   if (!branchId) throw new Error("The pay-desk fixture needs its seeded Koh Samui branch.");
   const products = await backend.readFixtureQuery(api.pos.retail.browse, {
@@ -126,7 +142,6 @@ if (rangedProducts) {
   });
   registerFixtureFunctions({
     queries: {
-      [getFunctionName(api.pos.retail.branches)]: () => branches,
       [getFunctionName(api.pos.retail.browse)]: () => products.page,
     },
     mutations: {
@@ -146,7 +161,7 @@ function Harness() {
             <ReceiptView orderId={receiptId} onNewSale={() => { setReceiptId(null); setOrderId(null); }} onOpenOrder={(id) => { setReceiptId(null); setOrderId(id); }} />
           </div>
         ) : (
-          <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} retail={rangedProducts} />
+          <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} retail={rangedProducts || scenario === "shop"} />
         )}
       </div>
     </>
@@ -154,7 +169,7 @@ function Harness() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale={rangedProducts ? "th" : "en"} timeZone="Asia/Bangkok" messages={rangedProducts ? { ...th, ...commerceTh } : en}>
+  <IntlProvider locale={rangedProducts ? "th" : "en"} timeZone="Asia/Bangkok" messages={rangedProducts ? { ...th, ...commerceTh } : { ...en, ...commerceEn }}>
     <ConfirmProvider><Harness /></ConfirmProvider>
   </IntlProvider>,
 );

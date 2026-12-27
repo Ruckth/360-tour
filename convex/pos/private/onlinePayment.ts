@@ -11,13 +11,11 @@ import type { guestPayMethod, guestSaleSource, payMode, SaleOrigin } from '../..
 import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { orderTotals } from '../../shared/orderMath';
 import { assertCatalogueCollection } from './catalogueCollection';
-import { orderDirectPanels } from './directPanels';
 import { MAX_LINES } from './orderLines';
 import { isOpenOrder } from './orderLinks';
 import { isSourceRow, sourceIssue } from './orderModel';
 import { claimOrderOnline, releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, isCommerceLine } from './paymentReview';
-import { findPaymentTill } from './tillPayments';
 import { pendingApproval } from './staffApprovalState';
 import { isRoomPaymentLine } from './stayPaymentRouting';
 
@@ -48,15 +46,6 @@ export function guestLineProblem(line: Doc<'orderLines'>) {
   if (isRoomPaymentLine(line) || line.bookingId) return 'room_needs_stay_pay' as const;
   if (isCommerceLine(line) || line.topUp || line.membershipPlanId || line.coverage) return 'item_not_online' as const;
   return null;
-}
-
-/**
- * A till has a direct pay panel open on this order. Any open registration counts, with or without an
- * instruction: a panel being checked, holding a stay, or opened after the cutover started may already
- * have taken cash or card, so the desk and a guest never collect the same bill at once.
- */
-export async function openDeskInstruction(ctx: QueryCtx, orderId: Id<'orders'>) {
-  return (await orderDirectPanels(ctx, orderId, await findPaymentTill(ctx), 'all')).length > 0;
 }
 
 /** The caller's source must be the one admitted with the attempt. */
@@ -121,10 +110,10 @@ export async function reserveOnlineAttempt(ctx: MutationCtx, input: {
   const order = await ctx.db.get(input.orderId);
   if (!order || !isOpenOrder(order)) refuse('order_unavailable', 'This bill is no longer available.');
   if (order.activeOnlineAttemptId) refuse('payment_in_progress', 'A payment for this bill is already in progress.');
-  if (order.activeAttemptId || await openDeskInstruction(ctx, order._id)) refuse('desk_collecting', 'The front desk is taking payment for this bill.');
+  if (order.activeAttemptId) refuse('desk_collecting', 'The front desk is taking payment for this bill.');
   if (await pendingApproval(ctx, order._id)) refuse('order_unavailable', 'This bill is being changed. Try again shortly.');
   const lines = await guestPayableLines(ctx, order);
-  const { due } = await checkPaymentTotals(ctx, order, lines, { revision: order.revision, due: orderTotals(lines).due }, true);
+  const { due } = await checkPaymentTotals(ctx, order, lines, { revision: order.revision, due: orderTotals(lines).due });
   if (!Number.isSafeInteger(due) || due <= 0) refuse('nothing_due', 'This bill has nothing to pay.');
 
   const guestLocale = MESSAGE_LANGUAGES.find(language => language === input.locale) ?? 'en';

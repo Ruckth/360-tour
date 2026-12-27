@@ -13,7 +13,7 @@ const seen = vi.hoisted(() => ({ orders: [] as string[], details: [] as string[]
 vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ role: "manager", capabilities: { approve: true } }) }));
 vi.mock("@/components/checkout/pay-desk-backend", async (original) => ({
   ...await original<typeof import("@/components/checkout/pay-desk-backend")>(),
-  useCommerceAccess: () => ({ paymentsMode: "attempts" }),
+  usePayMode: () => "ready",
 }));
 vi.mock("@/components/checkout/commerce", async (original) => ({
   ...await original<typeof import("@/components/checkout/commerce")>(),

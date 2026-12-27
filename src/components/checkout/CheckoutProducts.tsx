@@ -1,4 +1,4 @@
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
@@ -14,6 +14,7 @@ import { useResortBusinessDate } from '@/shared/format/dates';
 import { defaultRangeCancellation, PICKUP_WINDOW_MS, validPickupDeadline } from 'convex/shared/rangedPrice';
 import { RangePickups } from "./RangePickups";
 import { MAX_QTY } from "convex/shared/orderMath";
+import type { CommerceAccess } from "./types";
 import type { Run } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -28,7 +29,9 @@ type Variant = FunctionReturnType<typeof api.pos.retail.browse>["page"][number];
 // A selected pickup day expires at 23:59:59 Bangkok, one second before midnight.
 const PICKUP_BEFORE_MIDNIGHT_MS = 1_000;
 
-export default function CheckoutProducts({ orderBranchId, preferredBranchId, busy, run, onOpenOrder }: {
+export default function CheckoutProducts({ branches, orderBranchId, preferredBranchId, busy, run, onOpenOrder }: {
+  /** Where this staff member sells products; it came with the switch that shows this tab. */
+  branches: CommerceAccess["branches"];
   orderBranchId?: Id<"branches">;
   preferredBranchId?: Id<"branches">;
   busy: boolean;
@@ -37,9 +40,8 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
 }) {
   const { t } = useCommerceCopy();
   const firstPickupDate = useResortBusinessDate(PICKUP_BEFORE_MIDNIGHT_MS);
-  const branches = useQuery(api.pos.retail.branches, {});
   const [chosen, setChosen] = useState<Id<"branches">>();
-  const selected = branches?.find(branch => branch.branchId === (orderBranchId ?? chosen ?? preferredBranchId)) ?? (!orderBranchId ? branches?.[0] : undefined);
+  const selected = branches.find(branch => branch.branchId === (orderBranchId ?? chosen ?? preferredBranchId)) ?? (!orderBranchId ? branches[0] : undefined);
   const branchId = selected?.branchId;
   const [search, setSearch] = useState("");
   const query = useDeferredValue(search.trim());
@@ -54,7 +56,6 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
   const canCount = stockRoles.data?.receiver === true;
   const [recount, setRecount] = useState<RecountTarget & { attempt: number }>();
 
-  if (branches === undefined) return <p role="status" className="text-sm text-muted-foreground">{t("retail.loadingBranches")}</p>;
   if (!selected) return <p role="status" className="text-sm text-muted-foreground">{orderBranchId ? t("retail.orderBranchUnavailable") : t("retail.noBranch")}</p>;
 
   return (

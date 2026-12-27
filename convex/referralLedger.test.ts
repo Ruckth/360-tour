@@ -11,6 +11,7 @@ import { PROGRAMME_DEFAULTS, commissionFor, type ProgrammeSettings } from './sha
 import { DAY_MS, resortMidnight } from './shared/time';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner } from './testing/staff.test-support';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const START = Date.parse('2026-11-07T10:00:00Z');
@@ -721,7 +722,7 @@ describe('till orders', () => {
     await s.admin.mutation(api.pos.commands.attach.attach, { orderId, appointmentId: visits[1] });
     await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'SPA100' });
     const view = (await s.admin.query(api.pos.orders.getOrder, { orderId }))!;
-    await s.admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+    await takePayment(s.admin, {
       orderId, idempotencyKey: `pay:${orderId}`, expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders: [{ method: 'cash', amount: view.totals.due }],
     });
     const credit = () => s.t.run(async ctx => (await ctx.db.query('affiliateCredits').withIndex('by_sourceKey', q => q.eq('sourceKey', `order:${orderId}`)).unique())!);

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { conciergeReplyOutcome } from '../../convex/concierge/outcome';
 import { asksForStaff } from '../../convex/messaging/staffRequests';
 import { asksAboutCoupon, hasUnverifiedOfferClaim, mentionsCoupon } from '../../convex/shared/chatCouponCopy';
-import { capabilityReply, detectReplyLocale, getResortRealityDisclosure, hasTransactionCompletionClaim } from '../../convex/shared/conciergeCopy';
+import { hasTransactionCompletionClaim } from '../../convex/shared/completionClaim';
+import { capabilityReply, detectReplyLocale, getResortRealityDisclosure } from '../../convex/shared/conciergeCopy';
 import { carriesOutCancellation, confirmsBooking, confirmsCancellation, isCancellationRequest, isGuestConfirmation, isRealityQuestion } from '../../convex/shared/guestIntent';
 
 describe('a yes', () => {

@@ -10,6 +10,7 @@ import { guestLocaleOf } from './private/bookingWrites';
 import { resolveCommerceSettings } from '../commerce/model';
 import { writeBooking } from './private/money';
 import { markOrderTransferSent, startOrderTransfer } from '../pos/private/onlinePayment';
+import { takePayment } from '../testing/takePayment.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const start = Date.parse('2026-11-14T03:00:00Z');
@@ -58,7 +59,7 @@ async function setup() {
     return view.checkId;
   };
   // Every seeded deployment (prod included) runs its tills in payment attempts.
-  const attemptsMode = () => t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' }));
+  const attemptsMode = () => t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null) }));
   /** The stay's paid total equals its recorded ledger rows. */
   const ledgerTotal = (bookingId: Id<'bookings'>) => t.run(async ctx => (await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).collect())
     .filter(row => row.status === 'recorded').reduce((sum, row) => sum + row.amount, 0));
@@ -216,7 +217,7 @@ describe('guest bank transfer', () => {
     expect(await ledgerTotal(bookingId)).toBe(2_167_500);
     const order = await get(orderId);
     expect(order).toMatchObject({ status: 'draft' });
-    await expect(owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+    await expect(takePayment(owner, {
       orderId, idempotencyKey: 'pay-paid-stay', expectedDue: order.total, expectedRevision: order.revision, tenders: [{ method: 'cash', amount: order.total }],
     })).rejects.toThrow('paid since it was added');
     expect(await t.run(ctx => ctx.db.query('orderPayments').collect())).toEqual([]);

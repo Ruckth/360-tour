@@ -10,6 +10,7 @@ import type { Id } from './_generated/dataModel';
 import { STALE_APPOINTMENT, boundedIntegrityRows, createAppointmentRecord, localDateTimeUtc } from './services/model';
 import { canCorrectAppointmentTime, canReschedule } from './shared/appointmentWindow';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const at = (date: string, time = '10:00') => localDateTimeUtc(date, time);
@@ -75,7 +76,7 @@ describe('admin appointment corrections', () => {
     const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId: ended });
     const order = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
     expect(order.order.due).toBe(120000);
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, expectedRevision: order.order.revision, expectedDue: 120000, idempotencyKey: 'completed-unpaid-collect', tenders: [{ method: 'cash', amount: 120000 }] });
+    await takePayment(admin, { orderId, expectedRevision: order.order.revision, expectedDue: 120000, idempotencyKey: 'completed-unpaid-collect', tenders: [{ method: 'cash', amount: 120000 }] });
     expect(await get(ended)).toMatchObject({ status: 'completed', paymentStatus: 'paid', amountPaid: 120000 });
   });
 
@@ -120,7 +121,7 @@ describe('admin appointment corrections', () => {
     const id = await book();
     const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId: id });
     const view = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
-    await admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, expectedRevision: view.order.revision, expectedDue: 120000, idempotencyKey: 'historical-receipt-001', tenders: [{ method: 'cash', amount: 120000 }] });
+    await takePayment(admin, { orderId, expectedRevision: view.order.revision, expectedDue: 120000, idempotencyKey: 'historical-receipt-001', tenders: [{ method: 'cash', amount: 120000 }] });
     const readFinancialFacts = () => t.run(async ctx => ({
       order: await ctx.db.get(orderId), lines: await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(100),
       payments: await ctx.db.query('orderPayments').take(100)

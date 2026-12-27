@@ -253,12 +253,15 @@ describe('guest data', () => {
 	it('prices open bills per currency and never totals across currencies', async () => {
 		const { t, nicha, somchai, a } = await twoGuests();
 		await t.run(async ctx => {
+			// Products are on sale: a bill with one is priced only while Checkout would take payment for it.
+			await ctx.db.insert('commerceSettings', { key: 'default', ...commerceSettings, saleSwitches: { ...commerceSettings.saleSwitches, products: 'everyone' } });
 			const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
 			const productId = await ctx.db.insert('products', { categoryId, name: 'Spa oil', status: 'active', vatProfile: 'standard', options: [], minPrice: 50000, maxPrice: 50000, variantCount: 1, sort: 0, revision: 0 });
 			const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Spa oil', price: 50000, status: 'active', revision: 0 });
 			for (const [currency, amount] of [['USD', 12000], ['THB', 50000]] as const) {
 				const orderId = await insertFixture(ctx, 'orders', { customerId: a, status: 'draft', hasItems: true, itemCount: 1, total: amount, due: amount, currency, revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
-				await insertFixture(ctx, 'orderLines', { orderId, kind: 'product', name: 'Spa oil', qty: 1, unitPrice: amount, catalogUnitPrice: amount, variantId, currency, createdAt: 1 });
+				// Products sell in baht; a bill in another currency holds typed-in extras.
+				await insertFixture(ctx, 'orderLines', { orderId, name: 'Spa oil', qty: 1, unitPrice: amount, currency, createdAt: 1, ...(currency === 'THB' ? { kind: 'product', catalogUnitPrice: amount, variantId } : { kind: 'extra' }) });
 			}
 		});
 		const result = await nicha.query(api.pos.guestAccount.bills, { today: today() });

@@ -72,7 +72,7 @@ async function couponSeed(): Promise<OrderId | null> {
   const applied = await actions.applyOrderCoupon({ orderId, slug: "q1" });
   if (scenario === "coupon-problem") await actions.removeLine({ lineId: massage });
   if (scenario === "coupon-paid") {
-    await actions.settleOrder({ orderId, expectedRevision: applied.revision, expectedDue: 225000 - applied.discount, idempotencyKey: "browser-pay-coupon", tenders: [{ method: "card", amount: 225000 - applied.discount }] });
+    await actions.takePayment({ orderId, expectedRevision: applied.revision, expectedDue: 225000 - applied.discount, idempotencyKey: "browser-pay-coupon", tenders: [{ method: "card", amount: 225000 - applied.discount }] });
   }
   return orderId;
 }
@@ -103,13 +103,13 @@ async function seed() {
     ({ orderId } = await actions.addItem({ item: service(2) }));
     await actions.linkCustomer({ orderId, customerId: "fxcust000002" as Id<"customers"> });
     if (scenario === "unscheduled-paid") {
-      await actions.settleOrder({ orderId, expectedRevision: 2, expectedDue: 160000, expectedCustomerRevision: 0, idempotencyKey: "browser-pay-unscheduled", tenders: [{ method: "cash", amount: 160000 }] });
+      await actions.takePayment({ orderId, expectedRevision: 2, expectedDue: 160000, expectedCustomerRevision: 0, idempotencyKey: "browser-pay-unscheduled", tenders: [{ method: "cash", amount: 160000 }] });
     }
     return orderId;
   }
   if (params.get("scenario") === "history") {
     ({ orderId } = await actions.addItem({ item: { kind: "extra", name: "Original tea", price: 10000 } }));
-    await actions.settleOrder({ orderId, expectedRevision: 1, expectedDue: 10000, idempotencyKey: "browser-pay-history", tenders: [{ method: "card", amount: 10000 }] });
+    await actions.takePayment({ orderId, expectedRevision: 1, expectedDue: 10000, idempotencyKey: "browser-pay-history", tenders: [{ method: "card", amount: 10000 }] });
     for (let i = 0; i < 26; i++) await actions.amendOrderPayment({ orderId, expectedCorrectionRevision: i, idempotencyKey: `browser-correction-${i}`, reason: `Tender correction ${i + 1}`, tenders: [{ method: i % 2 ? "transfer" : "cash", amount: 10000 }] });
     return orderId;
   }

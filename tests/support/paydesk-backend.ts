@@ -6,7 +6,6 @@ import { makeFunctionReference, type FunctionArgs, type FunctionReference, type 
 import schema from "../../convex/schema";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import type { CommerceAccess } from "@/components/checkout/types";
 import { deviceKey, randomKey } from "@/components/checkout/pay-desk";
 import { track } from "./checkout-act";
 import { createTestConvex } from "./convex-client";
@@ -20,7 +19,7 @@ import { createTestConvex } from "./convex-client";
  */
 
 type Role = "manager" | "cashier";
-export async function createPayDeskBackend(options: { mode?: "direct" | "attempts"; paused?: boolean; role?: Role; email?: string; liveAccess?: boolean; cutover?: { revision: number } } = {}) {
+export async function createPayDeskBackend(options: { role?: Role; email?: string; newDevice?: boolean } = {}) {
   const t = convexTest(schema, import.meta.glob("../../convex/**/*.ts"));
   let staff = { role: options.role ?? "manager", email: options.email ?? "ploy@example.com" };
   const identity = () => ({ emailVerified: true, email: staff.email, tokenIdentifier: `https://test.clerk.dev|${staff.email}` });
@@ -33,11 +32,7 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     });
   }
   await grant();
-  const settingsId = await t.run((ctx) => ctx.db.insert("commerceSettings", {
-    key: "default", ...resolveCommerceSettings(null), paymentsMode: options.mode ?? "attempts",
-    ...(options.paused ? { cutover: { pausedAt: Date.now(), actor: "owner" } } : {}),
-    ...(options.cutover ? { cutover: { pausedAt: Date.now() - 60_000, activatedAt: Date.now(), actor: "owner", revision: options.cutover.revision } } : {}),
-  }));
+  await t.run((ctx) => ctx.db.insert("commerceSettings", { key: "default", ...resolveCommerceSettings(null) }));
 
   const lose = new Set<string>();
   const first = new Map<string, (args: unknown) => Promise<unknown>>();
@@ -55,25 +50,16 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     })()),
   });
   const refresh = convex.refresh;
-  let access: CommerceAccess = {
-    settingsRevision: 0, switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" },
-    canSell: { products: false, vouchers: false, sessionPackages: false, mixedPackages: false },
-    paymentsMode: options.mode ?? "attempts", paused: Boolean(options.paused), tillReady: true,
-  };
-  // liveAccess: the cutover lane's reader and acknowledgement, exactly as the live checkout wires them.
-  // Otherwise: this page loaded on an acknowledged till, as the cutover reader leaves it.
-  const revision = options.cutover?.revision ?? 0;
-  /** A browser's till, admitted by the cutover's own acknowledgement (this browser's by default). */
+  /** A browser's till, as opening Checkout on it makes one (this browser's by default). */
   async function acknowledgedTill(key = deviceKey()) {
-    const { tillId } = await t.withIdentity(identity()).mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: key, loadedMode: "attempts", loadedRevision: revision });
+    const { tillId } = await t.withIdentity(identity()).mutation(api.commerce.tills.acknowledge, { deviceKey: key });
     return tillId;
   }
-  if (!options.liveAccess && (options.mode ?? "attempts") === "attempts") localStorage.setItem("checkout.tillId", await acknowledgedTill());
-  if (!options.liveAccess) convex.override(api.commerce.settings.getAccess, () => ({ ...access, cutoverRevision: access.paymentsMode === "attempts" ? revision : null }) as never);
-  const backend = convex;
+  // This browser took payment here before, unless the page opens on a new device.
+  if (!options.newDevice) localStorage.setItem("checkout.tillId", await acknowledgedTill());
 
   const as = () => t.withIdentity(identity());
-  return Object.assign(backend, {
+  return Object.assign(convex, {
     t,
     calls,
     refresh,
@@ -98,11 +84,6 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
       await grant();
       await refresh();
     },
-    async setAccess(patch: Partial<CommerceAccess>) {
-      access = { ...access, ...patch };
-      await t.run((ctx) => ctx.db.patch(settingsId, { paymentsMode: access.paymentsMode }));
-      await refresh();
-    },
     /** Another till's request on the same database, as its own staff member. */
     otherTill(email: string) {
       return {
@@ -120,11 +101,11 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     async payments() {
       return t.run((ctx) => ctx.db.query("orderPayments").take(20));
     },
-    /** Another browser's till that acknowledged the new panel: its tab and the load it starts attempts under. */
+    /** Another browser's till: its tab and the load it starts attempts under. */
     async otherAcknowledgedTill() {
       const key = randomKey();
       const tillId = await acknowledgedTill(key);
-      return { tillId, tabKey: randomKey(), load: { tillId, deviceKey: key, loadedMode: "attempts" as const, loadedRevision: revision } };
+      return { tillId, tabKey: randomKey(), load: { tillId, deviceKey: key } };
     },
     async tills() {
       return t.run((ctx) => ctx.db.query("tills").take(5));

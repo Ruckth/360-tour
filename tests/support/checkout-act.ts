@@ -1,5 +1,7 @@
 import { act as reactAct } from "react";
 const pending = new Set<Promise<unknown>>();
+// Taken before a test fakes the timers.
+const nextTask = setImmediate;
 export function track<T>(promise: Promise<T>): Promise<T> {
   pending.add(promise);
   void promise.finally(() => pending.delete(promise)).catch(() => undefined);
@@ -13,6 +15,8 @@ export async function act(callback: () => unknown | Promise<unknown>) {
   while (pending.size)
     await reactAct(async () => {
       await Promise.allSettled([...pending]);
+      // As with the real client, whoever waited for the write hears of it before React draws what it changed.
+      await new Promise((resolve) => nextTask(resolve));
     });
 }
 

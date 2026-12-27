@@ -17,9 +17,8 @@ import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000;
 const resortDay = (days = 0) => resortTodayIso(Date.now() + days * DAY);
-const { saleSwitches, paymentsMode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
+const { saleSwitches, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
 void saleSwitches;
-void paymentsMode;
 const COMPANY_WIDE = 'Customers is open to company-wide staff only until customers have branches.';
 const NOT_THEIRS = 'This row isn\'t on this customer any more';
 

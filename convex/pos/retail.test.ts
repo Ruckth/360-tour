@@ -29,15 +29,15 @@ async function stockFixture(initialQuantity: number, lotExpiry?: number) {
     const productId = await ctx.db.insert('products', { categoryId, name: 'Travel pouch', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 1, sort: 0, revision: 0 });
     const variantId = await ctx.db.insert('productVariants', { productId, label: 'Blue', sku: 'POUCH', normalizedSku: 'pouch', productName: 'Travel pouch', productStatus: 'active', searchText: 'Travel pouch Blue POUCH', price: 30000, status: 'active', optionValueIds: [], revision: 0 });
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     if (lotExpiry) await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: Date.now() });
     const lotReceipt = lotExpiry ? { code: '2026-A', expiresAt: lotExpiry } : undefined;
     await writeStockMovement(ctx, { branchId: primary, variantId, delta: 12, kind: 'opening', actor: 'seed', sourceKey: 'primary-opening', lotReceipt });
     if (initialQuantity) await writeStockMovement(ctx, { branchId, variantId, delta: initialQuantity, kind: 'opening', actor: 'seed', sourceKey: 'sales-opening', lotReceipt });
     return { primary, branchId, variantId };
   });
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+  const load = { tillId, deviceKey };
   return { t, owner, ...data, tillId, load };
 }
 

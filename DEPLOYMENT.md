@@ -12,9 +12,13 @@ This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel 
 
 ## First checkout
 
-For a new resort, before granting the first owner, call the internal `maintenance/seed:seedAll` mutation on the selected empty deployment with `scenario: "new-resort"` and `primaryBranch: { name, slug, issuer: { legalName, taxId, branchCode, address } }`. Use the receipt issuer’s actual details. The transaction creates the active primary branch and enables payment attempts. Each till registers on its first load. The proprietor can then enable the desired sale types in Checkout rules. Local and Preview sample resorts also start with payment attempts.
+For a new resort, before granting the first owner, call the internal `maintenance/seed:seedAll` mutation on the selected empty deployment with `scenario: "new-resort"` and `primaryBranch: { name, slug, issuer: { legalName, taxId, branchCode, address } }`. Use the receipt issuer’s actual details. The transaction creates the active primary branch. A browser becomes a till the first time it opens Checkout. The proprietor can then enable the desired sale types in Checkout rules.
 
-Existing installations keep their stored payment mode. To move a direct checkout, use Checkout rules to pause, reconcile open tills, activate payment attempts and reload each till. Existing receipts and payment retries remain available.
+Checkout has one way to take payment (`paymentAttempts`). A deployment that ran the version with a payment mode keeps three unread fields on its `commerceSettings` row (`paymentsMode`, `cutover`, `cutoverStartedAt`) and on its tills (`paymentRollout.acknowledged`, `paymentRollout.panels`); the schema still accepts them. Before deploying over such a version:
+
+1. The stored mode must be `attempts`, and no pay panel of the older way may be open: `directPaymentPanels` has no rows and no order holds `directPanel`. The schema has neither any more. A deployment is refused, with nothing changed, while an order still holds `directPanel`; a leftover `directPaymentPanels` row is only never read again, so finish or release it in the old version first.
+2. Deploy while no till is taking a payment. A Checkout page opened before the deployment asks for a reload; a payment it had already started can still be recorded.
+3. Once you are sure you will not go back, run `bun run convex run maintenance/paymentRollout:clear` on that deployment. It answers how many rows it cleared. While `next` is not null, run it again with that value (`'{"cursor":"<next>"}'`). Another full run answers `{"settings":0,"tills":0,"next":null}`. Until you run it, the previous version can be deployed again; afterwards it can't, because it needs the stored mode. The three fields can then leave the schema.
 
 ## Importing stock SKUs
 

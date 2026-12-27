@@ -119,7 +119,7 @@ export function cannedCheckout(
 }
 
 // ─── Commerce design states ───────────────────────────────────────────────────────────────────
-// The cutover's access and History for every Release 1 kind, as Convex answers them. Amounts are
+// Access and History for every Release 1 kind, as Convex answers them. Amounts are
 // the plan's own examples (v27), written out, never calculated here. Without a commerce state every
 // sale switch is Off and payments are direct, exactly as today's checkout.
 
@@ -137,10 +137,8 @@ const access = (switches: SaleSwitches, role: "manager" | "cashier") => ({
   settingsRevision: switches === OFF ? 0 : 3,
   switches,
   canSell: { products: can(switches.products, role), vouchers: can(switches.vouchers, role), sessionPackages: can(switches.sessionPackages, role), mixedPackages: can(switches.mixedPackages, role) },
-  paymentsMode: switches === OFF ? "direct" : "attempts",
-  paused: false,
-  tillReady: true,
-  cutoverRevision: null,
+  branches: [],
+  till: { tillId: fx<"tills">("tilldesk"), retired: false },
 });
 /** A package's sessions (a grant): units before and after, paid and goodwill apart, and an extension past `expiresAt`. */
 const grantHistory = (packageName: string, extendedTo: number): HistoryEntry[] => [

@@ -5,9 +5,9 @@ import { insertFixture } from './testing/completeFixture.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { FunctionArgs } from 'convex/server';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { takePayment, type Sale } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const weekdays = [0, 1, 2, 3, 4, 5, 6];
@@ -39,10 +39,10 @@ async function setup() {
 		return { propertyId, bookingId };
 	});
 	const order = (orderId: Id<'orders'>) => admin.query(api.pos.orders.getOrder, { orderId }).then((view) => view!);
-	/** settleOrder with the order and customer revisions the cashier is looking at now. */
-	const settle = async (args: Omit<FunctionArgs<typeof api.pos.commands.settleOrder.settleOrder>, 'expectedRevision'>) => {
+	/** A payment with the order and customer revisions the cashier is looking at now. */
+	const settle = async (args: Omit<Sale, 'expectedRevision'>) => {
 		const view = await order(args.orderId);
-		return admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...reviewedCustomer(view), ...args, expectedRevision: view.order.revision });
+		return takePayment(admin, { ...reviewedCustomer(view), ...args, expectedRevision: view.order.revision });
 	};
 	const appointment = (overrides: Record<string, unknown> = {}) => {
 		const start = Date.now() + 3_600_000;
@@ -428,9 +428,9 @@ describe('customers', () => {
 		await admin.mutation(api.pos.customers.updateCustomer, { customerId: bob, name: 'Robert' });
 		const args = { orderId, idempotencyKey: 'attempt-0001', expectedDue: 10000, tenders: [{ method: 'card' as const, amount: 10000 }] };
 		// The identity edit is caught by the customer revision the cashier reviewed (no order scan needed).
-		await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, expectedRevision: reviewed, expectedCustomerRevision: reviewedCustomerRevision })).rejects.toThrow('The customer changed');
-		await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, expectedRevision: reviewed })).rejects.toThrow('The customer changed');
-		await admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: (await order(orderId)).order.revision, expectedCustomerRevision: reviewedCustomerRevision + 1 });
+		await expect(takePayment(admin, { ...args, expectedRevision: reviewed, expectedCustomerRevision: reviewedCustomerRevision })).rejects.toThrow('The customer changed');
+		await expect(takePayment(admin, { ...args, expectedRevision: reviewed })).rejects.toThrow('Review the current payer and attendees before taking payment.');
+		await takePayment(admin, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: (await order(orderId)).order.revision, expectedCustomerRevision: reviewedCustomerRevision + 1 });
 	});
 
 	it('freezes the receipt customer at payment, whatever happens to the profile later', async () => {
@@ -739,13 +739,16 @@ describe('settlement', () => {
 		const { orderId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
 		const args = { orderId, idempotencyKey: 'attempt-0001', expectedDue: 120000, tenders: [{ method: 'cash' as const, amount: 120000, received: 150000 }] };
 		const revision = (await order(orderId)).order.revision;
-		const [first, retry] = await Promise.all([
-			admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, expectedRevision: revision }),
-			admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, expectedRevision: revision })
+		// Two presses at once: one takes the money, the other finds that part sent already and takes nothing.
+		const pressed = await Promise.allSettled([
+			takePayment(admin, { ...args, expectedRevision: revision }),
+			takePayment(admin, { ...args, expectedRevision: revision })
 		]);
-		expect([first, retry]).toEqual(expect.arrayContaining([{ receiptNumber: 1, replayed: false }, { receiptNumber: 1, replayed: true }]));
+		expect(pressed.map((press) => press.status === 'fulfilled' ? press.value : (press.reason as Error).message).sort()).toEqual(
+			[{ receiptNumber: 1, replayed: false }, 'The part was not instructed: check_previous'].sort());
+		expect(await takePayment(admin, { ...args, expectedRevision: revision })).toEqual({ receiptNumber: 1, replayed: true });
 		expect(await t.run((ctx) => ctx.db.query('orderPayments').collect())).toHaveLength(1);
-		await expect(settle({ ...args, idempotencyKey: 'attempt-0002' })).rejects.toThrow('already paid');
+		await expect(settle({ ...args, idempotencyKey: 'attempt-0002' })).rejects.toThrow('This order is already closed.');
 		expect((await order(orderId)).order.status).toBe('paid');
 	});
 
@@ -755,8 +758,8 @@ describe('settlement', () => {
 		const settle = (tenders: Array<{ method: 'cash' | 'promptpay' | 'card' | 'transfer'; amount: number }>, expectedDue = 120000) =>
 			settleWith({ orderId, idempotencyKey: `attempt-${Math.random()}`, expectedDue, tenders });
 		await expect(settle([{ method: 'cash', amount: 50000 }, { method: 'promptpay', amount: 60000 }])).rejects.toThrow('Payments add up to 1100');
-		await expect(settle([300, 300, 300, 300].map((amount) => ({ method: 'card' as const, amount })))).rejects.toThrow('at most 3');
-		await expect(settle([{ method: 'card', amount: 100000 }], 1000)).rejects.toThrow('The order changed');
+		await expect(settle([300, 300, 300, 300].map((amount) => ({ method: 'card' as const, amount })))).rejects.toThrow('payment_limit');
+		await expect(settle([{ method: 'card', amount: 100000 }], 100000)).rejects.toThrow('The order changed');
 		await expect(settle([{ method: 'cash', amount: 50000 }, { method: 'promptpay', amount: 70000 }])).resolves.toMatchObject({ receiptNumber: 1 });
 	});
 
@@ -767,8 +770,8 @@ describe('settlement', () => {
 		const reviewed = (await order(orderId)).order.revision;
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: bob });
 		const args = { orderId, expectedDue: 10000, tenders: [{ method: 'card' as const, amount: 10000 }] };
-		await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, idempotencyKey: 'attempt-0001', expectedRevision: reviewed, expectedCustomerRevision: 0 })).rejects.toThrow('The order changed');
-		await admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: (await order(orderId)).order.revision, expectedCustomerRevision: 0 });
+		await expect(takePayment(admin, { ...args, idempotencyKey: 'attempt-0001', expectedRevision: reviewed, expectedCustomerRevision: 0 })).rejects.toThrow('The order changed');
+		await takePayment(admin, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: (await order(orderId)).order.revision, expectedCustomerRevision: 0 });
 	});
 
 	it('refuses a payment for an order that changed at the same total (C4-06)', async () => {
@@ -781,11 +784,11 @@ describe('settlement', () => {
 		await admin.mutation(api.pos.commands.removeLine.removeLine, { lineId });
 		await admin.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'service', serviceId: other } });
 		const args = { orderId, expectedDue: 120000, tenders: [{ method: 'card' as const, amount: 120000 }] };
-		await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, idempotencyKey: 'attempt-0001', expectedRevision: reviewed })).rejects.toThrow('The order changed');
+		await expect(takePayment(admin, { ...args, idempotencyKey: 'attempt-0001', expectedRevision: reviewed })).rejects.toThrow('The order changed');
 		const current = (await order(orderId)).order.revision;
-		await admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: current });
+		await takePayment(admin, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: current });
 		// A retry of the successful attempt still replays, whatever revision it carries.
-		expect(await admin.mutation(api.pos.commands.settleOrder.settleOrder, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: current })).toMatchObject({ replayed: true });
+		expect(await takePayment(admin, { ...args, idempotencyKey: 'attempt-0002', expectedRevision: current })).toMatchObject({ replayed: true });
 	});
 
 	it('numbers receipts in sequence apart from order numbers, and keeps both after a void', async () => {
@@ -976,7 +979,7 @@ describe('order rows', () => {
 		const { admin, settle, extra } = await setup();
 		const { orderId } = await extra(undefined, 9000);
 		const revision = (await admin.query(api.pos.orders.getOrder, { orderId }))!.order.revision;
-		await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		await expect(takePayment(admin, {
 			orderId, idempotencyKey: 'attempt-0001', expectedDue: 9000, expectedRevision: revision,
 			tenders: [{ method: 'cash', amount: 4500.4 }, { method: 'card', amount: 4499.6 }]
 		})).rejects.toThrow('baht amount with at most 2 decimal places');
@@ -1024,7 +1027,7 @@ describe('access', () => {
 				() => caller.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId }),
 				() => caller.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }),
 				() => caller.mutation(api.pos.commands.clearOrder.clearOrder, { orderId }),
-				() => caller.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'attempt-0001', expectedDue: 10000, expectedRevision: 1, tenders: [{ method: 'cash', amount: 10000 }] }),
+				() => takePayment(caller, { orderId, idempotencyKey: 'attempt-0001', expectedDue: 10000, expectedRevision: 1, tenders: [{ method: 'cash', amount: 10000 }] }),
 				() => caller.mutation(api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'x' }),
 				() => caller.query(api.pos.customers.searchCustomers, { query: 'Bob' }),
 				() => caller.query(api.pos.customers.getCustomer, { customerId }),

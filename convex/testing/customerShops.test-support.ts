@@ -33,11 +33,11 @@ export async function shop(seed: number, modules: Record<string, () => Promise<u
   const base = await visitWorld(modules);
   const { t, owner } = base;
   await t.run(ctx => ctx.db.insert('commerceSettings', {
-    key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts',
+    key: 'default', ...resolveCommerceSettings(null),
     saleSwitches: { products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off', memberships: 'everyone' },
   }));
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: DEVICE, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey: DEVICE, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey: DEVICE });
+  const load = { tillId, deviceKey: DEVICE };
   const commands = api.pos.commands;
   const doc = <T extends 'orders' | 'bookings' | 'appointments' | 'customers'>(id: Id<T>) => t.run(ctx => ctx.db.get(id));
   const view = async (orderId: Id<'orders'>) => (await owner.query(api.pos.orders.getOrder, { orderId }))!;

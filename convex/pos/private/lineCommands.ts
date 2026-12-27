@@ -1,5 +1,4 @@
 import { scheduleOrderCommission } from '../../services/model';
-import { assertStayRowsRemovable } from './directPanels';
 import { assertNoActivePayment } from './paymentAttempt';
 import { assertHandoverEditable } from './handoverCustody';
 import { assertExistingMoneyFlow } from './returnGuards';
@@ -317,7 +316,6 @@ export async function executeUpdateSourceLine(ctx: MutationCtx, args: Infer<type
 		const at = Date.now();
 		if (issue.kind === 'settled' || issue.kind === 'gone') {
 			assertNoActivePayment(order);
-			await assertStayRowsRemovable(ctx, order._id, [line]);
 			await ctx.db.delete(line._id);
 			await ctx.db.insert('orderAudit', { orderId: order._id, lineId: line._id, at, actor: admin.email, kind: 'source_removed', fromPrice: line.unitPrice, note: `${line.name}: ${issue.message}` });
 			await refreshOrder(ctx, order._id);

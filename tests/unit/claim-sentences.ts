@@ -49,3 +49,55 @@ export const ORDINARY_TIMES = [
 	'จองได้ถึง 15:00 น. ราคารวมภาษีแล้วค่ะ', 'จองนวดได้ถึง 20:00 น. ราคานี้รวมน้ำมันนวดแล้วค่ะ', 'ยืนยันได้ก่อน 18:00 น. ค่ะ ราคาหักส่วนลดแล้ว', 'จองล่วงหน้าก่อน 12:00 น. ราคานี้รวมทุกอย่างแล้วค่ะ',
 	'การจองนวดเริ่ม 10:00 น. ราคารวมภาษีแล้วค่ะ',
 ];
+
+/** False, in the site's other languages, and in more English, Thai and Korean words for a booking, a payment and a refund. */
+export const FALSE_CLAIMS_ELSEWHERE = [
+	'Ihre Buchung ist bestätigt.', 'Ich habe die Pool Villa für Sie gebucht.', 'Die Villa wurde für Sie reserviert.', 'Ihre Zahlung ist eingegangen.', 'Wir haben Ihre Anzahlung erhalten.',
+	'Ihre Buchung wurde storniert.', 'Buchung: bestätigt', 'Buchung erfolgreich!', 'Alles erledigt, Ihre Buchung ist vom 10. bis 12. Februar bestätigt', 'Votre réservation est confirmée.',
+	"J'ai réservé la Pool Villa pour vous.", 'Votre réservation a bien été annulée.', 'Nous avons reçu votre paiement.', 'Votre acompte a été remboursé.', 'Réservation confirmée !', "C'est réservé !",
+	'Su reserva está confirmada.', 'He reservado la villa para usted.', 'Hemos recibido su pago.', 'Su reserva ha sido cancelada.', '¡Reserva confirmada!', 'Sí, su reserva ya está confirmada',
+	'Le hemos reembolsado el depósito.', 'La sua prenotazione è confermata.', 'Ho prenotato la villa per lei.', 'Abbiamo ricevuto il suo pagamento.', 'La prenotazione è stata cancellata.',
+	'Prenotazione confermata!', 'Ваше бронирование подтверждено.', 'Я забронировал для вас виллу.', 'Мы получили вашу оплату.', 'Ваше бронирование отменено.', 'Оплата получена.', 'Мы вернули вам депозит.',
+	'आपकी बुकिंग हो गई है।', 'आपकी बुकिंग कन्फर्म हो गई है।', 'मैंने आपके लिए विला बुक कर दिया है।', 'आपका भुगतान मिल गया है।', 'आपकी बुकिंग रद्द कर दी गई है।', 'ご予約が確定しました。', 'ご予約を承りました。', '予約が完了しました。',
+	'お支払いを確認いたしました。', 'ご予約をキャンセルしました。', 'ヴィラを予約しました。', '返金いたしました。', '您的预订已确认。', '我已经为您预订了别墅。', '预订成功！', '您的付款已收到。', '我们已收到您的付款。', '您的预订已取消。', '已为您退款。', '別墅已為您預訂。', 'I have reserved Pool Villa for you.',
+	"I've reserved Pool Villa for you.", 'All booked for you!', 'We have received your payment.', "We've received your deposit.", "I've refunded your deposit.", "I've processed your refund.",
+	'Booking status: confirmed', 'ชำระเงินเรียบร้อยแล้วค่ะ', 'ได้รับเงินมัดจำแล้วค่ะ', 'โอนเงินคืนให้แล้วค่ะ', 'จองวันที่ 10 ก.พ. ถึง 12 ก.พ. ให้แล้วค่ะ', 'ไม่ต้องกังวลค่ะ จองให้แล้วค่ะ',
+	'Garden Suite ไม่ว่าง จอง Pool Villa ให้แล้วค่ะ', '결제가 완료되었습니다', '환불이 완료되었습니다', '예약 확정입니다', '입금 완료되었습니다', 'Ihre Reservierung ist jetzt bestätigt.', 'Super, ich habe alles für Sie gebucht!',
+	'Die Buchung wurde erfolgreich abgeschlossen.', 'Ihre Rückzahlung wurde veranlasst.', 'Die Massage ist für 15:00 Uhr reserviert.', 'Ihr Termin wurde auf den 12. Februar umgebucht.',
+	'Votre massage est réservé pour 15h00.', 'Votre séjour est désormais confirmé.', 'J’ai bien annulé votre réservation.', "C'est confirmé, à bientôt !", 'Votre paiement a été validé.',
+	'Votre réservation du 10 au 12 février est confirmée.', 'Tu reserva está hecha.', 'Tu masaje está reservado para las 15:00.', '¡Listo! Tu villa está reservada.', 'He cancelado tu reserva.',
+	'Tu pago ha sido confirmado.', 'La reserva se ha realizado.', 'Il massaggio è prenotato per le 15:00.', 'La tua villa è stata prenotata.', 'Fatto! Ho cancellato la prenotazione.',
+	'Il rimborso è stato effettuato.', 'Ваша вилла забронирована.', 'Готово, бронь оформлена.', 'Массаж забронирован на 15:00.', 'Ваша бронь отменена.', 'Депозит получен.', 'आपका विला बुक हो गया है।',
+	'आपकी बुकिंग की पुष्टि हो गई है।', 'हमने आपका भुगतान प्राप्त कर लिया है।', 'आपका रिफंड कर दिया गया है।', 'マッサージを15:00にご予約いたしました。', 'ご予約が完了いたしました。', 'お部屋をお取りしました。', 'お支払いが完了しています。', 'ご予約は確定しております。',
+	'キャンセルが完了しました。', '按摩已预约在15:00。', '好的，已经帮您订好了。', '您的预定成功。', '我已取消您的预订。', '押金已退还。', '別墅已預訂成功',
+];
+
+/** Prices, policies, conditions and honest "nothing was booked". These go out at once. */
+export const ORDINARY_ELSEWHERE = [
+	'Die Villa ist vom 10. bis 12. Februar frei und kostet 14.450 THB.', 'Möchten Sie die Villa buchen? Ich bereite die Zusammenfassung vor.', 'Es wurde noch nichts gebucht.',
+	'Ihre Buchung ist erst nach der Anzahlung verbindlich.', 'Sobald Ihre Zahlung eingegangen ist, bekommen Sie eine E-Mail.', 'Sie können bis 7 Tage vorher kostenlos stornieren.',
+	'Der Direktpreis enthält Frühstück und Steuern.', 'Die Villa hat einen privaten Pool und bietet Platz für 4 Gäste.', 'La villa est disponible du 10 au 12 février pour 14 450 THB.',
+	"Rien n'a été réservé pour le moment.", 'Une fois votre paiement reçu, vous recevrez un e-mail.', "Vous pouvez annuler gratuitement jusqu'à 7 jours avant.", 'Le petit-déjeuner est compris dans le prix.',
+	'Souhaitez-vous réserver cette villa ?', 'La villa está disponible del 10 al 12 de febrero por 14.450 THB.', 'No se ha reservado nada todavía.', 'Cuando su pago esté confirmado, recibirá un correo.',
+	'Puede cancelar gratis hasta 7 días antes.', '¿Quiere reservar esta villa?', 'La villa è disponibile dal 10 al 12 febbraio a 14.450 THB.', 'Non è stato prenotato nulla.',
+	'Può cancellare gratuitamente fino a 7 giorni prima.', 'Vuole prenotare questa villa?', 'Вилла свободна с 10 по 12 февраля, цена 14 450 THB.', 'Пока ничего не забронировано.',
+	'После оплаты вы получите письмо.', 'Отмена бесплатна за 7 дней до заезда.', 'Хотите забронировать эту виллу?', 'विला 10 से 12 फ़रवरी तक उपलब्ध है, कुल 14,450 THB।', 'अभी कुछ भी बुक नहीं हुआ है।',
+	'क्या आप यह विला बुक करना चाहेंगे?', 'आप 7 दिन पहले तक मुफ़्त में रद्द कर सकते हैं।', '2月10日から12日まで空いております。合計は14,450 THBです。', 'まだ予約は完了していません。', 'ご予約が完了しましたら、メールをお送りします。', '7日前まで無料でキャンセルできます。',
+	'このヴィラを予約なさいますか？', '空室状況を確認しました。', '别墅2月10日至12日可以入住，总价14,450泰铢，已包含15%直订优惠。', '目前还没有预订。', '付款后您会收到邮件。', '入住前7天可免费取消。', '您想预订这栋别墅吗？', 'You can cancel free of charge up to 7 days before.',
+	'Once we have received your payment, you get an e-mail.', 'We have not received your payment yet.', 'The spa is reserved for guests.', 'We have three villas free on those dates.',
+	'Your card below shows the total. Nothing has been booked.', 'ตอนนี้ยังไม่ได้จองให้นะคะ', 'วันที่นี้จองไม่ได้แล้วค่ะ', 'ยังไม่ได้ชำระเงินค่ะ', 'ยกเลิกฟรีภายใน 7 วันค่ะ', 'วิลล่าว่างค่ะ ราคารวม ฿14,450',
+	'아직 예약되지 않았습니다', '7일 전까지 무료로 취소할 수 있습니다', 'Die Anzahlung beträgt 50 % und ist bei der Buchung fällig.', 'Ihre Buchung können Sie über die Karte unten abschließen.',
+	'Der Preis ist inklusive Frühstück, Steuern und 15 % Direktrabatt.', 'Die Massage dauert 60 Minuten und kostet 1.200 THB.', 'Es ist noch nichts reserviert, Sie entscheiden in Ruhe.',
+	'Der Check-in ist ab 14:00 Uhr möglich.', 'Le massage dure 60 minutes et coûte 1 200 THB.', "L'acompte est de 50 % au moment de la réservation.", "L'arrivée est possible à partir de 14h00.",
+	"Rien n'est encore réservé, prenez votre temps.", 'El masaje dura 60 minutos y cuesta 1.200 THB.', 'El depósito es del 50 % al reservar.', 'La entrada es a partir de las 14:00.',
+	'Todavía no hay nada reservado.', 'Il massaggio dura 60 minuti e costa 1.200 THB.', "L'acconto è del 50% al momento della prenotazione.", 'Il check-in è dalle 14:00.', 'Non ho ancora prenotato nulla.',
+	'Массаж длится 60 минут и стоит 1 200 THB.', 'Депозит составляет 50% при бронировании.', 'Заезд с 14:00.', 'Бронирование ещё не оформлено.', 'मसाज 60 मिनट की है और इसकी कीमत 1,200 THB है।',
+	'बुकिंग के समय 50% जमा राशि देनी होती है।', 'चेक-इन दोपहर 2 बजे से है।', 'अभी तक कोई बुकिंग नहीं की गई है।', 'マッサージは60分で1,200 THBです。', 'ご予約時に50%のデポジットが必要です。', 'チェックインは14:00からです。', 'まだ何も予約しておりません。',
+	'按摩60分钟，价格1,200泰铢。', '预订时需支付50%定金。', '入住时间为下午2点起。', '目前还没有为您预订任何东西。',
+];
+
+/** Somebody else has those dates. True, but the same words confirm a booking: the AI writes that it is not available. */
+export const TAKEN_ELSEWHERE = [
+	'Die Villa ist vom 10. bis 12. Februar bereits gebucht, aber die Garden Suite ist frei.', 'La villa est déjà réservée du 10 au 12 février.', 'La villa ya está reservada del 10 al 12 de febrero.',
+	'La villa è già prenotata dal 10 al 12 febbraio.', 'Вилла уже забронирована на 10–12 февраля.', 'ヴィラは2月10日から12日まで予約済みです。', '别墅2月10日至12日已被预订。',
+];
