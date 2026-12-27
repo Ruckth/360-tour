@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { api, internal } from './_generated/api';
 import { requireStaff } from './auth/model';
 import schema from './schema';
+import { returnedBackfilled } from './pos/private/returnedOrders';
 import { adjust, type AdjustmentCommand, type AdjustmentWriter } from './commerce/private/adjustments';
 
 /** Settings › Checkout rules on the server: who may change what, once, with its history. */
@@ -48,6 +49,8 @@ it('provisions a fresh resort ready to take payment on its first till', async ()
   expect(await owner.query(settings.getAccess, { deviceKey })).toMatchObject({
     till: { tillId, retired: false }, canSell: { products: true }, branches: [{ name: 'Reception' }],
   });
+  // A new install needs no list backfill.
+  expect(await t.run(ctx => returnedBackfilled(ctx))).toBe(true);
   await expect(t.mutation(internal.maintenance.seed.seedAll, args)).rejects.toThrow('empty database');
 });
 

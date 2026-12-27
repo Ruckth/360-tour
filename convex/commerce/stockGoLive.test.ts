@@ -386,7 +386,7 @@ it('takes costs from opening stock at any branch and from purchase receipt lines
   const suspendedId = await fx.t.run(async ctx => {
     const branchId = await seedTestBranch(ctx, 'old-kiosk');
     await ctx.db.patch(branchId, { state: 'suspended' });
-    const movementId = await ctx.db.insert('stockMovements', {
+    const movementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId, variantId: fx.robeId, delta: 2, before: 0, after: 2, kind: 'opening', sourceKey: 'kiosk-opening', actor: 'seed', createdAt: 1,
     });
     await ctx.db.insert('stockOperations', {

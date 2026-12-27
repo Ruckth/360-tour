@@ -79,20 +79,32 @@ async function isLow(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'pro
 }
 
 /**
- * Items low on stock. No index holds "low", so up to 100 set reorder points are checked one by one (cleared ones are
- * passed over), stopping once more are low than a job shows. Past that, or past 200 rows, with too few low ones found
- * to say "9+", it is `unknown`, never a partial number. Null: none is low.
+ * Whether every reorder point of the branch carries its Low stock mark. Points written before the mark
+ * do not until `commerce/stockLowMarks:backfill` has run; until then the list checks every point.
+ */
+export async function lowStockMarked(ctx: QueryCtx, branchId: Id<'branches'>) {
+  return !await stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_low_and_variantId', q =>
+    q.eq('branchId', branchId).eq('low', undefined)).first());
+}
+
+/**
+ * Items low on stock. Up to 100 marked points (100 set reorder points of 200 rows before the branch is marked) are
+ * checked one by one, stopping once more are low than a job shows. Past that with too few low ones found to say "9+",
+ * it is `unknown`, never a partial number. Null: none is low.
  */
 async function lowStock(ctx: QueryCtx, branchId: Id<'branches'>) {
-  const rows = await stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
-    q.eq('branchId', branchId)).take(POINT_ROWS + 1));
-  const points = rows.slice(0, POINT_ROWS).flatMap(({ variantId, quantity }) => quantity === undefined ? [] : [{ variantId, quantity }]);
+  const marked = await lowStockMarked(ctx, branchId);
+  const limit = marked ? LOW_POINTS : POINT_ROWS;
+  const rows = await stockRead(ctx, () => (marked
+    ? ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_low_and_variantId', q => q.eq('branchId', branchId).eq('low', true))
+    : ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId))).take(limit + 1));
+  const points = rows.slice(0, limit).flatMap(({ variantId, quantity }) => quantity === undefined ? [] : [{ variantId, quantity }]);
   let low = 0;
   for (let at = 0; low < ROWS && at < Math.min(points.length, LOW_POINTS); at += POINT_BATCH) {
     const batch = points.slice(at, Math.min(at + POINT_BATCH, LOW_POINTS));
     low += (await Promise.all(batch.map(point => isLow(ctx, branchId, point.variantId, point.quantity)))).filter(Boolean).length;
   }
-  if (low < ROWS && (points.length > LOW_POINTS || rows.length > POINT_ROWS)) return { unknown: true as const };
+  if (low < ROWS && (points.length > LOW_POINTS || rows.length > limit)) return { unknown: true as const };
   return job(low) ?? null;
 }
 
