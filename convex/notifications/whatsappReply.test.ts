@@ -1,5 +1,5 @@
 // @vitest-environment edge-runtime
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import { spa } from '../testing/appointments.test-support';
 import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
@@ -8,6 +8,20 @@ import { both, onWhatsapp, whatsappResort, yes } from '../testing/whatsapp.test-
 /** A guest writes back to a booking message on WhatsApp: the answer to our flight question is for staff, anything else is the chat's. */
 beforeEach(openResort);
 afterEach(closeResort);
+
+/** An AI that answers everything it is asked, and what it was told. */
+const heard: string[] = [];
+function aiOn() {
+	heard.length = 0;
+	vi.stubEnv('AI_API_KEY', 'test-only');
+	const before = globalThis.fetch;
+	vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+		if (!String(url).endsWith('/chat/completions')) return await before(url, init);
+		const { messages } = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
+		heard.push(messages[0].content);
+		return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Happy to help. [[ANSWERED]]' }, finish_reason: 'stop' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+	});
+}
 
 type World = Pick<Awaited<ReturnType<typeof whatsappResort>>, 't' | 'admin'>;
 /** Each guest line: whether the AI is to answer it, and what staff read below it. */
@@ -20,6 +34,8 @@ const chat = async ({ t, admin }: World) => {
 	const lines = await t.query(internal.messaging.chat.getRecentMessages, { sessionId: session!._id, limit: 50 });
 	return {
 		seen,
+		/** Alerts to staff that went out or are about to. */
+		alerts: (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).filter((job) => job.name.includes('sendStaffAlert')).map((job) => (job.args[0] as { lastMessage: string }).lastMessage),
 		lines: [...page].reverse().filter((line) => line.role === 'user').map((line) => ({ says: line.content, to: events.find((event) => event.userMessageId === line._id)?.status === 'ignored' ? 'staff' : 'AI', about: line.about })),
 		/** What the AI is told of them. */
 		told: lines.filter((line) => line.about).map((line) => [line.content, line.about?.message]),
@@ -28,6 +44,7 @@ const chat = async ({ t, admin }: World) => {
 /** A stay whose "Before they fly" went out at 09:00 on day 3 and asked for the flight. */
 const asked = async () => {
 	const world = await whatsappResort();
+	aiOn();
 	await world.book({ status: 'confirmed', whatsappUpdates: yes });
 	await world.until(at(3, '09:00'));
 	expect(world.texts()).toEqual(['3 09:00 stay_trip_pickup_v1 en']);
@@ -38,32 +55,81 @@ const STAY = { name: 'Villa Sample', checkIn: day(10), checkOut: day(13) };
 const ABOUT = { message: 'trip', at: at(3, '09:00'), asked: 'flight', booking: STAY };
 
 describe('we asked for the flight', () => {
-	it('the answer goes to staff with the message, its time and the booking; the AI writes nothing', async () => {
+	it('the answer goes to staff with the usual alert, the message, its time and the booking; the AI writes nothing', async () => {
 		const world = await asked(), { says, until, words } = world;
 		await until(at(4, '11:00'));
 		await says('XX 123, 14:20');
-		expect(await chat(world)).toMatchObject({ seen: 'needs_staff', lines: [{ says: 'XX 123, 14:20', to: 'staff', about: ABOUT }] });
+		expect(await chat(world)).toMatchObject({ seen: 'needs_staff', alerts: ['XX 123, 14:20'], lines: [{ says: 'XX 123, 14:20', to: 'staff', about: ABOUT }] });
 		await until(at(4, '11:30'));
 		expect(words()).toEqual([]);
 	});
 
-	it('an answer in two lines goes to staff whole; what they write later is the chat’s again', async () => {
-		const world = await asked(), { says, until } = world;
-		await says('XX 123');
-		await until(at(3, '09:01'));
+	it.each(['Thanks! I will send it when I have my ticket', '👍', 'Do you have a gym, and can we bring our dog?', 'Can we have dinner at 19:00?'])('"%s" is the chat’s, which knows what we asked; the flight hours later still goes to staff', async (first) => {
+		const world = await asked(), { says, until, words } = world;
+		await says(first);
+		expect(await chat(world)).toMatchObject({ alerts: [], lines: [{ says: first, to: 'AI', about: ABOUT }], told: [[first, 'trip']] });
+		expect([words(), heard.length]).toEqual([['Happy to help.'], 1]);
+		expect(heard[0]).toContain('It asked for their flight number and when they land.');
+		await until(at(3, '15:00'));
 		await says('We land at 14:20');
-		await until(at(3, '09:10'));
+		expect((await chat(world)).alerts).toEqual(['We land at 14:20']);
+		await until(at(4, '15:00'));
+		await says('XX 123');
 		await says('Is there a gym?');
-		expect((await chat(world)).lines).toEqual([
-			{ says: 'XX 123', to: 'staff', about: ABOUT }, { says: 'We land at 14:20', to: 'staff', about: undefined }, { says: 'Is there a gym?', to: 'AI', about: undefined },
+		expect((await chat(world)).lines.slice(1)).toEqual([
+			{ says: 'We land at 14:20', to: 'staff', about: ABOUT }, { says: 'XX 123', to: 'staff', about: ABOUT }, { says: 'Is there a gym?', to: 'AI', about: undefined },
 		]);
 	});
 
-	it.each([['almost three days later', at(6, '08:59'), 'staff'], ['more than three days later', at(6, '09:01'), 'AI']] as const)('%s', async (_name, time, to) => {
+	it.each([['almost three days later', at(6, '08:59'), 'staff', 1], ['more than three days later', at(6, '09:01'), 'AI', 0]] as const)('%s', async (_name, time, to, told) => {
 		const world = await asked(), { says, until } = world;
+		await says('Thanks!');
 		await until(time);
 		await says('XX 123, 14:20');
-		expect((await chat(world)).lines.map((line) => line.to)).toEqual([to]);
+		const { lines, told: known } = await chat(world);
+		expect([lines[1].to, Math.min(known.length, 1)]).toEqual([to, told]);
+	});
+
+	describe('the AI asked something itself', () => {
+		/** "Shall I cancel it?" or a booking to say yes to, asked that many minutes ago. */
+		const pending = async (minutes: number) => {
+			const world = await asked();
+			await world.says('Hello');
+			await world.t.run(async (ctx) => {
+				const session = (await ctx.db.query('conversations').first())!, bookingId = (await ctx.db.query('bookings').first())!._id;
+				await ctx.db.patch(session._id, { pendingCancellation: { bookingId, createdAt: Date.now() - minutes * 60_000 } });
+			});
+			return world;
+		};
+		it.each([['Yes', 'AI'], ['Yes, 15:00 is fine', 'AI'], ['XX 123', 'staff'], ['We land at 14:20', 'staff']])('"%s" goes to %s', async (line, to) => {
+			const world = await pending(5);
+			await world.says(line);
+			expect((await chat(world)).lines[1]).toMatchObject({ says: line, to });
+		});
+		it('long ago: a time is the answer to ours', async () => {
+			const world = await pending(90);
+			await world.says('14:20');
+			expect((await chat(world)).lines[1]).toMatchObject({ to: 'staff' });
+		});
+	});
+
+	it('staff have the chat, so its AI is off: all is as without our message, but for the note', async () => {
+		const run = async (send: boolean) => {
+			const world = send ? await asked() : await whatsappResort();
+			if (!send) aiOn();
+			await world.until(at(3, '09:00'));
+			await world.says('Hello');
+			await world.t.run(async (ctx) => { await ctx.db.patch((await ctx.db.query('conversations').first())!._id, { aiPaused: true }); });
+			await world.says('XX 123, 14:20');
+			const { lines, ...rest } = await chat(world), session = (await world.t.run((ctx) => ctx.db.query('conversations').first()))!;
+			const events = (await world.t.run((ctx) => ctx.db.query('channelEvents').collect())).map(({ status, replyMode, attempts }) => ({ status, replyMode, attempts }));
+			const { inboxState, inboxReason, inboxHandoff, staffAttentionMessageId, lastStaffAlertAt, aiPaused } = session;
+			closeResort(); openResort();
+			return { note: lines[1].about, rest: { seen: rest.seen, alerts: rest.alerts }, to: lines.map((line) => line.to), events, session: { inboxState, inboxReason, inboxHandoff, staffAttentionMessageId, lastStaffAlertAt, aiPaused } };
+		};
+		const { note, ...withOurs } = await run(true), { note: none, ...without } = await run(false);
+		expect(withOurs).toEqual(without);
+		expect([note, none]).toEqual([ABOUT, undefined]);
 	});
 
 	it('a guest shown only by WhatsApp’s own id', async () => {
@@ -79,7 +145,7 @@ describe('we asked for the flight', () => {
 		expect((await chat(world)).lines).toEqual([{ says: 'Do you have a pool?', to: 'AI', about: undefined }]);
 	});
 
-	it('STOP is still a stop, and doesn’t use the question up', async () => {
+	it('STOP is still a stop, and the flight after it goes to staff', async () => {
 		const world = await asked(), { says, stops, words } = world;
 		await says('STOP');
 		expect([(await stops()).length, words().length]).toEqual([1, 1]);

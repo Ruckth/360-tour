@@ -261,7 +261,7 @@ THIS CONVERSATION:
 - Reply in guest locale ${input.locale ?? "detected from the latest message"}; explicit menu locale takes precedence for translated menus.
 - Staff sentence for [[NEEDS_STAFF]]: "${handoffAcceptedReply('en', staffReplyHoursFor(properties, session.propertySlug))}"${input.burstText ? `
 - The guest sent several quick messages in a row. Answer every guest message since your last reply together in one coherent reply, not only the latest one.` : ''}${ours ? `
-- We sent this guest our booking message "${MESSAGE_NAMES[ours.message]}" on WhatsApp in the last two days. What they write may be about it.` : ''}${bookingStateGuidance(session, properties, settings.bookingRules.chatQuoteValidityMinutes, now, isMessaging)}`;
+- We sent this guest our booking message "${MESSAGE_NAMES[ours.message]}" on WhatsApp in the last ${ours.asked ? 'three' : 'two'} days. What they write may be about it.${ours.asked ? ' It asked for their flight number and when they land. If their latest message tells either, or how they travel instead, thank them and end with [[NEEDS_STAFF]], as the team needs it. Do not ask for it again.' : ''}` : ''}${bookingStateGuidance(session, properties, settings.bookingRules.chatQuoteValidityMinutes, now, isMessaging)}`;
 
 	const apiMessages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
 

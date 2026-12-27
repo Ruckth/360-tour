@@ -816,6 +816,7 @@ import type * as shared_money from "../shared/money.js";
 import type * as shared_notifications_appointment from "../shared/notifications/appointment.js";
 import type * as shared_notifications_clock from "../shared/notifications/clock.js";
 import type * as shared_notifications_details from "../shared/notifications/details.js";
+import type * as shared_notifications_flightAnswer from "../shared/notifications/flightAnswer.js";
 import type * as shared_notifications_names from "../shared/notifications/names.js";
 import type * as shared_notifications_rules from "../shared/notifications/rules.js";
 import type * as shared_notifications_stay from "../shared/notifications/stay.js";
@@ -1766,6 +1767,7 @@ declare const fullApi: ApiFromModules<{
   "shared/notifications/appointment": typeof shared_notifications_appointment;
   "shared/notifications/clock": typeof shared_notifications_clock;
   "shared/notifications/details": typeof shared_notifications_details;
+  "shared/notifications/flightAnswer": typeof shared_notifications_flightAnswer;
   "shared/notifications/names": typeof shared_notifications_names;
   "shared/notifications/rules": typeof shared_notifications_rules;
   "shared/notifications/stay": typeof shared_notifications_stay;

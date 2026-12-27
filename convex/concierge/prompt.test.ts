@@ -107,4 +107,8 @@ it('names the booking message a guest writes back to, and only then', async () =
   expect(plain).not.toContain('booking message "');
   expect(noted).toContain('\n- We sent this guest our booking message "Arrival day" on WhatsApp in the last two days.');
   expect(noted).not.toContain('private-id');
+  expect(noted).not.toContain('flight number');
+  const asked = system([{ ...line, about: { ...about, message: 'trip', asked: 'flight' } }]);
+  expect(asked).toContain('booking message "Before they fly" on WhatsApp in the last three days.');
+  expect(asked).toMatch(/It asked for their flight number and when they land\..*\[\[NEEDS_STAFF\]\]/);
 });
