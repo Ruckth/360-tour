@@ -16,8 +16,9 @@ import { satangToBaht } from "convex/shared/money";
 import type { Id } from "convex/_generated/dataModel";
 import { TENDER_METHODS } from "convex/shared/orderMath";
 import { newAttemptKey } from "./pay-desk";
-import type { ExternalMethod, InHandConfirmation, LegOutcome, OrderId, OrderView, PayLegPlan, PaymentAttemptView, PaymentLeg, RecoveryPreview, RecoveryStep } from "./types";
+import type { ExternalMethod, InHandConfirmation, LegOutcome, OrderId, OrderView, PayLegPlan, PayRefusal, PaymentAttemptView, PaymentLeg, RecoveryPreview, RecoveryStep } from "./types";
 import { amountInput, cashNotes } from "./checkout-ui";
+import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { useCommerceCopy } from "./commerce-copy";
 import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
@@ -26,7 +27,7 @@ import { useConnected, usePayActions, usePaymentAttempt } from "./pay-desk-backe
 import { PayStockBox, usePayStock } from "./PayStockBox";
 
 /*
- * The pay panel once payments go through attempts (paymentsMode "attempts"). The order is quoted,
+ * The pay panel. The order is quoted,
  * the attempt is started and each part armed on the server before any instruction shows, so a
  * reload or a lost answer comes back to the same attempt: Check previous payment, never a second
  * charge. Card in two taps: Card (here the panel opens, starts and arms) → Confirm.
@@ -83,7 +84,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
   // instruction nor Check previous payment.
   const [arming, setArming] = useState<string | null>(null);
   const [roomSplit, setRoomSplit] = useState<{ shopOrderId: OrderId } | null>(null);
-  // The booking payment confirmation email, as on the direct panel: the cashier's choice, kept on the
+  // The booking payment confirmation email: the cashier's choice, kept on the
   // attempt (so a reload or the till it is handed to shows it) and sent with settlement. A choice made
   // here counts only for the owner revision it was made under; after a handover the server's stands.
   // Before any attempt the choice belongs to the one about to start (owner revision 0).
@@ -292,7 +293,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
     onBack();
   }
 
-  // Escape leaves the panel when nothing is in flight, as the direct panel does.
+  // Escape leaves the panel when nothing is in flight.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -308,6 +309,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
 
   const refusal = problem && "refusal" in problem ? problem.refusal : null;
   const roomFirst = refusal?.code === "SERVER" && refusal.reason === "pay_room_first";
+  const couponRefused = !moneyHeld && refusal?.code === "SERVER" && (refusal.reason === "coupon_unavailable" || refusal.reason === "coupon_changed") ? refusal : null;
   const shortages = refusal?.code === "STOCK_CONFIRM_NEEDED" ? refusal.shortages ?? [{
     variantId: refusal.variantId, label: refusal.variantLabel, quantity: refusal.quantity, onHand: refusal.onHand,
   }] : null;
@@ -315,6 +317,14 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
     const next = reviewStock.current;
     if (!shortages || !next) return;
     void run(() => next(shortages.map(({ variantId, quantity, onHand }) => ({ variantId, quantity, onHandSeen: onHand }))));
+  }
+  /** Checks the coupon again (or removes it), then goes back so the new total is reviewed before a new payment. */
+  async function fixCoupon(fix: () => Promise<unknown>) {
+    await run(async () => {
+      if (attempt) await actions.cancelAttempt(ref(attempt));
+      await fix();
+      if (mounted.current) onBack();
+    });
   }
   async function payRoomFirst() {
     roomKey.current ??= newAttemptKey();
@@ -376,6 +386,8 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
           onConfirm={confirmStock}
           onBack={() => void back()}
         />
+      ) : couponRefused ? (
+        <CouponRefused orderId={orderId} code={view.promotion?.code ?? ""} refusal={couponRefused} busy={busy || !connected} onFix={(fix) => void fixCoupon(fix)} />
       ) : roomFirst ? <Notice title={t("pay.payRoomFirst")}><p>{t("pay.payRoomFirstHint")}</p></Notice> : elsewhere && attempt && refusal?.code === "SERVER" && refusal.reason === "in_progress_elsewhere" ? null : <ProblemNotice problem={problem} />}
 
       {ownInstruction ? (
@@ -407,6 +419,25 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
           if (attempt && !moneyHeld) void run(() => actions.cancelAttempt(ref(attempt)));
         }} />
     </div>
+  );
+}
+
+/** The coupon no longer holds (sold out, paused, or its saving changed): nothing was recorded. */
+function CouponRefused({ orderId, code, refusal, busy, onFix }: {
+  orderId: OrderId; code: string; refusal: Extract<PayRefusal, { code: "SERVER" }>; busy: boolean; onFix: (fix: () => Promise<unknown>) => void;
+}) {
+  const orders = useCheckoutActions();
+  const reportRefusal = useOrderCouponRefusal(orderId);
+  const { couponProblem, message } = refusal;
+  useEffect(() => { reportRefusal(code, couponProblem); }, [reportRefusal, code, couponProblem]);
+  return (
+    <Notice title="Payment not recorded." testId="pay-coupon-problem">
+      <p>{message}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button className="min-h-11 flex-[1_1_10rem]" disabled={busy} onClick={() => onFix(() => orders.recheckOrderCoupon({ orderId }))}>Check coupon again</Button>
+        <Button variant="outline" className="min-h-11 flex-[1_1_10rem] bg-transparent" disabled={busy} onClick={() => onFix(() => orders.removeOrderCoupon({ orderId }))}>Remove coupon</Button>
+      </div>
+    </Notice>
   );
 }
 

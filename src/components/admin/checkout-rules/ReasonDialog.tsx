@@ -13,11 +13,10 @@ export type ReasonSubmit = (input: { reason: string; clientKey: string }) => Pro
 
 /**
  * Every change on this page asks for a reason (D19/D20). `signature` names the edit: the same edit
- * retried after a lost answer reuses its request key. `problem` draws a refusal that needs more than
- * one sentence, such as the open payments list; otherwise the refusal shows as one line.
+ * retried after a lost answer reuses its request key.
  */
 export function ReasonDialog({
-  title, description, children, chips, initialReason = "", confirmLabel, signature, onSubmit, onDone, onClose, problem,
+  title, description, children, chips, initialReason = "", confirmLabel, signature, onSubmit, onDone, onClose,
 }: {
   title: string;
   description: string;
@@ -29,7 +28,6 @@ export function ReasonDialog({
   onSubmit: ReasonSubmit;
   onDone: () => void;
   onClose: () => void;
-  problem?: (err: unknown) => ReactNode | null;
 }) {
   const [reason, setReason] = useState(initialReason);
   const [pending, setPending] = useState(false);
@@ -54,7 +52,6 @@ export function ReasonDialog({
     }
   }
 
-  const detail = failure ? problem?.(failure.err) ?? null : null;
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
       <DialogContent data-testid="rules-dialog" className={RULE_TARGETS} onInteractOutside={(event) => { if (pending) event.preventDefault(); }}>
@@ -72,10 +69,7 @@ export function ReasonDialog({
           error={missing ? t("rules.reasonRequired") : null}
         />
         {failure ? (
-          <div role="alert" className="grid gap-2 text-sm text-destructive" data-testid="rules-refusal">
-            <p>{refusalText(failure.err)}</p>
-            {detail}
-          </div>
+          <p role="alert" className="text-sm text-destructive" data-testid="rules-refusal">{refusalText(failure.err)}</p>
         ) : null}
         <DialogFooter>
           <Button type="button" variant="outline" className="h-11" disabled={pending} onClick={onClose}>{t("rules.cancel")}</Button>

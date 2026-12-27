@@ -60,7 +60,7 @@ export type OrdersPage = {
 type PosAction =
   | "openOrderFor" | "addItem" | "attach" | "updateLine" | "overrideLinePrice" | "removeLine" | "updateSourceLine"
   | "discardOrder" | "restoreOrder" | "addAppointmentFee"
-  | "linkCustomer" | "unlinkCustomer" | "linkTripStay" | "clearOrder" | "settleOrder" | "voidOrder" | "amendOrderPayment" | "voidUnreceivedOrder"
+  | "linkCustomer" | "unlinkCustomer" | "linkTripStay" | "clearOrder" | "voidOrder" | "amendOrderPayment" | "voidUnreceivedOrder"
   | "linkPaidLine" | "unlinkPaidLine" | "refundLine"
   | "applyOrderCoupon" | "removeOrderCoupon" | "recheckOrderCoupon";
 type ApprovalAction = "create" | "approve" | "reject" | "cancel";
@@ -86,7 +86,6 @@ export type SaleSwitches = Settings["saleSwitches"];
 export type SaleKind = keyof SaleSwitches;
 /** off · managers (desk rehearsal) · everyone. Every switch defaults Off. */
 export type SaleSwitch = NonNullable<SaleSwitches[SaleKind]>;
-export type PaymentsMode = Settings["paymentsMode"];
 export type CheckoutTerms = Pick<Settings, "preserveExpiredPackageValue" | "unusedFullRefundDays" | "refundDueDays" | "packageValidityDays" | "voucherValidityDays" | "allowSessionTransfer" | "packageSplit" | "packageVatTiming" | "pointsVatTreatment" | "pointsExpiryMonths">;
 
 /** Read once per checkout: the switches and what this staff member may do with them now. */
@@ -95,13 +94,10 @@ export type CommerceAccess = {
   switches: SaleSwitches;
   /** The switch applied to this staff member: a cashier can't sell a "managers" kind. */
   canSell: Record<Exclude<SaleKind, "credit" | "memberships">, boolean> & { credit?: boolean; memberships?: boolean };
-  paymentsMode: PaymentsMode;
-  /** "Checkout paused for update" during the payments cutover. */
-  paused: boolean;
-  /** This till acknowledged the new pay panel (false only mid-cutover). */
-  tillReady: boolean;
-  /** From the cutover's first pause on: a reopened direct panel checks its earlier instruction first. */
-  cutoverStarted?: boolean;
+  /** The branches this staff member sells products from. */
+  branches: { branchId: Id<"branches">; name: string }[];
+  /** What this till can do now: take payment ("ready"), still being admitted, or refused ("reload"; "retired" by a manager). */
+  pay: "ready" | "loading" | "reload" | "retired";
 };
 
 /** "Stock says N · item in hand? Sell anyway", confirmed once per variant and quantity. */
@@ -170,10 +166,10 @@ type SettleResult = { status: "settled"; orderId: OrderId; receiptNumber?: numbe
 // The attempt flow's own requests. A payment is quoted, started (which locks the order on every
 // till), armed part by part before staff are told to charge, recorded, then settled. Every call is
 // keyed or revision-checked, so a retry after a lost answer repeats the same step and never invites
-// a second charge. Only reachable once paymentsMode is "attempts" (the owner's cutover).
+// a second charge.
 
 /** A refusal the server words itself, for codes outside CommerceRefusal (order_changed, pay_room_first…). */
-type ServerRefusal = { code: "SERVER"; reason: string; message: string };
+type ServerRefusal = { code: "SERVER"; reason: string; message: string; /** Why a coupon was refused, for the coupon report. */ couponProblem?: string };
 export type PayRefusal = CommerceRefusal | ServerRefusal;
 /** One planned external part, keyed so arming and recording it can be retried. */
 export type PayLegPlan = { key: string; method: ExternalMethod; amount: Satang };
@@ -226,7 +222,7 @@ export type PayActions = {
   armLeg(args: AttemptRef & { legKey: string; stockReview?: InHandConfirmation[]; tendered?: Satang }): Promise<Armed>;
   saveCashTendered(args: AttemptRef & { legKey: string; tendered: Satang | null }): Promise<void>;
   recordLeg(args: AttemptRef & { legKey: string; direction?: PaymentLeg["direction"]; outcome: LegOutcome; received?: Satang; reference?: string }): Promise<PaymentAttemptView>;
-  /** `notifyGuest`: the cashier's choice to email the booking payment confirmation, as on the direct panel. */
+  /** `notifyGuest`: the cashier's choice to email the booking payment confirmation. */
   settleAttempt(args: AttemptRef & { orderId: OrderId; stockReview?: InHandConfirmation[]; notifyGuest?: boolean }): Promise<SettleResult>;
   /** Keeps the booking email choice on the attempt, so a reload or the till it is handed to settles with it. */
   setEmailChoice(args: AttemptRef & { notifyGuest: boolean }): Promise<void>;
@@ -247,34 +243,7 @@ export type PayActions = {
   takeOver(args: { orderId: OrderId; ownerRevision: number; stoppedPreviousOperator: boolean }): Promise<PaymentAttemptView>;
   /** Pay the room first (D17): accommodation stays on this order, everything else moves to Shop & spa. */
   payRoomFirst(args: Keyed & { orderId: OrderId; orderRevision: number }): Promise<{ roomOrderId: OrderId; shopOrderId: OrderId }>;
-  /**
-   * The direct panel registers with the instruction it shows, so the cutover can see which panels
-   * are still open; it belongs to this till and tab. Settlement closes it; anything else is a
-   * manager's reconciliation. `previous`: this tab's earlier unrecorded panel for the order, which
-   * the panel continues; `check` (from the cutover's first pause on): Check previous payment
-   * before any instruction, recording only exactly `instruction` while `matches`. Another till or
-   * tab's open panel refuses with PAY_PANEL_ELSEWHERE from the first pause on.
-   */
-  openDirectPanel(args: DirectPanelRequest & { instruction?: DirectInstruction }): Promise<{ previous?: DirectPanelPrevious } | null>;
-  /**
-   * The instruction the panel shows now (`null`: none, a split not yet covered) and its booking
-   * email choice. Best effort before the cutover starts; from then on the panel shows an
-   * instruction only once this resolved. A new instruction is refused while the earlier one is checked.
-   */
-  instructDirectPanel(args: DirectPanelRequest & { instruction?: DirectInstruction | null; notifyGuest?: boolean }): Promise<null>;
-  /** Check previous payment → Not taken, outside the pause: the panel may instruct again. */
-  answerDirectPanel(args: DirectPanelRequest): Promise<null>;
-  /** A manager moves another till's open panel to this till and tab, after its operator stopped. */
-  takeOverDirectPanel(args: { orderId: OrderId; tillId: Id<"tills">; panelKey: string; tabKey: string; stoppedPreviousOperator: boolean }): Promise<null>;
 };
-
-/** What a direct panel asks staff to collect, against the order revision and due it shows. */
-export type DirectInstruction = { revision: number; due: number; tenders: { method: ExternalMethod; amount: number }[] };
-type DirectPanelRequest = { orderId: OrderId; panelKey: string; tillId?: Id<"tills">; tabKey?: string };
-export type DirectPanelPrevious = DirectPanelRegistration & { tillId: Id<"tills">; openedAt: number; check: boolean; matches: boolean; instruction?: DirectInstruction & { at: number }; notifyGuest?: boolean };
-
-/** The rollout registration a direct panel settles under. */
-export type DirectPanelRegistration = { panelKey: string; tillId?: Id<"tills">; tabKey?: string };
 
 // Returns (D8, D14) ─────────────────────────────────────────────────────────────────────────────
 export type ReturnPart = Doc<"orderReturns">["parts"][number];
@@ -454,7 +423,6 @@ type RefusalArgs = {
   PAYMENT_IN_PROGRESS: { attemptId: Id<"paymentAttempts">; tillLabel: string; staffName: string };
   PAYMENT_HANDED_OVER: object;
   CHECK_PREVIOUS_PAYMENT: { method: ExternalMethod; amount: Satang; at: number };
-  CHECKOUT_PAUSED: object;
   TILL_NEEDS_RELOAD: object;
   PRICE_CHANGED: object;
   RETURN_IN_PROGRESS: { returnId: Id<"orderReturns"> };
