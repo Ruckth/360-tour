@@ -51,7 +51,7 @@ async function database() {
   const add = (matches: boolean[], extra: { reasonCode?: string } = {}) => t.run(async (ctx) => {
     for (const match of matches) {
       at += 1;
-      await ctx.db.insert("stockMovements", {
+      await ctx.db.insert("stockMovements", { fingerprint: 'seed',
         branchId, variantId, kind: "sale", delta: -1, before: 9, after: 8, sourceKey: `sale:page:${at}`, createdAt: at, itemLabel: "Linen robe · Medium",
         actor: match ? "x|desk" : "x|spa", actorLabel: match ? `desk-${at}@example.com` : "spa@example.com", ...extra,
       });

@@ -96,7 +96,7 @@ async function setup(items: number) {
       let onHand = 0;
       const movementIds: Id<'stockMovements'>[] = [];
       for (const delta of deltas) {
-        movementIds.push(await ctx.db.insert('stockMovements', {
+        movementIds.push(await ctx.db.insert('stockMovements', { fingerprint: 'seed',
           branchId: ids.branchId, variantId, delta, before: onHand, after: onHand + delta, kind: delta > 0 ? 'adjust' : 'sale',
           sourceKey: `history:${variantId}:${movementIds.length}`, actor: 'seed', createdAt: at++,
         }));
@@ -479,7 +479,7 @@ it('stops a page before an item whose receipt lines would read past the budget, 
           receiptId, branchId: fx.branchId, variantId, item: { productName: `Item ${index}`, variantLabel: `Item ${index}` },
           accepted: 1, rejected: 0, corrected: 0, returned: 0, unitCost: 100 + index,
         });
-        await ctx.db.insert('stockMovements', {
+        await ctx.db.insert('stockMovements', { fingerprint: 'seed',
           branchId: fx.branchId, variantId, delta: 1, before: unit, after: unit + 1, kind: 'direct_receipt',
           sourceKey: `purchasing:receipt:${lineId}`, actor: 'seed', createdAt: Date.now() - 10_000 + unit,
         });

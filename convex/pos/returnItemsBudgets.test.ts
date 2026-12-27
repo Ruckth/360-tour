@@ -163,11 +163,11 @@ it.each(['direct', 'approved'] as const)('reverses the 100-line commerce void th
     const variantId = await ctx.db.insert('productVariants', {
       productId: retail.productId, optionValueIds: [], label: 'Robe', price: 100, status: 'active', revision: 0,
     });
-    const movementId = await ctx.db.insert('stockMovements', {
+    const movementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId: branch._id, variantId, delta: -80, before: 100, after: 20,
       kind: 'sale', sourceKey: 'maximum-void', actor: 'owner', createdAt: now,
     });
-    const roomMovement = await ctx.db.insert('stockMovements', {
+    const roomMovement = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId: branch._id, variantId, delta: -20, before: 120, after: 100,
       kind: 'room_bill', sourceKey: 'maximum-room-void', actor: 'owner', createdAt: now,
     });

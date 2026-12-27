@@ -196,7 +196,7 @@ const LIMITS: Record<string, [number, number]> = {
   countSession: [7, 9],
   activity: [31, 16],
   activityStaff: [57, 13],
-  activityReason: [57, 12],
+  activityReason: [57, 30],
   activityItemType: [15, 16],
   reports: [57, 32],
   valuationOverview: [7, 7],

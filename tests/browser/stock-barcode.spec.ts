@@ -200,8 +200,6 @@ const ROW_ACTIONS = [
   {
     name: "⋯ then Receive", opens: /receive/i,
     tap: async (page: Page, row: Locator) => {
-      // Any search redraws the rows 200 ms after its last letter, and a menu opened before that closes with them.
-      await expect(page.getByRole("row").filter({ hasText: "LIN-TWP-BLU" })).toHaveCount(0);
       await row.getByRole("button", { name: /^More actions for Bath towel/ }).tap({ timeout: 1000 });
       await page.getByRole("menuitem", { name: "Receive" }).tap({ timeout: 1000 });
     },
@@ -218,6 +216,10 @@ for (const [when, wait] of [["at once", 0], ["while the code is looked up", 800]
       await slowLookups(page);
       const find = await typeFast(page, "LIN-TWB-WHI");
       await page.waitForTimeout(wait);
+      // Any search redraws the rows 200 ms after its last letter: a tap in that moment lands on nothing, and a
+      // menu opened before it closes with its row. Tap the rows the search left; its code is still looked up.
+      await expect(page.getByRole("row").filter({ hasText: "LIN-TWP-BLU" })).toHaveCount(0);
+      await expect(row).toBeVisible();
       await action.tap(page, row);
       const sheet = page.getByRole("dialog", { name: action.opens });
       // Well before the lookup answers, so it is this tap that opened it.

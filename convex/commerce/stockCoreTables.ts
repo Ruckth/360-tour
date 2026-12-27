@@ -62,7 +62,10 @@ export const stockCoreTables = {
   stockReorderPoints: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'),
     quantity: v.optional(v.number()), revision: v.number(), changedBy: v.string(), changedAt: v.number(),
-  }).index('by_branchId_and_variantId', ['branchId', 'variantId']),
+    /** The Low stock list's mark (`isLowAt`), kept by every write of the point or of the balance's units. */
+    low: v.optional(v.boolean()),
+  }).index('by_branchId_and_variantId', ['branchId', 'variantId'])
+    .index('by_branchId_and_low_and_variantId', ['branchId', 'low', 'variantId']),
   stockOperations: defineTable({
     branchId: v.id('branches'), kind: stockOperationKind, actor: v.string(), actorLabel: v.string(),
     reason: v.optional(v.string()), reasonCode: v.optional(v.string()), createdAt: v.number(),
