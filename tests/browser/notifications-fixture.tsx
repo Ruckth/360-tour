@@ -34,6 +34,7 @@ import "@/app.css";
  *   desk=no                        the person doesn't see bookings here
  *   twins=1                        two guests with the same name
  *   times=crowded                  two messages about the arrival set to one moment
+ *   news=1                         a guest to tell that their appointment is on again, and one who knew of it
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
  */
@@ -105,12 +106,13 @@ const contacts = [
   { id: "failed-1", message: "arrive", bookingId: "stay-2", guestName: guest("Sam Porter"), contactAt: at(0, "15:00"), phone: "+66810000002", email: "sam@example.com" },
   { id: "failed-2", message: "confirmed", bookingId: "stay-3", guestName: guest("Lee Marsh"), contactAt: at(1, "09:00"), phone: null, email: null },
   { id: "failed-3", message: "remind", bookingId: null, appointmentId: "visit-1", appointments: [{ appointmentId: "visit-1", service: "Aroma massage", start: at(1, "14:00") }], guestName: guest("Priya Stone"), contactAt: at(1, "10:00"), phone: "+66810000003", email: "priya@example.com" },
-].map((row) => ({ person: row.id, state: "failed", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
+].map((row) => ({ person: row.id, state: "failed", reason: null as string | null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
 const emails = [
   { id: "mail-1", kind: "notification", message: "arrive", sourceId: "stay-2", bookingId: "stay-2", guestName: guest("Sam Porter"), checkIn: today, recipient: "sam@example.com", issue: "The email provider refused it. Try again later.", attempts: 4, endedAt: at(0, "09:05"), canResend: true, needsProviderCheck: false, lastResend: null },
   { id: "mail-2", kind: "owner_confirmed", message: null, sourceId: "stay-4", bookingId: "stay-4", guestName: guest("Kim Rowe"), checkIn: addDaysIso(today, 9), recipient: "owner@example.com", issue: "The email did not go out.", attempts: 4, endedAt: at(-1, "18:00"), canResend: true, needsProviderCheck: false, lastResend: null },
 ];
 const stuck = [{ id: "stuck-1", message: "changed", state: "due", reason: null, at: at(0, "08:00"), createdAt: 0, locale: "en", contactAt: null, contacted: null, last: null, tries: [] as object[], person: "stuck-1", bookingId: "stay-5", guestName: guest("Ari Lane"), phone: "+66810000004", email: null }];
+if (params.has("news")) contacts.push({ ...contacts[2]!, id: "failed-4", person: "failed-4", message: "booked", reason: "off", guestName: guest("Mika Dale"), tries: [] });
 const state = { stuck: [...stuck], held: [...held], contacts: [...contacts], emails: [...emails], tests: [] as unknown[] };
 
 const sent = (app: string, days: number, time: string, result = "sent") => ({ app, at: at(days, time), state: result, code: null });
@@ -119,7 +121,7 @@ const job = (id: string, message: string, days: number, time: string, patch: obj
 function forSubject({ subjectType }: { subjectType: string }) {
   if (subjectType === "appointment") return {
     on: true, paused: false, messagesOff: false, emails: [],
-    messages: [job("a1", "booked", -1, "11:05")],
+    messages: [params.has("news") ? job("a1", "booked", -1, "11:05", { state: "skipped", reason: "unchanged", tries: [] }) : job("a1", "booked", -1, "11:05")],
     coming: [{ message: "remind", at: at(1, "10:00"), planned: at(1, "10:00"), note: null, instead: null }, { message: "remind", at: at(2, "12:00"), planned: at(2, "12:00"), note: null, instead: null }],
   };
   return {

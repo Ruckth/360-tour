@@ -394,6 +394,14 @@ test.describe("desktop", () => {
     await expect(lists.last()).toContainText("Reminder");
     await expect(lists.first()).toContainText("Won't be sent: nothing to say to this guest");
   });
+
+  test("an appointment on again that no message will say, and a guest who knew of it", async ({ page }) => {
+    await open(page, "&view=bookings&state=on&news=1");
+    await expect(page.getByRole("listitem").filter({ hasText: "Mika Dale" }))
+      .toContainText("message is switched off, but they last heard it is cancelled. Tell them it is on again.");
+    await open(page, "&view=sheet&state=on&news=1");
+    await expect(page.getByRole("region", { name: "Messages" }).last()).toContainText("They knew about it already");
+  });
 });
 
 test.describe("phone", () => {
