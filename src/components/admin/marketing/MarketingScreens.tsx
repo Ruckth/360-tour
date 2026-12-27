@@ -167,7 +167,9 @@ function useOrigin() {
   );
 }
 
-export function MarketingLinksScreen() {
+/** `origin`: a sample screen's own web address, where the real one would be a test server's. */
+export function MarketingLinksScreen({ origin }: { origin?: string } = {}) {
+  const ownOrigin = useOrigin();
   const router = useRouter();
   const params = useSearchParams();
   const filters = readLinkFilters(params);
@@ -191,7 +193,7 @@ export function MarketingLinksScreen() {
       campaigns={campaigns}
       coupons={coupons}
       properties={properties}
-      origin={useOrigin()}
+      origin={origin ?? ownOrigin}
       brand={profile?.businessName ?? ""}
       today={useToday()}
       campaignsHref={adminMarketingPath("campaigns")}

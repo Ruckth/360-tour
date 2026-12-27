@@ -73,7 +73,7 @@ export class Driver {
   private met({ on, value, checked }: Expect): HTMLElement {
     const element = find(this.named(on));
     if (value !== undefined && (element as HTMLInputElement).value !== value) throw new Lost(`${describe(this.named(on))} should hold “${value}” but holds “${(element as HTMLInputElement).value}”.`);
-    if (checked && !(element.getAttribute("aria-checked") === "true" || (element as HTMLInputElement).checked)) throw new Lost(`${describe(this.named(on))} should be ticked.`);
+    if (checked && !(element.getAttribute("aria-checked") === "true" || element.getAttribute("aria-pressed") === "true" || (element as HTMLInputElement).checked)) throw new Lost(`${describe(this.named(on))} should be ticked.`);
     return element;
   }
   /** Tries every frame until it works or `ms` is over; the last problem is the one reported. */
