@@ -195,6 +195,8 @@ export const ERASURE_RULES = {
 
   staffApprovalRequests: { ...byOrder, second: ['payload.customer.customerId'], erase: ['reason', 'resolutionReason', 'payload.reason', 'payload.note', 'payload.name'] },
   sessionUses: { text: ['changes.before', 'changes.after'], link: 'beneficiaryId', parents: [['grantId', 'sessionGrants']], erase: ['guestFact.args.name', 'guestFact.args.room', 'reasonText'] },
+  // Their own vouchers. A name staff wrote on a voucher nobody is linked to is its receiver's: it is only searched.
+  vouchers: { ...byCustomer, erase: ['name'] },
   voucherEntries: { text: ['changes.before', 'changes.after'], parents: [['voucherId', 'vouchers']], erase: ['guestFact.args.name', 'guestFact.args.room', 'reasonText'] },
   orderAudit: { ...byCustomer, ...byOrder, erase: ['note'] },
   orderCorrections: {
@@ -207,7 +209,7 @@ export const ERASURE_RULES = {
   orderLineLinks: { ...byOrder, erase: ['reason', 'unlinkReason'] },
   onlineRefunds: { ...byOrder, erase: ['reason', 'resolution.note'] },
   onlinePaymentAttempts: { ...byOrder, erase: ['providerRequest.input.payerEmail'] },
-  orderLines: { custom: ['name', 'saleSnapshot.label'], link: 'coverage.attendeeId', parents: [['orderId', 'orders']], erase: ['staffNote', 'rangeCancellation.reason', 'fee.reason', 'priceOverride.note', 'retailRange.finalReason'] },
+  orderLines: { custom: ['name', 'saleSnapshot.label'], link: 'coverage.attendeeId', parents: [['orderId', 'orders']], erase: ['staffNote', 'rangeCancellation.reason', 'fee.reason', 'priceOverride.note', 'retailRange.finalReason', 'voucherSale.name'] },
   appointmentPayments: { ...byAppointment, erase: ['cancelReason'] },
   appointmentPaymentCorrections: { ...byAppointment, spent: ['requestFingerprint'], erase: ['reason'] },
   appointmentRefunds: { ...byAppointment, erase: ['reason'] },
@@ -254,7 +256,6 @@ type ErasureTable = keyof typeof ERASURE_RULES;
 export const PARENT_ONLY: Partial<Record<TableNames, ErasureRule>> = {
   receiptSnapshots: { ...byCustomer, ...byOrder },
   taxDocuments: byCustomer,
-  vouchers: byCustomer,
   sessionGrants: { link: 'ownerId' },
   stayingGuests: byBooking,
 };

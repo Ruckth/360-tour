@@ -160,7 +160,7 @@ export const KEPT: Record<string, string> = {
   sessionGrants: 'contentKey',
   sessionUses: 'sourceKey guestFact guestFact.args.service reasonCode actor',
   voucherTemplates: 'name',
-  vouchers: 'source.contentKey name',
+  vouchers: 'source.contentKey',
   voucherCodes: 'code mask',
   voucherEntries: 'sourceKey guestFact guestFact.args.service actor reasonCode',
   commerceAdjustments: 'reasonCode actor actorLabel requesterKey clientKey businessDate',

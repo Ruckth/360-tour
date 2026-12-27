@@ -7,6 +7,8 @@ import { isCredit, WRONG_CODES } from '../../shared/commerce';
 import { normalizeVoucherCode } from '../../shared/voucherCode';
 import { enforceRateLimit, rateLimitReached } from '../../messaging/model';
 import { coversBranch } from './creditSpend';
+import { keptProfile } from './customerIds';
+import { erasingProfiles } from './customerScope';
 import { readOrderProjection } from './orderLifecycle';
 import { voucherEnded } from './voucherEdits';
 
@@ -67,4 +69,10 @@ export async function voucherForCode(
 export async function voucherMask(ctx: QueryCtx, voucher: Voucher) {
   const row = voucher.activeCodeId ? await readOrderProjection(ctx, () => ctx.db.get(voucher.activeCodeId!)) : null;
   return row?.voucherId === voucher._id ? row.mask : '••••';
+}
+
+/** Who a voucher is for: its guest's own profile, and the name staff wrote. Nobody once that guest is being erased. */
+export async function voucherReceiver(ctx: QueryCtx, voucher: Voucher) {
+  if ((await erasingProfiles(ctx, [voucher.customerId])).size) return { customer: null, name: null };
+  return { customer: voucher.customerId ? await readOrderProjection(ctx, () => keptProfile(ctx, voucher.customerId!)) : null, name: voucher.name ?? null };
 }

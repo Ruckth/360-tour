@@ -18,7 +18,7 @@ import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
 import { giftVoucher, lostValue, voucherEnded, writeVoucherExpiry } from './private/voucherEdits';
-import { voucherForCode, voucherMask, voucherProblem, voucherRefusal } from './private/voucherDesk';
+import { voucherForCode, voucherMask, voucherProblem, voucherReceiver, voucherRefusal } from './private/voucherDesk';
 
 /**
  * Gift vouchers at the desk: sell one, enter a code on a bill, look one up, its slip, and the nightly end
@@ -200,8 +200,8 @@ export const detail = staffQuery({
     const [code, branch] = await Promise.all([
       readOrderProjection(ctx, () => ctx.db.get(voucher.activeCodeId!)), readOrderProjection(ctx, () => ctx.db.get(voucher.branchId)),
     ]);
-    const owner = voucher.customerId ? await readOrderProjection(ctx, () => ctx.db.get(voucher.customerId!)) : null;
-    const guest = owner && await reachReader(ctx, ctx.staff).customer(owner._id) ? { customerId: owner._id, name: owner.name } : null;
+    const { customer, name } = await voucherReceiver(ctx, voucher);
+    const guest = customer && await reachReader(ctx, ctx.staff).customer(customer._id) ? { customerId: customer._id, name: customer.name } : null;
     const now = Date.now();
     const ended = voucherEnded(voucher, now);
     const stopped = voucher.status === 'disabled' || voucher.status === 'revoked';
@@ -220,7 +220,7 @@ export const detail = staffQuery({
     return {
       voucherId: voucher._id, revision: voucher.revision, maskedCode: await voucherMask(ctx, voucher), branchName: branch?.name ?? '', state,
       faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt,
-      name: voucher.name ?? null, guest,
+      name, guest,
       lost: ended ? await lostValue(ctx, voucher) : 0,
       slip: live && !!code && canOpenSlip(ctx.staff, code, now), edits,
     };
@@ -241,7 +241,7 @@ export const openSlip = staffMutation({
     if ('orderId' in source) await logOrder(ctx, source.orderId, ctx.staff.email, 'voucher_slip', { after: { voucher: code.mask } });
     return {
       code: code.code, amount: voucher.paidBalance + voucher.goodwillBalance, expiresAt: voucher.effectiveExpiresAt,
-      name: voucher.name ?? null, branchName: (await ctx.db.get(voucher.branchId))?.name ?? '',
+      name: (await voucherReceiver(ctx, voucher)).name, branchName: (await ctx.db.get(voucher.branchId))?.name ?? '',
     };
   },
 });
