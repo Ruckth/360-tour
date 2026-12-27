@@ -8,6 +8,7 @@ import { GeneralRules } from "./GeneralRules";
 import { MessagesCard, type Change } from "./MessagesCard";
 import type { NotificationState } from "./StateCard";
 import { touched, useUpcoming } from "./useUpcoming";
+import { WhatsappCard } from "./WhatsappCard";
 import { hasSameTimes, type Ready } from "./words";
 
 const stable = (value: unknown) => JSON.stringify(value, (_key, item: unknown) =>
@@ -61,7 +62,7 @@ export function useMessagesEdit(state: NotificationState | undefined) {
   };
 }
 
-/** Each message and the general rules. */
+/** Each message, the general rules, and how WhatsApp is set up. */
 export function MessagesSection({ state, edit, readOnly }: { state: NotificationState; edit: ReturnType<typeof useMessagesEdit>; readOnly: boolean }) {
   const config = edit.config ?? state.config;
   const ready = Object.fromEntries(state.apps.map((app) => [app.id, app.ready])) as Ready;
@@ -78,6 +79,7 @@ export function MessagesSection({ state, edit, readOnly }: { state: Notification
       ) : null}
       <MessagesCard config={config} saved={state.config} ready={ready} tells={tells} readOnly={readOnly} off={!state.on} desk={state.desk} onChange={edit.change} />
       <GeneralRules config={config} ready={ready} tells={tells} readOnly={readOnly} onChange={edit.change} />
+      <WhatsappCard state={state} />
     </>
   );
 }

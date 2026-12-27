@@ -207,8 +207,8 @@ test.describe("Settings panels", () => {
     test(`${title}: visible context, defaults can be saved on Business, history one closed section`, async ({ page }) => {
       await open(page, `?view=settings&tab=${tab}`);
       const panel = page.getByRole("region", { name: title, exact: true });
-      // Notifications carries the state of sending and when the messages start, besides the sender's note.
-      await expectAtMostSentences(panel, tab === "business" || tab === "email" ? 4 : 1);
+      // Notifications carries the state of sending, when the messages start and what WhatsApp still needs, besides the sender's note.
+      await expectAtMostSentences(panel, tab === "email" ? 5 : tab === "business" ? 4 : 1);
       if (tab === "ai") {
         const fastReplies = panel.getByRole("switch", { name: "Fast replies" });
         await expect(fastReplies).not.toBeChecked();

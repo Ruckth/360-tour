@@ -427,10 +427,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
-  "notifications/whatsapp:overview": "Staged: the notification settings screen (notifications part 5) shows what WhatsApp still needs and where each text stands.",
-  "notifications/whatsapp:askApproval": "Staged: the notification settings screen (notifications part 5) sends our texts to Meta for approval.",
-  "notifications/whatsapp:readAgain": "Staged: the notification settings screen (notifications part 5) looks at Meta now.",
-  "notifications/whatsapp:sendTest": "Staged: the notification settings screen (notifications part 5) sends the owner a test.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };
 
