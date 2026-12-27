@@ -18,7 +18,7 @@ export function whatsappKeysOn() {
 }
 
 /** A yes from the guest, given just before the test begins. */
-export const yes = { at: start - 1000, wording: 'whatsapp-updates-v1', by: 'guest' };
+export const yes = { at: start - 1000, wording: 'whatsapp-updates-v2', by: 'guest' };
 
 /** WhatsApp and email allowed, the rest as the owner finds it. */
 export const both = (messages: Parameters<typeof config>[0] = {}, change: Partial<NotificationConfig> = {}) => config(messages, { allowed: { whatsapp: true, email: true, line: false }, ...change });

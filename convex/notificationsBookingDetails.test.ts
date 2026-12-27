@@ -60,7 +60,7 @@ describe('the online stay form', () => {
 		ready();
 		const s = await setup();
 		const made = await s.t.mutation(api.bookings.bookings.create, { ...web, whatsappUpdates: true });
-		expect((await s.booking(made.bookingId)).whatsappUpdates).toEqual({ at: now, wording: 'whatsapp-updates-v1', by: 'guest' });
+		expect((await s.booking(made.bookingId)).whatsappUpdates).toEqual({ at: now, wording: 'whatsapp-updates-v2', by: 'guest' });
 		expect(await s.t.run((ctx) => ctx.db.query('customerConsents').take(1))).toEqual([]);
 	});
 

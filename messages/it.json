@@ -142,7 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "Conferma e paga",
-    "whatsappUpdates": "Inviatemi gli aggiornamenti sulla mia prenotazione su WhatsApp.",
+    "whatsappUpdates": "Desidero ricevere da {resort} gli aggiornamenti sulla mia prenotazione su WhatsApp.",
     "summaryExpired": "Questo riepilogo è scaduto. Chiedine uno nuovo in chat.",
     "summaryPriceChanged": "Il prezzo o il codice è cambiato. Controlla il riepilogo aggiornato qui sopra e conferma di nuovo per continuare.",
     "cancellationPolicy": "Condizioni di cancellazione",
@@ -350,7 +350,7 @@
     "initialPrompt": "Chiedi qualsiasi cosa",
     "thinking": "Sto pensando...",
     "serviceForMe": "Se questo messaggio conferma un servizio, parteciperò io. Aggiungilo al mio account.",
-    "whatsappUpdates": "Inviatemi gli aggiornamenti sulla mia prenotazione su WhatsApp.",
+    "whatsappUpdates": "Desidero ricevere da {resort} gli aggiornamenti sulla mia prenotazione su WhatsApp.",
     "shareContact": "Condividi contatti",
     "name": "Nome",
     "email": "Email",

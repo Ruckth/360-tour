@@ -601,7 +601,7 @@ function LiveBookingFunnel({
                 onGuestEmailChange={setGuestEmail}
                 onGuestPhoneChange={setGuestPhone}
               >
-                <WhatsappUpdatesChoice label={t("whatsappUpdates")} checked={whatsappUpdates} onChange={setWhatsappUpdates} />
+                <WhatsappUpdatesChoice label={(resort) => t("whatsappUpdates", { resort })} checked={whatsappUpdates} onChange={setWhatsappUpdates} />
                 <RememberMeChoice memory={rememberMe} />
               </GuestDetailsPanel>
               <ReviewPanel

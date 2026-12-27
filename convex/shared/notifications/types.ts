@@ -6,7 +6,7 @@ import type { MessageRule, MessageTime, Plan, TimingRules } from './rules';
 // What a booking or appointment keeps about the guest, so later messages reach them.
 
 /** The wording a guest ticked. A new wording gets a new id. */
-export const WHATSAPP_WORDING_VERSION = 'whatsapp-updates-v1';
+export const WHATSAPP_WORDING_VERSION = 'whatsapp-updates-v2';
 
 /** A yes to booking updates on WhatsApp: when, to which wording, and by whom (`guest` or the staff email). Not a marketing consent. */
 export const whatsappUpdates = v.object({ at: v.number(), wording: v.string(), by: v.string() });

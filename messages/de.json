@@ -142,7 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "Bestätigen und bezahlen",
-    "whatsappUpdates": "Informationen zu meiner Buchung per WhatsApp senden.",
+    "whatsappUpdates": "Ich möchte Informationen zu meiner Buchung von {resort} per WhatsApp erhalten.",
     "summaryExpired": "Diese Zusammenfassung ist abgelaufen. Bitte frage im Chat nach einer neuen.",
     "summaryPriceChanged": "Der Preis oder Gutschein hat sich geändert. Prüfen Sie die aktualisierte Übersicht oben und bestätigen Sie erneut.",
     "cancellationPolicy": "Stornierungsbedingungen",
@@ -350,7 +350,7 @@
     "initialPrompt": "Fragen Sie alles",
     "thinking": "Denke nach...",
     "serviceForMe": "Wenn ich mit dieser Nachricht eine Leistung bestätige, nehme ich selbst teil. Bitte zu meinem Konto hinzufügen.",
-    "whatsappUpdates": "Informationen zu meiner Buchung per WhatsApp senden.",
+    "whatsappUpdates": "Ich möchte Informationen zu meiner Buchung von {resort} per WhatsApp erhalten.",
     "shareContact": "Kontaktdaten teilen",
     "name": "Name",
     "email": "E-Mail",

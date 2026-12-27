@@ -142,7 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "पुष्टि करें और भुगतान करें",
-    "whatsappUpdates": "मेरी बुकिंग के अपडेट मुझे WhatsApp पर भेजें।",
+    "whatsappUpdates": "{resort} से मेरी बुकिंग के अपडेट मुझे WhatsApp पर भेजें।",
     "summaryExpired": "इस सारांश की समय सीमा समाप्त हो गई है। चैट में नया सारांश माँगें।",
     "summaryPriceChanged": "कीमत या कूपन बदल गया है। ऊपर दिया गया नया विवरण देखें और आगे बढ़ने के लिए फिर से पुष्टि करें।",
     "cancellationPolicy": "रद्द करने की नीति",
@@ -350,7 +350,7 @@
     "initialPrompt": "कुछ भी पूछें",
     "thinking": "सोच रहा हूँ...",
     "serviceForMe": "अगर इस संदेश से सेवा की पुष्टि होती है, तो सेवा मेरे लिए है। इसे मेरे खाते में जोड़ें।",
-    "whatsappUpdates": "मेरी बुकिंग के अपडेट मुझे WhatsApp पर भेजें।",
+    "whatsappUpdates": "{resort} से मेरी बुकिंग के अपडेट मुझे WhatsApp पर भेजें।",
     "shareContact": "संपर्क विवरण साझा करें",
     "name": "नाम",
     "email": "ईमेल",

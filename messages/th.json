@@ -142,7 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "ยืนยันและชำระเงิน",
-    "whatsappUpdates": "ส่งข้อมูลอัปเดตการจองให้ฉันทาง WhatsApp",
+    "whatsappUpdates": "ให้ {resort} ส่งข้อมูลอัปเดตการจองของฉันทาง WhatsApp",
     "summaryExpired": "สรุปนี้หมดอายุแล้ว กรุณาขอสรุปใหม่ในแชท",
     "summaryPriceChanged": "ราคาหรือคูปองเปลี่ยน กรุณาตรวจรายละเอียดใหม่ด้านบนและยืนยันอีกครั้งเพื่อดำเนินการต่อ",
     "cancellationPolicy": "นโยบายการยกเลิก",
@@ -350,7 +350,7 @@
     "initialPrompt": "ถามได้เลย",
     "thinking": "กำลังคิด...",
     "serviceForMe": "ถ้าข้อความนี้ยืนยันการจองบริการ ฉันเป็นผู้รับบริการและต้องการเพิ่มการจองในบัญชี",
-    "whatsappUpdates": "ส่งข้อมูลอัปเดตการจองให้ฉันทาง WhatsApp",
+    "whatsappUpdates": "ให้ {resort} ส่งข้อมูลอัปเดตการจองของฉันทาง WhatsApp",
     "shareContact": "ฝากข้อมูลติดต่อ",
     "name": "ชื่อ",
     "email": "อีเมล",
