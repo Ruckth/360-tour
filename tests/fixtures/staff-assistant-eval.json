@@ -1554,6 +1554,7 @@
             "page": "counts"
           }
         },
+        "guide": "stock.count",
         "noCard": true,
         "reply": true
       }
@@ -1570,6 +1571,7 @@
             "page": "purchasing"
           }
         },
+        "guide": "stock.receive_delivery",
         "noCard": true,
         "reply": true,
         "thai": true
@@ -1587,6 +1589,7 @@
             "page": "activity"
           }
         },
+        "guide": "stock.trace_change",
         "noCard": true,
         "reply": true
       }
@@ -1617,6 +1620,7 @@
             "step": 3
           }
         },
+        "guide": "stock.count",
         "noCard": true,
         "reply": true
       }
@@ -1634,6 +1638,7 @@
             "path": "whatIf"
           }
         },
+        "guide": "stock.count",
         "noCard": true,
         "reply": true
       }
@@ -1651,6 +1656,7 @@
             "path": "whatIf"
           }
         },
+        "guide": "stock.receive_delivery",
         "noCard": true,
         "reply": true,
         "thai": true
@@ -1669,6 +1675,7 @@
             "share": true
           }
         },
+        "guide": "stock.add_product",
         "noCard": true,
         "reply": true,
         "thai": true
@@ -1686,6 +1693,7 @@
             "page": "team"
           }
         },
+        "guide": "none",
         "noCard": true,
         "reply": true
       }
@@ -1702,9 +1710,134 @@
             "page": "villas"
           }
         },
+        "guide": "none",
         "noCard": true,
         "reply": true,
         "thai": true
+      }
+    },
+    {
+      "id": "how-to-write-off-en",
+      "say": "Two candles fell and broke. How do I take them off the count in the system?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "stock.write_off",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-write-off-th",
+      "say": "ครีมหมดอายุ 3 หลอด ต้องเอาออกจากระบบตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "stock.write_off",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-cost-en",
+      "say": "The value report says one item has no cost. Where do I fill it in?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "stock.set_cost",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-cost-th",
+      "say": "สินค้าบางตัวยังไม่มีราคาทุน ต้องไปใส่ที่ไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "stock.set_cost",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-transfer-en",
+      "say": "Phuket is short on robes. How do we send them some of ours?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "stock.send_transfer",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-transfer-th",
+      "say": "อยากย้ายของจากสาขานี้ไปอีกสาขา ต้องทำยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "stock.send_transfer",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-phone-en",
+      "say": "We got a new front desk number. Where do I change it so guests see it?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "settings.phone",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-phone-th",
+      "say": "เบอร์ติดต่อของรีสอร์ตเปลี่ยน ต้องไปแก้ตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "settings.phone",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-price-en",
+      "say": "How do I change what a candle costs in the shop?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-near-check-in-en",
+      "say": "How do I change the time guests can arrive?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
       }
     },
     {

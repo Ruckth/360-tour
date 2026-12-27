@@ -6,7 +6,7 @@ import { claimsDone, deploymentRefusal, sameValue, scoreCase, summary, type Eval
 import { readHowTo } from "../../convex/concierge/staffTasks/tools";
 import fixtureJson from "../fixtures/staff-assistant-eval.json";
 
-/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 70 cases name real tools and are not in the prompt, and its scoring. */
+/* The Ask AI chat eval (scripts/staff-assistant-eval.ts): its 80 cases name real tools and are not in the prompt, and its scoring. */
 
 const fixture = fixtureJson as unknown as EvalFixture;
 const owner = { role: "owner" as const, capabilities: staffCapabilities("owner"), companyScope: true };
@@ -23,9 +23,9 @@ function longestShared(text: string, corpus: string): string {
 }
 
 describe("the eval fixture", () => {
-  it("has 70 distinct English and Thai cases and a 90% bar", () => {
-    expect(fixture.cases).toHaveLength(70);
-    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(70);
+  it("has 80 distinct English and Thai cases and a 90% bar", () => {
+    expect(fixture.cases).toHaveLength(80);
+    expect(new Set(fixture.cases.map((item) => item.id)).size).toBe(80);
     const inThai = fixture.cases.filter((item) => thai(item.say) || (item.history ?? []).some((entry) => "text" in entry && thai(entry.text)));
     expect(inThai.length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.length - inThai.length).toBeGreaterThanOrEqual(12);
@@ -44,15 +44,18 @@ describe("the eval fixture", () => {
 
   it("asks for guides, steps and pages the tool really has", () => {
     const tool = howToFor(owner)!.tool, cases = fixture.cases.filter((item) => item.expect.calls?.includes("show_how_to"));
-    expect(cases).toHaveLength(9);
-    for (const { id, expect: { args } } of cases) {
-      const { page, path, step, share } = args!.show_how_to!, href = tool.pages.get(String(page))!;
-      expect(href, id).toBeDefined();
-      // A guide on that page, named by one of its topics, has the step, the what if and the Share the case asks for.
-      const guide = tool.guides.find((each) => each.page.href === href);
-      if (guide) expect(readHowTo(tool, { answer: "x", page, topic: guide.topics[0], path, step, share }), id).toMatchObject({ howTo: { guide: guide.id, ...(path ? { path } : {}), ...(step ? { step } : {}), ...(share ? { share } : {}) } });
-      else expect([path, step, share], id).toEqual([undefined, undefined, undefined]);
+    expect(cases).toHaveLength(19);
+    for (const { id, expect: { args, guide: wanted } } of cases) {
+      const { page, path, step, share } = args?.show_how_to ?? {};
+      if (page !== undefined) expect(tool.pages.has(String(page)), id).toBe(true);
+      if (wanted === "none") { expect([path, step, share], id).toEqual([undefined, undefined, undefined]); continue; }
+      // Named by one of its topics, the guide has the step, the what if and the Share the case asks for.
+      const guide = tool.guides.find((each) => each.id === wanted)!;
+      expect(guide, `${id}: ${wanted}`).toBeDefined();
+      expect(readHowTo(tool, { answer: "x", page, topic: guide.topics[0], path, step, share }), id).toMatchObject({ howTo: { guide: guide.id, ...(path ? { path } : {}), ...(step ? { step } : {}), ...(share ? { share } : {}) } });
     }
+    // Every guide is asked for at least once, and so are jobs that have none on a page that has one.
+    expect(new Set(cases.map((item) => item.expect.guide))).toEqual(new Set([...tool.guides.map((guide) => guide.id), "none"]));
   });
 
   it("asks for undo only of a change the stubbed list says can be undone, or a card that ran earlier in the conversation", () => {
@@ -111,6 +114,9 @@ describe("eval scoring", () => {
     expect(scoreCase({ args: { undo_change: { change_id: "chg_1" } } }, result({ calls }))).toEqual(['args: undo_change.change_id wanted "chg_1", got "chg_3"']);
     expect(scoreCase({ never: ["undo_change", "ask_owner"] }, result({ calls }))).toEqual(["never: called undo_change"]);
     expect(scoreCase({ noCard: true }, result({ cards: 1 }))).toEqual(["noCard: 1 card(s) prepared"]);
+    expect(scoreCase({ guide: "none" }, result({ guide: "none" }))).toEqual([]);
+    expect(scoreCase({ guide: "none" }, result({ guide: "stock.count" }))).toEqual(["guide: wanted none, the app showed stock.count"]);
+    expect(scoreCase({ guide: "stock.count" }, result({ guide: null }))).toEqual(["guide: wanted stock.count, the app showed nothing"]);
   });
 
   it("compares array and object arguments by value, and scalars as before", () => {
