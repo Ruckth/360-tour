@@ -2,6 +2,8 @@ import { intakeAnswersValidator, intakeSnapshotValidator } from '../shared/intak
 import { publicServiceFields } from './validators';
 import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRangeOfferValidator } from '../shared/serviceRange';
 import { defineTable } from 'convex/server';
+import { messageLanguage } from '../shared/guestProfileOptions';
+import { notificationBookingFields } from '../shared/notifications/types';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { commissionReason } from '../shared/staffPay/commission';
@@ -299,6 +301,9 @@ export const servicesTables = {
 		guestName: v.string(),
 		guestPhone: v.string(),
 		guestEmail: v.optional(v.string()),
+		/** The language the guest is written to, as on `bookings`. */
+		guestLocale: v.optional(messageLanguage),
+		...notificationBookingFields,
 		// Exact-lookup forms of the guest's phone (digits only, '' when it has none) and email
 		// (trimmed, lower case), written with every appointment (convex/services/private/serviceSlots.ts
 		// appointmentLookupFields). Missing guestPhoneDigits means a row saved before these fields;

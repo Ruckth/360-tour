@@ -42,6 +42,7 @@ import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso,
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { formatMoney } from "@/shared/format";
 import type { HeardFrom } from "convex/shared/heardFrom";
+import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
 import { HeardFromChips } from "./HeardFromChips";
 
 export type NewBookingPrefill = { propertyId?: string; checkIn?: string; checkOut?: string };
@@ -83,6 +84,7 @@ export function NewBookingDialog({
   const [dates, setDates] = useState({ checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" });
   const [guest, setGuest] = useState({ name: "", phone: "", email: "" });
   const [guests, setGuests] = useState("2");
+  const [language, setLanguage] = useNewGuestLanguage(guest);
   const [pickedGuest, setPickedGuest] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [phoneToCheck, setPhoneToCheck] = useState("");
@@ -195,6 +197,7 @@ export function NewBookingDialog({
         ...(archivedVilla ? { archivedVillaReason: villaReason.trim() } : {}),
         ...(couponToSend ? { couponCode: couponToSend } : {}),
         ...(heardFrom ? { heardFrom } : {}),
+        guestLocale: language,
       });
       onCreated(id);
     } catch (err) {
@@ -301,7 +304,7 @@ export function NewBookingDialog({
             </section>
             <section aria-labelledby="nb-guest-title" className="grid gap-4">
               <h3 id="nb-guest-title" className="text-base font-semibold">Guest</h3>
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_9rem]">
                 <div className="grid content-start gap-1.5">
                   <Label htmlFor="nb-name">Guest name</Label>
                   <Input id="nb-name" required {...field("name")} />
@@ -310,6 +313,9 @@ export function NewBookingDialog({
                   <Label htmlFor="nb-guests">Guests{property ? ` (max ${staffCapacityLabel(property)})` : ""}</Label>
                   <GuestCountField id="nb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} describedBy="nb-guests-hint" />
                   {property ? <p id="nb-guests-hint" className="sr-only">Max {staffCapacityLabel(property)}</p> : null}
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} emails disabled={saving} />
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">

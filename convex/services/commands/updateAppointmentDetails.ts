@@ -11,6 +11,8 @@ import { addOnsChanges, sameAddOnIds } from '../../shared/serviceAddOns';
 import { refuse } from '../../shared/refuse';
 import { reachReader } from '../../pos/model';
 import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
+import { messageLanguage } from '../../shared/guestProfileOptions';
+import { phoneChanged } from '../../shared/notifications/details';
 
 /**
  * Guest details, notes and optionally the service or its add-ons, validated together and saved in one write.
@@ -19,7 +21,7 @@ import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 export const updateAppointmentDetails = adminMutation({
 	args: {
 		appointmentId: v.id('appointments'), expectedRevision: v.number(), guestName: v.string(), guestPhone: v.string(),
-		guestEmail: v.optional(v.string()), notes: v.optional(v.string()), serviceId: v.optional(v.id('services')), durationMin: v.optional(v.number()),
+		guestEmail: v.optional(v.string()), notes: v.optional(v.string()), guestLocale: v.optional(messageLanguage), serviceId: v.optional(v.id('services')), durationMin: v.optional(v.number()),
 		addOnIds: v.optional(v.array(v.id('serviceAddOns'))),
 		/** The add-ons' minutes and money staff reviewed; refused when they changed since. */
 		expectedAddOns: v.optional(v.object({ minutes: v.number(), price: v.number() })),
@@ -54,8 +56,15 @@ export const updateAppointmentDetails = adminMutation({
 			? await serviceChange(ctx, appointment, serviceId, { expected: args.expectedService, durationMin: args.durationMin, addOnIds, expectedAddOns: args.expectedAddOns })
 			: changingAddOns ? await addOnsChange(ctx, appointment, addOnIds, args.expectedAddOns) : {};
 		const addOnRows = 'addOns' in terms ? addOnsChanges(appointment.addOns ?? [], terms.addOns ?? []) : [];
-		await recordAppointmentChange(ctx, appointment, { ...details, ...terms, ...intakePatch }, {
-			actor: admin.email, kind: changingService ? 'service' : changingAddOns ? 'addons' : 'details', details: addOnRows,
+		// A WhatsApp yes is for one number.
+		const yesDropped = Boolean(appointment.whatsappUpdates) && phoneChanged(appointment.guestPhone, details.guestPhone);
+		await recordAppointmentChange(ctx, appointment, {
+			...details, ...terms, ...intakePatch,
+			...(args.guestLocale ? { guestLocale: args.guestLocale } : {}),
+			...(yesDropped ? { whatsappUpdates: undefined } : {}),
+		}, {
+			actor: admin.email, kind: changingService ? 'service' : changingAddOns ? 'addons' : 'details',
+			details: [...addOnRows, ...(yesDropped ? [{ field: 'whatsappUpdates', from: 'Yes', to: null }] : [])],
 		});
 	}
 });

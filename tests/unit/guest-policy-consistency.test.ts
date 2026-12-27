@@ -32,7 +32,7 @@ vi.mock("@/platform/link", async () => {
   return { default: ({ children, href }: { children: ReactNode; href: string }) => createElement("a", { href }, children) };
 });
 const client = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn() }));
-vi.mock("convex/react", async (importOriginal) => ({ ...await importOriginal<typeof import("convex/react")>(), useConvex: () => client }));
+vi.mock("convex/react", async (importOriginal) => ({ ...await importOriginal<typeof import("convex/react")>(), useConvex: () => client, useQuery: () => false }));
 
 const readMessages = (locale: string) => JSON.parse(readFileSync(join(process.cwd(), "messages", `${locale}.json`), "utf8")) as PublicMessages;
 const CANCEL = "Full refund up to 7 days before arrival. Later cancellations are charged the first night.";

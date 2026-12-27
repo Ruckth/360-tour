@@ -73,6 +73,18 @@ export function useChatSession(props: ChatExperienceProps) {
   const transcript = useChatTranscript(guest.credentials);
   const showServiceAttendance = transcript.pendingServiceConfirmation || (mode === 'page' && Boolean(searchParams.get('service')));
   const messages = transcript.messages;
+  const whatsappUpdates = transcript.pendingServiceConfirmation && guest.credentials ? {
+    checked: transcript.whatsappUpdates,
+    onChange: (on: boolean) => {
+      const { sessionId, guestToken } = guest.credentials!;
+      void convex.mutation(api.messaging.chat.setServiceWhatsapp, { sessionId, guestToken: getStoredGuestToken(sessionId) ?? guestToken, on }, {
+        optimisticUpdate: (store) => {
+          const session = store.getQuery(api.messaging.chat.getSession, guest.credentials!);
+          if (session) store.setQuery(api.messaging.chat.getSession, guest.credentials!, { ...session, whatsappUpdates: on });
+        },
+      }).catch(() => undefined);
+    },
+  } : undefined;
   const isTyping = sending || transcript.isTyping;
   const holdingText = useHoldingReply(transcript.handoffAccepted ? undefined : transcript.pendingReplyMessageId, locale);
   const latestExchange = useMemo(() => latestExchangeFromMessages(messages), [messages]);
@@ -234,6 +246,6 @@ export function useChatSession(props: ChatExperienceProps) {
     hasConversation: messages.length > 0 || isTyping || input.trim().length > 0,
     messages, messageActionCards, latestAssistantIndex, canShowMessageSuggestions: !isTyping && latestAssistantIndex >= 0 && latestAssistantIndex === messages.length - 1,
     visibleSuggestions, sendMessage, chatInputDisabled, isTyping, holdingText, hasLatestActionCard: !!latestActionCard && latestActionCard.type !== 'none',
-    contactForm, setContactForm, contactStatus, saveContact, input, setInput, sendError, showServiceAttendance, serviceForMe, setServiceForMe,
+    contactForm, setContactForm, contactStatus, saveContact, input, setInput, sendError, showServiceAttendance, serviceForMe, setServiceForMe, whatsappUpdates,
   };
 }
