@@ -218,6 +218,23 @@ it('the email is corrected before a cancellation goes, and the phone after it: s
 	expect([texts(), mails()]).toEqual([['booked 14:00', 'cancelled 14:00'], ['cancelled 14:00']]);
 });
 
+it('put on another customer profile while a cancellation may still arrive: the same phone and email, so email follows', async () => {
+	const { admin, t, visit, appointmentRevision, cancel, wait, receipt, texts, mails } = await world();
+	const id = await visit('14:00');
+	const link = async (name: string) => {
+		const customerId = await t.run((ctx) => ctx.db.insert('customers', { name, revision: 0, createdBy: 'desk@example.com', createdAt: 1, updatedAt: 1 }));
+		await admin.mutation(commands.setAppointmentAttendee.setAppointmentAttendee, { appointmentId: id, expectedRevision: await appointmentRevision(id), customerId, reason: 'Known guest' });
+	};
+	await link('Saved Guest');
+	await wait(6);
+	await receipt(0, 'delivered');
+	await cancel(id);
+	await wait(6);
+	await link('Saved Guest Two');
+	await wait(5 * 60);
+	expect([texts(), mails()]).toEqual([['booked 14:00', 'cancelled 14:00'], ['cancelled 14:00']]);
+});
+
 it('one of two in a message is moved between the try and the send: one message, with the new time', async () => {
 	const { visit, otherStaffId, tried, wait, move, receipt, texts, mails } = await world();
 	await visit('14:00');
