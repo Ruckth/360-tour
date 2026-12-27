@@ -212,6 +212,12 @@ describe("a gift voucher at Checkout", () => {
     await bill(orderId);
     expect(button("Use a voucher")?.disabled).toBe(true);
     expect(document.getElementById(button("Use a voucher")!.getAttribute("aria-describedby")!)?.textContent).toBe("Not for orders that sell voucher value");
+    // Its VAT comes with what the voucher buys: none here, none on the receipt.
+    expect(text()).not.toContain("VAT 7% included");
+    const { orderId: mixed } = await desk.rawMutation(api.pos.vouchers.addToOrder, { orderId: await desk.order([{ name: "Massage", price: 1_070_00 }]), item: { amount: 500_00 } });
+    await desk.refresh();
+    await bill(mixed);
+    expect(text()).toContain("VAT 7% included฿70");
   }, LIMIT);
 });
 

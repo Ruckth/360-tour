@@ -30,6 +30,8 @@ export const MERGES_QTY: Record<LineKind, boolean> = { service: false, room: tru
 
 export type LineDiscount = { type: 'amount' | 'percent'; value: number };
 export type PricedLine = {
+	/** Read for its VAT: a voucher row (a gift voucher or a credit top-up) carries none. */
+	kind?: LineKind;
 	unitPrice: number;
 	qty: number;
 	discount?: LineDiscount;
@@ -188,10 +190,11 @@ export function lineTaxableNet(line: PricedLine, otherDiscount = 0) {
 }
 
 /**
- * The VAT-inclusive amount this row taxes before payment freezes its base.
+ * The VAT-inclusive amount this row taxes before payment freezes its base. Selling voucher value taxes
+ * nothing: the VAT is due on what the voucher later buys.
  */
 export function lineVatBase(line: PricedLine, otherDiscount = 0) {
-	return isLineVatExempt(line) ? 0 : lineTaxableNet(line, otherDiscount);
+	return line.kind === 'voucher' || isLineVatExempt(line) ? 0 : lineTaxableNet(line, otherDiscount);
 }
 
 /** The VAT-exempt supply amount on this row (excluded from the 7% VAT base). */

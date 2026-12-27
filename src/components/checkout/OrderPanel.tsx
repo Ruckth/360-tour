@@ -139,6 +139,8 @@ export function OrderPanel({
   const lines = view?.lines ?? EMPTY_LINES;
   const editingLine = lines.some((line) => line._id === expanded);
   const totals = view?.totals ?? EMPTY_TOTALS;
+  // Voucher value carries no VAT when it is sold; its receipt has no VAT row either.
+  const sellsOnlyVouchers = lines.length > 0 && lines.every((line) => line.kind === "voucher");
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, waitingBill.count);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
@@ -422,7 +424,7 @@ export function OrderPanel({
                     <dd className="text-right font-medium font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd>
                   </div>
                 ) : null}
-                {!totals.vatExempt || totals.vat > 0 ? <TotalRow label="VAT 7% included" value={formatMoney(totals.vat)} muted /> : null}
+                {(!totals.vatExempt && !sellsOnlyVouchers) || totals.vat > 0 ? <TotalRow label="VAT 7% included" value={formatMoney(totals.vat)} muted /> : null}
                 {totals.vatExempt ? <TotalRow label="VAT exempt" value={formatMoney(totals.vatExempt)} muted /> : null}
                 {totals.deposit ? <TotalRow label="Paid in advance" value={formatMoney(-totals.deposit)} /> : null}
               </dl>
