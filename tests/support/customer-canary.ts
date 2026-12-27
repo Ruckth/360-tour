@@ -174,7 +174,8 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     // Rows the plain ones don't lead to: a bill's corrected customer, a failed mail, histories, fees, unlinked stays, visits and chats.
     const [before, after] = [{ name: CANARY.name, phone: CANARY.phone }, { name: CANARY.name, email: CANARY.email }];
     await more('orderCorrections', { orderId: ids.paidOrder, sellerAfter: undefined, customerBefore: before, customerAfter: after, customerIdBefore: ids.customers, customerIdAfter: ids.customers });
-    await more('guestEmailDeliveries', { state: 'failed', sourceId: ids.bookings });
+    // No message job behind it: an email of a message staff already told the guest about is not listed.
+    await more('guestEmailDeliveries', { state: 'failed', sourceId: ids.bookings, jobId: undefined });
     await more('notificationJobs', { key: 'arrive:stay:canary', message: 'arrive', audience: 'guest', subjectType: 'stay', subjectId: ids.bookings, version: '2026-12-28', state: 'failed', due: at('27T09:00'), last: at('28T14:00'), nextAt: at('28T14:00'), contactAt: at('27T10:00'), contacted: undefined });
     const details = { guestName: CANARY.name, guestPhone: CANARY.phone, adminNotes: CANARY.words, total: CANARY.money };
     const profile = { name: CANARY.name, phone: CANARY.phone, notes: CANARY.words };
