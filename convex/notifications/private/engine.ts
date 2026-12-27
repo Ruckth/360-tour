@@ -224,6 +224,9 @@ export async function rewriteEmail(ctx: MutationCtx, jobId: Id<'notificationJobs
 	const content = await about.content(ctx, job, { locale, link: link.tripLink ?? null, config, settings: await getEffectiveSettings(ctx), now });
 	const envelope = await writeEmail(ctx, recipient, content);
 	if (!envelope) return null;
-	await ctx.db.patch(jobId, { tries: job.tries.map((item, index) => index === tryIndex ? { app: item.app, at: now, state: 'sending' as const } : item) });
+	// The first copy may well have arrived: its link is theirs, whatever becomes of this one.
+	await ctx.db.patch(jobId, {
+		tries: job.tries.map((item, index) => index === tryIndex ? { app: item.app, at: now, state: 'sending' as const } : item), ...(wentOut(found.tries[tryIndex]) ? { tripGrantId: undefined } : {}),
+	});
 	return { envelope, grantId: link.tripGrantId };
 }

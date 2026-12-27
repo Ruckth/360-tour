@@ -32,7 +32,9 @@ export const tripTables = {
 		expiresAt: v.number(),
 		revokedAt: v.optional(v.number()),
 		revokedReason: v.optional(v.union(v.literal('replaced'), v.literal('revoked'))),
-		/** The link that reached the guest instead. Should that turn out not to have, this one opens again. */
+		/** Hash of the email, phone and customer the stay had when this link was made for them (private/tripAccess.ts). */
+		sentTo: v.optional(v.string()),
+		/** The link that reached the guest instead. Should that turn out not to have, this one may open again. */
 		replacedBy: v.optional(v.id('tripLinkGrants')),
 	})
 		.index('by_tokenHash', ['tokenHash'])
