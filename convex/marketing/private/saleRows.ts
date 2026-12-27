@@ -6,6 +6,7 @@ import { lineAppliedDeposit, lineNet, orderTitle } from '../../shared/orderMath'
 import type { ReportDoc } from '../../shared/reportSources';
 import { saleTypeOfLine } from '../../shared/staffPay/lines';
 import { isExternalRefund, isSettledOrder, orderPaymentRecord, projectOrderSale, projectTender, tenderDay as dayOf } from '../../shared/tenderProjection';
+import { feeLines, type ProfitRow } from './profitRows';
 
 /**
  * One sale as its `reportSales` rows, from its records. The rules of what a sale is, which day it counts on and
@@ -84,13 +85,13 @@ export async function stayRows(ctx: Ctx, id: Id<'bookings'>): Promise<SaleRow[]>
   return booking.currency === 'THB' ? rows : leftOut(rows);
 }
 
-type Bill = { sales: SaleRow[]; gaps: WithoutSystemFields<Doc<'commissionGaps'>>[]; /** Visits with a refund on this bill: it counts on the visit when the bill itself doesn't. */ visits: Id<'appointments'>[] };
+type Bill = { sales: SaleRow[]; gaps: WithoutSystemFields<Doc<'commissionGaps'>>[]; /** Fees on it, for Profitability. */ fees: ProfitRow[]; /** Visits with a refund on this bill: it counts on the visit when the bill itself doesn't. */ visits: Id<'appointments'>[] };
 
 const visitsOf = (refunds: readonly ReportDoc<'appointmentRefunds'>[]) => [...new Set(refunds.map(refund => refund.appointmentId))];
 
 export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
   const bill: ReportDoc<'orders'> | null = await ctx.db.get(id);
-  const none: Bill = { sales: [], gaps: [], visits: [] };
+  const none: Bill = { sales: [], gaps: [], fees: [], visits: [] };
   const refundedVisits = () => all<ReportDoc<'appointmentRefunds'>>(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', id)));
   // Gone, so what it gave back for a visit counts on the visit.
   if (!bill) return { ...none, visits: visitsOf(await refundedVisits()) };
@@ -110,7 +111,7 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
   const gaps = await missingSellers(ctx, bill, lines, refunds);
   if (bill.voidUnreceived) return { ...none, gaps, visits };
 
-  const day = dayOf(at);
+  const day = dayOf(at), fees = feeLines(bill, day, lines, refunds);
   const projection = projectTender({
     payments: (bill.amendedTenders ?? tenders).map(tender => ({ ...tender, date: day })),
     stayPayments: stayPayments.filter(payment => payment.status === 'recorded' && payment.origin === 'pos').map(payment => ({ ...payment, date: day })),
@@ -127,7 +128,7 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
   const depositOnly = itemised && lines.length > 0 && lines.every(line => line.retailRange && !line.retailRange.sourceLineId);
   const pickupSettled = itemised && lines.some(line => line.retailRange?.sourceLineId && lineAppliedDeposit(line) > 0);
   const discount = bill.promotion?.discount ?? 0;
-  if (collected === 0 && refunded === 0 && discount === 0 && !amounts?.saleValue && !amounts?.vatBase) return { ...none, gaps, visits };
+  if (collected === 0 && refunded === 0 && discount === 0 && !amounts?.saleValue && !amounts?.vatBase) return { ...none, gaps, fees, visits };
 
   // VAT given back on ranged products: the refund rows keep the line and the day each part was credited. VAT counted
   // when a package session was used goes back with the session, on the day its row names.
@@ -146,7 +147,7 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
     paid: !depositOnly, collected, refunded, discount, ...amounts,
     ...(back.size ? { returnedVat: { base: lines.reduce((sum, line) => sum + (line.saleSnapshot?.vatBase ?? 0), 0), days: [...back].map(([on, amount]) => ({ day: on, amount })) } } : {}),
   }, projection);
-  return { sales: bill.currency === 'THB' ? sales : leftOut(sales), gaps, visits };
+  return { sales: bill.currency === 'THB' ? sales : leftOut(sales), gaps, fees, visits };
 }
 
 /**

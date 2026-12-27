@@ -4,6 +4,7 @@ import { convexTest } from 'convex-test';
 import { expect, it } from 'vitest';
 import { api, internal } from './_generated/api';
 import { requireStaff } from './auth/model';
+import { reportHealth } from './marketing/model';
 import schema from './schema';
 import { returnedBackfilled } from './pos/private/returnedOrders';
 import { adjust, type AdjustmentCommand, type AdjustmentWriter } from './commerce/private/adjustments';
@@ -51,6 +52,8 @@ it('provisions a fresh resort ready to take payment on its first till', async ()
   });
   // A new install needs no list backfill.
   expect(await t.run(ctx => returnedBackfilled(ctx))).toBe(true);
+  // Nor do the reports wait for a fill.
+  expect(await t.run(ctx => Promise.all((['marketing', 'missingSeller', 'profit'] as const).map(async report => (await reportHealth(ctx, report, false)).ready)))).toEqual([true, true, true]);
   await expect(t.mutation(internal.maintenance.seed.seedAll, args)).rejects.toThrow('empty database');
 });
 

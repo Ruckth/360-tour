@@ -9,7 +9,8 @@ import { checkValidator, payeeKind, withholdingValidator } from '../shared/affil
 import { partnerLocale, partnerPayee, partnerPayoutMethod } from '../shared/partnerPayout';
 import { inviteCategory, newGuestRule } from '../shared/inviteOffers';
 import { storedPaymentMethod } from '../shared/financeValidators';
-import { reportGapSource, storedSaleValidator } from '../shared/marketingReport';
+import { olderRecordsPlace, reportGapSource, reportSource, storedSaleValidator } from '../shared/marketingReport';
+import { storedProfitLineValidator } from '../shared/profitability';
 
 // Owned by marketing; assembled only by convex/schema.ts.
 export const marketingTables = {
@@ -19,8 +20,6 @@ export const marketingTables = {
   serviceProfitViews: defineTable({
     owner: v.string(), from: v.string(), to: v.string(), named: v.boolean(), expiresAt: v.number(),
     parentViewId: v.optional(v.id('serviceProfitViews')), scope: v.optional(v.string()),
-    assemblyState: v.optional(v.union(v.literal('building'), v.literal('failed'))),
-    assemblyKey: v.optional(v.string()),
   })
     .index('by_owner_range_parent', ['owner', 'from', 'to', 'named', 'parentViewId'])
     .index('by_parent_scope', ['parentViewId', 'scope'])
@@ -505,29 +504,60 @@ export const marketingTables = {
 		visitDay: v.optional(v.string())
 	}).index('by_sourceId', ['sourceId']).index('by_day', ['day']).index('by_visitDay', ['visitDay']),
 
+	/**
+	 * Profitability's reading of the delivered visits and of the fees on bills: one row for each day a visit earned, lost or
+	 * was paid something. Made with `reportSales`, by the same rules for when (marketing/private/profitRows).
+	 */
+	profitLines: defineTable({
+		sourceId: v.union(v.id('appointments'), v.id('orders')),
+		day: v.string(),
+		/** Who the visit was for, as recorded on it. A merge into somebody else is followed when it is read. */
+		customerId: v.optional(v.id('customers')),
+		/** Absent: in another currency, so only counted as left out. */
+		line: v.optional(storedProfitLineValidator)
+	}).index('by_sourceId', ['sourceId']).index('by_day', ['day']).index('by_customerId_and_day', ['customerId', 'day']),
+
+	/**
+	 * What a customer's own visits earned, day by day, summed from their `profitLines`: lifetime revenue and the first paid
+	 * visit are both asked "as of" any day. A merged customer keeps a row of their own, also without visits when someone
+	 * else was merged into them, so the way to the kept customer is always here.
+	 */
+	customerSpaHistory: defineTable({
+		customerId: v.id('customers'),
+		name: v.string(),
+		mergedInto: v.optional(v.id('customers')),
+		mergedAt: v.optional(v.number()),
+		/** `paid`: a delivery was paid for by this day; the first one makes the customer new. */
+		days: v.array(v.object({ day: v.string(), amount: v.number(), paid: v.optional(v.boolean()) })),
+		lastDay: v.optional(v.string())
+	}).index('by_customerId', ['customerId']).index('by_lastDay', ['lastDay']).index('by_mergedInto', ['mergedInto']),
+
 	/** What still has to be made again: sources waiting for the job (`waiting`), or one that could not be made (`failed`), which the reports name until it is. */
 	reportGaps: defineTable({
 		waiting: v.optional(v.array(reportGapSource)),
-		failed: v.optional(v.union(v.id('orders'), v.id('bookings'), v.id('appointments')))
+		failed: v.optional(reportSource),
+		/** Which rows of it; absent: all of them. */
+		part: v.optional(v.union(v.literal('sales'), v.literal('profit')))
 	}).index('by_failed', ['failed']),
 
 	/** What the nightly check found different from the records and put right. Shown for 30 days, then deleted. */
 	reportFixes: defineTable({
-		sourceId: v.union(v.id('orders'), v.id('bookings'), v.id('appointments')),
+		sourceId: reportSource,
 		/** Whose figures were different. */
-		report: v.union(v.literal('marketing'), v.literal('missingSeller')),
-		/** Net money of the sale, or what was left on its lines without a seller, before and after. */
+		report: v.union(v.literal('marketing'), v.literal('missingSeller'), v.literal('profit')),
+		/** Net money of the sale, what was left on its lines without a seller, or what a visit earned after its recorded costs, before and after. */
 		was: v.number(), now: v.number(),
 		at: v.number()
 	}).index('by_report_and_at', ['report', 'at']),
 
-	/** One row: whether every record has its report rows (`rules` is shared/reportSources REPORT_RULES), and how far the nightly check is. */
+	/** One row: by which rules every record has its report rows (shared/reportSources REPORT_RULES, PROFIT_RULES), and how far the nightly check is. */
 	reportState: defineTable({
-		rules: v.number(),
+		rules: v.optional(v.number()),
+		profitRules: v.optional(v.number()),
 		filledAt: v.optional(v.number()),
 		fillStartedAt: v.optional(v.number()),
 		checkedAt: v.optional(v.number()),
 		/** Where the check of older records goes on. */
-		older: v.optional(v.object({ table: v.union(v.literal('orders'), v.literal('bookings'), v.literal('appointments')), after: v.number() }))
+		older: v.optional(olderRecordsPlace)
 	})
 };

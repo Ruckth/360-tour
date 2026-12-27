@@ -4,8 +4,8 @@ import type { MutationCtx } from '../../_generated/server';
 import { REPORT_TABLES, REPORT_TABLE_NAMES, sourcesOf, type ReportSource, type ReportTable } from '../../shared/reportSources';
 
 /**
- * Keeps the stored report rows (`reportSales`, `commissionGaps`) with the records they are made from. Every
- * mutation builder in auth/model hands its handler this `db`: it notes which bills, stays and visits a write
+ * Keeps the stored report rows (`reportSales`, `commissionGaps`, `profitLines`, `customerSpaHistory`) with the records they are made from. Every
+ * mutation builder in auth/model hands its handler this `db`: it notes which bills, stays, visits and customers a write
  * touched, and when the mutation succeeds each is made again once, in the same transaction. So a writer needs
  * no hook of its own and can't be forgotten.
  *
@@ -15,7 +15,7 @@ import { REPORT_TABLES, REPORT_TABLE_NAMES, sourcesOf, type ReportSource, type R
 
 /** Made again inside the mutation; with more, all of them wait for a job right after it. */
 const INLINE = 3;
-/** Rows whose bill or stay is looked up inside the mutation; with more, the job does that too. */
+/** Sources and changed rows that are looked at inside the mutation; with more, the job does that too. */
 const LOOKUPS = 12;
 /** Below this much room left in the transaction nothing more is read here. */
 const SPARE_READS = 200;
@@ -91,7 +91,8 @@ export function watchReportSources(ctx: MutationCtx): { db: MutationCtx['db']; r
     ...inner, table: undefined,
     insert: async (table: TableNames, value: Fields) => {
       const id = await inner.insert(table, value as never);
-      if (isWatched(table)) { if (isSource(table)) sources.add(id as ReportSource); else note(table, value); }
+      // A new customer has no visits yet.
+      if (isWatched(table) && table !== 'customers') { if (isSource(table)) sources.add(id as ReportSource); else note(table, value); }
       return id;
     },
     patch: write('patch'),
@@ -103,14 +104,29 @@ export function watchReportSources(ctx: MutationCtx): { db: MutationCtx['db']; r
     },
   } as unknown as MutationCtx['db'];
 
-  /** Sources that rows can exist for. A bill that was never paid has none, and taking an order changes one with every tap. */
-  async function settled(ids: Iterable<ReportSource>) {
-    const checked = await Promise.all([...ids].map(async id => {
-      const orderId = inner.normalizeId('orders', id);
-      const bill: Doc<'orders'> | null = orderId && await inner.get(orderId);
-      return bill?.status === 'draft' || bill?.status === 'discarded' ? null : id;
-    }));
-    return checked.filter(id => id !== null);
+  const any = async (rows: Promise<unknown>[]) => (await Promise.all(rows)).some(row => row !== null);
+  /**
+   * Whether rows can exist for a source. Not for a bill that was never paid, and taking an order changes one with every
+   * tap; not for a visit still to come, nor for a customer who never had one, unless they are left from before.
+   */
+  async function counts(id: ReportSource) {
+    const orderId = inner.normalizeId('orders', id), visitId = inner.normalizeId('appointments', id), customerId = inner.normalizeId('customers', id);
+    if (orderId) {
+      const bill: Doc<'orders'> | null = await inner.get(orderId);
+      return bill?.status !== 'draft' && bill?.status !== 'discarded';
+    }
+    if (visitId) {
+      const visit: Doc<'appointments'> | null = await inner.get(visitId);
+      return visit?.status === 'completed' || (visit?.amountPaid ?? 0) > 0 || any([
+        inner.query('reportSales').withIndex('by_sourceId', q => q.eq('sourceId', visitId)).first(),
+        inner.query('profitLines').withIndex('by_sourceId', q => q.eq('sourceId', visitId)).first(),
+        inner.query('reportGaps').withIndex('by_failed', q => q.eq('failed', visitId)).first(),
+      ]);
+    }
+    return !customerId || any([
+      inner.query('customerSpaHistory').withIndex('by_customerId', q => q.eq('customerId', customerId)).first(),
+      inner.query('customerSpaHistory').withIndex('by_mergedInto', q => q.eq('mergedInto', customerId)).first(),
+    ]);
   }
 
   async function spare(reads: number) {
@@ -120,16 +136,21 @@ export function watchReportSources(ctx: MutationCtx): { db: MutationCtx['db']; r
 
   async function remake() {
     if (!sources.size && !villas.size && !rows.size) return;
-    if (!villas.size && sources.size <= INLINE && rows.size <= LOOKUPS && await spare(SPARE_READS)) {
+    let ids = [...sources];
+    if (!villas.size && sources.size <= LOOKUPS && rows.size <= LOOKUPS && await spare(SPARE_READS)) {
       // A commission rule names a line, and the line names its bill.
       while (rows.size) {
         const found = await Promise.all([...rows].map(async id => [id, await inner.get(id)] as const));
         rows.clear();
         for (const [id, row] of found) if (row) note(tableOf(id)!, row);
       }
-      if (sources.size <= INLINE) {
-        const ids = await settled(sources);
+      ids = [...sources];
+      if (ids.length <= LOOKUPS) {
+        const checked = await Promise.all(ids.map(counts));
+        ids = ids.filter((_, index) => checked[index]);
         if (!ids.length) return;
+      }
+      if (ids.length <= INLINE) {
         try {
           await ctx.runMutation(internal.marketing.reportRows.remake, { sources: ids }, { transactionLimits: await roomLeft(ctx, 1) });
           return;
@@ -141,7 +162,7 @@ export function watchReportSources(ctx: MutationCtx): { db: MutationCtx['db']; r
     }
     try {
       if (!await spare(NESTED_READS)) throw new Error('No reads left'); // invariant-only: caught just below
-      const all = [...[...sources].map(id => ({ id })), ...[...rows].map(row => ({ row })), ...[...villas].map(villa => ({ villa }))];
+      const all = [...ids.map(id => ({ id })), ...[...rows].map(row => ({ row })), ...[...villas].map(villa => ({ villa }))];
       for (let from = 0; from < all.length; from += PER_ROW)
         await ctx.runMutation(internal.marketing.reportRows.putOff, { sources: all.slice(from, from + PER_ROW) }, { transactionLimits: await roomLeft(ctx, 0.1) });
     } catch (error) {

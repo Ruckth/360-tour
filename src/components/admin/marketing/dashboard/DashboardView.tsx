@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { EmptyState, pluralize } from "../../admin-bulk";
-import { healthNotes, NOT_READY } from "../../report-health";
+import { healthNotes, notReadyNote } from "../../report-health";
 import { useMarketingAccess } from "../MarketingAccess";
 import { Callout, FirstRunEmpty } from "../MarketingBits";
 import { formatDateRange } from "@/shared/format";
@@ -452,7 +452,7 @@ export function DashboardView({
   else if (report && !p)
     body = (
       <Card>
-        <EmptyState action={<Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={busy}>Check again</Button>}><strong className="font-medium text-foreground">{NOT_READY.title}.</strong> {NOT_READY.text}</EmptyState>
+        <EmptyState action={<Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={busy}>Check again</Button>}><strong className="font-medium text-foreground">{notReadyNote().title}.</strong> {notReadyNote().text}</EmptyState>
       </Card>
     );
   else if (emptyWithoutSetup)

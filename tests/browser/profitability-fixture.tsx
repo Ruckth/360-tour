@@ -18,6 +18,9 @@ import "@/app.css";
  *   identify      Revenue transactions for November: the editor to identify the customer of a visit
  *                 with no profile is open inside its row, with the same-phone profile chosen.
  *   identify-new  the same editor for a guest no profile matches: it points to Customers.
+ *   filling       past visits are still being added up after an update; "Check again" finds the report ready.
+ *   updating      three visits changed a moment ago; the next reading, a few seconds later, has them.
+ *   notes         visits that could not be counted, and figures the nightly check corrected.
  * A scenario opens on November 2026 (it adds from= and to= to the address); each marks
  * <body data-scenario-ready> once it reaches its state.
  */
@@ -75,9 +78,22 @@ const rows = [
   { id: "appt-2611-0118", day: "2026-11-24", ref: "SPA-2611-0118", customer: "Krit Wongsa", service: services[0].name, category: "Service", amount: baht(2_200), appointmentId: "appt-2611-0118", currentCustomer: "cust-krit" },
 ];
 
+/** What the report says about how complete it is, for this reading of it. */
+let opened = 0;
+const health = () => ({
+  ready: true, checkedAt: NOW - 6 * 3_600_000,
+  updating: scenario === "updating" && opened < 2 ? 3 : 0,
+  late: scenario === "notes" ? [{ title: services[0].name }, { title: "Order #142" }] : [],
+  fixes: scenario === "notes" ? [
+    { title: services[1].name, was: baht(2_100), now: baht(2_400), at: NOW - 2 * 86_400_000 },
+    { title: "Order #97", was: baht(500), now: 0, at: NOW - 5 * 86_400_000 },
+  ] : [],
+});
+
 function report(detail: boolean) {
   return {
     asOf: NOW,
+    health: health(),
     summary: {
       ...summed,
       net: null, ltv: null, cac: baht(1_964), customerCount: 118, newCount: 30, lifetime: baht(1_284_600),
@@ -128,7 +144,7 @@ if (scenario) registerFixtureFunctions({
     },
   },
   mutations: {
-    "marketing/profitViews:openView": () => "view-2026-11",
+    "marketing/profitViews:openView": () => { opened++; return scenario === "filling" && opened < 2 ? null : "view-2026-11"; },
     "marketing/profitability:prepareTransactions": () => "prepared-2026-11",
     // Each write is kept on <body data-record-month> / <body data-identify-customer> for the spec.
     "marketing/profitability:recordMonth": (args) => {
@@ -157,6 +173,11 @@ async function press(label: string) {
   button.click();
 }
 async function reach() {
+  if (scenario === "filling") {
+    await until(() => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check again"), "the wait message");
+    document.body.dataset.scenarioReady = "";
+    return;
+  }
   // Finance inputs opens on the month waiting for accounts once the report has loaded.
   await until(() => [...document.querySelectorAll("[role=status]")].find(s => s.textContent?.startsWith("Updated")), "the loaded report");
   if (scenario === "finance" || scenario === "finance-copy") {
