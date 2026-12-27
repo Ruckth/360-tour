@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import { resortTodayIso } from "convex/shared/time";
 import { StockPurchasingHubView } from "@/components/stock/StockPurchasingHubView";
 import { answer, createFakeConvex, write } from "../engine/fake-convex";
-import { BRANCH } from "./people";
+import { DAY, sampleBranch } from "../sample/resort";
 import type { SceneMaker } from "./scene";
 import { stockAccess, stockPage } from "./stock";
 
@@ -12,9 +12,9 @@ import { stockAccess, stockPage } from "./stock";
 type Detail = FunctionReturnType<typeof api.commerce.purchasing.order>;
 type Line = Detail["lines"][number];
 type Order = Detail["order"];
-const DAY = 86_400_000;
 
 export const receiveDelivery: SceneMaker = () => {
+  const BRANCH = sampleBranch();
   const day = (from: number) => resortTodayIso(Date.now() + from * DAY);
   const line = (orderId: Order["_id"], sort: number, name: string, variantLabel: string, sku: string, ordered: number, more: Partial<Line> & { unit?: string } = {}): Line => {
     const { unit, ...rest } = more;

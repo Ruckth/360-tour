@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { answer, createFakeConvex } from "../engine/fake-convex";
 import type { SceneMaker } from "./scene";
-import { BRANCH } from "./people";
+import { COLLEAGUE, EMAIL, sampleBranch, sampleStockRow } from "../sample/resort";
 import { stockAccess, stockPage } from "./stock";
 
 /** Stock › Activity › six recent movements across resort shop items, with a damaged write-off to trace. */
@@ -18,19 +18,12 @@ const HOUR = 60 * MINUTE;
 
 export const stockActivity: SceneMaker = () => {
   const now = Date.now();
-  const item = (id: string, productName: string, label: string, sku: string, onHand: number, price: number): BalanceRow => ({
-    variantId: `gvariant-${id}` as BalanceRow["variantId"],
-    productId: `gproduct-${id}` as BalanceRow["productId"],
-    productName, label, sku, status: "active", price, onHand, onOrder: 0, revision: 1,
-    needsRecount: false, hasBalance: true, lotTracked: false,
-  });
-
   const items: BalanceRow[] = [
-    item("oil", "Lemongrass massage oil", "250 ml", "OIL-LG-250", 12, 68000),
-    item("robe", "Spa robe", "White / M", "ROBE-WM", 18, 185000),
-    item("aloe", "Aloe gel", "200 ml", "ALOE-200", 9, 42000),
-    item("towel", "Bamboo towel", "Bath", "TOWEL-B", 24, 59000),
-    item("candle", "Sandalwood candle", "180 g", "CANDLE-SW", 7, 75000),
+    sampleStockRow("oil", 12),
+    sampleStockRow("robe", 18),
+    sampleStockRow("aloe", 9),
+    sampleStockRow("towel", 24),
+    sampleStockRow("candle", 7),
   ];
 
   const byId = Object.fromEntries(items.map((row) => [row.sku!, row]));
@@ -49,7 +42,7 @@ export const stockActivity: SceneMaker = () => {
     return {
       _id: `gmove-${id}` as ActivityRow["_id"],
       _creationTime: createdAt,
-      branchId: BRANCH.id,
+      branchId: sampleBranch().id,
       variantId: target.variantId,
       kind, delta, before, after: before + delta, createdAt,
       sourceKey: `stock:${extra.sourceId ?? id}:${target.variantId}`,
@@ -62,24 +55,24 @@ export const stockActivity: SceneMaker = () => {
   };
 
   const movements: ActivityRow[] = [
-    move("1", "ROBE-WM", "sale", -1, 19, "ploy@example.com", 20 * MINUTE),
-    move("2", "OIL-LG-250", "sale", -1, 13, "mali@example.com", 55 * MINUTE),
-    move("3", "OIL-LG-250", "write_off", -2, 15, "narin@example.com", 2 * HOUR, {
+    move("1", "ROBE-WM", "sale", -1, 19, EMAIL, 20 * MINUTE),
+    move("2", "OIL-LG-250", "sale", -1, 13, COLLEAGUE.mali, 55 * MINUTE),
+    move("3", "OIL-LG-250", "write_off", -2, 15, COLLEAGUE.narin, 2 * HOUR, {
       reasonCode: "damaged",
       reason: "Damaged: Two bottles slipped in storeroom",
       sourceId: OP_WRITE_OFF,
       sourceRef: OP_WRITE_OFF,
     }),
-    move("4", "ALOE-200", "service_use", -1, 10, "ploy@example.com", 3 * HOUR),
-    move("5", "TOWEL-B", "count", 2, 22, "somchai@example.com", 5 * HOUR, { reasonCode: "count_variance", reason: "Shelf recount" }),
-    move("6", "OIL-LG-250", "purchase_receipt", 12, 3, "somchai@example.com", 24 * HOUR, { sourceRef: "RCV-104" }),
+    move("4", "ALOE-200", "service_use", -1, 10, EMAIL, 3 * HOUR),
+    move("5", "TOWEL-B", "count", 2, 22, COLLEAGUE.somchai, 5 * HOUR, { reasonCode: "count_variance", reason: "Shelf recount" }),
+    move("6", "OIL-LG-250", "purchase_receipt", 12, 3, COLLEAGUE.somchai, 24 * HOUR, { sourceRef: "RCV-104" }),
   ];
 
   const writeOffMove = movements.find((row) => row.sourceId === OP_WRITE_OFF)!;
   const writeOffOperation: OperationDetail = {
     _id: OP_WRITE_OFF,
     _creationTime: writeOffMove.createdAt,
-    branchId: BRANCH.id,
+    branchId: sampleBranch().id,
     kind: "adjust",
     createdAt: writeOffMove.createdAt,
     actor: undefined,

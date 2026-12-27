@@ -8,14 +8,19 @@ import { parseArgs } from "node:util";
 import { deploymentRefusal } from "./staff-assistant-eval-score.ts";
 
 /** One question to the model, as convex/concierge/aiPrices.ts `callRow` returns it. */
-export type AiCall = { ms: number; stop: string; tokensIn: number; cached: number; tokensOut: number; cost: number | null };
-/** What a case took. `ttftMs` is null: answers are read whole, so the time to the first word is not known. */
-export type CaseSpend = { tokensIn: number; cached: number; tokensOut: number; cost: number | null; ttftMs: null; aiCalls: AiCall[] };
+export type AiCall = { ms: number; firstWordMs: number | null; stop: string; tokensIn: number; cached: number; tokensOut: number; cost: number | null };
+/**
+ * What a case took. `ttftMs`: the AI's time up to the first word of its last answer, tools not counted. Null for a guest,
+ * whose answer is read whole, and for an answer without words of its own (a question to the owner, a guide).
+ */
+export type CaseSpend = { tokensIn: number; cached: number; tokensOut: number; cost: number | null; ttftMs: number | null; aiCalls: AiCall[] };
 
 export function spendOfCase(aiCalls: AiCall[]): CaseSpend {
+  const last = aiCalls.at(-1);
+  const ttftMs = typeof last?.firstWordMs === "number" ? aiCalls.slice(0, -1).reduce((total, call) => total + call.ms, last.firstWordMs) : null;
   const sum = (key: "tokensIn" | "cached" | "tokensOut") => aiCalls.reduce((total, call) => total + call[key], 0);
   const cost = aiCalls.reduce<number | null>((total, call) => (total === null || call.cost === null ? null : total + call.cost), 0);
-  return { tokensIn: sum("tokensIn"), cached: sum("cached"), tokensOut: sum("tokensOut"), cost, ttftMs: null, aiCalls };
+  return { tokensIn: sum("tokensIn"), cached: sum("cached"), tokensOut: sum("tokensOut"), cost, ttftMs, aiCalls };
 }
 
 /** The questions that got no whole answer: cut off, refused, failed. */
@@ -63,10 +68,11 @@ export class Budget {
 }
 
 export const EVAL_OPTIONS = `Options:
-  --model <id>          the model to test; left out: the models and key already set on the local backend
-  --hard-model <id>     guest eval, not for Claude: the model for planning questions (today's second model)
-  --key-file <path|->   a file with only the provider's key, or - to read it from stdin; removed from the backend afterwards
-  --base-url <url>      the provider's address, when it is not the usual one
+  --model <provider:id> the model to test: anthropic:<id> (or claude-…), openai:<id>, openrouter:<vendor>/<id>; a name alone
+                        belongs to the older AI_API_KEY. Left out: the models and keys already set on the local backend
+  --hard-model <…>      guest eval, not for Claude: a second model of the same provider, for planning questions
+  --key-file <path|->   a file with only that provider's key, or - to read it from stdin; removed from the backend afterwards
+  --base-url <url>      that provider's address, when it is not the usual one
   --max-usd <amount>    stop before the run costs more (default 5)
   --help`;
 
@@ -83,18 +89,30 @@ export function parseEvalArgs(argv: string[]): EvalArgs {
   const args = { positionals, model: values.model, hardModel: values["hard-model"], keyFile: values["key-file"], baseUrl: values["base-url"], maxUsd: Number(values["max-usd"]), help: values.help };
   if (!(args.maxUsd > 0)) throw new Error("--max-usd must be an amount above 0");
   if (!args.model && (args.hardModel || args.keyFile || args.baseUrl)) throw new Error("--hard-model, --key-file and --base-url need --model");
-  if (args.hardModel && args.model?.startsWith("claude-")) throw new Error("--hard-model is not for Claude: one model answers, with more thinking for planning questions");
+  if (args.model && args.hardModel) {
+    const provider = providerOf(args.model);
+    if (provider === "ANTHROPIC") throw new Error("--hard-model is not for Claude: one model answers, with more thinking for planning questions");
+    if (provider !== providerOf(args.hardModel)) throw new Error("--hard-model must be of the same provider as --model: a run has one key");
+  }
   return args;
 }
 
-/** The backend's settings for one run: Claude by its own names, any other model through today's provider as it runs today. */
+/** The provider a model names, as its settings begin (convex/settings/aiProviders.ts); undefined: the one of the older AI_API_KEY. */
+function providerOf(model: string): string | undefined {
+  if (model.startsWith("claude-")) return "ANTHROPIC";
+  const named = /^([\w-]+):/.exec(model)?.[1].toUpperCase();
+  if (named && !["ANTHROPIC", "OPENAI", "OPENROUTER"].includes(named)) throw new Error("--model names no known provider: use anthropic:, openai: or openrouter:");
+  return named;
+}
+
+/** The backend's settings for one run: the use's own model, and its provider's own key and address. */
 export function evalEnv(suite: "guest" | "staff", args: EvalArgs, key?: string): { set: Record<string, string>; unset: string[] } {
   if (!args.model) return { set: {}, unset: [] };
   const own = suite === "guest" ? "AI_GUEST_MODEL" : "AI_STAFF_MODEL";
-  const claude = args.model.startsWith("claude-");
-  const set: Record<string, string> = claude || suite === "staff" ? { [own]: args.model } : { AI_SIMPLE_MODEL: args.model, AI_COMPLEX_MODEL: args.hardModel ?? args.model };
-  if (key) set[claude ? "ANTHROPIC_API_KEY" : "AI_API_KEY"] = key;
-  if (args.baseUrl) set[claude ? "ANTHROPIC_BASE_URL" : "AI_API_BASE_URL"] = args.baseUrl;
+  const provider = providerOf(args.model);
+  const set: Record<string, string> = suite === "guest" && args.hardModel ? { AI_SIMPLE_MODEL: args.model, AI_COMPLEX_MODEL: args.hardModel } : { [own]: args.model };
+  if (key) set[`${provider ?? "AI"}_API_KEY`] = key;
+  if (args.baseUrl) set[provider ? `${provider}_BASE_URL` : "AI_API_BASE_URL"] = args.baseUrl;
   for (const [name, value] of Object.entries(set)) if (!/^[\w.:/-]+$/.test(value)) throw new Error(`${name} has characters that do not belong there`);
   return { set, unset: own in set ? [] : [own] };
 }

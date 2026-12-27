@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
-type Lookup = FunctionReturnType<typeof api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts>;
+type Lookup = FunctionReturnType<typeof api.commerce.aiTasks.findConflicts>;
 type Conflict = Lookup["conflicts"][number];
 type ConflictVariant = Conflict["variants"][number];
 
@@ -43,7 +43,7 @@ export function ClearDuplicateSkuForm({ initial, onChange }: TaskFormProps) {
     return () => window.clearTimeout(timer);
   }, [term]);
 
-  const found = useQuery(api.concierge.staffTasks.tasks.clearDuplicateSku.findConflicts, search ? { search } : "skip");
+  const found = useQuery(api.commerce.aiTasks.findConflicts, search ? { search } : "skip");
   // Only an active variant keeps the SKU (the server refuses an archived one too).
   const chosen = found?.conflicts.find((conflict) => conflict.variants.some((row) => row.variantId === keep && !row.archived));
 

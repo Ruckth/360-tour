@@ -15,4 +15,3 @@ export { handleSmsWebhook } from './smsIngress';
 export {
   pushStaffLine, sendStaffEmail, STAFF_EMAIL_MAX_RECIPIENTS, staffEmailConfigured, staffLineConfigured, staffLink, type StaffDelivery,
 } from './staffNotify';
-export { countWaitingEmail, emailInboundEnabled, resumeWaitingEmailBatch } from './staffInbox';

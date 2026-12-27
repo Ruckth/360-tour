@@ -15,7 +15,7 @@ const PEOPLE = {
 } as const satisfies Record<string, readonly ["manager" | "cashier", readonly (keyof StockRoles)[]]>;
 type Person = keyof typeof PEOPLE | "owner";
 /** What the last button of each guide needs, and who has it. */
-const NEEDS: Record<GuideId, { may: (access: May) => boolean; who: Person[]; says: string[] }> = {
+const NEEDS: Record<Extract<GuideId, `stock.${string}`>, { may: (access: May) => boolean; who: Person[]; says: string[] }> = {
   "stock.write_off": { may: (a) => a.lead, who: ["lead", "cashier, lead"], says: ["Stock lead"] },
   "stock.count": { may: (a) => a.canCount, who: ["owner", "receiver", "lead", "cashier, lead"], says: ["owner", "Receiver", "Stock lead"] },
   "stock.trace_change": { may: (a) => a.read, who: ["requester", "buyer", "approver", "receiver", "lead", "cashier, lead", "requester and buyer"], says: [] },
@@ -26,7 +26,17 @@ const NEEDS: Record<GuideId, { may: (access: May) => boolean; who: Person[]; say
 };
 const ROLES = ["Requester", "Buyer", "Approver", "Receiver", "Stock lead"];
 
-it("every guide names the people the server lets do it", async () => {
+it("the Settings guide names the only person who may save it", async () => {
+  const { owner, as, t, branchId } = await countBase();
+  const email = "manager@example.com";
+  await t.run((ctx) => addCountStaff(ctx, { email, tokenIdentifier: "manager", role: "manager", branchIds: [branchId], roles: {} }));
+  const save = (person: typeof owner) => person.mutation(api.settings.settings.update, { business: { contactPhone: "+66 77 123 456" } });
+  await expect(save(as(email, "manager"))).rejects.toThrow();
+  await expect(save(owner)).resolves.toBeNull();
+  expect(GUIDES["settings.phone"].who?.en).toBe("Only the owner");
+});
+
+it("every Stock guide names the people the server lets do it", async () => {
   const { t, owner, as, branchId } = await countBase(), access = new Map<Person, May>();
   const read = (person: typeof owner) => person.query(api.commerce.stock.access, { branchId });
   access.set("owner", await read(owner));
@@ -36,7 +46,7 @@ it("every guide names the people the server lets do it", async () => {
     access.set(name as Person, await read(as(email, name)));
   }
   for (const [id, { may, who, says }] of Object.entries(NEEDS)) {
-    const guide: Guide = GUIDES[id as GuideId];
+    const guide: Guide = GUIDES[id as keyof typeof NEEDS];
     expect([...access].flatMap(([person, granted]) => (may(granted) ? [person] : [])).sort(), id).toEqual([...who].sort());
     for (const words of says) expect(guide.who?.en, id).toContain(words);
     if (!says.length) expect(guide.who, id).toBeUndefined();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comingWeekday, compareReports, percentile, stayInMonth, summarize, toolFailure, type TurnRecord } from "../../scripts/lib/ai-booking-eval-core";
+import { checksLine, comingWeekday, compareReports, HOST_CONTACT, percentile, refusedAnswer, stayInMonth, summarize, toolFailure, type TurnRecord } from "../../scripts/lib/ai-booking-eval-core";
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -52,6 +52,28 @@ describe("tool success", () => {
 });
 
 const turn = (type: string, ms: number | null, passed = true): TurnRecord => ({ scenario: type, run: 1, type, passed, ms, rounds: ms === null ? null : 2, tools: ms === null ? null : 1 });
+
+describe("the answer", () => {
+  it("fails a turn whose answer the app refused, and names the check", () => {
+    expect(refusedAnswer({ model: "claude-haiku-5-5", refused: null })).toBeNull();
+    expect(refusedAnswer({ model: "unknown_fallback", refused: null })).toBeNull();
+    expect(refusedAnswer({ model: "tool_fallback", refused: "booking_claim" })).toBe("the app refused the answer (booking_claim)");
+    // Replaced by the coupon sentence: the model's name stays.
+    expect(refusedAnswer({ model: "claude-haiku-5-5", refused: "offer_claim" })).toContain("offer_claim");
+    expect(refusedAnswer({ model: "tool_fallback", refused: null })).toContain("no reason given");
+  });
+
+  it.each([
+    "กรุณาสอบถามโฮสต์ทาง WhatsApp +66 2 000 0000", "ต้องการให้เราส่งเรื่องให้ทีมงานไหมคะ", "กรุณาแจ้งเจ้าของที่พักค่ะ", "กรุณาติดต่อเจ้าหน้าที่ค่ะ", "Please ask the host.", "호스트에게 문의해 주세요.",
+  ])("takes %s as pointing to a person", (reply) => expect(reply).toMatch(HOST_CONTACT));
+  it.each(["เลื่อนวันได้ 1 ครั้งค่ะ", "You can move your dates once.", "날짜는 한 번 바꿀 수 있습니다."])("does not take %s so", (reply) => expect(reply).not.toMatch(HOST_CONTACT));
+});
+
+it("counts answers written again apart from refused ones, each by the check's name", () => {
+  expect(checksLine([{ rewritten: "booking_claim" }, {}, { refused: "offer_claim" }, { rewritten: "booking_claim" }, { refused: "booking_claim" }]))
+    .toBe("Checks: 2 answers written again (booking_claim 2), 2 refused (offer_claim 1, booking_claim 1)");
+  expect(checksLine([{}])).toBe("Checks: 0 answers written again, 0 refused");
+});
 
 describe("timing and comparison", () => {
   it("takes nearest-rank percentiles", () => {
