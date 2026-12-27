@@ -18,7 +18,7 @@ Checkout has one way to take payment (`paymentAttempts`). A deployment that ran 
 
 1. The stored mode must be `attempts`, and no pay panel of the older way may be open: `directPaymentPanels` has no rows and no order holds `directPanel`. The schema has neither any more. A deployment is refused, with nothing changed, while an order still holds `directPanel`; a leftover `directPaymentPanels` row is only never read again, so finish or release it in the old version first.
 2. Deploy while no till is taking a payment. A Checkout page opened before the deployment asks for a reload; a payment it had already started can still be recorded.
-3. Once you are sure you will not go back, run `bun run convex run maintenance/paymentRollout:clear` on that deployment. It answers how many rows it cleared, and `{"settings":0,"tills":0,"more":false}` the second time. Until then the previous version can be deployed again; afterwards it can't, because it needs the stored mode. The three fields can then leave the schema.
+3. Once you are sure you will not go back, run `bun run convex run maintenance/paymentRollout:clear` on that deployment. It answers how many rows it cleared. While `next` is not null, run it again with that value (`'{"cursor":"<next>"}'`). Another full run answers `{"settings":0,"tills":0,"next":null}`. Until you run it, the previous version can be deployed again; afterwards it can't, because it needs the stored mode. The three fields can then leave the schema.
 
 ## Importing stock SKUs
 
