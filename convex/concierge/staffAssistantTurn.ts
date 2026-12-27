@@ -286,13 +286,9 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
         // Switching the chat off or starting maintenance stops a running turn's next model call too; the catch below
         // stores the notice (or points at a card it already prepared).
         if (!flags.askAiChat() || maintenancePaused()) throw new Error('Ask AI was switched off during the turn.'); // invariant-only: caught by this turn, which stores the notice the owner sees
-        const calledAt = Date.now();
-        try {
-          return await ai.request(current, tools.defs, { timeoutMs, noTools: !offered.length });
-        } finally {
-          modelMs.push(Date.now() - calledAt);
-        }
+        return await ai.request(current, tools.defs, { timeoutMs, noTools: !offered.length });
       },
+      onModel: ms => { modelMs.push(ms); },
       execute: async (tool, args) => {
         const outcome = await executeTool(ctx, { threadId, messageId }, tool, args);
         if (outcome.changeId) changeId = outcome.changeId as Id<'staffTaskChanges'>;

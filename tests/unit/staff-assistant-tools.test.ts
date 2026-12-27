@@ -17,7 +17,7 @@ import { staffAssistantSystemPrompt } from '../../convex/concierge/staffAssistan
 
 const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner'), companyScope: true };
 const TURN = 'convex/concierge/staffAssistantTurn.ts';
-const CHAT_FILES = [TURN, 'convex/concierge/staffAssistantLoop.ts', 'convex/concierge/staffTasks/tools.ts', 'convex/concierge/staffAssistantPrompt.ts'];
+const CHAT_FILES = [TURN, 'convex/concierge/loop.ts', 'convex/concierge/staffAssistantLoop.ts', 'convex/concierge/staffTasks/tools.ts', 'convex/concierge/staffAssistantPrompt.ts'];
 const turnSource = readFileSync(TURN, 'utf8');
 const limitsSource = readFileSync('convex/concierge/staffTasks/limits.ts', 'utf8');
 const changesSource = readFileSync('convex/concierge/staffTasks/changes.ts', 'utf8');
