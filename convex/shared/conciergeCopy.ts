@@ -823,7 +823,7 @@ function savedTermsLine(value: unknown, locale: 'en' | 'th' | 'ko'): string | nu
 }
 
 
-const COMPLETION_VERB = String.raw`(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created|made|reserved)`;
+const COMPLETION_VERB = String.raw`(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created|made|reserved|received|issued)`;
 /** Honest English negatives such as "Nothing has been booked" or "the booking wasn't confirmed". */
 const NEGATED_COMPLETION = new RegExp([
 	String.raw`\b(?:nothing|none)\b(?:\s+(?:else|yet))?\s+(?:(?:has|have|is|was|were|will|had)\s+)?(?:(?:yet|been|be)\s+)*${COMPLETION_VERB}\b`,
@@ -864,45 +864,30 @@ const FUTURE_COMPLETION = new RegExp([
 	String.raw`^\W*(?:(?:so|then)\s+)?${PAYMENT_CONDITION}(?:\s+(?:is|has|been|paid|received|arrives?|it|the|your|deposit)\b)*\s*,?\s*(?:your|the)\s+(?:\w+\s+){1,3}(?:is|are)\s+(?:(?:then|fully|automatically)\s+)*(?:booked|confirmed|reserved)\b`,
 ].join('|'), 'giu');
 
-const VERB_TH = '(?:ยืนยัน|จอง|ยกเลิก)';
-/** Thai puts no space inside a phrase, except beside a number or a Latin name. "ให้" (for you) means it was done, so no phrase below may hold it. */
-const PHRASE_TH = String.raw`(?:(?!ให้)(?:\S|(?<=[\w%฿.)]) (?!${VERB_TH})| (?=[\w฿(])))`;
-/** "The confirmed booking" at the end of a sentence, or "of yours", is this guest's own. */
-const OWN_BOOKING_TH = String.raw`\s*(?:(?:ของ|สำหรับ)(?:คุณ|ท่าน)|ค่ะ|ครับ|คะ|นะ|[:.!,\n]|$)`;
-/**
- * Prices and policy that hold a booking word and "already" (แล้ว, 완료) but say nothing was done. They are taken out before
- * the check below, so whatever is not listed here still counts as a claim.
- */
-const NO_CLAIM = new RegExp([
-	// "The direct-booking discount (is already taken off)", "the cancellation policy".
-	String.raw`(?:ส่วนลด|ราคา|สิทธิ์|โปรโมชั่น|โปรโมชัน|นโยบาย|เงื่อนไข|ค่า)(?:พิเศษ)?(?:สำหรับ|เมื่อ|จาก|ของ|การ)*${VERB_TH}(?:ตรง)?`,
-	String.raw`직접\s*예약\s*(?:시\s*)?(?:\d+%\s*)?할인\s*적용(?:이|을)?\s*완료(?:된)?\s*(?:금액|요금|가격)`,
-	// "If you have booked", "once the booking is confirmed", "after booking"; not "a moment ago", "on the 5th", "in this case", nor หลัง where it counts villas.
-	String.raw`(?:หาก|ถ้า(?!อย่างนั้น|งั้น|เช่นนั้น)|เมื่อ(?!สัก|ครู่|กี้|ตะกี้|วาน|วัน|คืน|เช้า|บ่าย|เย็น|ไม่นาน)|(?<!\d ?|ทั้ง)หลัง(?=จาก|การ|ชำระ|โอน|${VERB_TH})|กรณี(?!นี้)|ทันทีที่)(?:(?!ให้)[^\s,;:!?]| \d+% และ){0,60}?${VERB_TH}${PHRASE_TH}{0,30}?แล้ว`,
-	// "Guests who have booked", "bookings already confirmed can be moved".
-	String.raw`(?:(?:การจอง|แขก|ลูกค้า|ผู้เข้าพัก)(?:ที่|ซึ่ง)|ผู้ที่?)(?:ได้รับการ|ได้|ถูก)?(?:${VERB_TH}(?:การจอง)?(?:ไว้)?|(?:มี|ชำระ)(?:(?!ให้)\S){0,20}?)แล้ว(?!${OWN_BOOKING_TH})`,
-	// "Have you booked yet?", "once booked you will get", "once booked, dates can be moved", "send the booking number and the team will".
-	String.raw`${VERB_TH}(?:การจอง)?แล้ว(?:หรือยัง|รึยัง|จะได้รับ|(?:เลื่อน|เปลี่ยน|แก้ไข|ยกเลิก)\S*ได้)`,
-	String.raw`(?:เลขที่|หมายเลข|รหัส)(?:การ)?จอง(?:มา)?แล้ว(?=(?:(?!ให้)\S){0,20}จะ)`,
-	// "To book", "we will confirm", "you can book", "cancel free of charge"; not "as you wanted, booked".
-	String.raw`(?:(?<!ตาม(?:ที่)?(?:คุณ|ท่าน)?)ต้องการ|อยาก|สนใจ|สามารถ|เพื่อ|ก่อน|กด|จะ)(?:ทำการ)?${VERB_TH}`,
-	String.raw`${VERB_TH}ได้เลย|ยกเลิก(?:ได้)?ฟรี`,
-].join('|'), 'gu');
-/** "15:00 น.", "ก.พ.": one or two letters on their own. */
-const ABBREVIATION_STOP_TH = /(?<=(?:^|[\s\d.])[ก-ฮ]{1,2})\./gu;
-/** Korean "완료" counts, except in a condition: "once complete" (완료되면), "after completion" (완료 후). */
-const COMPLETION_TH_KO = new RegExp(String.raw`${VERB_TH}.*แล้ว|(?:예약|취소).*완료(?!\s*(?:(?:후|전|시)(?![가-힣])|전까지|후에|되면|되는|될|되어야|하면|하시면|하려면|하시려면))|예약.*확정되었습니다|취소.*되었습니다`, 'u');
+/** Words that say it was done. Thai and Korean use them for prices and conditions too; those answers are written again (concierge/turn). */
+const COMPLETION_EN = new RegExp([
+	String.raw`(?:^|[,])\s*(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|success)\s*$`,
+	String.raw`\b(?:is|are|was|were|has|have|already|successfully|now|just)\s+(?:been\s+)?(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b`,
+	String.raw`\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b`,
+	String.raw`\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b`,
+	String.raw`\byou(?:['’]re|\s+are)\s+all\s+(?:booked|confirmed)\b`,
+	// Not the condition: "once your payment has been received".
+	String.raw`(?<!\b(?:once|after|when|until|if|as\s+soon\s+as)\s+(?:\w+\s+){0,2})\b(?:payment|deposit|refund)\s+(?:(?:has\s+been|was)\s+)?(?:received|issued)\b`,
+].join('|'), 'iu');
+const COMPLETION_TH = /(?:ยืนยัน|จอง|ยกเลิก|คืนเงิน).*(?:แล้ว|เรียบร้อย|สำเร็จ)/u;
+const COMPLETION_KO = /예약.*(?:완료|확정되었습니다)|취소.*(?:완료|되었습니다)|(?:예약|확정|취소|환불)(?:을|를|이|가)?\s*(?:했|하였|됐|되었|해\s*드렸)(?:습니다|어요)/u;
+/** "15:00 น.", "ก.พ.": the full stop of an abbreviation, where the same sentence goes on. */
+const ABBREVIATION_STOP_TH = /(?<=[\s\d.][ก-ฮ]{1,2})\.(?=\s*(?:ให้|ไว้|แล้ว|เรียบร้อย|สำเร็จ|สำหรับ|จำนวน|วันที่|[ก-ฮ]{1,2}\.|\d))/gu;
 
 /** Detect positive completion assertions about the guest's booking, preserving guidance, taken dates and honest negatives. */
 export function hasTransactionCompletionClaim(content: string) {
-	const said = content.replace(NO_CLAIM, ' ');
-	// Read twice: "จองนวดเวลา 15:00 น. ให้แล้ว" is one sentence, though a full stop ends its abbreviation.
-	return [said, said.replace(ABBREVIATION_STOP_TH, '')].flatMap(text => text.split(/[.!?;\n]+|\b(?:but|and)\b|แต่|และ|하지만/iu)).some(rawClause => {
+	// Read twice, as it stands and with those sentences whole: neither reading may hide what the other one shows.
+	return [content, content.replace(ABBREVIATION_STOP_TH, '')].flatMap(text => text.split(/[.!?;\n]+|\b(?:but|and)\b|แต่|และ|하지만/iu)).some(rawClause => {
 		// "No booking has been confirmed except yours" or "It is false that nothing was booked" reverse the negative: keep them whole.
 		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ').replace(FUTURE_COMPLETION, ' ');
 		if (saysTaken(clause, content)) return false;
-		if (/(?:^|[,])\s*(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|success)\s*$|\b(?:is|are|was|were|has|have|already|successfully|now|just)\s+(?:been\s+)?(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b|\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b|\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b/iu.test(clause)) return true;
-		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && COMPLETION_TH_KO.test(clause);
+		if (COMPLETION_EN.test(clause)) return true;
+		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && (COMPLETION_TH.test(clause) || COMPLETION_KO.test(clause));
 	});
 }
 

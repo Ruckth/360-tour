@@ -4,12 +4,18 @@ import { bookingStatusReply, committedReply, hasTransactionCompletionClaim, prop
 import { carriesOutCancellation, confirmsBooking, confirmsCancellation, isCancellationRequest } from '../shared/guestIntent';
 import { InvalidAiResponseError, type LlmResponse } from './llm';
 import type { Lookup } from './lookups';
-import { runLoop, type LoopCall, type LoopOptions } from './loop';
+import { runLoop, type Finish, type LoopCall, type LoopOptions } from './loop';
 import { isPlainRead, isWrite } from './tools/metadata';
 import { toolError } from './tools/validation';
 
 /** Per guest turn: answers that may run tools, tool calls (also in one answer), and one question's time. */
 const GUEST_LIMITS = { rounds: 3, toolCalls: 12, callMs: 15_000 } as const;
+
+/**
+ * After an answer that sounds as if something was booked. The check reads words, so it also stops honest prices and
+ * policies, most of all in Thai and Korean: the AI writes its answer once more, and the new one goes through the same checks.
+ */
+const WRITE_AGAIN = `The guest did not get your last answer, because it can be read as saying that something was done. Nothing was booked, paid, changed, cancelled or refunded in this message. Write the same answer again in the same language, without saying or suggesting that. Prices and policies may stay. Next to a word for booking, payment or cancellation, leave out แล้ว, เรียบร้อย and สำเร็จ in Thai and 완료 in Korean, also when you mean a price or a condition.`;
 
 const succeeded = (result: string) => { const value = JSON.parse(result) as { error?: unknown; ok?: unknown }; return !value.error && value.ok !== false; };
 
@@ -31,9 +37,15 @@ type TurnOptions = Omit<LoopOptions, 'onModel' | 'now'> & {
   };
 };
 
-/** Why the guest did not get the AI's own words. A name for the logs, which never hold the words themselves. */
+/** The check that kept the AI's own words from the guest. A name for the logs, which never hold the words themselves. */
 type Refusal = 'cut_short' | 'booking_claim' | 'offer_claim' | 'tools_after_limit' | 'too_many_tools' | 'invalid_answer' | 'no_answer';
-type TurnEnd = { content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string; refused?: Refusal };
+type TurnEnd = {
+  content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string;
+  /** The guest got the app's own sentence instead. */
+  refused?: Refusal;
+  /** The guest got the AI's second answer: this check stopped its first. */
+  rewritten?: Refusal;
+};
 
 /** What a preparation is about: a later success for the same target in the same round corrects an earlier failure. */
 function preparationTarget(name: string, args: Record<string, unknown> | null): string {
@@ -57,6 +69,8 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
   let committedTool: string | undefined;
   let proposal: string | null = null;
   let status: string | null = null;
+  /** Set once the AI was asked to write its answer again; that happens one time in a turn. */
+  let rewriting: Refusal | undefined;
   let requestCount = 0;
   /** What was read in this turn, by tool and arguments: the same question is not asked twice until something is written. */
   const reads = new Map<string, Promise<string>>();
@@ -71,13 +85,17 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
   const invocationKey = ({ asked, id }: Pick<LoopCall, 'asked' | 'id'>) => JSON.stringify([asked, id]);
   const fail = (refused: Refusal): TurnEnd => ({ content: toolFailureReply(message), failed: true, refused });
   /** The model's own words, once they passed the checks. */
-  const checked = (response: LlmResponse): TurnEnd => {
+  const checked = (response: LlmResponse): Finish<TurnEnd> => {
     const content = response.content ?? '';
-    if (response.finishReason === 'length') return fail('cut_short');
-    if (response.tool_calls?.length) return fail('tools_after_limit');
-    if (hasTransactionCompletionClaim(content)) return fail('booking_claim');
-    if (asksAboutCoupon(message) || mentionsCoupon(content) || hasUnverifiedOfferClaim(message, content, directOfferEvidence)) return { content: unverifiedCouponReply(replyLocale(message)), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' };
-    return { content: response.content, failed: false };
+    if (response.finishReason === 'length') return { end: fail('cut_short') };
+    if (response.tool_calls?.length) return { end: fail('tools_after_limit') };
+    if (hasTransactionCompletionClaim(content)) {
+      if (rewriting) return { end: fail(rewriting) };
+      rewriting = 'booking_claim';
+      return { again: WRITE_AGAIN };
+    }
+    if (asksAboutCoupon(message) || mentionsCoupon(content) || hasUnverifiedOfferClaim(message, content, directOfferEvidence)) return { end: { content: unverifiedCouponReply(replyLocale(message)), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' } };
+    return { end: { content: response.content, failed: false, ...(rewriting ? { rewritten: rewriting } : {}) } };
   };
 
   /** Runs the look-ups together and hands them over as calls already answered. */
@@ -114,7 +132,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
         if (response.finishReason === 'length' && (asked === 1 || mayRun)) return { end: fail('cut_short') };
         if (!mayRun) {
           if (names.some(isWrite)) return { end: fail('tools_after_limit') };
-          return names.length || !response.content?.trim() ? 'close' : { end: checked(response) };
+          return names.length || !response.content?.trim() ? 'close' : checked(response);
         }
         if (names.length > GUEST_LIMITS.toolCalls) return { end: fail('too_many_tools') };
         if (options.readsOnly && !names.every(isPlainRead)) return { end: { content: null, failed: true } };
@@ -201,6 +219,6 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
         try { await options.invalidateProposal?.(name, JSON.stringify([requestCount, 'invalid-response', name])); } catch { /* Keep the original failure response. */ }
       }
     }
-    return committed ? { content: committed, failed: false, outcome: 'answered', committedTool } : fail(error instanceof InvalidAiResponseError ? 'invalid_answer' : 'no_answer');
+    return committed ? { content: committed, failed: false, outcome: 'answered', committedTool } : fail(rewriting ?? (error instanceof InvalidAiResponseError ? 'invalid_answer' : 'no_answer'));
   }
 }

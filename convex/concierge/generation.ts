@@ -171,7 +171,7 @@ type TurnTiming = { metrics: TurnMetrics; startedAt: number };
 /** One line on what the AI was given and what each call cost. Sizes, names and ids only, never guest text. */
 function logContext({ draft, calls, ...turn }: {
   channel: string; draft: boolean; model: string; promptChars: number; latencyMs: number; tools: string[];
-  facts: Array<{ factId: string; revision: number }>; status: string; refused?: string; calls: LlmCallTrace[];
+  facts: Array<{ factId: string; revision: number }>; status: string; refused?: string; rewritten?: string; calls: LlmCallTrace[];
 }) {
   console.info(JSON.stringify({
     event: 'concierge_context', promptVersion: 3, ...turn, ...(draft ? { draft } : {}),
@@ -244,10 +244,11 @@ async function think(ctx: ActionCtx, args: GenerateConciergeReplyArgs, session: 
       }
     }
   });
-  metrics.refused = response.refused;
+  const { refused, rewritten } = response;
+  Object.assign(metrics, { refused, rewritten });
   logContext({
     channel, draft, model: ai.model, promptChars: systemPrompt.length, latencyMs: Date.now() - startedAt, tools: toolsUsed, facts: factRevisions,
-    status: response.failed ? 'failed' : response.content?.includes('[[UNKNOWN]]') || !response.content?.trim() ? 'missing_context' : 'answered', refused: response.refused, calls,
+    status: response.failed ? 'failed' : response.content?.includes('[[UNKNOWN]]') || !response.content?.trim() ? 'missing_context' : 'answered', refused, rewritten, calls,
   });
   // A failed draft is worth one real attempt.
   if (draft && response.failed) return null;

@@ -11,7 +11,7 @@ import type { ChatMessage, LlmResponse, ToolDef } from './llm';
  *   - neighbouring calls run together; one that must run `alone` waits for every call before it, and holds up every call after it;
  *   - each call gets exactly one result, and results go back in the order the model asked;
  *   - the conversation only grows, so the provider's cache and its own reasoning blocks stay valid;
- *   - the last question, after `closing`, offers no tools.
+ *   - the last question, after `closing`, offers no tools; nor does one that asks for an answer once more.
  */
 
 export type LoopCall = {
@@ -24,14 +24,17 @@ export type LoopCall = {
 };
 export type RunnableCall = LoopCall & { args: Record<string, unknown> };
 
+/** An answer in words ends the turn, or is asked for once more after this note. The rules must see to it that it ends. */
+export type Finish<End> = { end: End } | { again: string };
+
 export type LoopRules<End> = {
   limits: { toolCalls: number; callMs: number };
   /** What the model is told before its last question, the one without tools. */
   closing: string;
   /** What to do with an answer: run its calls, leave them and ask for words only (`close`), or end the turn. */
-  answered: (response: LlmResponse, asked: number) => 'run' | 'close' | { end: End };
-  /** The turn's end, from the answer to the last question. */
-  last: (response: LlmResponse) => End;
+  answered: (response: LlmResponse, asked: number) => 'run' | 'close' | Finish<End>;
+  /** What to do with the answer to a question without tools. */
+  last: (response: LlmResponse) => Finish<End>;
   alone: (name: string) => boolean;
   /** The result of a call that must not run, or null when it may. A throw refuses it too, with the words of `failed`. */
   refuse: (call: LoopCall, now: { overBudget: boolean; late: boolean }) => string | null | Promise<string | null>;
@@ -73,16 +76,25 @@ function replayable(response: LlmResponse): Extract<ChatMessage, { role: 'assist
 
 export async function runLoop<End>({ messages, tools, deadlineAt, request, onModel, now = Date.now }: LoopOptions, rules: LoopRules<End>): Promise<End> {
   let toolCalls = 0;
-  const ask = async (last: boolean) => {
+  /** With a note it is a question without tools. */
+  const ask = async (note?: string) => {
     const askedAt = now();
     const remaining = deadlineAt - askedAt;
     if (remaining <= 0) throw new Error('AI turn deadline exceeded');
-    if (last) messages.push({ role: 'system', content: rules.closing });
+    if (note) messages.push({ role: 'system', content: note });
     try {
-      return await request(messages, last ? [] : tools, Math.min(remaining, rules.limits.callMs));
+      return await request(messages, note ? [] : tools, Math.min(remaining, rules.limits.callMs));
     } finally {
       onModel?.(now() - askedAt);
     }
+  };
+  const finish = async (response: LlmResponse, step: Finish<End>): Promise<End> => {
+    while ('again' in step) {
+      messages.push(replayable(response));
+      response = await ask(step.again);
+      step = rules.last(response);
+    }
+    return step.end;
   };
   const run = async (call: RunnableCall) => {
     const startedAt = now();
@@ -91,10 +103,10 @@ export async function runLoop<End>({ messages, tools, deadlineAt, request, onMod
   };
 
   for (let asked = 1; ; asked++) {
-    const response = await ask(false);
+    const response = await ask();
     const step = rules.answered(response, asked);
     if (step === 'close') break;
-    if (step !== 'run') return step.end;
+    if (step !== 'run') return await finish(response, step);
 
     messages.push(replayable(response));
     // Calls started but not yet answered, in the model's order. None of them can reject.
@@ -127,5 +139,6 @@ export async function runLoop<End>({ messages, tools, deadlineAt, request, onMod
     if (next === 'close') break;
     if (next !== 'ask') return next.end;
   }
-  return rules.last(await ask(true));
+  const response = await ask(rules.closing);
+  return await finish(response, rules.last(response));
 }

@@ -63,7 +63,7 @@ export async function runAssistantLoop({ tools, execute, ...options }: Assistant
     closing: 'Tool budget ended; no more tools will run. Reply to the owner now from the tool results above, and never say a change ran unless a result says "Done".',
     answered: response => (response.tool_calls?.length ? 'run' : { end: reply(response.content) }),
     // Tools it still asks for are ignored, never run.
-    last: response => reply(response.content),
+    last: response => ({ end: reply(response.content) }),
     alone: preparesCard,
     refuse({ name, args }, { overBudget, late }) {
       if (overBudget) return refusedResult('tool_budget', 'The tool budget for this message is spent; this call did not run.');

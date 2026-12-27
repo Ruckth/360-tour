@@ -5,6 +5,7 @@ import { assistantToolsFor } from '../../convex/concierge/staffTasks/tools';
 import { BOOKING_TOOLS, TOOLS } from '../../convex/concierge/tools/metadata';
 import { runConciergeTurn } from '../../convex/concierge/turn';
 import { staffCapabilities } from '../../convex/shared/staffTypes';
+import { FALSE_CLAIMS, ORDINARY, ORDINARY_TIMES } from './claim-sentences';
 
 /**
  * Both AI loops, driven by a scripted model, for every way a turn can end. Each test reads as the turn's own record: what
@@ -222,11 +223,52 @@ describe('the guest loop', () => {
     expect(unusable.log.slice(3)).toEqual(['drop proposal prepare_booking as [1,"invalid-response","prepare_booking"]']);
   });
 
-  it('cut short, or a claim nothing backs: thrown away', async () => {
+  it('cut short, or an offer nothing backs: thrown away', async () => {
     expect((await turn('Which villas?', [{ says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
     expect((await turn('Which villas?', [{ calls: [['list_properties']] }, { says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
-    expect((await turn('Which villas?', [{ says: 'Your booking is confirmed.' }])).result).toEqual(failed('booking_claim'));
     expect((await turn('Which villas?', [{ says: 'Use coupon SUN10 for 10% off.' }])).result).toEqual({ content: expect.not.stringContaining('SUN10'), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' });
+  });
+
+  it('a claim nothing backs: the AI writes its answer once more, told why, without tools, and the new answer is checked too', async () => {
+    const { result, log } = await turn('Which villas?', [
+      { calls: [['list_properties', {}, 'a']], takes: 2_000 },
+      { says: 'Your villa is booked. It costs 9,000 baht.', items: [{ type: 'thinking' }, { type: 'text' }], takes: 3_000 },
+      { says: 'It costs 9,000 baht.' },
+    ], { seconds: 20 });
+    expect(result).toEqual({ content: 'It costs 9,000 baht.', failed: false, rewritten: 'booking_claim' });
+    expect(log.slice(-3)).toEqual([
+      'ask, no tools, 15 s', '  model: Your villa is booked. It costs 9,000 baht. +2 own blocks', '  system: The guest did not get your last answer, because it can be read as saying that something was done',
+    ]);
+    // Also after the last question, the one that already had no tools.
+    const read = { calls: [['list_properties', {}, 'r'] as Call] };
+    expect((await turn('Which villas?', [read, read, read, read, { says: 'Booked!' }, { says: 'Two villas.' }])).result).toEqual({ content: 'Two villas.', failed: false, rewritten: 'booking_claim' });
+  });
+
+  it('a second claim, no time for a second answer, or none that can be used: a person, and the AI is not asked a third time', async () => {
+    const claim = { says: 'Your booking is confirmed.' };
+    const again = await turn('Which villas?', [claim, claim, { says: 'Two villas.' }]);
+    expect(again.result).toEqual(failed('booking_claim'));
+    expect(again.asked).toEqual(['ask, tools, 15 s', 'ask, no tools, 15 s']);
+    const late = await turn('Which villas?', [{ ...claim, takes: 14_000 }, { ...claim, takes: 6_000 }], { seconds: 20 });
+    expect(late.asked).toEqual(['ask, tools, 15 s', 'ask, no tools, 6 s']);
+    const over = await turn('Which villas?', [{ ...claim, takes: 9_000 }, { says: 'Two villas.' }], { seconds: 9 });
+    expect(over.result).toEqual(failed('booking_claim'));
+    expect(over.asked).toHaveLength(1);
+    expect((await turn('Which villas?', [claim, { throws: new Error('overloaded') }])).result).toEqual(failed('booking_claim'));
+    expect((await turn('Which villas?', [claim, { throws: new InvalidAiResponseError() }])).result).toEqual(failed('booking_claim'));
+    expect((await turn('Which villas?', [claim, { calls: [['confirm_booking']] }])).result).toEqual(failed('tools_after_limit'));
+    expect((await turn('Which villas?', [claim, { says: 'Two vil', ends: 'length' }])).result).toEqual(failed('cut_short'));
+    expect((await turn('Which villas?', [claim, { says: 'Use coupon SUN10 for 10% off.' }])).result).toMatchObject({ content: expect.not.stringContaining('SUN10'), refused: 'offer_claim' });
+  });
+
+  it.each(FALSE_CLAIMS)('never reaches a guest, as a first or as a second answer: %s', async text => {
+    expect((await turn('Which villas?', [{ says: text }, { says: 'Two villas.' }])).result).toEqual({ content: 'Two villas.', failed: false, rewritten: 'booking_claim' });
+    expect((await turn('Which villas?', [{ says: 'Booked!' }, { says: text }, { says: 'Two villas.' }])).result).toEqual(failed('booking_claim'));
+  });
+
+  it('prices, policies and conditions reach the guest, at worst written once more', async () => {
+    for (const text of ORDINARY) expect((await turn('Which villas?', [{ says: text }, { says: 'Two villas.' }])).result, text).toMatchObject({ failed: false });
+    for (const text of ORDINARY_TIMES) expect((await turn('Which villas?', [{ says: text }])).result, text).toEqual({ content: text, failed: false });
   });
 
   it('early draft: stops at the first call that is not a plain read', async () => {

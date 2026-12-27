@@ -13,7 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import {
-  comingWeekday, compareReports, formatComparison, formatSummary, HOST_CONTACT, refusedAnswer, stayInMonth, summarize, toolFailure,
+  checksLine, comingWeekday, compareReports, formatComparison, formatSummary, HOST_CONTACT, refusedAnswer, stayInMonth, summarize, toolFailure,
   type EvalReport, type EvalStay, type TurnRecord,
 } from "./lib/ai-booking-eval-core.ts";
 import {
@@ -21,7 +21,7 @@ import {
 } from "./lib/ai-eval-run.ts";
 
 type Trace = { name: string; args: Record<string, unknown>; result: string };
-type TurnResult = { response: string; model: string; toolTrace: Trace[]; ms: number; modelRequests: number; refused: string | null; aiCalls: AiCall[] };
+type TurnResult = { response: string; model: string; toolTrace: Trace[]; ms: number; modelRequests: number; refused: string | null; rewritten: string | null; aiCalls: AiCall[] };
 type Booking = {
   _id: string;
   guestName: string;
@@ -538,9 +538,12 @@ function runScenario(scenario: Scenario, run: number, budget: Budget) {
       if (checkError) failures.push(`${prefix}: ${checkError}`);
       const refused = refusedAnswer(result);
       if (refused) failures.push(`${prefix}: ${refused}`);
+      // The guest got the AI's second answer: worth counting, not a failure.
+      if (result.rewritten) transcript.push(`  written again after the check ${result.rewritten}`);
       failures.push(...brokenAnswers(result.aiCalls).map(stop => `${prefix}: ${stop}`));
       Object.assign(records[index], {
-        passed: failures.length === before, why: failures.slice(before), ms: result.ms, rounds: result.modelRequests, tools: called.length, ...spendOfCase(result.aiCalls),
+        passed: failures.length === before, why: failures.slice(before), ms: result.ms, rounds: result.modelRequests, tools: called.length,
+        ...(result.refused ? { refused: result.refused } : {}), ...(result.rewritten ? { rewritten: result.rewritten } : {}), ...spendOfCase(result.aiCalls),
       });
     }
     if (unfinishedFrom !== null) return { failures: ["not finished"], transcript, records: records.slice(0, unfinishedFrom), finished: false };
@@ -623,6 +626,7 @@ function evaluate(args: EvalArgs) {
   for (const scenario of selected) console.log(`${tally.get(scenario.name) ?? 0}/${runs}  ${scenario.name}`);
   console.log(`\n${formatSummary(summarize(turns))}`);
   console.log(`\n${turns.filter((turn) => turn.passed).length}/${turns.length} guest messages passed${models.length ? ` on ${models.join(" + ")}` : ""}`);
+  console.log(checksLine(turns));
   console.log(`Cost: ${spendLine(spendOfCase(turns.flatMap((turn) => turn.aiCalls ?? [])))}`);
   if (budget.stopped) console.log(`Stopped early: ${budget.stopped}`);
   if (path) console.log(`Result written to ${path}`);
