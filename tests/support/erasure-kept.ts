@@ -93,7 +93,7 @@ export const KEPT: Record<string, string> = {
   membershipPlans: 'name createdBy',
   customerMemberships: 'name startsOn endsOn soldBy',
   retailCartAdds: 'actor clientKey',
-  orderLines: 'retailRange.offer.conditions retailRange.offer.cancellationPolicy retailRange.acceptedBy retailRange.acceptedLocale retailRange.disclosedCancellation retailRange.finalizedBy rangeCancellation.actor packing[].contentKey saleSnapshot.chosenVariants[].contentKey saleSnapshot.contents[].contentKey saleSnapshot.contents[].label detail currency staffName schedule.date schedule.time priceOverride.by fee.by',
+  orderLines: 'packageChoices[].contentKey retailRange.offer.conditions retailRange.offer.cancellationPolicy retailRange.acceptedBy retailRange.acceptedLocale retailRange.disclosedCancellation retailRange.finalizedBy rangeCancellation.actor packing[].contentKey saleSnapshot.chosenVariants[].contentKey saleSnapshot.contents[].contentKey saleSnapshot.contents[].label detail currency staffName schedule.date schedule.time priceOverride.by fee.by',
   orderRefunds: 'currency idempotencyKey createdBy createdByEmail businessDate',
   orderPayments: 'idempotencyKey createdBy provider.providerId provider.attemptKey provider.providerObjectId provider.providerCaptureId',
   paymentAttempts: 'key reviewedRequest.businessDate legs[].key legs[].instructedTillId legs[].instructedTab owner tillId ownerToken ownerTab ownerDisplayName tillLabel stockReview.reviewedBy refusal.code refusal.args refusal.shortages[].label resolution.giveBackLegs[].key resolution.giveBackLegs[].instructedTillId resolution.giveBackLegs[].instructedTab',

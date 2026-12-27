@@ -8,6 +8,7 @@ import { PayPanel } from "./PayPanel";
 import { COMMERCE_LIMITS } from "convex/shared/commerce/caps";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { CreditOff, UseVoucher, useOrderVouchers } from "./OrderVoucher";
+import { useOrderSessions } from "./order-sessions";
 import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -143,6 +144,7 @@ export function OrderPanel({
   const sellsOnlyVouchers = lines.length > 0 && lines.every((line) => line.kind === "voucher");
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, waitingBill.count);
+  const sessionFor = useOrderSessions(view, branchId);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
   // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
   // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
@@ -380,6 +382,8 @@ export function OrderPanel({
                     catalog={catalog}
                     sellers={view?.sellers}
                     commission={commission?.lines.find((row) => row.lineId === line._id)}
+                    session={sessionFor(line._id)}
+                    sessionLocked={busy || waiting || rowsLocked || offline}
                     open={expanded === line._id}
                     onToggle={() => { void confirmDiscard().then((discard) => { if (discard) setExpanded(expanded === line._id ? null : line._id); }); }}
                     run={run}

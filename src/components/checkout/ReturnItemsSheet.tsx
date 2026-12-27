@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { newAttemptKey } from "./pay-desk";
 import type { ApprovalId, OrderView, ReturnLotOptions, ReturnPreview, ReturnRequestStatus, ReturnRequestArgs } from "./types";
 import { cn } from "@/lib/utils";
+import { ConsentField } from "./BenefitEdit";
 import { CheckoutSheetContent } from "./CheckoutLayers";
 import { DESK_TARGETS, voucherMasks } from "./checkout-ui";
 import { ReturnLotChoice } from "./ReturnLotChoice";
@@ -165,6 +166,8 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   const [choices, setChoices] = useState<Choices>(() => initialChoices(parts, lineId));
   const [mistaken, setMistaken] = useState(false);
   const [reason, setReason] = useState("");
+  // Sessions passed on belong to someone else now: they agree before the buyer gets the money.
+  const [consent, setConsent] = useState("");
   const [key] = useState(newAttemptKey);
   const [preview, setPreview] = useState<{ key: string; value: ReturnPreview } | null>(null);
   const [refused, setRefused] = useState<{ key: string; text: string } | null>(null);
@@ -206,7 +209,9 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   // The server's refusal of exactly this choice (another choice checks again).
   const previewError = refused?.key === previewKey ? refused.text : "";
   const missing = missingCondition(parts, choices);
-  const ready = Boolean(base && current && reason.trim()) && !sending;
+  const consentFrom = current?.consentFrom ?? [];
+  const consentMissing = consentFrom.length > 0 && !consent.trim();
+  const ready = Boolean(base && current && reason.trim()) && !consentMissing && !sending;
 
   function choose(part: DeskPart, next: Choice | null) {
     setChoices((all) => {
@@ -219,7 +224,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
 
   async function submit() {
     if (lock.current || (!ready && !uncertain)) return;
-    const request = sent.current ?? (base ? { args: { ...base, reason: reason.trim() }, ask: !manager } : null);
+    const request = sent.current ?? (base ? { args: { ...base, reason: reason.trim(), ...(consentFrom.length ? { consent: consent.trim() } : {}) }, ask: !manager } : null);
     if (!request) return;
     lock.current = true;
     sent.current = request;
@@ -258,7 +263,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   const label = uncertain ? t("returns.retrySame") : !base ? t("returns.pickParts") : missing ? t("returns.chooseCondition", { name: missing.label })
     : !reason.trim() ? t("returns.pickReason") : !manager ? t("buttons.askManager")
     // A refused choice says so above; the button asks for another choice, not "Checking amounts".
-    : previewError ? t("returns.pickParts") : !current ? t("returns.checking") : authorizeLabel(destinations(current, voucherMasks(view)));
+    : previewError ? t("returns.pickParts") : !current ? t("returns.checking") : consentMissing ? t("refusals.consentRequired") : authorizeLabel(destinations(current, voucherMasks(view)));
 
   return (
     <>
@@ -301,6 +306,9 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
           </div>
           <Input id={`${id}-reason`} placeholder={t("returns.reasonPlaceholder")} value={reason} maxLength={500} disabled={frozen} autoComplete="off" onChange={(event) => setReason(event.target.value)} />
         </div>
+        {consentFrom.length ? (
+          <ConsentField label={consentFrom.includes(null) ? t("returns.consentFromUnnamed") : t("returns.consentFrom", { name: consentFrom.join(", ") })} value={consent} onChange={setConsent} disabled={frozen} />
+        ) : null}
         <ReturnQuote view={view} selected={base?.parts} preview={current} error={previewError} loading={Boolean(base) && !current && !previewError} />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </SheetBody>

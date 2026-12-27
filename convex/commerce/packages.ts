@@ -32,6 +32,8 @@ export const packages = staffQuery({
   args: {},
   returns: v.object({
     selling: v.object({ sessionPackages: saleSwitch, mixedPackages: saleSwitch }), canTurnOn: v.boolean(), defaultDays: v.number(), passOnAllowed: v.boolean(),
+    /** Whether packages sold now keep the money of sessions left at the end (Checkout rules). */
+    keepsExpiredValue: v.boolean(),
     packages: v.array(v.object({
       packageId: v.id('packages'), name: v.string(), price: v.number(), days: v.number(), allowTransfer: v.boolean(), onSale: v.boolean(), revision: v.number(),
       switch: v.union(v.literal('sessionPackages'), v.literal('mixedPackages')), parts: v.array(packagePart),
@@ -52,7 +54,7 @@ export const packages = staffQuery({
     const { sessionPackages, mixedPackages } = settings.saleSwitches;
     return {
       selling: { sessionPackages, mixedPackages }, canTurnOn: ctx.staff.capabilities.settings, defaultDays: settings.packageValidityDays,
-      passOnAllowed: settings.allowSessionTransfer,
+      passOnAllowed: settings.allowSessionTransfer, keepsExpiredValue: settings.preserveExpiredPackageValue,
       packages: list.sort((a, b) => Number(b.onSale) - Number(a.onSale) || a.price - b.price),
     };
   },

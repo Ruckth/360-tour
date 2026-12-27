@@ -357,7 +357,7 @@ describe('changes to a sold package', () => {
     await s.useOne(oil, noi, s.services.oil);
     // The new holder sees their own time only, and nobody's name.
     const shown = await s.owner.query(api.commerce.history.guestPage, { target: { targetType: 'grant', targetId: thai }, paginationOpts: { numItems: 20, cursor: null } });
-    expect(shown.page.map(entry => entry.fact.key)).toEqual(['updated', 'transferredIn']);
+    expect(shown.page.map(entry => entry.fact.key)).toEqual(['used', 'transferredIn']);
     expect(JSON.stringify([await s.uses(thai), await s.uses(oil)])).not.toMatch(/Mia|Noi|wrote it/);
     const audit = await s.t.run(async ctx => (await ctx.db.query('commerceAdjustments').collect()).filter(entry => entry.kind === 'transfer'));
     expect(audit).toMatchObject([{ consent: { evidence: 'Mia wrote it at the desk' } }]);

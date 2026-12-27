@@ -60,6 +60,7 @@ const ROWS = table(`
   commerce/purchasing:receipt                               $     -     $     $
   commerce/purchasing:receipts                              $     -     $     $
   commerce/purchasing:request                               $     -     $     $
+  commerce/packages:packageServices                         $     -     -     $
   commerce/stock:getProduct                                 $     -     $     $
   commerce/stock:listBalances                               $     -     $     $
   commerce/stock:listProducts                               $     -     $     $
@@ -162,6 +163,7 @@ const ROWS = table(`
   services/payments/stripe:pendingCaptureReviews            $     -     -     $
   settings/recordHistory:list                               NCW$  -     -     N$
   pos/customerCompanies:list                                NC    -     -     -
+  pos/packages:detail                                       N$    -     -     -
   pos/taxDocuments:get                                      NC$   -     -     -
   pos/taxDocuments:list                                     NC$   -     -     -
   pos/vouchers:detail                                       N$    -     N$    N$
@@ -240,6 +242,7 @@ const HERE_ROWS = `
   pos/memberships:customerMembership                        N     N     N     N     N     N
   pos/orderHistoryPages:corrections                         -     C     -     -     -     -
   pos/orders:getOrder                                       C     C     -     -     -     -
+  pos/packages:detail                                       N$    N$    N$    N$    N$    N$
   pos/sourceReads:listAttachable                            N$    -     -     -     -     -
   pos/sourceReads:listStayReferences                        N     N     N     N     N     N
   pos/taxDocuments:get                                      NC$   NC$   NC$   NC$   NC$   NC$

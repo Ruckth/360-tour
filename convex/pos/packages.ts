@@ -6,13 +6,14 @@ import { adjustmentRoute, packagePart, packageReader, readCommerceSettings } fro
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { COMMERCE_LIMITS, PACKAGE_SALE, packageSwitch, stayRowsBlock, voucherBlock } from '../shared/commerce';
 import { orderSellingBranch } from '../shared/branchTypes';
+import { seenOnArg } from '../shared/customerToday';
 import { refuse } from '../shared/refuse';
 import { linkAppointmentCustomer } from '../services/model';
 import { afterRelink, relinkState } from '../visits/model';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { coversBranch, creditBranchId } from './private/creditSpend';
 import { keptProfile, samePerson } from './private/customerIds';
-import { reachReader, requireReach, requireVisitReach } from './private/customerScope';
+import { reachedProfile, reachReader, requireReach, requireVisitReach } from './private/customerScope';
 import { sellingBranch } from './private/deskBranch';
 import { GRANT_EDITS, grantEditFits, soldTogether } from './private/grantEdits';
 import { isOpenOrder } from './private/orderLinks';
@@ -123,7 +124,7 @@ const session = v.object({
  */
 export const sessionsFor = staffQuery({
   capability: 'checkout',
-  args: { orderId: v.id('orders'), branchId: v.optional(v.id('branches')) },
+  args: { orderId: v.id('orders'), branchId: v.optional(v.id('branches')), ...seenOnArg },
   returns: v.union(v.null(), v.object({
     block: v.union(v.null(), v.literal('roomStay')),
     visits: v.array(v.object({
@@ -144,7 +145,7 @@ export const sessionsFor = staffQuery({
     const rows = await Promise.all(visits.map(async line => {
       const visit = await readOrderProjection(ctx, () => ctx.db.get(line.appointmentId!));
       const guestId = visit?.attendeeId ?? order.customerId;
-      const guest = guestId && await reach.customer(guestId) ? await keptProfile(ctx, guestId) : null;
+      const guest = guestId ? await reachedProfile(ctx, reach, guestId) : null;
       const { coverage } = line;
       if (coverage) {
         const grant = await readOrderProjection(ctx, () => ctx.db.get(coverage.grantId));
@@ -214,7 +215,7 @@ export const useSession = staffMutation({
     });
     if (!orderSellingBranch(order)) await ctx.db.patch(order._id, { creditBranchId: grant.branchId });
     await refreshOrder(ctx, order._id);
-    await logOrder(ctx, order._id, ctx.staff.email, 'session_added', { after: { lineId: line._id, package: await packageName(ctx, grant), price: 0 }, before: { price: line.unitPrice } });
+    await logOrder(ctx, order._id, ctx.staff.email, 'session_added', { after: { lineId: line._id, package: await packageName(ctx, grant), unitPrice: 0 }, before: { unitPrice: line.unitPrice } });
     return null;
   },
 });
@@ -229,7 +230,7 @@ export const undoSession = staffMutation({
     if (!line.coverage) return null;
     await ctx.db.patch(line._id, { coverage: undefined, unitPrice: visit.price, catalogUnitPrice: visit.price });
     await refreshOrder(ctx, order._id);
-    await logOrder(ctx, order._id, ctx.staff.email, 'session_removed', { before: { lineId: line._id, price: 0 }, after: { price: visit.price } });
+    await logOrder(ctx, order._id, ctx.staff.email, 'session_removed', { before: { lineId: line._id, unitPrice: 0 }, after: { unitPrice: visit.price } });
     return null;
   },
 });
@@ -239,7 +240,7 @@ const route = v.union(v.literal('direct'), v.literal('approval'));
 /** One sold package for its sheet: whose it is, what is left, until when, and what this person may do. */
 export const detail = staffQuery({
   capability: 'checkout',
-  args: { grantId: v.id('sessionGrants') },
+  args: { grantId: v.id('sessionGrants'), ...seenOnArg },
   returns: v.union(v.null(), v.object({
     grantId: v.id('sessionGrants'), revision: v.number(), name: v.string(), branchName: v.string(),
     services: v.array(v.object({ serviceId: v.id('services'), name: v.string() })), durationMins: v.union(v.null(), v.array(v.number())),
@@ -257,11 +258,12 @@ export const detail = staffQuery({
   })),
   handler: async (ctx, { grantId }) => {
     const grant = await readOrderProjection(ctx, () => ctx.db.get(grantId));
-    if (!grant || !coversBranch(ctx.staff, grant.branchId) || !await reachReader(ctx, ctx.staff).customer(grant.ownerId)) return null;
+    const reach = reachReader(ctx, ctx.staff);
+    if (!grant || !coversBranch(ctx.staff, grant.branchId) || !await reach.customer(grant.ownerId)) return null;
     const now = Date.now(), read = packageReader(ctx);
     const names = async (ids: readonly Id<'services'>[]) => await Promise.all(ids.map(async serviceId => ({ serviceId, name: (await read.service(serviceId))?.name ?? 'Service' })));
     const [name, branch, owner, services, sold] = await Promise.all([
-      packageName(ctx, grant), readOrderProjection(ctx, () => ctx.db.get(grant.branchId)), keptProfile(ctx, grant.ownerId),
+      packageName(ctx, grant), readOrderProjection(ctx, () => ctx.db.get(grant.branchId)), reachedProfile(ctx, reach, grant.ownerId),
       names(grant.issuedTerms.serviceIds), soldTogether(ctx, grant),
     ]);
     const ended = grantEnded(grant, now), left = sessionsLeft(grant);

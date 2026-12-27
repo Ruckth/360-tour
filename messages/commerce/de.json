@@ -62,7 +62,8 @@
       "sessionPackages": "Anwendungspakete",
       "mixedPackages": "Gemischte Pakete",
       "credit": "Prepaid-Guthaben",
-      "memberships": "Mitgliedschaften"
+      "memberships": "Mitgliedschaften",
+      "packages": "Pakete"
     },
     "switches": {
       "off": "Aus",
@@ -210,7 +211,26 @@
       "contentsVoucher": "{amount} Gutscheinwert",
       "passOnWarning": "Falsche Besuche zuerst korrigieren. Nach der Weitergabe lassen sich genutzte Besuche nicht mehr rückgängig machen.",
       "upcomingVisits": "Gebuchte Besuche, die diese Anwendungen nutzen",
-      "goodwillFirst": "Kulanzanwendungen werden zuerst genutzt und nie erstattet."
+      "goodwillFirst": "Kulanzanwendungen werden zuerst genutzt und nie erstattet.",
+      "loading": "Pakete werden geladen…",
+      "loadFailed": "Pakete wurden nicht geladen. Verbindung prüfen und erneut versuchen.",
+      "unavailable": "Dieses Paket kann hier nicht geöffnet werden.",
+      "noneOnSale": "Noch keine Pakete im Verkauf.",
+      "left": "Noch {count, plural, one {# Anwendung} other {# Anwendungen}}",
+      "minutes": "{count} Min.",
+      "passedOn": "Weitergegeben am {date}",
+      "endedKept": "Ungenutzte Anwendungen behalten ihren Wert: Eine Führungskraft kann sie erstatten oder das Paket verlängern.",
+      "endedLost": "Ungenutzte Anwendungen sind mit dem Paket verfallen. Eine Führungskraft kann sie als Kulanz zurückgeben.",
+      "backAsGoodwill": "{count, plural, one {Die ungenutzte Anwendung kommt} other {Die # ungenutzten Anwendungen kommen}} als Kulanz zurück. Sie werden nicht ausgezahlt.",
+      "sessions": "Anwendungen",
+      "passOnMoves": "{count, plural, one {Überträgt die 1 ungenutzte Anwendung.} other {Überträgt alle # ungenutzten Anwendungen.}} Der letzte Tag bleibt gleich.",
+      "passOnAlso": "Überträgt auch {count} × {service} aus demselben Paket.",
+      "voucherStays": "Der Gutschein in diesem Paket bleibt bei der Person, die den Code hat.",
+      "passOnTo": "Neuer Gast",
+      "whoFor": "Wer nutzt die Anwendungen?",
+      "guestHint": "Name, Telefon oder E-Mail eingeben, dann den Gast wählen.",
+      "servicesKept": "Leistungen, die weiter gelten",
+      "paysVisit": "{name} deckt diesen Besuch"
     },
     "pay": {
       "cash": "Bar",
@@ -499,7 +519,10 @@
       "givenAt": "Wann zurückgezahlt wurde",
       "approveRestore": "Genehmigen · Anwendung zurückgeben",
       "sessionsStopped": "{count, plural, one {# Sitzung gestoppt} other {# Sitzungen gestoppt}}",
-      "completedNotice": "Rückgabe abgeschlossen · Erstattung gespeichert."
+      "completedNotice": "Rückgabe abgeschlossen · Erstattung gespeichert.",
+      "consentFrom": "Die Anwendungen gehören jetzt {name}. Wie wurde zugestimmt?",
+      "consentFromUnnamed": "Die Anwendungen gehören jetzt einem anderen Gast. Wie wurde zugestimmt?",
+      "agreed": "{name} hat zugestimmt: {how}"
     },
     "roomBill": {
       "postToRoomPrice": "Auf Zimmer {room} buchen · {price}",
@@ -572,7 +595,8 @@
       "goodwillAmount": "Kulanzbetrag",
       "agreement": "Wie der Gast zugestimmt hat",
       "back": "Zurück",
-      "failed": "Nicht gespeichert. Bitte erneut versuchen."
+      "failed": "Nicht gespeichert. Bitte erneut versuchen.",
+      "goodwillSessions": "Kulanzanwendungen hinzufügen"
     },
     "history": {
       "title": "Verlauf",
@@ -728,7 +752,13 @@
       "keyConflict": "Dies wurde bereits mit anderen Angaben gesendet. Neu beginnen.",
       "receiptTooOld": "Nur ein Manager kann Belege von früheren Tagen öffnen.",
       "voucherReplaced": "Gutschein {code} hat einen neuen Code. Bitten Sie den Gast um den neuesten Beleg.",
-      "voucherTries": "Zu viele falsche Codes. Warten Sie eine Minute und versuchen Sie es erneut."
+      "voucherTries": "Zu viele falsche Codes. Warten Sie eine Minute und versuchen Sie es erneut.",
+      "sessionWrongBranch": "{name} ist nur in {branch} einlösbar.",
+      "sessionConfirmGuest": "Dieser Besuch nennt keinen Gast. Ist er für {name}?",
+      "packageNeedsGuest": "Erst den Gast zur Rechnung hinzufügen. Die Anwendungen gehören dann ihm.",
+      "packageNotAllowed": "Den Aufenthalt separat abrechnen. Er passt nicht auf eine Rechnung mit Paket oder Anwendung.",
+      "packageChoice": "Für jede Auswahl im Paket ein Produkt wählen.",
+      "packageDiscount": "Der Gutschein im Paket behält seinen vollen Wert. Bitte weniger abziehen und den Betrag in Baht eingeben."
     },
     "receipt": {
       "voucherTender": "Geschenkgutschein {code}",
@@ -790,7 +820,8 @@
         "updateSettings": "die Kassenregeln ändern"
       },
       "newLastDay": "Neuer letzter Tag: {date}",
-      "goodwill": "Kulanz: {amount}"
+      "goodwill": "Kulanz: {amount}",
+      "goodwillSessions": "Kulanz: {count, plural, one {# Anwendung} other {# Anwendungen}}"
     },
     "rules": {
       "ownerOnly": "Nur Inhaber",

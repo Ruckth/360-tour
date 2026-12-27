@@ -15,13 +15,14 @@ import { useHistory } from "./commerce";
 
 /**
  * Edit · History for one sold or catalogue item (D19): its history, newest first, 20 at a time, with
- * Show guest for the plain-words view the guest may see (journey 12). A gift voucher shows what is left
- * and its changes first (VoucherPanel); for the rest Edit is switched off until their edits ship. The guest
+ * Show guest for the plain-words view the guest may see (journey 12). A gift voucher or a sold package shows what is
+ * left and its changes first (VoucherPanel, GrantPanel); for the rest Edit is switched off until their edits ship. The guest
  * view is shaped on the server; this screen also never draws staff, notes or a full code in it.
  */
 
-// Loaded for a voucher only: Settings' own history lists use this file too.
+// Loaded for a voucher or a package only: Settings' own history lists use this file too.
 const VoucherPanel = lazy(() => import("./VoucherPanel"));
+const GrantPanel = lazy(() => import("./GrantPanel"));
 
 /** An opaque scrim over the whole staff screen while the guest looks at their history. */
 const GUEST_SCRIM = "bg-background md:bg-background backdrop-blur-none md:backdrop-blur-none";
@@ -171,6 +172,8 @@ export default function EditHistory({ target, title, onClose, audience: initial 
   const noteId = useId();
   const guest = audience === "guest";
   const voucherId = target.targetType === "voucher" ? target.targetId : null;
+  const grantId = target.targetType === "grant" ? target.targetId : null;
+  const editable = Boolean(voucherId || grantId);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       {/* Shown to the guest, the whole screen behind the sheet is covered: no staff names, notes or codes show through (D19). */}
@@ -180,8 +183,9 @@ export default function EditHistory({ target, title, onClose, audience: initial 
           <DialogDescription>{guest ? title : copy.t("buttons.editHistory")}</DialogDescription>
         </DialogHeader>
         {voucherId && !guest ? <Suspense fallback={<Spinner />}><VoucherPanel voucherId={voucherId} showSlip={showSlip} /></Suspense> : null}
+        {grantId && !guest ? <Suspense fallback={<Spinner />}><GrantPanel grantId={grantId} /></Suspense> : null}
         <div className="flex flex-wrap gap-2">
-          {guest || voucherId ? null : (
+          {guest || editable ? null : (
             <Button type="button" variant="outline" className="h-11" disabled aria-describedby={noteId}>
               <Pencil aria-hidden className="size-4" />{copy.t("buttons.edit")}
             </Button>
@@ -190,7 +194,7 @@ export default function EditHistory({ target, title, onClose, audience: initial 
             {guest ? copy.t("history.showStaff") : copy.t("buttons.showGuest")}
           </Button>
         </div>
-        {guest || voucherId ? null : <p id={noteId} className="text-xs text-muted-foreground">{copy.t("edits.notYet")}</p>}
+        {guest || editable ? null : <p id={noteId} className="text-xs text-muted-foreground">{copy.t("edits.notYet")}</p>}
         <HistoryList key={audience} target={target} audience={audience} />
       </CheckoutDialogContent>
     </Dialog>

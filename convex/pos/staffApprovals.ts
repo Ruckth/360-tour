@@ -303,6 +303,8 @@ export const detail = staffQuery({
         request: { _id: request._id, requesterEmail: request.requesterEmail, createdAt: request.createdAt, expiresAt: request.expiresAt,
           resolvedAt: request.resolvedAt, approverEmail: request.approverEmail, reason: request.reason, parts: request.payload.parts.slice(0, 20),
           orderId: request.orderId, amount: request.amount, totalBefore: request.totalBefore, totalAfter: request.totalAfter,
+          // What the guest who holds the sessions now said to a refund that goes to the buyer.
+          ...(request.payload.consent ? { consent: request.payload.consent } : {}),
         },
       };
     }

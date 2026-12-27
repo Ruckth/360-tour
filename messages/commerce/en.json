@@ -62,7 +62,8 @@
       "sessionPackages": "Session packages",
       "mixedPackages": "Mixed packages",
       "credit": "Prepaid credit",
-      "memberships": "Memberships"
+      "memberships": "Memberships",
+      "packages": "Packages"
     },
     "switches": {
       "off": "Off",
@@ -210,7 +211,26 @@
       "contentsVoucher": "{amount} voucher value",
       "passOnWarning": "Fix any wrong visit first; used visits can't be undone after passing on.",
       "upcomingVisits": "Booked visits that use these sessions",
-      "goodwillFirst": "Goodwill sessions are used first and never refunded."
+      "goodwillFirst": "Goodwill sessions are used first and never refunded.",
+      "loading": "Loading packages…",
+      "loadFailed": "Packages didn't load. Check the connection and try again.",
+      "unavailable": "This package can't be opened here.",
+      "noneOnSale": "No packages on sale yet.",
+      "left": "{count, plural, one {# session left} other {# sessions left}}",
+      "minutes": "{count} min",
+      "passedOn": "Passed on {date}",
+      "endedKept": "The unused sessions still have their money: a manager can refund them or extend the package.",
+      "endedLost": "The unused sessions ended with the package. A manager can bring them back as goodwill.",
+      "backAsGoodwill": "{count, plural, one {The unused session comes back} other {The # unused sessions come back}} as goodwill. No money can be refunded for them.",
+      "sessions": "Sessions",
+      "passOnMoves": "{count, plural, one {Moves the 1 unused session.} other {Moves all # unused sessions.}} The last day stays the same.",
+      "passOnAlso": "Also moves {count} × {service}, sold in the same package.",
+      "voucherStays": "The gift voucher in this package stays with whoever has its code.",
+      "passOnTo": "New guest",
+      "whoFor": "Who uses the sessions?",
+      "guestHint": "Type a name, phone or email, then choose the guest.",
+      "servicesKept": "Services that still count",
+      "paysVisit": "{name} pays for this visit"
     },
     "pay": {
       "cash": "Cash",
@@ -499,7 +519,10 @@
       "givenAt": "When it was given back",
       "approveRestore": "Approve · restore session",
       "sessionsStopped": "{count, plural, one {# session stopped} other {# sessions stopped}}",
-      "completedNotice": "Return completed · refund recorded."
+      "completedNotice": "Return completed · refund recorded.",
+      "consentFrom": "The sessions belong to {name} now. How did they agree?",
+      "consentFromUnnamed": "The sessions belong to another guest now. How did they agree?",
+      "agreed": "{name} agreed: {how}"
     },
     "roomBill": {
       "postToRoomPrice": "Post to room {room} · {price}",
@@ -572,7 +595,8 @@
       "goodwillAmount": "Goodwill amount",
       "agreement": "How the guest agreed",
       "back": "Back",
-      "failed": "That wasn't saved. Try again."
+      "failed": "That wasn't saved. Try again.",
+      "goodwillSessions": "Add goodwill sessions"
     },
     "history": {
       "title": "History",
@@ -728,7 +752,13 @@
       "keyConflict": "This was already sent with different details. Start again.",
       "receiptTooOld": "Only a manager can open receipts from earlier days.",
       "voucherReplaced": "Voucher {code} has a new code. Ask the guest for the newest slip.",
-      "voucherTries": "Too many wrong codes. Wait a minute, then try again."
+      "voucherTries": "Too many wrong codes. Wait a minute, then try again.",
+      "sessionWrongBranch": "{name} can only be used at {branch}.",
+      "sessionConfirmGuest": "This visit names no guest. Is it for {name}?",
+      "packageNeedsGuest": "Add the guest to the bill first. The sessions will be theirs.",
+      "packageNotAllowed": "Pay the stay on its own bill. It can't be on one bill with a package or a session.",
+      "packageChoice": "Choose a product for each choice in the package.",
+      "packageDiscount": "The gift voucher in this package keeps its full value. Lower the amount you take off, and enter it in baht."
     },
     "receipt": {
       "voucherTender": "Gift voucher {code}",
@@ -790,7 +820,8 @@
         "updateSettings": "change checkout rules"
       },
       "newLastDay": "New last day: {date}",
-      "goodwill": "Goodwill: {amount}"
+      "goodwill": "Goodwill: {amount}",
+      "goodwillSessions": "Goodwill: {count, plural, one {# session} other {# sessions}}"
     },
     "rules": {
       "ownerOnly": "Owner only",

@@ -1,6 +1,7 @@
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { seenOnArg } from '../shared/customerToday';
+import { keptProfile } from './private/customerIds';
 import { requireBranchAccess } from '../branches/model';
 import { readStockAvailability } from '../commerce/model';
 import { packedPart } from './validators';
@@ -330,6 +331,10 @@ export const getOrder = staffQuery({
 			terms: promotionVersion.terms ?? null,
 			...(usesExpandedTargets(promotionVersion) ? { expandedScope: true } : {}),
 		} : null;
+		// The guests of visits a package pays for: payment reviews their profile with the payer's (paymentReview).
+		const covered = open ? new Set(lines.flatMap(line => line.coverage ? [line.coverage.attendeeId] : [])) : [];
+		const sessionGuests = (await Promise.all([...covered].map(id => read(() => keptProfile(ctx, id)))))
+			.flatMap(guest => guest ? [{ customerId: guest._id, revision: guest.revision ?? 0 }] : []);
 		const paymentRecord = maskedPaymentRecord(orderPaymentRecord(order, payments), credit);
 		return {
 			order: {
@@ -350,6 +355,7 @@ export const getOrder = staffQuery({
 			tripStay,
 			/** Stay add-on quantities already on other active/paid orders for `tripStay` (while this order is open). */
 			...(open && tripStay ? { tripStayAddOnUsed } : {}),
+			...(sessionGuests.length ? { sessionGuests } : {}),
 			parentOrder: parent ? { _id: parent._id, title: orderTitle(parent.orderNumber) } : null,
 			lines: rows,
 			/** Staff pay (switch on only): sold rows take a seller (`sellerId`); `sellers` names everyone referenced. */

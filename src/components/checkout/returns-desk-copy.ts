@@ -74,6 +74,7 @@ const REFUSALS: Record<string, string> = {
   RETURN_TAKEOVER_REQUIRES_STOP: "returns.refusals.takeoverStop",
   RETURN_KEY_CONFLICT: "refusals.keyConflict",
   RETURN_CUSTODY_REQUIRED: "returns.refusals.custodyRequired",
+  RETURN_CONSENT_REQUIRED: "refusals.consentRequired",
   RETURN_INVALID_PAYOUT_TIME: "returns.refusals.payoutTime",
 };
 

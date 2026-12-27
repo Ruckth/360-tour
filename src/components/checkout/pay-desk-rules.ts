@@ -1,6 +1,6 @@
 import { MAX_TENDERS, stillToCollect } from "convex/shared/orderMath";
 import { resortTodayIso } from "convex/shared/time";
-import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./types";
+import type { CustomerId, ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./types";
 
 /*
  * The attempt flow's rules, kept out of the components so they can be read and tested on their
@@ -10,12 +10,12 @@ import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, Reviewe
 /** The Bangkok business date for a payment received now. */
 export const todayBusinessDate = () => resortTodayIso(Date.now());
 
-/** The reviewed customers: today only the payer. Package owners and attendees join with their waves. */
+/** The reviewed customers: the payer, and the guests of visits a package session pays for, each once. */
 export function reviewedCustomers(view: OrderView): ReviewedCustomer[] {
   const customer = view.customer;
-  return customer && "revision" in customer && !("mergedInto" in customer && customer.mergedInto)
-    ? [{ customerId: customer._id, revision: customer.revision ?? 0 }]
-    : [];
+  const reviewed = new Map<CustomerId, number>((view.sessionGuests ?? []).map(({ customerId, revision }) => [customerId, revision]));
+  if (customer && "revision" in customer && !("mergedInto" in customer && customer.mergedInto)) reviewed.set(customer._id, customer.revision ?? 0);
+  return [...reviewed].map(([customerId, revision]) => ({ customerId, revision }));
 }
 
 export const isUnchecked = (leg: PaymentLeg) => leg.state === "instructed" || leg.state === "unknown";

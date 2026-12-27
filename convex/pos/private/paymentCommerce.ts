@@ -559,7 +559,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     for (const use of uses) {
       const useId = await ctx.db.insert('sessionUses', {
         grantId: grant._id, kind: 'use', sourceKey: `sale:${use.line._id}`, createdAt: now, actor,
-        before: use.before, after: use.after, bucket: use.bucket, guestFact: 'Used for a visit',
+        before: use.before, after: use.after, bucket: use.bucket, guestFact: { key: 'used', args: { service: use.visit.serviceNameSnapshot } },
         lineId: use.line._id, serviceId: use.visit.serviceId, beneficiaryId: grant.ownerId, activeAppointmentId: use.visit._id,
       });
       coverage.set(use.line._id, { ...use.line.coverage!, useId });
@@ -602,7 +602,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
         }
         await ctx.db.patch(grantId, { grantServiceIds });
         await ctx.db.insert('sessionUses', { grantId, kind: 'issue', sourceKey: `issue:${grantId}`, createdAt: now, actor,
-          before: { paid: 0, goodwill: 0 }, after: { paid: part.units, goodwill: 0 }, guestFact: 'Sessions purchased', lineId: line._id });
+          before: { paid: 0, goodwill: 0 }, after: { paid: part.units, goodwill: 0 }, guestFact: { key: 'purchased', args: { name: part.label } }, lineId: line._id });
         record.grantId = grantId;
       } else if (part.benefit?.kind === 'credit') {
         // The payer's primary credit account at the selling branch, opened by their first top-up.

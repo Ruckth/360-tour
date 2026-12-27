@@ -31,8 +31,7 @@ import {
 import { MAX_RETURN_LOTS, packedReturnLots, readReturnMovementLots } from './returnLots';
 import { returnApprovalCheckpoint, isOwnApproval, requesterFingerprint, rulesFingerprint } from './staffApprovalState';
 import { coversBranch } from './creditSpend';
-import { keptProfile } from './customerIds';
-import { reachReader } from './customerScope';
+import { reachedProfile, reachReader } from './customerScope';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './checkoutAccess';
 import { orderAllows } from './orderStates';
 import { keepOrderRefund } from './paperSnapshots';
@@ -325,7 +324,7 @@ export async function previewReturn(ctx: ReadCtx, actor: StaffActor, input: Retu
   const reach = reachReader(ctx, actor);
   return {
     /** Who has to agree first: the holders of passed-on packages, by name where this person may see it. */
-    consentFrom: await Promise.all(passedOnTo(parts).map(async id => await reach.customer(id) ? (await keptProfile(ctx, id))?.name ?? null : null)),
+    consentFrom: await Promise.all(passedOnTo(parts).map(async id => (await reachedProfile(ctx, reach, id))?.name ?? null)),
     amount, external: money.external,
     rows: parts.rows.map(row => ({ lineId: row.line._id, label: row.snapshot.label, amount: row.amount, parts: row.parts })),
     voucherCredits, creditReturns,

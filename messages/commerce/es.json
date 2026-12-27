@@ -62,7 +62,8 @@
       "sessionPackages": "Paquetes de sesiones",
       "mixedPackages": "Paquetes mixtos",
       "credit": "Saldo prepago",
-      "memberships": "Membresías"
+      "memberships": "Membresías",
+      "packages": "Paquetes"
     },
     "switches": {
       "off": "Desactivado",
@@ -210,7 +211,26 @@
       "contentsVoucher": "{amount} en saldo de vale",
       "passOnWarning": "Corrige antes cualquier visita errónea; las visitas usadas no se pueden deshacer tras ceder.",
       "upcomingVisits": "Visitas reservadas que usan estas sesiones",
-      "goodwillFirst": "Las sesiones de cortesía se usan primero y nunca se reembolsan."
+      "goodwillFirst": "Las sesiones de cortesía se usan primero y nunca se reembolsan.",
+      "loading": "Cargando paquetes…",
+      "loadFailed": "Los paquetes no se han cargado. Revisa la conexión e inténtalo de nuevo.",
+      "unavailable": "Este paquete no se puede abrir aquí.",
+      "noneOnSale": "Todavía no hay paquetes a la venta.",
+      "left": "{count, plural, one {Queda # sesión} other {Quedan # sesiones}}",
+      "minutes": "{count} min",
+      "passedOn": "Cedido el {date}",
+      "endedKept": "Las sesiones sin usar conservan su valor: un responsable puede devolver el dinero o ampliar el paquete.",
+      "endedLost": "Las sesiones sin usar terminaron con el paquete. Un responsable puede devolverlas como cortesía.",
+      "backAsGoodwill": "{count, plural, one {La sesión sin usar vuelve} other {Las # sesiones sin usar vuelven}} como cortesía. No se pueden devolver en dinero.",
+      "sessions": "Sesiones",
+      "passOnMoves": "{count, plural, one {Pasa la única sesión sin usar.} other {Pasa las # sesiones sin usar.}} El último día no cambia.",
+      "passOnAlso": "También pasa {count} × {service} del mismo paquete.",
+      "voucherStays": "El vale de este paquete sigue siendo de quien tenga el código.",
+      "passOnTo": "Nuevo huésped",
+      "whoFor": "¿Quién usa las sesiones?",
+      "guestHint": "Escribe un nombre, teléfono o correo y elige al huésped.",
+      "servicesKept": "Servicios que siguen contando",
+      "paysVisit": "{name} paga esta visita"
     },
     "pay": {
       "cash": "Efectivo",
@@ -499,7 +519,10 @@
       "givenAt": "Cuándo se devolvió",
       "approveRestore": "Aprobar · restaurar la sesión",
       "sessionsStopped": "{count, plural, one {# sesión detenida} other {# sesiones detenidas}}",
-      "completedNotice": "Devolución completada · reembolso registrado."
+      "completedNotice": "Devolución completada · reembolso registrado.",
+      "consentFrom": "Las sesiones son ahora de {name}. ¿Cómo dio su acuerdo?",
+      "consentFromUnnamed": "Las sesiones son ahora de otro huésped. ¿Cómo dio su acuerdo?",
+      "agreed": "{name} aceptó: {how}"
     },
     "roomBill": {
       "postToRoomPrice": "Cargar a la habitación {room} · {price}",
@@ -572,7 +595,8 @@
       "goodwillAmount": "Importe de cortesía",
       "agreement": "Cómo aceptó el huésped",
       "back": "Atrás",
-      "failed": "No se ha guardado. Inténtalo de nuevo."
+      "failed": "No se ha guardado. Inténtalo de nuevo.",
+      "goodwillSessions": "Añadir sesiones de cortesía"
     },
     "history": {
       "title": "Historial",
@@ -728,7 +752,13 @@
       "keyConflict": "Esto ya se envió con otros datos. Empieza de nuevo.",
       "receiptTooOld": "Solo un gerente puede abrir tickets de días anteriores.",
       "voucherReplaced": "El vale {code} tiene un código nuevo. Pide al huésped el ticket más reciente.",
-      "voucherTries": "Demasiados códigos erróneos. Espera un minuto e inténtalo de nuevo."
+      "voucherTries": "Demasiados códigos erróneos. Espera un minuto e inténtalo de nuevo.",
+      "sessionWrongBranch": "{name} solo se puede usar en {branch}.",
+      "sessionConfirmGuest": "Esta visita no tiene huésped. ¿Es para {name}?",
+      "packageNeedsGuest": "Añade primero al huésped a la cuenta. Las sesiones serán suyas.",
+      "packageNotAllowed": "Cobra la estancia en su propia cuenta. No puede ir con un paquete o una sesión.",
+      "packageChoice": "Elige un producto para cada opción del paquete.",
+      "packageDiscount": "El vale del paquete conserva todo su valor. Descuenta menos y escribe el importe en baht."
     },
     "receipt": {
       "voucherTender": "Vale regalo {code}",
@@ -790,7 +820,8 @@
         "updateSettings": "cambiar las reglas de caja"
       },
       "newLastDay": "Nuevo último día: {date}",
-      "goodwill": "Cortesía: {amount}"
+      "goodwill": "Cortesía: {amount}",
+      "goodwillSessions": "Cortesía: {count, plural, one {# sesión} other {# sesiones}}"
     },
     "rules": {
       "ownerOnly": "Solo propietario",
