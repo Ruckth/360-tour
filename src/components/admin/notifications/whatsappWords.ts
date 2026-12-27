@@ -42,7 +42,7 @@ const NAMES: Record<WhatsappText["id"], [MessageId, string?]> = {
 /** "Booking confirmed, with the trip page". */
 export const textTitle = (id: WhatsappText["id"]) => { const [message, variant] = NAMES[id]; return variant ? `${MESSAGE_NAMES[message]}, ${variant}` : MESSAGE_NAMES[message]; };
 
-export const TEXT_STATES: Record<TextState, string> = {
+const TEXT_STATES: Record<TextState, string> = {
   refused: "Refused",
   changed: "Different at Meta",
   no_site: "Can't be sent to Meta",
