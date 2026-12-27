@@ -1,5 +1,6 @@
 // @vitest-environment edge-runtime
 
+import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { holdForTransferCheck } from './testing/transferCheck.test-support';
 import { convexTest } from 'convex-test';
@@ -20,39 +21,30 @@ import { sendingOn } from './testing/appointments.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const start = api.pos.commands.startPaymentAttempt.startPaymentAttempt;
-const rollout = api.commerce.paymentCutover;
+const { acknowledge, retire } = api.commerce.tills;
 const DEVICE_A = 'test-payment-device-aaaa';
 const DEVICE_B = 'test-payment-device-bbbb';
 const TAB_A = 'test-payment-tab-aaaaaaaa';
 const TAB_B = 'test-payment-tab-bbbbbbbb';
 
-async function fixture(mode: 'direct' | 'attempts' = 'attempts') {
+async function fixture() {
   const t = convexTest(schema, modules);
   const owner = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'owner', name: 'Desk Owner' });
   const { orderId } = await owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Tea', price: 60000 } });
-  const settingsId = await t.run(ctx => ctx.db.insert('commerceSettings', {
-    key: 'default', ...resolveCommerceSettings(null), paymentsMode: mode,
-  }));
+  const settingsId = await t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null) }));
   const order = await t.run(ctx => ctx.db.get(orderId));
-  if (mode === 'direct') {
-    await t.run(ctx => seedTestBranch(ctx));
-    await owner.mutation(rollout.setPaused, { expectedRevision: 0, clientKey: 'pause-checkout', reason: 'Announced desk update', paused: true });
-    await owner.mutation(rollout.activate, { expectedRevision: 1, clientKey: 'activate-checkout', reason: 'Announced desk update' });
-  }
-  const revision = mode === 'direct' ? 2 : 0;
   const [deskA, deskB] = await Promise.all([DEVICE_A, DEVICE_B].map(async deviceKey =>
-    (await owner.mutation(rollout.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: revision })).tillId));
+    (await owner.mutation(acknowledge, { deviceKey })).tillId));
   const request: FunctionArgs<typeof start> = {
-    orderId, ...at(deskA, DEVICE_A, revision), clientKey: 'attempt-a', expectedRevision: order!.revision, expectedDue: 60000,
+    orderId, ...at(deskA), clientKey: 'attempt-a', expectedRevision: order!.revision, expectedDue: 60000,
     businessDate: resortTodayIso(), customers: [], vouchers: [],
     legs: [{ key: 'card-1', method: 'card' as const, amount: 60000 }],
   };
   return { t, owner, settingsId, request, deskA, deskB };
 }
 
-/** The till an attempt starts on and its acknowledged load. */
-const at = (tillId: Id<'tills'>, deviceKey = DEVICE_A, loadedRevision = 0, tabKey = TAB_A) =>
-  ({ tillId, tabKey, load: { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision } });
+/** The till an attempt starts on, as the device it belongs to sends it. */
+const at = (tillId: Id<'tills'>, deviceKey = DEVICE_A, tabKey = TAB_A) => ({ tillId, tabKey, load: { tillId, deviceKey } });
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -72,33 +64,32 @@ it('atomically claims the order and replays only the same scoped quote', async (
   expect(await t.run(ctx => ctx.db.query('paymentAttempts').take(3))).toHaveLength(1);
 }, 30000);
 
-it('refuses an old panel or an unacknowledged till at attempt start, before any replay', async () => {
-  const { t, owner, request, deskA, settingsId } = await fixture();
+it('refuses a page with no till, another device’s till or a retired one at attempt start, before any replay', async () => {
+  const { t, owner, request, deskA, deskB } = await fixture();
   const refused = { status: 'refused', code: 'TILL_NEEDS_RELOAD' };
   const { load: _load, ...withoutLoad } = request;
   void _load;
   await expect(owner.mutation(start, withoutLoad)).resolves.toMatchObject(refused);
-  await expect(owner.mutation(start, { ...request, load: { ...request.load!, loadedMode: 'direct' } })).resolves.toMatchObject(refused);
-  await expect(owner.mutation(start, { ...request, load: { ...request.load!, loadedRevision: 1 } })).resolves.toMatchObject(refused);
-  const unacknowledged = await t.run(ctx => ctx.db.insert('tills', { key: 'default' }));
-  await expect(owner.mutation(start, { ...request, ...at(unacknowledged) })).resolves.toMatchObject(refused);
-  await expect(owner.mutation(start, { ...request, load: at(unacknowledged).load })).resolves.toMatchObject(refused);
+  await expect(owner.mutation(start, { ...request, load: { tillId: deskA } })).resolves.toMatchObject(refused);
+  await expect(owner.mutation(start, { ...request, load: at(deskA, 'test-payment-device-cccc').load })).resolves.toMatchObject(refused);
+  await expect(owner.mutation(start, { ...request, load: at(deskA, DEVICE_B).load })).resolves.toMatchObject(refused);
+  await expect(owner.mutation(start, { ...request, ...at(deskB) })).resolves.toMatchObject(refused);
+  const unowned = await t.run(ctx => ctx.db.insert('tills', { key: 'default' }));
+  await expect(owner.mutation(start, { ...request, ...at(unowned) })).resolves.toMatchObject(refused);
+  await expect(owner.mutation(start, { ...request, load: at(unowned).load })).resolves.toMatchObject(refused);
   expect(await t.run(ctx => ctx.db.query('paymentAttempts').first())).toBeNull();
+  // Saved Checkout rules don't hold up a till: the same page starts, and the same key replays.
   await expect(owner.mutation(start, request)).resolves.toMatchObject({ status: 'ready', replayed: false });
-  // A later cutover revision (this page loaded before it) is refused even for the same key.
-  await t.run(ctx => ctx.db.patch(settingsId, { revision: 1 }));
+  await owner.mutation(api.commerce.settings.updateRules, { expectedRevision: 0, clientKey: 'new-terms', reason: 'Adviser said so', terms: { refundDueDays: { cashOrTransfer: 15, card: 30 } } });
+  await expect(owner.mutation(start, request)).resolves.toMatchObject({ status: 'ready', replayed: true });
+  // A retired till is refused even for the same key.
+  await t.run(async ctx => {
+    await ctx.db.patch(request.orderId, { activeAttemptId: undefined });
+    await ctx.db.patch((await ctx.db.query('paymentAttempts').first())!._id, { status: 'cancelled' });
+  });
+  await owner.mutation(retire, { tillId: deskA, reason: 'Lost tablet' });
   await expect(owner.mutation(start, request)).resolves.toMatchObject(refused);
-  await t.run(ctx => ctx.db.patch(deskA, { paymentRollout: { acknowledged: { mode: 'attempts', revision: 1, at: 2 } } }));
-  await expect(owner.mutation(start, { ...request, load: { ...request.load!, loadedRevision: 1 } }))
-    .resolves.toMatchObject({ status: 'ready', replayed: true });
 }, 30000);
-
-it('keeps the attempt path dormant in direct mode', async () => {
-  const { t, owner, settingsId, request } = await fixture();
-  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
-  await expect(owner.mutation(start, request)).resolves.toMatchObject({ status: 'refused', code: 'payments_direct' });
-  expect(await t.run(ctx => ctx.db.query('paymentAttempts').first())).toBeNull();
-});
 
 /** W1b-1: a guest's online payment of the same bill (the switch on, card on the gateway's page). */
 async function guestPays(t: Awaited<ReturnType<typeof fixture>>['t'], orderId: Id<'orders'>) {
@@ -153,14 +144,6 @@ it('validates the business date before the terminal can be armed', async () => {
   const { t, owner, request } = await fixture();
   await expect(owner.mutation(start, { ...request, businessDate: '1900-01-01' })).resolves.toMatchObject({ status: 'refused' });
   expect(await t.run(ctx => ctx.db.query('paymentAttempts').first())).toBeNull();
-}, 30000);
-
-it('refuses a stale direct panel after cutoff', async () => {
-  const { owner, request } = await fixture();
-  await expect(owner.mutation(api.pos.commands.settleOrder.settleOrder, {
-    orderId: request.orderId, idempotencyKey: 'direct-key', expectedRevision: request.expectedRevision,
-    expectedDue: request.expectedDue, tenders: [{ method: 'card', amount: request.expectedDue }],
-  })).rejects.toThrow('Reload checkout');
 }, 30000);
 
 it('keeps paid voucher value outside cash and freezes goodwill as a discount', async () => {
@@ -418,8 +401,8 @@ it('reconciles a partial give-back before a child settles the net kept', async (
   expect(await t.run(ctx => ctx.db.query('orderPayments').take(2))).toMatchObject([{ method: 'card', amount: 50000 }]);
 }, 30000);
 
-async function stayFixture(mode: 'direct' | 'attempts' = 'attempts') {
-  const setup = await fixture(mode);
+async function stayFixture() {
+  const setup = await fixture();
   const { t, owner, request } = setup;
   const { bookingId, serviceId, staffId } = await t.run(async ctx => {
     const propertyId = await ctx.db.insert('properties', {
@@ -520,101 +503,78 @@ it('reserves a stay swapped onto an already funded sale before and after zero-le
   expect(await t.run(ctx => ctx.db.query('stripeCheckoutAttempts').first())).toBeNull();
 });
 
-it.each(['open-card', 'complete-split', 'take-over'] as const)('protects the covering stay instruction from an earlier empty split: %s', async scenario => {
-  const { t, owner, room, settingsId, bookingId, deskA, deskB } = await stayFixture();
-  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
-  const a = { orderId: room._id, tillId: deskA, deviceKey: DEVICE_A, tabKey: TAB_A, panelKey: 'unfinished-split-A' };
-  const b = { orderId: room._id, tillId: deskB, deviceKey: DEVICE_B, tabKey: TAB_B, panelKey: 'collecting-B' };
-  const card = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
-  const split = { ...card, tenders: [
-    { method: 'cash' as const, amount: 10_000 }, { method: 'card' as const, amount: room.due - 10_000 },
-  ] };
-  const saved = scenario === 'complete-split' ? split : card;
-  await owner.mutation(rollout.openDirectPanel, a);
-  if (scenario === 'complete-split') {
-    await owner.mutation(rollout.openDirectPanel, b);
-    await owner.mutation(rollout.instructDirectPanel, { ...b, instruction: saved });
-  } else {
-    await owner.mutation(rollout.openDirectPanel, { ...b, instruction: saved });
+it.each(['open-card', 'complete-split', 'take-over'] as const)('collects a stay at one till, whoever else opens its bill: %s', async scenario => {
+  const { t, owner, request, room, bookingId, deskA, deskB } = await stayFixture();
+  const legs = scenario === 'complete-split'
+    ? [{ key: 'cash', method: 'cash' as const, amount: 10_000 }, { key: 'card', method: 'card' as const, amount: room.due - 10_000 }]
+    : [{ key: 'card', method: 'card' as const, amount: room.due }];
+  const plan = { ...request, expectedRevision: room.revision, expectedDue: room.due, legs };
+  const onB = { ...plan, ...at(deskB, DEVICE_B, TAB_B), clientKey: 'collecting-B' };
+  let holder = { attempt: await claim(owner, onB), load: onB.load };
+  await expect(owner.mutation(arm, { ...holder.attempt, load: onB.load, legKey: legs[0].key })).resolves.toMatchObject({ status: 'instruct' });
+  // The first till neither starts its own payment nor answers for the second till's, under any key.
+  for (const clientKey of ['unfinished-split-A', 'reopened-A', 'collecting-B']) {
+    await expect(owner.mutation(start, { ...plan, clientKey })).resolves.toMatchObject({ status: 'in_progress_elsewhere', tillId: deskB });
   }
-  const heldByB = { data: { code: 'PAY_PANEL_ELSEWHERE', tillId: deskB, panelKey: b.panelKey } };
-  await expect(owner.mutation(rollout.instructDirectPanel, { ...a, instruction: split }))
-    .rejects.toMatchObject({ data: { code: 'PAY_PANEL_ELSEWHERE' } });
-  await expect(owner.mutation(rollout.openDirectPanel, { ...a, instruction: split })).rejects.toMatchObject(heldByB);
-  await expect(owner.mutation(rollout.openDirectPanel, { ...a, panelKey: 'reopened-A' })).rejects.toMatchObject(heldByB);
-
-  const confirm = api.pos.commands.settleOrder.settleOrder;
-  const payment = {
-    expectedRevision: room.revision, expectedDue: room.due,
-    tenders: saved.tenders.map(leg => leg.method === 'cash' ? { ...leg, received: leg.amount } : leg),
-  };
-  await expect(owner.mutation(confirm, { ...a, ...payment, idempotencyKey: 'wrong-till-confirm' })).rejects.toThrow();
+  const fromA = { ...holder.attempt, tillId: deskA, tabKey: TAB_A };
+  for (const wrongTill of [
+    owner.mutation(arm, { ...fromA, load: request.load, legKey: legs[0].key }),
+    owner.mutation(record, { ...fromA, legKey: legs[0].key, outcome: 'taken' }),
+    owner.mutation(settle, fromA),
+  ]) await expect(wrongTill).resolves.toMatchObject({ status: 'refused', code: 'in_progress_elsewhere' });
   await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
-  let settling = b;
   if (scenario === 'take-over') {
-    await owner.mutation(rollout.takeOverDirectPanel, {
-      orderId: room._id, tillId: deskB, panelKey: b.panelKey, deviceKey: DEVICE_A, tabKey: TAB_A, stoppedPreviousOperator: true,
-    });
-    const reopened = await owner.mutation(rollout.openDirectPanel, { ...a, panelKey: 'after-manager-takeover' });
-    expect(reopened.previous).toMatchObject({ panelKey: b.panelKey, tillId: deskA, check: true, instruction: saved });
-    settling = { ...a, panelKey: b.panelKey };
+    await expect(owner.mutation(takeOverPaymentAttempt, { orderId: room._id, ...at(deskA), expectedOwnerRevision: 0, stoppedPreviousOperator: true }))
+      .resolves.toMatchObject({ status: 'taken_over', attempt: { ownerRevision: 1, tillId: deskA } });
+    holder = { attempt: { ...fromA, ownerRevision: 1 }, load: at(deskA).load };
+    await expect(owner.mutation(arm, { ...holder.attempt, load: holder.load, legKey: 'card' })).resolves.toMatchObject({ status: 'check_previous' });
+    await expect(owner.mutation(record, { ...holder.attempt, tillId: deskB, tabKey: TAB_B, ownerRevision: 0, legKey: 'card', outcome: 'taken' }))
+      .resolves.toMatchObject({ status: 'refused' });
   }
-  const authorized = { ...settling, ...payment, idempotencyKey: 'holder-records-stay' };
-  const receipt = await owner.mutation(confirm, authorized);
-  expect(receipt.replayed).toBe(false);
-  await expect(owner.mutation(confirm, authorized)).resolves.toEqual({ ...receipt, replayed: true });
-  expect(await t.run(ctx => ctx.db.get(room._id))).toMatchObject({ directPanel: { tillId: settling.tillId, panelKey: b.panelKey } });
+  for (const [index, leg] of legs.entries()) {
+    if (index > 0) await expect(owner.mutation(arm, { ...holder.attempt, load: holder.load, legKey: leg.key })).resolves.toMatchObject({ status: 'instruct' });
+    await expect(owner.mutation(record, { ...holder.attempt, legKey: leg.key, outcome: 'taken', ...(leg.method === 'cash' ? { received: leg.amount } : {}) }))
+      .resolves.toMatchObject({ status: 'recorded' });
+  }
+  const receipt = await owner.mutation(settle, holder.attempt);
+  expect(receipt).toMatchObject({ status: 'settled', replayed: false });
+  await expect(owner.mutation(settle, holder.attempt)).resolves.toEqual({ ...receipt, replayed: true });
   expect(await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).collect()))
     .toMatchObject([{ orderId: room._id, amount: 60_000, origin: 'pos' }]);
   const paid = await t.run(ctx => ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', room._id)).collect());
-  expect(paid).toHaveLength(saved.tenders.length);
-  for (const leg of saved.tenders) expect(paid).toContainEqual(expect.objectContaining(leg));
-});
+  expect(paid).toHaveLength(legs.length);
+  for (const { method, amount } of legs) expect(paid).toContainEqual(expect.objectContaining({ method, amount }));
+}, 30000);
 
-it('preserves an older panel’s first saved stay instruction on reopen and rejects a second till', async () => {
-  const { t, owner, room, settingsId, bookingId } = await stayFixture();
-  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
-  const first = { orderId: room._id, deviceKey: DEVICE_A, tabKey: TAB_A, panelKey: 'previous-version-panel' };
-  const { tillId } = await owner.mutation(rollout.openDirectPanel, first);
-  // A panel opened by the previous version has no ownership snapshot.
-  await t.run(async ctx => {
-    const panel = (await ctx.db.query('directPaymentPanels').withIndex('by_tillId_and_panelKey',
-      q => q.eq('tillId', tillId).eq('panelKey', first.panelKey)).unique())!;
-    await ctx.db.patch(panel._id, { stayCollection: undefined });
-  });
-  const card = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
-  await owner.mutation(rollout.instructDirectPanel, { ...first, tillId, instruction: card });
+it('keeps a stay with its instructed payment until staff say it was not taken, then lets the guest pay online', async () => {
+  const { t, owner, request, room, bookingId, deskB } = await stayFixture();
+  const plan = { ...request, expectedRevision: room.revision, expectedDue: room.due, legs: [{ key: 'cash', method: 'cash' as const, amount: room.due }] };
+  const attempt = await claim(owner, plan);
+  await expect(owner.mutation(arm, { ...attempt, load: request.load, legKey: 'cash' })).resolves.toMatchObject({ status: 'instruct' });
+  const stayLine = (await t.run(ctx => ctx.db.query('orderLines').withIndex('by_bookingId', q => q.eq('bookingId', bookingId)).first()))!;
+  const commands = api.pos.commands;
+  const held = { data: expect.objectContaining({ code: 'payment_in_progress' }) };
+  // The bill can't lose the stay, and neither another method nor another till can start over its instruction.
+  await expect(owner.mutation(commands.removeLine.removeLine, { lineId: stayLine._id })).rejects.toMatchObject(held);
+  await expect(owner.mutation(commands.clearOrder.clearOrder, { orderId: room._id })).rejects.toMatchObject(held);
+  await expect(owner.mutation(commands.discardOrder.discardOrder, { orderId: room._id, expectedRevision: room.revision, idempotencyKey: 'discard-desk-bill' })).rejects.toMatchObject(held);
+  await expect(owner.mutation(start, { ...plan, clientKey: 'reopened', legs: [{ key: 'card', method: 'card', amount: room.due }] }))
+    .resolves.toMatchObject({ status: 'resume_required', attempt: { attemptId: attempt.attemptId } });
+  await expect(owner.mutation(start, { ...plan, ...at(deskB, DEVICE_B, TAB_B), clientKey: 'other-device' })).resolves.toMatchObject({ status: 'in_progress_elsewhere' });
+  await expect(owner.query(resume, { orderId: room._id, tillId: request.tillId, tabKey: request.tabKey }))
+    .resolves.toMatchObject({ status: 'resume', checkPrevious: { kind: 'collection', leg: { method: 'cash', amount: room.due } } });
+  await expect(owner.mutation(commands.cancelPaymentAttempt.cancelPaymentAttempt, attempt)).resolves.toMatchObject({ status: 'refused' });
   await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
-  const cash = { ...card, tenders: [{ method: 'cash' as const, amount: room.due }] };
-  await expect(owner.mutation(rollout.openDirectPanel, { ...first, panelKey: 'reopened', instruction: cash }))
-    .resolves.toMatchObject({ tillId, previous: { panelKey: first.panelKey, check: true, instruction: card } });
-  await expect(owner.mutation(rollout.openDirectPanel, {
-    orderId: room._id, deviceKey: DEVICE_B, tabKey: TAB_B, panelKey: 'other-device', instruction: cash,
-  })).rejects.toMatchObject({ data: { code: 'PAY_PANEL_ELSEWHERE' } });
-  expect(await t.run(ctx => ctx.db.query('directPaymentPanels').collect())).toMatchObject([{ instruction: card }]);
-});
-
-it('protects direct stay instructions even if their row is removed, and admits Stripe after reconciliation', async () => {
-  const { t, owner, room, settingsId, bookingId } = await stayFixture();
-  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
-  const registration = { orderId: room._id, panelKey: 'stay-panel' };
-  const instruction = { revision: room.revision, due: room.due, tenders: [{ method: 'cash' as const, amount: room.due }] };
-  const { tillId } = await owner.mutation(rollout.openDirectPanel, { ...registration, instruction });
-  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
-  await owner.mutation(api.pos.commands.clearOrder.clearOrder, { orderId: room._id });
-  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
-  // Editing the tender cannot release a collection. The till must explicitly check the earlier instruction.
-  await owner.mutation(rollout.instructDirectPanel, { ...registration, tillId, instruction: null });
-  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
-  const resumed = await owner.mutation(rollout.openDirectPanel, { orderId: room._id, panelKey: 'reopened', tillId });
-  expect(resumed.previous?.check).toBe(true);
-  await owner.mutation(rollout.answerDirectPanel, { ...registration, tillId, outcome: 'notTaken' });
-  await owner.mutation(api.pos.commands.addItem.addItem, { orderId: room._id, item: { kind: 'extra', name: 'Tea', price: 10_000 } });
+  // Nothing was taken: the stay is free again, also while the bill it came from takes money for something else.
+  await expect(owner.mutation(record, { ...attempt, legKey: 'cash', outcome: 'declined' })).resolves.toMatchObject({ status: 'recorded' });
+  await expect(owner.mutation(commands.cancelPaymentAttempt.cancelPaymentAttempt, attempt)).resolves.toMatchObject({ status: 'cancelled' });
+  await owner.mutation(commands.clearOrder.clearOrder, { orderId: room._id });
+  await owner.mutation(commands.addItem.addItem, { orderId: room._id, item: { kind: 'extra', name: 'Tea', price: 10_000 } });
   const tea = (await t.run(ctx => ctx.db.get(room._id)))!;
-  await owner.mutation(rollout.instructDirectPanel, { ...registration, tillId,
-    instruction: { revision: tea.revision, due: tea.due, tenders: [{ method: 'cash', amount: tea.due }] } });
+  const teaAttempt = await claim(owner, { ...request, clientKey: 'tea-payment', expectedRevision: tea.revision, expectedDue: tea.due, legs: [{ key: 'tea', method: 'cash', amount: tea.due }] });
+  await expect(owner.mutation(arm, { ...teaAttempt, load: request.load, legKey: 'tea' })).resolves.toMatchObject({ status: 'instruct' });
   await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
-});
+}, 30000);
 
 it('releases a cancelled native stay collection when a later payment uses its draft for a different sale', async () => {
   const { t, owner, request, room, bookingId } = await stayFixture();
@@ -632,35 +592,6 @@ it('releases a cancelled native stay collection when a later payment uses its dr
   await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
 });
 
-it('keeps pre-upgrade direct instructions discoverable when staff remove a stay, clear the cart or discard its order', async () => {
-  const { t, owner, room, settingsId, bookingId } = await stayFixture();
-  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
-  await owner.mutation(rollout.openDirectPanel, { orderId: room._id, panelKey: 'old-panel',
-    instruction: { revision: room.revision, due: room.due, tenders: [{ method: 'card', amount: room.due }] } });
-  const line = await t.run(async ctx => {
-    const panel = (await ctx.db.query('directPaymentPanels').first())!;
-    await ctx.db.patch(panel._id, { stayCollection: undefined });
-    await ctx.db.patch(bookingId, { deskCollectionOrderId: undefined });
-    return (await ctx.db.query('orderLines').withIndex('by_bookingId', q => q.eq('bookingId', bookingId)).first())!;
-  });
-  await expect(owner.mutation(api.pos.commands.removeLine.removeLine, { lineId: line._id })).rejects.toThrow('Reconcile');
-  await expect(owner.mutation(api.pos.commands.clearOrder.clearOrder, { orderId: room._id })).rejects.toThrow('Reconcile');
-  await expect(owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId: room._id, expectedRevision: room.revision,
-    idempotencyKey: 'discard-desk-bill' })).rejects.toThrow('Reconcile');
-  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
-});
-
-it('blocks registering or instructing a direct stay collection after Stripe has reserved the balance', async () => {
-  const { t, owner, room, settingsId, bookingId } = await stayFixture();
-  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
-  const registration = { orderId: room._id, panelKey: 'stay-panel' };
-  const partlyFilledSplit = await owner.mutation(rollout.openDirectPanel, registration);
-  const instruction = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
-  await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
-  await expect(owner.mutation(rollout.instructDirectPanel, { ...registration, tillId: partlyFilledSplit.tillId, instruction })).rejects.toThrow('Stripe checkout');
-  await expect(owner.mutation(rollout.openDirectPanel, { ...registration, panelKey: 'other', instruction })).rejects.toThrow('Stripe checkout');
-});
-
 it('refuses till collection for a stay that a guest bank transfer holds, before any money is taken', async () => {
   const { t, owner, room, request, bookingId } = await stayFixture();
   const input = { ...request, expectedRevision: room.revision, expectedDue: room.due, legs: [{ key: 'cash', method: 'cash' as const, amount: room.due }] };
@@ -670,22 +601,10 @@ it('refuses till collection for a stay that a guest bank transfer holds, before 
     .resolves.toMatchObject({ status: 'refused', message: expect.stringContaining('A guest bank transfer is waiting') });
 });
 
-it('blocks instructing a direct stay collection while a guest bank transfer holds the stay', async () => {
-  const { t, owner, room, settingsId, bookingId } = await stayFixture();
-  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
-  const registration = { orderId: room._id, panelKey: 'stay-panel' };
-  const panel = await owner.mutation(rollout.openDirectPanel, registration);
-  await t.run(ctx => holdForTransferCheck(ctx, bookingId));
-  const instruction = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
-  await expect(owner.mutation(rollout.instructDirectPanel, { ...registration, tillId: panel.tillId, instruction })).rejects.toThrow('A guest bank transfer is waiting');
-});
-
-it('retries Pay the room first with one key and collects the posted ฿350 tote after standard cutover', async () => {
-  const { t, owner, room, request, bookingId, addVisit } = await stayFixture('direct');
+it('retries Pay the room first with one key and collects the posted ฿350 tote', async () => {
+  const { t, owner, room, request, bookingId, addVisit } = await stayFixture();
   const { handoverId, bookingLineId } = await t.run(async ctx => {
-    const branch = await ctx.db.query('branches').withIndex('by_key', q => q.eq('key', 'koh-samui')).unique();
-    expect(branch).not.toBeNull();
-    const branchId = branch!._id;
+    const branchId = await seedTestBranch(ctx);
     const booking = (await ctx.db.get(bookingId))!;
     const checkIn = '2026-11-01';
     await ctx.db.patch(bookingId, { checkIn, checkOut: '2027-11-01', nights: 365, subtotal: 3650000, total: 3650000 });
@@ -974,7 +893,7 @@ it('gives only the owning tab an instruction and blocks the same cashier on anot
   const received = { ...attempt, legKey: 'card-1', outcome: 'taken' as const };
   await expect(cashier.mutation(record, { ...received, tabKey: TAB_B })).resolves.toMatchObject({ status: 'refused', code: 'in_progress_elsewhere' });
   await expect(otherBrowser.mutation(record, { ...received, tillId: deskB, tabKey: TAB_B })).resolves.toMatchObject({ status: 'refused', code: 'in_progress_elsewhere' });
-  const destination = { ...at(deskB, DEVICE_B, 0, TAB_B), orderId: request.orderId };
+  const destination = { ...at(deskB, DEVICE_B, TAB_B), orderId: request.orderId };
   await expect(otherBrowser.mutation(takeOverPaymentAttempt, { ...destination, expectedOwnerRevision: 0, stoppedPreviousOperator: true }))
     .resolves.toMatchObject({ status: 'refused', code: 'takeover_refused' });
   await expect(cashier.mutation(api.pos.commands.handoverPaymentAttempt.releasePaymentAttempt, { ...attempt, nextTillId: deskB }))
@@ -993,7 +912,7 @@ it('gives only the owning tab an instruction and blocks the same cashier on anot
 }, 30000);
 
 it('requires the acting device load before manager takeover, its replay, or arming', async () => {
-  const { t, owner, request, deskB } = await fixture();
+  const { owner, request, deskA, deskB } = await fixture();
   const attempt = await claim(owner, request);
   const take = { ...at(deskB, DEVICE_B), orderId: request.orderId, expectedOwnerRevision: 0, stoppedPreviousOperator: true };
   const refused = { status: 'refused', code: 'TILL_NEEDS_RELOAD' };
@@ -1001,14 +920,11 @@ it('requires the acting device load before manager takeover, its replay, or armi
   await expect(owner.mutation(arm, { ...attempt, load: at(deskB, DEVICE_B).load, legKey: 'card-1' })).resolves.toMatchObject(refused);
   await expect(owner.mutation(takeOverPaymentAttempt, { ...take, load: undefined })).resolves.toMatchObject(refused);
   await expect(owner.mutation(takeOverPaymentAttempt, { ...take, load: { ...take.load, deviceKey: DEVICE_A } })).resolves.toMatchObject(refused);
-  await t.run(ctx => ctx.db.patch(deskB, { paymentRollout: undefined }));
-  await expect(owner.mutation(takeOverPaymentAttempt, take)).resolves.toMatchObject(refused);
-  await owner.mutation(rollout.acknowledge, { deviceKey: DEVICE_B, loadedMode: 'attempts', loadedRevision: 0 });
   await expect(owner.mutation(takeOverPaymentAttempt, take)).resolves.toMatchObject({ status: 'taken_over', replayed: false });
-  await expect(owner.mutation(takeOverPaymentAttempt, { ...take, load: { ...take.load, loadedRevision: 1 } })).resolves.toMatchObject(refused);
+  await expect(owner.mutation(takeOverPaymentAttempt, { ...take, load: { tillId: deskB } })).resolves.toMatchObject(refused);
   await expect(owner.mutation(takeOverPaymentAttempt, take)).resolves.toMatchObject({ status: 'taken_over', replayed: true });
   const next = { ...attempt, tillId: deskB, ownerRevision: 1, load: take.load, legKey: 'card-1' };
-  await expect(owner.mutation(arm, { ...next, load: { ...next.load, loadedMode: 'direct' } })).resolves.toMatchObject(refused);
+  await expect(owner.mutation(arm, { ...next, load: at(deskA).load })).resolves.toMatchObject(refused);
   await expect(owner.mutation(arm, next)).resolves.toMatchObject({ status: 'instruct' });
 }, 30000);
 
@@ -1088,25 +1004,51 @@ it('checks present cashier scope before replaying a receipt or leg and allows ba
   await expect(cashier.mutation(start, backdated)).resolves.toMatchObject(refused);
 }, 30000);
 
-it('keeps the direct refusal order for tenders, customer revision, effective date and changed source', async () => {
-  const { t, owner, room, bookingId, settingsId } = await stayFixture();
-  await t.run(async ctx => {
-    await ctx.db.patch(settingsId, { paymentsMode: 'direct' });
+it('refuses in one order: the day, the plan, a changed source, then the customer, with nothing saved', async () => {
+  const { t, owner, room, request, bookingId } = await stayFixture();
+  const customerId = await t.run(async ctx => {
     const customerId = await ctx.db.insert('customers', { name: 'Guest', revision: 1, createdAt: 1, updatedAt: 1, createdBy: 'owner@example.com' });
     await ctx.db.patch(room._id, { customerId });
     await ctx.db.patch(bookingId, { total: 90000, subtotal: 90000 });
+    return customerId;
   });
-  const pay = api.pos.commands.settleOrder.settleOrder;
-  const input = { orderId: room._id, expectedRevision: room.revision, expectedDue: room.due,
-    expectedCustomerRevision: 0, idempotencyKey: 'direct-priority-check', effectiveAt: Date.now() + 86400000 };
-  const tenders = [{ method: 'card' as const, amount: room.due }];
-  await expect(owner.mutation(pay, { ...input, tenders: [] })).rejects.toMatchObject({ data: 'Choose how the guest pays' });
-  await expect(owner.mutation(pay, { ...input, tenders })).rejects.toMatchObject({ data: 'The customer changed. Review the customer and pay again.' });
-  await expect(owner.mutation(pay, { ...input, tenders, expectedCustomerRevision: 1 })).rejects.toMatchObject({ data: 'The effective date cannot be in the future' });
-  await expect(owner.mutation(pay, { ...input, tenders, expectedCustomerRevision: 1, effectiveAt: undefined })).rejects.toMatchObject({
-    data: 'Stay · Villa changed since it was added. Update the row and review the total.',
-  });
+  const wrong = { ...request, clientKey: 'refusal-order-check', expectedRevision: room.revision, expectedDue: room.due,
+    businessDate: resortTodayIso(Date.now() + 86400000), customers: [{ customerId, revision: 0 }], legs: [] };
+  const refuses = (input: FunctionArgs<typeof start>, message: string) =>
+    expect(owner.mutation(start, input)).resolves.toMatchObject({ status: 'refused', message });
+  await refuses(wrong, 'Choose a valid payment date.');
+  const today = { ...wrong, businessDate: request.businessDate };
+  await refuses(today, 'Choose how the guest pays');
+  const planned = { ...today, legs: [{ key: 'card-1', method: 'card' as const, amount: room.due }] };
+  await refuses(planned, 'Stay · Villa changed since it was added. Update the row and review the total.');
+  await t.run(ctx => ctx.db.patch(bookingId, { total: 60000, subtotal: 60000 }));
+  await refuses(planned, 'The customer changed. Review the customer and pay again.');
+  await refuses({ ...planned, customers: [] }, 'Review the current payer and attendees before taking payment.');
+  expect(await t.run(ctx => ctx.db.query('paymentAttempts').first())).toBeNull();
   expect(await t.run(ctx => ctx.db.query('orderPayments').first())).toBeNull();
+  await expect(owner.mutation(start, { ...planned, customers: [{ customerId, revision: 1 }] })).resolves.toMatchObject({ status: 'ready' });
+}, 30000);
+
+it.each(['nobody named', 'another payer'])('takes payment for a visit linked to its guest with %s on the bill', async (payer) => {
+  const { t, owner, request } = await fixture();
+  const { customers, visitId } = await t.run(async ctx => {
+    const person = (name: string) => ctx.db.insert('customers', { name, revision: 3, createdAt: 1, updatedAt: 1, createdBy: 'owner@example.com' });
+    const serviceId = await ctx.db.insert('services', { slug: 'linked-visit', name: 'Massage', description: '', category: 'Spa', durationMin: 60, bufferMin: 0, price: 120000, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    const staffId = await ctx.db.insert('staff', { name: 'Therapist', role: 'Spa', color: '#ffffff', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    const visitId = await insertFixture(ctx, 'appointments', { attendeeId: await person('Visitor'), serviceId, staffId, guestName: 'Visitor', guestPhone: '0800000001', start: Date.now(), end: Date.now() + 3600000, blockedUntil: Date.now() + 3600000, source: 'admin', status: 'booked', paymentStatus: 'unpaid', price: 120000, currency: 'THB', confirmationCode: 'LINKED', accessToken: 'linked', createdAt: 1 });
+    return { visitId, customers: payer === 'another payer' ? [{ customerId: await person('Company'), revision: 3 }] : [] };
+  });
+  const { orderId } = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId: visitId });
+  for (const { customerId } of customers) await owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
+  const order = (await owner.query(api.pos.orders.getOrder, { orderId }))!.order;
+  // What the pay panel sends: the payer it shows, and no one else.
+  const attempt = await claim(owner, { ...request, orderId, clientKey: 'linked-visit-1', expectedRevision: order.revision, expectedDue: 120000, customers, legs: [{ key: 'card-1', method: 'card', amount: 120000 }] });
+  await expect(owner.mutation(arm, { ...attempt, load: request.load, legKey: 'card-1' })).resolves.toMatchObject({ status: 'instruct' });
+  // Editing the visitor while the card is out doesn't hold up money that was taken.
+  await t.run(async ctx => ctx.db.patch((await ctx.db.get(visitId))!.attendeeId!, { revision: 4 }));
+  await owner.mutation(record, { ...attempt, legKey: 'card-1', outcome: 'taken' });
+  await expect(owner.mutation(settle, attempt)).resolves.toMatchObject({ status: 'settled' });
+  expect(await t.run(ctx => ctx.db.get(visitId))).toMatchObject({ paymentStatus: 'paid', amountPaid: 120000 });
 }, 30000);
 
 it.each(['collect rest', 'give back and cancel', 'change method then give back'])('recovers a funded split after its next leg is refused: %s', async (recovery) => {
@@ -1195,7 +1137,7 @@ it('lets only the current till and tab edit a funded swap, including after hando
   await expect(cashier.mutation(handover.releasePaymentAttempt, { ...attempt, nextTillId: deskB })).resolves.toMatchObject({ status: 'released' });
   await expect(second.mutation(remove, { lineId: line._id, swapOwner: theirs })).rejects.toMatchObject(blocked);
   await expect(second.mutation(handover.takeOverPaymentAttempt, {
-    orderId: request.orderId, ...at(deskB, DEVICE_B, 0, TAB_B), expectedOwnerRevision: 1,
+    orderId: request.orderId, ...at(deskB, DEVICE_B, TAB_B), expectedOwnerRevision: 1,
   })).resolves.toMatchObject({ status: 'taken_over' });
   await expect(cashier.mutation(remove, { lineId: line._id, swapOwner: mine })).rejects.toMatchObject(blocked);
   await second.mutation(remove, { lineId: line._id, swapOwner: theirs });
@@ -1244,8 +1186,8 @@ it('lists the other admitted tills for Hand over and refuses handing a payment t
   const handover = api.pos.commands.handoverPaymentAttempt;
   const tills = await owner.query(handover.handoverTills, { tillId: deskA });
   expect(tills).toEqual({ thisTill: `Till ${deskA.slice(-8).toUpperCase()}`, tills: [{ tillId: deskB, label: `Till ${deskB.slice(-8).toUpperCase()}` }] });
-  // A till that hasn't acknowledged this cutover can't receive a payment, so it isn't offered.
-  await t.run(ctx => ctx.db.patch(deskB, { paymentRollout: undefined }));
+  // A retired till can't receive a payment, so it isn't offered.
+  await owner.mutation(retire, { tillId: deskB, reason: 'Lost tablet' });
   expect((await owner.query(handover.handoverTills, { tillId: deskA })).tills).toEqual([]);
   const attempt = await claim(owner, request);
   await expect(owner.mutation(handover.releasePaymentAttempt, { ...attempt, nextTillId: deskA }))
@@ -1262,7 +1204,7 @@ it('keeps a sent part as Check previous payment on every till after it is handed
   await expect(owner.mutation(arm, { ...attempt, load: request.load, legKey: 'card-1' }))
     .resolves.toMatchObject({ status: 'instruct', attempt: { legs: [{ key: 'card-1', checkPrevious: false }] } });
   await expect(owner.mutation(handover.releasePaymentAttempt, { ...attempt, nextTillId: deskB })).resolves.toMatchObject({ status: 'released' });
-  const b = at(deskB, DEVICE_B, 0, TAB_B);
+  const b = at(deskB, DEVICE_B, TAB_B);
   await expect(owner.mutation(takeOverPaymentAttempt, { ...b, orderId, expectedOwnerRevision: 1 }))
     .resolves.toMatchObject({ status: 'taken_over', attempt: { ownerRevision: 2, legs: [{ checkPrevious: true }] } });
   await expect(owner.query(resume, { orderId, tillId: deskB, tabKey: TAB_B }))
@@ -1312,7 +1254,7 @@ it('keeps the booking email choice on the attempt across a reload and a handover
   await expect(owner.mutation(choose, { ...attempt, tabKey: TAB_B, notifyGuest: false }))
     .resolves.toMatchObject({ status: 'refused', code: 'in_progress_elsewhere' });
   await owner.mutation(handover.releasePaymentAttempt, { ...attempt, nextTillId: deskB });
-  await expect(owner.mutation(takeOverPaymentAttempt, { ...at(deskB, DEVICE_B, 0, TAB_B), orderId: room._id, expectedOwnerRevision: 1 }))
+  await expect(owner.mutation(takeOverPaymentAttempt, { ...at(deskB, DEVICE_B, TAB_B), orderId: room._id, expectedOwnerRevision: 1 }))
     .resolves.toMatchObject({ status: 'taken_over', attempt: { notifyGuest: true, legs: [{ checkPrevious: true }] } });
   const onB = { attemptId: attempt.attemptId, ownerRevision: 2, tillId: deskB, tabKey: TAB_B };
   await owner.mutation(record, { ...onB, legKey: 'card-1', outcome: 'taken' });
@@ -1333,11 +1275,10 @@ it('refuses prepaid credit passed by id in a recovery review, so it never become
   const creditId = await t.run(async ctx => {
     const branchId = (await ctx.db.query('branches').first())?._id ?? await seedTestBranch(ctx);
     const customerId = await ctx.db.insert('customers', { name: 'Mia', createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
-    const { saleSwitches: _s, paymentsMode: _p, revision, cutover: _c, cutoverStartedAt: _a, ...terms } = resolveCommerceSettings(null);
-    void _s; void _p; void _c; void _a;
+    const settings = resolveCommerceSettings(null);
     return await ctx.db.insert('vouchers', {
       faceValue: 0, paidBalance: 0, goodwillBalance: 30000, status: 'active', branchId, customerId, source: { kind: 'credit' },
-      issuedExpiresAt: null, effectiveExpiresAt: null, revision: 0, settingsRevision: revision, terms,
+      issuedExpiresAt: null, effectiveExpiresAt: null, revision: 0, settingsRevision: settings.revision, terms: termsOf(settings),
     });
   });
   const review = { ...attempt, expectedRevision: request.expectedRevision, customers: [], vouchers: [{ voucherId: creditId, paid: 0, goodwill: 30000 }] };

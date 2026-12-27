@@ -101,7 +101,7 @@ function adjustmentFact(row: Doc<'commerceAdjustments'>): HistoryFact {
   return key ? { key } : UPDATED;
 }
 
-/** The D20 rules and sale switches a settings row may change; the cutover's own bookkeeping isn't listed. */
+/** The D20 rules and sale switches a settings row may change. */
 const SETTINGS_FIELDS = new Set([
   'preserveExpiredPackageValue', 'unusedFullRefundDays', 'refundDueDays', 'packageValidityDays', 'voucherValidityDays',
   'allowSessionTransfer', 'packageSplit', 'packageVatTiming', 'pointsVatTreatment', 'pointsExpiryMonths', 'saleSwitches',

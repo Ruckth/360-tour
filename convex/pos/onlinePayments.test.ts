@@ -12,6 +12,7 @@ import {
 } from './private/onlinePayment';
 import { finishPaidOrder, type PaymentActor } from './private/finalizeOrderPayment';
 import { issueGuestPayGrant, payTokenHash } from './guestPay';
+import { takePayment } from '../testing/takePayment.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const CARD: GuestPayChoice = { method: 'card', providerId: 'stripe', mode: 'hosted' };
@@ -72,7 +73,7 @@ it('locks the bill against staff edits, direct settlement and discard while a gu
   const order = (await t.run(ctx => ctx.db.get(orderId)))!;
   await expect(owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Cake', price: 1000 } }))
     .rejects.toThrow(/paying this bill online/);
-  await expect(owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+  await expect(takePayment(owner, {
     orderId, idempotencyKey: 'desk-settle-1', expectedRevision: order.revision, expectedDue: 60000, tenders: [{ method: 'cash', amount: 60000 }],
   })).rejects.toThrow(/paying this bill online/);
   await expect(owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId, reason: 'Guest left', expectedRevision: order.revision, idempotencyKey: 'discard-online-1' }))
@@ -171,6 +172,26 @@ it('completes late money on an unchanged bill and refunds it once the bill chang
   await second.owner.mutation(api.pos.commands.addItem.addItem, { orderId: second.orderId, item: { kind: 'extra', name: 'Cake', price: 1000 } });
   await expect(finish(second.t, second.orderId)).resolves.toMatchObject({ kind: 'refund_required', reason: 'order_changed' });
   expect(await second.t.run(ctx => ctx.db.query('onlineRefunds').collect())).toHaveLength(1);
+});
+
+it('refunds late money on a bill the till is taking payment for, and leaves that payment alone', async () => {
+  const { t, owner, orderId } = await fixture();
+  await reserve(t, orderId);
+  await t.run(ctx => closeOnlineAttemptUnpaid(ctx, 'guest-attempt-1', 'hold_ended'));
+  const deviceKey = 'late-money-payment-device-01';
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+  const order = (await t.run(ctx => ctx.db.get(orderId)))!;
+  await expect(owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+    orderId, tillId, tabKey: 'late-money-tab-position', load: { tillId, deviceKey }, clientKey: 'late-money-till-payment', expectedRevision: order.revision, expectedDue: order.due,
+    businessDate: resortTodayIso(), customers: [], vouchers: [], legs: [{ key: 'card', method: 'card', amount: order.due }],
+  })).resolves.toMatchObject({ status: 'ready' });
+  const { activeAttemptId } = (await t.run(ctx => ctx.db.get(orderId)))!;
+  expect(activeAttemptId).toBeDefined();
+
+  await expect(finish(t, orderId)).resolves.toMatchObject({ kind: 'refund_required', reason: 'till_payment' });
+  expect(await t.run(ctx => ctx.db.query('onlineRefunds').collect())).toMatchObject([{ reason: 'till_payment', amountMinor: 60000 }]);
+  expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ status: 'draft', activeAttemptId });
+  expect(await t.run(ctx => ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', orderId)).collect())).toEqual([]);
 });
 
 /** A staff transfer check (on a stay, as W1a holds them). */

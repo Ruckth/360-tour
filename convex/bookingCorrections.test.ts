@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
+import { resortDay } from './shared/time';
+import { takePayment } from './testing/takePayment.test-support';
 
 /**
  * Booking corrections and financial records: refunds, payment entries and their corrections,
@@ -59,7 +61,7 @@ async function setup() {
 	const order = (orderId: Id<'orders'>) => admin.query(api.pos.orders.getOrder, { orderId }).then((view) => view!);
 	const settle = async (orderId: Id<'orders'>, tenders: Array<{ method: 'cash' | 'card' | 'promptpay' | 'transfer'; amount: number }>, extra: Record<string, unknown> = {}) => {
 		const view = await order(orderId);
-		return admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+		return takePayment(admin, {
 			orderId, idempotencyKey: key('settle'), expectedDue: view.totals.due, expectedRevision: view.order.revision, tenders, ...extra
 		});
 	};
@@ -302,10 +304,11 @@ describe('payment entries and their corrections', () => {
 		await edit(bookingId, { checkOut: isoInDays(24), notifyGuest: false });
 		const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
 		expect((await order(orderId)).totals).toMatchObject({ total: 3400000, deposit: 2550000, due: 850000 });
-		const yesterday = Date.now() - DAY;
+		// A past day is kept as that day at the resort, not a time in it.
+		const yesterday = resortDay(Date.now() - DAY);
 		await settle(orderId, [{ method: 'card', amount: 850000 }], { effectiveAt: yesterday });
 		const paid = await order(orderId);
-		expect(paid.order.paidAt).toBeGreaterThan(yesterday + DAY - 60_000);
+		expect(paid.order.paidAt).toBeGreaterThan(Date.now() - 60_000);
 		expect(paid.paymentRecord.effectiveAt).toBe(yesterday);
 		expect(paid.payments[0].effectiveAt).toBe(yesterday);
 		const pos = (await financials(bookingId)).payments.find((p) => p.origin === 'pos')!;
@@ -408,7 +411,7 @@ describe('custom stay price', () => {
 		// The open row is stale until refreshed, then charges the custom price.
 		const lineId = (await order(orderId)).lines[0]._id;
 		expect((await order(orderId)).lines[0].sourceIssue?.kind).toBe('changed');
-		await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: key(), expectedDue: 2550000, expectedRevision: stale.order.revision, tenders: [{ method: 'cash', amount: 2550000 }] })).rejects.toThrow();
+		await expect(takePayment(admin, { orderId, idempotencyKey: key(), expectedDue: 2550000, expectedRevision: stale.order.revision, tenders: [{ method: 'cash', amount: 2550000 }] })).rejects.toThrow();
 		await admin.mutation(api.pos.commands.updateSourceLine.updateSourceLine, { lineId });
 		expect((await order(orderId)).totals.due).toBe(2000000);
 		await settle(orderId, [{ method: 'cash', amount: 2000000 }]);
@@ -669,9 +672,9 @@ describe('checkout records', () => {
 		const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
 		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Eve' });
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
-		await expect(settle(orderId, [{ method: 'cash', amount: 120000 }], { effectiveAt: Date.now() + DAY, expectedCustomerRevision: 0 })).rejects.toThrow('future');
-		await expect(settle(orderId, [{ method: 'cash', amount: 120000 }], { expectedCustomerRevision: 4 })).rejects.toThrow('customer changed');
-		const monday = Date.now() - 2 * DAY;
+		await expect(settle(orderId, [{ method: 'cash', amount: 120000 }], { effectiveAt: Date.now() + DAY, expectedCustomerRevision: 0 })).rejects.toThrow('invalid_business_date');
+		await expect(settle(orderId, [{ method: 'cash', amount: 120000 }], { expectedCustomerRevision: 4 })).rejects.toThrow('The customer changed. Review the customer and pay again.');
+		const monday = resortDay(Date.now() - 2 * DAY);
 		await settle(orderId, [{ method: 'cash', amount: 120000 }], { effectiveAt: monday, expectedCustomerRevision: 0 });
 		expect(await t.run((ctx) => ctx.db.get(appointmentId))).toMatchObject({ paymentStatus: 'paid', paidAt: monday, paidBy: adminEmail });
 		const view = await order(orderId);

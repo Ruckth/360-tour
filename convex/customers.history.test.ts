@@ -21,9 +21,8 @@ const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000;
 const resortDay = (days = 0) => resortTodayIso(Date.now() + days * DAY);
 /** An issued instrument's stored terms: every default setting but the sale switches, payment mode and revision. */
-const { saleSwitches, paymentsMode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
+const { saleSwitches, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
 void saleSwitches;
-void paymentsMode;
 
 // Convex hides _handler from its public declaration; tests call it with a real local DB to watch its reads.
 function handler<A extends Record<string, unknown>, R>(fn: RegisteredQuery<'public', A, R>): (ctx: QueryCtx, args: A) => R {
@@ -560,11 +559,11 @@ describe('unpaid', () => {
 		const s = await bills();
 		const { orderId } = await s.add({ kind: 'extra', name: 'Tea', price: 60000 });
 		await s.link(orderId);
-		await s.t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' }));
-		const tillId = (await s.owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: 'test-payment-device-aaaa', loadedMode: 'attempts', loadedRevision: 0 })).tillId;
+		await s.t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null) }));
+		const tillId = (await s.owner.mutation(api.commerce.tills.acknowledge, { deviceKey: 'test-payment-device-aaaa' })).tillId;
 		const order = (await s.view(orderId)).order;
 		const customer = (await s.t.run(ctx => ctx.db.get(s.customerId)))!;
-		const load = { tillId, deviceKey: 'test-payment-device-aaaa', loadedMode: 'attempts' as const, loadedRevision: 0 };
+		const load = { tillId, deviceKey: 'test-payment-device-aaaa' };
 		const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
 			orderId, tillId, tabKey: 'test-payment-tab-aaaaaaaa', load, clientKey: 'attempt-a', expectedRevision: order.revision, expectedDue: 60000,
 			businessDate: resortTodayIso(), customers: [{ customerId: s.customerId, revision: customer.revision ?? 0 }], vouchers: [],
@@ -644,11 +643,11 @@ describe('unpaid', () => {
 		expect((await s.unpaid()).bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'paying', due: 0 });
 	});
 
-	it("leaves out a bill whose product no longer matches the catalogue, but still counts one only blocked by the checkout pause", async () => {
+	it("leaves out a bill whose product no longer matches the catalogue", async () => {
 		const s = await bills();
 		const variantId = await s.t.run(async ctx => {
-			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts',
-				saleSwitches: { products: 'everyone', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' }, cutover: { pausedAt: Date.now(), actor: 'owner@example.com' } });
+			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null),
+				saleSwitches: { products: 'everyone', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' } });
 			const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
 			const productId = await ctx.db.insert('products', { categoryId, name: 'Spa oil', status: 'active', vatProfile: 'standard', options: [], minPrice: 50000, maxPrice: 50000, variantCount: 1, sort: 0, revision: 0 });
 			const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Spa oil', price: 50000, status: 'active', revision: 0 });
@@ -656,7 +655,6 @@ describe('unpaid', () => {
 			await insertFixture(ctx, 'orderLines', { orderId, kind: 'product', name: 'Spa oil', qty: 1, unitPrice: 50000, catalogUnitPrice: 50000, variantId, currency: 'THB', createdAt: 1 });
 			return variantId;
 		});
-		// Paused for the payments cutover: payment waits, but the ฿500 is still owed.
 		expect(await s.unpaid()).toMatchObject({ total: 50000, counted: 1, bills: [expect.objectContaining({ state: 'due' })] });
 		// The variant is no longer sold: starting a payment would refuse it (catalogue_changed), so the amount isn't known.
 		await s.t.run(ctx => ctx.db.patch(variantId, { status: 'archived' }));
@@ -678,7 +676,7 @@ describe('unpaid', () => {
 	it('leaves out a bill whose package session no longer covers the visit (coverage_changed)', async () => {
 		const s = await bills();
 		const { grantId } = await s.t.run(async ctx => {
-			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' });
+			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null) });
 			const staffId = (await ctx.db.query('staff').first())!._id;
 			const start = Date.now() + 3 * 3_600_000;
 			const appointmentId = await insertFixture(ctx, 'appointments', {
@@ -702,7 +700,7 @@ describe('unpaid', () => {
 	it('plans the sale review the same whoever is looking: a switch open to managers only still counts', async () => {
 		const s = await bills();
 		const orderId = await s.t.run(async ctx => {
-			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts', saleSwitches: { products: 'managers', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' } });
+			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), saleSwitches: { products: 'managers', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' } });
 			const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
 			const productId = await ctx.db.insert('products', { categoryId, name: 'Spa oil', status: 'active', vatProfile: 'standard', options: [], minPrice: 50000, maxPrice: 50000, variantCount: 1, sort: 0, revision: 0 });
 			const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Spa oil', price: 50000, status: 'active', revision: 0 });
@@ -714,33 +712,11 @@ describe('unpaid', () => {
 			const viewer = await requireStaff(ctx, 'customers');
 			const order = (await ctx.db.get(orderId))!;
 			const commerce = await readCommerceSettings(ctx);
-			const stateFor = async (role: 'cashier' | 'manager' | 'owner') => (await openBillDue(ctx, order, countedReads(ctx), { commerce, cutover: true, attempts: true, actor: { ...viewer, role }, today: resortDay(0) })).state;
+			const stateFor = async (role: 'cashier' | 'manager' | 'owner') => (await openBillDue(ctx, order, countedReads(ctx), { commerce, actor: { ...viewer, role }, today: resortDay(0) })).state;
 			return [await stateFor('cashier'), await stateFor('manager'), await stateFor('owner')];
 		});
 		// Who may collect only blocks collection: a cashier and a manager see the same Unpaid.
 		expect(states).toEqual(['due', 'due', 'due']);
-	});
-
-	it('leaves out a bill whose direct pay panel may already have been paid, once the payments cutover started', async () => {
-		const s = await bills();
-		const { orderId } = await s.add({ kind: 'extra', name: 'Tea', price: 60000 });
-		await s.link(orderId);
-		const settingsId = await s.t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'direct', cutoverStartedAt: Date.now() }));
-		const order = (await s.view(orderId)).order;
-		await s.t.run(async ctx => {
-			const tillId = await ctx.db.insert('tills', { key: 'default' });
-			await ctx.db.insert('directPaymentPanels', { tillId, panelKey: 'panel-1', orderId, actor: 'issuer|owner', openedAt: 1, instruction: { revision: order.revision, due: 60000, tenders: [{ method: 'card', amount: 60000 }], at: 1 } });
-		});
-		expect(await s.unpaid()).toMatchObject({ total: 0, checkPayment: 1, bills: [expect.objectContaining({ state: 'checkPayment' })] });
-		// A panel reopened after the cutover is checked first even with no saved instruction (openDirectPanel's previous.check).
-		await s.t.run(async ctx => {
-			const panel = (await ctx.db.query('directPaymentPanels').first())!;
-			await ctx.db.replace(panel._id, { tillId: panel.tillId, panelKey: panel.panelKey, orderId: panel.orderId, actor: panel.actor, openedAt: panel.openedAt, checking: true });
-		});
-		expect(await s.unpaid()).toMatchObject({ total: 0, checkPayment: 1 });
-		// Before the cutover a direct payment is one step, so the bill is priced as usual.
-		await s.t.run(ctx => ctx.db.patch(settingsId, { cutoverStartedAt: undefined }));
-		expect(await s.unpaid()).toMatchObject({ total: 60000, checkPayment: 0, bills: [expect.objectContaining({ state: 'due' })] });
 	});
 
 	it('counts the latest 20 open bills, flags more and other currencies, and stays within its read bounds', async () => {

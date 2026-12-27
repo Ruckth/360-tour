@@ -11,22 +11,21 @@ import { bumpOrderCommerceRevision } from './commerce/private/orderRevision';
 import { chaseQueue } from './pos/customerFollowUps';
 import { ledgerRows, ownedBenefits, ownedList, LEDGER_ROWS, type LedgerRow } from './pos/private/customerLedger';
 import { budgetedReads } from './pos/private/customerReads';
-import { deleteDirectPanel, registerDirectPanel } from './pos/private/directPanels';
 import { markCustomerValueStale } from './pos/private/customerValueQueue';
 import { parseCursor } from './pos/private/customerTimeline';
 import { readBudget, ReadBudgetExceeded } from './lib/readBudget';
 import { resortMidnight, resortTodayIso } from './shared/time';
 import { addDays } from './shared/dates';
 import { sha256 } from './shared/displayTokens';
+import { testTill } from './testing/takePayment.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const today = () => resortTodayIso();
 const day = (offset: number) => addDays(today(), offset);
-const { saleSwitches, paymentsMode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
+const { saleSwitches, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
 void saleSwitches;
-void paymentsMode;
 
 function handler<A extends Record<string, unknown>, R>(fn: RegisteredQuery<'public', A, R>): (ctx: QueryCtx, args: A) => R {
 	return Reflect.get(fn, '_handler');
@@ -487,18 +486,22 @@ describe('Phase 4a audit fixes, round 2', () => {
 		expect((await s.card(mia))!.items).toMatchObject([{ kind: 'expiring', owner: 'Mali', mine: true, followUpId: task._id }]);
 	});
 
-	it("marks the payer's row stale when a direct pay panel is registered or reconciled away", async () => {
+	it("marks the payer's row stale when a payment starts on their bill and when it is cancelled", async () => {
 		const s = await setup();
 		const mia = await s.create('Mia');
 		const orderId = await s.bill(mia);
 		await s.refresh(mia);
-		const tillId = await s.t.run(ctx => ctx.db.insert('tills', { key: 'payment' }));
-		const panel = { tillId, panelKey: 'card-1', orderId, actor: 'issuer|owner', openedAt: 1 };
-		await s.t.run(ctx => registerDirectPanel(ctx, panel));
+		const { at, load } = await testTill(s.owner);
+		const { order, customer } = (await s.t.run(async ctx => ({ order: await ctx.db.get(orderId), customer: await ctx.db.get(mia) })));
+		const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+			...at, load, orderId, clientKey: 'chased-bill', expectedRevision: order!.revision, expectedDue: order!.due, businessDate: resortTodayIso(),
+			customers: [{ customerId: mia, revision: customer!.revision ?? 0 }], vouchers: [], legs: [{ key: 'card-1', method: 'card', amount: order!.due }],
+		});
+		if (started.status !== 'ready') throw new Error(JSON.stringify(started));
 		expect((await s.row(mia))?.stale).toBe(true);
 		await s.refresh(mia);
-		// reconcileDirectPanel ("Nothing taken", paymentCutover.ts) removes the panel through deleteDirectPanel.
-		await s.t.run(async ctx => deleteDirectPanel(ctx, (await ctx.db.query('directPaymentPanels').first())!));
+		const { attemptId, ownerRevision } = started.attempt;
+		await expect(s.owner.mutation(api.pos.commands.cancelPaymentAttempt.cancelPaymentAttempt, { ...at, attemptId, ownerRevision })).resolves.toMatchObject({ status: 'cancelled' });
 		expect((await s.row(mia))?.stale).toBe(true);
 	});
 

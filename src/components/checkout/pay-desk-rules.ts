@@ -4,8 +4,7 @@ import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, Reviewe
 
 /*
  * The attempt flow's rules, kept out of the components so they can be read and tested on their
- * own, and out of pay-desk.ts so the direct checkout never loads them. The server is the authority
- * for every one of them; these only decide what the screen offers.
+ * own. The server is the authority for every one of them; these only decide what the screen offers.
  */
 
 /** The Bangkok business date for a payment received now. */

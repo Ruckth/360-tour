@@ -79,7 +79,7 @@ describe("new customer writes", () => {
     await settle();
     expect(create).toHaveBeenCalledTimes(1);
     expect(link).toHaveBeenCalledTimes(2);
-    expect(link.mock.calls[1][0]).toEqual({ orderId, customerId: await create.mock.results[0].value });
+    expect(link.mock.calls[1][0]).toMatchObject({ orderId, customerId: await create.mock.results[0].value });
     expect(customerButton()?.textContent).toBe("Retry payer");
     expect(document.querySelector("#customer-name")).toBeNull();
     expect(title()).toBe("Order #1043");

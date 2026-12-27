@@ -887,8 +887,8 @@ describe("?timing=1", () => {
     param = null;
     await act(async () => root.render(createElement(Page)));
     await actions!.addItem({ item: { kind: "extra", name: "Tea", price: 10000 } }).catch(() => undefined);
-    await actions!.settleOrder({} as never).catch(() => undefined);
-    expect(timingRows().map((row) => row.action).sort()).toEqual(["addItem", "settleOrder"]);
+    await actions!.voidOrder({} as never).catch(() => undefined);
+    expect(timingRows().map((row) => row.action).sort()).toEqual(["addItem", "voidOrder"]);
     expect(document.querySelector('[data-testid="checkout-timing"]')).not.toBeNull();
     window.sessionStorage.clear();
   });

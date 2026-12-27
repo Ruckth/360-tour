@@ -1,6 +1,5 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import type { FunctionArgs } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -12,9 +11,11 @@ import { REFERRAL_CREDIT_LABEL } from './pos/private/referralCredit';
 import schema from './schema';
 import { ENROLLMENT_WORDING_VERSION } from './shared/guestProfileOptions';
 import { INVITE_DEFAULT_OFFERS, inviteCodeCandidates, latinCodePrefix, type FriendOffer } from './shared/inviteOffers';
+import { posCouponMessage, type PosCouponProblem } from './shared/posCoupons';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { fixtureGuestTokenHash } from './testing/fixtures.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+import { takePayment, type Sale } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const NOW = Date.parse('2026-11-07T10:00:00Z');
@@ -36,6 +37,9 @@ const identity = (name: string, email: string) => ({
 /** A refused coupon, as every booking and POS path reports it. */
 const refused = (attempt: Promise<unknown>, code: string) =>
 	expect(attempt).rejects.toMatchObject({ data: { code: 'coupon_unavailable', problem: { code } } });
+/** The same refusal when payment starts: the staff words only, as the pay panel shows them. */
+const payRefused = (attempt: Promise<unknown>, problem: Extract<PosCouponProblem, { code: 'own_invite' | 'invite_needs_customer' }>['code']) =>
+	expect(attempt).rejects.toMatchObject({ data: { code: 'coupon_unavailable', message: posCouponMessage({ code: problem }) } });
 /** The linked customer's profile revision as the cashier reviewed it (as posCouponOrders.test.ts). */
 const reviewedCustomer = (view: { customer: object | null }) =>
 	view.customer && 'revision' in view.customer && typeof view.customer.revision === 'number' ? { expectedCustomerRevision: view.customer.revision } : {};
@@ -103,11 +107,11 @@ async function spaDesk(s: Awaited<ReturnType<typeof setup>>) {
 	const apply = (orderId: Id<'orders'>, code: string) => s.owner.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code });
 	const pay = async (orderId: Id<'orders'>) => {
 		const current = await view(orderId);
-		const args: FunctionArgs<typeof api.pos.commands.settleOrder.settleOrder> = {
+		const args: Sale = {
 			...reviewedCustomer(current), orderId, idempotencyKey: `pay-${orderId}`, expectedRevision: current.order.revision,
 			expectedDue: current.totals.due, tenders: current.totals.due ? [{ method: 'cash', amount: current.totals.due }] : [],
 		};
-		return s.owner.mutation(api.pos.commands.settleOrder.settleOrder, args);
+		return takePayment(s.owner, args);
 	};
 	return { view, sale, apply, pay };
 }
@@ -460,7 +464,7 @@ describe('friend offers on the coupon path', () => {
 		expect(await desk.apply(late, code)).toMatchObject({ code, discount: 18_000 });
 		await s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: late, customerId: s.maliId });
 		expect((await desk.view(late)).promotion).toMatchObject({ code, discount: 0, problem: { code: 'own_invite' } });
-		await refused(desk.pay(late), 'own_invite');
+		await payRefused(desk.pay(late), 'own_invite');
 		expect((await desk.view(late)).order.status).not.toBe('paid');
 	});
 
@@ -485,7 +489,7 @@ describe('friend offers on the coupon path', () => {
 		// The guest rules still apply to a held offer: the inviter linked instead is refused at payment.
 		await s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: daoOrder, customerId: s.maliId });
 		expect((await desk.view(daoOrder)).promotion).toMatchObject({ code, discount: 0, problem: { code: 'own_invite' } });
-		await refused(desk.pay(daoOrder), 'own_invite');
+		await payRefused(desk.pay(daoOrder), 'own_invite');
 	});
 
 	it('refuses a friend offer on a walk-in sale or a profile with no phone or email, at apply and at payment', async () => {
@@ -503,13 +507,13 @@ describe('friend offers on the coupon path', () => {
 		expect(await desk.apply(orderId, code)).toMatchObject({ code, discount: 18_000 });
 		await s.owner.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId });
 		expect((await desk.view(orderId)).promotion).toMatchObject({ discount: 0, problem: { code: 'invite_needs_customer' } });
-		await refused(desk.pay(orderId), 'invite_needs_customer');
+		await payRefused(desk.pay(orderId), 'invite_needs_customer');
 		// Payment re-checks even when the stored order looks fine.
 		await s.t.run(async ctx => {
 			const order = (await ctx.db.get(orderId))!;
 			await ctx.db.patch(orderId, { promotion: { ...order.promotion!, discount: 18_000, problem: undefined } });
 		});
-		await refused(desk.pay(orderId), 'invite_needs_customer');
+		await payRefused(desk.pay(orderId), 'invite_needs_customer');
 		expect((await desk.view(orderId)).order.status).not.toBe('paid');
 	});
 

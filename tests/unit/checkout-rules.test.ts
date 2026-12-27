@@ -38,19 +38,14 @@ let root: Root;
 let host: HTMLDivElement;
 let role: ShellRole = "owner";
 
+const TILL = { tillId: "till1", label: "Till 0000AAAA", since: 1_763_600_100_000 };
 const switches = (patch: Partial<Record<string, Switch>> = {}) => ({ products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off", ...patch });
-function serve({ revision = 3, terms = DEFAULT_TERMS, sale = switches(), mode = "direct", paused = false, acknowledged = [] as { tillId: string; key: string; at: number }[], pending = [] as { tillId: string; key: string }[], settingsId = null as string | null } = {}) {
+function serve({ revision = 3, terms = DEFAULT_TERMS, sale = switches(), tills = [TILL], more = false, settingsId = null as string | null } = {}) {
   state.queries = {
     "pos/loyalty:program": { program: null, canEdit: role === "owner" },
     "pos/memberships:listPlans": { plans: [], canEdit: role === "owner" },
-    "commerce/settings:getRules": { revision, terms, switches: sale, paymentsMode: mode, canEdit: role === "owner", settingsId },
-    "commerce/paymentCutover:status": {
-      mode, settingsRevision: revision, paused, cutoverAt: mode === "attempts" ? 1_763_600_000_000 : null,
-      cutoverRevision: mode === "attempts" ? revision : null, acknowledged, pending,
-    },
-    "commerce/settings:getAccess": {
-      settingsRevision: revision, switches: sale, canSell: {}, paymentsMode: mode, paused, tillReady: false, cutoverRevision: null,
-    },
+    "commerce/settings:getRules": { revision, terms, switches: sale, canEdit: role === "owner", settingsId },
+    "commerce/tills:list": { tills, more },
   };
 }
 const render = async () => act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor(role) }, createElement(CheckoutRulesPanel, { onDirtyChange: () => {} }))));
@@ -63,7 +58,6 @@ const type = async (node: HTMLInputElement, value: string) => act(async () => {
 const dialog = () => document.querySelector<HTMLElement>('[data-testid="rules-dialog"]');
 const row = (kind: string) => document.querySelector<HTMLElement>(`[data-testid="switch-${kind}"]`)!;
 const mutation = (name: string) => (state.mutations[name] ??= vi.fn().mockResolvedValue({ status: "applied", revision: 9, adjustmentId: "a" }));
-const ready = [{ tillId: "till1", key: "default", at: 1_763_600_100_000 }];
 
 beforeEach(() => {
   role = "owner";
@@ -75,7 +69,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
+afterEach(() => { act(() => root.unmount()); host.remove(); localStorage.clear(); document.body.innerHTML = ""; });
 
 describe("Settings › Checkout rules, owner", () => {
   it("only enables points after an owner supplies a valid earning rule", async () => {
@@ -105,21 +99,19 @@ describe("Settings › Checkout rules, owner", () => {
     expect(byText("Save points settings")?.disabled).toBe(false);
     expect(document.querySelector<HTMLInputElement>('[aria-labelledby="loyalty-program-title"] [inputmode="numeric"]')?.value).toBe("3");
   });
-  it("shows every D20 rule at its default with the advisers note, and keeps sales locked before the cutover", async () => {
+  it("shows every D20 rule at its default with the advisers note, and every kind Off until the owner switches it on", async () => {
     await render();
     expect(document.body.textContent).toContain("Defaults follow common Thai practice. Check them with your own advisers; you are responsible for the rules you set.");
     expect(document.querySelectorAll('[data-testid^="rule-"]')).toHaveLength(11);
     expect(document.querySelector<HTMLInputElement>("#rules-fullRefund")!.value).toBe("7");
     expect(document.querySelector('[data-testid="rule-split"]')!.textContent).toContain("Default: Voucher at face value.");
     expect(document.querySelector('[data-testid="rule-vat"]')!.textContent).toContain("Affects tax invoices and VAT reports.");
-    // Off · Managers only · Everyone, all Off; raising waits for new payments.
+    // Off · Managers only · Everyone, all Off, and each can be raised at once.
     const products = row("products");
-    expect([...products.querySelectorAll("button")].map((node) => node.textContent)).toEqual(["Off", "Managers only", "Everyone"]);
-    expect(byText("Managers only", products)!.disabled).toBe(true);
-    expect(document.querySelector('[data-testid="sell-locked"]')!.textContent).toContain("Switch to new payments and reload every till first.");
-    // The cutover leads until it is finished.
+    expect([...products.querySelectorAll("button")].map((node) => [node.textContent, node.disabled])).toEqual([["Off", false], ["Managers only", false], ["Everyone", false]]);
     const cards = [...document.querySelectorAll("[data-testid]")].map((node) => node.getAttribute("data-testid"));
-    expect(cards.indexOf("payments-cutover")).toBeLessThan(cards.indexOf("sale-switches"));
+    expect(cards.indexOf("sale-switches")).toBeLessThan(cards.indexOf("checkout-tills"));
+    expect(cards.indexOf("checkout-tills")).toBeLessThan(cards.indexOf("terms-form"));
   });
 
   it("adds a membership plan with fixed prices and grants write controls only to the owner", async () => {
@@ -200,10 +192,9 @@ describe("Settings › Checkout rules, owner", () => {
     expect(document.querySelector('[data-testid="rules-stale"]')).toBeNull();
   });
 
-  it("raises a switch once every till has reloaded, and lowers one with a ready reason", async () => {
-    serve({ mode: "attempts", acknowledged: ready, sale: switches({ vouchers: "everyone" }) });
+  it("raises a switch, and lowers one with a ready reason", async () => {
+    serve({ sale: switches({ vouchers: "everyone" }) });
     await render();
-    expect(document.querySelector('[data-testid="sell-locked"]')).toBeNull();
     await click(byText("Managers only", row("products")));
     expect(dialog()!.textContent).toContain("Switch Products to Managers only?");
     await click(byText("Desk rehearsal", dialog()!));
@@ -217,190 +208,53 @@ describe("Settings › Checkout rules, owner", () => {
     expect(mutation("commerce/settings:updateRules")).toHaveBeenLastCalledWith({ expectedRevision: 3, clientKey: expect.any(String), reason: "Stop selling for now", switches: { vouchers: "off" } });
   });
 
-  it("explains a refused raise when a till hasn't reloaded", async () => {
-    serve({ mode: "attempts", acknowledged: ready });
+  it("retries a raise whose answer was lost with the same request key, and says when another screen was first", async () => {
     await render();
-    mutation("commerce/settings:updateRules").mockRejectedValueOnce(new ConvexError({ code: "PAYMENT_ROLLOUT_PENDING", message: "x" }));
+    const update = mutation("commerce/settings:updateRules");
+    update.mockRejectedValueOnce(new Error("Connection lost"));
     await click(byText("Everyone", row("products")));
     await click(byText("Going live", dialog()!));
     await click(byText("Switch to Everyone", dialog()!));
-    expect(dialog()!.querySelector('[data-testid="rules-refusal"]')!.textContent).toBe("Switch to new payments and reload every till before enabling sales.");
-    serve({ mode: "attempts", pending: [{ tillId: "till1", key: "default" }] });
-    await click(byText("Cancel", dialog()!));
-    await render();
-    expect(document.querySelector('[data-testid="sell-locked"]')!.textContent).toContain("Waiting for 1 till to reload.");
-  });
-
-  it("lists open payments when Switch to new payments is refused, and retries with the same request key", async () => {
-    serve({ paused: true });
-    await render();
-    expect(document.querySelector('[data-testid="payments-status"]')!.textContent).toBe("Checkout paused");
-    const activate = mutation("commerce/paymentCutover:activate");
-    activate.mockRejectedValueOnce(new ConvexError({
-      code: "PAYMENTS_STILL_OPEN", message: "Finish or reconcile open payments before switching.",
-      panels: [{ panelKey: "p1", orderId: "order1", actor: "token", openedAt: 1_763_600_000_000, tillId: "till1", tillKey: "default" }],
-      attempts: [], moreAttempts: false,
-    }));
-    await click(byText("Switch to new payments"));
-    expect(dialog()!.textContent).toContain("This can't be undone.");
-    await click(byText("Switch to new payments", dialog()!));
-    const open = dialog()!.querySelector('[data-testid="still-open"]')!;
-    expect(open.textContent).toContain("Pay panel on Main till");
-    expect(open.querySelector("a")!.getAttribute("href")).toBe("/admin/checkout?order=order1");
-    await click(byText("Switch to new payments", dialog()!));
-    expect(activate).toHaveBeenCalledTimes(2);
-    expect(activate.mock.calls[1][0]).toEqual(activate.mock.calls[0][0]);
-    expect(activate.mock.calls[0][0]).toEqual({ expectedRevision: 3, clientKey: expect.any(String), reason: "Payments cutover" });
+    expect(dialog()!.querySelector('[data-testid="rules-refusal"]')!.textContent).toBe("Couldn't save. Nothing was changed. Try again.");
+    await click(byText("Switch to Everyone", dialog()!));
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1][0]).toEqual(update.mock.calls[0][0]);
+    expect(update.mock.calls[0][0]).toEqual({ expectedRevision: 3, clientKey: expect.any(String), reason: "Going live", switches: { products: "everyone" } });
     expect(dialog()).toBeNull();
+    update.mockRejectedValueOnce(new ConvexError({ code: "STALE_ADJUSTMENT_REVISION", message: "x" }));
+    await click(byText("Managers only", row("vouchers")));
+    await click(byText("Desk rehearsal", dialog()!));
+    await click(byText("Switch to Managers only", dialog()!));
+    expect(dialog()!.querySelector('[data-testid="rules-refusal"]')!.textContent).toContain("This changed on another screen.");
+    expect(update.mock.calls[2][0].clientKey).not.toBe(update.mock.calls[0][0].clientKey);
   });
 
-  it("shows tills reloaded and waiting after the switch, and lets a manager retire a replaced till", async () => {
-    serve({ mode: "attempts", acknowledged: ready, pending: [{ tillId: "till2", key: "bar" }] });
+  it("lists the tills with this device marked, and retires a replaced one once its payments are finished", async () => {
+    localStorage.setItem("checkout.tillId", "till1");
+    serve({ tills: [{ tillId: "till2", label: "Till 0000BBBB", since: 1_763_700_000_000 }, TILL], more: true });
     await render();
-    const tills = document.querySelector('[data-testid="tills"]')!;
-    expect(tills.textContent).toContain("Main till");
-    expect(tills.textContent).toContain("Reloaded");
-    expect(tills.textContent).toContain("barWaiting to reload");
-    expect(byText("Switch to new payments")).toBeUndefined();
-    const retire = mutation("commerce/paymentCutover:retireTill");
+    const tills = document.querySelector<HTMLElement>('[data-testid="checkout-tills"]')!;
+    const rows = [...tills.querySelectorAll("li")].map((node) => node.textContent);
+    expect(rows[0]).toContain("Till 0000BBBB");
+    expect(rows[0]).not.toContain("This device");
+    expect(rows[1]).toContain("Till 0000AAAA");
+    expect(rows[1]).toContain("This device");
+    // The till in use can't be retired from its own screen: it could never take payment again.
+    expect(byText("Retire till", tills.querySelectorAll("li")[1])).toBeUndefined();
+    expect(tills.textContent).toContain("Only the 32 newest tills are listed.");
+    const retire = mutation("commerce/tills:retire");
+    retire.mockRejectedValueOnce(new ConvexError({ code: "PAYMENTS_STILL_OPEN", message: "x" }));
     await click(byText("Retire till", tills));
-    expect(dialog()!.textContent).toContain("Retire bar?");
+    expect(dialog()!.textContent).toContain("Retire Till 0000BBBB?");
+    expect(dialog()!.textContent).toContain("this can't be undone");
     await click(byText("Retire till", dialog()!));
-    expect(retire).toHaveBeenCalledWith({ tillId: "till2", reason: "Browser or device replaced" });
+    expect(dialog()!.querySelector('[data-testid="rules-refusal"]')!.textContent).toBe("Finish this till's open payments first.");
+    await click(byText("Retire till", dialog()!));
+    expect(retire).toHaveBeenLastCalledWith({ tillId: "till2", reason: "Browser or device replaced" });
     expect(dialog()).toBeNull();
-  });
-
-  it("reconciles open direct panels with Recorded, Nothing taken, and Collected · no receipt, each after the till has stopped", async () => {
-    serve({ paused: true });
-    const settled = {
-      tillId: "till1", tillKey: "default", panelKey: "p-settled", orderId: "order1",
-      orderNumber: 12, orderStatus: "paid", receiptNumber: 12, receiptUsed: false,
-      actor: "cashier", actorEmail: "mint@example.com", openedAt: 1_763_600_000_000,
-      instruction: { revision: 1, due: 120000, tenders: [{ method: "card", amount: 120000 }], at: 1_763_600_000_000 },
-      settled: true, stale: false, canRecord: true, instanceId: "row-settled", revision: 3,
-    };
-    state.queries["commerce/paymentCutover:directPanels"] = [
-      settled,
-      {
-        tillId: "till2", tillKey: "Till 000002", panelKey: "p-open", orderId: "order2",
-        orderNumber: 13, orderStatus: "draft", receiptNumber: null, receiptUsed: false,
-        actor: "cashier", actorEmail: "mint@example.com", openedAt: 1_763_500_000_000,
-        settled: false, stale: true, canRecord: false, instanceId: "row-open", revision: 0,
-      },
-      // Another cashier's receipt, or another tender: settled, but the server would refuse Recorded.
-      { ...settled, tillId: "till3", panelKey: "p-other-receipt", orderId: "order3", receiptNumber: 14, canRecord: false, instanceId: "row-other" },
-    ];
+    serve({ tills: [] });
     await render();
-    const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid="direct-panel-row"]')];
-    const stopped = (row: HTMLElement) => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(rows()).toHaveLength(3);
-    expect(rows()[0].textContent).toContain("Card ฿1,200");
-    expect(rows()[0].textContent).toContain("Receipt #12");
-    expect(rows()[0].textContent).toContain("mint has stopped, and I checked the terminal and drawer");
-    expect(rows()[1].textContent).toContain("Instruction not saved");
-    expect(rows()[1].textContent).toContain("Open over 12 hours");
-    // Nothing reconciles before the manager confirms that till's cashier has stopped.
-    for (const row of rows()) {
-      for (const label of ["Recorded", "Nothing taken", "Collected · no receipt"]) expect(byText(label, row)!.disabled).toBe(true);
-    }
-    for (const row of rows()) await click(stopped(row));
-    expect(byText("Recorded", rows()[0])!.disabled).toBe(false);
-    expect(byText("Recorded", rows()[1])!.disabled).toBe(true);
-    expect(byText("Recorded", rows()[2])!.disabled).toBe(true);
-    expect(byText("Nothing taken", rows()[2])!.disabled).toBe(false);
-
-    const reconcile = mutation("commerce/paymentCutover:reconcileDirectPanel");
-    await click(byText("Recorded", rows()[0]));
-    expect(reconcile).toHaveBeenLastCalledWith({
-      tillId: "till1", panelKey: "p-settled", outcome: "recorded", expectedInstanceId: "row-settled", expectedRevision: 3, stoppedPreviousOperator: true,
-    });
-
-    await click(byText("Nothing taken", rows()[1]));
-    expect(reconcile).toHaveBeenLastCalledWith({
-      tillId: "till2", panelKey: "p-open", outcome: "nothing_taken", expectedInstanceId: "row-open", expectedRevision: 0, stoppedPreviousOperator: true,
-    });
-
-    await click(byText("Collected · no receipt", rows()[1]));
-    expect(dialog()!.textContent).toContain("Record payment taken without a receipt?");
-    await type(dialog()!.querySelector<HTMLInputElement>("input")!, "Terminal batch showed voided duplicate");
-    await click(byText("Collected · no receipt", dialog()!));
-    expect(reconcile).toHaveBeenLastCalledWith({
-      tillId: "till2", panelKey: "p-open", outcome: "collected_unrecorded", note: "Terminal batch showed voided duplicate",
-      expectedInstanceId: "row-open", expectedRevision: 0, stoppedPreviousOperator: true,
-    });
-  });
-
-  it("refuses a reconciliation reviewed on a panel the till has since changed, and asks again after each change, a takeover too", async () => {
-    serve({ paused: true });
-    const panel = {
-      tillId: "till1", tillKey: "default", panelKey: "p-card", orderId: "order1",
-      orderNumber: 12, orderStatus: "draft", receiptNumber: null, receiptUsed: false,
-      actor: "cashier", actorEmail: "mint@example.com", openedAt: 1_763_600_000_000,
-      instruction: { revision: 1, due: 120000, tenders: [{ method: "card", amount: 120000 }], at: 1_763_600_000_000 },
-      settled: false, stale: false, canRecord: false, instanceId: "row-a", revision: 1,
-    };
-    state.queries["commerce/paymentCutover:directPanels"] = [panel];
-    const reconcile = mutation("commerce/paymentCutover:reconcileDirectPanel");
-    reconcile.mockRejectedValueOnce(new ConvexError({ code: "PAY_PANEL_CHANGED", message: "server text" }));
-    reconcile.mockRejectedValueOnce(new ConvexError({ code: "OPERATOR_NOT_STOPPED", message: "server text" }));
-    await render();
-    const row = () => document.querySelector<HTMLElement>('[data-testid="direct-panel-row"]')!;
-    await click(row().querySelector('input[type="checkbox"]'));
-    await click(byText("Nothing taken", row()));
-    expect(reconcile).toHaveBeenLastCalledWith(expect.objectContaining({ expectedInstanceId: "row-a", expectedRevision: 1, stoppedPreviousOperator: true }));
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("This pay panel changed on the till. Review the current instruction first.");
-    await click(byText("Nothing taken", row()));
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Confirm the other till has stopped first.");
-    // The till switched to Cash: the row shows it, and the manager confirms again for the new instruction.
-    const cash = { ...panel, revision: 2, instruction: { ...panel.instruction, tenders: [{ method: "cash", amount: 120000 }], at: 1_763_600_060_000 } };
-    state.queries["commerce/paymentCutover:directPanels"] = [cash];
-    await render();
-    expect(row().textContent).toContain("Cash ฿1,200");
-    expect(byText("Nothing taken", row())!.disabled).toBe(true);
-    await click(row().querySelector('input[type="checkbox"]'));
-    await click(byText("Nothing taken", row()));
-    expect(reconcile).toHaveBeenLastCalledWith({
-      tillId: "till1", panelKey: "p-card", outcome: "nothing_taken", expectedInstanceId: "row-a", expectedRevision: 2, stoppedPreviousOperator: true,
-    });
-    // Another manager takes it over on the same till: the same instruction (and its time), a new operator.
-    state.queries["commerce/paymentCutover:directPanels"] = [{ ...cash, revision: 3, actor: "manager2", actorEmail: "nok@example.com" }];
-    await render();
-    expect(row().textContent).toContain("nok has stopped, and I checked the terminal and drawer");
-    expect(row().querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
-    expect(byText("Nothing taken", row())!.disabled).toBe(true);
-    await click(row().querySelector('input[type="checkbox"]'));
-    await click(byText("Nothing taken", row()));
-    expect(reconcile).toHaveBeenLastCalledWith({
-      tillId: "till1", panelKey: "p-card", outcome: "nothing_taken", expectedInstanceId: "row-a", expectedRevision: 3, stoppedPreviousOperator: true,
-    });
-  });
-
-  it("clears the stop confirmation when the row is replaced under the same key at the same revision", async () => {
-    serve({ paused: true });
-    const rowA = {
-      tillId: "till1", tillKey: "default", panelKey: "k", orderId: "order1",
-      orderNumber: 12, orderStatus: "draft", receiptNumber: null, receiptUsed: false,
-      actor: "cashier", actorEmail: "mint@example.com", openedAt: 1_763_600_000_000,
-      settled: false, stale: false, canRecord: false, instanceId: "row-a", revision: 0,
-    };
-    state.queries["commerce/paymentCutover:directPanels"] = [rowA];
-    const reconcile = mutation("commerce/paymentCutover:reconcileDirectPanel");
-    await render();
-    const row = () => document.querySelector<HTMLElement>('[data-testid="direct-panel-row"]')!;
-    const stopped = () => row().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    await click(stopped());
-    expect(stopped().checked).toBe(true);
-    expect(byText("Nothing taken", row())!.disabled).toBe(false);
-    // Row A was reconciled elsewhere, and a retried open registered row B under the same key and revision.
-    state.queries["commerce/paymentCutover:directPanels"] = [{ ...rowA, instanceId: "row-b" }];
-    await render();
-    expect(stopped().checked).toBe(false);
-    expect(byText("Nothing taken", row())!.disabled).toBe(true);
-    await click(stopped());
-    await click(byText("Nothing taken", row()));
-    expect(reconcile).toHaveBeenLastCalledWith({
-      tillId: "till1", panelKey: "k", outcome: "nothing_taken", expectedInstanceId: "row-b", expectedRevision: 0, stoppedPreviousOperator: true,
-    });
+    expect(tills.textContent).toContain("No till yet.");
   });
 });
 
@@ -438,12 +292,12 @@ describe("Settings › Checkout rules, History", () => {
 });
 
 describe("Settings › Checkout rules, other roles", () => {
-  it("lets a manager pause checkout and read the rules, switches, tills and History without changing them", async () => {
+  it("lets a manager retire a till and read the rules, switches and History without changing them", async () => {
     role = "manager";
     serve({ revision: 6, sale: switches({ products: "managers" }), settingsId: "settings1" });
     await render();
     const read = state.calls.filter((call) => call.args !== "skip").map((call) => call.name);
-    expect(new Set(read)).toEqual(new Set(["commerce/settings:getRules", "commerce/paymentCutover:status", "commerce/paymentCutover:directPanels", "commerce/history:staffPage", "pos/memberships:listPlans", "pos/loyalty:program"]));
+    expect(new Set(read)).toEqual(new Set(["commerce/settings:getRules", "commerce/tills:list", "commerce/history:staffPage", "pos/memberships:listPlans", "pos/loyalty:program"]));
     expect(byText("Set up points")).toBeUndefined();
     expect(row("products").querySelectorAll("button")).toHaveLength(0);
     expect(row("products").textContent).toContain("Managers only");
@@ -453,9 +307,9 @@ describe("Settings › Checkout rules, other roles", () => {
     expect(document.querySelector('[data-testid="rules-history"]')).not.toBeNull();
     await type(document.querySelector<HTMLInputElement>("#rules-fullRefund")!, "9");
     expect(document.querySelector('[data-testid="rules-save-bar"]')).toBeNull();
-    await click(byText("Pause checkout for update"));
-    await click(byText("Pause checkout for update", dialog()!));
-    expect(mutation("commerce/paymentCutover:setPaused")).toHaveBeenCalledWith({ expectedRevision: 6, clientKey: expect.any(String), reason: "Payments update", paused: true });
+    await click(byText("Retire till"));
+    await click(byText("Retire till", dialog()!));
+    expect(mutation("commerce/tills:retire")).toHaveBeenCalledWith({ tillId: "till1", reason: "Browser or device replaced" });
   });
 
   it("shows a cashier nothing and reads nothing", async () => {

@@ -11,7 +11,7 @@ import { attemptKey } from '../../shared/bookingMoney';
 import { COMMERCE_LIMITS } from '../../shared/commerce';
 import { sha256 } from '../../shared/displayTokens';
 import {
-  assertBusinessDate, assertNewPayments, assertOperatorLoad, assertPaymentPlan, assertTillId, attemptOwnerView, attemptView,
+  assertBusinessDate, assertOperatorLoad, assertPaymentPlan, assertTillId, attemptOwnerView, attemptView,
   checkoutPaymentSettings, ownsPaymentAttempt, paymentError, paymentGet, paymentLoadArgs, paymentOperator, paymentOrder,
   paymentPlanArgs, paymentRefusal, paymentTabArgs, readAttemptByKey,
 } from '../private/paymentAttempt';
@@ -45,7 +45,7 @@ export const startPaymentAttempt = staffMutation({
     orderId: v.id('orders'), tillId: v.string(), clientKey: v.string(),
     expectedRevision: v.number(), expectedDue: v.number(), businessDate: v.string(),
     customers: v.array(v.object({ customerId: v.id('customers'), revision: v.number() })),
-    // The till's acknowledged load (commerce/paymentCutover acknowledge); a stale page must reload.
+    // This device's till (commerce/tills acknowledge).
     ...paymentLoadArgs, ...paymentTabArgs,
     ...paymentPlanArgs,
   },
@@ -66,10 +66,8 @@ export const startPaymentAttempt = staffMutation({
         paymentError('request_limit', 'The payment request is too large.');
       }
       const fingerprint = await sha256(serialized);
-      // Admission before replay: a panel loaded before the cutover (or on an unacknowledged till) never resumes.
-      const settings = await checkoutPaymentSettings(ctx);
-      assertNewPayments(settings);
-      const { till, tabKey } = await assertOperatorLoad(ctx, args, settings);
+      // Admission before replay: a retired till never resumes.
+      const { till, tabKey } = await assertOperatorLoad(ctx, args);
       assertNoOnlinePayment(order);
       const replay = await readAttemptByKey(ctx, key);
       if (replay) {
@@ -94,6 +92,7 @@ export const startPaymentAttempt = staffMutation({
       if (!orderAllows('pay', order.status)) paymentError('order_closed', 'This order is already closed.');
       assertBusinessDate(args.businessDate);
       assertPaymentPlan(args.legs, args.vouchers, args.expectedDue, args.credit?.amount);
+      const settings = await checkoutPaymentSettings(ctx);
       const reviewedRequest: Doc<'paymentAttempts'>['reviewedRequest'] = {
         revision: args.expectedRevision, due: args.expectedDue, businessDate: args.businessDate,
         customers: args.customers, vouchers: args.vouchers, settingsRevision: settings.revision,

@@ -20,7 +20,7 @@ it('issues an unlimited voucher with frozen null terms and projects it with its 
   const { orderId, unlimited } = await t.run(async ctx => {
     const settings = resolveCommerceSettings(null);
     const { revision } = settings;
-    const terms = omit(settings, ['revision', 'saleSwitches', 'paymentsMode', 'cutover']);
+    const terms = omit(settings, ['revision', 'saleSwitches']);
     const branchId = await seedTestBranch(ctx, 'main');
     const orderId = await ctx.db.insert('orders', {
       orderNumber: 1, receiptNumber: 1, status: 'paid', currency: 'THB', total: 50000, due: 0, hasItems: true,

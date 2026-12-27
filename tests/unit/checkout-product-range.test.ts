@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import CheckoutProducts from "@/components/checkout/CheckoutProducts";
 import type { Run } from "@/components/checkout/useOrderWrites";
 import { IntlProvider } from "use-intl";
@@ -12,7 +13,6 @@ import commerceTh from "../../messages/commerce/th.json";
 const calls = vi.hoisted(() => ({ add: vi.fn(), results: vi.fn() }));
 
 vi.mock("convex/react", () => ({
-  useQuery: () => [{ branchId: "branch_1", name: "สมุย" }],
   useQueries: () => ({}),
   usePaginatedQuery: (ref: FunctionReference<"query">) => ({
     results: getFunctionName(ref) === getFunctionName(api.pos.retail.browse) ? calls.results() : [],
@@ -49,7 +49,7 @@ async function mountProducts(at: string) {
   const run: Run = async task => { await task(undefined, {}); return true; };
   const intl = { locale: "th", messages: commerceTh, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
   const render = () => act(async () => root.render(createElement(IntlProvider, intl,
-    createElement(CheckoutProducts, { busy: false, run, onOpenOrder: async () => true }),
+    createElement(CheckoutProducts, { branches: [{ branchId: "branch_1" as Id<"branches">, name: "สมุย" }], busy: false, run, onOpenOrder: async () => true }),
   )));
   const input = (type: string) => host.querySelector<HTMLInputElement>(`input[type="${type}"]`)!;
   const submit = () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!;

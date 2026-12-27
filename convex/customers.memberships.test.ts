@@ -19,17 +19,17 @@ const DEVICE = 'test-payment-device-member';
 const TAB = 'test-payment-tab-member-aa';
 const GOLD = { name: 'Gold', price: 300000, durationMonths: 12, discountPercent: 1000, categories: ['services' as const, 'extras' as const] };
 
-/** Checkout on new payments with one acknowledged till and the `memberships` switch as given. */
+/** Checkout with one acknowledged till and the `memberships` switch as given. */
 async function setup(switchTo: 'off' | 'managers' | 'everyone' = 'everyone') {
   const t = convexTest(schema, modules);
   const owner = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'owner', name: 'Desk Owner' });
   const branchId = await t.run(ctx => seedTestBranch(ctx));
   await t.run(ctx => ctx.db.insert('commerceSettings', {
-    key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts',
+    key: 'default', ...resolveCommerceSettings(null),
     saleSwitches: { products: 'off', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off', ...(switchTo === 'off' ? {} : { memberships: switchTo }) },
   }));
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: DEVICE, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey: DEVICE, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey: DEVICE });
+  const load = { tillId, deviceKey: DEVICE };
   const create = (name: string) => owner.mutation(api.pos.customers.createCustomer, { name });
   let keys = 0;
   const order = async (customerId: Id<'customers'> | undefined, price: number) =>
@@ -426,10 +426,10 @@ describe('paid memberships, switch on', () => {
       orderId, reason: 'Price request', payload: { kind: 'customPrice', action: 'overrideLinePrice', lineId, price: 1000, note: 'Guest asked' },
     })).rejects.toThrow('A membership is sold at its plan price');
     const deviceKey = 'test-device-member-cashier';
-    const { tillId } = await cashier.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
+    const { tillId } = await cashier.mutation(api.commerce.tills.acknowledge, { deviceKey });
     const { order, totals } = await s.view(orderId);
     expect(await cashier.mutation(start, {
-      orderId, tillId, tabKey: TAB, load: { tillId, deviceKey, loadedMode: 'attempts', loadedRevision: 0 },
+      orderId, tillId, tabKey: TAB, load: { tillId, deviceKey },
       clientKey: 'cashier-membership-sale', expectedRevision: order.revision, expectedDue: totals.due,
       businessDate: resortTodayIso(), customers: [{ customerId: guest, revision: 0 }],
       vouchers: [], legs: [{ key: 'card-cashier-member', method: 'card', amount: totals.due }],

@@ -38,14 +38,14 @@ async function fixture() {
       price: 30000, status: 'active', optionValueIds: [], revision: 0,
     });
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: Date.now() });
     await writeStockMovement(ctx, { branchId, variantId, delta: 2, kind: 'opening', actor: 'seed', sourceKey: 'opening', lotReceipt: { code: 'L-1', expiresAt: lotExpiry } });
     const lotId = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', 'L-1')).unique())!._id;
     return { branchId, variantId, lotId };
   });
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+  const load = { tillId, deviceKey };
   const correct = async (key: string, expiresAt: number) => {
     const lot = (await t.run(ctx => ctx.db.get(data.lotId)))!;
     const expected = { code: lot.code, expiresAt: lot.expiresAt, ...(lot.receivedAt === undefined ? {} : { receivedAt: lot.receivedAt }) };

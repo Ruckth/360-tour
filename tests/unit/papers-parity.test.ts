@@ -9,6 +9,7 @@ import { emptyFilters } from '../../convex/shared/profitability';
 import { commissionSetup, resetCommission } from '../../convex/testing/staffCommission.test-support';
 import { onClock, type StockClock } from '../support/stock-clock';
 import { seedVisit, visitIdentity } from '../support/visit-seed';
+import { takePayment } from '../../convex/testing/takePayment.test-support';
 
 /**
  * One full history (sales, stays, visits, deposits, refunds, a return, a void, corrections) and what every table
@@ -46,8 +47,6 @@ it('keeps every total, VAT, value, report and record as it was before papers wer
   await onClock(clock, async () => {
     const t = convexTest(schema, modules);
     await seedVisit(t, clock, 'day');
-    // The till's direct payments, which the scenario uses, as they were before the cutover.
-    await t.run(async ctx => { for (const row of await ctx.db.query('commerceSettings').collect()) await ctx.db.patch(row._id, { paymentsMode: 'direct', cutover: undefined }); });
     const owner = t.withIdentity(visitIdentity('owner'));
     const people = await t.run(ctx => ctx.db.query('customers').collect());
     const customer = (name: string) => people.find(row => row.name.startsWith(name))!;
@@ -65,7 +64,7 @@ it('keeps every total, VAT, value, report and record as it was before papers wer
       const { order } = await view(orderId);
       const payer = order.customerId ? await t.run(ctx => ctx.db.get(order.customerId!)) : null;
       const first = split ? Math.floor(order.due / 3) : order.due;
-      await owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+      await takePayment(owner, {
         orderId, idempotencyKey: key('settle'), expectedDue: order.due, expectedRevision: order.revision!, notifyGuest: false,
         ...(payer ? { expectedCustomerRevision: payer.revision ?? 0 } : {}),
         tenders: [{ method: 'cash', amount: first }, ...(split ? [{ method: 'card' as const, amount: order.due - first }] : [])],

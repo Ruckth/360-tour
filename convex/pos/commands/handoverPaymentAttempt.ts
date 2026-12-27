@@ -1,18 +1,17 @@
 import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../../auth/model';
-import { cutoverRevision, readCommerceSettings } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import {
   assertActiveAttempt, assertOperatorLoad, assertTillId, attemptForOwner, attemptOwnerArgs, attemptView,
   ownsPaymentAttempt, paymentError, paymentGet, paymentLoadArgs, paymentOperator, paymentOrder, paymentRefusal, paymentTabArgs,
 } from '../private/paymentAttempt';
-import { findPaymentTill, paymentTillLabel, paymentTillsAtRevision } from '../private/tillPayments';
+import { findPaymentTill, paymentTillLabel, paymentTills } from '../private/tillPayments';
 import { orderAllows } from '../private/orderStates';
 
 /**
- * Where the owner can hand a payment over (v27 Handover): every other till admitted at the current
- * cutover, by its label, and this till's own label so staff can tell them apart. The till that
- * receives it accepts it there (takeOverPaymentAttempt).
+ * Where the owner can hand a payment over (v27 Handover): every other till, by its label, and this
+ * till's own label so staff can tell them apart. The till that receives it accepts it there
+ * (takeOverPaymentAttempt).
  */
 export const handoverTills = staffQuery({
   capability: 'checkout',
@@ -21,10 +20,8 @@ export const handoverTills = staffQuery({
   handler: async (ctx, args) => {
     const own = ctx.db.normalizeId('tills', args.tillId);
     const thisTill = own ? paymentTillLabel({ _id: own, key: 'payment' }) : null;
-    const revision = cutoverRevision(await readCommerceSettings(ctx));
-    if (revision === null) return { thisTill, tills: [] };
-    const { acknowledged } = await paymentTillsAtRevision(ctx, revision);
-    return { thisTill, tills: acknowledged.filter(till => till._id !== own).map(till => ({ tillId: till._id, label: paymentTillLabel(till) })) };
+    const { tills } = await paymentTills(ctx);
+    return { thisTill, tills: tills.filter(till => till._id !== own).map(till => ({ tillId: till._id, label: paymentTillLabel(till) })) };
   },
 });
 

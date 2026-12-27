@@ -94,8 +94,7 @@ const serverReceiptViewport = () => "pending";
  */
 export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: OrderId; onNewSale: () => void; onOpenOrder: (orderId: OrderId) => void }) {
   const loaded = useQuery(api.pos.orders.getOrder, useForReach({ orderId }));
-  // The payments cutover leaves staff on this receipt and asks each till to reload once: reading
-  // access here acknowledges the reloaded till, as the checkout workspace does (W2A till admission).
+  // Makes this device a till here too, as the checkout workspace does, so a return on it is kept under that till.
   useCommerceAccess();
   // A voucher code typed into a name never prints in full (maskReceiptCodes).
   const view = useMemo(() => loaded && maskReceiptCodes(loaded), [loaded]);

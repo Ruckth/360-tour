@@ -1,5 +1,4 @@
 import { releaseDraftRange } from '../private/retailRange';
-import { assertStayRowsRemovable } from '../private/directPanels';
 import { assertNoActivePayment } from '../private/paymentAttempt';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { assertHandoverEditable } from '../private/handoverCustody';
@@ -46,7 +45,6 @@ export const discardOrder = staffMutation({
 		if (await ctx.db.query('orderPayments').withIndex('by_orderId', (q) => q.eq('orderId', order._id)).first()) {
 			throw new ConvexError('This order has payments recorded, so it can’t be discarded.');
 		}
-		await assertStayRowsRemovable(ctx, order._id, lines);
 		for (const line of lines) if (line.retailRange) await releaseDraftRange(ctx, line, admin.email);
 		const now = Date.now();
 		await markOrderChaseStale(ctx, order);

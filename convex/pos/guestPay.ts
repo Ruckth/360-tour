@@ -16,7 +16,7 @@ import { formatReceiptNumber, lineNet, orderTotals } from '../shared/orderMath';
 import { DAY_MS } from '../shared/time';
 import { guestPayGrantScope, onlineAttemptState } from './onlinePaymentTables';
 import {
-  closeOnlineAttemptUnpaid, guestLineProblem, guestPayableLines, markOrderTransferSent, openDeskInstruction, orderPayChoices,
+  closeOnlineAttemptUnpaid, guestLineProblem, guestPayableLines, markOrderTransferSent, orderPayChoices,
   readOnlineAttempt, startOrderTransfer, type GuestPayChoice,
 } from './private/onlinePayment';
 import { MAX_LINES } from './private/orderLines';
@@ -404,7 +404,7 @@ async function eligibleChoices(ctx: QueryCtx, grant: Doc<'guestPayGrants'>, orde
   if (grant.scope !== 'bill_pay' || !isOpenOrder(order)) return [];
   const settings = await readGuestPayments(ctx);
   if (!settings.guestPayPages) return [];
-  if (order.activeAttemptId || await openDeskInstruction(ctx, order._id) || await pendingApproval(ctx, order._id)) return [];
+  if (order.activeAttemptId || await pendingApproval(ctx, order._id)) return [];
   try {
     await guestPayableLines(ctx, order);
   } catch {
@@ -461,7 +461,7 @@ export const view = publicQuery({
     const transferDoc = attempt?.transferCheckId ? await ctx.db.get(attempt.transferCheckId) : null;
     const transferCheck = transferDoc ? publicTransferView(await guestCheckView(ctx, transferDoc)) : null;
     const deskCollecting = isOpenOrder(order) && !order.activeOnlineAttemptId
-      && Boolean(order.activeAttemptId || await openDeskInstruction(ctx, order._id) || await pendingApproval(ctx, order._id));
+      && Boolean(order.activeAttemptId || await pendingApproval(ctx, order._id));
 
     let phase: GuestPayPhase = 'ready';
     let presentationUntil: number | undefined;

@@ -260,12 +260,12 @@ async function adjustmentTargetView(ctx: ReadCtx, row: Doc<AdjustmentTargetTable
     const {
       revision, preserveExpiredPackageValue, unusedFullRefundDays, refundDueDays, packageValidityDays,
       voucherValidityDays, allowSessionTransfer, packageSplit, packageVatTiming, pointsVatTreatment,
-      pointsExpiryMonths, saleSwitches, paymentsMode,
+      pointsExpiryMonths, saleSwitches,
     } = row;
     return { settings: {
       revision, preserveExpiredPackageValue, unusedFullRefundDays, refundDueDays, packageValidityDays,
       voucherValidityDays, allowSessionTransfer, packageSplit, packageVatTiming, pointsVatTreatment,
-      pointsExpiryMonths, saleSwitches, paymentsMode,
+      pointsExpiryMonths, saleSwitches,
     } };
   }
   if ('optionValueIds' in row) return { label: row.label, productId: row.productId, price: row.price, status: row.status };

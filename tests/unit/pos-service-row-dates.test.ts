@@ -175,7 +175,9 @@ describe("a service row's optional date and time at checkout", () => {
     // Therapist, date and time sit behind the editor's Schedule row.
     await click([...row("Thai massage 60").querySelectorAll("button")].find((b) => b.textContent?.startsWith("Schedule")));
     await pickDate("2026-10-27");
-    expect(updateLine).toHaveBeenLastCalledWith({ lineId: expect.any(String), serviceDate: "2026-10-27" });
+    const { swapOwner: _till, ...edit } = updateLine.mock.lastCall![0] as Record<string, unknown>;
+    void _till;
+    expect(edit).toEqual({ lineId: expect.any(String), serviceDate: "2026-10-27" });
     expect(timeInput().value).toBe("");
     expect(subtitle("Thai massage 60")).toContain("Tue 27 Oct · time not set");
   });

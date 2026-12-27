@@ -360,7 +360,7 @@ it.each(['voucher', 'grant'] as const)('keeps %s guest history within the latest
 it('pages a 1,000-entry target newest first within 300ms and the read budget', async () => {
   const { t, voucherId } = await fixture();
   const selected = await t.run(async ctx => {
-    const settings = { ...terms, key: 'default' as const, revision: 0, paymentsMode: 'direct' as const, saleSwitches: {
+    const settings = { ...terms, key: 'default' as const, revision: 0, saleSwitches: {
       products: 'off' as const, vouchers: 'off' as const, sessionPackages: 'off' as const, mixedPackages: 'off' as const,
     } };
     const targetId = await ctx.db.insert('commerceSettings', settings);

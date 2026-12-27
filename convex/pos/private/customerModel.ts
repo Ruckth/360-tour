@@ -40,7 +40,7 @@ export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, 
 	return { ...order, customerId: customer._id, revision: order.revision + 1, updatedAt: now };
 }
 
-/** Call in settleOrder after payment replay handling and before any writes; see delivery contract. */
+/** Call after payment replay handling and before any writes; see delivery contract. */
 export function assertCustomerReviewed(customer: Doc<'customers'> | null, expectedRevision: number | undefined) {
 	if (!customer) throw new ConvexError('The linked customer no longer exists. Link another customer or remove the link.');
 	if (customer.mergedInto) throw new ConvexError('The linked customer was merged. Reopen this order and review its customer.');

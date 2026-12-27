@@ -46,7 +46,6 @@ const branches = [
   { branchId: "beach", name: "Beach shop", sellMode: "warn", blockUnlocked: false, policyRevision: 0 },
 ];
 const ok = [
-  { id: "newPayments", severity: "ok", fix: { kind: "checkoutRules" } },
   { id: "stockLead", severity: "ok", branchId: "resort", count: 1, fix: { kind: "stockRoles" } },
   { id: "activeProducts", severity: "ok", count: 42, fix: { kind: "products" } },
 ];
@@ -94,14 +93,14 @@ describe("go-live sheet", () => {
 
   it("lists blockers under Must fix with one fix each, and hides the start options", async () => {
     serve({ checks: report([
-      { id: "newPayments", severity: "blocker", count: 1, fix: { kind: "checkoutRules" } },
+      { id: "lotsMatch", severity: "blocker", branchId: "resort", count: 1, fix: { kind: "lots" } },
       { id: "stockLead", severity: "blocker", branchId: "beach", count: 0, fix: { kind: "stockRoles" } },
-      ...warnings, ok[2],
+      ...warnings, ok[1],
     ]) });
     await render(sheet());
     expect(document.querySelector("[data-testid=go-live-summary]")?.textContent).toBe("Checks · 2 blockers");
     const mustFix = document.querySelector("section[aria-label='Must fix']")!;
-    expect(mustFix.textContent).toContain("Waiting for 1 till to reload.");
+    expect(mustFix.textContent).toContain("1 lot-tracked item doesn't add up to on hand.");
     expect(mustFix.textContent).toContain("Beach shop has no stock lead.");
     expect(document.querySelector("section[aria-label='Should fix']")?.textContent).toContain("Beach shop: 6 items never stocked");
     expect(document.querySelector("[data-testid=go-live-passed]")?.textContent).toContain("Ready · 1 check passed");
@@ -114,8 +113,8 @@ describe("go-live sheet", () => {
     await click(button("Balances"));
     expect(state.select).toHaveBeenCalledWith("beach");
     expect(state.push).toHaveBeenCalledWith("/admin/stock/balances");
-    await click(button("Checkout rules"));
-    expect(state.push).toHaveBeenLastCalledWith("/admin/settings?tab=checkoutRules");
+    await click(button("Lots"));
+    expect(state.push).toHaveBeenLastCalledWith("/admin/stock/expansion?view=lots");
   });
 
   it("shows a check that couldn't finish as not ready, under a neutral title", async () => {
@@ -171,7 +170,6 @@ describe("go-live sheet", () => {
       [{ code: "stock_mode_locked", branchName: "Beach shop" }, "Count the whole Beach shop before using Block."],
       [{ code: "reason_too_long" }, "Keep the reason within 200 characters."],
       [{ code: "STALE_ADJUSTMENT_REVISION" }, "This changed on another screen."],
-      [{ code: "PAYMENT_ROLLOUT_PENDING" }, "Switch to new payments and reload every till before enabling sales."],
       [{ code: "PRODUCT_SEARCH_NOT_READY" }, "Product search is still being prepared."],
       [{ code: "SOMETHING_NEW" }, "Couldn't start. Nothing was saved."],
     ];
@@ -209,19 +207,19 @@ describe("go-live sheet", () => {
     expect(text()).toContain("Nothing left to set up.");
   });
 
-  it("names the blockers for an inactive shop, unfinished search and many waiting tills", async () => {
+  it("names the blockers for an inactive shop and unfinished search, and counts more products than it reads", async () => {
     serve({ checks: report([
       { id: "sellingBranch", severity: "blocker", count: 0, fix: { kind: "branches" } },
       { id: "productSearch", severity: "blocker", fix: { kind: "products" } },
-      { id: "newPayments", severity: "blocker", count: 32, atLeast: true, fix: { kind: "checkoutRules" } },
+      { id: "activeProducts", severity: "ok", count: 500, atLeast: true, fix: { kind: "products" } },
     ]) });
     await render(sheet());
     const mustFix = document.querySelector("section[aria-label='Must fix']")!;
     expect(mustFix.textContent).toContain("No branch is active. Activate one in Settings › Branches.");
     expect(mustFix.textContent).toContain("Product search is still being prepared. Try again in a few minutes.");
+    expect(text()).toContain("More than 500 products ready to sell");
     // Search finishes on its own: no fix button.
     expect(document.querySelector("[data-testid=check-productSearch] button")).toBeNull();
-    expect(mustFix.textContent).toContain("Waiting for 32+ tills to reload.");
     await click(button("Branches"));
     expect(state.push).toHaveBeenLastCalledWith("/admin/settings?tab=branches");
   });

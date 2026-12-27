@@ -10,6 +10,7 @@ import schema from './schema';
 import { stayMoney } from './shared/stayMoney';
 import { readMarketingReport, readReportSales } from './marketing/reportRead';
 import { ReadBudget } from './lib/readBudget';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-09T10:00:00Z');
@@ -35,8 +36,8 @@ async function setup(couponAmount = 10000) {
 	const payOrder = async (orderId: Id<'orders'>, effectiveAt = now) => {
 		const view = await order(orderId);
 		const args = { orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due, idempotencyKey: `settle-${orderId}`, tenders: view.totals.due ? [{ method: 'cash' as const, amount: view.totals.due }] : [], effectiveAt };
-		await admin.mutation(api.pos.commands.settleOrder.settleOrder, args);
-		return () => admin.mutation(api.pos.commands.settleOrder.settleOrder, args);
+		await takePayment(admin, args);
+		return () => takePayment(admin, args);
 	};
 	const payment = (bookingId: Id<'bookings'>, amount: number, effectiveAt = now, status: 'recorded' | 'cancelled' = 'recorded') => t.run(ctx => ctx.db.insert('bookingPayments', { bookingId, origin: 'manual', method: 'cash', currency: 'THB', amount, effectiveAt, recordedAt: now, recordedBy: email, status, refunded: 0 }));
 	const staffId = await admin.mutation(api.services.commands.createStaff.createStaff, { name: 'Mali', role: 'Therapist', color: '#abc', workingHours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, start: '09:00', end: '18:00' })), breaks: [] });
