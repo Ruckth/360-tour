@@ -154,7 +154,7 @@ export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, r
 	const record = job.subjectType === 'appointment' ? await jobAppointment(ctx, job) : await jobStay(ctx, job);
 	if (normalizeEmail(record?.guestEmail ?? '') !== normalizeEmail(recipient)) return 'recipient_changed';
 	// One of several listed has changed: the message is written again without it, or with its new time.
-	if (job.covers && (await coveredNow(ctx, job, now)).length < job.covers.length) return 'rewrite';
+	if (!await listsRight(ctx, job, now)) return 'rewrite';
 	const row = byStaff ? null : await settingsRow(ctx);
 	return row?.on && row.paused ? 'paused' : null;
 }
@@ -354,6 +354,8 @@ export async function tellings(ctx: Read, appointmentId: Id<'appointments'>, now
 type News = {
 	/** What there is to tell this guest of it now; null when nothing. */
 	news: ReturnType<typeof newsFor>;
+	/** What it would be if all they were told had arrived. */
+	asTold: ReturnType<typeof newsFor>;
 	/** Why nothing goes: a code. */
 	refusal: string | null;
 	heard: Standing | null;
@@ -370,7 +372,7 @@ export async function newsOf(ctx: Read, appointment: Appointment, now: number, {
 	const told = [...all, ...(knew ? [{ ...knew, heard: true, sending: false }] : [])].filter((item) => isSamePerson(item.who ?? [], marks));
 	const last = told[told.length - 1], known = [...told].reverse().find((item) => item.heard);
 	const heard = known ? { on: known.on, start: known.at } : null;
-	const nothing = { news: null, heard, unreached: false, told: last?.told ?? 0, sending: told.some((item) => item.sending) };
+	const nothing = { news: null, asTold: null, heard, unreached: false, told: last?.told ?? 0, sending: told.some((item) => item.sending) };
 	const refusal = await guestRefusal(ctx, appointment) ?? silentState(appointment);
 	if (refusal) return { ...nothing, refusal };
 	const standing = { on: appointment.status !== 'cancelled', start: appointment.start }, unreached = !heard && !standing.on && last?.on === true;
@@ -378,7 +380,7 @@ export async function newsOf(ctx: Read, appointment: Appointment, now: number, {
 	if (!news) return { ...nothing, refusal: heard ? 'unchanged' : 'never_told' };
 	// Written down after it began: nobody has anything to learn from it.
 	if (standing.on && appointment.createdAt > news.start) return { ...nothing, refusal: 'over' };
-	return { ...nothing, news, unreached, refusal: now > news.start ? 'too_late' : null };
+	return { ...nothing, news, asTold: newsFor(last ? { on: last.on, start: last.at } : null, standing), unreached, refusal: now > news.start ? 'too_late' : null };
 }
 
 type Covered = Cover & { appointment: Appointment };
@@ -392,10 +394,13 @@ export async function stillRight(ctx: Read, job: Job, now: number): Promise<Cove
 		if (!appointment) return null;
 		if (!isAppointmentNews(message)) return lead && !sameGuest(appointment, lead) || await appointmentBlocker(ctx, message, item.at, appointment, now) ? null : { ...item, appointment };
 		if (item.who && !isSamePerson(item.who, guestMarks(appointment))) return null;
-		const { news, refusal, told } = await newsOf(ctx, appointment, now, { except: job._id });
+		const { news, asTold, refusal, told } = await newsOf(ctx, appointment, now, { except: job._id });
 		// When it said so itself, if an app was asked, or staff.
 		const own = (job.told ?? []).filter(({ id, by, heard }) => id === item.id && (heard !== undefined || by !== undefined && counts(job.tries[by]))).map((given) => given.told);
-		return !refusal && news?.message === message && news.start === item.at && (!own.length || told <= Math.max(...own)) ? { ...item, appointment } : null;
+		if (refusal || !news || own.length > 0 && told > Math.max(...own)) return null;
+		// An earlier message may turn out not to have arrived when this one is on its way: what it says of now still holds, but a cancellation names the time they know.
+		const at = message === 'dropped' ? news.start : item.at, says = own.length > 0 ? [news, asTold] : [news];
+		return says.some((one) => one?.message === message && one.start === at) ? { ...item, at, appointment } : null;
 	}));
 	return rows.filter((row) => row !== null);
 }
@@ -404,6 +409,12 @@ export async function stillRight(ctx: Read, job: Job, now: number): Promise<Cove
 export async function coveredNow(ctx: Read, job: Job, now: number): Promise<Covered[]> {
 	const lead = await jobAppointment(ctx, job);
 	return lead ? (await stillRight(ctx, job, now)).filter((item) => sameGuest(item.appointment, lead)) : [];
+}
+
+/** Whether all this message lists is still as it was written. */
+export async function listsRight(ctx: Read, job: Job, now: number): Promise<boolean> {
+	const listed = job.covers ? await coveredNow(ctx, job, now) : [];
+	return (job.covers ?? []).every((item) => listed.some(({ id, at }) => id === item.id && at === item.at));
 }
 
 async function appointmentJobRefusal(ctx: Read, job: Job, now: number): Promise<string | null> {

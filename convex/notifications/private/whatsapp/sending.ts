@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { maintenancePaused } from '../../../lib/maintenance';
-import { coveredNow, finishTry, isAppointmentNews, jobRefusal, noteAttempt } from '../../model';
+import { finishTry, isAppointmentNews, jobRefusal, listsRight, noteAttempt } from '../../model';
 import { guestNumber } from '../apps/whatsapp';
 import { settingsRow } from '../settingsRow';
 import { recordStop } from '../stops';
@@ -22,7 +22,7 @@ async function sendRefusal(ctx: QueryCtx, send: Send, job: Job, now: number): Pr
 	// What happened to an appointment is never given up here: the job looks at it again and says what is true now.
 	if (refusal) return isAppointmentNews(job.message) ? 'rewrite' : refusal;
 	// One of several listed has changed: the message is written again without it, or with its new time.
-	if (job.covers && (await coveredNow(ctx, job, now)).length < job.covers.length) return 'rewrite';
+	if (!await listsRight(ctx, job, now)) return 'rewrite';
 	const number = await guestNumber(ctx, job, now);
 	if (!number.ok) return number.code;
 	return number.to === send.to ? null : 'recipient_changed';

@@ -210,7 +210,7 @@ export async function wasReminded(ctx: QueryCtx, job: Job): Promise<boolean> {
 /** Another appointment's reminder for this time of day, ended as sent along with this one. */
 async function takeAlong(ctx: MutationCtx, job: Job, row: Appointment, now: number) {
 	const message = job.message, key = jobKey(message, 'appointment', row._id, timeOf(job), String(row.start));
-	const own = await ctx.db.query('notificationJobs').withIndex('by_key', (q) => q.eq('key', key)).first();
+	const own = await jobByKey(ctx, key);
 	if (own) {
 		const before = own.carrier ? await ctx.db.get(own.carrier) : null;
 		const left = own.reason === 'together' && !(before && wasTried(before)), untouched = (own.state === 'due' || own.state === 'held') && !own.tries.length;
