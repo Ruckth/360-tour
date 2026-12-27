@@ -41,7 +41,7 @@ export const teamInvite: Guide = {
       id: "send",
       do: { en: "Press {1}.", th: "กด {1}" },
       why: { en: "The app sends no email. This only lets that address in.", th: "แอปไม่ได้ส่งอีเมลให้ ขั้นนี้แค่เปิดสิทธิ์ให้อีเมลนั้น" },
-      moves: [{ act: "tap", on: { role: "button", name: "Send invite" } }],
+      moves: [{ act: "tap", on: { role: "button", name: "Save invite" } }],
       expect: { on: { role: "text", name: "Invited Kanya. They sign in with kanya@example.com to activate it." } },
     },
     {
