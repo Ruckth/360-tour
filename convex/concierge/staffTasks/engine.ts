@@ -124,15 +124,15 @@ async function insertCard(ctx: MutationCtx, actor: StaffActor, task: AnyStaffTas
 const OWNER_WORDS_SCAN = 100;
 
 /**
- * A typedFromOwner value the chat put on a card must appear, as a whole value (ownerWroteValue), in one of the owner's own
- * messages in this thread: the AI may copy an approval reference, never make one up. A tapped quick reply (fromChoice)
- * holds the AI's words, not the owner's, so it does not count. Refused with `typed_not_given` so it asks instead.
+ * A typedFromOwner or fromOwner value the chat put on a card must appear, as a whole value, in one of the owner's own
+ * messages in this thread: the AI may copy an approval reference or an email, never make one up. A tapped quick reply
+ * (fromChoice) holds the AI's words, not the owner's, so it does not count. Refused with `typed_not_given` so it asks instead.
  */
-async function requireOwnerWrote(ctx: QueryCtx, threadId: Id<'staffAssistantThreads'> | undefined, field: string, value: string) {
+async function requireOwnerWrote(ctx: QueryCtx, threadId: Id<'staffAssistantThreads'> | undefined, field: string, value: string, wrote = ownerWroteValue) {
   const messages = threadId
     ? await ctx.db.query('staffAssistantMessages').withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(OWNER_WORDS_SCAN)
     : [];
-  if (!messages.some(message => message.role === 'staff' && !message.fromChoice && ownerWroteValue(message.text, value))) {
+  if (!messages.some(message => message.role === 'staff' && !message.fromChoice && wrote(message.text, value))) {
     refuse('typed_not_given', `The owner has not written this ${field} in the conversation. Ask them for it in a reply and prepare no card; never make one up.`);
   }
 }
@@ -214,6 +214,9 @@ export async function prepareChange(ctx: MutationCtx, actor: StaffActor, request
   if (threadId) await requireOwnThread(ctx, actor, threadId);
   if (typedValue !== null && task.impact === 'high' && task.typedFromOwner && request.source === 'assistant') {
     await requireOwnerWrote(ctx, threadId, task.typedField, typedValue);
+  }
+  if (task.fromOwner && request.source === 'assistant') {
+    await requireOwnerWrote(ctx, threadId, task.fromOwner.field, String(args[task.fromOwner.field] ?? ''), task.fromOwner.wrote);
   }
   await limitPrepare(ctx, actor, request.source);
   const preview = await task.preview(readOnlyCtx(ctx), actor, args);

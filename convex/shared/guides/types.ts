@@ -17,6 +17,8 @@ export type Name = string | { msg: string; values?: Record<string, string | numb
 export type TargetRole = "button" | "textbox" | "searchbox" | "spinbutton" | "combobox" | "option" | "radio" | "checkbox" | "tab" | "menuitem" | "gridcell" | "group" | "text" | "link";
 export type Target = {
   role: TargetRole;
+  /** Where a phone draws the same thing as another kind of control: the roster's day is a button there, a cell here. */
+  phoneRole?: TargetRole;
   name: Name;
   /** The name only starts with these words ("Saved 10:02"). */
   starts?: true;

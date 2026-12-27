@@ -1,6 +1,7 @@
 import { useSelectedLayoutSegment } from "@/platform/navigation";
 import type { ReactNode } from "react";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { HowTo } from "../how-to/HowTo";
 import { useMarketingAccess } from "./MarketingAccess";
 import { CountBadge, useNeedsDecision } from "./affiliates/ReviewCountBadge";
 import { ADMIN_MARKETING_PAGES, adminMarketingPath } from "../admin-routes";
@@ -31,6 +32,7 @@ export function MarketingSectionNav({ children }: { children: ReactNode }) {
     <>
       <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6">
         <SegmentedTabs as="nav" label="Marketing pages" tabs={sections} value={segment} />
+        <div className="flex justify-end pt-2 empty:hidden">{segment ? <HowTo page={`/admin/marketing/${segment}`} /> : null}</div>
       </div>
       {children}
     </>

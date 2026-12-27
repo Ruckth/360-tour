@@ -2754,6 +2754,16 @@
           "title": "休みを記録",
           "description": "休暇や数時間の不在を登録し、その間は予約されないようにします。",
           "domain": "チーム"
+        },
+        "change_shift": {
+          "title": "シフトを変更",
+          "description": "ある日の一人の勤務時間、または休み。",
+          "domain": "シフト表"
+        },
+        "invite_teammate": {
+          "title": "メンバーを招待",
+          "description": "マネージャーまたはレジ担当が自分のメールでサインインします。何も送信されません。",
+          "domain": "チーム"
         }
       },
       "forms": {
@@ -2862,6 +2872,14 @@
           "endTime": "終了時刻",
           "timesHint": "終日の場合は両方の時刻を空欄にします。",
           "reasonPlaceholder": "例：年次休暇"
+        },
+        "invite": {
+          "emailHint": "このアドレスには何も送られません。つづりを確認してください。"
+        },
+        "shift": {
+          "first": "1つ目のシフト",
+          "second": "2つ目のシフト",
+          "noBreaks": "休憩なし"
         }
       },
       "ops": {
@@ -2941,7 +2959,18 @@
         "lastDay": "休みの最終日",
         "hours": "時間",
         "appointmentsInWay": "重なる予約",
-        "timeOffState": "休み"
+        "timeOffState": "休み",
+        "teamEmail": "サインイン用メール",
+        "teamName": "名前",
+        "teamRole": "役割",
+        "teamBranches": "店舗",
+        "inviteEmailSent": "本人へのメール",
+        "inviteDays": "サインインできる日数",
+        "inviteState": "招待",
+        "shiftDay": "日付",
+        "shiftHours": "勤務時間",
+        "shiftBreaks": "休憩",
+        "shiftOverTimeOff": "その時間の休暇"
       },
       "values": {
         "none": "なし",
@@ -2992,7 +3021,14 @@
           "reopened": "未回答に戻す",
           "blocked": "ブロック中",
           "removed": "解除",
-          "allDay": "終日"
+          "allDay": "終日",
+          "nameAtSignIn": "サインイン後に表示",
+          "roleManager": "マネージャー",
+          "roleCashier": "レジ担当",
+          "noEmailSent": "なし。ご自身で伝えてください",
+          "invited": "招待済み",
+          "dayOff": "休み",
+          "awayThen": "あり。その間は予約できません"
         }
       },
       "badges": {
@@ -3079,7 +3115,9 @@
           "make_tracking_link": "10 分間、誰かがリンクを開くまで元に戻せます",
           "request_stock": "承認前なら取り消せます",
           "set_reorder_point": "その後だれも変更していなければ元に戻せます",
-          "draft_transfer": "下書きが未変更なら、元に戻すと取り消されます"
+          "draft_transfer": "下書きが未変更なら、元に戻すと取り消されます",
+          "invite_teammate": "本人がサインインするまで、元に戻すと招待を取り消します",
+          "change_shift": "ほかに変更がないうちは、元に戻すとその日が戻ります"
         }
       },
       "irreversible": {
@@ -3173,7 +3211,18 @@
         "dates_have_import": "その夜は連携カレンダーで埋まっています。",
         "dates_unchecked": "件数が多くここでは確認できません。カレンダーを使ってください。",
         "range_too_long": "1年を超えています。日付を確認するか、短い期間を選んでください。",
-        "staff_has_appointments": "先にその時間の予約を振り替えるかキャンセルしてください。"
+        "staff_has_appointments": "先にその時間の予約を振り替えるかキャンセルしてください。",
+        "shifts_overlap": "2つのシフトが重なっています。何も変更されていません。",
+        "shift_end_before_start": "シフトは同じ日の開始より後に終わる必要があります。何も変更されていません。",
+        "break_outside_shift": "休憩が勤務時間の外になります。休憩を変更または削除してください。何も変更されていません。",
+        "shift_has_appointments": "予約がこの時間の外になります。先にカレンダーで移動またはキャンセルしてください。何も変更されていません。",
+        "shift_unchanged": "その日はすでにこの時間です。",
+        "team_owner": "このメールはオーナーのものです。オーナーはチーム画面では管理しません。",
+        "team_already_member": "この人はすでにチームにいます。チーム画面で変更してください。",
+        "team_already_invited": "この人はすでに招待されています。チーム画面で招待を更新または削除してください。",
+        "team_till_choice": "この人はレジ権限のない訪問対応チームでした。レジについて確認するチーム画面から招待してください。",
+        "team_email": "メールアドレスに使えない文字が含まれています。入力し直してください。",
+        "team_branch": "現在使用中の店舗を選んでください。"
       },
       "errors": {
         "generic": "実行できませんでした。接続を確認してもう一度お試しください。"
@@ -3264,7 +3313,8 @@
         "dates_have_stay": "予約済みの滞在と重なります：{from}～{to}の夜。",
         "dates_have_block": "別のブロックと重なります：{from}～{to}の夜。",
         "dates_have_import": "連携カレンダーで埋まっています：{from}～{to}の夜。",
-        "staff_has_appointments": "{count} 件の予約が重なっています。先に振り替えるかキャンセルしてください。"
+        "staff_has_appointments": "{count} 件の予約が重なっています。先に振り替えるかキャンセルしてください。",
+        "shift_has_appointments": "この時間の外になる予約：{count}件（{times}）。先にカレンダーで移動またはキャンセルしてください。何も変更されていません。"
       }
     },
     "couponScan": {

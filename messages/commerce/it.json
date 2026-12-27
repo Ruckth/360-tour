@@ -2754,6 +2754,16 @@
           "title": "Registra un’assenza",
           "description": "Ferie o qualche ora di assenza, così non viene prenotato.",
           "domain": "Personale"
+        },
+        "change_shift": {
+          "title": "Cambiare un turno",
+          "description": "Le ore di una persona in un giorno, o riposo.",
+          "domain": "Turni"
+        },
+        "invite_teammate": {
+          "title": "Invitare un collega",
+          "description": "Un responsabile o un cassiere accede con la sua email. Non viene inviato nulla.",
+          "domain": "Personale"
         }
       },
       "forms": {
@@ -2862,6 +2872,14 @@
           "endTime": "Fine",
           "timesHint": "Lascia vuoti entrambi gli orari per giorni interi.",
           "reasonPlaceholder": "es. ferie annuali"
+        },
+        "invite": {
+          "emailHint": "Non viene inviato nulla. Controlla l’ortografia."
+        },
+        "shift": {
+          "first": "Primo turno",
+          "second": "Secondo turno",
+          "noBreaks": "Nessuna pausa"
         }
       },
       "ops": {
@@ -2941,7 +2959,18 @@
         "lastDay": "Ultimo giorno di assenza",
         "hours": "Orario",
         "appointmentsInWay": "Appuntamenti in conflitto",
-        "timeOffState": "Assenza"
+        "timeOffState": "Assenza",
+        "teamEmail": "Email di accesso",
+        "teamName": "Nome",
+        "teamRole": "Ruolo",
+        "teamBranches": "Filiali",
+        "inviteEmailSent": "Email alla persona",
+        "inviteDays": "Giorni per accedere",
+        "inviteState": "Invito",
+        "shiftDay": "Giorno",
+        "shiftHours": "Ore",
+        "shiftBreaks": "Pause",
+        "shiftOverTimeOff": "Assenza in quell’orario"
       },
       "values": {
         "none": "nessuno",
@@ -2992,7 +3021,14 @@
           "reopened": "Di nuovo aperta",
           "blocked": "Bloccato",
           "removed": "Rimosso",
-          "allDay": "Tutto il giorno"
+          "allDay": "Tutto il giorno",
+          "nameAtSignIn": "Compare dopo l’accesso",
+          "roleManager": "Responsabile",
+          "roleCashier": "Cassiere",
+          "noEmailSent": "Nessuna. Avvisala tu",
+          "invited": "Invitato",
+          "dayOff": "Riposo",
+          "awayThen": "Sì. Allora non si può prenotare"
         }
       },
       "badges": {
@@ -3079,7 +3115,9 @@
           "make_tracking_link": "Annullabile per 10 min, finché qualcuno non apre il link",
           "request_stock": "Si può ritirare finché è in attesa",
           "set_reorder_point": "Si può annullare finché nessuno l’ha modificato",
-          "draft_transfer": "Annulla la bozza se non è cambiata"
+          "draft_transfer": "Annulla la bozza se non è cambiata",
+          "invite_teammate": "Annulla ritira l’invito finché la persona non ha effettuato l’accesso",
+          "change_shift": "Annulla ripristina il giorno finché nessuno lo ha modificato"
         }
       },
       "irreversible": {
@@ -3173,7 +3211,18 @@
         "dates_have_import": "Quelle notti risultano occupate in un calendario collegato.",
         "dates_unchecked": "Troppi blocchi da controllare qui. Usa il calendario.",
         "range_too_long": "È più di un anno. Controlla le date o scegli un periodo più breve.",
-        "staff_has_appointments": "Prima riassegna o annulla gli appuntamenti in quel periodo."
+        "staff_has_appointments": "Prima riassegna o annulla gli appuntamenti in quel periodo.",
+        "shifts_overlap": "Due turni si sovrappongono. Nulla è cambiato.",
+        "shift_end_before_start": "Un turno deve finire dopo l’inizio, nello stesso giorno. Nulla è cambiato.",
+        "break_outside_shift": "Una pausa sarebbe fuori orario. Cambia o togli la pausa. Nulla è cambiato.",
+        "shift_has_appointments": "Un appuntamento sarebbe fuori da queste ore. Spostalo o annullalo prima dal calendario. Nulla è cambiato.",
+        "shift_unchanged": "Sono già le ore di quel giorno.",
+        "team_owner": "Questa email è di un titolare. I titolari non si gestiscono da Team.",
+        "team_already_member": "Questa persona è già nel team. Modificala nella pagina Team.",
+        "team_already_invited": "Questa persona è già stata invitata. Rinnova o rimuovi l’invito nella pagina Team.",
+        "team_till_choice": "Questa persona era nel team visite, senza cassa. Invitala dalla pagina Team, che chiede della cassa.",
+        "team_email": "Questa email contiene caratteri non ammessi. Scrivila di nuovo.",
+        "team_branch": "Scegli una filiale ancora in uso."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."
@@ -3264,7 +3313,8 @@
         "dates_have_stay": "Si sovrappone a un soggiorno: notti dal {from} al {to}.",
         "dates_have_block": "Si sovrappone a un altro blocco: notti dal {from} al {to}.",
         "dates_have_import": "Occupato in un calendario collegato: dal {from} al {to}.",
-        "staff_has_appointments": "{count, plural, one {C’è # appuntamento in conflitto. Prima riassegnalo o annullalo.} other {Ci sono # appuntamenti in conflitto. Prima riassegnali o annullali.}}"
+        "staff_has_appointments": "{count, plural, one {C’è # appuntamento in conflitto. Prima riassegnalo o annullalo.} other {Ci sono # appuntamenti in conflitto. Prima riassegnali o annullali.}}",
+        "shift_has_appointments": "Appuntamenti fuori da queste ore: {count} ({times}). Spostali o annullali prima dal calendario. Nulla è cambiato."
       }
     },
     "couponScan": {
