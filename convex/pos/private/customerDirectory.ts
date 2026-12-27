@@ -97,10 +97,64 @@ function rowChecker(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilt
 
 type Checker = ReturnType<typeof rowChecker>;
 
+/**
+ * Has unpaid starts from the customers who owe (by_active_and_balanceDue holds every row with a
+ * bill) and puts them in the view's order, instead of looking for them down the view's range. Past
+ * this many the range is scanned after all: they are then easy to find there. One customer costs up
+ * to 9 of the 4,096 reads a request may make (every filter on), so a page checks this many at most.
+ */
+export const UNPAID_START = FILTER_SCAN;
+const UNPAID_CURSOR = 'unpaid:';
+
+/** A row's place in a view: the view's own index field (none sorts first), then when the row was made. */
+type Place = [number | string | null, number];
+const comparePlaces = (a: Place, b: Place) => {
+	if (a[0] === b[0]) return a[1] - b[1];
+	if (a[0] === null || b[0] === null) return a[0] === null ? -1 : 1;
+	return a[0] < b[0] ? -1 : 1;
+};
+
+/** The order each view's range reads in (the ranges in `filteredIds`); null: not listed by this view. */
+async function placeOf(scope: DirectoryScope, id: Id<'customers'>, check: Checker): Promise<Place | null> {
+	if (scope === 'all' || scope === 'archived') {
+		const customer = await check.customer(id);
+		return customer && [scope === 'archived' ? customer.archivedAt ?? null : null, customer._creationTime];
+	}
+	const row = await check.metrics(id);
+	if (!row) return null;
+	const key = scope === 'inHouse' ? row.houseUntil : scope === 'arriving' ? undefined : scope === 'lapsed' ? row.quietFrom
+		: scope === 'byLastStay' ? row.lastStay : row.spend;
+	return [key ?? null, row._creationTime];
+}
+
+/** One Has unpaid page, or null when too many owe to start from them. */
+async function unpaidPage(ctx: QueryCtx, scope: DirectoryScope, check: Checker, page: { numItems: number; cursor: string | null }) {
+	const after = page.cursor ? JSON.parse(page.cursor.slice(UNPAID_CURSOR.length)) as Place : null;
+	// Both halves of the index: archiving a profile updates its to-chase row's `active` only at the next recompute.
+	const limit = after ? 4 * UNPAID_START : UNPAID_START;
+	const rows = (await Promise.all([true, false].map(active => ctx.db.query('customerChase')
+		.withIndex('by_active_and_balanceDue', q => q.eq('active', active).gte('balanceDue', '0')).take(limit + 1)))).flat();
+	if (!after && rows.length > UNPAID_START) return null;
+	const direction = scope === 'inHouse' || scope === 'arriving' ? 1 : -1;
+	const waiting = (await Promise.all(rows.map(async row => ({ id: row.customerId, place: await placeOf(scope, row.customerId, check) }))))
+		.filter((entry): entry is { id: Id<'customers'>; place: Place } => entry.place !== null && (!after || comparePlaces(entry.place, after) * direction > 0))
+		.sort((a, b) => comparePlaces(a.place, b.place) * direction);
+	const ids: Id<'customers'>[] = [];
+	let at = 0;
+	for (; at < waiting.length && at < UNPAID_START && ids.length < page.numItems; at++) if (await check.matches(waiting[at].id)) ids.push(waiting[at].id);
+	const isDone = at === waiting.length;
+	return { ids, isDone, continueCursor: isDone ? '' : UNPAID_CURSOR + JSON.stringify(waiting[at - 1].place), capped: !isDone && ids.length < page.numItems };
+}
+
 /** The index range a filtered page starts from, each row checked; the page holds customer ids. */
 async function filteredIds(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string, check: Checker, page: { numItems: number; cursor: string | null }) {
 	const opts = { ...page, maximumRowsRead: FILTER_SCAN };
 	const db = streams(ctx.db);
+	// The first page chooses where Has unpaid starts; the pages after it go the same way.
+	if (filters.unpaid && filterSource(scope, filters) === 'range' && (!page.cursor || page.cursor.startsWith(UNPAID_CURSOR))) {
+		const owing = await unpaidPage(ctx, scope, check, page);
+		if (owing) return owing;
+	}
 	if (filterSource(scope, filters) === 'tags') {
 		const tags = (await Promise.all((filters.tags ?? []).map(id => ctx.db.get(id)))).filter(tag => tag !== null);
 		const all = filters.tagMode === 'all' && (filters.tags?.length ?? 0) > 1;

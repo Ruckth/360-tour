@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { PURCHASING_MAX_QUANTITY } from '../purchasingTables';
 import { requireStockAccess } from './stockAccess';
-import { readReorderPoint, stockError, stockQuantity } from './stockLedger';
+import { isLowAt, readReorderPoint, readStockLevel, stockError, stockQuantity } from './stockLedger';
 
 /** Who may set a reorder point, and for what. */
 export type ReorderPointChange = { branchId: Id<'branches'>; variantId: Id<'productVariants'>; quantity: number | null };
@@ -27,7 +27,8 @@ export async function writeReorderPoint(ctx: MutationCtx, actor: StaffActor, cha
   if ((current?.quantity ?? null) === quantity) return null;
   const revision = current?.revision ?? 0;
   if (revision !== expectedRevision) stockError('STALE_REORDER_POINT', 'The reorder point changed. Review the latest value and try again.');
-  const patch = { quantity: quantity ?? undefined, revision: revision + 1, changedAt: Date.now(), changedBy: actor.email };
+  const level = await readStockLevel(ctx, branchId, variantId);
+  const patch = { quantity: quantity ?? undefined, low: isLowAt(level?.onHand, quantity ?? undefined), revision: revision + 1, changedAt: Date.now(), changedBy: actor.email };
   if (current) await ctx.db.patch(current._id, patch);
   else await ctx.db.insert('stockReorderPoints', { branchId, variantId, ...patch });
   return patch.revision;

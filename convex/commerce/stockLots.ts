@@ -1,9 +1,8 @@
-import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { internalMutation, staffMutation, staffQuery, type StaffActor } from '../auth/model';
+import { staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { readBranch } from '../branches/model';
 import { readBudget, reserveWrites } from '../lib/readBudget';
 import { canReadCheckoutOrder } from '../pos/model';
@@ -13,9 +12,9 @@ import {
   activeReservations, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, maxActiveReservations, maxBinPositions, readBinPositions, stockAvailability,
   stockText as lotText,
 } from './private/stockAvailability';
-import { invalidateLotExpiry, isPlaceholderLot, lotArrivalKinds, readLotMovement } from './private/stockExpansionLedger';
+import { invalidateLotExpiry, isPlaceholderLot, readLotMovement } from './private/stockExpansionLedger';
 import { readStockLevel, stockError, stockQuantity, stockText, writeStockMovement } from './private/stockLedger';
-import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './private/stockOperations';
+import { STOCK_LINE_LIMIT, stockOperationKey } from './private/stockOperations';
 import { lotCorrectionReason, lotDetails } from './stockExpansionTables';
 import { stockMovementKind } from './validators';
 
@@ -344,47 +343,6 @@ export const findByCode = staffQuery({
         };
       })),
     };
-  },
-});
-
-/**
- * One-time operator command: fills `receivedAt` on lots made before the field existed, from each lot's
- * earliest receipt (`lotArrivalKinds`). Lots with no receipt stay empty and never get the typed-wrong check.
- * Taking the earliest receipt keeps pages order-independent and a rerun a no-op. A lot whose arrival a
- * person corrected (`arrivalCorrectedAt`) keeps it; a correction to anything else doesn't stop the fill.
- * Run once with `continueBatches: true`; it schedules its own next page.
- */
-export const backfillLotArrival = internalMutation({
-  args: { paginationOpts: paginationOptsValidator, continueBatches: v.optional(v.boolean()) },
-  returns: v.object({ updated: v.number(), isDone: v.boolean(), continueCursor: v.string() }),
-  handler: async (ctx, { paginationOpts, continueBatches }) => {
-    const options = stockPage(paginationOpts);
-    const result = await ctx.db.query('stockLotMovements').paginate(options);
-    const budget = readBudget(ctx);
-    budget.range();
-    for (const row of result.page) budget.document(row);
-    budget.assert();
-    const earliest = new Map<Id<'stockLots'>, number>();
-    for (const row of result.page) {
-      const movement = await expansionRead(ctx, () => ctx.db.get(row.movementId));
-      if (!movement || movement.delta <= 0 || !lotArrivalKinds.has(movement.kind)) continue;
-      for (const { lotId } of row.allocations) {
-        earliest.set(lotId, Math.min(earliest.get(lotId) ?? movement.createdAt, movement.createdAt));
-      }
-    }
-    let updated = 0;
-    for (const [lotId, at] of earliest) {
-      const lot = await expansionRead(ctx, () => ctx.db.get(lotId));
-      if (!lot || lot.arrivalCorrectedAt !== undefined || (lot.receivedAt !== undefined && lot.receivedAt <= at)) continue;
-      await ctx.db.patch(lotId, { receivedAt: at });
-      updated++;
-    }
-    if (continueBatches && !result.isDone) {
-      await ctx.scheduler.runAfter(0, internal.commerce.stockLots.backfillLotArrival, {
-        paginationOpts: { numItems: options.numItems, cursor: result.continueCursor }, continueBatches,
-      });
-    }
-    return { updated, isDone: result.isDone, continueCursor: result.continueCursor };
   },
 });
 
