@@ -1,4 +1,5 @@
 import type { Href } from "@/platform/href";
+import { LazyBookingSheet } from "../../lazy-booking-sheet";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Download, ExternalLink, Undo2 } from "lucide-react";
 import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";
@@ -35,7 +36,7 @@ function SaleItem({ line, p, onOpenStay, orderHref }: { line: SaleLine; p: Prepa
   const action = role !== "admin" ? null :
     sale.kind === "stay" ? (
       <div className="flex flex-wrap gap-x-3">
-        <Button type="button" variant="link" onClick={() => onOpenStay(sale.id)} className="h-auto w-fit rounded p-0 text-xs underline-offset-2 pointer-coarse:min-h-11">Open booking</Button>
+        <Button type="button" variant="link" onPointerEnter={LazyBookingSheet.preload} onFocus={LazyBookingSheet.preload} onTouchStart={LazyBookingSheet.preload} onClick={() => onOpenStay(sale.id)} className="h-auto w-fit rounded p-0 text-xs underline-offset-2 pointer-coarse:min-h-11">Open booking</Button>
         <Link href={`/admin/hotel?booking=${encodeURIComponent(sale.id)}`} className="inline-flex w-fit items-center gap-1 rounded text-xs font-semibold underline-offset-2 hover:underline pointer-coarse:min-h-11">Open in Hotel bookings <ExternalLink aria-hidden className="size-3.5" /></Link>
       </div>
     ) : sale.kind === "order" ? (

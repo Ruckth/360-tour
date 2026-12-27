@@ -17,7 +17,7 @@ function stopStream(stream: MediaStream | null) {
 
 // Own the stream so closing the dialog also stops cameras still awaiting permission.
 export default function CouponScanDialog({ onDecode, onClose, onRestoreFocus }: { onDecode: (text: string) => void; onClose: () => void; onRestoreFocus?: () => void }) {
-  const t = useTranslations("PosCouponScan");
+  const t = useTranslations("Commerce.couponScan");
   // State, not a ref: the dialog portal mounts its content after this component's first render.
   const [element, setElement] = useState<HTMLVideoElement | null>(null);
   const [scanState, setState] = useState<ScanState>("starting");

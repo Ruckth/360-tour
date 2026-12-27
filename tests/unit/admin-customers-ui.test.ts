@@ -2,6 +2,7 @@
 import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { commerceIntl } from "../support/commerce-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
@@ -716,7 +717,7 @@ describe("Customer stays", () => {
 
 describe("Customer quick view", () => {
   const rows = () => state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
-  const render = (qv?: string) => act(async () => root.render(createElement(CustomersDirectory, { archived: false, qv })));
+  const render = (qv?: string) => act(async () => root.render(commerceIntl(createElement(CustomersDirectory, { archived: false, qv }))));
   const panel = () => document.querySelector<HTMLElement>('[data-testid="customer-quick-view"]');
   const click = (el: Element, init: MouseEventInit = {}) => {
     const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
@@ -762,12 +763,15 @@ describe("Customer quick view", () => {
     expect(state.push).not.toHaveBeenCalledWith(expect.stringContaining("qv="));
   });
 
+  /** The panel's code comes when it is first opened. */
+  const panelShown = () => vi.waitFor(async () => { await act(async () => {}); expect(panel()).not.toBeNull(); });
+
   it("shows the same header, numbers and tabs in a modal panel, closes on Esc and puts focus back on the row", async () => {
     await render();
     const row1 = link("Nicha Sutham")!;
     row1.focus();
     await render("cust_1");
-    expect(panel()).not.toBeNull();
+    await panelShown();
     expect(panel()!.getAttribute("role")).toBe("dialog");
     expect(panel()!.textContent).toContain("Nicha Sutham");
     expect(stat("Lifetime spend")).toBe("฿86,400");
@@ -789,6 +793,7 @@ describe("Customer quick view", () => {
     expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
     state.push.mockClear();
     await render("cust_1");
+    await panelShown();
     await pressEscape();
     expect(back).toHaveBeenCalledTimes(1);
     expect(state.push).not.toHaveBeenCalled();

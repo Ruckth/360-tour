@@ -1,10 +1,5 @@
 import { redirect, type RegisteredRouter } from "@tanstack/react-router";
 import { adminPageTitle, adminPropertyTab, adminRedirectPath, adminSettingsTabPath, isAdminStaffTab, type AdminPropertyTab, type AdminStaffTab } from "@/components/admin/admin-routes";
-import { isLocale, type Locale } from "@/i18n/routing";
-
-export type AdminLayoutInput = {
-  locale: Locale;
-};
 
 export type AdminRedirectTarget =
   | { to: "/admin/chats"; replace: true; statusCode: 307 }
@@ -13,17 +8,6 @@ export type AdminRedirectTarget =
   | { to: "/admin/stock/balances"; replace: true; statusCode: 307 }
   | { to: "/admin/marketing/dashboard"; replace: true; statusCode: 307 }
   | { to: "/admin/settings"; search: { tab: "team"; people?: "marketing" }; replace: true; statusCode: 307 };
-
-export function validateAdminLayoutInput(value: unknown): AdminLayoutInput {
-  if (!value || typeof value !== "object") {
-    throw new Error("Invalid admin layout request");
-  }
-  const { locale } = value as { locale?: unknown };
-  if (typeof locale !== "string" || !isLocale(locale)) {
-    throw new Error("Unsupported admin locale");
-  }
-  return { locale };
-}
 
 /**
  * Converts a target returned by `adminRedirectPath` into typed TanStack Router
