@@ -17,7 +17,7 @@ export type ToolCall = {
 export type ChatMessage =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; responsesOutput?: Record<string, unknown>[] }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; providerItems?: Record<string, unknown>[] }
   | { role: 'tool'; content: string; tool_call_id: string };
 
 export type ToolDef = {
@@ -38,8 +38,8 @@ export type LlmResponse = {
   content: string | null;
   tool_calls?: ToolCall[];
   finishReason?: string;
-  /** Responses items, including encrypted reasoning, replayed only within this turn. */
-  responsesOutput?: Record<string, unknown>[];
+  /** The provider's own answer with its reasoning (Responses items, Claude content blocks), sent back as it came, only within this turn. */
+  providerItems?: Record<string, unknown>[];
 };
 
 export type LlmCallTrace = {
@@ -58,14 +58,33 @@ export type LlmCallTrace = {
   };
 };
 
-/** Carries only safe draft-invalidation hints, never provider text or arguments. */
+/** One question for Claude (./claude), as plain JSON. Here because ./claude itself may only be loaded by its own action. */
+export type ClaudeRequest = {
+  model: string;
+  /** The turn so far; the first message is its system text. */
+  messages: ChatMessage[];
+  /** Every tool of the turn, on its last call too. */
+  tools: ToolDef[];
+  noTools: boolean;
+  /** The system text before this mark is the same for everybody, so Claude's cache may keep it. */
+  changesAfter: string;
+  effort: 'low' | 'medium' | 'high';
+  /** Reasoning counts too. */
+  maxTokens: number;
+  timeoutMs: number;
+};
+
+/** `failed` is a status, `timeout`, `connection` or an error's class; `invalid` the names an unusable answer called. */
+export type ClaudeAnswer = { trace?: LlmCallTrace } & (
+  | { response: LlmResponse } | { refused: true } | { invalid: string[] } | { failed: string });
+
+/** An answer that must be thrown away. Carries the names it called as hints for the turn, never its text or arguments. */
 export class InvalidAiResponseError extends Error {
-  readonly preparationTools: string[];
+  readonly toolNames: string[];
 
   constructor(toolNames: unknown[] = []) {
     super('Invalid AI response');
-    this.preparationTools = [...new Set(toolNames.filter((name): name is string =>
-      name === 'prepare_booking' || name === 'prepare_service_booking'))];
+    this.toolNames = [...new Set(toolNames.filter(name => typeof name === 'string'))];
   }
 }
 
@@ -73,7 +92,7 @@ export class InvalidAiResponseError extends Error {
  * Reject the whole provider batch before any tool can execute. With `checkArgs` false (CallOptions.lenientToolArgs)
  * a call whose arguments are not a JSON object passes through for the caller to refuse on its own.
  */
-function validateToolCalls(calls: ToolCall[], invalid: () => InvalidAiResponseError, checkArgs = true) {
+export function validateToolCalls(calls: ToolCall[], invalid: () => InvalidAiResponseError, checkArgs = true) {
   const ids = new Set<string>();
   for (const call of calls) {
     if (!call.id.trim() || ids.has(call.id) || !call.function.name.trim()) throw invalid();
@@ -238,8 +257,8 @@ async function callResponses(
   for (const message of messages) {
     if (message.role === 'tool') {
       input.push({ type: 'function_call_output', call_id: message.tool_call_id, output: message.content });
-    } else if (message.role === 'assistant' && message.responsesOutput) {
-      input.push(...message.responsesOutput);
+    } else if (message.role === 'assistant' && message.providerItems) {
+      input.push(...message.providerItems);
     } else {
       if (message.content !== null) input.push({ role: message.role, content: message.content });
       if (message.role === 'assistant') {
@@ -309,7 +328,7 @@ async function callResponses(
     if (data.status === 'incomplete') throw invalid();
     const finishReason = toolCalls.length ? 'tool_calls' : 'stop';
     trace(finishReason);
-    return { content: text.join('\n') || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}), finishReason, responsesOutput: data.output };
+    return { content: text.join('\n') || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}), finishReason, providerItems: data.output };
   } finally {
     clearTimeout(timeout);
   }

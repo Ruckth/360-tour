@@ -3,11 +3,10 @@ import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { internalAction, staffCapabilities } from '../auth/model';
 import {
-  ASSISTANT_LIMITS, aiTasksFor, assistantOutputTokens, buildToolset, callAI, historyMessages, howToFor, refusedResult,
-  runAssistantLoop, staffAssistantModel, staffAssistantSystemPrompt, toolTask,
-  type ChatMessage, type HistoryChange, type HistoryMessage,
+  ASSISTANT_LIMITS, aiFor, aiTasksFor, buildToolset, callRow, historyMessages, howToFor, refusedResult,
+  runAssistantLoop, staffAssistantSystemPrompt, toolTask,
+  type ChatMessage, type HistoryChange, type HistoryMessage, type LlmCallTrace,
 } from '../concierge/model';
-import { readEnv } from '../lib/env';
 import { howToShown } from '../shared/staffAssistant';
 import { cardRow, staffTaskOp, staffTaskStatus, undoRole } from '../shared/staffTasks';
 import { resortLocalParts } from '../shared/time';
@@ -15,9 +14,9 @@ import { requireLocalBackend } from './localOnly';
 
 // Ask AI chat eval (scripts/staff-assistant-eval.ts): one owner message through the real prompt, history, tools, model
 // and loop, with every tool stubbed from the case. Nothing reads or writes the database and no card is made. It calls
-// the model, so it runs only on a LOCAL backend (it refuses anywhere else) with AI_API_KEY set there. Internal: run it
-// through the wrapper, which also refuses a cloud target before calling:
-//   bun run eval:staff-assistant [case-filter]
+// the model, so it runs only on a LOCAL backend (it refuses anywhere else) with the model's key set there. Internal: run
+// it through the wrapper, which also refuses a cloud target before calling and stops at a dollar limit:
+//   bun run eval:staff-assistant --help
 
 /** A task only the eval offers (a lookup plus its write tool), so phrasings can cover finding and choosing a record. */
 const evalTask = v.object({
@@ -54,6 +53,11 @@ const historyItem = v.union(
   v.object({ role: v.union(v.literal('staff'), v.literal('assistant')), text: v.string(), /** A guide it showed with this answer. */ howTo: v.optional(howToShown) }),
   v.object({ card: historyCard }),
 );
+
+/** One question to the model: time, how it ended, tokens and dollars (null when the model has no known price). */
+const aiCallRow = v.object({
+  ms: v.number(), stop: v.string(), tokensIn: v.number(), cached: v.number(), tokensOut: v.number(), cost: v.union(v.number(), v.null()),
+});
 
 const CARD_NOTE = "Card shown to the owner; nothing has run yet. Don't say it is done.";
 const MINUTE = 60_000;
@@ -112,12 +116,16 @@ export const evalCase = internalAction({
     calls: v.array(v.object({ name: v.string(), args: v.any() })),
     /** How many cards the turn would have prepared (stubbed: none is made). */
     cards: v.number(),
+    ms: v.number(),
+    aiCalls: v.array(aiCallRow),
+    /** Why the turn broke off (the owner then sees a notice), or null. */
+    failed: v.union(v.string(), v.null()),
   }),
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args) => {
     requireLocalBackend('The Ask AI eval');
-    const apiKey = readEnv('AI_API_KEY');
-    if (!apiKey) throw new Error('Set AI_API_KEY on this local deployment to run the Ask AI eval.');
-    const { apiBase, model } = staffAssistantModel();
+    const aiCalls: LlmCallTrace[] = [];
+    const ai = aiFor(ctx, 'staff', { onResponse: call => { aiCalls.push(call); } });
+    if (!ai) throw new Error('Set the key of the chosen model on this local deployment to run the Ask AI eval.');
     const owner = { role: 'owner' as const, capabilities: staffCapabilities('owner'), companyScope: true };
     const howTo = howToFor(owner);
     const tools = buildToolset([...aiTasksFor(owner).map(toolTask), ...args.tasks], howTo);
@@ -134,11 +142,9 @@ export const evalCase = internalAction({
       const changeId = `eval_card_${++cards}`;
       return { content: JSON.stringify({ ok: true, change_id: changeId, note: CARD_NOTE }), changeId };
     };
-    const result = await runAssistantLoop({
+    const turn = await runAssistantLoop({
       messages, tools, deadlineAt: startedAt + ASSISTANT_LIMITS.turnMs,
-      request: (current, defs, timeoutMs) => callAI(apiBase, apiKey, model, current, defs, undefined, {
-        timeoutMs, maxOutputTokens: assistantOutputTokens(model), lenientToolArgs: true,
-      }),
+      request: (current, offered, timeoutMs) => ai.request(current, tools.defs, { timeoutMs, noTools: !offered.length }),
       execute: async (tool, toolArgs) => {
         switch (tool.type) {
           case 'read': return { content: JSON.stringify(args.reads[tool.name] ?? { results: [] }) };
@@ -154,7 +160,10 @@ export const evalCase = internalAction({
           }
         }
       },
-    });
-    return { model, reply: result.text, choices: result.choices ?? [], calls: result.trace.map(({ name, args: callArgs }) => ({ name, args: callArgs })), cards };
+    }).then(result => ({ ...result, failed: null }), (error: Error) => ({ text: null, choices: undefined, trace: [], failed: error.message }));
+    return {
+      model: ai.model, reply: turn.text, choices: turn.choices ?? [], calls: turn.trace.map(({ name, args: callArgs }) => ({ name, args: callArgs })), cards,
+      ms: Date.now() - startedAt, aiCalls: aiCalls.map(callRow), failed: turn.failed,
+    };
   },
 });

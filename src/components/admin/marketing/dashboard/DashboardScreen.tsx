@@ -6,7 +6,7 @@ import { useNow } from "@/lib/staff-bookings";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import type { AdminProperty } from "../../admin-bookings-shared";
 import { adminMarketingPath } from "../../admin-routes";
-import { BookingSheet } from "../../BookingSheet";
+import { LazyBookingSheet } from "../../lazy-booking-sheet";
 import { AudiencesCard } from "../AudiencesCard";
 import { SalesOnly, useMarketingAccess } from "../MarketingAccess";
 import { resortTodayIso } from "convex/shared/time";
@@ -140,7 +140,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
       {/* Customers Phase 4b: count-only outreach audiences, below the report. */}
       <div className="mx-auto w-full min-w-0 max-w-7xl px-4 pb-4 sm:px-6"><AudiencesCard /></div>
       {/* Hotel bookings has no deep link, so a stay opens the same booking sheet here. */}
-      {access.role === "admin" ? <BookingSheet bookingId={stay} properties={sheetProperties} onClose={() => setStay(null)} /> : null}
+      {stay && access.role === "admin" ? <LazyBookingSheet bookingId={stay} properties={sheetProperties} onClose={() => setStay(null)} /> : null}
     </>
   );
 }

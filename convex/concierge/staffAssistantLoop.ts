@@ -1,7 +1,6 @@
 // invariant-only: plain Errors here are AI turn plumbing (deadline), caught by the turn. User-facing refusals use shared/refuse.
-import { readEnv } from '../lib/env';
 import { cleanChoices, type HowToShown } from '../shared/staffAssistant';
-import { DEFAULT_AI_API_BASE_URL, DEFAULT_AI_MODEL, usesResponsesApi, type ChatMessage, type LlmResponse, type ToolDef } from './llm';
+import type { ChatMessage, LlmResponse, ToolDef } from './llm';
 import { readHowTo, type AssistantToolset, type RunnableTool } from './staffTasks/tools';
 
 /**
@@ -20,23 +19,7 @@ import { readHowTo, type AssistantToolset, type RunnableTool } from './staffTask
 /** Per owner message: model calls, tool calls, wall time, and one call's time. */
 export const ASSISTANT_LIMITS = { modelCalls: 4, toolCalls: 6, turnMs: 25_000, callMs: 15_000 } as const;
 
-/**
- * One reply's token budget. Chat Completions counts only the visible reply, so it stays short; on the Responses API
- * reasoning tokens count too, so those models get the concierge's 4096 (a small cap there cuts replies off).
- */
-export function assistantOutputTokens(model: string): number {
-  return usesResponsesApi(model) ? 4096 : 600;
-}
-
 export const ONE_AT_A_TIME = 'One card per message: this call did not run. Tell the owner about the card you prepared, and offer this change for after it.';
-
-/** The model: AI_STAFF_MODEL when set, else the concierge's own model, through the same provider and key. */
-export function staffAssistantModel(): { apiBase: string; model: string } {
-  return {
-    apiBase: readEnv('AI_API_BASE_URL') || DEFAULT_AI_API_BASE_URL,
-    model: readEnv('AI_STAFF_MODEL')?.trim() || readEnv('AI_SIMPLE_MODEL')?.trim() || DEFAULT_AI_MODEL,
-  };
-}
 
 /** What a tool call returns to the model (JSON text), and the card it prepared, if any. */
 export type ToolOutcome = { content: string; changeId?: string };
@@ -89,8 +72,8 @@ function parseArgs(text: string): Record<string, unknown> | null {
 function replayable(response: LlmResponse): Extract<ChatMessage, { role: 'assistant' }> {
   const readable = (text: unknown) => typeof text === 'string' && parseArgs(text) !== null;
   const calls = response.tool_calls?.map(call => readable(call.function.arguments) ? call : { ...call, function: { ...call.function, arguments: '{}' } });
-  const output = response.responsesOutput?.map(item => item.type === 'function_call' && !readable(item.arguments) ? { ...item, arguments: '{}' } : item);
-  return { role: 'assistant', content: response.content, ...(calls ? { tool_calls: calls } : {}), ...(output ? { responsesOutput: output } : {}) };
+  const items = response.providerItems?.map(item => item.type === 'function_call' && !readable(item.arguments) ? { ...item, arguments: '{}' } : item);
+  return { role: 'assistant', content: response.content, ...(calls ? { tool_calls: calls } : {}), ...(items ? { providerItems: items } : {}) };
 }
 
 export async function runAssistantLoop(options: LoopOptions): Promise<LoopResult> {

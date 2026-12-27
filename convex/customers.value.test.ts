@@ -465,7 +465,6 @@ describe('access', () => {
 		await refresh(customerId);
 		const value = await owner.query(api.pos.customerValue.customerValue, { customerId, today: TODAY });
 		expect(value).toMatchObject({ counted: true, tier: 'none', lifecycle: 'new', updating: false, finance: expect.objectContaining({ vip: false, score: null }) });
-		expect(await owner.query(api.pos.customerValue.customerValueAccess, {})).toEqual({ finance: true });
 		await expect(manager.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })).rejects.toThrow('company-wide');
 		await expect(manager.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page() })).rejects.toThrow('company-wide');
 		await expect(manager.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [] })).rejects.toThrow('company-wide');

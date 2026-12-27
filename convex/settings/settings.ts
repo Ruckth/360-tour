@@ -7,7 +7,7 @@ import { getEffectiveSettings, getSiteSettingsRow } from './model';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
-import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { aiKeyName, readEnv, runtimeEnv, type EnvName } from '../lib/env';
 
 const text = v.optional(v.string());
 
@@ -337,7 +337,8 @@ export const serverConfig = adminQuery({
 	handler: async () => {
 		const set = (name: EnvName) => Boolean(readEnv(name)?.trim());
 		return {
-			AI_API_KEY: set('AI_API_KEY'),
+			// The key of whichever provider answers guests.
+			AI_API_KEY: set(aiKeyName('guest')),
 			RESEND_API_KEY: set('RESEND_API_KEY'),
 			EMAIL_FROM: set('EMAIL_FROM'),
 			OWNER_NOTIFICATION_EMAIL: set('OWNER_NOTIFICATION_EMAIL'),
@@ -372,7 +373,7 @@ export const setupChecklist = adminQuery({
 			channelsReplied[channel] = await replied(channel);
 		}
 		return {
-			aiKey: set('AI_API_KEY'),
+			aiKey: set(aiKeyName('guest')),
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),

@@ -1,4 +1,4 @@
-import type { MaskedContact } from "convex/shared/phone";
+import type { MaskedContact } from "convex/shared/phoneText";
 import type { AppHref } from "@/platform/href";
 
 // The routes read their addresses with this, so it is in the script every page loads, a guest's too. Import only types here.

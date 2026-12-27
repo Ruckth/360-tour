@@ -65,7 +65,7 @@ export function getPublicMessages(locale?: string): PublicMessages {
 }
 
 /** Pick a specific subset of top-level namespaces from the resolved locale dictionary. */
-export function pickPublicMessages<K extends MessageNamespace>(
+function pickPublicMessages<K extends MessageNamespace>(
   locale: string | undefined,
   namespaces: readonly K[],
 ): Pick<PublicMessages, K> {
