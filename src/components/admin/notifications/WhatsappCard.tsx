@@ -68,6 +68,10 @@ function TextsAtMeta({ setup, focusTitle }: { setup: WhatsappSetup; focusTitle: 
     const timer = window.setTimeout(() => setChecking((old) => old && { ...old, over: true }), CHECK_MS);
     return () => window.clearTimeout(timer);
   }, [waits]);
+  // Opens by itself when a text needs a look. It never closes by itself: someone may be reading in it.
+  const look = setup.texts.some((text) => needsLook(text.state));
+  const [list, setList] = useState({ look, open: look });
+  if (look !== list.look) setList({ look, open: look || list.open });
   const unsent = setup.texts.filter((text) => text.state === "not_sent").length;
   // Until then no button: a press would only be refused.
   const againAt = setup.askedAt !== null && setup.readCode === null && now - setup.askedAt < ASK_AGAIN_MS ? setup.askedAt + ASK_AGAIN_MS : null;
@@ -115,7 +119,7 @@ function TextsAtMeta({ setup, focusTitle }: { setup: WhatsappSetup; focusTitle: 
       </div>
       {setup.missing && againAt !== null && !onTheWay ? <p className="text-sm text-muted-foreground">You can send {count(setup.missing, "text")} again at {staffTime(Math.ceil(againAt / 60_000) * 60_000)}.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <Disclosure className="border-t border-border pt-2" contentClassName="pb-0" label="Texts" hint={countWords(setup.texts)} open={setup.texts.some((text) => needsLook(text.state))}>
+      <Disclosure className="border-t border-border pt-2" contentClassName="pb-0" label="Texts" hint={countWords(setup.texts)} open={list.open} onOpenChange={(open) => setList((old) => ({ ...old, open }))}>
         <WhatsappTexts texts={setup.texts} />
       </Disclosure>
     </>
