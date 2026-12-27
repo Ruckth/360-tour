@@ -4,6 +4,9 @@ import { bookingUIPort } from "./scripts/worktree-ports.mjs";
 // The how-to guides, played on the locked frame the app serves (tests/guides). Its own small build: no login, no database.
 const port = bookingUIPort(process.cwd()) + 1000;
 const everyBrowser = process.env.GUIDES_BROWSERS === "all";
+// Firefox and Safari's engine draw slowly on a crowded runner: a step there may take longer to come to rest. The
+// workflow also gives them fewer workers. Chromium, which every pull request plays, stays as strict as below.
+const slow = { timeout: process.env.CI ? 150_000 : 30_000, expect: { timeout: process.env.CI ? 45_000 : 5_000 } };
 
 export default defineConfig({
   testDir: "./tests/guides",
@@ -20,8 +23,8 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     ...(everyBrowser ? [
-      { name: "firefox", use: { ...devices["Desktop Firefox"], launchOptions: { executablePath: process.env.FIREFOX_PATH } } },
-      { name: "webkit", use: { ...devices["Desktop Safari"] } },
+      { name: "firefox", ...slow, use: { ...devices["Desktop Firefox"], launchOptions: { executablePath: process.env.FIREFOX_PATH } } },
+      { name: "webkit", ...slow, use: { ...devices["Desktop Safari"] } },
     ] : []),
   ],
   webServer: {

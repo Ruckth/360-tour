@@ -1,14 +1,22 @@
+import { api } from "convex/_generated/api";
 import type { Plan, Use } from "convex/shared/notifications/rules";
 import type { App, NotificationConfig } from "convex/shared/notifications/types";
+import { useQuery } from "convex/react";
 import { ChevronDown, ChevronUp, GripVertical, Mail } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { APP_NAMES, type Ready } from "./words";
+import { APP_NAMES, notReadyWords, type Ready } from "./words";
 
 export function AppMark({ app }: { app: App }) {
   return app === "email" ? <Mail aria-hidden className="size-4 shrink-0" /> : <ContactAppBrandIcon app={app} className="size-4 shrink-0" />;
+}
+
+/** Why an app can't be used now. The page reads this already, so nothing more is asked. */
+export function useNotReady() {
+  const apps = useQuery(api.notifications.settings.get, {})?.apps;
+  return (app: App) => notReadyWords(apps?.find(({ id }) => id === app)?.code);
 }
 
 const USES: [Use, string][] = [["every", "Every time"], ["turn", "Until one works"], ["never", "Don't use"]];
@@ -21,6 +29,7 @@ export function AppOrder({ plan, allowed, ready, onChange, label }: {
   onChange: (plan: Plan<App>) => void;
   label: string;
 }) {
+  const notReady = useNotReady();
   const list = useRef<HTMLOListElement>(null);
   const focus = useRef<{ app: App; way: -1 | 1 } | null>(null);
   const [dragged, setDragged] = useState<App | null>(null);
@@ -79,7 +88,7 @@ export function AppOrder({ plan, allowed, ready, onChange, label }: {
     <>
       <ol ref={list} aria-label={label} className="grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-md border border-border">
         {plan.order.map((app, index) => {
-          const off = !ready[app] ? "Not set up yet" : !allowed[app] ? "Turned off under General rules" : "";
+          const off = !ready[app] ? notReady(app) : !allowed[app] ? "Turned off under General rules" : "";
           return (
             <li key={app} data-app={app} className={`grid min-w-0 grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border p-2 last:border-b-0 ${dragged === app ? "bg-muted" : ""}`}>
               <span

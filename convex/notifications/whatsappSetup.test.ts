@@ -102,6 +102,37 @@ describe('sending the texts to Meta', () => {
 		expect([texts.some((text) => text.state === 'no_site'), left]).toEqual([true, 1]);
 	});
 
+	it('what Meta did not take goes again as not sent until it answers, so the page knows how far it is', async () => {
+		const world = await whatsappResort(undefined, []), { admin, asked, meta, t } = world;
+		await ask(world);
+		const { name } = await t.run(async (ctx) => { const text = (await ctx.db.query('whatsappTexts').order('desc').first())!; await ctx.db.patch(text._id, { state: 'refused', code: 'meta_100' }); return text; });
+		// Meta refused another one after looking at it: that one stays, with its reason.
+		meta.templates = meta.templates.slice(0, -1).map((template, index) => index ? template : { ...template, status: 'REJECTED', rejected_reason: 'PROMOTIONAL' });
+		await world.readTexts();
+		vi.advanceTimersByTime(6 * 60_000);
+		await admin.mutation(owner.askApproval, {});
+		expect([await states(world), (await admin.query(owner.overview, {})).missing]).toEqual([{ waiting: ALL_TEXTS.length - 2, 'refused promotional': 1, not_sent: 1 }, 1]);
+		await world.settle();
+		expect([await states(world), asked.length, asked[asked.length - 1]?.name]).toEqual([{ waiting: ALL_TEXTS.length - 1, 'refused promotional': 1 }, ALL_TEXTS.length + 1, name]);
+	});
+
+	it('until Meta answered once, it says that nothing is known, not that two days went by', async () => {
+		const world = await whatsappResort({ config: both() }, []), { admin, readTexts } = world, code = async () => (await admin.query(owner.overview, {})).code;
+		await admin.mutation(owner.askApproval, {});
+		expect(await code()).toBe('texts_not_known');
+		// Refused on the first press: it stays so, however long.
+		vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'another-token');
+		await world.settle();
+		vi.setSystemTime(Date.now() + 49 * HOUR);
+		await readTexts();
+		expect([await code(), await tickBox(world), (await admin.query(api.notifications.settings.get, {})).apps.find(({ id }) => id === 'whatsapp')?.code]).toEqual(['texts_not_known', false, 'texts_not_known']);
+		vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'test-token');
+		await readTexts();
+		expect(await code()).toBe('texts_not_approved');
+		vi.setSystemTime(Date.now() + 49 * HOUR);
+		expect(await code()).toBe('texts_not_read');
+	});
+
 	it('a press that ended early can be repeated at once; what Meta then has is not asked again', async () => {
 		const world = await whatsappResort(undefined, []), { admin, asked } = world;
 		vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'another-token');
@@ -132,6 +163,19 @@ describe('sending the texts to Meta', () => {
 		expect([(await admin.query(owner.overview, {})).readCode, await tickBox(world)]).toEqual(['no_access', true]);
 		vi.setSystemTime(Date.now() + 49 * HOUR);
 		expect([(await admin.query(owner.overview, {})).code, await tickBox(world)]).toEqual(['texts_not_read', false]);
+	});
+
+	it('no press of the owner here, and no answer of Meta’s, changes the page’s settings: what is not saved there yet stays good', async () => {
+		const world = await whatsappResort(undefined, ['en']), { admin, readTexts, settle, sent } = world;
+		const settings = async () => { const { revision, config, on, updatedAt } = await admin.query(api.notifications.settings.get, {}); return { revision, config, on, updatedAt }; };
+		const before = await settings();
+		vi.advanceTimersByTime(6 * 60_000);
+		await admin.mutation(owner.askApproval, {});
+		await admin.mutation(owner.readAgain, {});
+		await settle();
+		expect(await admin.action(owner.sendTest, { phone: '+66 81 000 0077', text: 'stay_confirmed_link_v1', language: 'en' })).toEqual({ ok: true, code: null });
+		await readTexts();
+		expect([await settings(), world.asked.length, sent.length]).toEqual([before, ALL_TEXTS.length * 2 / 3, 1]);
 	});
 
 	it('the owner’s look now is limited', async () => {

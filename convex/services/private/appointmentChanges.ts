@@ -17,7 +17,7 @@ import { refuse } from '../../shared/refuse';
 import type { appointmentAudit } from '../../shared/appointmentAudit';
 import { appendRecordHistory } from '../../audit/model';
 import { notifyAppointment, notifyStaff } from '../../notifications/model';
-import { appointmentEvent } from '../../shared/notifications/appointment';
+import { concernsGuest } from '../../shared/notifications/appointment';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -175,8 +175,7 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		before: Object.fromEntries(changes.map(change => [change.field, change.from])),
 		after: { ...Object.fromEntries(changes.map(change => [change.field, change.to])), ...(entry.warnings?.length ? { warnings: entry.warnings } : {}) }
 	});
-	const event = appointmentEvent(appointment, { ...appointment, ...patch });
-	if (event) await notifyAppointment(ctx, appointment._id, event);
+	if (concernsGuest(appointment, { ...appointment, ...patch })) await notifyAppointment(ctx, appointment._id, appointment);
 	await notifyStaff(ctx, { type: 'appointment', appointmentId: appointment._id, before: appointment });
 	return true;
 }

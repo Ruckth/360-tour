@@ -108,3 +108,4 @@ export async function noteMissingGuide(ctx: MutationCtx, asked: string): Promise
 // Backend settings interface: named plain implementations, never endpoint aliases.
 export { cashierRules } from './cashierPolicy';
 export { resolveAppointmentIntake, resolvePropertyIntake } from './intakeProfileStore';
+export { aiModel, type AiConnection, type AiUse } from './aiProviders';

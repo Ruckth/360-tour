@@ -659,6 +659,23 @@ it('“your work tomorrow” has one time, outside the quiet hours', async () =>
 	await expect(save('20:30')).resolves.toBeNull();
 });
 
+it('staff told of a moved appointment changes nothing about what the guest has still to hear', async () => {
+	const world = await staffResort({});
+	await world.link('mali', 'Umali');
+	await world.choose({ smoved: ['mali'] });
+	const id = await world.desk(2, '10:00');
+	await world.later();
+	world.pushes.length = 0;
+	const before = world.sent().length;
+	await world.move(id, 2, '12:00');
+	await world.later();
+	expect(world.pushes.map((push) => push.to)).toEqual(['Umali']);
+	const jobs = await world.t.run((ctx) => ctx.db.query('notificationJobs').collect());
+	expect(jobs.filter((job) => job.audience === 'staff').flatMap((job) => [job.covers, job.told])).toEqual(jobs.filter((job) => job.audience === 'staff').flatMap(() => [undefined, undefined]));
+	// The guest still hears of the new time, by their own message.
+	expect(world.sent().slice(before).map((line) => line.replace(/^\S+ \S+ /, ''))).toEqual([expect.stringMatching(/moved|changed|new time/i)]);
+});
+
 describe('what is and is not a code', () => {
 	const kept = (world: World) => world.t.run(async (ctx) => ({
 		chats: (await ctx.db.query('conversations').collect()).length,

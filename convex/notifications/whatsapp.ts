@@ -196,6 +196,9 @@ export const askApproval = staffMutation({
 		// A code: the last press ended early, so what is left can go now.
 		if (row?.askedAt !== undefined && row.code === undefined && now - row.askedAt < ASK_AGAIN_MS) refuse('refused', 'The texts are on their way to Meta. Try again in 5 minutes.');
 		await saveSetup(ctx, keys.account, { askedAt: now, code: undefined }, now);
+		// Those Meta did not take go again: not sent until it answers, so the page can say how far it is.
+		const refused = await ctx.db.query('whatsappTexts').withIndex('by_account_and_state', (q) => q.eq('account', keys.account).eq('state', 'refused')).take(TEXT_ROWS);
+		for (const text of refused) if (text.code?.startsWith('meta_')) await ctx.db.delete(text._id);
 		await ctx.scheduler.runAfter(0, internal.notifications.whatsapp.askTexts, {});
 		return null;
 	},

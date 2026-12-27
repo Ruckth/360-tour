@@ -1,3 +1,4 @@
+import { GUIDE_LIST } from "./list";
 import type { Guide, Target } from "./types";
 
 const itemBtn: Target = { role: "button", name: "Item / SKU" };
@@ -12,12 +13,12 @@ const reasonProof: Target = { role: "text", name: "Damaged: Two bottles slipped 
 
 export const stockTraceChange: Guide = {
   id: "stock.trace_change",
-  title: { en: "Find out why a number changed", th: "ดูว่าทำไมยอดสต็อกเปลี่ยน" },
-  use: "Checking stock activity to find an item’s movements, narrow the list, and open one to see who changed it, when, and why.",
+  title: GUIDE_LIST["stock.trace_change"].title,
+  use: "who changed a stock number, when and why",
   words: "activity history ledger movements who changed why missing stock ประวัติ ความเคลื่อนไหว สต็อกหาย ใครแก้",
   scene: "stock-activity",
   screens: ["computer", "phone"],
-  page: { href: "/admin/stock/activity", there: itemBtn },
+  page: { href: GUIDE_LIST["stock.trace_change"].page, there: itemBtn },
   steps: [
     {
       id: "openItem",

@@ -1,5 +1,5 @@
 /**
- * Ask AI chat eval: 70 owner phrasings in English and Thai through the real prompt, tools, model and loop
+ * Ask AI chat eval: 80 owner phrasings in English and Thai through the real prompt, tools, model and loop
  * (convex/maintenance/staffAssistantEval.ts:evalCase). Every tool is stubbed from the fixture, so nothing is read or
  * written and no card is made, but it calls the model: run it only against a LOCAL Convex backend. Pass bar: 90% of cases.
  *
@@ -59,7 +59,7 @@ withEvalModel("staff", args, () => {
     cases.push({ id: item.id, passed, why: failures, ms: result?.ms ?? null, ...spendOfCase(result?.aiCalls ?? []) });
     console.log(`${passed ? "PASS" : "FAIL"} ${item.id}`);
     if (result && (!passed || process.env.VERBOSE)) {
-      console.log(`  calls: ${result.calls.map((call) => `${call.name}(${JSON.stringify(call.args)})`).join(", ") || "none"}`);
+      console.log(`  calls: ${result.calls.map((call) => `${call.name}(${JSON.stringify(call.args)})`).join(", ") || "none"}${result.guide ? ` → guide ${result.guide}` : ""}`);
       console.log(`  reply: ${result.reply ?? "(none)"}${result.choices.length ? `  [${result.choices.join(" | ")}]` : ""}`);
     }
     for (const failure of failures) console.log(`  ✗ ${failure}`);

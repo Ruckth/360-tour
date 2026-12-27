@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { TimePicker } from "@/components/ui/time-picker";
 import { staffDateTime } from "@/shared/format/dates";
 import { AppOrder } from "./AppOrder";
-import { APP_NAMES, canBeReached, contactWords, planOf, reasonWords, resultWords, staffApps, type Ready, type StaffApps } from "./words";
+import { APP_NAMES, canBeReached, contactWords, planOf, resultWords, staffApps, staffReasonWords, type Ready, type StaffApps } from "./words";
 
 export type Person = FunctionReturnType<typeof api.notifications.staff.choices>[number];
 
@@ -98,7 +98,7 @@ export function StaffFailed() {
           <li key={row.id} className="min-w-0 rounded-md border border-border p-3 text-sm [overflow-wrap:anywhere]">
             <p className="font-medium">{row.name ?? "Someone who has left"}</p>
             <p className="text-muted-foreground">{MESSAGE_NAMES[row.message]} · {staffDateTime(row.at)}{row.state === "unsure" ? " · may have arrived" : ""}</p>
-            {row.tries.map((item, index) => item.code ? <p key={index} className="text-muted-foreground">{APP_NAMES[item.app]}: {reasonWords(item.code)}</p> : null)}
+            {row.tries.map((item, index) => item.code ? <p key={index} className="text-muted-foreground">{APP_NAMES[item.app]}: {staffReasonWords(item.code)}</p> : null)}
           </li>
         ))}
       </ul>

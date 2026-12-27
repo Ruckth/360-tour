@@ -11,6 +11,8 @@ const PRICES: Record<string, Price> = {
   'claude-opus-5-6': { input: 4, cached: 0.2, written: 5, output: 20 },
   'claude-sonnet-5-6': { input: 2, cached: 0.1, written: 2.5, output: 10 },
   'claude-haiku-5-5': { input: 0.1, cached: 0.01, written: 0.125, output: 0.5 },
+  'gpt-6.3-astra': { input: 8, cached: 0.4, written: 10, output: 40 },
+  'gpt-6.1-terra': { input: 1, cached: 0.05, written: 1.25, output: 5 },
   'gpt-6-luna': { input: 0.1, cached: 0.01, written: 0.125, output: 0.5 },
   'gpt-6.1-sol': { input: 2, cached: 0.1, written: 2.5, output: 10 },
   'gpt-6.2-sol': { input: 2, cached: 0.1, written: 2.5, output: 10 },
@@ -28,8 +30,8 @@ export function callCost({ model, serviceTier, usage }: LlmCallTrace): number | 
   const cached = usage.prompt_tokens_details?.cached_tokens ?? 0, written = usage.prompt_tokens_details?.cache_write_tokens ?? 0;
   const fresh = Math.max(0, (usage.prompt_tokens ?? 0) - cached - written);
   const dollars = (fresh * price.input + cached * price.cached + written * price.written + (usage.completion_tokens ?? 0) * price.output) / 1_000_000;
-  // OpenAI bills its fast tier double.
-  return serviceTier === 'fast' ? dollars * 2 : dollars;
+  // OpenAI bills its fast tier double, and calls it by either name.
+  return serviceTier === 'fast' || serviceTier === 'priority' ? dollars * 2 : dollars;
 }
 
 export type AiSpend = { tokensIn: number; cached: number; tokensOut: number; cost: number | null };
@@ -47,5 +49,5 @@ export function spendOf(calls: readonly LlmCallTrace[]): AiSpend {
   return total;
 }
 
-/** One call for the evals: its time, how it ended, and what it cost. */
-export const callRow = (call: LlmCallTrace) => ({ ms: call.latencyMs, stop: call.finishReason ?? 'unknown', ...spendOf([call]) });
+/** One call for the evals: its time (`firstWordMs` null when it was not streamed, or had no words), how it ended, and what it cost. */
+export const callRow = (call: LlmCallTrace) => ({ ms: call.latencyMs, firstWordMs: call.firstWordMs ?? null, stop: call.finishReason ?? 'unknown', ...spendOf([call]) });

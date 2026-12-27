@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { maintenancePaused } from '../../../lib/maintenance';
-import { coveredNow, finishTry, jobRefusal } from '../../model';
+import { finishTry, isAppointmentNews, jobRefusal, listsRight, noteAttempt } from '../../model';
 import { guestNumber } from '../apps/whatsapp';
 import { settingsRow } from '../settingsRow';
 import { recordStop } from '../stops';
@@ -19,9 +19,10 @@ async function sendRefusal(ctx: QueryCtx, send: Send, job: Job, now: number): Pr
 	if (!row?.on || !row.config.allowed.whatsapp) return 'off';
 	if (row.paused) return 'paused';
 	const refusal = await jobRefusal(ctx, job, now);
-	if (refusal) return refusal;
+	// What happened to an appointment is never given up here: the job looks at it again and says what is true now.
+	if (refusal) return isAppointmentNews(job.message) ? 'rewrite' : refusal;
 	// One of several listed has changed: the message is written again without it, or with its new time.
-	if (job.covers && (await coveredNow(ctx, job, now)).length < job.covers.length) return 'rewrite';
+	if (!await listsRight(ctx, job, now)) return 'rewrite';
 	const number = await guestNumber(ctx, job, now);
 	if (!number.ok) return number.code;
 	return number.to === send.to ? null : 'recipient_changed';
@@ -43,6 +44,7 @@ export async function claimSend(ctx: MutationCtx, sendId: Id<'whatsappSends'>, n
 	if (refusal) return await end(refusal);
 	if (!setup.ok) return await end(setup.code);
 	if (!text || !await textApproved(ctx, setup.account, text, send.language)) return await end('no_text');
+	await noteAttempt(ctx, job._id, send.tryIndex, { lost: false, again: true }, now);
 	// From here on it may go out: what it says, with the guest's own link, is no longer needed here.
 	await ctx.db.patch(sendId, { state: 'sending', filled: undefined });
 	return { messaging_product: 'whatsapp', recipient_type: 'individual', to: send.to, ...sendBody(text, send.language, send.filled), biz_opaque_callback_data: sendId };

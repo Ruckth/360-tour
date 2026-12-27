@@ -56,7 +56,7 @@ const historyItem = v.union(
 
 /** One question to the model: time, how it ended, tokens and dollars (null when the model has no known price). */
 const aiCallRow = v.object({
-  ms: v.number(), stop: v.string(), tokensIn: v.number(), cached: v.number(), tokensOut: v.number(), cost: v.union(v.number(), v.null()),
+  ms: v.number(), firstWordMs: v.union(v.number(), v.null()), stop: v.string(), tokensIn: v.number(), cached: v.number(), tokensOut: v.number(), cost: v.union(v.number(), v.null()),
 });
 
 const CARD_NOTE = "Card shown to the owner; nothing has run yet. Don't say it is done.";
@@ -116,6 +116,8 @@ export const evalCase = internalAction({
     calls: v.array(v.object({ name: v.string(), args: v.any() })),
     /** How many cards the turn would have prepared (stubbed: none is made). */
     cards: v.number(),
+    /** The guide the app put under the answer ("none" when it has none for it), or null when it was asked for none. */
+    guide: v.union(v.string(), v.null()),
     ms: v.number(),
     aiCalls: v.array(aiCallRow),
     /** Why the turn broke off (the owner then sees a notice), or null. */
@@ -160,9 +162,9 @@ export const evalCase = internalAction({
           }
         }
       },
-    }).then(result => ({ ...result, failed: null }), (error: Error) => ({ text: null, choices: undefined, trace: [], failed: error.message }));
+    }).then(result => ({ ...result, failed: null }), (error: Error) => ({ text: null, choices: undefined, howTo: undefined, trace: [], failed: error.message }));
     return {
-      model: ai.model, reply: turn.text, choices: turn.choices ?? [], calls: turn.trace.map(({ name, args: callArgs }) => ({ name, args: callArgs })), cards,
+      model: ai.model, reply: turn.text, choices: turn.choices ?? [], calls: turn.trace.map(({ name, args: callArgs }) => ({ name, args: callArgs })), cards, guide: turn.howTo?.guide ?? null,
       ms: Date.now() - startedAt, aiCalls: aiCalls.map(callRow), failed: turn.failed,
     };
   },

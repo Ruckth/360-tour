@@ -479,7 +479,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 
 	// Its order from the start (the stay's order for an appointment that is part of a stay), empty until opened at checkout.
 	await ensureLinkedOrder(ctx, input.bookingId ? { bookingId: input.bookingId } : { appointmentId }, actor);
-	await notifyAppointment(ctx, appointmentId, 'booked');
+	await notifyAppointment(ctx, appointmentId);
 	await notifyStaff(ctx, { type: 'appointment', appointmentId, before: null });
 	return { appointmentId, staffId: chosen._id, confirmationCode, accessToken, ...(rangeOffer ? { rangeOffer } : {}), ...(holdExpiresAt !== undefined ? { holdExpiresAt } : {}) };
 }

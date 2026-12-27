@@ -74,7 +74,7 @@ export async function aboutStaff(ctx: MutationCtx, job: Job): Promise<About | nu
 		person: { name: one.name, locale: one.locale, ...(email ? { email } : {}) },
 		happening: { booked: resortClock(job.createdAt), start: resortClock(at), end: resortClock(at) },
 		locale: () => one.locale,
-		gatherUntil: async () => null, gather: async (_ctx, row) => row,
+		gather: async (_ctx, row) => row,
 		link: async () => ({ tripGrantId: undefined, tripLink: undefined }),
 		content: (ctx, row) => content(ctx, row, one.locale),
 		sending: async () => {},

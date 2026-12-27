@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { attemptRefusal, emailCameBack, emailWorksAgain, finishTry } from '../../notifications/model';
+import { attemptRefusal, emailCameBack, emailWorksAgain, finishTry, noteAttempt } from '../../notifications/model';
 import type { MessageId } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
@@ -183,7 +183,10 @@ async function buildEnvelope(ctx: MutationCtx, row: Delivery, now: number) {
 async function end(ctx: MutationCtx, row: Delivery, now: number,
 	outcome: { state: 'sent'; providerId: string; issue?: string } | { state: 'failed'; issue: string; keepGrant?: boolean }) {
 	const unsure = outcome.state === 'failed' && (row.uncertain === true || outcome.keepGrant === true);
-	if (row.jobId && row.tryIndex !== undefined) await finishTry(ctx, row.jobId, row.tryIndex, { state: unsure ? 'unsure' : outcome.state, code: outcome.issue?.startsWith('provider') ? 'refused' : outcome.issue }, now);
+	if (row.jobId && row.tryIndex !== undefined) {
+		if (unsure) await noteAttempt(ctx, row.jobId, row.tryIndex, { lost: UNCERTAIN.has((row.state === 'sending' ? outcome.issue : row.issue) ?? ''), again: false }, now);
+		await finishTry(ctx, row.jobId, row.tryIndex, { state: unsure ? 'unsure' : outcome.state, code: outcome.issue?.startsWith('provider') ? 'refused' : outcome.issue }, now);
+	}
 	// Nothing went out: the engine holds the message, or writes it again, and staff find it there.
 	if (outcome.state === 'failed' && (outcome.issue === 'paused' || outcome.issue === 'rewrite') && !unsure) {
 		await ctx.db.delete(row._id);
@@ -220,6 +223,7 @@ export async function prepareGuestEmail(ctx: MutationCtx, args: GuestEmailAttemp
 	const built = row.envelope ? { envelope: row.envelope, grantId: row.grantId } : await buildEnvelope(ctx, row, now);
 	if (!built) return await end(ctx, row, now, { state: 'failed', issue: 'not_configured' });
 	const { envelope } = built;
+	if (row.jobId && row.tryIndex !== undefined) await noteAttempt(ctx, row.jobId, row.tryIndex, { lost: UNCERTAIN.has(row.issue ?? ''), again: true }, now);
 	if (!row.envelope) await ctx.db.patch(row._id, { envelope, grantId: built.grantId });
 	const attempt = row.attempts + 1;
 	await ctx.db.patch(row._id, { state: 'sending', attempts: attempt, firstSendAt: row.firstSendAt ?? now, nextAt: now + LEASE_MS, issue: undefined });

@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /*
  * Settings › Notifications and the desk's message lists on their fixture (notifications-fixture.tsx), whose
@@ -76,8 +76,8 @@ test.describe("desktop", () => {
     }
     await waiting.getByRole("button", { name: "Send now: Before arrival for Nora Field" }).click();
     await expect(waiting).toContainText("1 message waiting");
-    // The keyboard goes to the next row, not to the top of the page.
-    await expect(waiting.getByRole("button", { name: /^Send now/ })).toBeFocused();
+    // The keyboard goes to the next row, not to the top of the page and not onto its button.
+    await expect(waiting.getByRole("listitem")).toBeFocused();
     await waiting.getByRole("button", { name: "Don't send any" }).click();
     await page.getByRole("button", { name: "Don't send 1" }).click();
     await expect(waiting).toHaveCount(0);
@@ -91,6 +91,93 @@ test.describe("desktop", () => {
     await card(page).getByRole("button", { name: "Pause guest messages" }).dblclick();
     await expect(card(page)).toContainText("Guest messages are paused");
     expect((await server(page)).paused).not.toBeNull();
+  });
+
+  test("your own Pause, Resume and Stop keep what is not saved yet", async ({ page }) => {
+    await open(page, "&state=on");
+    await page.getByRole("switch", { name: "Send Before arrival" }).click();
+    const save = page.getByTestId("settings-save-bar").getByRole("button", { name: "Save" });
+    const kept = async () => {
+      await expect(page.getByTestId("stale-notifications")).toHaveCount(0);
+      await expect(save).toBeEnabled();
+    };
+    await card(page).getByRole("button", { name: "Pause guest messages" }).click();
+    await expect(card(page)).toContainText("Guest messages are paused");
+    await kept();
+    await card(page).getByRole("button", { name: "Resume sending" }).click();
+    await page.getByRole("button", { name: "Resume", exact: true }).click();
+    await expect(card(page)).toContainText("Guest messages are on");
+    await kept();
+    await card(page).getByRole("button", { name: "Stop and go back to the old emails" }).click();
+    await page.getByRole("button", { name: "Stop sending" }).click();
+    await expect(card(page)).toContainText("Guest messages are off");
+    await kept();
+    await save.click();
+    await expect.poll(async () => (await server(page)).config?.messages.before.on).toBe(false);
+  });
+
+  test("your own press after someone else's change still says the settings changed", async ({ page }) => {
+    await open(page, "&state=on");
+    await page.getByRole("switch", { name: "Send Before arrival" }).click();
+    await page.evaluate(() => (window as unknown as { fixture: { otherScreen: () => void } }).fixture.otherScreen());
+    await card(page).getByRole("button", { name: "Pause guest messages" }).click();
+    await expect(card(page)).toContainText("Guest messages are paused");
+    await expect(page.getByTestId("stale-notifications")).toBeVisible();
+  });
+
+  for (const gap of [120, 300]) {
+    test(`a second press ${gap} ms later does not decide on the next guest`, async ({ page }) => {
+      await open(page, "&state=on");
+      await card(page).getByRole("button", { name: "Pause guest messages" }).click();
+      const waiting = page.getByRole("region", { name: "Waiting messages" });
+      const twice = async (button: Locator) => {
+        await button.scrollIntoViewIfNeeded();
+        const box = (await button.boundingBox())!;
+        // Both presses are made inside the page, so a slow machine can't stretch the gap between them. The second
+        // one presses whatever is at that spot by then.
+        await page.evaluate(async ({ x, y, wait }) => {
+          const press = () => (document.elementFromPoint(x, y)?.closest("button") as HTMLButtonElement | null)?.click();
+          press();
+          await new Promise((done) => setTimeout(done, wait));
+          press();
+        }, { x: box.x + box.width / 2, y: box.y + box.height / 2, wait: gap });
+      };
+      await twice(waiting.getByRole("button", { name: "Don't send: Before arrival for Nora Field" }));
+      await expect(waiting).toContainText("1 message waiting");
+      // A moment later the row can be pressed again.
+      await page.waitForTimeout(600);
+      await waiting.getByRole("button", { name: /^Don't send:/ }).click();
+      await expect(waiting).toHaveCount(0);
+
+      await open(page, "&view=bookings&state=on");
+      const contacts = page.getByRole("region", { name: "Contact these guests" });
+      await twice(contacts.getByRole("button", { name: "I contacted Sam Porter" }));
+      await page.waitForTimeout(600);
+      await expect(contacts.getByRole("listitem")).toHaveCount(3);
+    });
+  }
+
+  test("Enter twice decides on one guest only", async ({ page }) => {
+    await open(page, "&state=on");
+    await card(page).getByRole("button", { name: "Pause guest messages" }).click();
+    const waiting = page.getByRole("region", { name: "Waiting messages" });
+    await waiting.getByRole("button", { name: "Don't send: Before arrival for Nora Field" }).press("Enter");
+    await expect(waiting.getByRole("listitem")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(waiting).toContainText("1 message waiting");
+
+    await open(page, "&view=bookings&state=on");
+    const contacts = page.getByRole("region", { name: "Contact these guests" });
+    await contacts.getByRole("button", { name: "I contacted Sam Porter" }).press("Enter");
+    await page.keyboard.press("Enter");
+    await expect(contacts.getByRole("listitem")).toHaveCount(3);
+    const emails = page.getByRole("region", { name: "Emails that can be sent again" });
+    // The other list moved up with it, so it waits the same moment.
+    await page.waitForTimeout(600);
+    await emails.getByRole("button", { name: "Send again" }).press("Enter");
+    await expect(emails).toHaveCount(0);
+    // It was the last row, so the keyboard goes to the row above, again not onto its button.
+    await expect(contacts.getByRole("listitem").last()).toBeFocused();
   });
 
   test("Start can't be closed away while it is being sent", async ({ page }) => {
@@ -298,7 +385,7 @@ test.describe("desktop", () => {
     await expect(contacts.getByRole("listitem")).toHaveCount(3);
     // Their email is not offered again under "Other emails", and the keyboard goes to the next row.
     await expect(page.getByRole("region", { name: "Emails that can be sent again" })).not.toContainText("Sam Porter");
-    await expect(contacts.getByRole("button", { name: "I contacted Lee Marsh" })).toBeFocused();
+    await expect(contacts.getByRole("listitem").filter({ hasText: "Lee Marsh" })).toBeFocused();
 
     await open(page, "&view=sheet&state=on");
     const lists = page.getByRole("region", { name: "Messages" });
@@ -306,6 +393,14 @@ test.describe("desktop", () => {
     await expect(lists.first()).toContainText("Email sent 3 Jan, 09:00");
     await expect(lists.last()).toContainText("Reminder");
     await expect(lists.first()).toContainText("Won't be sent: nothing to say to this guest");
+  });
+
+  test("an appointment on again that no message will say, and a guest who knew of it", async ({ page }) => {
+    await open(page, "&view=bookings&state=on&news=1");
+    await expect(page.getByRole("listitem").filter({ hasText: "Mika Dale" }))
+      .toContainText("message is switched off, but they last heard it is cancelled. Tell them it is on again.");
+    await open(page, "&view=sheet&state=on&news=1");
+    await expect(page.getByRole("region", { name: "Messages" }).last()).toContainText("They knew about it already");
   });
 });
 

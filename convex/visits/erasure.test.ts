@@ -95,6 +95,7 @@ async function seed(ctx: MutationCtx, person: Person, customerId: Id<'customers'
   }
   const jobId = await add('notificationJobs', { subjectId: bookingId, person: person.phone, tripLink: `https://villa.example/trip/${person.words}` });
   await add('whatsappSends', { jobId, to: person.digits, waId: person.digits, filled: { values: { name: person.name }, suffix: person.words } });
+  await add('notificationJobs', { subjectId: appointmentId, person: person.phone, 'covers[].id': appointmentId, 'covers[].who[]': person.phone, 'told[].id': appointmentId, 'told[].who[]': person.email });
   // Staff messages are about a `day` subject under the booking's, the appointment's or the chat's id.
   for (const subjectId of [bookingId, appointmentId, sessionId]) {
     const staffJob = await add('notificationJobs', { audience: 'staff', subjectType: 'day', subjectId, person: `staff:newb:${subjectId}`, tripLink: undefined });

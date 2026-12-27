@@ -7,7 +7,7 @@ import type { AppointmentMessage, NotificationConfig, StayMessage } from '../../
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { appointmentStay, coveredNow, jobAppointment, jobStay, languageOf } from '../model';
 import { appointmentContent } from './appointmentContent';
-import { appointmentHappening, appointmentPerson, gather, gatherUntil } from './appointments';
+import { appointmentHappening, appointmentPerson, gather } from './appointments';
 import { stayContent, type Content } from './content';
 import { stayPerson, type Person } from './people';
 import { aboutStaff } from './staff/about';
@@ -22,10 +22,8 @@ export type About = {
 	person: Person;
 	happening: Happening;
 	locale(config: NotificationConfig): MessageLanguage;
-	/** Until when the message waits for others to go with it; null when it need not. */
-	gatherUntil(ctx: MutationCtx, job: Job, now: number): Promise<number | null>;
-	/** The job with everything its message lists, settled just before it is written. */
-	gather(ctx: MutationCtx, job: Job, now: number): Promise<Job>;
+	/** The job with everything its message lists, settled just before it is written; null when that is nothing any more. */
+	gather(ctx: MutationCtx, job: Job, now: number): Promise<Job | null>;
 	/** The message's My trip link, one for every app it goes through. Empty when it has none. */
 	link(ctx: MutationCtx, job: Job, locale: MessageLanguage, now: number): Promise<Link>;
 	content(ctx: MutationCtx, job: Job, writing: Writing): Promise<Content>;
@@ -52,7 +50,7 @@ async function aboutStay(ctx: MutationCtx, stay: Doc<'bookings'>): Promise<About
 	const subject = await staySubject(ctx, stay);
 	return {
 		person: subject.person, happening: subject.happening, locale: (config) => languageOf(config.language, stay),
-		gatherUntil: async () => null, gather: async (_ctx, job) => job,
+		gather: async (_ctx, job) => job,
 		link: (ctx, job, locale, now) => tripLink(ctx, job, stay, locale, now),
 		content: (ctx, job, { locale, link, config, settings, now }) =>
 			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings }),
@@ -66,13 +64,12 @@ async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments
 	const stay = await appointmentStay(ctx, appointment), person = await appointmentPerson(ctx, appointment, stay);
 	return {
 		person, happening: await appointmentHappening(ctx, appointment, stay), locale: (config) => config.language === 'guest' ? person.locale : 'en',
-		gatherUntil: (ctx, job, now) => gatherUntil(ctx, job, appointment, now),
 		gather: (ctx, job, now) => gather(ctx, job, appointment, now),
 		link: async () => ({ tripGrantId: undefined, tripLink: undefined }),
 		content: async (ctx, job, { locale, settings, now }) => {
-			const listed = await coveredNow(ctx, job, now);
-			// Staff send an ended message once more: what it listed, else the job's own.
-			return appointmentContent(ctx, job.message as AppointmentMessage, listed.length ? listed.map((item) => item.appointment) : [appointment], { locale, person, settings, now });
+			// The start the message is about: a cancelled one may have another by now.
+			const listed = (await coveredNow(ctx, job, now)).map((item) => ({ ...item.appointment, start: item.at }));
+			return appointmentContent(ctx, job.message as AppointmentMessage, listed, { locale, person, settings, now });
 		},
 		sending: async () => {},
 	};

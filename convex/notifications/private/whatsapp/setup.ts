@@ -27,7 +27,9 @@ export async function whatsappSetup(ctx: Read, now = Date.now()): Promise<({ ok:
 	if (!keys.ok) return keys;
 	const row = await setupRow(ctx, keys.account);
 	if (!row) return { ok: false, code: 'texts_not_sent' };
-	if (row.readAt === undefined || now - row.readAt > TEXTS_COUNT_MS) return { ok: false, code: 'texts_not_read' };
+	// Asked, but Meta has not answered once: then nothing is known, which is not the same as known long ago.
+	if (row.readAt === undefined) return { ok: false, code: 'texts_not_known' };
+	if (now - row.readAt > TEXTS_COUNT_MS) return { ok: false, code: 'texts_not_read' };
 	const approved = await ctx.db.query('whatsappTexts').withIndex('by_account_and_state', (q) => q.eq('account', keys.account).eq('state', 'approved')).first();
 	return approved ? keys : { ok: false, code: 'texts_not_approved' };
 }
