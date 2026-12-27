@@ -26,10 +26,10 @@ const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => 
 test.describe("desktop", () => {
   test.use({ viewport: DESKTOP });
 
-  test("off: today's emails only, look first, then Start asks once with real numbers", async ({ page }) => {
+  test("off: the emails guests get now, look first, then Start asks once with real numbers", async ({ page }) => {
     await open(page);
     await expect(card(page)).toContainText("Guest messages are off");
-    await expect(card(page)).toContainText("Guests get today's emails only.");
+    await expect(card(page)).toContainText("Guests get these emails now.");
     await card(page).getByRole("button", { name: "See what would go out" }).click();
     const coming = page.getByRole("region", { name: "Next 7 days" });
     await expect(coming.getByRole("heading")).toContainText("message");
@@ -53,7 +53,7 @@ test.describe("desktop", () => {
     await expect(waiting).toContainText("2 messages waiting");
     await expect(waiting.getByRole("button", { name: /^Send now/ })).toHaveCount(0);
     await expect(card(page)).toContainText("Messages due now wait here.");
-    await expect(waiting).toContainText("Resume first, then choose Send or Don't send.");
+    await expect(waiting).toContainText("To send them, resume first.");
     await card(page).getByRole("button", { name: "See what goes out next" }).click();
     await expect(page.getByRole("region", { name: "Next 7 days" })).toContainText("waits until you resume");
     await card(page).getByRole("button", { name: "Hide what goes out next" }).click();
@@ -81,7 +81,7 @@ test.describe("desktop", () => {
     await waiting.getByRole("button", { name: "Don't send any" }).click();
     await page.getByRole("button", { name: "Don't send 1" }).click();
     await expect(waiting).toHaveCount(0);
-    await card(page).getByRole("button", { name: "Stop and use today's emails" }).click();
+    await card(page).getByRole("button", { name: "Stop and go back to the old emails" }).click();
     await page.getByRole("button", { name: "Stop sending" }).click();
     await expect(card(page)).toContainText("Guest messages are off");
   });
@@ -240,7 +240,7 @@ test.describe("desktop", () => {
 
   test("today's two emails keep their days above the messages until Start, on the page's one Save", async ({ page }) => {
     await open(page);
-    const today = page.getByRole("region", { name: "Emails that go out today" });
+    const today = page.getByRole("region", { name: "Emails guests get now" });
     const messages = page.getByRole("heading", { name: "Messages", exact: true });
     expect((await today.boundingBox())!.y).toBeLessThan((await messages.boundingBox())!.y);
     await expect(page.getByText("These start when you press Start.")).toBeVisible();

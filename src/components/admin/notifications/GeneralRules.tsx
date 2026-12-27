@@ -23,11 +23,11 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string, string?][]; onChange: (value: T) => void }) {
   return (
     <Select value={value} onValueChange={(next) => onChange(next as T)}>
       <SelectTrigger aria-label={label} className="min-h-11 w-full sm:w-72"><SelectValue /></SelectTrigger>
-      <SelectContent>{options.map(([option, words]) => <SelectItem key={option} value={option} className="pointer-coarse:min-h-11">{words}</SelectItem>)}</SelectContent>
+      <SelectContent>{options.map(([option, words, detail]) => <SelectItem key={option} value={option} detail={detail} className="pointer-coarse:min-h-11">{words}</SelectItem>)}</SelectContent>
     </Select>
   );
 }
@@ -52,7 +52,7 @@ export function GeneralRules({ config, ready, tells, readOnly, onChange }: { con
             </div>
           ) : null}
           <Row label="Daytime where?">
-            <Choice label="Daytime where" value={config.clock} onChange={(clock) => set({ clock })} options={[["guest", "At the guest's home too, until arrival day"], ["resort", "At the resort only"]]} />
+            <Choice label="Daytime where" value={config.clock} onChange={(clock) => set({ clock })} options={[["guest", "Here and at the guest's home", "During the stay, only daytime here counts."], ["resort", "At the resort only"]]} />
           </Row>
           <Row label="Which language?">
             <Choice label="Which language" value={config.language} onChange={(language) => set({ language })} options={[["guest", "The guest's own"], ["en", "Always English"]]} />

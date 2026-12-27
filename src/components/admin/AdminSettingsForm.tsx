@@ -435,8 +435,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
         {also?.before}
         {todaysEmails ? (
           <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className={READ_ONLY_FIELDS}>
-            <Card role="region" aria-label="Emails that go out today" className="grid min-w-0 gap-3 p-4 sm:p-5 lg:p-6">
-              <h3 className="text-lg font-semibold">Emails that go out today</h3>
+            <Card role="region" aria-label="Emails guests get now" className="grid min-w-0 gap-3 p-4 sm:p-5 lg:p-6">
+              <h3 className="text-lg font-semibold">Emails guests get now</h3>
               <div className="grid gap-4 sm:grid-cols-2">{TODAYS_EMAIL_FIELDS.map(renderField)}</div>
             </Card>
           </fieldset>
