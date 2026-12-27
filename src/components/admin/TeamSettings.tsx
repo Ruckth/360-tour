@@ -12,6 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type React
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -27,6 +28,7 @@ import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useConfirm } from "./ConfirmDialog";
+import { LineLinkPanel } from "./LineLinkPanel";
 import { personLabel } from "./person-label";
 import { MARKETING_ROLE_LABELS, ROLE_LABELS, useStaffAccess, VISIT_TEAM_LABEL } from "./staff-access";
 import { PERMISSIONS_PATH } from "./customer-visit/access/permissions-path";
@@ -776,6 +778,18 @@ function PersonRow({
           {separateMarketing ? (
             <Badge variant="muted" className="max-w-full shrink whitespace-normal break-words rounded-full text-xs font-medium">Marketing {MARKETING_ROLE_LABELS[separateMarketing.role]} · Separate account</Badge>
           ) : null}
+          {grant?.claimed ? <Dialog>
+            <DialogTrigger asChild>
+              <Button size="sm" variant="ghost" className="min-h-11 font-medium text-muted-foreground hover:text-foreground" aria-label={`Link LINE for ${name}`}>Link LINE</Button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
+              <DialogHeader>
+                <DialogTitle className="break-words">LINE for {name}</DialogTitle>
+                <DialogDescription>Work messages from the resort.</DialogDescription>
+              </DialogHeader>
+              <LineLinkPanel ownerType="staffGrant" ownerId={grant.id} />
+            </DialogContent>
+          </Dialog> : null}
           {!canChangeRoles ? <span aria-hidden className="hidden h-11 w-32 shrink-0 sm:inline-block" /> : (
             <div className="ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-1 sm:min-w-32">
               <Button size="sm" variant="ghost" data-change-role className="font-medium text-muted-foreground hover:text-foreground" aria-expanded={changing} aria-controls={`${id}-roles`} aria-label={separateMarketing ? `Change Marketing role for the separate account at ${person.email}` : `Change roles for ${name}`} disabled={busy} onClick={() => { setBranchError(""); setNewDesk(null); setChanging(!changing); }}>

@@ -16,6 +16,7 @@ import type { Href } from "@/platform/href";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { ServiceThumbZoom } from "@/components/admin/ServicePhoto";
+import { LineLinkPanel } from "@/components/admin/LineLinkPanel";
 import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
 import { useTranslations } from "use-intl";
 import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin/StaffAvatarPhoto";
@@ -570,7 +571,13 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               <Input id="st-role" name="role" defaultValue={staff?.role} placeholder="Massage therapist" required />
             </Field>
           </div>
-          {staff && canManageTeam ? <FulfillmentAccount staffId={staff._id} /> : null}
+          {staff && canManageTeam ? <>
+            <FulfillmentAccount staffId={staff._id} />
+            {staff.status === "active" ? <fieldset className="grid min-w-0 gap-2 rounded-md border p-3">
+              <legend className="px-1 text-sm font-medium">Work messages on LINE</legend>
+              <LineLinkPanel ownerType="staff" ownerId={staff._id} />
+            </fieldset> : null}
+          </> : null}
           <div className="grid gap-2">
             <p className="text-sm font-medium">{calendarT("calendarColour")}</p>
             <CalendarColorPicker label={calendarT("calendarColour")} name="color" value={color} onChange={(next) => next && setColor(next)} disabled={saving} />
