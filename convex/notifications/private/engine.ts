@@ -13,6 +13,7 @@ import { counts, jobRefusal, jobStay, scheduleStep, settingsRow, subjectJobs, TR
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { aboutJob, contactOf, type About } from './about';
+import { wasReminded } from './appointments';
 import { type Content } from './content';
 import type { Person } from './people';
 
@@ -69,7 +70,7 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 }
 /** Whether staff contact the guest when no app works: for the arrival message only when it went in place of "coming up", which asks for that. */
 async function asksStaff(ctx: QueryCtx, job: Job): Promise<boolean> {
-	if (job.message !== 'arrive') return MESSAGE_KINDS[job.message].call;
+	if (job.message !== 'arrive') return MESSAGE_KINDS[job.message].call && !await wasReminded(ctx, job);
 	return !(await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'before' && other.version === job.version && (other.state === 'failed' || wasTried(other)));
 }
 /** The guest's own clock while they are not here with us: for the next app, and for staff who call. */
@@ -109,7 +110,7 @@ async function goodTime(ctx: QueryCtx, job: Job, about: About, config: Notificat
 	// The arrival message says where to go: one that asks for money waits until it went. The hours between two never
 	// make the arrival message too late, nor one about an appointment.
 	const arrival = job.message === 'pay' ? (await subjectJobs(ctx, 'stay', job.subjectId)).find((other) => other.message === 'arrive' && other.version === job.version && (other.state === 'due' || other.state === 'trying')) : undefined;
-	const after = Math.max(talked, arrival?.nextAt ?? 0) + gap, kept = job.message === 'arrive';
+	const after = Math.max(talked, arrival?.nextAt ?? 0) + gap, kept = job.message === 'arrive' || job.subjectType === 'appointment';
 	const free = kept && job.last !== undefined ? Math.min(after, job.last - LAG) : after;
 	const at = goTime(resortClock(now), { due: resortClock(job.due), free: resortClock(free), last: job.last === undefined ? Infinity : resortClock(job.last) }, about.happening, timingRules(config), zoneAhead(about.person.zone));
 	return at === null ? null : fromResortClock(at);
@@ -187,6 +188,8 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	if (came !== 'failed') return await endJob(ctx, ended, { state: came, tries }, now);
 	// Nothing on record to reach them by: nobody can call them either.
 	if (!person.phone && !person.email) return await endJob(ctx, ended, { state: 'skipped', reason: 'no_contact', tries }, now);
+	// An earlier reminder reached them: this one is nothing to call about.
+	if (await wasReminded(ctx, ended)) return await endJob(ctx, ended, { state: 'skipped', reason: 'reminded', tries }, now);
 	await endJob(ctx, ended, { state: 'failed', tries, ...(await asksStaff(ctx, job) ? { contactAt: fromResortClock(contactAt(clock, config.quiet, zone, last)) } : {}) }, now);
 }
 

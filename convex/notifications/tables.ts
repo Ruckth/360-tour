@@ -55,6 +55,8 @@ export const notificationsTables = {
 		tripLink: v.optional(v.string()),
 		/** The appointments one message lists, each with the start it was written for; the job's own may be one of them. */
 		covers: v.optional(v.array(v.object({ id: v.id('appointments'), at: v.number() }))),
+		/** On a job ended as `together`: the job whose message lists its appointment instead. */
+		carrier: v.optional(v.id('notificationJobs')),
 		createdAt: v.number(),
 	})
 		.index('by_key', ['key'])
