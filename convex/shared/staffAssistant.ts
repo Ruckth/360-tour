@@ -26,6 +26,9 @@ export function ownsThread(thread: { pendingTurn?: { messageId: string } }, mess
 }
 export const SUPERSEDED_TURN = 'A newer message took over this conversation; this call did not run. Stop and reply briefly.';
 
+/** An answer as it is shown and stored. Cut by code points, so a Thai or emoji character is never split in half. */
+export const replyText = (text: string): string => [...text.trim()].slice(0, MAX_MESSAGE_CHARS).join('');
+
 /**
  * Assistant messages the server words by key, so the browser can say them in the viewer's language:
  * unavailable (the model failed or timed out), off (ASK_AI_ENABLED=0), noAccess (the grant was revoked),

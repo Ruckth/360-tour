@@ -2,12 +2,14 @@
 import { BaseAnthropic } from '@anthropic-ai/sdk/client';
 import { APIConnectionError, APIError } from '@anthropic-ai/sdk/core/error';
 import {
-  Messages, type ContentBlock, type ContentBlockParam, type Message, type MessageCreateParamsNonStreaming, type MessageParam, type ToolUseBlock,
+  Messages, type ContentBlock, type ContentBlockParam, type Message, type MessageCreateParamsNonStreaming, type MessageParam, type MessageStreamEvent, type ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/messages';
 import { v } from 'convex/values';
+import { internal } from '../_generated/api';
 import { internalAction } from '../_generated/server';
 import { readEnv } from '../lib/env';
-import { InvalidAiResponseError, validateToolCalls, type ChatMessage, type ClaudeAnswer, type ClaudeRequest, type LlmCallTrace, type ToolCall } from './llm';
+import { askOnce, RETRY_WAIT_MS, retryWait, type Failure, type SaveWords, type Words } from './aiCall';
+import { APP_NOTE, InvalidAiResponseError, validateToolCalls, type AiAnswer, type AiQuestion, type ChatMessage, type LlmCallTrace, type ToolCall } from './llm';
 
 /**
  * Claude, through its own SDK. This is the only file that imports the SDK (about 0.3 MB), and only `request` below runs
@@ -17,13 +19,6 @@ import { InvalidAiResponseError, validateToolCalls, type ChatMessage, type Claud
  * The conversation only grows within a turn: tools, system text and earlier messages stay byte for byte the same, because
  * Claude refuses its own reasoning back after any of them changed, and its cache reads up to the first difference.
  */
-
-/** One second try after a busy or broken answer, and only when this much time would be left for it. */
-const RETRY_WAIT_MS = 500;
-const RETRY_NEEDS_MS = 3_000;
-
-/** Names the sender, which Claude needs to follow a system message that comes after tool results. */
-const APP_NOTE = 'This app sent the following while you were working.\n';
 
 /** The conversation must open with the guest or owner; a cut history can open with an answer. */
 const EARLIER = '[Earlier messages are not shown.]';
@@ -49,7 +44,8 @@ function conversation(messages: ChatMessage[]): MessageParam[] {
       continue;
     }
     results = null;
-    if (message.role === 'system') out.push({ role: 'system', content: APP_NOTE + message.content });
+    // Claude takes a system message only after the other side's: right after its own words, the note goes as that side's.
+    if (message.role === 'system') out.push({ role: out[out.length - 1]?.role === 'assistant' ? 'user' : 'system', content: APP_NOTE + message.content });
     else if (message.role === 'user') { if (message.content.trim()) out.push({ role: 'user', content: message.content }); }
     else {
       const blocks = assistantBlocks(message);
@@ -60,7 +56,7 @@ function conversation(messages: ChatMessage[]): MessageParam[] {
   return out;
 }
 
-function claudeParams({ model, messages, tools, noTools, changesAfter, effort, maxTokens }: ClaudeRequest): MessageCreateParamsNonStreaming {
+function claudeParams({ model, messages, tools, noTools, changesAfter, effort, maxTokens }: AiQuestion): MessageCreateParamsNonStreaming {
   const [first, ...rest] = messages;
   if (first?.role !== 'system') throw new Error('A Claude turn starts with its system text');
   const cut = first.content.indexOf(changesAfter);
@@ -81,36 +77,43 @@ function claudeParams({ model, messages, tools, noTools, changesAfter, effort, m
   };
 }
 
-/** How long to wait before the one second try, or null when trying again cannot help. */
-function retryWait(error: unknown): number | null {
-  if (error instanceof APIConnectionError) return RETRY_WAIT_MS;
-  if (!(error instanceof APIError) || typeof error.status !== 'number') return null;
-  const headers = error.headers as Headers | undefined;
-  if (headers?.get('x-should-retry') === 'false' || !([408, 409, 429].includes(error.status) || error.status >= 500)) return null;
-  const seconds = Number(headers?.get('retry-after') ?? NaN);
-  return seconds > 0 ? seconds * 1000 : RETRY_WAIT_MS;
+/** An error in the middle of a streamed answer comes without a status: this is the one it has when it comes at once. */
+const STREAM_ERRORS: Record<string, number> = { rate_limit_error: 429, api_error: 500, timeout_error: 504, overloaded_error: 529 };
+const statusOf = (error: unknown) => (error instanceof APIError ? error.status ?? STREAM_ERRORS[error.type ?? ''] : undefined);
+
+function failureOf(error: unknown): Failure {
+  if (error instanceof APIConnectionError) return { code: 'connection', retryMs: RETRY_WAIT_MS };
+  const status = statusOf(error);
+  if (status === undefined) return { code: error instanceof Error ? error.name : 'unknown' };
+  const headers = (error as APIError).headers as Headers | undefined;
+  return { code: String(status), retryMs: headers?.get('x-should-retry') === 'false' ? undefined : retryWait(status, headers?.get('retry-after')) };
 }
 
-/** The SDK never tries again by itself: its own wait can outlast the turn, so a long "try later" fails here at once. */
-async function send(params: MessageCreateParamsNonStreaming, timeoutMs: number, signal: AbortSignal): Promise<Message> {
-  const deadlineAt = Date.now() + timeoutMs;
+/**
+ * Tool arguments are not read as they come (`eager_input_streaming` stays off): a call runs only once it is whole, and the
+ * API checks the arguments of a whole call.
+ */
+function readStream(client: Messages, params: MessageCreateParamsNonStreaming, signal: AbortSignal, words: Words): Promise<Message> {
+  words.clear();
+  return client.stream(params, { signal }).on('streamEvent', (event: MessageStreamEvent) => {
+    if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') words.called();
+    // Text blocks are joined the way readAnswer joins them.
+    if (event.type === 'content_block_start' && event.content_block.type === 'text') words.add('\n');
+    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') words.add(event.delta.text);
+  }).finalMessage();
+}
+
+/** The SDK never tries again by itself: its own wait can outlast the turn, so a long "try later" fails here at once (./aiCall). */
+async function send(params: MessageCreateParamsNonStreaming, timeoutMs: number, signal: AbortSignal, words?: Words): Promise<Message> {
   const client = new Messages(new BaseAnthropic({
     apiKey: readEnv('ANTHROPIC_API_KEY')?.trim(), baseURL: readEnv('ANTHROPIC_BASE_URL'), maxRetries: 0,
     // `signal` keeps the time limit. The SDK's own must never fire first: in Convex's runtime it breaks the whole action
     // ("The stream is not in a state that permits close") instead of failing this one call.
-    timeout: Math.ceil(timeoutMs) + 30_000,
+    timeout: Math.ceil(timeoutMs) + 30_000, streamIdleTimeout: null,
     // The SDK's own logs and traces could carry a prompt.
     logLevel: 'off', openTelemetry: false,
   }));
-  for (let tries = 1; ; tries++) {
-    try {
-      return await client.create(params, { signal });
-    } catch (error) {
-      const wait = tries === 1 ? retryWait(error) : null;
-      if (wait === null || Date.now() + wait + RETRY_NEEDS_MS > deadlineAt) throw error;
-      await new Promise(resolve => setTimeout(resolve, wait));
-    }
-  }
+  return words ? await readStream(client, params, signal, words) : await client.create(params, { signal });
 }
 
 function traceOf({ model, usage, stop_reason, stop_details }: Message, latencyMs: number): LlmCallTrace {
@@ -127,7 +130,7 @@ function traceOf({ model, usage, stop_reason, stop_details }: Message, latencyMs
 }
 
 /** Reads a whole answer. Only `tool_use` lets tools run; anything cut off, refused or malformed is thrown away with its calls. */
-function readAnswer(message: Message, trace: LlmCallTrace): ClaudeAnswer {
+function readAnswer(message: Message, trace: LlmCallTrace): AiAnswer {
   const content: ContentBlock[] = Array.isArray(message.content) ? message.content : [];
   const uses = content.filter((block): block is ToolUseBlock => block?.type === 'tool_use');
   const invalid = () => new InvalidAiResponseError(uses.map(use => use.name));
@@ -153,37 +156,24 @@ function readAnswer(message: Message, trace: LlmCallTrace): ClaudeAnswer {
   }
 }
 
-/** A status or a class name, never the message: that one can quote the request. */
-function failureCode(error: unknown): string {
-  if (error instanceof APIConnectionError) return 'connection';
-  if (error instanceof APIError && typeof error.status === 'number') return String(error.status);
-  return error instanceof Error ? error.name : 'unknown';
-}
-
-/** One question to Claude. Never throws for what Claude or the network did, and never passes on the provider's own words. */
-export async function askClaude(request: ClaudeRequest): Promise<ClaudeAnswer> {
-  const params = claudeParams(request);
-  const startedAt = Date.now();
-  const late = new AbortController();
-  const timer = setTimeout(() => late.abort(), request.timeoutMs);
-  let message: Message;
-  try {
-    message = await send(params, request.timeoutMs, late.signal);
-  } catch (error) {
-    const failed = late.signal.aborted ? 'timeout' : failureCode(error);
-    return { failed, trace: { model: request.model, latencyMs: Date.now() - startedAt, finishReason: `failed:${failed}` } };
-  } finally {
-    clearTimeout(timer);
-  }
-  const latencyMs = Date.now() - startedAt;
-  // No usage means no known bill: the trace says so, and an eval with a dollar limit stops on it.
-  if (!message?.usage) return { invalid: [], trace: { model: request.model, latencyMs, finishReason: 'invalid' } };
-  return readAnswer(message, traceOf(message, latencyMs));
+/** One question to Claude. `save` gets a streamed answer's words as they grow. */
+export async function askClaude(question: AiQuestion, save?: SaveWords): Promise<AiAnswer> {
+  const params = claudeParams(question);
+  return await askOnce<Message>(question, save, {
+    send: (signal, words) => send(params, question.timeoutMs, signal, words),
+    failure: failureOf,
+    // No usage means no known bill: the trace says so, and an eval with a dollar limit stops on it.
+    read: (message, latencyMs) => (message?.usage ? readAnswer(message, traceOf(message, latencyMs)) : { invalid: [], trace: { model: question.model, latencyMs, finishReason: 'invalid' } }),
+  });
 }
 
 /** Both sides as JSON text: Claude's blocks must come back exactly as they were, and tool arguments may use any key. */
 export const request = internalAction({
   args: { json: v.string() },
   returns: v.string(),
-  handler: async (_ctx, { json }) => JSON.stringify(await askClaude(JSON.parse(json) as ClaudeRequest)),
+  handler: async (ctx, { json }): Promise<string> => {
+    const question = JSON.parse(json) as AiQuestion;
+    const { showIn } = question;
+    return JSON.stringify(await askClaude(question, showIn && (text => ctx.runMutation(internal.concierge.liveWords.save, { ...showIn, text }))));
+  },
 });

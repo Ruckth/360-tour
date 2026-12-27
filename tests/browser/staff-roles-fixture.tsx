@@ -308,7 +308,7 @@ registerFixtureFunctions({
     "settings/cashierRules:getCashierRules": () => team.rules,
     "settings/settings:get": () => ({ ...mergeSiteSettings(null), revision: 0 }),
     "settings/settings:setupChecklist": () => incompleteSetup ? {
-      profileSaved: true, villaReady: true, aiKey: false, email: false, stripe: false,
+      profileSaved: true, villaReady: true, aiProblem: "ANTHROPIC_API_KEY is missing", email: false, stripe: false,
       messagingImageSecret: false, icalSynced: false,
       channelsReplied: { line: false, facebook: false, instagram: false, whatsapp: false },
       channelConfig: {},
@@ -320,7 +320,11 @@ registerFixtureFunctions({
         { _id: "ical-2", propertyName: "Sea Fern Villa", platform: "booking", lastSyncedAt: null, lastSyncError: "Calendar link returned 404" },
       ],
     }),
-    "settings/settings:serverConfig": () => ({ RESEND_API_KEY: true, OPENAI_API_KEY: true, STRIPE_SECRET_KEY: false, LINE_CHANNEL_SECRET: true }),
+    "settings/settings:aiModels": () => ({
+      providers: [{ id: "anthropic", name: "Anthropic", hasKey: false }, { id: "openai", name: "OpenAI", hasKey: true }, { id: "openrouter", name: "OpenRouter", hasKey: false }],
+      guest: { model: "gpt-6-luna", provider: "OpenAI", problem: null }, planning: null, staff: { model: "claude-haiku-5-5", provider: "Anthropic", problem: "ANTHROPIC_API_KEY is missing" }, fastReplies: true,
+    }),
+    "settings/settings:serverConfig": () => ({ AI_GUEST_MODEL: true, AI_STAFF_MODEL: false, RESEND_API_KEY: true, STRIPE_SECRET_KEY: false, LINE_CHANNEL_SECRET: true }),
   },
   mutations: {
     "auth/staffAccess:setGrant": ({ email, role: next, branchIds, expectedGrant }: { expectedGrant: Pick<Grant, "id" | "revision"> | null; email: string; role: "manager" | "cashier" | null; branchIds: Id<"branches">[] }) => {

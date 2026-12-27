@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { EMAIL } from "../scenes/people";
+import { EMAIL } from "../sample/resort";
 
 /** The login library inside the frame: the sample person, signed in, with nowhere to sign out to. */
 const user = { id: "guser", fullName: "Ploy", primaryEmailAddress: { emailAddress: EMAIL } };

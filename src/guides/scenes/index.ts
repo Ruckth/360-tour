@@ -1,12 +1,18 @@
 import type { SceneMaker } from "./scene";
 
-/** The sample screens, each loaded only when its guide opens. A guide names one in `scene`. */
-export const SCENES: Record<string, () => Promise<SceneMaker>> = {
-  "stock-count": () => import("./stock-count").then((m) => m.stockCount),
-  "stock-balances": () => import("./stock-balances").then((m) => m.stockBalances),
-  "stock-activity": () => import("./stock-activity").then((m) => m.stockActivity),
-  "stock-receive-delivery": () => import("./stock-receive-delivery").then((m) => m.receiveDelivery),
-  "stock-add-product": () => import("./stock-add-product").then((m) => m.addProduct),
-  "stock-valuation": () => import("./stock-valuation").then((m) => m.stockValuation),
-  "stock-transfers": () => import("./stock-transfers").then((m) => m.stockTransfers),
+/** The message files a screen reads its words from (messages/<name>/en.json and th.json). Screens with fixed English need none. */
+type TextFile = "commerce";
+type Entry = { texts: readonly TextFile[]; load: () => Promise<SceneMaker> };
+const stock = (load: Entry["load"]): Entry => ({ texts: ["commerce"], load });
+
+/** The sample screens, each loaded only when its guide opens. A guide names one in `scene`; its file has the same name. */
+export const SCENES: Record<string, Entry> = {
+  "stock-count": stock(() => import("./stock-count").then((m) => m.stockCount)),
+  "stock-balances": stock(() => import("./stock-balances").then((m) => m.stockBalances)),
+  "stock-activity": stock(() => import("./stock-activity").then((m) => m.stockActivity)),
+  "stock-receive-delivery": stock(() => import("./stock-receive-delivery").then((m) => m.receiveDelivery)),
+  "stock-add-product": stock(() => import("./stock-add-product").then((m) => m.addProduct)),
+  "stock-valuation": stock(() => import("./stock-valuation").then((m) => m.stockValuation)),
+  "stock-transfers": stock(() => import("./stock-transfers").then((m) => m.stockTransfers)),
+  "settings-business": { texts: [], load: () => import("./settings-business").then((m) => m.settingsBusiness) },
 };

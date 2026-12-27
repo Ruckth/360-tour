@@ -12,6 +12,7 @@ import { api, internal } from './_generated/api';
 import { PRIMARY_BRANCH } from './branches/model';
 import schema from './schema';
 import { LIVE_POLICY_ERROR, RETIRED_EMAIL_FOOTER, SITE_DEFAULTS } from './shared/siteSettings';
+import { openAiSays } from './testing/ai.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000;
@@ -287,22 +288,36 @@ describe('settings.channelHealth', () => {
 });
 
 describe('setup checklist', () => {
-	it('asks for the key of whichever AI answers guests', async () => {
-		const { admin } = await setup();
-		const ready = async () => [(await admin.query(api.settings.settings.setupChecklist, {})).aiKey, (await admin.query(api.settings.settings.serverConfig, {})).AI_API_KEY];
-		vi.stubEnv('ANTHROPIC_API_KEY', 'k');
-		expect(await ready()).toEqual([false, false]);
+	it('says what the AI of each use is missing, to admins only and never with a key', async () => {
+		const { t, admin } = await setup();
+		const { aiModels, serverConfig, setupChecklist } = api.settings.settings;
+		const ready = async () => {
+			const { AI_GUEST_MODEL, AI_STAFF_MODEL } = await admin.query(serverConfig, {});
+			return [(await admin.query(setupChecklist, {})).aiProblem, AI_GUEST_MODEL, AI_STAFF_MODEL];
+		};
+		vi.stubEnv('ANTHROPIC_API_KEY', 'claude-secret');
+		expect(await ready()).toEqual(['OPENROUTER_API_KEY is missing', false, false]);
 		vi.stubEnv('AI_GUEST_MODEL', 'claude-haiku-5-5');
-		expect(await ready()).toEqual([true, true]);
-		vi.stubEnv('ANTHROPIC_API_KEY', '');
-		vi.stubEnv('AI_API_KEY', 'k');
-		expect(await ready()).toEqual([false, false]);
+		expect(await ready()).toEqual([null, true, false]);
+		vi.stubEnv('AI_GUEST_MODEL', 'openai:gpt-6-luna');
+		vi.stubEnv('AI_STAFF_MODEL', 'anthropic:claude-haiku-5-5');
+		expect(await ready()).toEqual(['OPENAI_API_KEY is missing', false, true]);
+		// Planning questions have a model of their own: guest chat answers, and the checklist still says what is missing.
+		vi.stubEnv('AI_GUEST_MODEL', '');
+		vi.stubEnv('AI_SIMPLE_MODEL', 'claude-haiku-5-5');
+		vi.stubEnv('AI_COMPLEX_MODEL', 'openai:gpt-6.2-sol');
+		expect(await ready()).toEqual(['OPENAI_API_KEY is missing', true, true]);
+		vi.stubEnv('AI_GUEST_MODEL', 'openai:gpt-6-luna');
+		const models = await admin.query(aiModels, {});
+		expect(models).toMatchObject({ guest: { model: 'gpt-6-luna', provider: 'OpenAI', problem: 'OPENAI_API_KEY is missing' }, staff: { model: 'claude-haiku-5-5', provider: 'Anthropic', problem: null }, fastReplies: false });
+		expect(JSON.stringify(models)).not.toContain('claude-secret');
+		await expect(t.query(aiModels, {})).rejects.toThrow();
 	});
 
 	it('reports env keys, villa readiness, iCal sync, saved profile and replied channels', async () => {
 		const { t, admin } = await setup();
 		expect(await admin.query(api.settings.settings.setupChecklist, {})).toMatchObject({
-			aiKey: false, email: false, stripe: false, messagingImageSecret: false, villaReady: false, icalSynced: false, profileSaved: false,
+			aiProblem: 'OPENROUTER_API_KEY is missing', email: false, stripe: false, messagingImageSecret: false, villaReady: false, icalSynced: false, profileSaved: false,
 			channelsReplied: { line: false, facebook: false, instagram: false, whatsapp: false }
 		});
 
@@ -323,7 +338,7 @@ describe('setup checklist', () => {
 		});
 		await admin.mutation(api.settings.settings.update, { business: { businessName: 'Sea Breeze' } });
 		expect(await admin.query(api.settings.settings.setupChecklist, {})).toMatchObject({
-			aiKey: true, email: false, stripe: false, villaReady: true, icalSynced: true, profileSaved: true,
+			aiProblem: null, email: false, stripe: false, villaReady: true, icalSynced: true, profileSaved: true,
 			channelsReplied: { line: true, facebook: false }
 		});
 		await expect(t.query(api.settings.settings.setupChecklist, {})).rejects.toThrow();
@@ -445,8 +460,9 @@ describe('Fast replies setting', () => {
 		expect((await admin.query(api.settings.settings.get, {})).ai.fastReplies).toBe(false);
 		const tiers: unknown[] = [];
 		vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
-			tiers.push(JSON.parse(String(init?.body ?? '{}')).service_tier);
-			return new Response(JSON.stringify({ service_tier: 'fast', choices: [{ finish_reason: 'stop', message: { content: 'Hello!' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+			const body = JSON.parse(String(init?.body ?? '{}'));
+			tiers.push(body.service_tier);
+			return openAiSays({ text: 'Hello!', tier: 'fast' }, body);
 		}));
 		const ask = async (visitorId: string) => {
 			const sessionId = await t.run(async (ctx) =>

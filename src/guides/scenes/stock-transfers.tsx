@@ -6,7 +6,7 @@ import { branchStorageKeys } from "@/components/admin/branch/branch-selection";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { StockExpansionView } from "@/components/stock/StockExpansionView";
 import { answer, createFakeConvex, write } from "../engine/fake-convex";
-import { access, BRANCH, EMAIL } from "./people";
+import { DAY, EMAIL, sampleBranch, sampleOtherBranch, sampleStaff, sampleStockRow } from "../sample/resort";
 import type { SceneMaker } from "./scene";
 import { stockAccess, stockPage } from "./stock";
 
@@ -21,34 +21,18 @@ type StoredTransfer = {
   lines: { _id: TransferLine["_id"]; variantId: Id<"productVariants">; quantity: number; received: number }[];
 };
 
-const OTHER_BRANCH = {
-  id: "gbranch-palmcove" as Id<"branches">,
-  name: "Palm Cove",
-  key: "palm-cove",
-  slug: "palm-cove",
-  state: "active" as const,
-};
-const DAY = 86_400_000;
-
 export const stockTransfers: SceneMaker = () => {
-  const now = Date.now();
+  const now = Date.now(), BRANCH = sampleBranch(), OTHER_BRANCH = sampleOtherBranch();
   // Select the working branch in this frame's in-memory storage so the two-branch provider skips the branch picker.
   window.sessionStorage.setItem(branchStorageKeys(EMAIL).session, BRANCH.id);
 
-  const item = (id: string, productName: string, label: string, sku: string, onHand: number, price: number): BalanceRow => ({
-    variantId: `gvariant-${id}` as BalanceRow["variantId"],
-    productId: `gproduct-${id}` as BalanceRow["productId"],
-    productName, label, sku, status: "active", price, onHand, onOrder: 0, revision: 1,
-    needsRecount: false, hasBalance: true, lotTracked: false,
-  });
-
   let stock: BalanceRow[] = [
-    item("oil", "Lemongrass massage oil", "250 ml", "OIL-LG-250", 12, 68_000),
-    item("robe", "Spa robe", "White / M", "ROBE-WM", 18, 185_000),
-    item("aloe", "Aloe gel", "200 ml", "ALOE-200", 9, 42_000),
-    item("towel", "Bamboo towel", "Bath", "TOWEL-B", 24, 59_000),
-    item("candle", "Sandalwood candle", "180 g", "CANDLE-SW", 8, 75_000),
-    item("toner", "Rose water toner", "100 ml", "TONER-R100", 6, 52_000),
+    sampleStockRow("oil", 12),
+    sampleStockRow("robe", 18),
+    sampleStockRow("aloe", 9),
+    sampleStockRow("towel", 24),
+    sampleStockRow("candle", 8),
+    sampleStockRow("toner", 6),
   ];
 
   const past = (code: string, state: TransferSummary["state"], daysAgo: number, variantId: string, quantity: number): StoredTransfer => {
@@ -73,7 +57,7 @@ export const stockTransfers: SceneMaker = () => {
   ];
   let seq = 0;
 
-  const base = access("manager");
+  const base = sampleStaff("manager");
   const twoBranchAccess = {
     ...base,
     branches: [...base.branches, OTHER_BRANCH],
