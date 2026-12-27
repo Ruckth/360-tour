@@ -7,6 +7,9 @@ import { addDays } from '../shared/dates';
 import { openGate } from '../shared/visitGate';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 import * as model from './model';
+import { WARNINGS_SHOWN, lastAnswer, visitGate, startCheck } from './private/gate';
+import { readActivities, readForms } from './private/settings';
+import { ensureVisit, appointmentSource } from './private/visits';
 
 const modules = import.meta.glob('../**/*.ts');
 type World = Awaited<ReturnType<typeof visitWorld>>;
@@ -17,8 +20,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
-const ensure = (world: World, id: Id<'appointments'>) => world.t.run(async ctx => model.ensureVisit(ctx, model.appointmentSource((await ctx.db.get(id))!), BY, 'no-page'));
-const gate = (world: World, id: Id<'appointments'>, to: Doc<'appointments'>['status'] = 'in_service') => world.t.run(async ctx => model.visitGate(ctx, (await ctx.db.get(id))!, to));
+const ensure = (world: World, id: Id<'appointments'>) => world.t.run(async ctx => ensureVisit(ctx, appointmentSource((await ctx.db.get(id))!), BY, 'no-page'));
+const gate = (world: World, id: Id<'appointments'>, to: Doc<'appointments'>['status'] = 'in_service') => world.t.run(async ctx => visitGate(ctx, (await ctx.db.get(id))!, to));
 const service = (world: World, name: string) => world.t.run(async ctx => {
   const { _id, _creationTime, ...row } = (await ctx.db.get(world.massage))!;
   void _id; void _creationTime;
@@ -64,7 +67,7 @@ describe('blocker 2: a doctor\'s hold', () => {
     const world = await visitWorld(modules);
     await hold(world);
     await world.t.run(async ctx => {
-      const { archived: _a, saved: _s, ...massage } = (await model.readActivities(ctx)).find(({ key }) => key === 'massage')!;
+      const { archived: _a, saved: _s, ...massage } = (await readActivities(ctx)).find(({ key }) => key === 'massage')!;
       void _a; void _s;
       await ctx.db.insert('visitActivities', { ...massage, gate: false, serviceIds: [world.massage], steps: massage.steps.map(step => ({ ...step, on: false })), revision: 1, updatedAt: 1, updatedBy: BY });
     });
@@ -86,7 +89,7 @@ describe('blocker 2: a doctor\'s hold', () => {
     await hold(world);
     const id = await world.appointment({ customerId: world.customerId, serviceId: world.check });
     const save = (key: string, more: object) => world.t.run(async ctx => {
-      const { archived: _a, saved: _s, ...activity } = (await model.readActivities(ctx)).find(item => item.key === key)!;
+      const { archived: _a, saved: _s, ...activity } = (await readActivities(ctx)).find(item => item.key === key)!;
       void _a; void _s;
       return ctx.db.insert('visitActivities', { ...activity, serviceIds: [world.check], revision: 1, updatedAt: 1, updatedBy: BY, ...more });
     });
@@ -123,7 +126,7 @@ describe('blocker 2: a doctor\'s hold', () => {
   it('is found behind any number of other warnings, which don\'t stop a start themselves', async () => {
     const world = await visitWorld(modules);
     const id = await world.appointment({ customerId: world.customerId, serviceId: world.facial });
-    for (let i = 0; i < 2 * model.WARNINGS_SHOWN; i++) await hold(world, { rule: i % 2 ? 'gentle' : undefined });
+    for (let i = 0; i < 2 * WARNINGS_SHOWN; i++) await hold(world, { rule: i % 2 ? 'gentle' : undefined });
     expect(await gate(world, id)).toEqual(openGate);
     const old = await hold(world);
     for (let i = 0; i < 5; i++) await hold(world, { until: addDays(TODAY, -1) });
@@ -131,14 +134,14 @@ describe('blocker 2: a doctor\'s hold', () => {
     await world.t.run(ctx => ctx.db.patch(old, { open: false }));
     expect(await gate(world, id)).toEqual(openGate);
     // More run-out holds than one read: it waits rather than guesses.
-    for (let i = 0; i < model.WARNINGS_SHOWN; i++) await hold(world, { until: addDays(TODAY, -1) });
+    for (let i = 0; i < WARNINGS_SHOWN; i++) await hold(world, { until: addDays(TODAY, -1) });
     expect(await gate(world, id)).toMatchObject({ code: 'doctor_hold' });
   });
 });
 
 const FORMS = ['massageq', 'massagec'];
 const mustAnswer = (world: World) => world.t.run(async ctx => {
-  const { archived: _a, saved: _s, locked: _l, questions: _q, ...form } = (await model.readForms(ctx)).find(({ key }) => key === 'massageq')!;
+  const { archived: _a, saved: _s, locked: _l, questions: _q, ...form } = (await readForms(ctx)).find(({ key }) => key === 'massageq')!;
   void _a; void _s; void _l; void _q;
   await ctx.db.insert('visitForms', { ...form, mustAnswer: true, revision: 1, updatedAt: 1, updatedBy: BY });
 });
@@ -198,14 +201,14 @@ describe('visitGate', () => {
     const id = await world.appointment({ customerId: world.customerId });
     const appointment = (await world.t.run(ctx => ctx.db.get(id)))!;
     const noReads = { get db(): never { throw new Error('read'); } } as unknown as MutationCtx;
-    for (const to of ['booked', 'arrived', 'cancelled', 'no_show'] as const) expect(await model.visitGate(noReads, appointment, to)).toBe(openGate);
-    expect(await model.visitGate(noReads, { ...appointment, status: 'completed' }, 'in_service')).toBe(openGate);
-    await expect(model.visitGate(noReads, appointment, 'in_service')).rejects.toThrow('read');
-    await expect(model.visitGate(noReads, { ...appointment, status: 'in_service' }, 'completed')).rejects.toThrow('read');
+    for (const to of ['booked', 'arrived', 'cancelled', 'no_show'] as const) expect(await visitGate(noReads, appointment, to)).toBe(openGate);
+    expect(await visitGate(noReads, { ...appointment, status: 'completed' }, 'in_service')).toBe(openGate);
+    await expect(visitGate(noReads, appointment, 'in_service')).rejects.toThrow('read');
+    await expect(visitGate(noReads, { ...appointment, status: 'in_service' }, 'completed')).rejects.toThrow('read');
     vi.stubEnv('CUSTOMER_VISIT_ENABLED', '');
-    expect(await model.visitGate(noReads, { ...appointment, status: 'in_service' }, 'completed')).toBe(openGate);
+    expect(await visitGate(noReads, { ...appointment, status: 'in_service' }, 'completed')).toBe(openGate);
     for (const to of ['arrived', 'in_service', 'completed', 'cancelled'] as const) {
-      expect(await model.visitGate(noReads, appointment, to)).toBe(openGate);
+      expect(await visitGate(noReads, appointment, to)).toBe(openGate);
       expect(await model.calendarGate(noReads, appointment, to)).toEqual({ gate: openGate, missing: null });
     }
     expect(await model.recordStart(noReads, appointment, { missing: [], by: BY })).toBeNull();
@@ -214,7 +217,7 @@ describe('visitGate', () => {
   it('takes "start anyway" as an argument, so a start that was refused leaves nothing accepted', async () => {
     const world = await visitWorld(modules);
     const id = await world.appointment({ customerId: world.customerId });
-    const start = (accepted: string[]) => world.t.run(async ctx => model.visitGate(ctx, (await ctx.db.get(id))!, 'in_service', { accepted }));
+    const start = (accepted: string[]) => world.t.run(async ctx => visitGate(ctx, (await ctx.db.get(id))!, 'in_service', { accepted }));
     for (const to of ['in_service', 'completed'] as const) expect(await gate(world, id, to)).toMatchObject({ code: 'missing_forms', message: expect.stringContaining('Before massage, Massage consent') });
     expect(await start(['massageq'])).toMatchObject({ code: 'missing_forms', message: expect.not.stringContaining('Before massage') });
     const warning = await hold(world);
@@ -232,17 +235,17 @@ describe('visitGate', () => {
     const visit = await ensure(world, first);
     await world.t.run(async ctx => { await answer(ctx, world.customerId, 'massageq', { visitId: visit._id }); await answer(ctx, world.customerId, 'massagec', { visitId: visit._id }); });
     expect(await gate(world, first)).toEqual(openGate);
-    const check = () => world.t.run(async ctx => model.startCheck(ctx, (await ctx.db.get(second))!));
+    const check = () => world.t.run(async ctx => startCheck(ctx, (await ctx.db.get(second))!));
     expect(await check()).toEqual({ held: false, unlinked: false, unread: [], missing: [{ key: 'massageq', name: 'Before massage', mustAnswer: false }] });
     await ensure(world, second);
     expect((await check()).missing.map(({ key }) => key)).toEqual(['massageq']);
     // The answers of the first visit can still be offered.
-    expect(await world.t.run(ctx => model.lastAnswer(ctx, [world.customerId], 'massageq'))).toMatchObject({ visitId: visit._id });
+    expect(await world.t.run(ctx => lastAnswer(ctx, [world.customerId], 'massageq'))).toMatchObject({ visitId: visit._id });
   });
 
   it('says when no customer is linked, so nobody could check for warnings', async () => {
     const world = await visitWorld(modules);
     const id = await world.appointment();
-    expect(await world.t.run(async ctx => model.startCheck(ctx, (await ctx.db.get(id))!))).toMatchObject({ held: false, unlinked: true, missing: [{ key: 'massageq' }, { key: 'massagec' }] });
+    expect(await world.t.run(async ctx => startCheck(ctx, (await ctx.db.get(id))!))).toMatchObject({ held: false, unlinked: true, missing: [{ key: 'massageq' }, { key: 'massagec' }] });
   });
 });

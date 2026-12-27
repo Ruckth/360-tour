@@ -10,7 +10,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
 import { IntlProvider } from "use-intl";
 import { Providers } from "@/components/global/Providers";
 import { isStaffRoute } from "@/components/admin/customer-visit/steps/hand-over/staff-routes";
@@ -29,7 +29,7 @@ import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import cssUrl from "../start.css?url";
 
 // Its own chunk: guest pages never load it.
-const HandOverGate = lazy(() => import("@/components/admin/customer-visit/steps/hand-over/HandOverGate").catch(() => ({ default: NoGate })));
+const HandOverGate = lazyRouteComponent(() => import("@/components/admin/customer-visit/steps/hand-over/HandOverGate").catch(() => ({ default: NoGate })));
 // If the gate can't be fetched, staff pages stay usable, and none shows while this browser is handed to a customer
 // (the key is steps/hand-over/lock's). Kept here and small: every page carries it.
 const lookAgain = (changed: () => void) => clearInterval.bind(null, setInterval(changed, 500));
@@ -42,9 +42,14 @@ function NoGate({ children }: { children: ReactNode }) {
 const LazyPublicSiteShell = lazyRouteComponent(() => import("@/components/global/SiteShell"), "PublicSiteShell");
 // Guest pages: start fetching the shell chunk as soon as the entry runs, not when React first renders it,
 // so the header, footer and chat button hydrate as early as they did when the shell was in the entry chunk.
-if (typeof window !== "undefined") {
-  const shell = shellRequestForPath(window.location.pathname);
-  if (shell.guest || shell.auth) void LazyPublicSiteShell.preload?.();
+// Staff pages: the same for the gate in front of them.
+if (typeof window !== "undefined") void readyFrame(window.location.pathname);
+
+/** Fetches what the root draws around the page at this address. */
+function readyFrame(pathname: string) {
+  const shell = shellRequestForPath(pathname);
+  if (shell.guest || shell.auth) return LazyPublicSiteShell.preload?.();
+  return isStaffRoute(pathname) ? HandOverGate.preload?.() : undefined;
 }
 
 const loadShell = createServerFn({ method: "GET" })
@@ -78,9 +83,7 @@ export const Route = createRootRoute({
     const shell = shellRequestForPath(location.pathname);
     // Ready before the first render. Otherwise a server's first page is sent as an empty frame with its
     // content after it and no hero preload, and that weaker copy could be the one kept (shared-pages.ts).
-    const [data] = await Promise.all([
-      loadShell({ data: shell }), shell.guest || shell.auth ? LazyPublicSiteShell.preload?.() : undefined,
-    ]);
+    const [data] = await Promise.all([loadShell({ data: shell }), readyFrame(location.pathname)]);
     return data;
   },
   head: ({ loaderData, match }) => {

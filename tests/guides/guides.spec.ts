@@ -52,8 +52,8 @@ for (const guide of guides) {
     const asked = new Set<string>();
     page.on("request", (one) => { const file = /\/assets\/(.+\.js)$/.exec(one.url())?.[1]; if (file) asked.add(file); });
     await openGuide(page, guide, guide.screens[0]!);
-    // main (index) names the list itself; the menu and the calendar come after the first screen.
-    expect([...asked].filter((file) => !listed.has(file) && !/^(index|more-menu|MenuTrigger|calendar)-/.test(file))).toEqual([]);
+    // main (index) names the list itself; the menu (with its check mark) and the calendar come after the first screen.
+    expect([...asked].filter((file) => !listed.has(file) && !/^(index|more-menu|MenuTrigger|check|calendar)-/.test(file))).toEqual([]);
     const sizes = await Promise.all([...listed].map(async (file) => brotliCompressSync(await (await request.get(`/guide-stage/assets/${file}`)).body()).length));
     expect(sizes.reduce((sum, size) => sum + size, 0) / 1024, "KB of code before the first screen").toBeLessThan(290);
   });

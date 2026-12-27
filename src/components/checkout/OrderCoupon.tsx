@@ -246,7 +246,7 @@ function ScanCouponButton(props: ScanButtonProps) {
 }
 
 function ScanCoupon({ disabled, onScan, onLoadFailed, onRestoreFieldFocus }: ScanButtonProps) {
-  const t = useTranslations("PosCouponScan");
+  const t = useTranslations("Commerce.couponScan");
   const trigger = useRef<HTMLButtonElement>(null);
   const decoded = useRef(false);
   const [Scanner, setScanner] = useState<ScanDialog | null>(null);

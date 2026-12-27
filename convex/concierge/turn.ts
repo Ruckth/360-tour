@@ -92,7 +92,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
       if (response.finishReason === 'length') return { content: toolFailureReply(message), failed: true };
       if (response.tool_calls.length > 12) return { content: toolFailureReply(message), failed: true };
       if (options.readsOnly && response.tool_calls.some(call => !isPlainRead(call.function.name))) return { content: null, failed: true };
-      messages.push({ role: 'assistant', content: response.content, tool_calls: response.tool_calls, ...(response.responsesOutput ? { responsesOutput: response.responsesOutput } : {}) });
+      messages.push({ role: 'assistant', content: response.content, tool_calls: response.tool_calls, ...(response.providerItems ? { providerItems: response.providerItems } : {}) });
       // Preparations that failed in this round and were not corrected by a later call for the same target.
       // The model explains them; a later summary (e.g. a family list without one service) must not hide them.
       const failedPreparations = new Set<string>();
@@ -202,8 +202,8 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
   } catch (error) {
     // A rejected replacement must not leave an old draft available for a later yes.
     if (error instanceof InvalidAiResponseError) {
-      for (const name of error.preparationTools) {
-        if (!allowed.has(name)) continue;
+      for (const name of error.toolNames) {
+        if (!name.startsWith('prepare_') || !allowed.has(name)) continue;
         try { await options.invalidateProposal?.(name, JSON.stringify([requestCount, 'invalid-response', name])); } catch { /* Keep the original failure response. */ }
       }
     }

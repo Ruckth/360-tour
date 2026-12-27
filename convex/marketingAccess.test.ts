@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import { MARKETING_INVITATION_TTL_MS } from "./shared/marketingPolicy";
 import schema from "./schema";
-import { marketingInvitationExpiry, marketingInvitationExpired } from './auth/model';
+import { marketingInvitationExpired } from './auth/model';
+import { marketingInvitationExpiry } from './auth/private/marketingAccess';
 const modules = import.meta.glob("./**/*.ts");
 const now = Date.parse("2026-11-07T10:00:00Z");
 beforeEach(() => {

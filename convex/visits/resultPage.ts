@@ -4,7 +4,7 @@ import type { QueryCtx } from '../_generated/server';
 import { customerFeatureOn, publicMutation, publicQuery } from '../auth/model';
 import { getEffectiveSettings } from '../settings/model';
 import { SECRET_SHAPE, sha256 } from '../shared/displayTokens';
-import { healthConsent } from './model';
+import { healthConsent } from './private/gate';
 import { customerProfiles } from '../pos/model';
 import { isCorrected, isReplaced, resultTokenInput } from './private/health';
 import { language, resultKind, resultValue } from './validators';

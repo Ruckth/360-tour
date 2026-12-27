@@ -572,7 +572,7 @@ export function MovementInspectSheet({
                     {/* A shortage moves no units at the branch (delta 0): its value is what was lost in transit. */}
                     <span className="font-mono tabular-nums">{formatStockCost(Math.abs(valued.value))}</span>{" "}
                     {detail.kind === "transfer_short" ? "lost in transit" : detail.delta < 0 ? "out" : "in"}
-                    {[valued.cost === "missing" ? "No cost" : valued.cost === "estimated" ? "Estimated" : null, valued.inTransit && detail.kind !== "transfer_short" ? "In transit" : null]
+                    {[valued.cost === "missing" ? "No cost" : valued.cost === "estimated" ? "Estimated" : null, valued.inTransit && detail.kind !== "transfer_short" ? "In transit" : null, valued.partial ? "Partial value: too many cost entries to add up here" : null]
                       .filter(Boolean).map(note => <span key={note} className="text-muted-foreground"> · {note}</span>)}
                   </dd>
                 </div>

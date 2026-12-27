@@ -6,7 +6,8 @@ import { stayToday } from '../shared/customerToday';
 import { resortDayRange } from '../shared/time';
 import { activityByKey, activityConfig, activityFields, activityForService, STAY_ACTIVITY } from '../shared/visitActivities';
 import { builtInActivity, checkActivity, newSettingsKey, serviceClash, activityRow } from './private/editSettings';
-import { readActivities, requireCustomerSubject } from './model';
+import { requireCustomerSubject } from './model';
+import { readActivities } from './private/settings';
 
 /** Settings › Activities. readActivities (visits/model) gives the list the rest of the page works from. */
 

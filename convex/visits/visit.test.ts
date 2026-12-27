@@ -8,7 +8,7 @@ import { countDb } from '../../tests/support/count-reads';
 import { addDays } from '../shared/dates';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 import { seedTestBranch } from '../testing/staff.test-support';
-import { finishSteps } from './model';
+import { finishSteps } from './private/visits';
 import { open as openEndpoint } from './visit';
 
 // Vite names this folder's own files './x.ts'; convex-test looks every one up from one root.
