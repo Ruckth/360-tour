@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.resend.mockReset().mockResolvedValue(null);
   state.confirm.mockReset().mockResolvedValue(true);
-  state.problems = { failed: [], held: [], paused: false };
+  state.problems = { failed: [], stuck: [], held: [], more: { failed: false, stuck: false, held: false }, paused: false };
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -88,14 +88,14 @@ describe("Messages that did not arrive: the emails that can be sent again (W5a-1
 
   const contact = (patch: Record<string, unknown>) => ({
     id: "n1", message: "arrive", state: "failed", reason: null, at: 0, createdAt: 0, locale: "en", contactAt: Date.parse("2026-12-07T05:00:00Z"), contacted: null, last: null,
-    bookingId: "b1", guestName: "Maya", checkIn: "2027-01-12", checkOut: "2027-01-14", phone: "+66810000001", email: "maya@example.com",
+    bookingId: "b1", person: String(patch.id ?? "p1"), guestName: "Maya", checkIn: "2027-01-12", checkOut: "2027-01-14", phone: "+66810000001", email: "maya@example.com",
     tries: [{ app: "email", at: Date.parse("2026-12-07T03:00:00Z"), state: "failed", code: "refused" }], ...patch,
   });
   const names = () => [...host.querySelectorAll("li")].map((item) => item.textContent);
 
   it("says whom to contact, by when and how, and puts that email's resend on the same row only", async () => {
     state.failed = [row({ kind: "notification", message: "arrive" })];
-    state.problems = { failed: [contact({})], held: [], paused: false };
+    state.problems = { failed: [contact({})], stuck: [], held: [], more: { failed: false, stuck: false, held: false }, paused: false };
     await render();
     expect(host.textContent).toContain("Messages that did not arrive");
     expect(host.textContent).toContain("Contact by 7 Dec, 12:00");
@@ -107,7 +107,7 @@ describe("Messages that did not arrive: the emails that can be sent again (W5a-1
 
   it("shows no contact the server did not send, and one line when an app fails for many", async () => {
     state.failed = [];
-    state.problems = { failed: ["Maya", "Noor", "Sam"].map((guestName, i) => contact({ id: `n${i}`, guestName, bookingId: `b${i}`, phone: null, email: null })), held: [], paused: false };
+    state.problems = { failed: ["Maya", "Noor", "Sam"].map((guestName, i) => contact({ id: `n${i}`, guestName, bookingId: `b${i}`, phone: null, email: null })), stuck: [], held: [], more: { failed: false, stuck: false, held: false }, paused: false };
     await render();
     expect(host.querySelector("a")).toBeNull();
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);

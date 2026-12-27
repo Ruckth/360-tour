@@ -13,14 +13,16 @@ import { seenOnArg } from '../shared/customerToday';
 import { guestPolicyFrom } from '../shared/guestPolicy';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { fromResortClock } from '../shared/notifications/clock';
-import { APPOINTMENT_MESSAGES, configFrom, configProblem, notificationConfig, STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
+import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { coveredNow, jobAppointment, jobRefusal, jobStay, scheduleStep, settingsRow, subjectJobs } from './model';
-import { appointmentComing, upcomingAppointments } from './private/appointmentViews';
+import { coveredNow, jobAppointment, jobRefusal, jobStay, scheduleStep, settingsRow, STUCK, subjectJobs } from './model';
+import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
+import { safely } from './private/safely';
 import { previewContent, sampleEmail } from './private/sample';
-import { phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
+import { goesAt } from './private/subjects';
+import { isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
 /**
  * What goes out, went out and didn't, for the bookings desk. Nothing here returns a message, a link or a
@@ -32,15 +34,18 @@ const LISTED = 100;
 const phase = v.union(v.literal('arrival'), v.literal('departure'));
 type Staff = Parameters<typeof reachReader>[1];
 
-/** The coming messages of one stay in one phase, with those that don't go and why. */
+/** The coming messages of one stay in one phase, with those that don't go and why. One whose own time is over but that still goes is among them: `at` is when, `planned` its own time. */
 async function comingRows(ctx: QueryCtx, about: Phase, stay: Doc<'bookings'>, given: Parameters<typeof phaseRows>[3], until: number) {
-	const now = Date.now(), at = (clock: number | null | undefined) => typeof clock === 'number' ? fromResortClock(clock) : null;
-	const wanted = (clock: number | null | undefined) => { const time = at(clock); return time !== null && time > now && time <= until; };
-	const rows = (await phaseRows(ctx, about, stay, given, wanted)).filter((row) => row.m.on && (wanted(row.due) || wanted(row.planned)));
-	return await Promise.all(rows.map(async (row) => {
-		const said = row.due !== null && await saidByToday(ctx, stay, row.m.id);
-		return { message: row.m.id, at: said ? null : at(row.due), planned: at(row.planned) ?? at(row.due), note: said ? 'already_sent' as const : row.note ?? null, instead: row.by ?? null };
+	const { config } = given, now = Date.now(), at = (clock: number | null | undefined) => typeof clock === 'number' ? fromResortClock(clock) : null;
+	const ahead = (clock: number | null | undefined) => { const time = at(clock); return time !== null && time > now && time <= until; };
+	// Those that had their turn have a line of their own among what went out.
+	const { rows, jobs } = await phaseRows(ctx, about, stay, given, (row) => row.m.on && (isNow(row, now) || ahead(row.due) || ahead(row.planned)), now);
+	const coming = await Promise.all(rows.map(async (row) => {
+		const said = row.due !== null && await saidByToday(ctx, stay, row.m.id, madeFor(jobs, stay, row.m.id)), next = isNow(row, now), goes = next ? goesAt(row, stay, config, now) : at(row.due);
+		if (next && (said || goes === null)) return null;
+		return { message: row.m.id, at: said || goes === null ? null : Math.max(goes, now), planned: at(row.planned) ?? at(row.due), note: said ? 'already_sent' as const : row.note ?? null, instead: row.by ?? null };
 	}));
+	return coming.filter((row) => row !== null);
 }
 
 /**
@@ -48,21 +53,26 @@ async function comingRows(ctx: QueryCtx, about: Phase, stay: Doc<'bookings'>, gi
  * before Start too, as a preview. `draft`: the same with settings not saved yet, so the screen can say who a change touches.
  */
 export const upcoming = adminQuery({
-	args: { about: v.union(...phase.members, v.literal('appointment')), paginationOpts: paginationOptsValidator, draft: v.optional(notificationConfig), ...seenOnArg },
+	args: { about: v.union(...phase.members, v.literal('appointment')), paginationOpts: paginationOptsValidator, draft: v.optional(sentNotificationConfig), ...seenOnArg },
 	handler: async (ctx, { about, paginationOpts, draft }) => {
 		const none = { page: [], isDone: true, continueCursor: '' };
 		if (!await canAccessResortDesk(ctx, 'bookings') || draft && configProblem(draft)) return none;
-		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = draft ? configFrom(draft, site.bookingRules) : await readConfig(ctx, row, site);
+		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), saved = await readConfig(ctx, row, site);
+		// The draft as it would be saved now: a time that changes counts from this moment.
+		let fresh = 0;
+		const config = draft ? withTimeIds(draft, saved, () => `draft${fresh++}`, now) : saved;
 		const paging = { ...paginationOpts, numItems: Math.min(paginationOpts.numItems, MAX_PAGE) };
-		if (about === 'appointment') return await upcomingAppointments(ctx, { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : undefined }, paging, now, now + AHEAD_DAYS * DAY_MS);
+		if (about === 'appointment') return await upcomingAppointments(ctx, { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : now }, paging, now, now + AHEAD_DAYS * DAY_MS);
 		const dates = phaseDates(about, config, resortTodayIso(now), AHEAD_DAYS);
 		if (!dates) return none;
 		const page = await phaseStays(ctx, about, dates).paginate(paging);
-		const given = { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : undefined, booked: await recentlyBooked(ctx, about, now) };
+		const given = { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : now, booked: await recentlyBooked(ctx, about, now) };
 		const stays = await Promise.all(page.page.map(async (stay) => ({
-			bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut, messages: await comingRows(ctx, about, stay, given, now + AHEAD_DAYS * DAY_MS),
+			bookingId: stay._id, person: String(stay.customerId ?? stay._id), guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
+			/** null: something on this stay is broken, and its timed messages don't go either. */
+			messages: await safely('notification_stay_failed', stay._id, () => comingRows(ctx, about, stay, given, now + AHEAD_DAYS * DAY_MS)),
 		})));
-		return { ...page, page: stays.filter((stay) => stay.messages.length > 0) };
+		return { ...page, page: stays.filter(({ messages }) => messages === null || messages.length > 0) };
 	},
 });
 
@@ -71,7 +81,7 @@ const jobView = (job: Doc<'notificationJobs'>) => ({
 	tries: job.tries.map(({ app, at, state, code }) => ({ app, at, state, code: code ?? null })),
 });
 
-/** Everything about one stay or appointment: what went out or didn't, a stay's emails of today's kind, and what is still to come. */
+/** Everything about one stay or appointment: what went out or didn't, a stay's emails of today's kind, and what is still to come (`coming` null: something on it is broken). */
 export const forSubject = adminQuery({
 	args: { subjectType: v.union(v.literal('stay'), v.literal('appointment')), subjectId: v.string(), ...seenOnArg },
 	handler: async (ctx, { subjectType, subjectId }) => {
@@ -84,15 +94,15 @@ export const forSubject = adminQuery({
 			return {
 				on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay?.guestEmailsOff === true,
 				messages: (await subjectJobs(ctx, subjectType, appointment._id)).map(jobView), emails: [],
-				coming: row?.on ? await appointmentComing(ctx, appointment, { config, policy: guestPolicyFrom(site), since: row.since }, now, Infinity) : [],
+				coming: row?.on ? await safely('notification_appointment_failed', appointment._id, () => appointmentComing(ctx, appointment, { config, policy: guestPolicyFrom(site), since: row.since }, now, Infinity)) : [],
 			};
 		}
 		const bookingId = ctx.db.normalizeId('bookings', subjectId);
 		const stay = bookingId && await canAccessResortDesk(ctx, 'bookings') ? await ctx.db.get(bookingId) : null;
 		if (!stay) return null;
 		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site), policy = guestPolicyFrom(site);
-		const coming = !row?.on || stay.status !== 'confirmed' ? [] : (await Promise.all((['arrival', 'departure'] as const).map(async (about) =>
-			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now, stay._id) }, Infinity)))).flat();
+		const coming = !row?.on || stay.status !== 'confirmed' ? [] : await safely('notification_stay_failed', stay._id, async () => (await Promise.all((['arrival', 'departure'] as const).map(async (about) =>
+			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now, stay._id) }, Infinity)))).flat());
 		const emails = await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', stay._id)).take(LISTED);
 		return {
 			on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay.guestEmailsOff === true,
@@ -103,6 +113,9 @@ export const forSubject = adminQuery({
 	},
 });
 
+type Job = Doc<'notificationJobs'>;
+const isStuck = (job: Job) => (job.state === 'due' || job.state === 'trying') && (job.restarts ?? 0) >= STUCK;
+
 async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: ReturnType<typeof reachReader>, job: Doc<'notificationJobs'>) {
 	// Cancelled, moved or over since: nobody has to be told this any more.
 	const at = job.state === 'failed' ? Math.min(Date.now(), job.last ?? Infinity) : Date.now();
@@ -112,7 +125,7 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 		if (!appointment || !listed.length) return null;
 		const open = await reach.guestContact(appointment);
 		return {
-			...jobView(job), last: job.last ?? null, appointmentId: appointment._id, bookingId: appointment.bookingId ?? null, guestName: appointment.guestName,
+			...jobView(job), last: job.last ?? null, person: await guestKey(ctx, appointment), appointmentId: appointment._id, bookingId: appointment.bookingId ?? null, guestName: appointment.guestName,
 			appointments: listed.map((item) => ({ appointmentId: item.id, service: item.appointment.serviceNameSnapshot, start: item.at })),
 			phone: open ? appointment.guestPhone || null : null, email: open ? appointment.guestEmail ?? null : null,
 		};
@@ -121,23 +134,30 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 	if (!stay) return null;
 	const open = await reach.guestContact(stay);
 	return {
-		...jobView(job), last: job.last ?? null, bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
+		...jobView(job), last: job.last ?? null, person: String(stay.customerId ?? stay._id), bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
 		phone: open ? stay.guestPhone || null : null, email: open ? stay.guestEmail ?? null : null,
 	};
 }
 
-/** Guests no app reached, whom staff should contact, soonest first; and messages held by a pause. */
+/**
+ * Guests no app reached, whom staff should contact, soonest first; messages that are stuck on something broken,
+ * which the engine still tries; and messages held by a pause. `more`: there are others behind those of a list.
+ */
 export const problems = adminQuery({
 	args: seenOnArg,
 	handler: async (ctx) => {
-		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], held: [], paused: false };
-		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx);
-		const list = async (state: 'failed' | 'held') => {
-			const jobs = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now())).take(LISTED);
-			return (await Promise.all(jobs.filter((job) => state === 'held' || job.contactAt !== undefined).map((job) => problemView(ctx, reach, job)))).filter((view) => view !== null);
+		const more = { failed: false, stuck: false, held: false };
+		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], stuck: [], held: [], more, paused: false };
+		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
+		const ended = (state: 'failed' | 'held') => jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now()));
+		const list = async (kind: keyof typeof more, found: Job[], shown: (job: Job) => boolean = () => true) => {
+			more[kind] = found.length > LISTED;
+			return (await Promise.all(found.slice(0, LISTED).filter(shown).map((job) => safely('notification_job_failed', job._id, () => problemView(ctx, reach, job))))).filter((view) => view !== null);
 		};
-		const [failed, held] = [await list('failed'), await list('held')];
-		return { failed: failed.sort((a, b) => a.contactAt! - b.contactAt!), held, paused: row?.paused !== undefined };
+		const failed = await list('failed', await ended('failed').take(LISTED + 1), (job) => job.contactAt !== undefined);
+		const stuck = await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), isStuck);
+		const held = await list('held', await ended('held').take(LISTED + 1));
+		return { failed: failed.sort((a, b) => a.contactAt! - b.contactAt!), stuck, held, more, paused: row?.paused !== undefined };
 	},
 });
 
@@ -148,7 +168,9 @@ export const contacted = adminMutation({
 	handler: async (ctx, { id }) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Messages unavailable.');
 		const job = await ctx.db.get(id), now = Date.now();
-		if (job?.state !== 'failed') refuse('not_found', 'This message is no longer in the list.');
+		if (!job || (job.state !== 'failed' && !isStuck(job))) refuse('not_found', 'This message is no longer in the list.');
+		// Stuck: the guest knows now, so the engine stops trying.
+		if (job.state !== 'failed') await endJob(ctx, job, { state: 'failed', tries: job.tries }, now);
 		await ctx.db.patch(id, { contacted: { at: now, by: ctx.admin.email }, nextAt: now });
 		return null;
 	},
@@ -175,29 +197,28 @@ export const decideHeld = adminMutation({
 	},
 });
 
-const messagePreview = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
+const anyMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
 
 /** One message as it would read, in one language, with an invented guest: no guest's data. */
 export const preview = adminQuery({
-	args: { message: messagePreview, locale: messageLanguage },
+	args: { message: anyMessage, locale: messageLanguage },
 	handler: async (ctx, { message, locale }) => await previewContent(ctx, message as StayMessage | AppointmentMessage, locale),
 });
 
 const TESTS_A_MINUTE = 5;
-const stayMessage = v.union(...STAY_MESSAGES.map((id) => v.literal(id)));
 
 export const prepareTest = internalMutation({
-	args: { message: stayMessage, locale: messageLanguage, to: v.string() },
+	args: { message: anyMessage, locale: messageLanguage, to: v.string() },
 	returns: v.union(v.null(), v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string(), text: v.string(), replyTo: v.optional(v.string()) })),
 	handler: async (ctx, { message, locale, to }) => {
 		await enforceRateLimit(ctx, `notification-test:${to}`, TESTS_A_MINUTE, 60_000);
-		return await sampleEmail(ctx, message as StayMessage, locale, to);
+		return await sampleEmail(ctx, message as StayMessage | AppointmentMessage, locale, to);
 	},
 });
 
 /** Sends the signed-in person a sample of one message, to their own email only. */
 export const sendTest = adminAction({
-	args: { message: stayMessage, locale: v.optional(messageLanguage) },
+	args: { message: anyMessage, locale: v.optional(messageLanguage) },
 	returns: v.object({ ok: v.boolean(), code: v.union(v.null(), v.literal('not_set_up'), v.literal('not_sent')) }),
 	handler: async (ctx, { message, locale }): Promise<{ ok: boolean; code: 'not_set_up' | 'not_sent' | null }> => {
 		const envelope = await ctx.runMutation(internal.notifications.admin.prepareTest, { message, locale: locale ?? 'en', to: ctx.admin.email });

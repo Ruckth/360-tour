@@ -1,25 +1,33 @@
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { SettingsForm } from "@/components/admin/AdminSettingsForm";
-import { Panel, PanelSpinner } from "@/components/admin/AdminSettingsPanel";
+import { PanelSpinner } from "@/components/admin/AdminSettingsPanel";
 import type { SettingsRecord } from "@/components/admin/admin-settings-sections";
-import { Messages } from "./Messages";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { MessagesSection, Touched, useMessagesEdit } from "./Messages";
+import { StateCard } from "./StateCard";
 
-/** Settings › Notifications: the guest messages, then the sender and addresses of every email. */
+/** Settings › Notifications: the guest messages, then the sender and addresses of every email, with one Save for all. */
 export function NotificationsTab({ settings, readOnly, onDirtyChange }: { settings: SettingsRecord; readOnly: boolean; onDirtyChange: (dirty: boolean) => void }) {
   const state = useQuery(api.notifications.settings.get, {});
-  const [messagesDirty, setMessagesDirty] = useState(false);
-  const [emailDirty, setEmailDirty] = useState(false);
-  const messages = useCallback((dirty: boolean) => setMessagesDirty(dirty), []);
-  const email = useCallback((dirty: boolean) => setEmailDirty(dirty), []);
-  useEffect(() => { onDirtyChange(messagesDirty || emailDirty); return () => onDirtyChange(false); }, [messagesDirty, emailDirty, onDirtyChange]);
+  const messages = useMessagesEdit(state);
+  const mayChange = useStaffAccess().capabilities.manageTeam;
+  const [unsaved, setUnsaved] = useState(false);
+  const dirtyChange = useCallback((dirty: boolean) => { setUnsaved(dirty); onDirtyChange(dirty); }, [onDirtyChange]);
   return (
-    <>
-      <Panel title="Notifications" description="What guests are sent, when, and on which app." grouped>
-        {state === undefined ? <PanelSpinner label="Loading guest messages" /> : <Messages state={state} settings={settings} onDirtyChange={messages} />}
-      </Panel>
-      <SettingsForm section="email" settings={settings} readOnly={readOnly} onDirtyChange={email} todaysEmails={state !== undefined && !state.on} />
-    </>
+    <SettingsForm
+      section="email" settings={settings} readOnly={readOnly} onDirtyChange={dirtyChange} todaysEmails={state !== undefined && !state.on}
+      also={{
+        dirty: messages.dirty,
+        blocked: messages.stale || Boolean(messages.problem),
+        problem: messages.problem,
+        note: state && messages.config && messages.dirty && !messages.problem && !messages.stale ? <Touched saved={state.config} draft={messages.config} /> : null,
+        save: messages.save,
+        discard: messages.discard,
+        before: state ? <StateCard state={state} unsaved={unsaved} /> : <PanelSpinner label="Loading guest messages" />,
+        after: state ? <MessagesSection state={state} edit={messages} readOnly={!mayChange} /> : null,
+      }}
+    />
   );
 }

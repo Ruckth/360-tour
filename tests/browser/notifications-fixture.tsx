@@ -30,6 +30,10 @@ import "@/app.css";
  *   role=owner|manager             who is signed in (owner by default)
  *   loading=1                      the reads of the messages never answer
  *   fail=save                      saving fails
+ *   hang=start                     Start never answers
+ *   desk=no                        the person doesn't see bookings here
+ *   twins=1                        two guests with the same name
+ *   times=crowded                  two messages about the arrival set to one moment
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
  */
@@ -58,7 +62,12 @@ const server = {
   revision: start === "off" ? 0 : 3,
   config: null as NotificationConfig | null,
 };
-const config = () => server.config ?? configFrom(undefined, site.bookingRules);
+const crowded = () => {
+  const made = configFrom(undefined, site.bookingRules);
+  made.messages.trip.times = [{ id: "first", n: 3, unit: "day", at: "09:00" }];
+  return made;
+};
+const config = () => server.config ?? (params.get("times") === "crowded" ? crowded() : configFrom(undefined, site.bookingRules));
 const refused = (message: string) => new ConvexError({ code: "refused", message });
 function write(expectedRevision: number, change: () => void) {
   if (expectedRevision !== server.revision) throw refused("These settings changed. Look at them again, then try once more.");
@@ -69,7 +78,7 @@ function write(expectedRevision: number, change: () => void) {
 /* Two stays and an appointment in the next days, timed from the settings the way the engine would. */
 const STAYS = [
   { bookingId: "stay-1", guestName: guest("Nora Field"), checkIn: 8, checkOut: 11 },
-  { bookingId: "stay-2", guestName: guest("Sam Porter"), checkIn: 2, checkOut: 4 },
+  { bookingId: "stay-2", guestName: guest(params.has("twins") ? "Nora Field" : "Sam Porter"), checkIn: 2, checkOut: 4 },
 ];
 function upcoming({ about, draft }: { about: string; draft?: NotificationConfig }) {
   const rules = draft ?? config();
@@ -78,9 +87,9 @@ function upcoming({ about, draft }: { about: string; draft?: NotificationConfig 
     const due = when > Date.now() && when < Date.now() + 7 * DAY_MS;
     return { message, at: due ? when : null, planned: when, note: due ? null : "after_its_time", instead: null, within: when < Date.now() + 7 * DAY_MS };
   }).filter((item) => item.within);
-  if (about === "appointment") return [{ appointmentId: "visit-1", guestName: guest("Priya Stone"), service: "Aroma massage", start: at(3, "14:00"), messages: row("remind", 3, -1) }].filter((item) => item.messages.length);
+  if (about === "appointment") return [{ appointmentId: "visit-1", person: "visit-1", guestName: guest("Priya Stone"), service: "Aroma massage", start: at(3, "14:00"), messages: row("remind", 3, -1) }].filter((item) => item.messages.length);
   return STAYS.map((stay) => ({
-    bookingId: stay.bookingId, guestName: stay.guestName, checkIn: addDaysIso(today, stay.checkIn), checkOut: addDaysIso(today, stay.checkOut),
+    bookingId: stay.bookingId, person: stay.bookingId, guestName: stay.guestName, checkIn: addDaysIso(today, stay.checkIn), checkOut: addDaysIso(today, stay.checkOut),
     messages: about === "arrival"
       ? [...row("trip", stay.checkIn, -1), ...row("before", stay.checkIn, -1), ...row("arrive", stay.checkIn, -1)]
       : [...row("leave", stay.checkOut, -1), ...row("after", stay.checkOut, 1)],
@@ -96,12 +105,13 @@ const contacts = [
   { id: "failed-1", message: "arrive", bookingId: "stay-2", guestName: guest("Sam Porter"), contactAt: at(0, "15:00"), phone: "+66810000002", email: "sam@example.com" },
   { id: "failed-2", message: "confirmed", bookingId: "stay-3", guestName: guest("Lee Marsh"), contactAt: at(1, "09:00"), phone: null, email: null },
   { id: "failed-3", message: "remind", bookingId: null, appointmentId: "visit-1", appointments: [{ appointmentId: "visit-1", service: "Aroma massage", start: at(1, "14:00") }], guestName: guest("Priya Stone"), contactAt: at(1, "10:00"), phone: "+66810000003", email: "priya@example.com" },
-].map((row) => ({ state: "failed", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
+].map((row) => ({ person: row.id, state: "failed", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
 const emails = [
   { id: "mail-1", kind: "notification", message: "arrive", sourceId: "stay-2", bookingId: "stay-2", guestName: guest("Sam Porter"), checkIn: today, recipient: "sam@example.com", issue: "The email provider refused it. Try again later.", attempts: 4, endedAt: at(0, "09:05"), canResend: true, needsProviderCheck: false, lastResend: null },
   { id: "mail-2", kind: "owner_confirmed", message: null, sourceId: "stay-4", bookingId: "stay-4", guestName: guest("Kim Rowe"), checkIn: addDaysIso(today, 9), recipient: "owner@example.com", issue: "The email did not go out.", attempts: 4, endedAt: at(-1, "18:00"), canResend: true, needsProviderCheck: false, lastResend: null },
 ];
-const state = { held: [...held], contacts: [...contacts], emails: [...emails], tests: [] as unknown[] };
+const stuck = [{ id: "stuck-1", message: "changed", state: "due", reason: null, at: at(0, "08:00"), createdAt: 0, locale: "en", contactAt: null, contacted: null, last: null, tries: [] as object[], person: "stuck-1", bookingId: "stay-5", guestName: guest("Ari Lane"), phone: "+66810000004", email: null }];
+const state = { stuck: [...stuck], held: [...held], contacts: [...contacts], emails: [...emails], tests: [] as unknown[] };
 
 const sent = (app: string, days: number, time: string, result = "sent") => ({ app, at: at(days, time), state: result, code: null });
 const job = (id: string, message: string, days: number, time: string, patch: object = {}) =>
@@ -146,18 +156,20 @@ registerFixtureFunctions({
     "settings/settings:get": () => site,
     "settings/settings:setupChecklist": () => undefined,
     "notifications/settings:get": () => loading ? undefined : {
-      on: server.on, since: server.since, paused: server.paused, revision: server.revision, updatedAt: null, updatedBy: null, config: config(),
-      apps: APPS.map((id) => ({ id, ready: id === "email", code: id === "email" ? null : "not_set_up" })),
+      on: server.on, since: server.since, paused: server.paused, revision: server.revision, updatedAt: null, updatedBy: null, config: config(), desk: params.get("desk") !== "no",
+      apps: APPS.map((id) => ({ id, ready: id === "email", code: id === "email" ? null : "not_set_up", tells: id !== "email" })),
     },
     "notifications/admin:upcoming": upcoming,
     "notifications/admin:preview": preview,
-    "notifications/admin:problems": () => ({ failed: state.contacts, held: server.on ? state.held : [], paused: server.paused !== null }),
+    "notifications/admin:problems": () => ({
+      failed: state.contacts, stuck: state.stuck, held: server.on ? state.held : [], more: { failed: false, stuck: false, held: false }, paused: server.paused !== null,
+    }),
     "notifications/admin:forSubject": forSubject,
     "bookings/guestEmailDelivery:failed": () => state.emails,
     "audit/history:list": () => [],
   },
   mutations: {
-    "notifications/settings:start": ({ expectedRevision }: { expectedRevision: number }) => write(expectedRevision, () => Object.assign(server, { on: true, since: Date.now(), paused: null })),
+    "notifications/settings:start": ({ expectedRevision }: { expectedRevision: number }) => params.get("hang") === "start" ? new Promise<void>(() => {}) : write(expectedRevision, () => Object.assign(server, { on: true, since: Date.now(), paused: null })),
     "notifications/settings:stop": ({ expectedRevision }: { expectedRevision: number }) => write(expectedRevision, () => { Object.assign(server, { on: false, since: null, paused: null }); state.held = []; }),
     "notifications/settings:pause": ({ expectedRevision }: { expectedRevision: number }) => write(expectedRevision, () => { server.paused = { at: Date.now(), by: "owner@example.com" }; }),
     "notifications/settings:resume": ({ expectedRevision }: { expectedRevision: number }) => write(expectedRevision, () => { server.paused = null; }),
@@ -165,10 +177,17 @@ registerFixtureFunctions({
       if (params.get("fail") === "save") throw new Error("Server Error");
       const problem = configProblem(next);
       if (problem) throw new ConvexError({ code: "invalid_input", message: problem });
-      write(expectedRevision, () => { server.config = configFrom(next, site.bookingRules); });
+      // As the server: a message left out stays as it is now.
+      write(expectedRevision, () => { server.config = { ...next, messages: { ...config().messages, ...next.messages } }; });
     },
     "notifications/admin:decideHeld": ({ ids }: { ids: string[] }) => { state.held = state.held.filter((row) => !ids.includes(row.id)); },
-    "notifications/admin:contacted": ({ id }: { id: string }) => { state.contacts = state.contacts.filter((row) => row.id !== id); },
+    "notifications/admin:contacted": ({ id }: { id: string }) => {
+      // As the server: an email of a message staff told the guest about themselves is not offered again.
+      const told = [...state.contacts, ...state.stuck].find((row) => row.id === id);
+      state.emails = state.emails.filter((email) => !(told && email.kind === "notification" && email.sourceId === told.bookingId && email.message === told.message));
+      state.contacts = state.contacts.filter((row) => row.id !== id);
+      state.stuck = state.stuck.filter((row) => row.id !== id);
+    },
     "bookings/guestEmailDelivery:resend": ({ id }: { id: string }) => { state.emails = state.emails.filter((row) => row.id !== id); },
     "settings/settings:update": ({ bookingRules, email }: { bookingRules?: object; email?: object }) => {
       site = { ...site, revision: site.revision + 1, bookingRules: { ...site.bookingRules, ...bookingRules }, email: { ...site.email, ...email } };

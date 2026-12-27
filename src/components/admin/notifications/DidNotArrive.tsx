@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -21,9 +21,9 @@ const MANY = 3;
 function failingApps(rows: readonly Problem[]) {
   const guests = new Map<keyof typeof APP_NAMES, Set<string>>();
   for (const row of rows) for (const item of row.tries) {
-    if (item.state === "failed") guests.set(item.app, (guests.get(item.app) ?? new Set()).add(row.guestName));
+    if (item.state === "failed") guests.set(item.app, (guests.get(item.app) ?? new Set()).add(row.person));
   }
-  return [...guests].filter(([, names]) => names.size >= MANY).map(([app, names]) => ({ app, count: names.size }));
+  return [...guests].filter(([, people]) => people.size >= MANY).map(([app, people]) => ({ app, count: people.size }));
 }
 
 const sameMessage = (email: FailedEmail, row: Problem) => email.kind === "notification" && email.message === row.message
@@ -36,20 +36,37 @@ const sameMessage = (email: FailedEmail, row: Problem) => email.kind === "notifi
 export function DidNotArrive() {
   const problems = useQuery(api.notifications.admin.problems, useForReach({}));
   const emails = useQuery(api.bookings.guestEmailDelivery.failed, useForReach({}));
-  const contacts = problems?.failed ?? [];
+  // Stuck ones are still tried, but the guest has not heard yet either.
+  const contacts = [...(problems?.failed ?? []), ...(problems?.stuck ?? [])];
+  const stuck = problems?.stuck.length ?? 0;
   // An email that is on a contact row is sent again from there, not listed twice.
   const rest = (emails ?? []).filter((email) => !contacts.some((row) => sameMessage(email, row)));
+  const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // The row that was just marked: its place gets the keyboard once it is gone.
+  const marked = useRef<{ place: number; rows: number } | null>(null);
+  useEffect(() => {
+    const was = marked.current;
+    if (!was || contacts.length >= was.rows) return;
+    marked.current = null;
+    const row = list.current?.children[Math.min(was.place, contacts.length - 1)];
+    (row?.querySelector("button") ?? heading.current)?.focus();
+  });
   if (!contacts.length && !rest.length) return null;
   return (
     <Card className="space-y-3 p-4">
-      <h2 className="text-base font-semibold">Messages that did not arrive</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">Messages that did not arrive</h2>
       {failingApps(contacts).map(({ app, count }) => (
         <Alert key={app} variant="warning"><AlertDescription>{APP_NAMES[app]} is not getting through: {count} guests in this list. Check that it still works.</AlertDescription></Alert>
       ))}
       {contacts.length ? (
         <section aria-label="Contact these guests" className="space-y-2">
           <h3 className="text-sm font-semibold">Contact these guests</h3>
-          <ul className="space-y-2">{contacts.map((row) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} />)}</ul>
+          {stuck ? <p className="text-sm text-muted-foreground">{stuck === 1 ? "1 message is" : `${stuck} messages are`} stuck and still being tried. Call the guest, then press I contacted them.</p> : null}
+          <ul ref={list} className="space-y-2">
+            {contacts.map((row, place) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} onMarked={() => { marked.current = { place, rows: contacts.length }; }} />)}
+          </ul>
+          {problems?.more.failed || problems?.more.stuck ? <p className="text-sm text-muted-foreground">There are more than these. They show as you clear this list.</p> : null}
         </section>
       ) : null}
       {rest.length ? (
@@ -62,13 +79,14 @@ export function DidNotArrive() {
   );
 }
 
-function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
+function ContactRow({ row, email, onMarked }: { row: Problem; email?: FailedEmail; onMarked: () => void }) {
   const contacted = useMutation(api.notifications.admin.contacted);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function done() {
     setBusy(true);
     setError("");
+    onMarked();
     try {
       await contacted({ id: row.id });
     } catch (err) {
@@ -78,7 +96,7 @@ function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
   }
   const lastTry = [...row.tries].reverse().find((item) => item.state !== "skipped") ?? row.tries.at(-1);
   return (
-    <li className="space-y-1 rounded-md border p-3 text-sm">
+    <li className="space-y-1 rounded-md border border-border p-3 text-sm">
       <p className="flex flex-wrap items-center justify-between gap-x-4">
         <span className="min-w-0 break-words font-medium">{row.guestName}</span>
         <span className="font-semibold">{row.contactAt ? `Contact by ${staffDateTime(row.contactAt)}` : "Still not sent"}</span>

@@ -489,8 +489,6 @@ export const confirmChatServiceBooking = internalMutation({
 		await ctx.db.patch(args.sessionId, {
 			...serviceListPatch(session, booked),
 			confirmedServiceContact: { guestName: items[0].guestName, guestPhone: items[0].guestPhone, createdAt: items[0].createdAt },
-			// The tick was for these appointments.
-			serviceWhatsapp: undefined,
 		});
 		const results = await Promise.all(booked.map(async (quote) => appointmentResult(ctx, quote, (await ctx.db.get(quote.appointmentId))!, false)));
 		return single ? results[0] : confirmedList(items, results, false);

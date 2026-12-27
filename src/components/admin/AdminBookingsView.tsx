@@ -281,7 +281,7 @@ function HotelBookings() {
       date,
       stay: {
         bookingId: booking._id, guestName: booking.guestName, guestPhone: booking.guestPhone,
-        guestEmail: booking.guestEmail, villaName: name,
+        guestEmail: booking.guestEmail, guestLocale: booking.guestLocale, villaName: name,
       },
     });
   }

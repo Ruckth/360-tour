@@ -11,7 +11,7 @@ export function AppMark({ app }: { app: App }) {
   return app === "email" ? <Mail aria-hidden className="size-4 shrink-0" /> : <ContactAppBrandIcon app={app} className="size-4 shrink-0" />;
 }
 
-const USES: [Use, string][] = [["every", "Every time"], ["turn", "One by one"], ["never", "Don't use"]];
+const USES: [Use, string][] = [["every", "Every time"], ["turn", "Until one works"], ["never", "Don't use"]];
 
 /** The order of the apps and how each is used: by dragging, or with the arrow buttons. */
 export function AppOrder({ plan, allowed, ready, onChange, label }: {

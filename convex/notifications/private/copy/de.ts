@@ -5,7 +5,7 @@ export const de: StayCopy = {
 	pay: { subject: 'Zahlung für Ihren Aufenthalt in {villa}', title: 'Zahlung vor der Anreise', lead: 'Für Ihren Aufenthalt in {villa} sind noch {amount} offen.', button: 'Online bezahlen' },
 	trip: { subject: 'Vor Ihrer Reise nach {villa}', title: 'Vor Ihrer Reise', lead: 'Ihr Aufenthalt in {villa} beginnt am {date}.' },
 	arrive: { subject: 'Ihre Ankunft in {villa}', title: 'Willkommen', lead: 'Wir sind bereit, Sie in {villa} zu begrüßen.', address: 'Adresse', contact: 'Kontakt' },
-	leave: { subject: 'Ihr Check-out in {villa}', title: 'Vor Ihrer Abreise', lead: 'Check-out ist am {date} bis {time} Uhr.' },
+	leave: { subject: 'Ihr Check-out in {villa}', title: 'Vor Ihrer Abreise', lead: 'Check-out ist am {date} bis {time} Uhr.', late: 'Ihre Direktbuchung beinhaltet einen kostenlosen späten Check-out bis {time} Uhr.' },
 	checkIn: 'Check-in ist am {date} ab {time} Uhr.',
 	card: { text: 'Reisen Sie aus dem Ausland an? Bitte füllen Sie die digitale Einreisekarte für Thailand (TDAC) aus. Sie ist kostenlos. Tun Sie das innerhalb von 3 Tagen vor Ihrer Landung in Thailand.', button: 'Einreisekarte öffnen' },
 	flight: {

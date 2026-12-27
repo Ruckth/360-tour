@@ -1,110 +1,101 @@
 import { api } from "convex/_generated/api";
 import { configProblem, type NotificationConfig } from "convex/shared/notifications/types";
 import { useMutation } from "convex/react";
-import { useEffect, useState, type FormEvent } from "react";
-import type { SettingsRecord } from "@/components/admin/admin-settings-sections";
-import { useStaffAccess } from "@/components/admin/staff-access";
+import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { StickyActionBar } from "@/components/ui/sticky-action-bar";
-import { Toast } from "@/components/ui/toast";
-import { errorText } from "@/shared/format/errors";
 import { GeneralRules } from "./GeneralRules";
 import { MessagesCard, type Change } from "./MessagesCard";
-import { StateCard, type NotificationState } from "./StateCard";
+import type { NotificationState } from "./StateCard";
 import { touched, useUpcoming } from "./useUpcoming";
-import { count, hasSameTimes, savable, type Ready } from "./words";
+import { hasSameTimes, type Ready } from "./words";
 
 const stable = (value: unknown) => JSON.stringify(value, (_key, item: unknown) =>
   item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 
-/** The messages part of Settings › Notifications: Start and Pause, each message, and the general rules. */
-export function Messages({ state, settings, onDirtyChange }: { state: NotificationState; settings: SettingsRecord; onDirtyChange: (dirty: boolean) => void }) {
-  const readOnly = !useStaffAccess().capabilities.manageTeam;
+/** What was changed here, and the settings and revision it started from, to notice a change made elsewhere. */
+type Edit = { config: NotificationConfig; from: NotificationConfig; revision: number };
+
+/**
+ * The edit over what is saved now: a message not touched here shows as saved, also when its default follows another
+ * setting that was just saved.
+ */
+function merged(edit: Edit | null, saved: NotificationConfig): NotificationConfig {
+  if (!edit) return saved;
+  const messages = Object.fromEntries(Object.entries(edit.config.messages).map(([id, setting]) => {
+    const key = id as keyof NotificationConfig["messages"];
+    return [key, stable(setting) === stable(edit.from.messages[key]) ? saved.messages[key] : setting];
+  })) as NotificationConfig["messages"];
+  return { ...edit.config, messages };
+}
+
+/** The unsaved changes to the guest messages. The page's one Save bar saves them. */
+export function useMessagesEdit(state: NotificationState | undefined) {
   const save = useMutation(api.notifications.settings.save);
-  // Only an edit is kept here. `base`: what it started from, to notice a change made elsewhere.
-  const [edit, setEdit] = useState<{ config: NotificationConfig; base: string } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(0);
-  const current = stable(state.config);
-  const dirty = edit !== null && stable(edit.config) !== edit.base;
-  const stale = dirty && edit.base !== current;
-  const config = dirty ? edit.config : state.config;
-  const ready = Object.fromEntries(state.apps.map((app) => [app.id, app.ready])) as Ready;
-
-  useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
-
-  const change = (apply: Change) => {
-    setError("");
-    setEdit((old) => {
-      const from = old && stable(old.config) !== old.base ? old : { config: state.config, base: current };
-      return { config: apply(from.config), base: from.base };
-    });
-  };
-  const discard = () => { setEdit(null); setError(""); };
-
-  const output = savable(config, settings.bookingRules);
-  const problem = !dirty ? null
-    : Object.values(config.messages).some((message) => hasSameTimes(message.times)) ? "Two times are the same. Change or remove one."
-    : configProblem(output);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (saving || readOnly || stale || problem) return;
-    setSaving(true);
-    setError("");
-    try {
-      await save({ expectedRevision: state.revision, config: output });
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const saved = state?.config;
+  const config = saved && merged(edit, saved);
+  const dirty = edit !== null && saved !== undefined && stable(config) !== stable(saved);
+  return {
+    config,
+    dirty,
+    stale: dirty && edit.revision !== state?.revision,
+    problem: !dirty || !config ? null
+      : Object.values(config.messages).some((message) => hasSameTimes(message.times)) ? "Two times are the same. Change or remove one."
+      : configProblem(config),
+    change: (apply: Change) => {
+      if (!state) return;
+      setEdit((old) => old && stable(merged(old, state.config)) !== stable(state.config)
+        ? { ...old, config: apply(merged(old, state.config)) }
+        : { config: apply(state.config), from: state.config, revision: state.revision });
+    },
+    discard: () => setEdit(null),
+    save: async () => {
+      if (!dirty || !config) return;
+      // A message not touched here is left out: the server keeps it as it is at that moment, also when a setting its
+      // default follows was saved just before.
+      const messages = Object.fromEntries(Object.entries(edit.config.messages).filter(([id, setting]) => stable(setting) !== stable(edit.from.messages[id as keyof NotificationConfig["messages"]])));
+      await save({ expectedRevision: edit.revision, config: { ...config, messages } });
       setEdit(null);
-      setSaved((n) => n + 1);
-    } catch (err) {
-      setError(errorText(err, "Could not save. Try again."));
-    } finally {
-      setSaving(false);
-    }
-  }
+    },
+  };
+}
 
+/** Each message and the general rules. */
+export function MessagesSection({ state, edit, readOnly }: { state: NotificationState; edit: ReturnType<typeof useMessagesEdit>; readOnly: boolean }) {
+  const config = edit.config ?? state.config;
+  const ready = Object.fromEntries(state.apps.map((app) => [app.id, app.ready])) as Ready;
+  const tells = Object.fromEntries(state.apps.map((app) => [app.id, app.tells])) as Ready;
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <StateCard state={state} readOnly={readOnly} unsaved={dirty} />
-      <form onSubmit={submit} noValidate aria-label="Guest messages" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-        {stale ? (
-          <Alert variant="warning" data-testid="stale-notifications">
-            <AlertDescription className="grid gap-2">
-              <p>Someone else changed these settings. Your changes are not saved.</p>
-              <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={discard}>Discard mine and show theirs</Button>
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        <MessagesCard config={config} ready={ready} readOnly={readOnly} onChange={change} />
-        <GeneralRules config={config} ready={ready} readOnly={readOnly} onChange={change} />
-        {dirty && !readOnly ? (
-          <StickyActionBar data-testid="notifications-save-bar">
-            <div className="mr-auto min-w-0 text-sm">
-              <p role={error || problem ? "alert" : "status"} className={error || problem ? "text-destructive" : "text-muted-foreground"}>{error || problem || "Unsaved changes"}</p>
-              {!problem && !stale ? <Touched saved={state.config} draft={output} /> : null}
-            </div>
-            <Button type="button" variant="ghost" className="min-h-11" disabled={saving} onClick={discard}>Discard</Button>
-            <Button type="submit" className="min-h-11" disabled={saving || stale || Boolean(problem)}>{saving ? <Spinner label="Saving" className="text-current" /> : null}Save messages</Button>
-          </StickyActionBar>
-        ) : null}
-      </form>
-      {saved ? <Toast current={{ id: saved, message: "Saved" }} /> : null}
-    </div>
+    <>
+      {edit.stale ? (
+        <Alert variant="warning" data-testid="stale-notifications">
+          <AlertDescription className="grid gap-2">
+            <p>Someone else changed these settings. Your changes are not saved.</p>
+            <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={edit.discard}>Discard mine and show theirs</Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <MessagesCard config={config} saved={state.config} ready={ready} tells={tells} readOnly={readOnly} off={!state.on} desk={state.desk} onChange={edit.change} />
+      <GeneralRules config={config} ready={ready} tells={tells} readOnly={readOnly} onChange={edit.change} />
+    </>
   );
 }
 
 /** How many guests an edit touches, before it is saved. Only for what changes who gets what when. */
-function Touched({ saved, draft }: { saved: NotificationConfig; draft: ReturnType<typeof savable> }) {
-  const whole = { ...draft, messages: { ...saved.messages, ...draft.messages } } as NotificationConfig;
-  const timing = (config: NotificationConfig) => stable([config.clock, config.gapHours, config.quiet, Object.entries(config.messages).map(([id, message]) => [id, message.on, message.times])]);
-  const moved = timing(saved) !== timing(whole);
+export function Touched({ saved, draft }: { saved: NotificationConfig; draft: NotificationConfig }) {
+  // A time's id and when it was set say nothing about who gets what.
+  const timing = (config: NotificationConfig) => stable([config.clock, config.gapHours, config.quiet,
+    Object.entries(config.messages).map(([id, message]) => [id, message.on, message.times?.map(({ n, unit, at }) => [n, unit, at])]).sort()]);
+  const moved = timing(saved) !== timing(draft);
   const before = useUpcoming(moved);
-  const after = useUpcoming(moved, whole);
+  const after = useUpcoming(moved, draft);
   if (!moved) return null;
   if (!before || !after) return <p className="text-muted-foreground">Counting the guests this changes…</p>;
   const guests = touched(before, after);
-  return <p className="font-medium" data-testid="touched">{guests ? `Changes what ${count(guests, "guest")} get in the next 7 days.` : "No guest's messages change in the next 7 days."}</p>;
+  return (
+    <p className="font-medium" data-testid="touched">
+      {guests ? `Changes what ${guests === 1 ? "1 guest gets" : `${guests} guests get`} in the next 7 days.` : "No guest's messages change in the next 7 days."}
+    </p>
+  );
 }

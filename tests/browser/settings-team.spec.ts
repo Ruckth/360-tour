@@ -203,11 +203,12 @@ test.describe("Settings panels", () => {
     await expectAtMostSentences(page.getByRole("region", { name: "Rules for all cashiers" }), 1);
   });
 
-  for (const [tab, title] of [["business", "Business profile"], ["bookingRules", "Booking rules"], ["ai", "AI assistant"], ["email", "Email"]] as const) {
+  for (const [tab, title] of [["business", "Business profile"], ["bookingRules", "Booking rules"], ["ai", "AI assistant"], ["email", "Notifications"]] as const) {
     test(`${title}: visible context, defaults can be saved on Business, history one closed section`, async ({ page }) => {
       await open(page, `?view=settings&tab=${tab}`);
       const panel = page.getByRole("region", { name: title, exact: true });
-      await expectAtMostSentences(panel, tab === "business" ? 4 : 1);
+      // Notifications carries the state of sending and when the messages start, besides the sender's note.
+      await expectAtMostSentences(panel, tab === "business" || tab === "email" ? 4 : 1);
       if (tab === "ai") {
         const fastReplies = panel.getByRole("switch", { name: "Fast replies" });
         await expect(fastReplies).not.toBeChecked();

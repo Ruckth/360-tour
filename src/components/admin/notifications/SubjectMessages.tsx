@@ -5,7 +5,7 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDateTime } from "@/shared/format/dates";
-import { reasonWords, tryWords } from "./words";
+import { comingWords, reasonWords, tryWords } from "./words";
 
 /** The guest emails of today's kind, as staff know them. */
 const EMAIL_KINDS = {
@@ -27,12 +27,13 @@ export function SubjectMessages({ subjectType, subjectId }: { subjectType: "stay
   const { messages, emails, coming, on, paused, messagesOff } = view;
   // Before sending starts there is nothing to tell but today's emails.
   if (!on && !messages.length && !emails.length) return null;
-  const next = [...coming].sort((a, b) => (a.at ?? a.planned ?? 0) - (b.at ?? b.planned ?? 0));
+  const next = [...coming ?? []].sort((a, b) => (a.at ?? a.planned ?? 0) - (b.at ?? b.planned ?? 0));
   return (
     <Card role="region" aria-label="Messages" className="grid min-w-0 gap-2 p-4 text-sm shadow-none">
       <h3 className="text-[15px] font-semibold">Messages</h3>
       {messagesOff ? <p className="text-muted-foreground">Messages are off for this booking.</p> : null}
-      {on && !messages.length && !emails.length && !next.length ? <p className="text-muted-foreground">No messages yet.</p> : null}
+      {coming === null ? <p className="text-muted-foreground">What comes next can&apos;t be worked out. Check this booking.</p> : null}
+      {on && coming && !messages.length && !emails.length && !next.length ? <p className="text-muted-foreground">No messages yet.</p> : null}
       {messages.length || emails.length ? (
         <ul className="grid gap-2">
           {emails.map((email, index) => (
@@ -65,12 +66,11 @@ export function SubjectMessages({ subjectType, subjectId }: { subjectType: "stay
       {next.length ? (
         <>
           <h4 className="font-semibold">Next</h4>
-          {paused ? <p className="text-muted-foreground">Sending is paused, so these wait.</p> : null}
           <ul className="grid gap-1">
             {next.map((item, index) => (
               <li key={index} className="flex flex-wrap justify-between gap-x-4">
                 <span>{MESSAGE_NAMES[item.message]}</span>
-                <span className="text-muted-foreground">{item.at !== null ? staffDateTime(item.at) : `Not sent: ${reasonWords(item.note)}`}</span>
+                <span className="text-muted-foreground">{item.at === null ? comingWords(item.note) : paused ? `${staffDateTime(item.at)} · waits until you resume` : staffDateTime(item.at)}</span>
               </li>
             ))}
           </ul>

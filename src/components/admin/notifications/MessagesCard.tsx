@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import type { MessageTime } from "convex/shared/notifications/rules";
-import { MAX_DAYS, MESSAGE_KINDS, STAY_MESSAGES, type MessageId, type MessageSetting, type NotificationConfig, type StayMessage } from "convex/shared/notifications/types";
+import { MAX_DAYS, MESSAGE_KINDS, type MessageId, type MessageSetting, type NotificationConfig } from "convex/shared/notifications/types";
 import { useAction, useQuery } from "convex/react";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -17,22 +17,31 @@ import { Switch } from "@/components/ui/switch";
 import { TimePicker } from "@/components/ui/time-picker";
 import { errorText } from "@/shared/format/errors";
 import { AppMark, AppOrder } from "./AppOrder";
-import { anchorWords, APP_NAMES, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, usedApps, whenWords, type Ready } from "./words";
+import { anchorWords, APP_NAMES, crowdedWords, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, sameTime, usedApps, whenWords, type Ready } from "./words";
+
+/** Every message but the staff ones can be read and tried. */
+type Testable = Exclude<MessageId, "newb" | "help" | "smoved" | "tomorrow">;
 
 export type Change = (config: NotificationConfig) => NotificationConfig;
-type Props = { config: NotificationConfig; ready: Ready; readOnly: boolean; onChange: (change: Change) => void };
+type Props = {
+  config: NotificationConfig; saved: NotificationConfig; ready: Ready; tells: Ready; readOnly: boolean;
+  /** Sending has not started; this person sees bookings. */
+  off: boolean; desk: boolean; onChange: (change: Change) => void;
+};
 
 const setMessage = (id: MessageId, next: (setting: MessageSetting) => MessageSetting): Change => (config) =>
   ({ ...config, messages: { ...config.messages, [id]: next(config.messages[id]) } });
 
 /** Every message: when it goes, on which app, and whether it goes at all. */
-export function MessagesCard({ config, ready, readOnly, onChange }: Props) {
+export function MessagesCard(props: Props) {
+  const { config, ready, readOnly, off, onChange } = props;
   const [tab, setTab] = useState(MESSAGE_GROUPS[0].id);
   const [open, setOpen] = useState<MessageId | null>(null);
   const group = MESSAGE_GROUPS.find((item) => item.id === tab) ?? MESSAGE_GROUPS[0];
   return (
     <Card className="min-w-0 p-4 sm:p-5 lg:p-6">
       <h3 className="text-lg font-semibold">Messages</h3>
+      {off ? <p className="mt-1 text-sm text-muted-foreground">These start when you press Start.</p> : null}
       <SegmentedTabs id="messages" variant="pill" className="mt-3" label="Messages about" tabs={MESSAGE_GROUPS.map(({ id, label }) => ({ value: id, label }))} value={group.id} onValueChange={(next) => { setTab(next); setOpen(null); }} />
       <ul {...tabPanelProps("messages", group.id)} className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)]">
         {group.messages.map((id) => {
@@ -54,7 +63,7 @@ export function MessagesCard({ config, ready, readOnly, onChange }: Props) {
                 </button>
                 <Switch checked={setting.on} disabled={readOnly} aria-label={`Send ${MESSAGE_NAMES[id]}`} onCheckedChange={(on) => onChange(setMessage(id, (old) => ({ ...old, on })))} />
               </div>
-              {shown ? <Editor id={id} config={config} ready={ready} readOnly={readOnly} onChange={onChange} /> : null}
+              {shown ? <Editor id={id} {...props} /> : null}
             </li>
           );
         })}
@@ -63,26 +72,35 @@ export function MessagesCard({ config, ready, readOnly, onChange }: Props) {
   );
 }
 
-function Editor({ id, config, ready, readOnly, onChange }: Props & { id: MessageId }) {
+function Editor({ id, config, saved, ready, tells, readOnly, desk, onChange }: Props & { id: MessageId }) {
   const setting = config.messages[id];
   const plan = planOf(config, id);
   const own = setting.plan !== undefined;
+  const crowded = crowdedWords(config, id);
+  // A time that was saved and now reads differently: whoever got it already is not told again.
+  const edited = setting.times?.some((time) => saved.messages[id].times?.some((old) => old.id === time.id && !sameTime(old, time)));
   return (
     <div id={`message-${id}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 pb-5 pt-2 sm:pl-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8">
       <fieldset disabled={readOnly} className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-5">
-        {isTimed(id) ? <Times id={id} times={setting.times ?? []} readOnly={readOnly} onChange={(times) => onChange(setMessage(id, (old) => ({ ...old, times })))} /> : null}
+        {isTimed(id) ? (
+          <div className="grid min-w-0 gap-2">
+            <Times id={id} times={setting.times ?? []} readOnly={readOnly} onChange={(times) => onChange(setMessage(id, (old) => ({ ...old, times: times as MessageSetting["times"] })))} />
+            {crowded ? <p role="alert" className="text-sm font-medium" data-testid="crowded">{crowded}</p> : null}
+            {edited ? <p className="text-sm text-muted-foreground">Guests who already got it don&apos;t get it again at the new time.</p> : null}
+          </div>
+        ) : null}
         <div className="grid min-w-0 gap-2">
           <h4 className="text-sm font-semibold">Which app first?</h4>
-          <SegmentedTabs id={`order-${id}`} variant="pill" label={`App order for ${MESSAGE_NAMES[id]}`} tabs={[{ value: "usual", label: "Usual order" }, { value: "own", label: "Its own order" }]} value={own ? "own" : "usual"}
+          <SegmentedTabs id={`order-${id}`} variant="pill" label={`App order for ${MESSAGE_NAMES[id]}`} tabs={[{ value: "usual", label: "Usual order" }, { value: "own", label: "Different for this message" }]} value={own ? "own" : "usual"}
             onValueChange={(next) => {
               if (readOnly || (next === "own") === own) return;
               onChange(setMessage(id, (old) => ({ ...old, plan: next === "own" ? structuredClone(config.usual[MESSAGE_KINDS[id].audience]) : undefined })));
             }} />
           {own ? <AppOrder label={`Apps for ${MESSAGE_NAMES[id]}`} plan={plan} allowed={config.allowed} ready={ready} onChange={(next) => onChange(setMessage(id, (old) => ({ ...old, plan: next })))} /> : null}
-          <p role="status" className="text-sm" data-testid="result-line">{setting.on ? resultWords(plan, config, ready) : "This message is off, so it does not go out."}</p>
+          <p role="status" className="text-sm" data-testid="result-line">{setting.on ? resultWords(plan, config, ready, tells) : "This message is off, so it does not go out."}</p>
         </div>
       </fieldset>
-      <MessageText id={id} language={config.language} />
+      <MessageText id={id} language={config.language} desk={desk} />
     </div>
   );
 }
@@ -122,10 +140,10 @@ function Times({ id, times, readOnly, onChange }: { id: MessageId; times: Messag
 }
 
 /** The words a guest reads, with an invented guest, and a test to yourself. */
-function MessageText({ id, language }: { id: MessageId; language: NotificationConfig["language"] }) {
+function MessageText({ id, language, desk }: { id: MessageId; language: NotificationConfig["language"]; desk: boolean }) {
   const [locale, setLocale] = useState<MessageLanguage>("en");
   const shown = language === "en" ? "en" : locale;
-  const content = useQuery(api.notifications.admin.preview, { message: id as Exclude<MessageId, "newb" | "help" | "smoved" | "tomorrow">, locale: shown });
+  const content = useQuery(api.notifications.admin.preview, { message: id as Testable, locale: shown });
   return (
     <div className="grid min-w-0 content-start gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -153,12 +171,12 @@ function MessageText({ id, language }: { id: MessageId; language: NotificationCo
               ))}
           </div>
         )}
-      {(STAY_MESSAGES as readonly MessageId[]).includes(id) ? <SendTest message={id as StayMessage} locale={shown} /> : null}
+      {desk ? <SendTest message={id as Testable} locale={shown} /> : <p className="text-sm text-muted-foreground">You can&apos;t see bookings here.</p>}
     </div>
   );
 }
 
-function SendTest({ message, locale }: { message: StayMessage; locale: MessageLanguage }) {
+function SendTest({ message, locale }: { message: Testable; locale: MessageLanguage }) {
   const send = useAction(api.notifications.admin.sendTest);
   const { email } = useStaffAccess();
   const [state, setState] = useState<{ busy: boolean; said: string; failed: boolean }>({ busy: false, said: "", failed: false });

@@ -63,8 +63,10 @@ export type BookingInput = StayInput & {
 	guestCustomerId?: Id<'customers'>;
 	/** Release 3a: untrusted browser capture; resolved by resolveMarketingAttribution. Ignored for admin bookings. */
 	marketing?: MarketingCapture;
-	/** The language to write to the guest in: the one staff chose, or a guest's when `termsAcceptance` doesn't say it. */
+	/** The language staff chose (admin only). Guests' stays take `termsAcceptance.locale`. */
 	guestLocale?: string;
+	/** The proposal page's language; else the chat's is noticed. Never `guestLocale`. */
+	noticedLocale?: string;
 	/** The guest browser's zone and WhatsApp tick (guest-facing callers only). */
 	guestTimeZone?: string;
 	whatsappUpdates?: boolean;
@@ -254,10 +256,11 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	if (invite && rules && offer?.couponStatus === 'applied') {
 		await assertInviteUse(ctx, { invite, guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits }, version: rules });
 	}
-	// What the caller says (a page's language, or staff's choice), else what the chat it came from tells.
+	// W1a: the language the guest booked in (pay pages order the ways to pay by it), or the one staff chose.
+	const guestLocale = guestLocaleOf(input.source === 'admin' ? input.guestLocale : input.termsAcceptance?.locale);
 	const chat = input.chatSessionId ? await chatGuestDetails(ctx, input.chatSessionId) : {};
 	const details = await guestDetailFields(ctx, {
-		locale: input.guestLocale ?? (input.source === 'admin' ? undefined : input.termsAcceptance?.locale) ?? chat.locale,
+		noticedLocale: input.noticedLocale ?? chat.locale,
 		timeZone: input.guestTimeZone ?? chat.timeZone,
 		whatsappUpdates: input.whatsappUpdates,
 	});
@@ -296,7 +299,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		createdBy: actor,
 		...(input.guestEmailsOff ? { guestEmailsOff: true } : {}),
 		...(input.termsAcceptance && input.source !== 'admin' ? { termsAcceptance: input.termsAcceptance } : {}),
-		// The language the guest booked in (pay pages order the ways to pay by it), their zone and WhatsApp yes.
+		...(guestLocale ? { guestLocale } : {}),
 		...details,
 		policySnapshot: policySnapshot(guestPolicy, createdAt),
 		createdAt,

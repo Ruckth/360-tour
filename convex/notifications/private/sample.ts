@@ -4,11 +4,11 @@ import { getEffectiveSettings } from '../../settings/model';
 import { addDaysIso } from '../../shared/dates';
 import { guestPolicyFrom } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../../shared/notifications/types';
-import { appointmentContent } from './appointmentContent';
-import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
+import { APPOINTMENT_MESSAGES, STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../../shared/notifications/types';
+import { resortDateTime, resortTodayIso } from '../../shared/time';
 import { writeEmail } from './apps/email';
-import { stayContent } from './content';
+import { appointmentContent } from './appointmentContent';
+import { stayContent, type Content } from './content';
 import type { StaySubject } from './subjects';
 
 const NIGHTS = 5;
@@ -25,23 +25,32 @@ async function sampleStay(ctx: QueryCtx, locale: MessageLanguage, now: number): 
 	return { stay, person: { name: stay.guestName, locale }, times: guestPolicyFrom(site), happening: { booked: now, start: now, end: now }, flight: 'pickup' };
 }
 
-/** What a guest would get, with sample data, for the signed-in person to look at. */
-export async function sampleEmail(ctx: QueryCtx, message: StayMessage, locale: MessageLanguage, to: string, now = Date.now()) {
-	const subject = await sampleStay(ctx, locale, now);
-	if (!subject) return null;
-	const content = await stayContent(ctx, message, subject, { locale, link: null, more: true });
-	return await writeEmail(ctx, to, { ...content, subject: `[Test] ${content.subject}` });
+/** An invented appointment for one of the resort's services that isn't the airport ride: nobody's data. */
+async function sampleAppointment(ctx: QueryCtx, locale: MessageLanguage, now: number) {
+	const service = (await ctx.db.query('services').take(20)).find((row) => row.slug !== 'airport-transfer');
+	if (!service) return null;
+	const start = resortDateTime(addDaysIso(resortTodayIso(now), 7), '14:00');
+	const appointment = {
+		_id: '' as Doc<'appointments'>['_id'], _creationTime: now, serviceId: service._id, serviceNameSnapshot: service.name, staffNameSnapshot: 'Sample', source: 'admin',
+		guestName: 'Sample Guest', guestPhone: '', start, end: start + service.durationMin * 60_000, serviceDurationMin: service.durationMin,
+		price: service.price, currency: service.currency, status: 'booked', createdAt: now,
+	} as Doc<'appointments'>;
+	return { appointment, person: { name: appointment.guestName, locale } };
 }
 
-/** An invented appointment of one of the resort's services, a week from now. */
-async function sampleAppointment(ctx: QueryCtx, now: number): Promise<Doc<'appointments'> | null> {
-	const service = await ctx.db.query('services').first();
-	if (!service) return null;
-	const site = await getEffectiveSettings(ctx), start = resortDateTime(addDaysIso(resortTodayIso(now), 7), '14:00');
-	return {
-		_id: '' as Doc<'appointments'>['_id'], _creationTime: now, serviceId: service._id, serviceNameSnapshot: service.name, staffNameSnapshot: '', source: 'admin',
-		guestName: 'Sample Guest', guestPhone: '', start, end: start + DAY_MS / 24, price: 150_000, currency: site.currency, status: 'confirmed', createdAt: now,
-	} as unknown as Doc<'appointments'>;
+/** What a guest would get, with sample data, for the signed-in person to look at. */
+export async function sampleEmail(ctx: QueryCtx, message: StayMessage | AppointmentMessage, locale: MessageLanguage, to: string, now = Date.now()) {
+	let content: Content;
+	if ((APPOINTMENT_MESSAGES as readonly string[]).includes(message)) {
+		const sample = await sampleAppointment(ctx, locale, now);
+		if (!sample) return null;
+		content = await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now });
+	} else {
+		const subject = await sampleStay(ctx, locale, now);
+		if (!subject) return null;
+		content = await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
+	}
+	return await writeEmail(ctx, to, { ...content, subject: `[Test] ${content.subject}` });
 }
 
 /** What one message would say, in one language, with invented data: its words only, for the settings screen. Null without a villa or service to show. */
@@ -51,8 +60,8 @@ export async function previewContent(ctx: QueryCtx, message: StayMessage | Appoi
 		const subject = await sampleStay(ctx, locale, now);
 		content = subject && await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
 	} else {
-		const appointment = await sampleAppointment(ctx, now);
-		content = appointment && await appointmentContent(ctx, message as AppointmentMessage, [appointment], { locale, person: { name: appointment.guestName, locale }, settings: await getEffectiveSettings(ctx), now });
+		const sample = await sampleAppointment(ctx, locale, now);
+		content = sample && await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now });
 	}
 	if (!content) return null;
 	const { subject, title, blocks } = content;

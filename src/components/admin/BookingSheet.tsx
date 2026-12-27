@@ -583,8 +583,8 @@ export function EditBookingDialog({
   const [villaReason, setVillaReason] = useState("");
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
   // What the guest is written to today; only a change is saved.
-  const [language, setLanguage] = useState<MessageLanguage>(booking.guestLocale ?? "en");
-  const languageChanged = language !== (original.guestLocale ?? "en");
+  const [language, setLanguage] = useState<MessageLanguage | undefined>(booking.guestLocale);
+  const languageChanged = language !== original.guestLocale;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -725,7 +725,7 @@ export function EditBookingDialog({
             <Input id="eb-email" type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} />
           </div>
           </>}
-          <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} disabled={saving} />
+          <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} emails disabled={saving} />
 
           {!booking.rangeOffer && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">

@@ -9,7 +9,7 @@ import type { Change } from "./MessagesCard";
 import { APP_NAMES, count, resultWords, type Ready } from "./words";
 
 const WAITS = [0, 15, 30, 60, 120];
-const waitWords = (minutes: number) => !minutes ? "Only if sending fails" : `After ${minutes % 60 ? count(minutes, "minute") : count(minutes / 60, "hour")} not arrived`;
+const waitWords = (minutes: number) => !minutes ? "Try the next app only if sending fails" : `Try the next app after ${minutes % 60 ? count(minutes, "minute") : count(minutes / 60, "hour")}`;
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -33,7 +33,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
 }
 
 /** What every message follows. Closed at first: the usual settings suit most resorts. */
-export function GeneralRules({ config, ready, readOnly, onChange }: { config: NotificationConfig; ready: Ready; readOnly: boolean; onChange: (change: Change) => void }) {
+export function GeneralRules({ config, ready, tells, readOnly, onChange }: { config: NotificationConfig; ready: Ready; tells: Ready; readOnly: boolean; onChange: (change: Change) => void }) {
   const set = (patch: Partial<NotificationConfig>) => onChange((old) => ({ ...old, ...patch }));
   const waits = [...new Set([...WAITS, config.waitMinutes])].sort((a, b) => a - b);
   return (
@@ -51,8 +51,8 @@ export function GeneralRules({ config, ready, readOnly, onChange }: { config: No
               <TimePicker label="Quiet hours end" variant="compact" disabled={readOnly} value={config.quiet.to} onValueChange={(to) => set({ quiet: { ...config.quiet, to } })} />
             </div>
           ) : null}
-          <Row label="Whose clock?">
-            <Choice label="Whose clock" value={config.clock} onChange={(clock) => set({ clock })} options={[["guest", "The guest's own, until arrival day"], ["resort", "Always resort time"]]} />
+          <Row label="Daytime where?">
+            <Choice label="Daytime where" value={config.clock} onChange={(clock) => set({ clock })} options={[["guest", "At the guest's home too, until arrival day"], ["resort", "At the resort only"]]} />
           </Row>
           <Row label="Which language?">
             <Choice label="Which language" value={config.language} onChange={(language) => set({ language })} options={[["guest", "The guest's own"], ["en", "Always English"]]} />
@@ -61,7 +61,7 @@ export function GeneralRules({ config, ready, readOnly, onChange }: { config: No
             <Choice label="Time between two messages" value={String(config.gapHours)} onChange={(hours) => set({ gapHours: Number(hours) })}
               options={[...new Set([0, 1, 2, 3, 4, 6, 12, config.gapHours])].sort((a, b) => a - b).map((hours) => [String(hours), hours ? `At least ${count(hours, "hour")}` : "No wait"])} />
           </Row>
-          <Row label="Try the next app">
+          <Row label="If a message does not arrive">
             <Choice label="When to try the next app" value={String(config.waitMinutes)} onChange={(minutes) => set({ waitMinutes: Number(minutes) })} options={waits.map((minutes) => [String(minutes), waitWords(minutes)])} />
           </Row>
           <Row label="Start with the app the guest booked from">
@@ -81,7 +81,7 @@ export function GeneralRules({ config, ready, readOnly, onChange }: { config: No
           <div className="grid min-w-0 gap-2 border-t border-border pt-4">
             <p className="font-semibold">Usual app order</p>
             <AppOrder label="Usual app order for guests" plan={config.usual.guest} allowed={config.allowed} ready={ready} onChange={(guest) => set({ usual: { ...config.usual, guest } })} />
-            <p className="text-sm">{resultWords(config.usual.guest, config, ready)}</p>
+            <p className="text-sm">{resultWords(config.usual.guest, config, ready, tells)}</p>
           </div>
         </fieldset>
       </Disclosure>

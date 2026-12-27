@@ -15,7 +15,7 @@ async function open(page: Page, query = "") {
   await page.locator("[data-fixture-ready]").waitFor();
 }
 const card = (page: Page) => page.getByTestId("notification-state");
-const saveBar = (page: Page) => page.getByTestId("notifications-save-bar");
+const saveBar = (page: Page) => page.getByTestId("settings-save-bar");
 const messageRow = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name} `) });
 const server = (page: Page) => page.evaluate(() => (window as unknown as { fixture: { server(): unknown } }).fixture.server()) as Promise<{
   on: boolean; paused: unknown; revision: number; bookingRules: { preArrivalDaysBefore: number };
@@ -52,14 +52,101 @@ test.describe("desktop", () => {
     const waiting = page.getByRole("region", { name: "Waiting messages" });
     await expect(waiting).toContainText("2 messages waiting");
     await expect(waiting.getByRole("button", { name: /^Send now/ })).toHaveCount(0);
+    await expect(card(page)).toContainText("Messages due now wait here.");
+    await expect(waiting).toContainText("Resume first, then choose Send or Don't send.");
+    await card(page).getByRole("button", { name: "See what goes out next" }).click();
+    await expect(page.getByRole("region", { name: "Next 7 days" })).toContainText("waits until you resume");
+    await card(page).getByRole("button", { name: "Hide what goes out next" }).click();
+
+    // Resume asks first, with how many wait.
     await card(page).getByRole("button", { name: "Resume sending" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("2 messages waiting.");
+    await page.getByRole("button", { name: "Stay paused" }).click();
+    expect((await server(page)).paused).not.toBeNull();
+    await card(page).getByRole("button", { name: "Resume sending" }).click();
+    await page.getByRole("button", { name: "Resume", exact: true }).click();
+    await expect(card(page).getByRole("heading", { level: 3 })).toBeFocused();
+
+    // Both for-all buttons ask first, with the number.
+    for (const [name, question] of [["Send all 2", "Send 2 messages?"], ["Don't send any", "Don't send 2 messages?"]]) {
+      await waiting.getByRole("button", { name }).click();
+      await expect(page.getByRole("alertdialog")).toContainText(question);
+      await page.getByRole("button", { name: /^(Not now|Keep them)$/ }).click();
+      await expect(waiting).toContainText("2 messages waiting");
+    }
     await waiting.getByRole("button", { name: "Send now: Before arrival for Nora Field" }).click();
     await expect(waiting).toContainText("1 message waiting");
+    // The keyboard goes to the next row, not to the top of the page.
+    await expect(waiting.getByRole("button", { name: /^Send now/ })).toBeFocused();
     await waiting.getByRole("button", { name: "Don't send any" }).click();
+    await page.getByRole("button", { name: "Don't send 1" }).click();
     await expect(waiting).toHaveCount(0);
     await card(page).getByRole("button", { name: "Stop and use today's emails" }).click();
     await page.getByRole("button", { name: "Stop sending" }).click();
     await expect(card(page)).toContainText("Guest messages are off");
+  });
+
+  test("a second press on Pause does not resume", async ({ page }) => {
+    await open(page, "&state=on");
+    await card(page).getByRole("button", { name: "Pause guest messages" }).dblclick();
+    await expect(card(page)).toContainText("Guest messages are paused");
+    expect((await server(page)).paused).not.toBeNull();
+  });
+
+  test("Start can't be closed away while it is being sent", async ({ page }) => {
+    await open(page, "&hang=start");
+    await card(page).getByRole("button", { name: "Start sending" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Start sending" }).click();
+    await expect(dialog).toContainText("Still trying to start.");
+    await expect(dialog.getByRole("button", { name: "Not now" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Close" })).toHaveCount(0);
+  });
+
+  test("guests are counted by who they are, not by name", async ({ page }) => {
+    await open(page, "&twins=1");
+    await card(page).getByRole("button", { name: "Start sending" }).click();
+    await expect(page.getByRole("dialog")).toContainText("to 3 guests");
+  });
+
+  test("messages about the arrival set to one moment are pointed out; an edited time too", async ({ page }) => {
+    await open(page, "&times=crowded");
+    await messageRow(page, "Before arrival").click();
+    await expect(page.getByTestId("crowded")).toHaveText("At the same time as “Before they fly”, so only one of the two goes.");
+    await expect(page.getByText("don't get it again")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "How long" }).fill("2");
+    await expect(page.getByTestId("crowded")).toHaveCount(0);
+    await expect(page.getByText("Guests who already got it don't get it again at the new time.")).toBeVisible();
+    await page.getByRole("textbox", { name: "How long" }).fill("");
+    await expect(messageRow(page, "Before arrival")).not.toContainText("NaN");
+  });
+
+  test("someone who does not see bookings is told so, and gets no test send", async ({ page }) => {
+    await open(page, "&state=on&desk=no");
+    await expect(card(page)).toContainText("You can't see bookings here.");
+    await expect(card(page).getByRole("button", { name: /goes out next/ })).toHaveCount(0);
+    await messageRow(page, "Before arrival").click();
+    await expect(page.getByRole("button", { name: "Send me a test" })).toHaveCount(0);
+  });
+
+  test("a change that goes back to the usual value still counts who it touches", async ({ page }) => {
+    await open(page);
+    await messageRow(page, "Before arrival").click();
+    await page.getByRole("textbox", { name: "How long" }).fill("5");
+    await saveBar(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(saveBar(page)).toHaveCount(0);
+    await page.getByRole("textbox", { name: "How long" }).fill("3");
+    await expect(page.getByTestId("touched")).toBeVisible();
+  });
+
+  test("an appointment message can be tried too", async ({ page }) => {
+    await open(page);
+    await page.getByRole("tab", { name: "Appointments" }).click();
+    await messageRow(page, "Reminder").click();
+    await page.getByRole("button", { name: "Send me a test" }).click();
+    await expect(page.getByText("Sent to owner@example.com.")).toBeVisible();
   });
 
   test("a message opens: change a time, see who it touches, save", async ({ page }) => {
@@ -81,7 +168,7 @@ test.describe("desktop", () => {
     await page.getByRole("textbox", { name: "How long 2" }).fill("1");
     await expect(saveBar(page)).toContainText("Unsaved changes");
     await expect(page.getByTestId("touched")).toContainText(/Changes what \d+ guests? gets? in the next 7 days\./);
-    await saveBar(page).getByRole("button", { name: "Save messages" }).click();
+    await saveBar(page).getByRole("button", { name: "Save", exact: true }).click();
     await expect(saveBar(page)).toHaveCount(0);
     expect((await server(page)).config.messages.before.times?.map((time) => time.n)).toEqual([3, 1]);
   });
@@ -94,10 +181,10 @@ test.describe("desktop", () => {
     await page.getByRole("button", { name: "Add another time" }).click();
     await page.getByRole("textbox", { name: "How long 3" }).fill("1");
     await expect(saveBar(page)).toContainText("Two times are the same.");
-    await expect(saveBar(page).getByRole("button", { name: "Save messages" })).toBeDisabled();
+    await expect(saveBar(page).getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await page.getByRole("textbox", { name: "How long 3" }).fill("5");
-    await saveBar(page).getByRole("button", { name: "Save messages" }).click();
-    await expect(saveBar(page)).toContainText("Could not save. Try again.");
+    await saveBar(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(saveBar(page)).toContainText("Could not save settings.");
 
     // Leaving the tab asks first.
     await page.getByRole("tab", { name: "Business" }).click();
@@ -106,7 +193,7 @@ test.describe("desktop", () => {
 
     await page.evaluate(() => (window as unknown as { fixture: { otherScreen(): void } }).fixture.otherScreen());
     await expect(page.getByTestId("stale-notifications")).toContainText("Someone else changed these settings.");
-    await expect(saveBar(page).getByRole("button", { name: "Save messages" })).toBeDisabled();
+    await expect(saveBar(page).getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "Discard mine and show theirs" }).click();
     await expect(saveBar(page)).toHaveCount(0);
   });
@@ -130,7 +217,7 @@ test.describe("desktop", () => {
     await expect(order.getByRole("button", { name: "Move Email earlier" })).toBeFocused();
     await expect(order.getByRole("listitem").filter({ hasText: "WhatsApp" })).toContainText("Not set up yet");
     await expect(page.getByRole("switch", { name: "Use WhatsApp" })).toHaveCount(0);
-    await saveBar(page).getByRole("button", { name: "Save messages" }).focus();
+    await saveBar(page).getByRole("button", { name: "Save", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(saveBar(page)).toHaveCount(0);
     const saved = (await server(page)).config;
@@ -151,18 +238,39 @@ test.describe("desktop", () => {
     await expect(order.getByRole("listitem").first()).toContainText("LINE");
   });
 
-  test("today's two emails keep their days here until Start, and saving them changes only those", async ({ page }) => {
+  test("today's two emails keep their days above the messages until Start, on the page's one Save", async ({ page }) => {
     await open(page);
-    const today = page.getByRole("region", { name: "Today's emails" });
+    const today = page.getByRole("region", { name: "Emails that go out today" });
+    const messages = page.getByRole("heading", { name: "Messages", exact: true });
+    expect((await today.boundingBox())!.y).toBeLessThan((await messages.boundingBox())!.y);
+    await expect(page.getByText("These start when you press Start.")).toBeVisible();
+
+    // Unsaved days keep Start waiting; a message and the days save together, with nothing called someone else's.
     await today.getByRole("textbox", { name: "Pre-arrival email" }).fill("5");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(async () => (await server(page)).bookingRules.preArrivalDaysBefore).toBe(5);
-    await expect(messageRow(page, "Before arrival")).toContainText("5 days before arrival, 09:00");
+    await expect(card(page).getByRole("button", { name: "Start sending" })).toBeDisabled();
+    await page.getByRole("switch", { name: "Send Arrival day" }).click();
+    await expect(saveBar(page)).toHaveCount(1);
+    await saveBar(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(saveBar(page)).toHaveCount(0);
+    await expect(page.getByTestId("stale-notifications")).toHaveCount(0);
+    const saved = await server(page);
+    // The message not touched took the new days with it.
+    expect([saved.bookingRules.preArrivalDaysBefore, saved.config.messages.arrive.on, saved.config.messages.before.times?.[0].n]).toEqual([5, false, 5]);
+
     await open(page, "&state=on");
     await expect(today).toHaveCount(0);
     await page.goto("/tests/browser/notifications.html?path=/admin/settings&tab=bookingRules");
     await expect(page.getByRole("heading", { name: "Stay limits" })).toBeVisible();
     await expect(page.getByText("Pre-arrival email")).toHaveCount(0);
+  });
+
+  test("Discard drops the message changes and the days together", async ({ page }) => {
+    await open(page);
+    await page.getByRole("switch", { name: "Send Arrival day" }).click();
+    await page.getByRole("textbox", { name: "Pre-arrival email" }).fill("6");
+    await saveBar(page).getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByRole("switch", { name: "Send Arrival day" })).toBeChecked();
+    await expect(page.getByRole("textbox", { name: "Pre-arrival email" })).toHaveValue("3");
   });
 
   test("an old link to the Email tab opens Notifications; someone who may not change sees no buttons", async ({ page }) => {
@@ -181,18 +289,23 @@ test.describe("desktop", () => {
   test("messages that did not arrive, and what went out on a booking", async ({ page }) => {
     await open(page, "&view=bookings&state=on");
     const contacts = page.getByRole("region", { name: "Contact these guests" });
-    await expect(contacts.getByRole("listitem")).toHaveCount(3);
+    await expect(contacts.getByRole("listitem")).toHaveCount(4);
+    await expect(contacts).toContainText("1 message is stuck and still being tried.");
     await expect(contacts).toContainText("Contact by 4 Jan, 15:00");
     await expect(page.getByRole("alert")).toContainText("Email is not getting through: 3 guests");
     await expect(page.getByRole("region", { name: "Emails that can be sent again" }).getByRole("listitem")).toHaveCount(1);
     await contacts.getByRole("button", { name: "I contacted Sam Porter" }).click();
-    await expect(contacts.getByRole("listitem")).toHaveCount(2);
+    await expect(contacts.getByRole("listitem")).toHaveCount(3);
+    // Their email is not offered again under "Other emails", and the keyboard goes to the next row.
+    await expect(page.getByRole("region", { name: "Emails that can be sent again" })).not.toContainText("Sam Porter");
+    await expect(contacts.getByRole("button", { name: "I contacted Lee Marsh" })).toBeFocused();
 
     await open(page, "&view=sheet&state=on");
     const lists = page.getByRole("region", { name: "Messages" });
     await expect(lists.first()).toContainText("Email did not arrive 4 Jan, 09:00");
     await expect(lists.first()).toContainText("Email sent 3 Jan, 09:00");
     await expect(lists.last()).toContainText("Reminder");
+    await expect(lists.first()).toContainText("Won't be sent: nothing to say to this guest");
   });
 });
 
@@ -205,10 +318,10 @@ test.describe("phone", () => {
     await noSidewaysScroll(page);
     await messageRow(page, "Booking confirmed").tap();
     await messageRow(page, "Before arrival").tap();
-    await page.getByRole("tab", { name: "Its own order" }).tap();
+    await page.getByRole("tab", { name: "Different for this message" }).tap();
     await page.getByRole("button", { name: "Move Email earlier" }).tap();
     // The save bar sits above the tab bar, not under it.
-    await page.getByRole("button", { name: "Save messages" }).tap({ trial: true });
+    await page.getByRole("button", { name: "Save", exact: true }).tap({ trial: true });
     await page.getByText("General rules").tap();
     await noSidewaysScroll(page);
     const small = await page.locator("#settings-panel-notifications").locator("button:visible, input[role=switch]:visible, summary:visible").evaluateAll((elements) =>
@@ -271,12 +384,17 @@ test.describe("screens", () => {
       await view("04-on");
       await card(page).getByRole("button", { name: "Pause guest messages" }).click();
       await expect(page.getByRole("region", { name: "Waiting messages" })).toBeVisible();
-      await view("05-paused-with-waiting-messages");
+      await shot("05-paused-with-waiting-messages");
+      await page.getByRole("button", { name: "Resume sending" }).click();
+      await page.getByRole("button", { name: "Resume", exact: true }).click();
+      await page.getByRole("button", { name: "Don't send any" }).click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      await view("11-question-before-dropping-waiting-messages");
       await open(page);
       await messageRow(page, "Before arrival").click();
       await expect(page.getByTestId("message-preview")).toBeVisible();
       await shot("06-a-message-opened");
-      await page.getByRole("tab", { name: "Its own order" }).click();
+      await page.getByRole("tab", { name: "Different for this message" }).click();
       await page.getByRole("button", { name: "Move Email earlier" }).click();
       await page.getByTestId("result-line").scrollIntoViewIfNeeded();
       await view("07-app-order-and-save-bar");

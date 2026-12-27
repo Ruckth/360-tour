@@ -1,8 +1,6 @@
 import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/guestProfileOptions";
 import {
   APPOINTMENT_MESSAGES,
-  APPS,
-  configFrom,
   MESSAGE_KINDS,
   STAY_MESSAGES,
   type App,
@@ -10,6 +8,7 @@ import {
   type MessageSetting,
   type NotificationConfig,
 } from "convex/shared/notifications/types";
+import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import type { MessageTime, Plan } from "convex/shared/notifications/rules";
 import { staffDateTime } from "@/shared/format/dates";
 
@@ -41,6 +40,7 @@ export function anchorWords(id: MessageId) {
 }
 
 export function timeWords(id: MessageId, time: MessageTime) {
+  if (Number.isNaN(time.n)) return `Set how long ${anchorWords(id)}`;
   if (time.unit === "hour") return `${plural(time.n, "hour")} ${anchorWords(id)}`;
   if (time.n === 0) return `${isAppointment(id) ? "Same day" : "Arrival day"} at ${time.at}`;
   return `${plural(time.n, "day")} ${anchorWords(id)}, ${time.at}`;
@@ -71,8 +71,11 @@ export const appsWords = (every: App[], turn: App[]) =>
 
 const later = (minutes: number) => minutes % 60 === 0 && minutes >= 60 ? plural(minutes / 60, "hour") : plural(minutes, "minute");
 
-/** What happens, in one or two sentences: "WhatsApp first. If it does not arrive in 30 minutes, email." */
-export function resultWords(plan: Plan<App>, config: Pick<NotificationConfig, "allowed" | "waitMinutes">, ready: Ready) {
+/**
+ * What happens, in a sentence or two: "WhatsApp first. If it does not arrive in 30 minutes, email." `tells`: the apps
+ * that report arrival. On the others, only a message that can't be sent moves on.
+ */
+export function resultWords(plan: Plan<App>, config: Pick<NotificationConfig, "allowed" | "waitMinutes" | "ownFirst">, ready: Ready, tells: Ready) {
   const { every, turn } = usedApps(plan, config.allowed, ready);
   if (!every.length && !turn.length) return "No app can be used, so this does not go out.";
   const parts: string[] = [];
@@ -82,28 +85,49 @@ export function resultWords(plan: Plan<App>, config: Pick<NotificationConfig, "a
     if (!rest.length) parts.push(every.length ? `Also ${APP_NAMES[first]}.` : `${APP_NAMES[first]} only.`);
     else {
       const next = rest.map((app) => APP_NAMES[app]).join(", then ");
-      parts.push(`${every.length ? "Also " : ""}${APP_NAMES[first]} first. ${config.waitMinutes ? `If it does not arrive in ${later(config.waitMinutes)}` : "If sending fails"}, ${next}.`);
+      const condition = !tells[first] ? "If it can't be sent" : config.waitMinutes ? `If it does not arrive in ${later(config.waitMinutes)}` : "If sending fails";
+      parts.push(`${every.length ? "Also " : ""}${APP_NAMES[first]} first. ${condition}, ${next}.`);
+      // Only an app a booking can come from: not email.
+      const from = turn.filter((app) => app !== "email");
+      if (config.ownFirst && from.length) parts.push(`A guest who booked from ${from.map((app) => APP_NAMES[app]).join(" or ")} gets it there first.`);
     }
   }
   return parts.join(" ");
+}
+
+/** Minutes before arrival day starts that a time set in days goes; a time in hours counts from the arrival itself. */
+const before = (time: MessageTime) => time.unit === "hour" ? time.n * 60 : time.n * 1440 - Number(time.at?.slice(0, 2)) * 60 - Number(time.at?.slice(3));
+
+/**
+ * Says so when another reminder about the arrival (or this one twice) is set to the same moment, or closer than the
+ * wait between two messages: only one of them goes then.
+ */
+export function crowdedWords(config: NotificationConfig, id: MessageId): string {
+  const reminds = (other: MessageId) => MESSAGE_KINDS[other].kind === "before" && MESSAGE_KINDS[other].anchor !== "end";
+  const own = config.messages[id];
+  if (!own.on || !reminds(id)) return "";
+  const gap = config.gapHours * 60;
+  for (const [index, time] of (own.times ?? []).entries()) {
+    for (const other of isAppointment(id) ? [id] : STAY_MESSAGES.filter(reminds)) {
+      const setting = config.messages[other];
+      if (!setting.on) continue;
+      for (const [at, against] of (setting.times ?? []).entries()) {
+        // Days and hours count from different moments, so they are not compared.
+        if ((other === id && at === index) || time.unit !== against.unit) continue;
+        const apart = Math.abs(before(time) - before(against));
+        if (apart >= gap) continue;
+        return other === id ? `Two of these times are less than ${plural(config.gapHours, "hour")} apart, so only the later one goes.`
+          : `${apart ? `Less than ${plural(config.gapHours, "hour")} from` : "At the same time as"} “${MESSAGE_NAMES[other]}”, so only one of the two goes.`;
+      }
+    }
+  }
+  return "";
 }
 
 export const sameTime = (a: MessageTime, b: MessageTime) => a.n === b.n && a.unit === b.unit && a.at === b.at;
 
 /** Two equal times would send the same message twice, and the server refuses them. */
 export const hasSameTimes = (times: readonly MessageTime[] = []) => times.some((time, i) => times.findIndex((other) => sameTime(other, time)) !== i);
-
-/**
- * What is saved: a message the owner never changed is left out, so it keeps following the resort's own settings
- * until then (the days of the arrival and review emails).
- */
-export function savable(config: NotificationConfig, days: { preArrivalDaysBefore: number; reviewDaysAfter: number }) {
-  const defaults = configFrom(undefined, days).messages, stable = (value: unknown) => JSON.stringify(value, (_key, item: unknown) =>
-    item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-  return { ...config, messages: Object.fromEntries(Object.entries(config.messages).filter(([id, setting]) => stable(setting) !== stable(defaults[id as MessageId]))) };
-}
-
-export const emptyUse = (): Plan<App> => ({ order: [...APPS], use: { whatsapp: "never", email: "never", line: "never" } });
 
 /* ------------------------------------------------------------------------------------------------ */
 /* What went out, or did not. */
@@ -145,6 +169,16 @@ const REASONS: Record<string, string> = {
   refused: "the provider refused it",
 };
 export const reasonWords = (code: string | null | undefined) => code ? REASONS[code] ?? "it did not go out" : "";
+
+/** The same for a message still to come, where the past words would read as if it already happened. */
+const COMING: Record<string, string> = {
+  nothing_to_say: "nothing to say to this guest",
+  after_its_time: "its time has passed",
+  too_late: "too late to be of use",
+  too_close: "booked too close to the time",
+  before_start: "its time is before sending started",
+};
+export const comingWords = (code: string | null) => `Won't be sent: ${code ? COMING[code] ?? reasonWords(code) : "nothing to say to this guest"}`;
 
 const TRY_WORDS = { sending: "sending", sent: "sent", delivered: "arrived", read: "read", failed: "did not arrive", unsure: "not sure it arrived", skipped: "not used" } as const;
 export type TryView = { app: App; at: number; state: keyof typeof TRY_WORDS; code: string | null };

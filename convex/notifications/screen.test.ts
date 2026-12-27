@@ -27,12 +27,12 @@ describe('the days of today’s emails', () => {
 		expect(await queue()).toBe(1);
 	});
 
-	it('a message the owner never changed follows them, so Start says what today’s email would', async () => {
+	it('a save takes the days as they are then for a message the screen left out', async () => {
 		const { admin } = await resort();
 		const others: Partial<ReturnType<typeof config>['messages']> = { ...config().messages };
 		delete others.before;
-		await admin.mutation(owner.save, { expectedRevision: 0, config: { ...config(), messages: others } });
 		await admin.mutation(api.settings.settings.update, { bookingRules: { preArrivalDaysBefore: 6 } });
+		await admin.mutation(owner.save, { expectedRevision: 0, config: { ...config(), messages: others } });
 		expect((await admin.query(owner.get, {})).config.messages.before.times).toEqual([expect.objectContaining({ n: 6 })]);
 	});
 });
@@ -64,10 +64,57 @@ describe('who a change touches', () => {
 		const { admin, book, settings } = await resort({});
 		await book({ status: 'confirmed', checkIn: day(8), checkOut: day(9), nights: 1 });
 		const times = async (draft?: ReturnType<typeof config>) => (await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: firstPage, seenOn: day(0), ...(draft ? { draft } : {}) }))
-			.page.flatMap((row) => 'messages' in row ? row.messages.filter((item) => item.message === 'before').map((item) => item.at) : []);
+			.page.flatMap((row) => 'messages' in row && row.messages ? row.messages.filter((item) => item.message === 'before').map((item) => item.at) : []);
 		expect(await times()).toEqual([at(5, '09:00')]);
 		expect(await times(arrivalDays(2))).toEqual([at(6, '09:00')]);
 		expect(await times(arrivalDays(99))).toEqual([]);
 		expect((await settings()).config.messages.before?.times?.[0].n).toBe(3);
+	});
+});
+
+describe('what the screen is told', () => {
+	it('gives each guest a key that is never their phone or email, one per customer or booking', async () => {
+		const { admin, book, villa } = await resort({});
+		await book({ status: 'confirmed', checkIn: day(8), checkOut: day(9), nights: 1 });
+		await book({ propertyId: await villa('other'), status: 'confirmed', checkIn: day(8), checkOut: day(9), nights: 1 });
+		const rows = (await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: firstPage, seenOn: day(0) })).page;
+		const keys = rows.map((row) => 'person' in row ? row.person : '');
+		expect(new Set(keys).size).toBe(2);
+		for (const key of keys) expect(key).not.toMatch(/@|\+66/);
+	});
+
+	it('counts a draft with the ids its new times would get, keeping those it has', async () => {
+		const { admin, book, settings } = await resort({});
+		await book({ status: 'confirmed', checkIn: day(8), checkOut: day(9), nights: 1 });
+		const draft = (await settings()).config;
+		draft.messages.before!.times = [...draft.messages.before!.times!, { n: 2, unit: 'day', at: '12:00' } as never];
+		const page = (await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: firstPage, seenOn: day(0), draft })).page;
+		expect(page.flatMap((row) => 'messages' in row ? row.messages?.filter((item) => item.message === 'before') ?? [] : [])).toHaveLength(2);
+	});
+
+	it('says whether the person sees bookings, and which apps report arrival', async () => {
+		const { admin } = await resort();
+		const got = await admin.query(owner.get, {});
+		expect([got.desk, got.apps.find((app) => app.id === 'email')?.tells]).toEqual([true, false]);
+	});
+
+	it('does not offer the email again for a message staff told the guest about themselves', async () => {
+		const { admin, book, t } = await resort({});
+		const bookingId = await book({ status: 'confirmed', checkIn: day(8), checkOut: day(9), nights: 1 });
+		const id = await t.run(async (ctx) => {
+			const jobId = await ctx.db.insert('notificationJobs', {
+				key: 'k', message: 'before', audience: 'guest', subjectType: 'stay', subjectId: bookingId, version: 'v', person: 'p', locale: 'en',
+				due: 1, state: 'failed', tries: [], nextAt: 1, contactAt: 1, createdAt: 1,
+			});
+			await ctx.db.insert('guestEmailDeliveries', {
+				kind: 'notification', jobId, message: 'before', sourceId: bookingId, key: 'k', recipient: 'guest@example.com', state: 'failed',
+				attempts: 4, sendKey: 'k', locale: 'en', nextAt: 1, createdAt: 1, audit: [],
+			} as never);
+			return jobId;
+		});
+		const offered = () => admin.query(api.bookings.guestEmailDelivery.failed, { seenOn: day(0) });
+		expect(await offered()).toHaveLength(1);
+		await admin.mutation(desk.contacted, { id });
+		expect(await offered()).toHaveLength(0);
 	});
 });

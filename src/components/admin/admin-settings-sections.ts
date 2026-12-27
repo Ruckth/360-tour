@@ -117,8 +117,8 @@ export const SECTIONS: Record<
     }),
   },
   email: {
-    title: "Email",
-    description: "Resort-wide sender identity, guest emails and staff alerts",
+    title: "Notifications",
+    description: "What guests are sent, when, and on which app.",
     fields: () => [
       ...TODAYS_EMAIL_FIELDS,
       {
