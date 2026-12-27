@@ -40,13 +40,13 @@ Stock › Low stock and Today's low-stock number read the reorder points marked 
 
 ## Filling the report rows
 
-Marketing's reports and Staff pay › Month read stored rows made from the bills, stays and visits. After the deploy that adds them, or one that raises `REPORT_RULES`, run once:
+Marketing's reports, Profitability and Staff pay › Month read stored rows made from the bills, stays and visits. After the deploy that adds some of them, or one that raises `REPORT_RULES` or `PROFIT_RULES`, run once:
 
 ```bash
 bun run convex run --prod marketing/reportRows:fill '{}'
 ```
 
-It goes through everything in batches of 25, schedules its own next batch, and is safe while people work and safe to run again (about a minute for 4,000 receipts on a local backend). Until it has finished, both pages say their figures are being prepared and show none. If nobody runs it, the nightly check starts it by itself. When it is done, `reportState` has `filledAt`; a sale it could not make is a row with `failed` in `reportGaps` and is named on the report.
+It goes through everything in batches of 25, schedules its own next batch, and is safe while people work and safe to run again (about a minute for 4,000 receipts on a local backend). Until it has finished, the reports whose rows it adds or changes say their figures are being prepared and show none; the others go on as before. If nobody runs it, the nightly check starts it by itself. When it is done, `reportState` has `filledAt`; a sale it could not make is a row with `failed` in `reportGaps` and is named on the report.
 
 ## Imported staff names
 

@@ -9,8 +9,8 @@
  * A field where somebody can type, or a fingerprint of what was typed, is not on this list: it is in the
  * rule's `text`. What is left cannot hold a guest's words: the server writes it (ids, codes, hashes,
  * amounts, dates), or it names staff, a partner, a supplier or the resort's own products and wording.
- * reportSales and commissionGaps are not looked at: they are copies, made again from their bill, stay or visit in the
- * same mutation that changes it, so its new words replace the old ones there too (auth/private/reportSources).
+ * reportSales, commissionGaps, profitLines and customerSpaHistory are not looked at: they are copies, made again from their
+ * bill, stay, visit or customer in the same mutation that changes it, so its new words replace the old ones there too (auth/private/reportSources).
  * convex/reportErase.test.ts holds that.
  * Rows that are dropped are not listed: nothing of them is kept. A field that is neither here nor in
  * visits/private/erasure/rules fails tests/unit/customer-erasure-fields.test.ts.
@@ -185,7 +185,9 @@ export const KEPT: Record<string, string> = {
   whatsappTemplateCache: 'businessAccountId templates[].name templates[].language templates[].text',
   staffChannelInbound: 'providerKey accountAddress',
   chatStaticSuggestionInteractions: 'suggestionKey',
-  serviceProfitViews: 'owner from to scope assemblyKey',
+  profitLines: 'day line.id line.ref line.service line.serviceId line.source',
+  customerSpaHistory: 'name days[].day lastDay',
+  serviceProfitViews: 'owner from to scope',
   serviceCostSchedules: 'from actor',
   serviceFinanceMonths: 'month actor',
   marketingAffiliates: 'name slug contactEmail propertySlugs[] startsOn endsOn updatedByEmail partnerType contactPhone lineId',

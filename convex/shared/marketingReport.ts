@@ -180,12 +180,17 @@ export const storedSaleValidator = reportSale.omit('id', 'createdDay', 'coupon',
 });
 export type StoredSale = Infer<typeof storedSaleValidator>;
 
-/** A bill, stay or visit; a changed row whose bill is still to be looked up; or a stay with everything on it. */
+/** What report rows are made from: a bill, stay or visit, and the customer whose visits a history adds up. */
+export const reportSource = v.union(v.id('orders'), v.id('bookings'), v.id('appointments'), v.id('customers'));
+/** One of them; a changed row whose bill is still to be looked up; or a stay with everything on it. */
 export const reportGapSource = v.union(
-  v.object({ id: v.union(v.id('orders'), v.id('bookings'), v.id('appointments')) }),
+  v.object({ id: reportSource }),
   v.object({ row: v.string() }),
   v.object({ villa: v.id('bookings') })
 );
+
+/** How far the nightly turn through the older records is. */
+export const olderRecordsPlace = v.object({ table: v.union(v.literal('orders'), v.literal('bookings'), v.literal('appointments')), after: v.number() });
 
 /** Whether the figures are complete, for the note beside them. Titles only for people who may see which sale it is. */
 export const reportHealthValidator = v.object({

@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { readRangeWithinBudget, readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { lineNet, lineVatBase } from '../../shared/orderMath';
+import type { ReportDoc } from '../../shared/reportSources';
 import { serviceReceiptShares } from '../../shared/serviceVat';
 
 export function profitReceiptReader(ctx: QueryCtx) {
@@ -26,7 +27,7 @@ export function profitReceiptReader(ctx: QueryCtx) {
     }
     return table.get(line._id) ?? 0;
   }
-  async function visitTax(visit: Doc<'appointments'>) {
+  async function visitTax(visit: ReportDoc<'appointments'>) {
     if (visit.receiptVatShare !== undefined) return visit.receiptVatShare;
     if (!visit.paidBy || !visit.amountPaid) return null;
     const direct = await readRangeWithinBudget(

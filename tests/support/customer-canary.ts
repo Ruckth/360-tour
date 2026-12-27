@@ -4,10 +4,9 @@ import { convexToJson, type Value } from 'convex/values';
 import type { Doc, Id } from '../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../convex/_generated/server';
 import { remakeSource } from '../../convex/marketing/private/reportRows';
-import { SaleNotMade } from '../../convex/marketing/private/saleRows';
 import schema from '../../convex/schema';
 import type { CustomerPermission } from '../../convex/shared/customerPermissions';
-import { REPORT_RULES } from '../../convex/shared/reportSources';
+import { PROFIT_RULES, REPORT_RULES } from '../../convex/shared/reportSources';
 import { resortTodayIso } from '../../convex/shared/time';
 import { PRESET_ACTIVITIES, PRESET_FORMS } from '../../convex/shared/visitActivities';
 import { voucherCodeMask } from '../../convex/shared/voucherCode';
@@ -164,7 +163,7 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     ids._storage = await (ctx.storage as unknown as { store: (blob: Blob) => Promise<string> }).store(new Blob(['x']));
     ids.conversations = await db.insert('conversations', { channel: 'web', visitorName: CANARY.name, visitorEmail: CANARY.email, visitorPhone: CANARY.phone, adminSearchText: `${CANARY.name} ${CANARY.phone}`, lastSeenAt: Date.now(), latestMessageAt: Date.now(), adminSortAt: Date.now(), messageCount: 2, inboxState: 'needs_staff', createdAt: Date.now() });
     // Rows point at each other, so what fails for a row that isn't there yet is tried again.
-    let open = TABLES.filter(table => !/^(staffGrants|conversations|customers|bookings|appointments|orders|orderLines|branches|properties|siteSettings|commerceSettings|notificationSettings|reportSales|commissionGaps|reportState)$/.test(table));
+    let open = TABLES.filter(table => !/^(staffGrants|conversations|customers|bookings|appointments|orders|orderLines|branches|properties|siteSettings|commerceSettings|notificationSettings|reportSales|commissionGaps|profitLines|customerSpaHistory|reportState)$/.test(table));
     for (let pass = 0; pass < 6 && open.length; pass++) {
       const later: string[] = [];
       for (const table of open) {
@@ -276,11 +275,8 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
   });
   // The rows the reports read are only ever made from the records above, so they are made here in the same way.
   await t.run(async ctx => {
-    await ctx.db.insert('reportState', { rules: REPORT_RULES, filledAt: 0 });
-    for (const table of ['orders', 'bookings', 'appointments'] as const) for (const { _id } of await ctx.db.query(table).collect()) {
-      // One with money and no payment row is no sale the reports can place.
-      try { await remakeSource(ctx, _id); } catch (error) { if (!(error instanceof SaleNotMade)) throw error; }
-    }
+    await ctx.db.insert('reportState', { rules: REPORT_RULES, profitRules: PROFIT_RULES, filledAt: 0 });
+    for (const table of ['orders', 'bookings', 'appointments'] as const) for (const { _id } of await ctx.db.query(table).collect()) await remakeSource(ctx, _id);
   });
   let count = 0;
   /** Someone with a list of their own, who also holds every Stock role and a Marketing role: what a list closes stays closed. */
@@ -421,6 +417,7 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
   'notifications/admin:forSubject': ids => [{ subjectType: 'stay', subjectId: ids.bookings }],
   'bookings/bookings:getById': ids => [{ id: ids.bookings }, { id: ids.pastStay }],
   'marketing/queries:getCoupon': ids => [{ couponId: ids.coupons }],
+  'marketing/profitability:report': () => ([undefined, 'revenue', 'ltv'] as const).map(metric => ({ from: '2026-12-01', to: '2026-12-31', overview: { join: 'and', rules: [] }, additional: { join: 'and', rules: [] }, search: '', category: '', descending: true, page: 0, ...(metric ? { metric } : {}) })),
   'marketing/profitability:suggestCustomers': ids => [{ appointmentId: ids.unlinkedVisit }],
   'pos/customerHistory:customerTransactionPayments': ids => [['stay', ids.bookings], ['stay', ids.pastStay], ['visit', ids.appointments], ['receipt', ids.paidOrder], ['bill', ids.orders]].map(([kind, id]) => ({ customerId: ids.customers, kind, id })),
   'pos/customerMoney:payments': ids => [['stay', ids.bookings], ['stay', ids.pastStay], ['visit', ids.appointments], ['receipt', ids.paidOrder], ['bill', ids.orders]].map(([kind, id]) => ({ customerId: ids.customers, kind, id })),

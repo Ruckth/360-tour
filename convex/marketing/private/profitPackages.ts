@@ -1,17 +1,18 @@
-import type { Doc, Id } from '../../_generated/dataModel';
+import type { Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../auth/model';
 import { readBudget, readRangeWithinBudget, ReadBudgetExceeded } from '../../lib/readBudget';
-import { profitReceiptReader } from '../../pos/model';
 import { apportionMoney } from '../../shared/commerce/allocation';
 import { incrementalShare } from '../../shared/commerce/returns';
 import { includedServiceVat } from '../../shared/serviceVat';
 import { refuse } from '../../shared/refuse';
+import type { ReportDoc } from '../../shared/reportSources';
+import type { profitReceiptReader } from './profitReceipt';
 
 type UseId = Id<'sessionUses'>;
-type Event = { id: string; at: number; revenue: number; kind: 'Refund' | 'Settlement' };
+export type ProfitEvent = { id: string; at: number; revenue: number; kind: 'Refund' | 'Settlement' };
 export async function packageTimeline(
   ctx: QueryCtx,
-  visit: Doc<'appointments'>,
+  visit: ReportDoc<'appointments'>,
   receipts: ReturnType<typeof profitReceiptReader>,
 ) {
   if (!visit.coverage && !visit.restoredCoverageAt && !(visit.attendeeId && visit.financialRevision)) return null;
@@ -76,7 +77,7 @@ export async function packageTimeline(
     entries.push({ id, createdAt: use.createdAt, creation: use._creationTime, revenue, restoredAt });
   }
   entries.sort((a, b) => a.createdAt - b.createdAt || a.creation - b.creation || a.id.localeCompare(b.id));
-  const events: Event[] = [];
+  const events: ProfitEvent[] = [];
   for (const [i, item] of entries.entries()) {
     if (i > 0)
       events.push({

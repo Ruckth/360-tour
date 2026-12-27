@@ -71,6 +71,7 @@ const ROWS = table(`
   marketing/invites:forCustomer                             $     -     -     -
   marketing/invites:listInviters                            N     N     -     -
   marketing/profitability:findCustomers                     NE    -     -     -
+  marketing/profitability:report                            N$    -     $     $
   marketing/profitability:suggestCustomers                  NE    -     -     -
   marketing/program:current                                 N$    -     N$    N$
   marketing/queries:catalog                                 $     $     $     $
@@ -283,7 +284,7 @@ const RECORDS = `
   bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
   bookings/transferChecks:queue services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
   pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
-  marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport
+  marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report
   messaging/adminChat:getSessionDetail messaging/adminChat:listSessions messaging/adminChat:listTranscriptMessages messaging/leads:exportRows messaging/leads:list
   pos/guestAccount:linkStatus`.trim().split(/\s+/);
 
@@ -303,7 +304,6 @@ const NOT_ASKED: Record<string, string> = {
     bookings/bookings:confirmProposal bookings/bookings:create bookings/bookings:resumeGuestBooking pos/guestPay:cancelOpenAttempt pos/guestPay:markTransferSent pos/guestPay:startTransfer`,
   'a guest paying online, which is not set up here': 'bookings/payments/stripe:createCheckout services/payments/stripe:createCheckout pos/guestPay:startGateway',
   'anyone on the website, about a coupon and a villa': 'marketing/public:previewCoupon',
-  'the server\'s own report job, by a key made for that one run': 'marketing/profitViews:sourceBatch',
   // Own pay only, no customer in it (convex/visitPagePay.test.ts): needs staff pay on and a login linked to a team record.
   'a team member about their own pay': 'services/pay/me:summary services/pay/me:lines',
   // Refused here for what was typed, after the check of who asks.
