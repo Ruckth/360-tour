@@ -1,3 +1,4 @@
+import { GUIDE_LIST } from "./list";
 import type { Guide, Target } from "./types";
 
 const COUNT = "Commerce.stock.count";
@@ -15,13 +16,13 @@ const sent: Target = { role: "text", name: { msg: `${COUNT}.states.review` } };
 
 export const stockCount: Guide = {
   id: "stock.count",
-  title: { en: "Count stock", th: "นับสต็อก" },
-  use: "Counting what is on the shelf in an open count round, typing 0, finding an item, sending the count for review.",
+  title: GUIDE_LIST["stock.count"].title,
+  use: "type in a stock count and send it for review",
   words: "stocktake count sheet shelf นับของ เช็คสต็อก",
   who: { en: "The owner, or anyone with the Receiver or Stock lead role, once a count has started", th: "เจ้าของ หรือคนที่มีสิทธิ์ Receiver หรือ Stock lead เมื่อมีรอบนับที่เริ่มแล้ว" },
   scene: "stock-count",
   screens: ["phone", "computer"],
-  page: { href: "/admin/stock/counts", enter: { role: "link", name: { msg: `${COUNT}.scope.branch` }, starts: true }, there: countOf("Spa robe · White / M") },
+  page: { href: GUIDE_LIST["stock.count"].page, enter: { role: "link", name: { msg: `${COUNT}.scope.branch` }, starts: true }, there: countOf("Spa robe · White / M") },
   steps: [
     {
       id: "enter",

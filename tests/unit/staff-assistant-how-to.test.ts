@@ -19,7 +19,8 @@ describe("the tool", () => {
   it("offers every guide by its `use` line, and only what the person may open", () => {
     expect(values()).toEqual([...guides.map(({ id }) => id), "none"]);
     const description = JSON.stringify(howToFor(owner)!.def.function.parameters);
-    for (const { id, use } of guides) expect(description).toContain(JSON.stringify(`${id}: ${use}`).slice(1, -1));
+    expect(description).toContain("stock.write_off (balances): broken, lost or expired items");
+    for (const { use } of guides) expect(description).toContain(JSON.stringify(`): ${use}`).slice(1, -1));
     expect(values(person("cashier"))).toEqual(["none"]);
     expect(values(person("cashier"), "page")).toEqual(["checkout", "guest-transfers"]);
     expect(values(person("manager"), "page")).not.toContain("team");
@@ -34,12 +35,12 @@ describe("the tool", () => {
     expect(stillShown(owner, { guide: "stock.count" })).toBeNull();
   });
 
-  // Every message pays for these characters. A guide adds its ID twice and its `use` line; keep those lines short.
+  // Every message pays for these characters. A guide adds its ID twice, its page and its `use` line, about 25 tokens.
   it("stays small: 1,500 characters with the prompt's lines, and each guide's own line", () => {
     const size = (some: Guide[]) => JSON.stringify(howToFor(owner, some)!.def.function).length;
     const prompt = staffAssistantSystemPrompt([], 0, true).length - staffAssistantSystemPrompt([], 0).length;
     expect(size([]) + prompt).toBeLessThanOrEqual(1_500);
-    expect(size(guides) + prompt).toBeLessThanOrEqual(1_500 + guides.length * 180);
+    expect(size(guides) + prompt).toBeLessThanOrEqual(1_500 + guides.length * 130);
   });
 });
 
