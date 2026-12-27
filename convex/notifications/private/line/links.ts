@@ -18,6 +18,7 @@ import { normalizeEmail } from '../../../shared/validation';
 import { runtimeEnv } from '../../../lib/env';
 import { settingsRow } from '../settingsRow';
 import { newCode } from '../staff/links';
+import { customerIdSet } from '../../../pos/model';
 import { recordStop, stopOf } from '../stops';
 
 type Read = Pick<QueryCtx, 'db'>;
@@ -32,12 +33,22 @@ export async function contactMark(subjectId: string, { guestPhone, guestEmail, c
 
 /**
  * Whether the booking is still that person's: the phone or the email is the same as when marked, and the
- * customer is not another one. A new name, or a field that was empty then, ends nothing.
+ * customer is not another one (a profile merged into theirs is them). A new name, or a field that was empty
+ * then, ends nothing.
  */
-export async function sameContact(mark: string, record: Contact & { _id: string }): Promise<boolean> {
+export async function sameContact(ctx: Read, mark: string, record: Contact & { _id: string }): Promise<boolean> {
 	const [phone, email, customer] = mark.split(':'), [nowPhone, nowEmail, nowCustomer] = (await contactMark(record._id, record)).split(':');
-	if (customer && nowCustomer && customer !== nowCustomer) return false;
+	if (customer && nowCustomer && customer !== nowCustomer && !await mergedFrom(ctx, record, customer)) return false;
 	return Boolean(phone && phone === nowPhone || email && email === nowEmail);
+}
+
+/** Whether the marked customer is a profile that has since been merged into the record's one. */
+async function mergedFrom(ctx: Read, record: Contact & { _id: string }, marked: string) {
+	const id = ctx.db.normalizeId('customers', record.customerId ?? record.attendeeId ?? '');
+	for (const other of id ? await customerIdSet(ctx, id) : []) {
+		if ((await contactMark(record._id, { guestPhone: '', customerId: other })).split(':')[2] === marked) return true;
+	}
+	return false;
 }
 
 const FIELDS = ['guestPhone', 'guestEmail'] as const;
@@ -72,7 +83,7 @@ export async function contactChangedSince(ctx: Read, record: Doc<'bookings'> | D
 	}
 	const then: Contact = { ...record, ...(customer ? { customerId: customer.customerId } : {}) };
 	for (const field of FIELDS) if (field in before) then[field] = before[field] ?? '';
-	return !await sameContact(await contactMark(record._id, then), record);
+	return !await sameContact(ctx, await contactMark(record._id, then), record);
 }
 
 /** Whether this account can both push and hear: its token and the secret of its webhook. */
@@ -111,7 +122,7 @@ export async function createGuestCode(ctx: MutationCtx, stay: Doc<'bookings'>, l
 export type Redeemed = { text: string; moved?: { to: string; accountId?: string; text: string } };
 
 /** The LINE a stay's messages went to until now: the linked one, else the chat it was booked in. */
-async function holderOf(ctx: Read, stay: Doc<'bookings'>) {
+export async function holderOf(ctx: Read, stay: Doc<'bookings'>) {
 	const link = await bookingLink(ctx, stay._id);
 	if (link) return { lineUserId: link.lineUserId, accountId: link.accountId, yes: link.linkedAt, locale: link.locale };
 	const chat = stay.source === 'line' && stay.chatSessionId ? await ctx.db.get(stay.chatSessionId) : null;
@@ -136,7 +147,7 @@ export async function redeemGuestCode(ctx: MutationCtx, code: string, chat: { li
 	if (row?.purpose !== 'guest_link') return null;
 	const words = LINE_ANSWERS[row.locale ?? 'en'];
 	const id = ctx.db.normalizeId('bookings', row.ownerId), stay = id ? await ctx.db.get(id) : null;
-	if (row.usedAt !== undefined || row.expiresAt <= now || !stay || stay.status === 'cancelled' || !await sameContact(row.contact ?? '', stay)) return { text: words.refused };
+	if (row.usedAt !== undefined || row.expiresAt <= now || !stay || stay.status === 'cancelled' || !await sameContact(ctx, row.contact ?? '', stay)) return { text: words.refused };
 	await ctx.db.patch(row._id, { usedAt: now });
 	if (!await messagesGo(ctx, stay)) return { text: words.off };
 	const holder = await holderOf(ctx, stay);
@@ -220,10 +231,13 @@ export async function lineStop(ctx: MutationCtx, message: { text?: string; lineU
 	return { reply: LINE_ANSWERS[said.language ?? guest.locale ?? 'en'].stopped };
 }
 
-/** They blocked our account: LINE ends, until they link again or book in the chat again. */
+/**
+ * They blocked our account: LINE ends, until they link again or book in the chat again. Noted also before the
+ * owner has saved any settings, so that a block made then still counts once sending starts.
+ */
 export async function lineBlocked(ctx: MutationCtx, { lineUserId, accountId, at }: { lineUserId: string; accountId?: string; at: number }) {
-	if (!await settingsRow(ctx)) return;
-	const chats = accountId ? await ctx.db.query('conversations')
-		.withIndex('by_channel_and_channelAccountId_and_channelRecipientId', (q) => q.eq('channel', 'line').eq('channelAccountId', accountId).eq('channelRecipientId', lineUserId)).take(5) : [];
+	// Also a chat that was saved without the account's id.
+	const chats = (await Promise.all([...new Set([accountId, undefined])].map((account) => ctx.db.query('conversations')
+		.withIndex('by_channel_and_channelAccountId_and_channelRecipientId', (q) => q.eq('channel', 'line').eq('channelAccountId', account).eq('channelRecipientId', lineUserId)).take(5)))).flat();
 	if (await lineGuest(ctx, lineUserId, chats.map((chat) => chat._id), at)) await recordStop(ctx, 'line', lineUserId, at, 'asked');
 }

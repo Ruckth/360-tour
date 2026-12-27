@@ -24,6 +24,7 @@ import { previewContent, sampleEmail } from './private/sample';
 import { settingsRow } from './private/settingsRow';
 import { goesAt } from './private/subjects';
 import { stayLine } from './private/line/guest';
+import { bookingLink, guestLineAllowed } from './private/line/links';
 import { isLeftOut, isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
 /**
@@ -84,6 +85,8 @@ const jobView = (job: Doc<'notificationJobs'>) => ({
 });
 
 async function lineEnded(ctx: QueryCtx, stay: Doc<'bookings'>) {
+	// Only where LINE was on: a guest linked it, or the booking's chat gets messages there now.
+	if (!await bookingLink(ctx, stay._id) && !await guestLineAllowed(ctx)) return null;
 	const line = await stayLine(ctx, stay);
 	return !line.ok && line.code === 'guest_changed' ? 'contact_changed' as const : null;
 }

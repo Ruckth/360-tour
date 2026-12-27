@@ -13,7 +13,7 @@ export async function stayByCapability(ctx: QueryCtx, given: GuestCapability, no
 	if ('token' in given) {
 		const open = await readTripLink(ctx, given.token, now);
 		// A link made for another contact than the stay has now may be in somebody else's hands.
-		return open?.access === 'trip' && await isForContact(open.grant, open.booking) ? { stay: open.booking, since: open.grant.issuedAt } : null;
+		return open?.access === 'trip' && await isForContact(ctx, open.grant, open.booking) ? { stay: open.booking, since: open.grant.issuedAt } : null;
 	}
 	const id: Id<'bookings'> | null = ctx.db.normalizeId('bookings', given.bookingId);
 	const stay = id ? await ctx.db.get(id) : null;

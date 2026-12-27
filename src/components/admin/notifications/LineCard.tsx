@@ -32,6 +32,7 @@ function words(setup: Setup, state: NotificationState): [string, string] {
   if (setup.missing === "line_id") return ["Not set up yet.", "Add the resort’s LINE ID under Settings › Business profile."];
   if (!state.config.allowed.line) return ["Set up, turned off.", "Switch LINE on under General rules."];
   if (!state.on) return ["Ready.", "Guests can ask for it once sending starts."];
+  if (state.paused) return ["Paused.", "Nothing goes out until you resume."];
   if (!setup.allowed) return ["Ready.", "No guest message uses LINE yet."];
   return ["On.", "Guests can get booking messages on LINE."];
 }

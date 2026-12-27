@@ -8,7 +8,7 @@ import { sameGuest } from '../../../shared/notifications/appointment';
 import { flightAnswer, freshFor } from '../../../shared/notifications/flightAnswer';
 import type { MessageAbout } from '../../../shared/notifications/types';
 import { settingsRow } from '../settingsRow';
-import { bookingLink } from './links';
+import { holderOf } from './links';
 
 /** Bookings of one chat looked at, and messages of one booking. */
 const RECENT = 20;
@@ -18,25 +18,29 @@ type Subject = { subjectType: 'stay' | 'appointment'; subjectId: string };
 
 /** The stays and appointments whose messages go to this chat: linked with a code, or booked in it. */
 async function bookingsOf(ctx: MutationCtx, { lineUserId, sessionId }: Chat): Promise<Subject[]> {
-	const elsewhere = async (bookingId: string) => (await bookingLink(ctx, bookingId) ?? { lineUserId }).lineUserId !== lineUserId;
-	const found: Subject[] = [];
+	const elsewhere = async (stay: Doc<'bookings'>) => (await holderOf(ctx, stay) ?? { lineUserId }).lineUserId !== lineUserId;
+	const found = new Map<string, Subject>();
 	const stayOwn = (appointment: Doc<'appointments'>, stay: Doc<'bookings'>) => sameGuest(appointment, { guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, attendeeId: stay.customerId });
+	const add = (subjectType: Subject['subjectType'], subjectId: string) => found.set(subjectId, { subjectType, subjectId });
+	/** A stay, and the appointments on it that are that guest's own: their messages go where the stay's go. */
+	const addStay = async (stay: Doc<'bookings'>) => {
+		if (found.has(stay._id) || await elsewhere(stay)) return;
+		add('stay', stay._id);
+		const appointments = await ctx.db.query('appointments').withIndex('by_booking', (q) => q.eq('bookingId', stay._id)).order('desc').take(RECENT);
+		for (const appointment of appointments) if (stayOwn(appointment, stay)) add('appointment', appointment._id);
+	};
 	const links = await ctx.db.query('lineLinks').withIndex('by_lineUserId', (q) => q.eq('lineUserId', lineUserId).eq('endedAt', undefined)).order('desc').take(RECENT);
 	for (const link of links) {
 		const id = link.ownerType === 'booking' ? ctx.db.normalizeId('bookings', link.ownerId) : null, stay = id ? await ctx.db.get(id) : null;
-		if (!stay) continue;
-		found.push({ subjectType: 'stay', subjectId: stay._id });
-		const appointments = await ctx.db.query('appointments').withIndex('by_booking', (q) => q.eq('bookingId', stay._id)).order('desc').take(RECENT);
-		for (const appointment of appointments) if (stayOwn(appointment, stay)) found.push({ subjectType: 'appointment', subjectId: appointment._id });
+		if (stay) await addStay(stay);
 	}
-	const stays = await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(RECENT);
-	for (const stay of stays) if (!await elsewhere(stay._id)) found.push({ subjectType: 'stay', subjectId: stay._id });
+	for (const stay of await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(RECENT)) await addStay(stay);
 	const appointments = await ctx.db.query('appointments').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(RECENT);
 	for (const appointment of appointments) {
 		const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
-		if (!stay || !stayOwn(appointment, stay) || !await elsewhere(stay._id)) found.push({ subjectType: 'appointment', subjectId: appointment._id });
+		if (!stay || !stayOwn(appointment, stay) || !await elsewhere(stay)) add('appointment', appointment._id);
 	}
-	return found;
+	return [...found.values()];
 }
 
 /**

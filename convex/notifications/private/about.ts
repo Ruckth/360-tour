@@ -36,7 +36,7 @@ export type About = {
 /** The stay's My trip link for this message: a new one once the guest's contact changed since. Null when those links are off or closed. */
 async function tripLink(ctx: MutationCtx, job: Job, stay: Doc<'bookings'>, locale: MessageLanguage, now: number): Promise<Link> {
 	const grant = job.tripGrantId && job.tripLink ? await ctx.db.get(job.tripGrantId) : null;
-	if (grant && grant.revokedAt === undefined && await isForContact(grant, stay)) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
+	if (grant && grant.revokedAt === undefined && await isForContact(ctx, grant, stay)) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
 	const base = guestSiteBase();
 	const issued = base ? await issueTripLink(ctx, { bookingId: stay._id, scope: 'trip_view', actor: `system:message:${job.message}`, replace: false }, now) : null;
 	return { tripGrantId: issued?.grantId, tripLink: base && issued ? tripLinkUrl(base, locale, issued.token) : undefined };

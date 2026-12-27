@@ -80,6 +80,12 @@ async function eraseRow(ctx: MutationCtx, subject: Subject, job: Job, table: Tab
   if ((await whose(ctx, subject, table, row)).is === 'theirs') {
     // Read off the link before it goes: the LINE id is not kept among the stops either.
     if (table === 'lineLinks') await forgetLine(ctx, (row as unknown as Doc<'lineLinks'>).lineUserId, row._id);
+    // Nor that of a chat they booked in which names no customer; one that does is closed with the customer's chats.
+    if (table === 'bookings' || table === 'appointments') {
+      const { chatSessionId } = row as unknown as Doc<'bookings'>;
+      const chat = chatSessionId ? await ctx.db.get(chatSessionId) : null;
+      if (chat?.channel === 'line' && chat.channelRecipientId && !chat.customerId) await forgetLine(ctx, chat.channelRecipientId);
+    }
     const changed = await eraseOwn(ctx, subject, table, row, () => decidedOn(ctx, subject, job, table, row));
     const left = again && ruleOf(table).contacts && !ruleOf(table).channel ? await rowOf(ctx, subject, table, row._id) : null;
     const doubt = left && await lookAt(ctx, subject, table, left);

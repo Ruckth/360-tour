@@ -341,6 +341,12 @@ test.describe("LINE", () => {
     await expect(line(page)).toContainText("On.");
   });
 
+  test("says it is paused instead of on while everything is paused", async ({ page }) => {
+    await open(page, "&state=paused&line=on");
+    await expect(line(page)).toContainText("Paused. Nothing goes out until you resume.");
+    await expect(line(page)).not.toContainText("On.");
+  });
+
   test("a booking says when its LINE updates ended", async ({ page }) => {
     await open(page, "&view=sheet&state=on&ended=1");
     await expect(page.getByRole("region", { name: "Messages" }).first()).toContainText("LINE updates ended: the contact changed.");

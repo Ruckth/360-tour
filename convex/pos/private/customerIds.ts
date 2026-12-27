@@ -11,7 +11,7 @@ import { refuse } from '../../shared/refuse';
 export const CUSTOMER_ID_LIMIT = 150;
 
 /** The profile this one was merged into, at the end of every merge; itself when it wasn't. */
-export async function keptProfile(ctx: QueryCtx, customerId: Id<'customers'>): Promise<Doc<'customers'> | null> {
+export async function keptProfile(ctx: Pick<QueryCtx, 'db'>, customerId: Id<'customers'>): Promise<Doc<'customers'> | null> {
 	let customer = await ctx.db.get(customerId);
 	for (let step = 0; customer?.mergedInto; step++) {
 		if (step >= CUSTOMER_ID_LIMIT) refuse('too_many_profiles', 'This customer has too many merged profiles to open safely. Contact support.');
@@ -23,7 +23,7 @@ export async function keptProfile(ctx: QueryCtx, customerId: Id<'customers'>): P
 /**
  * The kept profile first, then every profile merged into it; empty when the profile doesn't exist.
  */
-export async function customerProfiles(ctx: QueryCtx, customerId: Id<'customers'>): Promise<Doc<'customers'>[]> {
+export async function customerProfiles(ctx: Pick<QueryCtx, 'db'>, customerId: Id<'customers'>): Promise<Doc<'customers'>[]> {
 	const kept = await keptProfile(ctx, customerId);
 	if (!kept) return [];
 	const profiles = new Map([[kept._id, kept]]);
@@ -39,6 +39,6 @@ export async function customerProfiles(ctx: QueryCtx, customerId: Id<'customers'
  * Visit records keep the id they were written with, so every read of them goes through this. An id of a
  * merged profile gives the same set as the kept one. Empty when the profile doesn't exist.
  */
-export async function customerIdSet(ctx: QueryCtx, customerId: Id<'customers'>): Promise<Id<'customers'>[]> {
+export async function customerIdSet(ctx: Pick<QueryCtx, 'db'>, customerId: Id<'customers'>): Promise<Id<'customers'>[]> {
 	return (await customerProfiles(ctx, customerId)).map(profile => profile._id);
 }

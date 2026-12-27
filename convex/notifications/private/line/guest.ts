@@ -41,7 +41,7 @@ async function chatLine(ctx: Read, record: Record): Promise<GuestLine> {
 export async function stayLine(ctx: Read, stay: Stay): Promise<GuestLine> {
 	const link = await bookingLink(ctx, stay._id);
 	if (!link) return await chatLine(ctx, stay);
-	if (!await sameContact(link.contact ?? '', stay)) return no('guest_changed');
+	if (!await sameContact(ctx, link.contact ?? '', stay)) return no('guest_changed');
 	return await open(ctx, link.lineUserId, link.accountId, link.linkedAt);
 }
 

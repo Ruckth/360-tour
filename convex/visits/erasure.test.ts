@@ -372,6 +372,15 @@ describe('erasing one of two people who share something', () => {
     expect((await at.t.run(ctx => ctx.db.query('notificationStops').collect())).map(stop => stop.address)).toEqual(['Ushared', 'Uothers']);
   });
 
+  it('forgets a block noted for the chat a booking was made in, also when that chat names no customer', async () => {
+    const at = await pair();
+    const chatSessionId = await at.insert('conversations', { customerId: undefined, channel: 'line', channelRecipientId: 'Uchatonly' });
+    await at.insert('bookings', { customerId: at.zelda, stayStatus: 'checked_out', source: 'line', chatSessionId });
+    await at.t.run(async ctx => { await ctx.db.insert('notificationStops', { app: 'line', address: 'Uchatonly', at: 1, why: 'asked' }); });
+    await at.erase();
+    expect(await at.t.run(ctx => ctx.db.query('notificationStops').collect())).toEqual([]);
+  });
+
   it('the same email on two people: that it came back still counts for the other one', async () => {
     const at = await pair({ email: true });
     const stop = await at.insert('notificationStops', { app: 'email', address: ZELDA.email, at: 1, why: 'returned' });
