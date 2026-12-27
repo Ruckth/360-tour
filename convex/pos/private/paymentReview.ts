@@ -99,6 +99,8 @@ export async function checkPaymentCart(
     stayAddOn: id => paymentGet(ctx, id),
     metered: true,
   });
+  // Who the payment depends on: the payer, and the guest of a visit a package pays for. Another visit's guest
+  // changes nothing about the money, so a bill can be paid by anyone, or by nobody named.
   const attendees = new Set<Id<'customers'>>();
   if (order.customerId) attendees.add(order.customerId);
   const stays: Doc<'bookings'>[] = [];
@@ -109,7 +111,7 @@ export async function checkPaymentCart(
     }, true);
     assertCurrentPaymentSource(issue, line);
     if (line.bookingId) stays.push((await booking(line.bookingId))!);
-    if (line.appointmentId) {
+    if (line.appointmentId && line.coverage) {
       const attendeeId = (await appointment(line.appointmentId))?.attendeeId;
       if (attendeeId) attendees.add(attendeeId);
     }
