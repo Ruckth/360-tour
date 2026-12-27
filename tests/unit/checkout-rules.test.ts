@@ -239,6 +239,8 @@ describe("Settings › Checkout rules, owner", () => {
     expect(rows[0]).not.toContain("This device");
     expect(rows[1]).toContain("Till 0000AAAA");
     expect(rows[1]).toContain("This device");
+    // The till in use can't be retired from its own screen: it could never take payment again.
+    expect(byText("Retire till", tills.querySelectorAll("li")[1])).toBeUndefined();
     expect(tills.textContent).toContain("Only the 32 newest tills are listed.");
     const retire = mutation("commerce/tills:retire");
     retire.mockRejectedValueOnce(new ConvexError({ code: "PAYMENTS_STILL_OPEN", message: "x" }));

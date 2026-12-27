@@ -455,6 +455,8 @@ export async function createFixtureBackend(options: Options = {}) {
       }
     },
     refundAttempts: () => refundAttempts,
+    /** Payments started and not finished: each holds its order. */
+    openPayments: () => t.run(async (ctx) => (await ctx.db.query("paymentAttempts").take(20)).filter((row) => row.status === "collecting")),
     async recordedRefunds() {
       return translate(
         await t.run((ctx) => ctx.db.query("orderRefunds").take(100)),

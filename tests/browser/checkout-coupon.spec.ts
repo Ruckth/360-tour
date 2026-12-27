@@ -83,7 +83,7 @@ for (const theme of ["light", "dark"] as const) {
       // Refused before the terminal is asked for anything: there is no Confirm to press.
       await panel.getByRole("button", { name: "Card", exact: true }).click();
       const refused = panel.getByTestId("pay-coupon-problem");
-      await expect(refused).toContainText("Payment not recorded.");
+      await expect(refused).toContainText("Payment not recorded");
       await expect(panel.getByTestId("pay-confirm")).toHaveCount(0);
       await expectInside(refused, panel, "refused at payment");
       await expectNoSideScroll(page, width);

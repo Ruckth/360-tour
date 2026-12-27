@@ -431,11 +431,11 @@ function CouponRefused({ orderId, code, refusal, busy, onFix }: {
   const { couponProblem, message } = refusal;
   useEffect(() => { reportRefusal(code, couponProblem); }, [reportRefusal, code, couponProblem]);
   return (
-    <Notice title="Payment not recorded." testId="pay-coupon-problem">
+    <Notice title={t("pay.couponRefused")} testId="pay-coupon-problem">
       <p>{message}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button className="min-h-11 flex-[1_1_10rem]" disabled={busy} onClick={() => onFix(() => orders.recheckOrderCoupon({ orderId }))}>Check coupon again</Button>
-        <Button variant="outline" className="min-h-11 flex-[1_1_10rem] bg-transparent" disabled={busy} onClick={() => onFix(() => orders.removeOrderCoupon({ orderId }))}>Remove coupon</Button>
+        <Button className="min-h-11 flex-[1_1_10rem]" disabled={busy} onClick={() => onFix(() => orders.recheckOrderCoupon({ orderId }))}>{t("pay.couponRecheck")}</Button>
+        <Button variant="outline" className="min-h-11 flex-[1_1_10rem] bg-transparent" disabled={busy} onClick={() => onFix(() => orders.removeOrderCoupon({ orderId }))}>{t("pay.couponRemove")}</Button>
       </div>
     </Notice>
   );

@@ -346,7 +346,10 @@
         "lockedHint": "Le paiement a commencé. Revenez à la commande pour la modifier."
       },
       "tillRetired": "Cette caisse ne peut plus encaisser",
-      "tillRetiredBody": "Un responsable l'a retirée. Utilisez une autre caisse ; la commande est conservée."
+      "tillRetiredBody": "Un responsable l'a retirée. Utilisez une autre caisse ; la commande est conservée.",
+      "couponRefused": "Paiement non enregistré",
+      "couponRecheck": "Revérifier le coupon",
+      "couponRemove": "Retirer le coupon"
     },
     "returns": {
       "title": "Retourner des articles",

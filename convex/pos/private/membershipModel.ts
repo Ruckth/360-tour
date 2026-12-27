@@ -100,7 +100,7 @@ export async function membershipMergePending(ctx: ReadCtx, customerId: Id<'custo
 }
 
 /**
- * Payment check (start, settlement and the direct panel alike): member prices are what the payer's
+ * Payment check (start and settlement alike): member prices are what the payer's
  * memberships give now, and a sale row still sells an active plan, at its price, to a payer who has
  * none. Read-only; refuses with a typed code Checkout explains.
  */

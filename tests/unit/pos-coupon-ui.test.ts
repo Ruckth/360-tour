@@ -275,6 +275,19 @@ describe("a coupon that no longer fits", () => {
   });
 });
 
+describe("going back from payment", () => {
+  it("puts focus back on the method that was chosen", async () => {
+    const fixture = await createFixtureBackend();
+    const { orderId } = await spaOrder(fixture);
+    await show(fixture, orderId);
+    await click(button("Split payment"));
+    await settle();
+    await click(button("Order"));
+    await settle();
+    expect(document.activeElement).toBe(button("Split payment"));
+  });
+});
+
 describe("paying with a coupon", () => {
   async function payByCard(fixture: Fixture, orderId: OrderId) {
     await show(fixture, orderId);
@@ -296,7 +309,7 @@ describe("paying with a coupon", () => {
     await payByCard(fixture, orderId);
 
     const alert = panel().querySelector('[data-testid="pay-coupon-problem"]')!;
-    expect(alert.textContent).toContain("Payment not recorded.");
+    expect(alert.textContent).toContain("Payment not recorded");
     expect(alert.textContent).not.toContain("Nothing was charged");
     expect(alert.textContent).toContain("This coupon has no uses left.");
     expect(button("Retry")).toBeUndefined();
@@ -331,6 +344,26 @@ describe("paying with a coupon", () => {
     await settle();
     expect(panel().querySelector('[data-testid="order-coupon"]')?.textContent).toContain("Saves ฿100");
     expect(due()).toBe("฿2,150");
+  });
+
+  it("frees the open payment before fixing a coupon that sold out after a declined card", async () => {
+    const fixture = await createFixtureBackend();
+    const { orderId } = await spaOrder(fixture);
+    await write(fixture.useActions().applyOrderCoupon({ orderId, code: "DCNT-L2-300" }));
+    await show(fixture, orderId);
+    await click(button("Card"));
+    await vi.waitFor(async () => { await settle(); expect(button(/^Confirm/)).toBeDefined(); });
+    await click(button("Not taken"));
+    await settle();
+    await fixture.setCouponSnapshot("DCNT-L2-300", { used: 50 });
+    // The payment is still open and holds the order, so the coupon can't change until it is let go.
+    expect(await fixture.openPayments()).toHaveLength(1);
+    await payByCard(fixture, orderId);
+    await click(button("Remove coupon"));
+    await settle();
+    expect(await fixture.openPayments()).toHaveLength(0);
+    expect((await readOrder(fixture, orderId)).promotion).toBeNull();
+    expect(due()).toBe("฿2,250");
   });
 
   it("shows the coupon in the amount due and consumes it when paid", async () => {

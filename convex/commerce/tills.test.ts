@@ -48,6 +48,23 @@ it('makes one till per device, however often and by whomever Checkout opens ther
   await expect(cashier.mutation(acknowledge, { deviceKey: 'too-short' })).rejects.toMatchObject(refusal('TILL_NEEDS_RELOAD'));
 });
 
+it('offers only the active branches this person works at, and refuses the rest a product sale', async () => {
+  const { t, owner, cashier } = await fixture();
+  const { away, closed } = await t.run(async ctx => {
+    const away = await seedTestBranch(ctx, 'away');
+    const closed = await seedTestBranch(ctx, 'closed');
+    await ctx.db.patch(closed, { state: 'archived' });
+    return { away, closed };
+  });
+  const offered = async (who: typeof cashier) => (await who.query(getAccess, { deviceKey: FIRST })).branches.map(branch => branch.branchId);
+  const mine = await offered(cashier);
+  expect(mine).toHaveLength(1);
+  expect(mine).not.toContain(away);
+  const all = await offered(owner);
+  expect(all).toEqual(expect.arrayContaining([...mine, away]));
+  expect(all).not.toContain(closed);
+});
+
 it("admits a payment only on the device's own till, in two reads", async () => {
   const { t, cashier } = await fixture();
   const { tillId } = await cashier.mutation(acknowledge, { deviceKey: FIRST });

@@ -346,7 +346,10 @@
         "lockedHint": "收款已开始。请返回订单进行修改。"
       },
       "tillRetired": "这台收银机已不能收款",
-      "tillRetiredBody": "经理已停用它。请使用其他收银机；订单会保留。"
+      "tillRetiredBody": "经理已停用它。请使用其他收银机；订单会保留。",
+      "couponRefused": "付款未记录",
+      "couponRecheck": "重新检查优惠券",
+      "couponRemove": "移除优惠券"
     },
     "returns": {
       "title": "退货",
@@ -862,17 +865,17 @@
       "saved": "{kind}：{state}"
     },
     "tills": {
-      "title": "收银台",
+      "title": "收银机",
       "intro": "每个打开收银页面的浏览器都会成为一台收银机。丢失或更换的收银机可在此停用。",
       "since": "自 {time}",
       "thisDevice": "本设备",
       "none": "还没有收银机。设备打开收银页面后即成为收银机。",
       "more": "仅显示最新的 32 台收银机。",
-      "retire": "停用收银台",
+      "retire": "停用收银机",
       "retireTitle": "停用 {till}？",
       "retireHint": "停用后无法再收款，且不能撤销。",
       "retireReason": "已更换浏览器或设备",
-      "retired": "已停用收银台",
+      "retired": "已停用收银机",
       "paymentsStillOpen": "请先完成这台收银机未结束的付款。"
     },
     "stock": {

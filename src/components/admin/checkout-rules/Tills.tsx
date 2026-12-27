@@ -31,9 +31,12 @@ export function Tills({ onSaved }: { onSaved: (message: string) => void }) {
               <span className="font-medium">{till.label}</span>
               {till.tillId === here ? <StatusBadge tone="info" label={t("tills.thisDevice")} /> : null}
               <span className="min-w-0 flex-1 text-muted-foreground">{t("tills.since", { time: when(till.since) })}</span>
-              <Button type="button" variant="outline" size="sm" className="h-11" aria-label={t("tills.retireTitle", { till: till.label })} onClick={() => setRetiring(till)}>
-                {t("tills.retire")}
-              </Button>
+              {/* Never the till in use: retiring it can't be undone, and this browser could not take payment again. */}
+              {till.tillId === here ? null : (
+                <Button type="button" variant="outline" size="sm" className="h-11" aria-label={t("tills.retireTitle", { till: till.label })} onClick={() => setRetiring(till)}>
+                  {t("tills.retire")}
+                </Button>
+              )}
             </li>
           ))}
         </ul>

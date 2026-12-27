@@ -28,11 +28,22 @@ it('clears what the retired payment switch left on stored rows, and nothing else
   expect(before).toMatchObject({ revision: 3, terms: { unusedFullRefundDays: 9 } });
   expect(before).not.toHaveProperty('paymentsMode');
 
-  expect(await t.mutation(clear, {})).toEqual({ settings: 1, tills: 2, more: false });
+  expect(await t.mutation(clear, {})).toEqual({ settings: 1, tills: 2, next: null });
   const rows = await t.run(async ctx => ({ settings: await ctx.db.get(ids.settings), live: await ctx.db.get(ids.live), lost: await ctx.db.get(ids.lost), plain: await ctx.db.get(ids.plain) }));
   expect(rows.settings).toEqual({ ...rules, _id: ids.settings, _creationTime: expect.any(Number) });
   expect(rows.live).not.toHaveProperty('paymentRollout');
   expect(rows.lost?.paymentRollout).toEqual({ retired });
   expect(await owner.query(api.commerce.settings.getRules, {})).toEqual(before);
-  expect(await t.mutation(clear, {})).toEqual({ settings: 0, tills: 0, more: false });
+  expect(await t.mutation(clear, {})).toEqual({ settings: 0, tills: 0, next: null });
+});
+
+it('goes on from where it stopped when there are more tills than one run reads', async () => {
+  const t = convexTest(schema, modules);
+  await t.run(async ctx => {
+    for (let n = 0; n < 502; n++) await ctx.db.insert('tills', { key: 'payment', paymentDeviceHash: `till-${n}`, paymentRollout: { panels: [] } });
+  });
+  const first = await t.mutation(clear, {});
+  expect(first).toEqual({ settings: 0, tills: 500, next: expect.any(String) });
+  expect(await t.mutation(clear, { cursor: first.next! })).toEqual({ settings: 0, tills: 2, next: null });
+  expect(await t.run(async ctx => (await ctx.db.query('tills').collect()).filter(till => till.paymentRollout))).toEqual([]);
 });

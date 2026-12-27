@@ -346,7 +346,10 @@
         "lockedHint": "Payment has started. Go back to the order to change it."
       },
       "tillRetired": "This till can't take payment any more",
-      "tillRetiredBody": "A manager took it out of use. Use another till; the order is kept."
+      "tillRetiredBody": "A manager took it out of use. Use another till; the order is kept.",
+      "couponRefused": "Payment not recorded",
+      "couponRecheck": "Check coupon again",
+      "couponRemove": "Remove coupon"
     },
     "returns": {
       "title": "Return items",

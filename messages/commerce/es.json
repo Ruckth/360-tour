@@ -346,7 +346,10 @@
         "lockedHint": "El cobro ya empezó. Vuelve al pedido para cambiarlo."
       },
       "tillRetired": "Esta caja ya no puede cobrar",
-      "tillRetiredBody": "Un gerente la retiró. Usa otra caja; el pedido se conserva."
+      "tillRetiredBody": "Un gerente la retiró. Usa otra caja; el pedido se conserva.",
+      "couponRefused": "Pago no registrado",
+      "couponRecheck": "Comprobar el cupón de nuevo",
+      "couponRemove": "Quitar cupón"
     },
     "returns": {
       "title": "Devolver artículos",
