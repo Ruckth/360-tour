@@ -92,7 +92,7 @@ describe('Link LINE', () => {
 		})));
 		await settle();
 		expect(await links()).toHaveLength(1);
-		expect(replies.map((reply) => reply.text.split('\n')[0]).sort()).toEqual(['Done. Work messages will come to this chat.', 'This code doesn’t work. Ask for a new one.']);
+		expect(replies.map((reply) => reply.text.split('\n')[0]).sort()).toEqual(['Done. Work messages will come to this chat.', 'This code doesn’t work. Check it, or get a new one where you got this one.']);
 	});
 
 	it('an old code, a wrong one and a replaced one never link; another app does nothing', async () => {

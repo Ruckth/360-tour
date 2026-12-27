@@ -12,6 +12,11 @@ export const de: StayCopy = {
 		ride: 'Ihre Fahrt vom Flughafen ist gebucht. Wie ist Ihre Flugnummer, und wann landen Sie? Antworten Sie auf diese E-Mail, damit Ihr Fahrer Bescheid weiß.',
 		pickup: 'Zu Ihrem Aufenthalt gehört eine kostenlose Abholung vom Flughafen. Möchten Sie sie nutzen? Antworten Sie mit Flugnummer und Landezeit, dann organisieren wir sie.',
 	},
+	chatFlight: {
+		ride: 'Ihre Fahrt vom Flughafen ist gebucht. Wie ist Ihre Flugnummer, und wann landen Sie? Schreiben Sie es hier in diesen Chat, damit Ihr Fahrer Bescheid weiß.',
+		pickup: 'Zu Ihrem Aufenthalt gehört eine kostenlose Abholung vom Flughafen. Möchten Sie sie nutzen? Schreiben Sie Flugnummer und Landezeit hier in diesen Chat, dann organisieren wir sie.',
+		ask: 'Wie ist Ihre Flugnummer, und wann landen Sie? Schreiben Sie es hier in diesen Chat, damit Ihr Fahrer Bescheid weiß.',
+	},
 };
 
 export const deAppointments: AppointmentCopy = {

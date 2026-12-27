@@ -25,7 +25,7 @@ import { whatsappReady } from './private/whatsappReady';
 
 export { notifyStaff, staffTold } from './private/staff/events';
 export { answerLinkCode } from './private/staff/webhook';
-export { lineStop } from './private/line/links';
+export { forgetLine, lineStop } from './private/line/links';
 export { settingsRow, whatsappAnswer, whatsappReady, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout };
 
 type Job = Doc<'notificationJobs'>;

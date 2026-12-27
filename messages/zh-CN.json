@@ -1286,6 +1286,7 @@
       "button": "在 LINE 上接收通知",
       "linked": "有关此预订的消息会发送到您的 LINE。",
       "another": "使用其他 LINE",
+      "switched": "完成。消息现在会发送到发送代码的 LINE。",
       "scan": "用手机相机扫描。LINE 打开后消息已输入好，请直接发送。",
       "send": "LINE 打开后消息已输入好，请直接发送。",
       "open": "打开 LINE",

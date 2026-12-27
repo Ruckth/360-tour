@@ -355,6 +355,23 @@ describe('erasing one of two people who share something', () => {
   }
   const contactOf = (person: { name: string; phone: string; email: string }) => ({ guestName: person.name, guestPhone: person.phone, guestEmail: person.email });
 
+  it('forgets the LINE id that asked us to stop, unless another guest’s booking is linked to it', async () => {
+    const at = await pair();
+    const link = async (customerId: typeof at.zelda, lineUserId: string) => {
+      const bookingId = await at.insert('bookings', { customerId, stayStatus: 'checked_out' });
+      await at.insert('lineLinks', { ownerType: 'booking', ownerId: bookingId, lineUserId, linkedAt: 1, endedAt: undefined });
+    };
+    await link(at.zelda, 'Uhers');
+    await link(at.zelda, 'Ushared');
+    await link(at.other, 'Ushared');
+    await at.insert('conversations', { customerId: at.zelda, channel: 'line', channelRecipientId: 'Uchat' });
+    await at.t.run(async ctx => {
+      for (const address of ['Uhers', 'Ushared', 'Uchat', 'Uothers']) await ctx.db.insert('notificationStops', { app: 'line', address, at: 1, why: 'asked' });
+    });
+    await at.erase();
+    expect((await at.t.run(ctx => ctx.db.query('notificationStops').collect())).map(stop => stop.address)).toEqual(['Ushared', 'Uothers']);
+  });
+
   it('the same email on two people: that it came back still counts for the other one', async () => {
     const at = await pair({ email: true });
     const stop = await at.insert('notificationStops', { app: 'email', address: ZELDA.email, at: 1, why: 'returned' });

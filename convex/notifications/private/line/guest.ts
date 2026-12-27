@@ -10,7 +10,7 @@ import type { Content } from '../content';
 import { APPOINTMENT_COPY, STAY_COPY } from '../copy';
 import { queue, type StaffSend } from '../staff/send';
 import { stopOf } from '../stops';
-import { bookingLink, contactChangedSince, contactMark, lineAccountReady } from './links';
+import { bookingLink, contactChangedSince, lineAccountReady, sameContact } from './links';
 
 type Read = Pick<QueryCtx, 'db'>;
 type Job = Doc<'notificationJobs'>;
@@ -40,7 +40,7 @@ async function chatLine(ctx: Read, record: Record): Promise<GuestLine> {
 export async function stayLine(ctx: Read, stay: Stay): Promise<GuestLine> {
 	const link = await bookingLink(ctx, stay._id);
 	if (!link) return await chatLine(ctx, stay);
-	if (link.contact !== await contactMark(stay._id, stay)) return no('guest_changed');
+	if (!await sameContact(link.contact ?? '', stay)) return no('guest_changed');
 	return await open(ctx, link.lineUserId, link.accountId, link.linkedAt);
 }
 
@@ -88,12 +88,19 @@ function external(link: string) {
 	return url.toString();
 }
 
+/** The flight question or free pick-up this message puts to the guest, in LINE's words; null when the email asks nothing either. */
+export function flightAsk(message: Job['message'], { locale, values }: Content): string | null {
+	const own = STAY_COPY[locale].chatFlight;
+	if (values.askFlight) return own.ask;
+	return (message === 'trip' || message === 'before') && (values.flight === 'ride' || values.flight === 'pickup') ? own[values.flight] : null;
+}
+
 /**
  * The same message as the email, short: its subject, the facts that matter for it and the link. No greeting
  * or names, and nothing anyone wrote in a note or a health answer.
  */
-export function lineText(message: Job['message'], { locale, subject, blocks, values, link }: Content): string {
-	const own = STAY_COPY[locale], lines = [subject];
+export function lineText(message: Job['message'], content: Content): string {
+	const { locale, subject, blocks, values, link } = content, own = STAY_COPY[locale], lines = [subject];
 	if (values.checkIn) {
 		lines.push(`${values.villa} · ${values.checkIn} – ${values.checkOut}`);
 		if (message === 'before' || message === 'arrive') lines.push(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
@@ -102,6 +109,8 @@ export function lineText(message: Job['message'], { locale, subject, blocks, val
 		if (message === 'pay' && values.amountDue) lines.push(fill(own.pay.lead, { amount: values.amountDue, villa: values.villa }), ...(values.payLink ? [external(values.payLink)] : []));
 		if ((message === 'trip' || message === 'before') && values.arrivalCard) lines.push(own.card.text, external(values.arrivalCard));
 	} else lines.push(...appointmentLines(locale, blocks));
+	const ask = flightAsk(message, content);
+	if (ask) lines.push(ask);
 	if (link) lines.push(external(link));
 	return lines.join('\n').slice(0, LINE_TEXT_MAX);
 }

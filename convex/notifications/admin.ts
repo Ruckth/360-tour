@@ -21,6 +21,7 @@ import { appointmentComing, upcomingAppointments } from './private/appointmentVi
 import { endJob, readConfig } from './private/engine';
 import { sampleEmail } from './private/sample';
 import { phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
+import { stayLine } from './private/line/guest';
 
 /**
  * What goes out, went out and didn't, for the bookings desk. Nothing here returns a message, a link or a
@@ -68,6 +69,11 @@ const jobView = (job: Doc<'notificationJobs'>) => ({
 	tries: job.tries.map(({ app, at, state, code }) => ({ app, at, state, code: code ?? null })),
 });
 
+async function lineEnded(ctx: QueryCtx, stay: Doc<'bookings'>) {
+	const line = await stayLine(ctx, stay);
+	return !line.ok && line.code === 'guest_changed' ? 'contact_changed' as const : null;
+}
+
 /** Everything about one stay or appointment: what went out or didn't, a stay's emails of today's kind, and what is still to come. */
 export const forSubject = adminQuery({
 	args: { subjectType: v.union(v.literal('stay'), v.literal('appointment')), subjectId: v.string(), ...seenOnArg },
@@ -80,6 +86,7 @@ export const forSubject = adminQuery({
 			const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
 			return {
 				on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay?.guestEmailsOff === true,
+				lineEnded: stay ? await lineEnded(ctx, stay) : null,
 				messages: (await subjectJobs(ctx, subjectType, appointment._id)).map(jobView), emails: [],
 				coming: row?.on ? await appointmentComing(ctx, appointment, { config, policy: guestPolicyFrom(site), since: row.since }, now, Infinity) : [],
 			};
@@ -93,6 +100,8 @@ export const forSubject = adminQuery({
 		const emails = await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', stay._id)).take(LISTED);
 		return {
 			on: row?.on ?? false, paused: row?.paused !== undefined, messagesOff: stay.guestEmailsOff === true,
+			// Their LINE no longer gets this booking: its phone and email, or its customer, are another's now.
+			lineEnded: await lineEnded(ctx, stay),
 			messages: (await subjectJobs(ctx, subjectType, stay._id)).map(jobView),
 			emails: emails.filter((email) => email.kind !== 'notification' && email.kind !== 'owner_confirmed').map(({ kind, state, sentAt, createdAt }) => ({ kind, state, at: sentAt ?? createdAt })),
 			coming,

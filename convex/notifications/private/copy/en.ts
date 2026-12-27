@@ -12,6 +12,11 @@ export const en: StayCopy = {
 		ride: 'Your airport ride is booked. What is your flight number, and when do you land? Reply to this email, so your driver knows.',
 		pickup: 'Your stay includes a free airport pick-up. Would you like it? Reply with your flight number and landing time, and we will arrange it.',
 	},
+	chatFlight: {
+		ride: 'Your airport ride is booked. What is your flight number, and when do you land? Send it here in this chat, so your driver knows.',
+		pickup: 'Your stay includes a free airport pick-up. Would you like it? Send your flight number and landing time here in this chat, and we will arrange it.',
+		ask: 'What is your flight number, and when do you land? Send it here in this chat, so your driver knows.',
+	},
 };
 
 export const enAppointments: AppointmentCopy = {

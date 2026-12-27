@@ -1,7 +1,7 @@
 import { api } from "convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { MessageCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
@@ -29,25 +29,34 @@ export function LineUpdates({ page, className }: { page: LinePage; className?: s
 function Offered({ page, className }: { page: LinePage; className?: string }) {
   const offer = useQuery(api.notifications.lineGuest.offer, { page });
   if (typeof offer?.linked !== "boolean") return null;
-  return <LineCard page={page} linked={offer.linked} className={className} />;
+  return <LineCard page={page} linked={offer.linked} linkedAt={offer.linkedAt} className={className} />;
 }
 
-function LineCard({ page, linked, className }: { page: LinePage; linked: boolean; className?: string }) {
+function LineCard({ page, linked, linkedAt, className }: { page: LinePage; linked: boolean; linkedAt: number | null; className?: string }) {
   const t = useTranslations("Stay.line");
   const locale = useLocale() as Locale;
   const makeCode = useMutation(api.notifications.lineGuest.makeCode);
-  const [made, setMade] = useState<{ url: string; code: string; whileLinked: boolean } | null>(null);
+  const [made, setMade] = useState<{ url: string; code: string; whileLinked: boolean; since: number | null } | null>(null);
+  const [switched, setSwitched] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  // The button they pressed is gone: a keyboard or screen reader goes on from what took its place.
+  useEffect(() => { if (made) panel.current?.focus(); }, [made]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   // Their code arrived in our chat: the code has done its work.
-  if (made && linked && !made.whileLinked) setMade(null);
+  if (made && linked && (!made.whileLinked || linkedAt !== made.since)) {
+    setMade(null);
+    setSwitched(made.whileLinked);
+  }
 
   async function press() {
     if (busy) return;
     setBusy(true);
     setFailed(false);
     try {
-      setMade({ ...await makeCode({ page, locale }), whileLinked: linked });
+      const next = await makeCode({ page, locale });
+      setSwitched(false);
+      setMade({ ...next, whileLinked: linked, since: linkedAt });
     } catch {
       setFailed(true);
     } finally {
@@ -58,9 +67,9 @@ function LineCard({ page, linked, className }: { page: LinePage; linked: boolean
   return (
     <section data-testid="line-updates" data-linked={linked} aria-labelledby="line-updates-title" className={cn("rounded-2xl border border-border bg-card p-5 text-center", className)}>
       <h2 id="line-updates-title" className="font-serif text-xl font-semibold text-foreground">{t("title")}</h2>
-      <p role="status" className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(linked ? "linked" : "intro")}</p>
+      <p role="status" className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(switched ? "switched" : linked ? "linked" : "intro")}</p>
       {made ? (
-        <div className="mt-4 grid justify-items-center gap-3">
+        <div ref={panel} tabIndex={-1} role="group" aria-labelledby="line-updates-title" aria-describedby="line-updates-code" className="mt-4 grid justify-items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
           {/* A computer can't open LINE's links, so it shows the phone what to open; a phone just opens it. */}
           <div className="hidden justify-items-center gap-3 pointer-fine:grid">
             <QrCode value={made.url} label={t("qrLabel")} className="size-44 rounded-lg bg-white p-2" />
@@ -72,12 +81,12 @@ function LineCard({ page, linked, className }: { page: LinePage; linked: boolean
             </Button>
             <p className="text-sm text-foreground">{t("send")}</p>
           </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {t("typed")} <span translate="no" className="font-mono font-semibold text-foreground">{made.code}</span>. {t("once")}
+          <p id="line-updates-code" className="text-xs leading-relaxed text-muted-foreground">
+            {t("typed")} <span className="whitespace-nowrap"><span translate="no" className="font-semibold tracking-wide text-foreground">{made.code}</span>.</span> {t("once")}
           </p>
         </div>
       ) : (
-        <Button type="button" variant={linked ? "outline" : "default"} className="mt-4 min-h-11 w-full" disabled={busy} onClick={() => void press()}>
+        <Button type="button" variant={linked ? "outline" : "default"} className="mt-4 min-h-11 w-full aria-disabled:opacity-60" aria-disabled={busy || undefined} onClick={() => void press()}>
           {busy ? <Spinner aria-hidden className="size-4 text-current" /> : <MessageCircle aria-hidden className="size-4" />}
           {t(linked ? "another" : "button")}
         </Button>

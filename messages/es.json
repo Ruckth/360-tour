@@ -1286,6 +1286,7 @@
       "button": "Recibir avisos en LINE",
       "linked": "Los mensajes sobre esta reserva llegan a su LINE.",
       "another": "Usar otro LINE",
+      "switched": "Listo. Las novedades ahora van al LINE que envió el código.",
       "scan": "Escanee con la cámara del teléfono. LINE se abre con un mensaje escrito: envíelo.",
       "send": "LINE se abre con un mensaje escrito: envíelo.",
       "open": "Abrir LINE",

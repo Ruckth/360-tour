@@ -11,6 +11,7 @@ import { DAY_MS } from '../../shared/time';
 import { counts, jobRefusal, jobStay, scheduleStep, settingsRow, TRY_LIMIT_MS } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
+import { flightAsk } from './line/guest';
 import { aboutJob, type About } from './about';
 import { staffEnded } from './staff/fallback';
 import { cannotWait } from './staff/refusal';
@@ -128,6 +129,9 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	const { person } = about, locale = about.locale(config);
 	const zone = zoneAhead(person.zone), last = job.last === undefined ? undefined : resortClock(job.last), clock = resortClock(now);
 	const tries: Tries = [...job.tries], plan = setting.plan ?? config.usual[job.audience];
+	// Email as well, whatever the order says: see below.
+	const withEmail = () => ({ ...plan, use: { ...plan.use, email: 'every' as const } });
+	let chosen = plan;
 	let link: Pick<Job, 'tripGrantId' | 'tripLink'> = { tripGrantId: job.tripGrantId, tripLink: job.tripLink }, content: Content | null = null, gathered: Job | null = null;
 	const night = job.audience === 'staff' && await cannotWait(ctx, job, { quiet: config.quiet, checkInTime: site.checkInTime }, now) ? 'send' : kind.night;
 	const wait = async (nextAt: number) => await ctx.db.patch(jobId, { ...link, locale, tries, state: tries.some(counts) ? 'trying' : 'due', nextAt });
@@ -135,7 +139,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 
 	// Each turn starts one app, leaves one out, or stops: at most two turns for each of the few apps.
 	for (;;) {
-		const move: Move<App> = nextMove(plan, tries.filter(counts).map((item) => ({ ...item, at: resortClock(item.at) })), {
+		const move: Move<App> = nextMove(chosen, tries.filter(counts).map((item) => ({ ...item, at: resortClock(item.at) })), {
 			allowed: config.allowed, own: person.own, ownFirst: config.ownFirst, wait: config.waitMinutes, tells, quiet: config.quiet, night, tz: zone, last,
 		}, clock);
 		if (move.do === 'skip') { skip(move.app, move.code); continue; }
@@ -173,6 +177,8 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 			content = await about.content(ctx, gathered, { locale, link: link.tripLink ?? null, config, settings: site, now });
 			await about.sending(ctx, job, now);
 		}
+		// An answer to our flight question doesn't reach staff from LINE yet, so it is asked by email too.
+		if (move.app === 'line' && job.audience === 'guest' && flightAsk(job.message, content)) chosen = withEmail();
 		tries.push({ app: move.app, at: now, state: 'sending' });
 		const unable = await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
 		if (unable) { tries.pop(); skip(move.app, unable.code); }

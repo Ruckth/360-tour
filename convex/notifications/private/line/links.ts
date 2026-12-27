@@ -6,12 +6,14 @@ import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { sha256 } from '../../../shared/displayTokens';
 import { LINK_CODE_MS } from '../../../shared/notifications/staff';
-import { MESSAGE_KINDS, MESSAGES } from '../../../shared/notifications/types';
+import { MAX_DAYS, MESSAGE_KINDS, MESSAGES } from '../../../shared/notifications/types';
 import { stopWord } from '../../../shared/notifications/stopWords';
 import { LINE_ANSWERS } from '../../../shared/notifications/lineGuest';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
 import { canonicalPhone } from '../../../shared/phone';
 import { resolveLineAccount, resolveLineWebhookSecret } from '../../../shared/socialAccounts';
+import { addDaysIso } from '../../../shared/dates';
+import { DAY_MS, resortTodayIso } from '../../../shared/time';
 import { normalizeEmail } from '../../../shared/validation';
 import { runtimeEnv } from '../../../lib/env';
 import { settingsRow } from '../settingsRow';
@@ -19,32 +21,47 @@ import { newCode } from '../staff/links';
 import { recordStop, stopOf } from '../stops';
 
 type Read = Pick<QueryCtx, 'db'>;
-type Contact = { guestName: string; guestPhone: string; guestEmail?: string };
 
-/** Who a booking belongs to now, salted with the booking so that two never show they are the same person. */
-export const contactMark = (subjectId: string, { guestName, guestPhone, guestEmail }: Contact) => sha256(`line-contact:v1:${JSON.stringify([
-	subjectId, guestName.trim().replace(/\s+/g, ' ').toLowerCase(), normalizeEmail(guestEmail ?? ''), canonicalPhone(guestPhone) ?? guestPhone.trim(),
-])}`);
+type Contact = { guestPhone: string; guestEmail?: string; customerId?: string; attendeeId?: string };
 
-const FIELDS = ['guestName', 'guestPhone', 'guestEmail'] as const;
+/** Who a booking belongs to, each part hashed with the booking so that two never show they share one. */
+export async function contactMark(subjectId: string, { guestPhone, guestEmail, customerId, attendeeId }: Contact): Promise<string> {
+	const parts = [canonicalPhone(guestPhone) ?? guestPhone.trim(), normalizeEmail(guestEmail ?? ''), customerId ?? attendeeId ?? ''];
+	return (await Promise.all(parts.map((part) => part && sha256(`line-contact:v2:${JSON.stringify([subjectId, part])}`)))).join(':');
+}
+
+/**
+ * Whether the booking is still that person's: the phone or the email is the same as when marked, and the
+ * customer is not another one. A new name, or a field that was empty then, ends nothing.
+ */
+export async function sameContact(mark: string, record: Contact & { _id: string }): Promise<boolean> {
+	const [phone, email, customer] = mark.split(':'), [nowPhone, nowEmail, nowCustomer] = (await contactMark(record._id, record)).split(':');
+	if (customer && nowCustomer && customer !== nowCustomer) return false;
+	return Boolean(phone && phone === nowPhone || email && email === nowEmail);
+}
+
+const FIELDS = ['guestPhone', 'guestEmail'] as const;
 /** History rows read for one booking. One with more is taken as changed: nothing is shown otherwise. */
 const HISTORY = 200;
 type Before = Partial<Record<(typeof FIELDS)[number], string | null>>;
 
 /**
- * Whether the booking's name, email or phone is another one now than it was at `since`, by its history: the
- * old value of the first change after that moment is what it was then.
+ * Whether the booking is another person's now than it was at `since`, by its history: the old value of the
+ * first change after that moment is what it was then.
  */
 export async function contactChangedSince(ctx: Read, record: Doc<'bookings'> | Doc<'appointments'>, since: number): Promise<boolean> {
 	const before: Before = {};
+	let customer: { customerId?: string } | null = null;
 	if ('propertyId' in record) {
-		const rows = await ctx.db.query('recordChanges')
-			.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', record._id).gt('recordedAt', since)).take(HISTORY);
-		if (rows.length === HISTORY) return true;
+		const since_ = (entityType: 'booking' | 'bookingCustomer') => ctx.db.query('recordChanges')
+			.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', entityType).eq('entityId', record._id).gt('recordedAt', since)).take(HISTORY);
+		const [rows, links] = [await since_('booking'), await since_('bookingCustomer')];
+		if (rows.length === HISTORY || links.length === HISTORY) return true;
 		for (const row of rows) {
 			const old = (row.before ?? {}) as Before;
 			for (const field of FIELDS) if (!(field in before) && field in old) before[field] = old[field];
 		}
+		customer = links.length ? (links[0].before ?? {}) as { customerId?: string } : null;
 	} else {
 		const rows = await ctx.db.query('recordChanges').withIndex('by_appointmentId_and_at', (q) => q.eq('appointmentId', record._id).gt('at', since)).take(HISTORY);
 		if (rows.length === HISTORY) return true;
@@ -53,9 +70,9 @@ export async function contactChangedSince(ctx: Read, record: Doc<'bookings'> | D
 			if (field && !(field in before)) before[field] = change.from === null ? null : String(change.from);
 		}
 	}
-	const then: Contact = { guestName: record.guestName, guestPhone: record.guestPhone, guestEmail: record.guestEmail };
+	const then: Contact = { ...record, ...(customer ? { customerId: customer.customerId } : {}) };
 	for (const field of FIELDS) if (field in before) then[field] = before[field] ?? '';
-	return await contactMark(record._id, then) !== await contactMark(record._id, record);
+	return !await sameContact(await contactMark(record._id, then), record);
 }
 
 /** Whether this account can both push and hear: its token and the secret of its webhook. */
@@ -91,25 +108,53 @@ export async function createGuestCode(ctx: MutationCtx, stay: Doc<'bookings'>, l
 	return { text: `LINK-${code}`, expiresAt };
 }
 
+export type Redeemed = { text: string; moved?: { to: string; accountId?: string; text: string } };
+
+/** The LINE a stay's messages went to until now: the linked one, else the chat it was booked in. */
+async function holderOf(ctx: Read, stay: Doc<'bookings'>) {
+	const link = await bookingLink(ctx, stay._id);
+	if (link) return { lineUserId: link.lineUserId, accountId: link.accountId, yes: link.linkedAt, locale: link.locale };
+	const chat = stay.source === 'line' && stay.chatSessionId ? await ctx.db.get(stay.chatSessionId) : null;
+	return chat?.channel === 'line' && chat.channelRecipientId ? { lineUserId: chat.channelRecipientId, accountId: chat.channelAccountId, yes: stay.createdAt, locale: undefined } : null;
+}
+
+/** Whether messages about this stay can go out at all. */
+async function messagesGo(ctx: Read, stay: Doc<'bookings'>) {
+	if (stay.guestEmailsOff || stay.checkOut < resortTodayIso() || !await guestLineAllowed(ctx)) return false;
+	const customer = stay.customerId ? await ctx.db.get(stay.customerId) : null;
+	return customer?.erasingAt === undefined && customer?.erasedAt === undefined;
+}
+
 /**
  * Uses a guest's code typed in a LINE chat and says what to answer; null when it is no guest's code. It
  * links only while the booking still belongs to who it did when the code was made, and replaces any
- * other LINE linked to it.
+ * other LINE linked to it, which is told once.
  */
-export async function redeemGuestCode(ctx: MutationCtx, code: string, chat: { lineUserId: string; accountId?: string }, now = Date.now()): Promise<string | null> {
+export async function redeemGuestCode(ctx: MutationCtx, code: string, chat: { lineUserId: string; accountId?: string }, now = Date.now()): Promise<Redeemed | null> {
 	const hash = await sha256(code);
 	const row = await ctx.db.query('lineLinkCodes').withIndex('by_codeHash', (q) => q.eq('codeHash', hash)).unique();
 	if (row?.purpose !== 'guest_link') return null;
 	const words = LINE_ANSWERS[row.locale ?? 'en'];
 	const id = ctx.db.normalizeId('bookings', row.ownerId), stay = id ? await ctx.db.get(id) : null;
-	if (row.usedAt !== undefined || row.expiresAt <= now || !stay || stay.status === 'cancelled' || row.contact !== await contactMark(row.ownerId, stay)) return words.refused;
+	if (row.usedAt !== undefined || row.expiresAt <= now || !stay || stay.status === 'cancelled' || !await sameContact(row.contact ?? '', stay)) return { text: words.refused };
 	await ctx.db.patch(row._id, { usedAt: now });
+	if (!await messagesGo(ctx, stay)) return { text: words.off };
+	const holder = await holderOf(ctx, stay);
 	for (let link = await bookingLink(ctx, row.ownerId); link; link = await bookingLink(ctx, row.ownerId)) await ctx.db.patch(link._id, { endedAt: now });
 	await ctx.db.insert('lineLinks', {
 		ownerType: 'booking', ownerId: row.ownerId, lineUserId: chat.lineUserId, ...(chat.accountId ? { accountId: chat.accountId } : {}),
 		linkedAt: now, contact: row.contact, locale: row.locale,
 	});
-	return words.linked;
+	// Their next STOP is answered again.
+	const stop = await stopOf(ctx, 'line', chat.lineUserId);
+	if (stop?.answeredAt !== undefined) await ctx.db.patch(stop._id, { answeredAt: undefined });
+	// The page they asked from says which language they read.
+	if (!stay.guestLocale && row.locale) await ctx.db.patch(stay._id, { guestLocale: row.locale });
+	if (!holder || holder.lineUserId === chat.lineUserId) return { text: words.linked };
+	const stopped = await stopOf(ctx, 'line', holder.lineUserId);
+	if (stopped && stopped.at >= holder.yes) return { text: words.linked };
+	const text = LINE_ANSWERS[holder.locale ?? stay.guestLocale ?? row.locale ?? 'en'].moved;
+	return { text: words.linked, moved: { to: holder.lineUserId, ...(holder.accountId ? { accountId: holder.accountId } : {}), text } };
 }
 
 /** A deleted booking keeps no chat and no code. */
@@ -119,16 +164,39 @@ export async function removeGuestLine(ctx: MutationCtx, bookingId: string) {
 	for (const row of [...links, ...codes]) await ctx.db.delete(row._id);
 }
 
-/** The booking link of a LINE chat that gets messages, or a yes when it booked in this conversation. Null: nothing of ours goes there. */
-async function lineGuest(ctx: Read, lineUserId: string, sessionIds: Id<'conversations'>[]): Promise<{ locale?: MessageLanguage } | null> {
-	const links = await ctx.db.query('lineLinks').withIndex('by_lineUserId', (q) => q.eq('lineUserId', lineUserId).eq('endedAt', undefined)).order('desc').take(20);
-	const own = links.find((link) => link.ownerType === 'booking');
-	if (own) return { locale: own.locale };
+/** Whether a booking could still get a message: not cancelled, and not over for longer than any message comes after. */
+const stillOpen = (record: Doc<'bookings'> | Doc<'appointments'>, now: number) => record.status !== 'cancelled'
+	&& ('propertyId' in record ? record.checkOut >= addDaysIso(resortTodayIso(), -MAX_DAYS) : record.end >= now - MAX_DAYS * DAY_MS);
+/** Bookings of one chat looked at. */
+const BOOKED = 20;
+
+/**
+ * The booking link of a LINE chat that gets messages, or a yes when it booked in this conversation; either way
+ * for a booking that could still get one. Null: nothing of ours goes there.
+ */
+async function lineGuest(ctx: Read, lineUserId: string, sessionIds: Id<'conversations'>[], now: number): Promise<{ locale?: MessageLanguage } | null> {
+	const links = await ctx.db.query('lineLinks').withIndex('by_lineUserId', (q) => q.eq('lineUserId', lineUserId).eq('endedAt', undefined)).order('desc').take(BOOKED);
+	for (const link of links) {
+		const id = link.ownerType === 'booking' ? ctx.db.normalizeId('bookings', link.ownerId) : null, stay = id ? await ctx.db.get(id) : null;
+		if (stay && stillOpen(stay, now)) return { locale: link.locale };
+	}
 	for (const sessionId of sessionIds) {
-		if (await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).first()) return {};
-		if (await ctx.db.query('appointments').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).first()) return {};
+		const stays = await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(BOOKED);
+		const appointments = await ctx.db.query('appointments').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(BOOKED);
+		if ([...stays, ...appointments].some((record) => stillOpen(record, now))) return {};
 	}
 	return null;
+}
+
+/**
+ * A guest was erased: their LINE id is not kept among the stops. One that another booking is still linked to
+ * stays stopped, as somebody else uses it too. `except`: the link being erased.
+ */
+export async function forgetLine(ctx: MutationCtx, lineUserId: string, except?: string) {
+	const links = await ctx.db.query('lineLinks').withIndex('by_lineUserId', (q) => q.eq('lineUserId', lineUserId).eq('endedAt', undefined)).take(BOOKED);
+	if (links.some((link) => link._id !== except)) return;
+	const stop = await stopOf(ctx, 'line', lineUserId);
+	if (stop) await ctx.db.delete(stop._id);
 }
 
 /** How long one "you get no more" answers every further stop. */
@@ -142,7 +210,7 @@ const ANSWERED_MS = 24 * 60 * 60_000;
 export async function lineStop(ctx: MutationCtx, message: { text?: string; lineUserId: string; sessionId: Id<'conversations'> }, now = Date.now()): Promise<{ reply: string | null } | null> {
 	const said = stopWord(message.text);
 	if (!said || !await settingsRow(ctx)) return null;
-	const guest = await lineGuest(ctx, message.lineUserId, [message.sessionId]);
+	const guest = await lineGuest(ctx, message.lineUserId, [message.sessionId], now);
 	if (!guest) return null;
 	await recordStop(ctx, 'line', message.lineUserId, now, 'asked');
 	if (!await guestLineAllowed(ctx)) return null;
@@ -157,5 +225,5 @@ export async function lineBlocked(ctx: MutationCtx, { lineUserId, accountId, at 
 	if (!await settingsRow(ctx)) return;
 	const chats = accountId ? await ctx.db.query('conversations')
 		.withIndex('by_channel_and_channelAccountId_and_channelRecipientId', (q) => q.eq('channel', 'line').eq('channelAccountId', accountId).eq('channelRecipientId', lineUserId)).take(5) : [];
-	if (await lineGuest(ctx, lineUserId, chats.map((chat) => chat._id))) await recordStop(ctx, 'line', lineUserId, at, 'asked');
+	if (await lineGuest(ctx, lineUserId, chats.map((chat) => chat._id), at)) await recordStop(ctx, 'line', lineUserId, at, 'asked');
 }

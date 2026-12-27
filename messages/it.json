@@ -1286,6 +1286,7 @@
       "button": "Ricevi aggiornamenti su LINE",
       "linked": "I messaggi su questa prenotazione arrivano sul suo LINE.",
       "another": "Usa un altro LINE",
+      "switched": "Fatto. Gli aggiornamenti ora vanno al LINE che ha inviato il codice.",
       "scan": "Scansioni con la fotocamera del telefono. LINE si apre con un messaggio già scritto: lo invii.",
       "send": "LINE si apre con un messaggio già scritto: lo invii.",
       "open": "Apri LINE",

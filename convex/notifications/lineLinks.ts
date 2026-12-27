@@ -70,7 +70,7 @@ export const linkedChat = internalMutation({
 
 const ANSWERS = {
 	linked: 'Done. Work messages will come to this chat.\nเรียบร้อยแล้ว ข้อความเรื่องงานจะส่งมาที่แชตนี้',
-	refused: 'This code doesn’t work. Ask for a new one.\nโค้ดนี้ใช้ไม่ได้ กรุณาขอโค้ดใหม่',
+	refused: 'This code doesn’t work. Check it, or get a new one where you got this one.\nโค้ดนี้ใช้ไม่ได้ กรุณาตรวจสอบ หรือขอโค้ดใหม่จากที่เดิม',
 };
 
 /**

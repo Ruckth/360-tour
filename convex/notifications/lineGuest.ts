@@ -15,7 +15,7 @@ import { resolveLineAccount } from '../shared/socialAccounts';
 import { resortTodayIso } from '../shared/time';
 import { isErased } from './model';
 import { resendAfterBlock, stayLine } from './private/line/guest';
-import { contactChangedSince, createGuestCode, guestLineAllowed, lineAccountReady, lineBlocked } from './private/line/links';
+import { bookingLink, contactChangedSince, createGuestCode, guestLineAllowed, lineAccountReady, lineBlocked } from './private/line/links';
 
 /** New codes one booking may have in an hour. */
 const CODES_AN_HOUR = 6;
@@ -40,10 +40,11 @@ async function offered(ctx: QueryCtx, page: GuestCapability) {
 export const offer = publicQuery({
 	reason: 'The success page and My trip show the LINE button: capability checked (access token or trip link); answers only whether to show it and whether a LINE is linked.',
 	args: { page: capability },
-	returns: v.union(v.null(), v.object({ linked: v.boolean() })),
+	// `linkedAt`: tells the page that the code it showed has been used, also when another LINE was linked before.
+	returns: v.union(v.null(), v.object({ linked: v.boolean(), linkedAt: v.union(v.number(), v.null()) })),
 	handler: async (ctx, { page }) => {
 		const found = await offered(ctx, page);
-		return found && { linked: (await stayLine(ctx, found.stay)).ok };
+		return found && { linked: (await stayLine(ctx, found.stay)).ok, linkedAt: (await bookingLink(ctx, found.stay._id))?.linkedAt ?? null };
 	},
 });
 
@@ -78,6 +79,26 @@ export const answer = internalAction({
 			console.warn('Could not answer a guest in LINE');
 			return false;
 		}
+	},
+});
+
+/** Tells the LINE a booking's messages went to that another one has them now. Once; it names nothing. */
+export const moved = internalAction({
+	args: { to: v.string(), accountId: v.optional(v.string()), text: v.string() },
+	returns: v.null(),
+	handler: async (_ctx, { to, accountId, text }) => {
+		const account = resolveLineAccount(accountId, runtimeEnv());
+		if (!account.ok) return null;
+		try {
+			const response = await fetch('https://api.line.me/v2/bot/message/push', {
+				method: 'POST', headers: { authorization: `Bearer ${account.token}`, 'content-type': 'application/json', 'x-line-retry-key': crypto.randomUUID() }, signal: AbortSignal.timeout(15_000),
+				body: JSON.stringify({ to, messages: [{ type: 'text', text }] }),
+			});
+			if (!response.ok) console.warn('LINE did not take the word that updates moved:', response.status);
+		} catch {
+			console.warn('Could not tell a guest in LINE that updates moved');
+		}
+		return null;
 	},
 });
 

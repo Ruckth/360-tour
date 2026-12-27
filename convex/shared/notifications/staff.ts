@@ -18,7 +18,7 @@ export const LINK_CODE_LENGTH = 10;
  * Anywhere in a message, so a code with a word around it still never reaches the chat. Only in the form we
  * make it (capitals, our alphabet); one mistyped by a letter or two is taken too, and refused.
  */
-export const LINK_CODE_PATTERN = new RegExp(`(?<![A-Za-z0-9])LINK-([${LINK_CODE_ALPHABET}]{${LINK_CODE_LENGTH - 2},${LINK_CODE_LENGTH + 2}})(?![A-Za-z0-9])`);
+export const LINK_CODE_PATTERN = new RegExp(`(?<![A-Za-z0-9])LINK(?: |[-\\u2010-\\u2015\\u2212\\uFE58\\uFE63\\uFF0D])([${LINK_CODE_ALPHABET}]{${LINK_CODE_LENGTH - 2},${LINK_CODE_LENGTH + 2}})(?![A-Za-z0-9])`);
 
 /** The LINE chat with our account, the code already typed. */
 export const lineCodeUrl = (lineId: string, text: string) => `https://line.me/R/oaMessage/${encodeURIComponent(lineId)}/?${encodeURIComponent(text)}`;

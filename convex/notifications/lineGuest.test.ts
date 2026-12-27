@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { issueTripLink } from '../bookings/model';
+import { insertRow } from '../../tests/support/schema-rows';
 import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
 import { spa } from '../testing/appointments.test-support';
 import type { MessageId, MessageSetting, NotificationConfig } from '../shared/notifications/types';
@@ -135,7 +136,7 @@ describe('off is today', () => {
 	it('needs the webhook of the same account, and the resort’s LINE ID', async () => {
 		const world = await setup(), { stay, offer } = world;
 		const web = await stay();
-		expect(await offer(web.page)).toEqual({ linked: false });
+		expect(await offer(web.page)).toMatchObject({ linked: false });
 		vi.stubEnv('LINE_CHANNEL_SECRET', '');
 		expect(await offer(web.page)).toBeNull();
 		vi.stubEnv('LINE_CHANNEL_SECRET', 'secret_test_only');
@@ -166,7 +167,7 @@ describe('Get updates on LINE', () => {
 		const world = await setup(), { stay, code, says, link, links, replies, offer } = world;
 		const mine = await stay();
 		await link(mine.page, 'Ua');
-		expect(await offer(mine.page)).toEqual({ linked: true });
+		expect(await offer(mine.page)).toMatchObject({ linked: true });
 		await link(mine.page, 'Ub');
 		expect(await links()).toEqual([`${mine.id} Ub`]);
 		const first = await code(mine.page, 'de'), second = await code(mine.page, 'de');
@@ -201,14 +202,14 @@ describe('Get updates on LINE', () => {
 		await code(mine.page);
 	});
 
-	it('gives nothing to an old page or an old code once the booking has another email', async () => {
+	it('gives nothing to an old page or an old code once the booking has another email and phone', async () => {
 		const world = await setup(), { t, stay, code, says, offer, links, confirm } = world;
 		const mine = await stay();
 		await confirm(mine.id);
 		const waiting = await code(mine.page);
 		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test', replace: false }));
 		vi.advanceTimersByTime(1000);
-		await world.edit(mine.id, { checkIn: day(10), checkOut: day(13), guestEmail: 'ben@example.com' });
+		await world.edit(mine.id, { checkIn: day(10), checkOut: day(13), guestEmail: 'ben@example.com', guestPhone: '+66810000009' });
 		await says('Ua', waiting);
 		expect([await links(), await offer(mine.page), await offer({ token: issued!.token })]).toEqual([[], null, null]);
 	});
@@ -348,7 +349,7 @@ describe('booking messages on LINE', () => {
 		const mine = await stay(), gone = await stay();
 		await link(mine.page, 'Ua');
 		await link(gone.page, 'Ub');
-		await t.run((ctx) => ctx.db.patch(mine.id, { guestPhone: '+66810000009' }));
+		await t.run((ctx) => ctx.db.patch(mine.id, { guestPhone: '+66810000009', guestEmail: 'ben@example.com' }));
 		await confirm(mine.id);
 		expect([pushes.length, mails().length]).toEqual([0, 1]);
 		await t.run(async (ctx) => { const { removeNotifications } = await import('./model'); await removeNotifications(ctx, 'stay', gone.id); });
@@ -370,7 +371,7 @@ describe('booked in our LINE chat', () => {
 	it('goes on LINE first without any code', async () => {
 		const world = await setup({ config: lineFirst({}, { ownFirst: true, usual: { ...config().usual } }) }), { chatStay, confirm, offer, pushes, mails } = world;
 		const chat = await chatStay('Uchat');
-		expect(await offer(chat.page)).toEqual({ linked: true });
+		expect(await offer(chat.page)).toMatchObject({ linked: true });
 		await confirm(chat.id);
 		await later(world);
 		expect([pushes.map((push) => push.to), mails().length]).toEqual([['Uchat'], 0]);
@@ -394,6 +395,162 @@ describe('booked in our LINE chat', () => {
 		await confirm(stopped.id);
 		await later(world);
 		expect(pushes).toEqual([]);
+	});
+});
+
+describe('what the flight question needs', () => {
+	const soon = (locale: 'en' | 'de', nights: number) => ({ guestLocale: locale, nights, checkIn: day(10), checkOut: day(10 + nights) });
+	const trip = { config: lineFirst({ trip: { on: true, times: [{ n: 7, unit: 'day', at: '09:00' }] }, before: { on: false, times: [{ n: 3, unit: 'day', at: '09:00' }] }, arrive: { on: false, times: [{ n: 0, unit: 'day', at: '09:00' }] } }) };
+
+	it('the free pick-up is offered in the LINE text, in the guest’s language, and by email too', async () => {
+		const world = await setup(trip), { stay, link, confirm, pushes, mails } = world;
+		const mine = await stay(soon('de', 3));
+		await link(mine.page, 'Ua');
+		await confirm(mine.id);
+		pushes.length = 0;
+		const before = mails().length;
+		await world.until(at(3, '12:00'));
+		expect(pushes).toHaveLength(1);
+		expect(pushes[0].text).toContain('Schreiben Sie Flugnummer und Landezeit hier in diesen Chat');
+		expect(mails().length - before).toBe(1);
+		expect(mails()[mails().length - 1].text).toContain('Antworten Sie mit Flugnummer');
+	}, 60_000);
+
+	it('without a question the message goes by LINE alone', async () => {
+		const world = await setup(trip), { stay, link, confirm, pushes, mails } = world;
+		const mine = await stay(soon('en', 2));
+		await link(mine.page, 'Ua');
+		await confirm(mine.id);
+		pushes.length = 0;
+		await world.until(at(3, '12:00'));
+		expect([pushes.length, mails().length]).toEqual([1, 0]);
+		expect(pushes[0].text).not.toContain('flight');
+	}, 60_000);
+
+	it('an airport ride without a flight asks for it on LINE, and by email', async () => {
+		const world = await spa({ config: lineFirst({ booked: { on: true } }) }), line = fakeLine(), made = { ...world, ...guests(world) };
+		const rideId = await world.service('airport-transfer', 'Airport transfer', { price: 80_000 });
+		const mine = await made.stay({ guestEmail: 'guest@example.com', checkIn: day(2), checkOut: day(4) });
+		await made.confirm(mine.id);
+		await made.link(mine.page, 'Ua');
+		line.pushes.length = 0;
+		const before = world.mails().length;
+		const id = await world.desk(2, '14:00', { serviceId: rideId, bookingId: mine.id, guestName: 'Emma Sample' });
+		await world.t.run((ctx) => ctx.db.insert('appointmentIntakeAnswers', { appointmentId: id, subject: 'activity', revision: 1, bookingAnswers: { airport: true } as never, snapshot: { revision: 'sample', fields: [] } as never }));
+		await later(world);
+		expect(line.pushes).toHaveLength(1);
+		expect(line.pushes[0].text).toContain('Send it here in this chat, so your driver knows.');
+		expect(world.mails().length - before).toBe(1);
+	}, 60_000);
+});
+
+describe('a booking that staff correct', () => {
+	const listed = async (world: Awaited<ReturnType<typeof setup>>, bookingId: Id<'bookings'>) =>
+		(await world.admin.query(api.notifications.admin.forSubject, { subjectType: 'stay', subjectId: bookingId, seenOn: day(0) }))!.lineEnded;
+
+	it.each([
+		['a corrected name', { guestName: 'Emily Sample' }],
+		['a new phone, the same email', { guestPhone: '+66810000009' }],
+		['a new email, the same phone', { guestEmail: 'new@example.com' }],
+		['a removed email, the same phone', { guestEmail: undefined }],
+	])('keeps its LINE after %s', async (_name, change) => {
+		const world = await setup(), { t, stay, link, offer } = world;
+		const mine = await stay();
+		await link(mine.page, 'Ua');
+		await t.run((ctx) => ctx.db.patch(mine.id, change));
+		expect([(await offer(mine.page))?.linked ?? null, await listed(world, mine.id)]).toEqual([true, null]);
+	});
+
+	it.each([
+		['another phone and email', async () => ({ guestPhone: '+66810000009', guestEmail: 'new@example.com' })],
+		['another customer', async (world: World) => ({ customerId: await world.t.run((ctx) => insertRow(ctx, 'customers', {}, new Map())) })],
+	])('ends it for %s, and staff see why', async (_name, change) => {
+		const world = await setup(), { t, stay, link, confirm, pushes } = world;
+		const first = await t.run((ctx) => insertRow(ctx, 'customers', {}, new Map()));
+		const mine = await stay({ customerId: first as Id<'customers'> });
+		await link(mine.page, 'Ua');
+		const patch = await change(world);
+		await t.run((ctx) => ctx.db.patch(mine.id, patch as never));
+		await confirm(mine.id);
+		expect([pushes.length, await listed(world, mine.id)]).toEqual([0, 'contact_changed']);
+	});
+
+	it('keeps the chat it was booked in when staff add the email it never had', async () => {
+		const world = await setup(), { chatStay, offer, confirm, pushes } = world;
+		const chat = await chatStay('Uchat');
+		vi.advanceTimersByTime(1000);
+		await world.admin.mutation(api.bookings.commands.editBooking.editBooking, {
+			bookingId: chat.id, ...world.guest, guestName: 'Emma Sample', checkIn: day(10), checkOut: day(13), expectedRevision: (await world.read(chat.id)).revision ?? 0,
+		});
+		await world.settle();
+		expect(await offer(chat.page)).toMatchObject({ linked: true });
+		await confirm(chat.id);
+		expect(pushes.map((push) => push.to)).toContain('Uchat');
+	});
+});
+
+describe('codes, stops and other LINEs', () => {
+	it('tells the LINE that lost the booking once, without a word about it, in its own language', async () => {
+		const world = await setup(), { stay, link, pushes, chatStay, code, says } = world;
+		const mine = await stay();
+		await link(mine.page, 'Ua', 'de');
+		await link(mine.page, 'Ua');
+		expect(pushes).toEqual([]);
+		await link(mine.page, 'Ub', 'de');
+		expect(pushes.map((push) => [push.to, push.text])).toEqual([['Ua', 'Updates about this booking now go to another LINE.']]);
+		pushes.length = 0;
+		const chat = await chatStay('Uchat', { checkIn: day(20), checkOut: day(23) });
+		await says('Uc', await code(chat.page));
+		expect(pushes.map((push) => push.to)).toEqual(['Uchat']);
+		expect(pushes[0].text).not.toMatch(/Emma|Villa|\d/);
+	});
+
+	it('keeps the page’s language for a booking that had none', async () => {
+		const world = await setup(), { stay, link, confirm, pushes, read } = world;
+		const mine = await stay(), other = await stay({ guestLocale: 'th', checkIn: day(20), checkOut: day(23) });
+		await link(mine.page, 'Ua', 'de');
+		await link(other.page, 'Ub', 'de');
+		expect([(await read(mine.id)).guestLocale, (await read(other.id)).guestLocale]).toEqual(['de', 'th']);
+		await confirm(mine.id);
+		expect(pushes[0].text).toContain('/de/trip/');
+	});
+
+	it('takes the code with any dash or a space in it', async () => {
+		const world = await setup(), { stay, code, says, links } = world;
+		const mine = await stay();
+		for (const [index, dash] of [' ', '\u2013', '\u2014', '\u2212', '\uff0d'].entries()) {
+			await says(`U${index}`, (await code(mine.page)).replace('-', dash));
+			expect(await links()).toEqual([`${mine.id} U${index}`]);
+		}
+	});
+
+	it('does not promise updates for a booking whose messages staff turned off meanwhile', async () => {
+		const world = await setup(), { t, stay, code, says, links, replies } = world;
+		const mine = await stay();
+		const text = await code(mine.page);
+		await t.run((ctx) => ctx.db.patch(mine.id, { guestEmailsOff: true }));
+		await says('Ua', text);
+		expect([await links(), replies]).toEqual([[], ['We can’t send updates about this booking on LINE. Write to us here if you need help.']]);
+	});
+
+	it('answers a second STOP after a new code', async () => {
+		const world = await setup(), { stay, link, says, replies } = world;
+		const mine = await stay();
+		await link(mine.page, 'Ua');
+		await says('Ua', 'STOP');
+		vi.advanceTimersByTime(1000);
+		await link(mine.page, 'Ua');
+		await says('Ua', 'STOP');
+		expect(replies.filter((reply) => reply.includes('no more booking updates'))).toHaveLength(2);
+	});
+
+	it.each([['cancelled', { status: 'cancelled' as const }], ['long over', { checkIn: day(-60), checkOut: day(-57) }]])('leaves “stop” to the chat when its only booking is %s', async (_name, fields) => {
+		const world = await setup(), { t, chatStay, says, replies } = world;
+		await chatStay('Uchat', fields);
+		await says('Uchat', 'stop');
+		// The chat's own answer, not ours.
+		expect(replies.join(' ')).not.toContain('booking updates');
+		expect(await t.run(async (ctx) => [(await ctx.db.query('notificationStops').collect()).length, (await ctx.db.query('messages').collect()).map((item) => item.role)[0]])).toEqual([0, 'user']);
 	});
 });
 

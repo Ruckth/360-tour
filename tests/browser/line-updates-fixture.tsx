@@ -9,11 +9,12 @@ import "@/app.css";
 
 // The two guest pages that offer "Get updates on LINE": `?page=trip` or the success page. `?offer=none`
 // is a booking that offers nothing, `?offer=broken` a server that fails to say, `?fail` a code that
-// can't be made, `?slow` one that waits for `fixture-release`. `fixture-linked`: their code arrived.
+// can't be made, `?slow` one that waits for `fixture-release`, `?linked` a booking that has a LINE already.
+// `fixture-linked`: their code arrived.
 const params = new URLSearchParams(location.search);
 const offer = params.get("offer");
-let linked = false;
-window.addEventListener("fixture-linked", () => { linked = true; notifyFixtureStore(); });
+let linkedAt: number | null = params.has("linked") ? 1 : null;
+window.addEventListener("fixture-linked", () => { linkedAt = (linkedAt ?? 0) + 1; notifyFixtureStore(); });
 const released = new Promise<void>((resolve) => window.addEventListener("fixture-release", () => resolve(), { once: true }));
 const receipts = { records: [], more: false };
 const stay = { reference: "SAMPLE-1", propertyName: "Tideglass Pool Residence", checkIn: "2030-01-10", checkOut: "2030-01-12" };
@@ -22,7 +23,7 @@ registerFixtureFunctions({
   queries: {
     "notifications/lineGuest:offer": () => {
       if (offer === "broken") throw new Error("Fixture offer unavailable");
-      return offer === "none" ? null : { linked };
+      return offer === "none" ? null : { linked: linkedAt !== null, linkedAt };
     },
     "bookings/bookings:getById": () => ({
       _id: "b1", ...stay, guests: 2, nights: 2, subtotal: 2000000, discountAmount: 0, customPrice: false, total: 2000000, currency: "THB",

@@ -12,6 +12,11 @@ export const it: StayCopy = {
 		ride: 'Il tuo trasferimento dall’aeroporto è prenotato. Qual è il numero del tuo volo, e a che ora atterri? Rispondi a questa email, così il tuo autista lo sa.',
 		pickup: 'Il tuo soggiorno include il trasferimento gratuito dall’aeroporto. Lo vuoi? Rispondi con il numero del volo e l’ora di atterraggio, e lo organizziamo noi.',
 	},
+	chatFlight: {
+		ride: 'Il tuo trasferimento dall’aeroporto è prenotato. Qual è il numero del tuo volo, e a che ora atterri? Scrivilo qui in questa chat, così il tuo autista lo sa.',
+		pickup: 'Il tuo soggiorno include il trasferimento gratuito dall’aeroporto. Lo vuoi? Scrivi qui in questa chat il numero del volo e l’ora di atterraggio, e lo organizziamo noi.',
+		ask: 'Qual è il suo numero di volo e a che ora atterra? Lo scriva qui in questa chat, così l’autista lo sa.',
+	},
 };
 
 export const itAppointments: AppointmentCopy = {

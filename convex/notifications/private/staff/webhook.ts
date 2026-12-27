@@ -20,7 +20,8 @@ export async function answerLinkCode(ctx: MutationCtx, event: { text?: string; s
 	// A code from a booking page: the guest is answered in the language of that page.
 	const guest = await redeemGuestCode(ctx, code, chat);
 	if (guest !== null) {
-		if (event.replyToken) await ctx.scheduler.runAfter(0, internal.notifications.lineGuest.answer, { replyToken: event.replyToken, text: guest, ...(event.accountId ? { accountId: event.accountId } : {}) });
+		if (event.replyToken) await ctx.scheduler.runAfter(0, internal.notifications.lineGuest.answer, { replyToken: event.replyToken, text: guest.text, ...(event.accountId ? { accountId: event.accountId } : {}) });
+		if (guest.moved) await ctx.scheduler.runAfter(0, internal.notifications.lineGuest.moved, guest.moved);
 		return true;
 	}
 	const linkId = await redeemLinkCode(ctx, code, chat);

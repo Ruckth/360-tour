@@ -26,9 +26,14 @@ for (const size of [{ width: 390, height: 844, phone: true }, { width: 768, heig
         await expect(button).toBeVisible();
         expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         if (shots) await card(page).screenshot({ path: `${shots}/${name}-button-${size.width}.png` });
-        await button.click();
+        // By keyboard: what replaces the button takes the focus, and says what it is.
+        await button.focus();
+        await page.keyboard.press("Enter");
         const code = card(page).getByText("LINK-SAMPLE2345", { exact: true });
         await expect(code).toBeVisible();
+        await expect(card(page).getByRole("group", { name: t.title })).toBeFocused();
+        // On one line, also on a phone.
+        expect(await code.evaluate((node) => node.getClientRects().length)).toBe(1);
         const link = card(page).getByRole("link", { name: t.open });
         const qr = card(page).getByRole("img", { name: t.qrLabel });
         if (size.phone) {
@@ -57,11 +62,23 @@ for (const size of [{ width: 390, height: 844, phone: true }, { width: 768, heig
     test("loading, then an error that can be tried again", async ({ page }) => {
       await open(page, "page=trip&slow&fail");
       const button = card(page).getByRole("button", { name: t.button });
-      await button.click();
-      await expect(button).toBeDisabled();
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(button).toHaveAttribute("aria-disabled", "true");
+      await expect(button).toBeFocused();
       await page.evaluate(() => window.dispatchEvent(new Event("fixture-release")));
       await expect(card(page).getByRole("alert")).toHaveText(t.failed);
-      await expect(button).toBeEnabled();
+      await expect(button).not.toHaveAttribute("aria-disabled");
+    });
+
+    test("another LINE: the code goes once it has arrived, and the page says so", async ({ page }) => {
+      await open(page, "page=trip&linked");
+      await card(page).getByRole("button", { name: t.another }).click();
+      const code = card(page).getByText("LINK-SAMPLE2345", { exact: true });
+      await expect(code).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new Event("fixture-linked")));
+      await expect(card(page).getByRole("status")).toHaveText(t.switched);
+      await expect(code).toBeHidden();
     });
 
     for (const offer of ["none", "broken"]) {
