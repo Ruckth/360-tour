@@ -168,7 +168,7 @@ function readAnswer(message: Message, trace: LlmCallTrace): ClaudeAnswer {
     const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
     return {
       response: {
-        content: text.trim() ? text : null, ...(calls.length ? { tool_calls: calls } : {}),
+        content: text.trim() ? text : null, ...(calls.length ? { tool_calls: calls } : {}), finishReason: String(message.stop_reason),
         providerItems: content as unknown as Record<string, unknown>[],
       },
       trace,

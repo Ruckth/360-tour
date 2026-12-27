@@ -3,15 +3,15 @@ import { respondTest } from './testing/turn.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import { claudeSays, stubClaude } from './testing/claude.test-support';
 import { createHarness, asAdmin } from './testing/harness';
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe('unknown-question loop is preserved', () => {
   it('records unknown questions and returns the safe fallback from the concierge engine', async () => {
-    stubClaude();
-    vi.stubGlobal('fetch', vi.fn(async () => claudeSays({ text: '[[UNKNOWN]]' })));
+    vi.stubEnv('AI_API_KEY', 'test-key');
+    vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '[[UNKNOWN]]' } }] }), { status: 200 })));
     const t = createHarness(convexTest);
     const { sessionId, guestToken } = await t.mutation(api.messaging.chat.createSession, { channel: 'web' });
     const result = await respondTest(t, { sessionId, guestToken, userMessage: 'Can I bring two cats?' });

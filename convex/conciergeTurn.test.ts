@@ -3,7 +3,7 @@ import { runConciergeTurn } from './concierge/turn';
 import { BOOKING_TOOLS, TOOLS } from './concierge/tools/metadata';
 import type { ChatMessage, LlmResponse } from './concierge/llm';
 
-const call = (name: string): LlmResponse => ({ content: null, tool_calls: [{ id: 'call', type: 'function', function: { name, arguments: '{}' } }] });
+const call = (name: string, finishReason = 'tool_calls'): LlmResponse => ({ content: null, finishReason, tool_calls: [{ id: 'call', type: 'function', function: { name, arguments: '{}' } }] });
 
 test('does not execute pending writes after the round budget, even if the provider claims success', async () => {
 	const replies = [call('list_properties'), call('list_properties'), call('list_properties'), { ...call('confirm_booking'), content: 'Your booking is confirmed.' }];
@@ -16,6 +16,12 @@ test('does not execute pending writes after the round budget, even if the provid
 test('rejects an oversized batch before executing its first tool', async () => {
 	const one = call('list_properties'); const execute = vi.fn();
 	const result = await runConciergeTurn({ message: 'villas?', messages: [], tools: TOOLS, deadlineAt: Date.now() + 20000, request: async () => ({ ...one, tool_calls: Array(13).fill(one.tool_calls![0]) }), execute });
+		expect(result.failed).toBe(true); expect(execute).not.toHaveBeenCalled();
+});
+
+test('a truncated provider tool response cannot perform a write', async () => {
+	const execute = vi.fn();
+	const result = await runConciergeTurn({ message: 'yes', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000, request: async () => call('confirm_booking', 'length'), execute });
 		expect(result.failed).toBe(true); expect(execute).not.toHaveBeenCalled();
 });
 
@@ -77,7 +83,7 @@ test('a family list never reads back without a service that failed to be added i
   const results = [listOf('Mom'), { error: 'That time was just taken.', alternatives: ['15:00'] }, listOf('Mom', 'Kid')];
   const explanation = 'Mom and Kid are on the list. Dad\'s 14:00 was just taken; 15:00 is open. Shall I add Dad at 15:00?';
   const request = vi.fn<(...args: unknown[]) => Promise<LlmResponse>>()
-    .mockResolvedValueOnce({ content: null, tool_calls: [add('a', 'Mom'), add('b', 'Dad'), add('c', 'Kid')] })
+    .mockResolvedValueOnce({ content: null, finishReason: 'tool_calls', tool_calls: [add('a', 'Mom'), add('b', 'Dad'), add('c', 'Kid')] })
     .mockResolvedValueOnce({ content: explanation });
   const invalidateProposal = vi.fn(async () => {});
   const result = await runConciergeTurn({ message: 'Book massages for Mom, Dad and Kid at 14:00', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000,
@@ -94,7 +100,7 @@ test('a failure corrected by a later call for the same booking in the same round
   const prepare = (id: string, time: string) => ({ id, type: 'function' as const, function: { name: 'prepare_service_booking', arguments: JSON.stringify({ serviceSlug: 'massage', guestName: 'Mom', time }) } });
   const results = [{ error: 'Choose a future local date and time in HH:mm format.', alternatives: [] }, { service: 'Massage', date: '2027-01-01', time: '14:00', durationMin: 60, staff: 'any', guestName: 'Mom', price: 1500, currency: 'THB' }];
   const invalidateProposal = vi.fn(async () => {});
-  const request = vi.fn(async (): Promise<LlmResponse> => ({ content: null, tool_calls: [prepare('a', '03:00'), prepare('b', '14:00')] }));
+  const request = vi.fn(async (): Promise<LlmResponse> => ({ content: null, finishReason: 'tool_calls', tool_calls: [prepare('a', '03:00'), prepare('b', '14:00')] }));
   const result = await runConciergeTurn({ message: 'Massage for Mom at 2pm', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000,
     request, invalidateProposal, execute: async () => JSON.stringify(results.shift()) });
   expect(result).toMatchObject({ outcome: 'awaiting_guest', content: expect.stringContaining('Service booking proposal') });
@@ -147,7 +153,7 @@ describe('look-ups made before the first AI request', () => {
   });
 
   test('answers a repeat of the same call from the look-up, and lets the AI check other dates', async () => {
-    const again = (id: string, args: object): LlmResponse => ({ content: null, tool_calls: [{ id, type: 'function', function: { name: 'check_availability', arguments: JSON.stringify(args) } }] });
+    const again = (id: string, args: object): LlmResponse => ({ content: null, finishReason: 'tool_calls', tool_calls: [{ id, type: 'function', function: { name: 'check_availability', arguments: JSON.stringify(args) } }] });
     const other = { ...stay, checkOut: '2027-01-13' };
     const replies = [again('a', stay), again('b', other), { content: 'Both are free. [[ANSWERED]]' }];
     const execute = vi.fn<(name: string, args: unknown) => Promise<string>>(async () => available);
@@ -179,7 +185,7 @@ test('runs neighbouring reads together, keeps their order, and never overlaps a 
     return JSON.stringify(name === 'prepare_booking' ? { error: 'Villa is taken' } : { available: true });
   });
   const messages: ChatMessage[] = [];
-  const replies: LlmResponse[] = [{ content: null, tool_calls: [
+  const replies: LlmResponse[] = [{ content: null, finishReason: 'tool_calls', tool_calls: [
     named('a', 'check_availability', { propertySlug: 'a' }), named('b', 'calculate_price', { propertySlug: 'b', nights: 2 }), named('c', 'prepare_booking', { propertySlug: 'c' }), named('d', 'check_availability', { propertySlug: 'd' }),
   ] }, { content: 'That villa is taken. [[ANSWERED]]' }];
   await runConciergeTurn({ message: 'Compare', messages, tools: [...TOOLS, ...BOOKING_TOOLS], deadlineAt: Date.now() + 20000, request: async () => replies.shift()!, execute });

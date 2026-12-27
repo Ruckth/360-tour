@@ -1,6 +1,5 @@
 import { asTestOwner } from './testing/staff.test-support';
 import { generateTestReply } from './testing/turn.test-support';
-import { askedOf, claudeSays, stubClaude } from './testing/claude.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 
@@ -64,13 +63,16 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 function mockAi(calls: Array<{ name: string; args?: Record<string, unknown> }>, results: string[]) {
-	stubClaude();
+	vi.stubEnv('AI_API_KEY', 'test-key');
+	vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
 	let round = 0;
 	vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
-		const { messages } = askedOf(init);
-		const last = messages[messages.length - 1];
+		const body = JSON.parse(String(init?.body ?? '{}')) as { messages: Array<{ role: string; content: string }> };
+		const last = body.messages[body.messages.length - 1];
 		if (last?.role === 'tool') results.push(last.content);
-		return claudeSays(round++ === 0 ? { calls: calls.map(({ name, args }) => [name, args]) } : { text: 'Done' });
+		return new Response(JSON.stringify({ choices: [{ message: round++ === 0
+			? { content: null, tool_calls: calls.map((call, index) => ({ id: `call-${index}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) } })) }
+			: { content: 'Done' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 	}));
 }
 

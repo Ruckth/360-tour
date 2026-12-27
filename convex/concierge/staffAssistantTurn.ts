@@ -8,7 +8,7 @@ import {
   type ActionCtx, type QueryCtx,
 } from '../auth/model';
 import { flags } from '../lib/env';
-import { noteMissingGuide } from '../settings/model';
+import { getEffectiveSettings, noteMissingGuide } from '../settings/model';
 import { refuse } from '../shared/refuse';
 import { assistantNotice, cleanChoices, howToShown, ownsThread, replyText, SUPERSEDED_TURN, type HowToShown } from '../shared/staffAssistant';
 import { effectiveStatus, shownStatus, UNDO_WINDOW_MS, undoEligibility } from '../shared/staffTasks';
@@ -74,6 +74,8 @@ export const load = internalQuery({
     return {
       state: 'ready' as const,
       access: { role: actor.role, capabilities: actor.capabilities, companyScope: actor.companyScope },
+      // The account's Fast replies switch (Settings › AI), off unless the owner turned it on.
+      fastReplies: (await getEffectiveSettings(ctx)).ai.fastReplies,
       history: historyMessages(messages.reverse().map(row => ({ ...row, howTo: row.howTo && stillShown(actor, row.howTo) || undefined })), cards, Date.now()),
     };
   },
@@ -273,7 +275,7 @@ async function answer(ctx: ActionCtx, { threadId, messageId }: { threadId: Id<'s
     const loaded = await ctx.runQuery(internal.concierge.staffAssistantTurn.load, { threadId, messageId });
     if (loaded.state === 'stale') return;
     if (loaded.state === 'noAccess') return await reply({ notice: 'noAccess' });
-    const ai = aiFor(ctx, 'staff', { showIn: { threadId, messageId }, onResponse: call => { calls.push(call); } });
+    const ai = aiFor(ctx, 'staff', { showIn: { threadId, messageId }, fast: loaded.fastReplies, onResponse: call => { calls.push(call); } });
     if (!ai) return await reply({ notice: 'unavailable' });
     const tools = assistantToolsFor(loaded.access);
     const messages: ChatMessage[] = [{ role: 'system', content: staffAssistantSystemPrompt(tools.tasks, startedAt, tools.byName.has(HOW_TO_TOOL)) }, ...loaded.history];

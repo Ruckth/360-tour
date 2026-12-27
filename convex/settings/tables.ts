@@ -77,7 +77,6 @@ export const settingsTables = {
 				tone: v.optional(v.string()),
 				extraInstructions: v.optional(v.string()),
 				maxWords: v.optional(v.number()),
-				/** No longer a setting and never read. Here only so a row saved while it was one stays valid. */
 				fastReplies: v.optional(v.boolean())
 			})
 		),

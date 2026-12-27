@@ -16,7 +16,7 @@ export function settingsSnapshot(settings: EffectiveSettings) {
 		allInRates: settings.allInRates,
 		guestFaq: settings.guestFaq,
 		guestPolicyPanels: settings.guestPolicyPanels,
-		ai: { tone: settings.ai.tone, maxWords: settings.ai.maxWords },
+		ai: { tone: settings.ai.tone, maxWords: settings.ai.maxWords, fastReplies: settings.ai.fastReplies },
 		email: {
 			fromName: settings.email.fromName,
 			ownerNotificationEmail: settings.email.ownerNotificationEmail,

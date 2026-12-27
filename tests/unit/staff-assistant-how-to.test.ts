@@ -77,8 +77,8 @@ describe("the turn", () => {
       messages: [], tools: assistantToolsFor(owner), deadlineAt: Date.now() + 10_000,
       request: async (): Promise<LlmResponse> => {
         const next = script[asked++];
-        return typeof next === "string" ? { content: next }
-          : { content: "Beside the call.", tool_calls: next.map(([name, args], at) => ({ id: `c${at}`, type: "function", function: { name, arguments: JSON.stringify(args) } })) };
+        return typeof next === "string" ? { content: next, finishReason: "stop" } as LlmResponse
+          : { content: "Beside the call.", finishReason: "tool_calls", tool_calls: next.map(([name, args], at) => ({ id: `c${at}`, type: "function", function: { name, arguments: JSON.stringify(args) } })) };
       },
       execute: async (run) => { ran.push(run.type); return { content: "{}", ...(run.type === "write" ? { changeId: "card" } : {}) }; },
     });

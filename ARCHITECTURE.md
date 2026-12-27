@@ -209,7 +209,7 @@ Ask AI shows guides with one tool, `show_how_to` (`convex/concierge/staffTasks/t
 
 ## Which AI answers
 
-The turn loops ask through one interface, `Ai.request(messages, tools, options)` from `aiFor(ctx, 'guest' | 'staff')` (`convex/concierge/ai.ts`). Claude answers both. Each use has its own model setting (`AI_GUEST_MODEL`, `AI_STAFF_MODEL`) and is off without it or without the key (`aiModel` in `convex/lib/env.ts`). Within a turn, messages are only ever added, never changed, and the tools stay the same (`noTools` for the last call): Claude refuses its own reasoning back after an earlier part changed, and it caches by prefix. Text that changes per day or guest comes after the mark in each prompt (`CONVERSATION_MARK`, `TODAY_MARK`).
+The turn loops ask through one interface, `Ai.request(messages, tools, options)` from `aiFor(ctx, 'guest' | 'staff')` (`convex/concierge/ai.ts`). It picks the model and provider from the settings: Claude only when that use's own setting names a `claude-…` model, else the provider behind `AI_API_BASE_URL` (`llm.ts`). Within a turn, messages are only ever added, never changed, and the tools stay the same (`noTools` for the last call): Claude refuses its own reasoning back after an earlier part changed, and both providers cache by prefix. Text that changes per day or guest comes after the mark in each prompt (`CONVERSATION_MARK`, `TODAY_MARK`).
 
 Claude's SDK is loaded only by `convex/concierge/claude.ts`, an internal action the turn calls, because a Convex function loads every file its code can reach. `tests/unit/claude-sdk-scope.test.ts` keeps it so. Costs come from `aiPrices.ts`, the one price table, into the turn logs and both evals.
 

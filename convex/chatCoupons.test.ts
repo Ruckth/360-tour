@@ -5,7 +5,6 @@ import { convexTest } from 'convex-test';
 import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.test-support";
 import { expect, it, vi, afterEach } from 'vitest';
 import { api, internal } from './_generated/api';
-import { claudeSays, stubClaude } from './testing/claude.test-support';
 import schema from './schema';
 const modules = import.meta.glob('./**/*.ts');
 const stay = { propertySlug: 'coupon-villa', checkIn: '2027-01-10', checkOut: '2027-01-12', guests: 2, guestName: 'Guest', guestPhone: '66811112222' };
@@ -89,8 +88,10 @@ it('quotes a stay with a shop W12a code by its stay scope alone, and refuses an 
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 function modelTool(name: string, args: Record<string, unknown>) {
-  stubClaude();
-  vi.stubGlobal('fetch', vi.fn(async () => claudeSays({ calls: [[name, args]] })));
+  vi.stubEnv('AI_API_KEY', 'test-key');
+  vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: null,
+    tool_calls: [{ id: 'coupon-tool', type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
 }
 it('web responds with an authoritative coupon preview and carries the code into a booking link', async () => {
   const { t, sessionId } = await setup();
@@ -137,8 +138,9 @@ it('the last coupon slot cannot be held by a second reviewed quote', async () =>
 });
 it('does not deliver a model-invented coupon offer without a verified tool result', async () => {
   const { t, sessionId } = await setup();
-  stubClaude();
-  vi.stubGlobal('fetch', vi.fn(async () => claudeSays({ text: 'Use coupon INVENTED90 to save 90% on any villa!' })));
+  vi.stubEnv('AI_API_KEY', 'test-key');
+  vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Use coupon INVENTED90 to save 90% on any villa!' } }] }), { status: 200 })));
   const reply = await respondTest(t, { guestToken: fixtureGuestToken, sessionId, userMessage: 'Do you have a coupon for me?' });
   expect(reply.response).not.toContain('INVENTED90');
   expect(reply.response).toContain('check the current eligibility');

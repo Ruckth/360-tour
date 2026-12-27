@@ -3,7 +3,6 @@ import { runTurnHandler } from '../concierge/runTurn';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { claudeSays, stubClaude } from '../testing/claude.test-support';
 import { createHarness } from '../testing/harness';
 import { LEASE_MS } from './pipeline';
 
@@ -33,10 +32,13 @@ async function setup() {
   return { t, property, ...turn, bookingArgs };
 }
 function mockModel(calls: Array<{ name: string; args?: Record<string, unknown>; rawArgs?: string }>, followUp = 'Please check with the host.') {
-  stubClaude();
-  const transport = vi.fn(async () => claudeSays(transport.mock.calls.length === 1
-    ? { calls: calls.map(({ name, args, rawArgs }) => [name, rawArgs ?? args]) }
-    : { text: followUp }));
+  vi.stubEnv('AI_API_KEY', 'test-key');
+  vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+  vi.stubEnv('AI_SIMPLE_MODEL', 'openai/gpt-6-luna');
+  vi.stubEnv('AI_COMPLEX_MODEL', 'openai/gpt-6-luna');
+  const transport = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: transport.mock.calls.length === 1
+    ? { content: null, tool_calls: calls.map((call, index) => ({ id: `call-${index}`, type: 'function', function: { name: call.name, arguments: call.rawArgs ?? JSON.stringify(call.args ?? {}) } })) }
+    : { content: followUp } }] })));
   vi.stubGlobal('fetch', transport);
   return transport;
 }

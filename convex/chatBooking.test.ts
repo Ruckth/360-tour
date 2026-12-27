@@ -8,7 +8,6 @@ import { convexTest } from "convex-test";
 import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { askedOf, claudeSays, stubClaude } from "./testing/claude.test-support";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -192,19 +191,44 @@ describe("AI chat booking", () => {
 
 type ToolCallSpec = { name: string; args?: Record<string, unknown> };
 
-const aiResponse = (text: string | null, calls: ToolCallSpec[] = []) => claudeSays({ text, calls: calls.map(({ name, args }) => [name, args]) });
+function aiResponse(content: string | null, toolCalls: ToolCallSpec[] = []) {
+  return new Response(
+    JSON.stringify({
+      choices: [
+        {
+          message: {
+            content,
+            ...(toolCalls.length
+              ? {
+                  tool_calls: toolCalls.map((call, index) => ({
+                    id: `call-${call.name}-${index}`,
+                    type: "function",
+                    function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
+                  })),
+                }
+              : {}),
+          },
+        },
+      ],
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
 
 async function runWithAi(
   responses: Response[],
   fn: (toolResults: string[]) => Promise<void>,
 ) {
-  stubClaude();
+  vi.stubEnv("AI_API_KEY", "test-key");
+  vi.stubEnv("AI_API_BASE_URL", "https://ai.example.test/v1");
   const toolResults: string[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url: string, init?: RequestInit) => {
-      const { messages } = askedOf(init);
-      const last = messages[messages.length - 1];
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      const last = body.messages[body.messages.length - 1];
       if (last?.role === "tool") toolResults.push(last.content);
       return responses.shift() ?? aiResponse("done");
     }),
@@ -310,7 +334,8 @@ describe("AI chat booking through generateReply", () => {
     const captureSystemPrompt = () => {
       const fetchMock = vi.mocked(fetch);
       for (const [, init] of fetchMock.mock.calls) {
-        systemPrompts.push(askedOf(init).messages[0].content!);
+        const body = JSON.parse(String(init?.body ?? "{}")) as { messages: Array<{ role: string; content: string }> };
+        systemPrompts.push(body.messages[0].content);
       }
     };
 
@@ -339,7 +364,7 @@ describe("AI chat booking through generateReply", () => {
     await runWithAi([toolCall(), toolCall(), toolCall(), toolCall(), aiResponse("Here are our villas. [[ANSWERED]]")], async () => {
       const result = await generateTestReply(t, { sessionId, userMessage: "villas?", channel: "whatsapp" });
       const calls = vi.mocked(fetch).mock.calls;
-      finalRequestTools = askedOf(calls[calls.length - 1][1]).tools;
+      finalRequestTools = JSON.parse(String(calls[calls.length - 1][1]?.body)).tools;
       expect(result.response).toBe("Here are our villas.");
     });
     expect(finalRequestTools).toBeUndefined();

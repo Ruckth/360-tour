@@ -591,6 +591,7 @@ function evaluate(args: EvalArgs) {
   if (!Number.isInteger(runs) || runs < 1) throw new Error("runs must be a positive whole number");
   const selected = SCENARIOS.filter((s) => !filter || s.name.toLowerCase().includes(filter.toLowerCase()));
   const label = process.env.EVAL_LABEL?.replace(/[^\w.-]+/g, "-");
+  const models = [args.model, args.hardModel].filter((model) => model !== undefined);
   const createdAt = new Date().toISOString();
   const budget = new Budget(args.maxUsd);
   const tally = new Map<string, number>();
@@ -611,17 +612,17 @@ function evaluate(args: EvalArgs) {
         for (const failure of outcome.failures) console.log(`  ✗ ${failure}`);
       }
       const report: EvalReport = {
-        createdAt, runs, ...(label ? { label } : {}), ...(filter ? { filter } : {}), ...(args.model ? { model: args.model } : {}),
+        createdAt, runs, ...(label ? { label } : {}), ...(filter ? { filter } : {}), ...(models.length ? { model: models.join(" + ") } : {}),
         maxUsd: args.maxUsd, spentUsd: budget.spent, stopped: budget.stopped, turns,
       };
-      path = writeResult(createdAt, ["guest", ...(args.model ? [args.model] : []), ...(label ? [label] : [])].join("-"), report);
+      path = writeResult(createdAt, ["guest", ...models, ...(label ? [label] : [])].join("-"), report);
     }
   }
 
   console.log("\n=== summary ===");
   for (const scenario of selected) console.log(`${tally.get(scenario.name) ?? 0}/${runs}  ${scenario.name}`);
   console.log(`\n${formatSummary(summarize(turns))}`);
-  console.log(`\n${turns.filter((turn) => turn.passed).length}/${turns.length} guest messages passed${args.model ? ` on ${args.model}` : ""}`);
+  console.log(`\n${turns.filter((turn) => turn.passed).length}/${turns.length} guest messages passed${models.length ? ` on ${models.join(" + ")}` : ""}`);
   console.log(`Cost: ${spendLine(spendOfCase(turns.flatMap((turn) => turn.aiCalls ?? [])))}`);
   if (budget.stopped) console.log(`Stopped early: ${budget.stopped}`);
   if (path) console.log(`Result written to ${path}`);

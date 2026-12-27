@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { asAdmin, createHarness, guestSession } from './testing/harness';
-import { askedOf, claudeSays, stubClaude } from './testing/claude.test-support';
 import { acceptTestEvent } from './testing/turn.test-support';
 import { staffDraftFor } from './concierge/staffDraft';
 
@@ -19,10 +18,14 @@ const outsider = { email: 'outsider@example.test', emailVerified: true, tokenIde
 /** A model that searches approved facts once and then answers with `final`. */
 function modelSearchingFacts(final: string, query = 'check-out time') {
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
-    const searched = askedOf(init).messages.some(message => message.role === 'tool');
-    return claudeSays(searched ? { text: final } : { calls: [['search_business_facts', { query }]] });
+    const request = JSON.parse(String(init?.body)) as { messages: Array<{ role: string }> };
+    const searched = request.messages.some(message => message.role === 'tool');
+    return new Response(JSON.stringify({ choices: [{ message: searched ? { content: final } : {
+      content: null, tool_calls: [{ id: 'facts', type: 'function', function: { name: 'search_business_facts', arguments: JSON.stringify({ query }) } }],
+    } }] }));
   });
-  stubClaude();
+  vi.stubEnv('AI_API_KEY', 'test-key');
+  vi.stubEnv('AI_API_BASE_URL', 'https://ai.test/v1');
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
@@ -87,8 +90,8 @@ describe('B5 evidence for automatic replies', () => {
 
   it('records that no fact was used and scopes provenance to the requested chat', async () => {
     const { t, admin, guest, ask } = await setup();
-    stubClaude();
-    vi.stubGlobal('fetch', vi.fn(async () => claudeSays({ text: '[[ANSWERED]] Hello! How can I help?' })));
+    vi.stubEnv('AI_API_KEY', 'test-key');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '[[ANSWERED]] Hello! How can I help?' } }] }))));
     await ask('Hi there');
     const answer = (await t.query(api.messaging.chat.getMessages, guest)).find(message => message.role === 'assistant')!;
     expect(await admin.query(api.messaging.aiAssist.replyProvenance, { sessionId: guest.sessionId, messageIds: [answer._id] }))

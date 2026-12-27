@@ -5,6 +5,7 @@ import { staffCapabilities } from '../../convex/shared/staffTypes';
 import { TASKS } from '../../convex/concierge/staffTasks/registry';
 import { assistantToolsFor, buildToolset, toolTask, writeToolName } from '../../convex/concierge/staffTasks/tools';
 import type { ChatMessage, LlmResponse } from '../../convex/concierge/llm';
+import { assistantOutputTokens } from '../../convex/concierge/ai';
 import { ASSISTANT_LIMITS, runAssistantLoop } from '../../convex/concierge/staffAssistantLoop';
 import { staffAssistantSystemPrompt } from '../../convex/concierge/staffAssistantPrompt';
 
@@ -191,6 +192,14 @@ describe('Ask AI chat tools', () => {
   });
 });
 
+describe('Ask AI reply length', () => {
+  it('caps Chat Completions replies short, and gives Responses models room, because their reasoning counts', () => {
+    expect(assistantOutputTokens('openai/gpt-6-luna')).toBe(600);
+    expect(assistantOutputTokens('openai/gpt-6.1-sol')).toBe(4096);
+    expect(assistantOutputTokens('openai/gpt-6.2-sol')).toBe(4096);
+  });
+});
+
 describe('Ask AI tool descriptions', () => {
   it('tells the model what a task is not for, in its tool and in the job list', () => {
     const tools = assistantToolsFor(owner);
@@ -205,6 +214,34 @@ describe('Ask AI tool descriptions', () => {
 });
 
 describe('Ask AI loop', () => {
+  it('replays a malformed call to the provider with "{}" arguments, on the Responses path too', async () => {
+    const tools = assistantToolsFor(owner);
+    const bad = '{"everyone": tr';
+    const first: LlmResponse = {
+      content: null, finishReason: 'tool_calls',
+      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_recent_changes', arguments: bad } }],
+      providerItems: [
+        { type: 'reasoning', summary: [] },
+        { type: 'function_call', call_id: 'c1', name: 'list_recent_changes', arguments: bad, status: 'completed' },
+      ],
+    };
+    const seen: ChatMessage[][] = [];
+    const replies = [first, { content: 'Done looking.', finishReason: 'stop' } as LlmResponse];
+    const result = await runAssistantLoop({
+      messages: [{ role: 'system', content: 'test' }, { role: 'user', content: 'undo that' }], tools, deadlineAt: Date.now() + 10_000,
+      request: async (messages) => { seen.push(structuredClone(messages)); return replies.shift()!; },
+      execute: async () => ({ content: '{"changes":[]}' }),
+    });
+    expect(result.text).toBe('Done looking.');
+    const replayed = seen[1].find(message => message.role === 'assistant')!;
+    expect(replayed.role === 'assistant' && replayed.tool_calls?.[0].function.arguments).toBe('{}');
+    expect(replayed.role === 'assistant' && replayed.providerItems).toEqual([
+      { type: 'reasoning', summary: [] },
+      { type: 'function_call', call_id: 'c1', name: 'list_recent_changes', arguments: '{}', status: 'completed' },
+    ]);
+    expect(JSON.parse((seen[1].at(-1) as { content: string }).content)).toMatchObject({ ok: false, error: 'invalid_args' });
+  });
+
   /** Runs one response's calls with tools that take turns, logging when each starts and ends. */
   async function runCalls(names: string[], options: { deadlineAt?: number; card?: boolean } = {}) {
     const tools = assistantToolsFor(owner);
@@ -213,8 +250,8 @@ describe('Ask AI loop', () => {
     let mostAtOnce = 0;
     const seen: ChatMessage[][] = [];
     const replies: LlmResponse[] = [
-      { content: null, tool_calls: names.map((name, index) => ({ id: `c${index}`, type: 'function', function: { name, arguments: '{}' } })) },
-      { content: 'ok' },
+      { content: null, finishReason: 'tool_calls', tool_calls: names.map((name, index) => ({ id: `c${index}`, type: 'function', function: { name, arguments: '{}' } })) },
+      { content: 'ok', finishReason: 'stop' },
     ];
     let executed = 0;
     const result = await runAssistantLoop({
@@ -267,7 +304,7 @@ describe('Ask AI loop', () => {
 
     let at = 0;
     const tools = assistantToolsFor(owner);
-    const replies: LlmResponse[] = [{ content: null, tool_calls: [{ id: 'w', type: 'function', function: { name: 'run_resume_waiting_email', arguments: '{}' } }] }];
+    const replies: LlmResponse[] = [{ content: null, finishReason: 'tool_calls', tool_calls: [{ id: 'w', type: 'function', function: { name: 'run_resume_waiting_email', arguments: '{}' } }] }];
     let ran = false;
     await expect(runAssistantLoop({
       messages: [{ role: 'user', content: 'go' }], tools, deadlineAt: 1000, now: () => at,

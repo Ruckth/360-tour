@@ -45,18 +45,26 @@ describe('the settings of a run', () => {
   it('names a Claude model only for its own use, with its own key and address', () => {
     const claude = args('2', 'spa', '--model', 'claude-opus-5-6', '--key-file', 'k', '--base-url', 'http://127.0.0.1:1', '--max-usd', '30');
     expect(claude).toMatchObject({ positionals: ['2', 'spa'], maxUsd: 30 });
-    expect(evalEnv('guest', claude, 'key-1')).toEqual({ AI_GUEST_MODEL: 'claude-opus-5-6', ANTHROPIC_API_KEY: 'key-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' });
-    expect(evalEnv('staff', claude, 'key-1')).toHaveProperty('AI_STAFF_MODEL', 'claude-opus-5-6');
+    expect(evalEnv('guest', claude, 'key-1')).toEqual({ set: { AI_GUEST_MODEL: 'claude-opus-5-6', ANTHROPIC_API_KEY: 'key-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' }, unset: [] });
+    expect(evalEnv('staff', claude, 'key-1').set).toHaveProperty('AI_STAFF_MODEL', 'claude-opus-5-6');
+  });
+
+  it("runs today's provider the way it runs today, with its two guest models", () => {
+    const today = args('--model', 'gpt-6-luna', '--hard-model', 'gpt-6.2-sol', '--base-url', 'https://api.openai.com/v1');
+    expect(evalEnv('guest', today, 'key-1')).toEqual({
+      set: { AI_SIMPLE_MODEL: 'gpt-6-luna', AI_COMPLEX_MODEL: 'gpt-6.2-sol', AI_API_KEY: 'key-1', AI_API_BASE_URL: 'https://api.openai.com/v1' }, unset: ['AI_GUEST_MODEL'],
+    });
+    expect(evalEnv('staff', args('--model', 'gpt-6-luna')).set).toEqual({ AI_STAFF_MODEL: 'gpt-6-luna' });
   });
 
   it('leaves the backend alone without a model, and refuses what makes no sense', () => {
-    expect(evalEnv('guest', args('3'))).toEqual({});
+    expect(evalEnv('guest', args('3'))).toEqual({ set: {}, unset: [] });
     expect(args().maxUsd).toBe(5);
     expect(() => args('--key-file', 'k')).toThrow('need --model');
-    expect(() => args('--model', 'opus')).toThrow('must be a Claude model');
+    expect(() => args('--model', 'claude-opus-5-6', '--hard-model', 'x')).toThrow('not for Claude');
     for (const amount of ['0', '-1', 'abc', '']) expect(() => args(`--max-usd=${amount}`)).toThrow('--max-usd');
     // One line of the settings file must stay one setting.
-    expect(() => evalEnv('guest', args('--model', 'claude-haiku-5-5'), 'key\nSITE_URL=x')).toThrow('ANTHROPIC_API_KEY has characters');
+    expect(() => evalEnv('guest', args('--model', 'gpt-6-luna'), 'key\nSITE_URL=x')).toThrow('AI_API_KEY has characters');
     expect(() => args('--modle', 'x')).toThrow();
   });
 });
@@ -70,6 +78,6 @@ describe('what a case took', () => {
     expect(spendOfCase([{ ...call(0.02), firstWordMs: 250 }, call(0.01)]).ttftMs).toBeNull();
     expect(spendOfCase([]).ttftMs).toBeNull();
     expect(spendLine(spendOfCase([call(0.01), call(0.02)]))).toBe('$0.0300; 16,000 tokens in (75% cached), 600 out');
-    expect(brokenAnswers(['end_turn', 'stop_sequence', 'tool_use', 'refusal:bio', 'max_tokens', 'failed:timeout'].map(stop => call(0, stop)))).toEqual(['model: refusal:bio', 'model: max_tokens', 'model: failed:timeout']);
+    expect(brokenAnswers(['end_turn', 'tool_use', 'stop', 'tool_calls', 'refusal:bio', 'max_tokens', 'failed:timeout'].map(stop => call(0, stop)))).toEqual(['model: refusal:bio', 'model: max_tokens', 'model: failed:timeout']);
   });
 });

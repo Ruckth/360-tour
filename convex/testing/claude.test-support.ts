@@ -1,6 +1,3 @@
-import { vi } from 'vitest';
-import type { ChatMessage, ToolDef } from '../concierge/llm';
-
 /** Claude's answers for tests, in the two shapes its API sends: whole, or as the events of a stream. */
 
 export type ClaudeBlock = Record<string, unknown>;
@@ -57,55 +54,4 @@ export function claudeResponse(
       controller.enqueue(encoder.encode(eventText(value)));
     },
   }), { headers: { 'content-type': 'text/event-stream' } });
-}
-
-// ---------- A scripted Claude for the chat tests ----------
-
-/** The settings that switch guest chat and Ask AI on. */
-export function stubClaude() {
-  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
-  vi.stubEnv('AI_GUEST_MODEL', 'claude-haiku-5-5');
-  vi.stubEnv('AI_STAFF_MODEL', 'claude-haiku-5-5');
-}
-
-/** Arguments given as text go out as they are; Claude's own are always an object, so the app must refuse those. */
-export type ScriptedCall = [name: string, args?: Record<string, unknown> | string];
-export type ScriptedReply = { text?: string | null; calls?: ScriptedCall[]; cutOff?: boolean };
-type SentBlock = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: string };
-type SentBody = {
-  model?: string; stream?: boolean; system?: SentBlock[]; tool_choice?: { type: string };
-  messages?: { role: 'user' | 'assistant' | 'system'; content: string | SentBlock[] }[];
-  tools?: { name: string; description: string; input_schema: ToolDef['function']['parameters'] }[];
-};
-const sent = (init?: { body?: unknown }) => JSON.parse(String(init?.body ?? '{}')) as SentBody;
-
-/** What a stubbed `fetch` was asked, read back into the turn's own messages. `tools` are the ones Claude may still call. */
-export function askedOf(init?: { body?: unknown }): { model?: string; messages: ChatMessage[]; tools?: ToolDef[] } {
-  const { model, system = [], messages = [], tools, tool_choice } = sent(init);
-  const textOf = (blocks: SentBlock[]) => blocks.map(block => block.text ?? '').join('');
-  return {
-    model,
-    messages: [{ role: 'system', content: textOf(system) }, ...messages.flatMap(({ role, content }): ChatMessage[] => {
-      if (typeof content === 'string') return [{ role, content }];
-      if (role !== 'assistant') return content.map(block => ({ role: 'tool', tool_call_id: block.tool_use_id!, content: block.content! }));
-      const calls = content.filter(block => block.type === 'tool_use');
-      return [{
-        role, content: textOf(content) || null,
-        ...(calls.length ? { tool_calls: calls.map(({ id, name, input }) => ({ id: id!, type: 'function' as const, function: { name: name!, arguments: JSON.stringify(input) } })) } : {}),
-      }];
-    })],
-    tools: tool_choice?.type === 'none' ? undefined : tools?.map(({ name, description, input_schema }) => ({ type: 'function', function: { name, description, parameters: input_schema } })),
-  };
-}
-
-/** What a stubbed `fetch` returns. Ask AI's answers are streamed, so pass `init` there; a guest's are read whole. */
-export function claudeSays({ text, calls = [], cutOff }: ScriptedReply, init?: { body?: unknown }): Response {
-  const { model = 'claude-haiku-5-5', stream, messages = [] } = sent(init);
-  return claudeResponse({ model, stream }, {
-    content: [
-      ...(text ? [{ type: 'text', text }] : []),
-      ...calls.map(([name, input = {}], index) => ({ type: 'tool_use', id: `toolu_${messages.length}_${index}`, name, input })),
-    ],
-    ...(cutOff ? { stop_reason: 'max_tokens' } : {}),
-  });
 }

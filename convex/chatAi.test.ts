@@ -6,7 +6,6 @@ import { convexTest } from "convex-test";
 import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.test-support";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
-import { askedOf, claudeSays, stubClaude } from "./testing/claude.test-support";
 import { getResortRealityDisclosure } from "./shared/conciergeCopy";
 import { handoffAcceptedReply } from "./shared/handoffCopy";
 import { resortTodayLine } from "./concierge/prompt";
@@ -15,19 +14,30 @@ import schema from "./schema";
 const modules = import.meta.glob("./**/*.ts");
 const adminEmail = "admin@example.com";
 
-describe('how much thinking a guest question gets', () => {
+describe('concierge model routing', () => {
   it.each([
-    { message: 'Which villa is best for 4 adults?', effort: 'low' },
-    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', effort: 'medium' },
-  ])('$effort for $message', async ({ message, effort }) => {
-    stubClaude();
-    vi.stubGlobal('fetch', vi.fn(async () => claudeSays({ text: 'The host can help with your villa choices.' })));
+    { message: 'Which villa is best for 4 adults?', simple: '', complex: '', model: 'openai/gpt-6-luna', endpoint: '/chat/completions' },
+    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: '', complex: '', model: 'openai/gpt-6-luna', endpoint: '/chat/completions' },
+    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: 'z-ai/glm-5.3-flash', complex: '  ', model: 'z-ai/glm-5.3-flash', endpoint: '/chat/completions' },
+    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: '', complex: ' openai/gpt-6.1-sol ', model: 'openai/gpt-6.1-sol', endpoint: '/responses' },
+    { message: 'Which villa is best for 4 adults?', simple: '', complex: 'openai/gpt-6.1-sol', model: 'openai/gpt-6-luna', endpoint: '/chat/completions' },
+    { message: 'Compare a 3-night stay for 4 adults under THB 25000 with massage options and recommend the best plan.', simple: 'gpt-6-luna', complex: 'gpt-6.2-sol', model: 'gpt-6.2-sol', endpoint: '/responses' },
+    { message: 'Which villa is best for 4 adults?', simple: 'gpt-6-luna', complex: 'gpt-6.2-sol', model: 'gpt-6-luna', endpoint: '/chat/completions' },
+  ])('selects $model with complex override "$complex" for $message', async ({ message, simple, complex, model, endpoint }) => {
+    vi.stubEnv('AI_API_KEY', 'test-key');
+    vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+    vi.stubEnv('AI_SIMPLE_MODEL', simple);
+    vi.stubEnv('AI_COMPLEX_MODEL', complex);
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => new Response(JSON.stringify(endpoint === '/responses'
+      ? { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'The host can help with your villa choices.' }] }] }
+      : { choices: [{ message: { content: 'The host can help with your villa choices.' } }] })));
+    vi.stubGlobal('fetch', fetchMock);
     try {
       const t = convexTest(schema, modules);
       const sessionId = await createWebSession(t);
       const result = await generateTestReply(t, { sessionId, userMessage: message });
-      expect(result.model).toBe('claude-haiku-5-5');
-      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toMatchObject({ model: 'claude-haiku-5-5', output_config: { effort } });
+      expect(result.model).toBe(model);
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(`https://ai.example.test/v1${endpoint}`);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
@@ -60,8 +70,11 @@ describe("reply outcome evidence", () => {
     { text: "What date would you like? [[AWAITING_GUEST]]", outcome: "awaiting_guest" },
     { text: "Let me know if you want to check availability. [[AWAITING_GUEST]]", outcome: "awaiting_guest" },
   ])("keeps $outcome work visible for $text", async ({ text, outcome }) => {
-    stubClaude();
-    vi.stubGlobal("fetch", vi.fn(async () => claudeSays({ text })));
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubEnv("AI_API_BASE_URL", "https://ai.example.test/v1");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ message: { content: text } }],
+    }))));
     try {
       const t = convexTest(schema, modules);
       const sessionId = await createWebSession(t);
@@ -96,7 +109,7 @@ describe("concierge without AI credentials", () => {
   });
 
   it.each(["line", "facebook", "instagram", "whatsapp"] as const)("[%s] admits missing verified information and cannot claim a committed booking", async channel => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("AI_API_KEY", "");
     try {
       const t = convexTest(schema, modules);
       const sessionId = await createWebSession(t);
@@ -115,7 +128,7 @@ describe("concierge without AI credentials", () => {
   });
 
   it("records unanswered requests when no verified answer is available", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("AI_API_KEY", "");
     try {
       const t = convexTest(schema, modules);
       const sessionId = await createWebSession(t);
@@ -137,7 +150,7 @@ describe("concierge without AI credentials", () => {
 describe("site mode (W11)", () => {
   const reality = "Is Auralis Cove a real luxury villa resort?";
   async function replies(mode?: "live") {
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("AI_API_KEY", "");
     const t = convexTest(schema, modules);
     // Going live needs the owner's own cancellation policy (settings.update).
     if (mode) await (await adminTest(t)).mutation(api.settings.settings.update, { business: { cancellationPolicy: "Full refund up to 7 days before check-in." }, switches: { siteMode: mode } });
@@ -244,7 +257,8 @@ describe("chat AI guardrails", () => {
 
 describe("retired question-bank routing", () => {
   it("answers a service question using live services, with no question-bank matching request", async () => {
-    stubClaude();
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubEnv("AI_API_BASE_URL", "https://ai.example.test/v1");
     try {
       const t = convexTest(schema, modules);
       await t.run(async (ctx) => {
@@ -255,13 +269,14 @@ describe("retired question-bank routing", () => {
         });
       });
       const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-        const { messages } = askedOf(init);
+        const messages = JSON.parse(String(init?.body ?? "{}")).messages ?? [];
         // The retired semantic matcher is never invoked.
         expect(JSON.stringify(messages)).not.toContain("Candidate question-bank items");
-        const toolResult = messages.find(message => message.role === "tool");
-        return claudeSays(toolResult
-          ? { text: "มีบริการ Traditional Thai Massage ราคา ฿1,500 ครับ [[ANSWERED]]" }
-          : { calls: [["list_services", { query: "Massage" }]] });
+        const toolResult = messages.find((message: { role: string }) => message.role === "tool");
+        const message = toolResult
+          ? { content: "มีบริการ Traditional Thai Massage ราคา ฿1,500 ครับ [[ANSWERED]]" }
+          : { content: null, tool_calls: [{ id: "service-list", type: "function", function: { name: "list_services", arguments: JSON.stringify({ query: "Massage" }) } }] };
+        return new Response(JSON.stringify({ choices: [{ message }] }), { status: 200 });
       });
       vi.stubGlobal("fetch", fetchMock);
       const sessionId = await createWebSession(t);
@@ -279,10 +294,13 @@ describe("retired question-bank routing", () => {
   });
 
   it("records a question when the concierge has no supporting facts", async () => {
-    stubClaude();
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubEnv("AI_API_BASE_URL", "https://ai.example.test/v1");
     try {
       const t = convexTest(schema, modules);
-      vi.stubGlobal("fetch", vi.fn(async () => claudeSays({ text: "[[UNKNOWN]]" })));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+        choices: [{ message: { content: "[[UNKNOWN]]" } }],
+      }), { status: 200 })));
       const sessionId = await createWebSession(t);
 
       const result = await respondTest(t, { guestToken: fixtureGuestToken, sessionId, userMessage: "Is helicopter transfer included?" });

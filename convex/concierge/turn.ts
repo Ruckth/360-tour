@@ -32,7 +32,7 @@ type TurnOptions = Omit<LoopOptions, 'onModel' | 'now'> & {
 };
 
 /** Why the guest did not get the AI's own words. A name for the logs, which never hold the words themselves. */
-type Refusal = 'booking_claim' | 'offer_claim' | 'tools_after_limit' | 'too_many_tools' | 'invalid_answer' | 'no_answer';
+type Refusal = 'cut_short' | 'booking_claim' | 'offer_claim' | 'tools_after_limit' | 'too_many_tools' | 'invalid_answer' | 'no_answer';
 type TurnEnd = { content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string; refused?: Refusal };
 
 /** What a preparation is about: a later success for the same target in the same round corrects an earlier failure. */
@@ -73,6 +73,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
   /** The model's own words, once they passed the checks. */
   const checked = (response: LlmResponse): TurnEnd => {
     const content = response.content ?? '';
+    if (response.finishReason === 'length') return fail('cut_short');
     if (response.tool_calls?.length) return fail('tools_after_limit');
     if (hasTransactionCompletionClaim(content)) return fail('booking_claim');
     if (asksAboutCoupon(message) || mentionsCoupon(content) || hasUnverifiedOfferClaim(message, content, directOfferEvidence)) return { content: unverifiedCouponReply(replyLocale(message)), failed: false, outcome: 'awaiting_guest', refused: 'offer_claim' };
@@ -110,6 +111,7 @@ export async function runConciergeTurn(options: TurnOptions): Promise<TurnEnd> {
       answered(response, asked) {
         const names = response.tool_calls?.map(call => call.function.name) ?? [];
         const mayRun = names.length > 0 && asked <= GUEST_LIMITS.rounds;
+        if (response.finishReason === 'length' && (asked === 1 || mayRun)) return { end: fail('cut_short') };
         if (!mayRun) {
           if (names.some(isWrite)) return { end: fail('tools_after_limit') };
           return names.length || !response.content?.trim() ? 'close' : { end: checked(response) };

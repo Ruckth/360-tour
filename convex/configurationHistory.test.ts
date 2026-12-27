@@ -59,7 +59,7 @@ describe('configuration history and safe restoration', () => {
 	});
 	it('records settings before/after, actor and time while excluding AI instructions and environment secrets', async () => {
 		const { admin } = await setup();
-		vi.stubEnv('ANTHROPIC_API_KEY', 'provider-ai-secret');
+		vi.stubEnv('AI_API_KEY', 'provider-ai-secret');
 		vi.stubEnv('STRIPE_SECRET_KEY', 'stripe-secret');
 		await admin.mutation(api.settings.settings.update, {
 			business: { businessName: 'New name' },

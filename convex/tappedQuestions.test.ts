@@ -2,7 +2,6 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import { claudeSays, stubClaude } from './testing/claude.test-support';
 import { createHarness, guestSession } from './testing/harness';
 
 let t: ReturnType<typeof createHarness>;
@@ -15,15 +14,16 @@ vi.setConfig({ testTimeout: 20_000 });
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
-  stubClaude();
+  vi.stubEnv('AI_API_KEY', 'fixture-key');
+  vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
   vi.stubEnv('SITE_URL', 'https://resort.example');
   vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'fixture-token');
   aiCalls = 0;
   sends = [];
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
-    if (String(url).startsWith('https://api.anthropic.com')) {
+    if (String(url).startsWith('https://ai.example.test')) {
       aiCalls++;
-      return claudeSays({ text: 'From the concierge. [[ANSWERED]]' });
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'From the concierge. [[ANSWERED]]' } }] }));
     }
     if (String(url).includes('/message/')) sends.push(JSON.parse(String(init?.body)));
     return new Response('{}');
