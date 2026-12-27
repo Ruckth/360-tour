@@ -1,15 +1,14 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import { marketingAccessForStaff, type StaffActor } from '../../../auth/model';
-import { currentRules, getMarketingRecord, type MarketingActor } from '../../../marketing/model';
 import type { MarketingPermission } from '../../../shared/marketingAccess';
 import { basisPointsToPercent, satangToBaht } from '../../../shared/money';
 import { normalizeCouponCode } from '../../../shared/offers';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow, CardValue, RecordOrigin } from '../../../shared/staffTasks';
-import { READ_FLAGS, type StaffReadTool, type TaskReadCtx, writeToolName } from '../task';
-import type { StaffTaskUndo } from '../validators';
-import { choice, money, text } from '../cardValues';
+import { choice, money, READ_FLAGS, type StaffReadTool, type StaffTaskUndo, type TaskReadCtx, text, writeToolName } from '../../../concierge/aiTaskContract';
+import type { MarketingActor } from '../../accessPolicy';
+import { currentRules, getOrThrow as getMarketingRecord } from '../../catalogModel';
 
 /*
  * What the four Ask AI marketing tasks share (createCoupon, changeCoupon, recordAdSpend, makeTrackingLink): the person's

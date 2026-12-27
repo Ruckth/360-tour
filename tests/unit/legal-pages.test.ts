@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { resort } from "@/lib/data/resort-config";
+import { aiOverview } from "../../convex/settings/aiProviders";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
@@ -33,7 +34,8 @@ let capture: Capture;
 let root: Root | null = null;
 
 // Product and service names stay in Latin script in every translation, as do "QR" and the contact address.
-const NAMES = ["Stripe Checkout", "Stripe", "PostHog", "Convex", "Clerk", "Resend", "Sentry", "AI", "QR", resort.contactEmail];
+const NAMES = ["Stripe Checkout", "Stripe", "PostHog", "Convex", "Clerk", "Resend", "Anthropic", "OpenAI", "OpenRouter", "Sentry", "AI", "QR", resort.contactEmail];
+const LOCALES = ["en", "th", "zh-CN", "ja", "ko", "fr", "de", "es", "ru", "it", "hi"] as const;
 const NON_LATIN = ["th", "ja", "ko", "zh-CN", "ru", "hi"] as const;
 const readMessages = (locale: string) => JSON.parse(readFileSync(join(process.cwd(), "messages", `${locale}.json`), "utf8")) as Messages;
 const text = () => document.body.textContent ?? "";
@@ -156,8 +158,17 @@ describe("privacy page", () => {
   });
 });
 
+describe("who reads the chat", () => {
+  it.each(LOCALES)("%s names every company an AI setting can send chat messages to", (locale) => {
+    const { sharingBody } = readMessages(locale).Legal.privacy;
+    const names = aiOverview().providers.map(({ name }) => name);
+    expect(names).toHaveLength(3);
+    for (const name of names) expect(sharingBody).toContain(name);
+  });
+});
+
 describe("stopping offers", () => {
-  it.each(["en", "th", "zh-CN", "ja", "ko", "fr", "de", "es", "ru", "it", "hi"])("%s names the account's own offers section, the switch that exists today", (locale) => {
+  it.each(LOCALES)("%s names the account's own offers section, the switch that exists today", (locale) => {
     const messages = readMessages(locale);
     expect(messages.GuestPolicy.privacy.offersBody).toContain(messages.Account.offersTitle);
   });

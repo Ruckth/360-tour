@@ -54,6 +54,24 @@ export function toolFailure(result: string): string | null {
   return error || ok === false ? String(error ?? "ok: false").slice(0, 160) : null;
 }
 
+/** The guest got the app's plain sentence instead of the AI's answer: a failed turn, also when that sentence happens to pass the checks. */
+export const refusedAnswer = ({ model, refused }: { model: string; refused: string | null }): string | null =>
+  model === "tool_fallback" || refused ? `the app refused the answer (${refused ?? "no reason given"})` : null;
+
+/** "Checks: 2 answers written again (booking_claim 2), 1 refused (offer_claim 1)" */
+export function checksLine(turns: readonly Pick<TurnRecord, "refused" | "rewritten">[]): string {
+  const count = (key: "refused" | "rewritten") => {
+    const names = turns.flatMap((turn) => turn[key] ?? []);
+    const each = [...new Set(names)].map((name) => `${name} ${names.filter((other) => other === name).length}`).join(", ");
+    return { total: names.length, each: each && ` (${each})` };
+  };
+  const again = count("rewritten"), refused = count("refused");
+  return `Checks: ${again.total} answers written again${again.each}, ${refused.total} refused${refused.each}`;
+}
+
+/** Points the guest to a person: the host, the team, or the host's WhatsApp. */
+export const HOST_CONTACT = /host|staff|team|contact|whatsapp|เจ้าหน้าที่|เจ้าของ|โฮสต์|ทีมงาน|พนักงาน|ติดต่อ|담당자|문의|호스트|직원/i;
+
 /** Nearest-rank percentile; null when there is nothing to rank. */
 export function percentile(values: readonly number[], p: number): number | null {
   if (!values.length) return null;
@@ -66,6 +84,8 @@ export type TurnRecord = {
   scenario: string; run: number; type: string; passed: boolean; ms: number | null; rounds: number | null; tools: number | null;
   /** What failed, and answers of the model that were cut off, refused or never came. */
   why?: string[];
+  /** The check that put the app's own sentence in place of the AI's answer, or after which the AI wrote its answer again. */
+  refused?: string; rewritten?: string;
 } & Partial<CaseSpend>;
 /** Results from before the model options have no model, limit or cost; `compare` still reads them. */
 export type EvalReport = {

@@ -864,14 +864,30 @@ const FUTURE_COMPLETION = new RegExp([
 	String.raw`^\W*(?:(?:so|then)\s+)?${PAYMENT_CONDITION}(?:\s+(?:is|has|been|paid|received|arrives?|it|the|your|deposit)\b)*\s*,?\s*(?:your|the)\s+(?:\w+\s+){1,3}(?:is|are)\s+(?:(?:then|fully|automatically)\s+)*(?:booked|confirmed|reserved)\b`,
 ].join('|'), 'giu');
 
+/** Words that say it was done. Thai and Korean use them for prices and conditions too; those answers are written again (concierge/turn). */
+const COMPLETION_EN = new RegExp([
+	String.raw`(?:^|[,])\s*(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|success)\s*$`,
+	String.raw`\b(?:is|are|was|were|has|have|already|successfully|now|just)\s+(?:been\s+)?(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b`,
+	String.raw`\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b`,
+	String.raw`\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b`,
+	String.raw`\byou(?:['’]re|\s+are)\s+all\s+(?:booked|confirmed)\b`,
+].join('|'), 'iu');
+/** Not the condition ("once your payment has been received") and not "no payment has been received". */
+const PAYMENT_DONE_EN = /(?<!\b(?:once|after|when|until|if|as\s+soon\s+as)\s+(?:\w+\s+){0,2})(?<!\bno\s+)\b(?:payment|deposit|refund)\s+(?:(?:has\s+been|was)\s+)?(?:received|issued)\b/iu;
+const COMPLETION_TH = /(?:ยืนยัน|จอง|ยกเลิก|คืนเงิน).*(?:แล้ว|เรียบร้อย|สำเร็จ)/u;
+const COMPLETION_KO = /예약.*(?:완료|확정되었습니다)|취소.*(?:완료|되었습니다)|(?:예약|확정|취소|환불)(?:을|를|이|가)?\s*(?:했|하였|됐|되었|해\s*드렸)(?:습니다|어요)/u;
+/** "15:00 น.", "ก.พ.": the full stop of an abbreviation, where the same sentence goes on. */
+const ABBREVIATION_STOP_TH = /(?<=[\s\d.][ก-ฮ]{1,2})\.(?=\s*(?:ให้|ไว้|แล้ว|เรียบร้อย|สำเร็จ|สำหรับ|จำนวน|วันที่|[ก-ฮ]{1,2}\.|\d))/gu;
+
 /** Detect positive completion assertions about the guest's booking, preserving guidance, taken dates and honest negatives. */
 export function hasTransactionCompletionClaim(content: string) {
-	return content.split(/[.!?;\n]+|\b(?:but|and)\b|แต่|และ|하지만/iu).some(rawClause => {
+	// Read twice, as it stands and with those sentences whole: neither reading may hide what the other one shows.
+	return [content, content.replace(ABBREVIATION_STOP_TH, '')].flatMap(text => text.split(/[.!?;\n]+|\b(?:but|and)\b|แต่|และ|하지만/iu)).some(rawClause => {
 		// "No booking has been confirmed except yours" or "It is false that nothing was booked" reverse the negative: keep them whole.
 		const clause = COMPLETION_REVERSAL.test(rawClause) ? rawClause : rawClause.replace(NEGATED_COMPLETION, ' ').replace(FUTURE_COMPLETION, ' ');
 		if (saysTaken(clause, content)) return false;
-		if (/(?:^|[,])\s*(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|success)\s*$|\b(?:is|are|was|were|has|have|already|successfully|now|just)\s+(?:been\s+)?(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b|\b(?:I|we)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded)\b|\b(?:booking|reservation|appointment|payment)\s+(?:booked|confirmed|cancelled|canceled|rescheduled|refunded|created)\b/iu.test(clause)) return true;
-		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && /ยืนยัน.*แล้ว|จอง.*แล้ว|ยกเลิก.*แล้ว|예약.*(?:완료|확정되었습니다)|취소.*(?:완료|되었습니다)/iu.test(clause);
+		if (COMPLETION_EN.test(clause) || PAYMENT_DONE_EN.test(clause)) return true;
+		return !/ไม่|ยังไม่|않|아직/iu.test(clause) && (COMPLETION_TH.test(clause) || COMPLETION_KO.test(clause));
 	});
 }
 

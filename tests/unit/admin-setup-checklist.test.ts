@@ -13,7 +13,7 @@ import { SetupChecklistCard } from "@/components/admin/SetupChecklist";
 import { hotelPanel } from "@/components/admin/admin-routes";
 
 const allDone = {
-  profileSaved: true, villaReady: true, aiKey: true, email: true, stripe: true, messagingImageSecret: true, icalSynced: true,
+  profileSaved: true, villaReady: true, aiProblem: null, email: true, stripe: true, messagingImageSecret: true, icalSynced: true,
   channelsReplied: { line: true, facebook: true, instagram: true, whatsapp: true },
 };
 

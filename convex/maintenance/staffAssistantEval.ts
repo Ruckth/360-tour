@@ -56,7 +56,7 @@ const historyItem = v.union(
 
 /** One question to the model: time, how it ended, tokens and dollars (null when the model has no known price). */
 const aiCallRow = v.object({
-  ms: v.number(), stop: v.string(), tokensIn: v.number(), cached: v.number(), tokensOut: v.number(), cost: v.union(v.number(), v.null()),
+  ms: v.number(), firstWordMs: v.union(v.number(), v.null()), stop: v.string(), tokensIn: v.number(), cached: v.number(), tokensOut: v.number(), cost: v.union(v.number(), v.null()),
 });
 
 const CARD_NOTE = "Card shown to the owner; nothing has run yet. Don't say it is done.";

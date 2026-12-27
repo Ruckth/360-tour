@@ -1,16 +1,16 @@
 import { v } from 'convex/values';
 import type { Doc } from '../../../_generated/dataModel';
 import type { StaffActor } from '../../../auth/model';
-import {
-  getMarketingRecord, linkBackToDraft, saveLinkFor, setLinkStatusFor, slugCheck, UNDO_TO_DRAFT_MS, validateLinkDestination,
-} from '../../../marketing/model';
 import { fallbackSlug, numberedSlug, slugFromName } from '../../../shared/linkSlugs';
 import { refuse } from '../../../shared/refuse';
 import type { CardRow } from '../../../shared/staffTasks';
-import { refuseChangedSince, UNDO_REFUSAL_MESSAGES } from '../lifecycle';
-import { defineStaffTask, readOnlyCtx, type TaskReadCtx } from '../task';
-import type { StaffTaskUndo, TaskExpect } from '../validators';
-import { choice, storedId, text } from '../cardValues';
+import {
+  choice, defineStaffTask, readOnlyCtx, refuseChangedSince, type StaffTaskUndo, storedId, type TaskExpect, type TaskReadCtx, text, UNDO_REFUSAL_MESSAGES,
+} from '../../../concierge/aiTaskContract';
+import { getOrThrow as getMarketingRecord, slugCheck, validateLinkDestination } from '../../catalogModel';
+import { saveLinkFor } from '../../commands/saveLink';
+import { linkBackToDraft, setLinkStatusFor } from '../../commands/setLinkStatus';
+import { UNDO_TO_DRAFT_MS } from '../../undoToDraft';
 import { askAiOrigin, campaignRows, closedRedo, findCampaignsTool, findCouponsTool, findLinksTool, findVillasTool, marketingActorFor, openCampaign } from './marketingParts';
 
 /**

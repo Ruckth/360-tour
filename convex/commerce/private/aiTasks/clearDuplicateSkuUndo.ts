@@ -1,7 +1,6 @@
-import type { SkuBefore, SkuUndo } from '../../../commerce/model';
 import { refuse } from '../../../shared/refuse';
-import type { TaskReadCtx } from '../task';
-import type { StaffTaskUndo } from '../validators';
+import type { StaffTaskUndo, TaskReadCtx } from '../../../concierge/aiTaskContract';
+import type { SkuBefore, SkuUndo } from '../skuRepair';
 
 /**
  * The "Clear a duplicate SKU" task's undo payload: commerce's SkuUndo as the engine's `fields` targets, and back.

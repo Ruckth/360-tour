@@ -7,7 +7,7 @@ This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel 
 - Public resort pages, localized routes, villa detail pages, room galleries, pricing, and 360 tour entry points.
 - Booking funnel with Convex-backed live inventory when production Convex is configured and seeded.
 - Live Convex bookings start pending. Stripe Checkout creates a hosted payment session; only the signed Stripe webhook confirms a paid booking. Unpaid requests expire after 24 hours.
-- Concierge chat uses Convex. If AI env vars are present, responses use the configured xAI/OpenAI-compatible endpoint; otherwise the app falls back to static localized replies.
+- Concierge chat uses Convex. If AI env vars are present, responses come from the AI provider they name; otherwise the app falls back to static localized replies.
 - Admin chat dashboard uses Clerk plus Convex JWT validation and staff grants.
 
 ## First checkout
@@ -105,14 +105,13 @@ Set these in the Convex production deployment:
 | --- | --- | --- |
 | `CLERK_JWT_ISSUER_DOMAIN` | Yes for admin | Required for Convex to validate Clerk tokens. |
 | `MESSAGING_IMAGE_SECRET` | For social card images | Match the Vercel image-conversion signing key. No public event mutation accepts a shared secret. |
-| `AI_API_KEY` | No | Enables live AI concierge responses. Use an OpenAI project key for the direct OpenAI endpoint. Not needed for a use that Claude answers. |
-| `AI_API_BASE_URL` | No | Use `https://api.openai.com/v1` for direct OpenAI. |
-| `AI_SIMPLE_MODEL` | No | Use `gpt-6-luna` for ordinary concierge turns on direct OpenAI. |
-| `AI_COMPLEX_MODEL` | No | Use `gpt-6.2-sol` for complex concierge turns on direct OpenAI. |
-| `AI_GUEST_MODEL` | Optional | One model for all guest chat, in place of the two above. A `claude-…` model ID switches guest chat to Claude: planning questions then get more thinking instead of another model. Unset it to go back. |
-| `ANTHROPIC_API_KEY` | With a `claude-…` model | Claude's key. On its own it changes nothing: Claude answers a use only when `AI_GUEST_MODEL` or `AI_STAFF_MODEL` names a `claude-…` model, and that use then needs this key instead of `AI_API_KEY`. Opus needs an account with 30-day data retention. |
-| `ASK_AI_ENABLED` | Optional (default off) | Turns on the Ask AI chat on the admin Ask AI page (`/admin/ask-ai`). Only `1` turns it on; unset or any other value keeps it off, which hides the chat box and refuses chat turns on the server. The Tasks menu and its cards work either way. Switching it off mid-turn stops new AI cards and further model calls at once; cards the AI already prepared stay confirmable by their owner until they expire (10 minutes at most), by design. Turn it on only after the eval passes against the model you will use (`bun run eval:staff-assistant` on a local backend, `--help` lists its options). Uses `AI_API_KEY` and `AI_API_BASE_URL`, or Claude (`AI_STAFF_MODEL`). |
-| `AI_STAFF_MODEL` | Optional | The model for the Ask AI chat; a `claude-…` model ID switches it to Claude. Unset uses `AI_SIMPLE_MODEL` (then the built-in default). Chat Completions models get a 600-token reply budget; Responses API models (`gpt-6.1-sol`, `gpt-6.2-sol`) get 4096, because their reasoning counts against it. Re-run the eval after changing it. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` | One per provider you use | The key of each AI provider, side by side. Which one answers is chosen by `AI_GUEST_MODEL` and `AI_STAFF_MODEL`. Opus needs an Anthropic account with 30-day data retention. |
+| `AI_GUEST_MODEL` | Recommended | The model for all guest chat, as `<provider>:<model>`: `anthropic:claude-haiku-5-5`, `openai:gpt-6-luna` or `openrouter:<vendor>/<model>`. A bare `claude-…` means Anthropic. If the provider is unknown or its key is missing, guest chat has no AI and Settings > AI assistant says which key. |
+| `AI_STAFF_MODEL` | Recommended | The same for the Ask AI chat. Re-run the eval after changing it. Without any model setting both uses run on `openai/gpt-6-luna` through OpenRouter. |
+| `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENROUTER_BASE_URL` | Optional | Another address for that provider, for example `https://eu.api.openai.com/v1`. |
+| `AI_SIMPLE_MODEL`, `AI_COMPLEX_MODEL` | Optional | Two models for guest chat instead of one, while `AI_GUEST_MODEL` is unset: planning questions go to `AI_COMPLEX_MODEL`, all others to `AI_SIMPLE_MODEL`. `AI_SIMPLE_MODEL` also answers Ask AI while `AI_STAFF_MODEL` is unset. |
+| `AI_API_KEY`, `AI_API_BASE_URL` | Older names | One key for the OpenAI-style provider of that address (none means OpenRouter). It counts for that provider, and for a model named without one, until the provider has its own key; the address goes with this key only. Once both are gone, a model named without a provider belongs to OpenAI, or to OpenRouter when it is `maker/model`. |
+| `ASK_AI_ENABLED` | Optional (default off) | Turns on the Ask AI chat on the admin Ask AI page (`/admin/ask-ai`). Only `1` turns it on; unset or any other value keeps it off, which hides the chat box and refuses chat turns on the server. The Tasks menu and its cards work either way. Switching it off mid-turn stops new AI cards and further model calls at once; cards the AI already prepared stay confirmable by their owner until they expire (10 minutes at most), by design. Turn it on only after the eval passes against the model you will use (`bun run eval:staff-assistant` on a local backend, `--help` lists its options). `AI_STAFF_MODEL` names its AI. |
 | `RESEND_API_KEY` | Yes for booking and alert email | Resend API key; verify the sending domain before launch. |
 | `EMAIL_FROM` | Yes for booking and alert email | Sender address at a verified Resend domain, for example `Auralis Cove <bookings@your-domain.com>`. |
 | `STRIPE_SECRET_KEY` | Yes for live payments | Stripe secret API key; keep in Convex, never in a public variable. |
