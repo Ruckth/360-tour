@@ -1,0 +1,3055 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a booking made late, moved, reopened or told not to email behaves as today 1`] = `
+[
+  {
+    "at": "2026-11-04T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "8d0f78491ffd6e72bc2e545cfcf3ef30c5d621b23d3ab1a8e59f09164168b4f2",
+    "key": "guest-email/pre_arrival:<id>:1793757600000",
+    "subject": "Your stay at Villa Sample is coming up",
+    "text": "See you soon
+
+Hi Sample Guest,
+
+We look forward to welcoming you to Villa Sample.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 6, 2026
+Check-out: Sun, Nov 8, 2026
+Nights: 2
+Guests: 2
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-04T02:00:00.006Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "cf083518c85ab22691c1507b239217b263127177049e95ba7c45f7ec50dea839",
+    "key": "guest-email/booking_update:<id>:1",
+    "subject": "Your booking at Villa Sample was updated",
+    "text": "Booking updated
+
+Hi Sample Guest,
+
+Here are the current details of your stay. If anything looks wrong, reply to this email.
+
+Villa: Villa Sample
+Check-in: Mon, Nov 9, 2026
+Check-out: Wed, Nov 11, 2026
+Nights: 2
+Guests: 2
+Total: ฿20,000
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-12T08:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "edd3b2331d26072c4b024200f7cd8f755ac40a1484ee0102d5f683fcd01680a7",
+    "key": "guest-email/stay_confirmed:<id>:1794470400000:<random>",
+    "subject": "Your stay at Villa Sample is confirmed",
+    "text": "You're booked
+
+Hi Sample Guest,
+
+Thank you. Your stay at Villa Sample is confirmed.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 13, 2026
+Check-out: Sun, Nov 15, 2026
+Nights: 2
+Guests: 2
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+We will email you again a few days before you arrive.
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-12T08:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "094338b40176d14bfd045d60d623b0d2676f4ac3f616ea2ff25b6ed799050757",
+    "key": "guest-email/owner_confirmed:<id>:1794470400000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-15)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-15 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-13T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "d38abccb635809b704d7c81a94fdc9c4ef1c5733a3237437d354291ca0474083",
+    "key": "guest-email/post_stay:<id>:1794535200000",
+    "subject": "Thank you for staying at Villa Sample",
+    "text": "Thank you for staying with us
+
+Hi Sample Guest,
+
+We hope you enjoyed your stay at Villa Sample. Reply to this email any time to tell us how it went.
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-13T02:00:00.006Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "2ac70bc7eb43bf6cbbbc00bc35e64e5ffca8be48438eb0d1851f7a768921d548",
+    "key": "guest-email/stay_cancelled:<id>:1794535200004",
+    "subject": "Your booking at Villa Sample is cancelled",
+    "text": "Booking cancelled
+
+Hi Sample Guest,
+
+Your booking at Villa Sample has been cancelled.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 13, 2026
+Check-out: Sun, Nov 15, 2026
+Nights: 2
+Guests: 2
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-13T02:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "edd3b2331d26072c4b024200f7cd8f755ac40a1484ee0102d5f683fcd01680a7",
+    "key": "guest-email/stay_confirmed:<id>:1794535200008:<random>",
+    "subject": "Your stay at Villa Sample is confirmed",
+    "text": "You're booked
+
+Hi Sample Guest,
+
+Thank you. Your stay at Villa Sample is confirmed.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 13, 2026
+Check-out: Sun, Nov 15, 2026
+Nights: 2
+Guests: 2
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+We will email you again a few days before you arrive.
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-13T02:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "094338b40176d14bfd045d60d623b0d2676f4ac3f616ea2ff25b6ed799050757",
+    "key": "guest-email/owner_confirmed:<id>:1794535200008:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-15)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-15 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-20T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "d38abccb635809b704d7c81a94fdc9c4ef1c5733a3237437d354291ca0474083",
+    "key": "guest-email/post_stay:<id>:1795140000000",
+    "subject": "Thank you for staying at Villa Sample",
+    "text": "Thank you for staying with us
+
+Hi Sample Guest,
+
+We hope you enjoyed your stay at Villa Sample. Reply to this email any time to tell us how it went.
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (de) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "db3bcb0cb08931ad811eb101cbdffbfa1a560c2f75934b1814a1b41e9531ab80",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Ihr Aufenthalt in Villa Sample ist bestätigt",
+    "text": "Ihre Buchung steht
+
+Hallo Sample Guest,
+
+Vielen Dank. Ihr Aufenthalt in Villa Sample ist bestätigt.
+
+Villa: Villa Sample
+Check-in: Fr., 13. Nov. 2026
+Check-out: Mo., 16. Nov. 2026
+Nächte: 3
+Gäste: 2
+Gesamt: ฿30,000
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Wir schreiben Ihnen ein paar Tage vor Ihrer Anreise noch einmal.
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "1c26bbbce34cf40a55f13d1394fd47a4097ccf704acbc7954b01dbc3cdcdde23",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Ihre Buchung in Villa Sample wurde geändert",
+    "text": "Buchung geändert
+
+Hallo Sample Guest,
+
+Hier sind die aktuellen Angaben zu Ihrem Aufenthalt. Falls etwas nicht stimmt, antworten Sie auf diese E-Mail.
+
+Villa: Villa Sample
+Check-in: Sa., 14. Nov. 2026
+Check-out: Di., 17. Nov. 2026
+Nächte: 3
+Gäste: 3
+Gesamt: ฿30,000
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "3e394fbdc71f6f78f183ee2d9bac8ff591646e0fe57de761e917a36177fc7f11",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Ihr Aufenthalt in Villa Sample steht bevor",
+    "text": "Bis bald
+
+Hallo Sample Guest,
+
+Wir freuen uns darauf, Sie in Villa Sample willkommen zu heißen.
+
+Villa: Villa Sample
+Check-in: Sa., 14. Nov. 2026
+Check-out: Di., 17. Nov. 2026
+Nächte: 3
+Gäste: 3
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "7b7b73e9cf791f1485665ada1a3a9555bc834bddd0bedbe29de19a9b4a3d15b8",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Danke für Ihren Aufenthalt in Villa Sample",
+    "text": "Danke, dass Sie bei uns waren
+
+Hallo Sample Guest,
+
+Wir hoffen, Sie hatten eine schöne Zeit in Villa Sample. Antworten Sie gern jederzeit auf diese E-Mail und erzählen Sie uns, wie es war.
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "bde3960576a2fd0c7afb7f472247e2cf980db2deaf16e7eb516464afa1cb96af",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Ihr Aufenthalt in Villa Sample ist bestätigt",
+    "text": "Ihre Buchung steht
+
+Hallo Sample Guest,
+
+Vielen Dank. Ihr Aufenthalt in Villa Sample ist bestätigt.
+
+Villa: Villa Sample
+Check-in: Do., 3. Dez. 2026
+Check-out: Sa., 5. Dez. 2026
+Nächte: 2
+Gäste: 2
+Gesamt: ฿30,000
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Wir schreiben Ihnen ein paar Tage vor Ihrer Anreise noch einmal.
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "06524b5ae52942c70cffbf8eb81d26a57c214faa4d3f638cc731402c77ac0495",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Ihre Buchung in Villa Sample ist storniert",
+    "text": "Buchung storniert
+
+Hallo Sample Guest,
+
+Ihre Buchung in Villa Sample wurde storniert.
+
+Villa: Villa Sample
+Check-in: Do., 3. Dez. 2026
+Check-out: Sa., 5. Dez. 2026
+Nächte: 2
+Gäste: 2
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (en) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "84eade060c0e8076509b4e7cd9cc95a420f809a9092275910b4844a07be837f2",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Your stay at Villa Sample is confirmed",
+    "text": "You're booked
+
+Hi Sample Guest,
+
+Thank you. Your stay at Villa Sample is confirmed.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 13, 2026
+Check-out: Mon, Nov 16, 2026
+Nights: 3
+Guests: 2
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+We will email you again a few days before you arrive.
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "39c4bf4606b2fa52f995d7b5e56f482fc8b7a4789a49ee900b2bee8198ba2051",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Your booking at Villa Sample was updated",
+    "text": "Booking updated
+
+Hi Sample Guest,
+
+Here are the current details of your stay. If anything looks wrong, reply to this email.
+
+Villa: Villa Sample
+Check-in: Sat, Nov 14, 2026
+Check-out: Tue, Nov 17, 2026
+Nights: 3
+Guests: 3
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "4648a97669579bafb0a735445def919f8b2c59dafa201cb21c40f34483069c5b",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Your stay at Villa Sample is coming up",
+    "text": "See you soon
+
+Hi Sample Guest,
+
+We look forward to welcoming you to Villa Sample.
+
+Villa: Villa Sample
+Check-in: Sat, Nov 14, 2026
+Check-out: Tue, Nov 17, 2026
+Nights: 3
+Guests: 3
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "d38abccb635809b704d7c81a94fdc9c4ef1c5733a3237437d354291ca0474083",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Thank you for staying at Villa Sample",
+    "text": "Thank you for staying with us
+
+Hi Sample Guest,
+
+We hope you enjoyed your stay at Villa Sample. Reply to this email any time to tell us how it went.
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "c80aa52b25b03cfd953ecd25b0dcf3c0a1085ffd53cf0d45eee9a482c8ca89bb",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Your stay at Villa Sample is confirmed",
+    "text": "You're booked
+
+Hi Sample Guest,
+
+Thank you. Your stay at Villa Sample is confirmed.
+
+Villa: Villa Sample
+Check-in: Thu, Dec 3, 2026
+Check-out: Sat, Dec 5, 2026
+Nights: 2
+Guests: 2
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+We will email you again a few days before you arrive.
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "defe51622db99853c31cefad0f1eaa04624ec6976d67cd826008ebec1357b3cd",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Your booking at Villa Sample is cancelled",
+    "text": "Booking cancelled
+
+Hi Sample Guest,
+
+Your booking at Villa Sample has been cancelled.
+
+Villa: Villa Sample
+Check-in: Thu, Dec 3, 2026
+Check-out: Sat, Dec 5, 2026
+Nights: 2
+Guests: 2
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (es) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "e5bfe6136de8e822312598c41f1342ed75462de358f7d0cb9865435970cb77f6",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Tu estancia en Villa Sample está confirmada",
+    "text": "Reserva confirmada
+
+Hola, Sample Guest:
+
+Gracias. Tu estancia en Villa Sample está confirmada.
+
+Villa: Villa Sample
+Llegada: vie, 13 nov 2026
+Salida: lun, 16 nov 2026
+Noches: 3
+Huéspedes: 2
+Total: ฿30,000
+
+Abrir Mi viaje: https://resort.example/es/trip/<token>
+
+Te escribiremos de nuevo unos días antes de tu llegada.
+
+¿Tienes preguntas? Responde a este correo y te ayudamos.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "7568cfdb000db3e3a8134bfcfae65c580e2df0f212d12f577113551db57f68f0",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Tu reserva en Villa Sample ha cambiado",
+    "text": "Reserva actualizada
+
+Hola, Sample Guest:
+
+Estos son los datos actuales de tu estancia. Si algo no está bien, responde a este correo.
+
+Villa: Villa Sample
+Llegada: sáb, 14 nov 2026
+Salida: mar, 17 nov 2026
+Noches: 3
+Huéspedes: 3
+Total: ฿30,000
+
+Abrir Mi viaje: https://resort.example/es/trip/<token>
+
+¿Tienes preguntas? Responde a este correo y te ayudamos.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "b7f07081ee26c4d510e0d825ac534caa55f42b4deb1f87e236bf1cdd39f5edce",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Tu estancia en Villa Sample se acerca",
+    "text": "Hasta pronto
+
+Hola, Sample Guest:
+
+Tenemos muchas ganas de recibirte en Villa Sample.
+
+Villa: Villa Sample
+Llegada: sáb, 14 nov 2026
+Salida: mar, 17 nov 2026
+Noches: 3
+Huéspedes: 3
+
+Abrir Mi viaje: https://resort.example/es/trip/<token>
+
+¿Tienes preguntas? Responde a este correo y te ayudamos.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "2553da4889184313413144286d1bddc280f29bd3a27d8ef05110a384051cca57",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Gracias por alojarte en Villa Sample",
+    "text": "Gracias por quedarte con nosotros
+
+Hola, Sample Guest:
+
+Esperamos que hayas disfrutado de tu estancia en Villa Sample. Responde a este correo cuando quieras para contarnos qué tal fue.
+
+Abrir Mi viaje: https://resort.example/es/trip/<token>
+
+¿Tienes preguntas? Responde a este correo y te ayudamos.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "24c7cd47c19acc24e16a4e614951fcc7bf01b50c4e8d4f2c06da7da0cdadb371",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Tu estancia en Villa Sample está confirmada",
+    "text": "Reserva confirmada
+
+Hola, Sample Guest:
+
+Gracias. Tu estancia en Villa Sample está confirmada.
+
+Villa: Villa Sample
+Llegada: jue, 3 dic 2026
+Salida: sáb, 5 dic 2026
+Noches: 2
+Huéspedes: 2
+Total: ฿30,000
+
+Abrir Mi viaje: https://resort.example/es/trip/<token>
+
+Te escribiremos de nuevo unos días antes de tu llegada.
+
+¿Tienes preguntas? Responde a este correo y te ayudamos.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "bc796a02d281b419bdde86f62e79975f076ac001d3481a64f33a2a0654238823",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Tu reserva en Villa Sample está cancelada",
+    "text": "Reserva cancelada
+
+Hola, Sample Guest:
+
+Tu reserva en Villa Sample se ha cancelado.
+
+Villa: Villa Sample
+Llegada: jue, 3 dic 2026
+Salida: sáb, 5 dic 2026
+Noches: 2
+Huéspedes: 2
+
+Abrir Mi viaje: https://resort.example/es/trip/<token>
+
+¿Tienes preguntas? Responde a este correo y te ayudamos.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (fr) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "b8a4982462c0e57ac61f3e7e2bdeac6ac12a34255d68624aa996db52af85e59c",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Votre séjour à Villa Sample est confirmé",
+    "text": "C’est réservé
+
+Bonjour Sample Guest,
+
+Merci. Votre séjour à Villa Sample est confirmé.
+
+Villa: Villa Sample
+Arrivée: ven. 13 nov. 2026
+Départ: lun. 16 nov. 2026
+Nuits: 3
+Voyageurs: 2
+Total: ฿30,000
+
+Ouvrir Mon voyage: https://resort.example/fr/trip/<token>
+
+Nous vous écrirons de nouveau quelques jours avant votre arrivée.
+
+Des questions ? Répondez simplement à cet e-mail, nous vous aiderons.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "8d69393107436856d91705feeede0dd01cfeca00f64d400465f33562f8f8c7e7",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Votre réservation à Villa Sample a été modifiée",
+    "text": "Réservation modifiée
+
+Bonjour Sample Guest,
+
+Voici les informations à jour de votre séjour. Si quelque chose ne va pas, répondez à cet e-mail.
+
+Villa: Villa Sample
+Arrivée: sam. 14 nov. 2026
+Départ: mar. 17 nov. 2026
+Nuits: 3
+Voyageurs: 3
+Total: ฿30,000
+
+Ouvrir Mon voyage: https://resort.example/fr/trip/<token>
+
+Des questions ? Répondez simplement à cet e-mail, nous vous aiderons.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "2664b7ee806fd8f0c649935c795147d0e379b5061daad0fc664ff8d92ec3cd39",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Votre séjour à Villa Sample approche",
+    "text": "À très bientôt
+
+Bonjour Sample Guest,
+
+Nous avons hâte de vous accueillir à Villa Sample.
+
+Villa: Villa Sample
+Arrivée: sam. 14 nov. 2026
+Départ: mar. 17 nov. 2026
+Nuits: 3
+Voyageurs: 3
+
+Ouvrir Mon voyage: https://resort.example/fr/trip/<token>
+
+Des questions ? Répondez simplement à cet e-mail, nous vous aiderons.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "488e9effe1fd82175e013f6cc9940fc3727eaee8e5733b367301e560fa49f766",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Merci d’avoir séjourné à Villa Sample",
+    "text": "Merci de votre séjour
+
+Bonjour Sample Guest,
+
+Nous espérons que vous avez apprécié votre séjour à Villa Sample. Répondez à cet e-mail quand vous voulez pour nous raconter.
+
+Ouvrir Mon voyage: https://resort.example/fr/trip/<token>
+
+Des questions ? Répondez simplement à cet e-mail, nous vous aiderons.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "e208543974432edb1f6a7d17b63002e06d4b42e7a23a4ac0a2586d89312fee9a",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Votre séjour à Villa Sample est confirmé",
+    "text": "C’est réservé
+
+Bonjour Sample Guest,
+
+Merci. Votre séjour à Villa Sample est confirmé.
+
+Villa: Villa Sample
+Arrivée: jeu. 3 déc. 2026
+Départ: sam. 5 déc. 2026
+Nuits: 2
+Voyageurs: 2
+Total: ฿30,000
+
+Ouvrir Mon voyage: https://resort.example/fr/trip/<token>
+
+Nous vous écrirons de nouveau quelques jours avant votre arrivée.
+
+Des questions ? Répondez simplement à cet e-mail, nous vous aiderons.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "720712e38abaa5f0360aa5af2d422b28da7a20daa249775f63881f2ef010009c",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Votre réservation à Villa Sample est annulée",
+    "text": "Réservation annulée
+
+Bonjour Sample Guest,
+
+Votre réservation à Villa Sample a été annulée.
+
+Villa: Villa Sample
+Arrivée: jeu. 3 déc. 2026
+Départ: sam. 5 déc. 2026
+Nuits: 2
+Voyageurs: 2
+
+Ouvrir Mon voyage: https://resort.example/fr/trip/<token>
+
+Des questions ? Répondez simplement à cet e-mail, nous vous aiderons.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (hi) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "5856eeb2c9c0bb2e0c5de78c3e548f7735ae840d734e4d9ad26dfa00a6b2d28f",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Villa Sample में आपका ठहराव पक्का हो गया है",
+    "text": "आपकी बुकिंग हो गई
+
+नमस्ते Sample Guest,
+
+धन्यवाद। Villa Sample में आपका ठहराव पक्का हो गया है।
+
+विला: Villa Sample
+चेक-इन: शुक्र, 13 नव॰ 2026
+चेक-आउट: सोम, 16 नव॰ 2026
+रातें: 3
+मेहमान: 2
+कुल: ฿30,000
+
+'मेरी यात्रा' खोलें: https://resort.example/hi/trip/<token>
+
+आपके आने से कुछ दिन पहले हम आपको फिर से ईमेल करेंगे।
+
+कोई सवाल? इस ईमेल का जवाब दें, हम मदद करेंगे।
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "576b04ac1f17f8085ee4e9a408c82613d8f611a76bb44fda3cc13881487068f2",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Villa Sample में आपकी बुकिंग बदली गई है",
+    "text": "बुकिंग अपडेट हुई
+
+नमस्ते Sample Guest,
+
+आपके ठहराव की मौजूदा जानकारी यह है। अगर कुछ गलत लगे, तो इस ईमेल का जवाब दें।
+
+विला: Villa Sample
+चेक-इन: शनि, 14 नव॰ 2026
+चेक-आउट: मंगल, 17 नव॰ 2026
+रातें: 3
+मेहमान: 3
+कुल: ฿30,000
+
+'मेरी यात्रा' खोलें: https://resort.example/hi/trip/<token>
+
+कोई सवाल? इस ईमेल का जवाब दें, हम मदद करेंगे।
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "318f99ea3474440034dc4dcbf511affd18b3042e102b6932a6ec94c696a6624e",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Villa Sample में आपका ठहराव जल्द शुरू होगा",
+    "text": "जल्द मिलते हैं
+
+नमस्ते Sample Guest,
+
+Villa Sample में आपका स्वागत करने का हमें इंतज़ार है।
+
+विला: Villa Sample
+चेक-इन: शनि, 14 नव॰ 2026
+चेक-आउट: मंगल, 17 नव॰ 2026
+रातें: 3
+मेहमान: 3
+
+'मेरी यात्रा' खोलें: https://resort.example/hi/trip/<token>
+
+कोई सवाल? इस ईमेल का जवाब दें, हम मदद करेंगे।
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "463be8451a3c08353d4bb3e1f7e8d4c1128d1500eba209db380a5bd9272506fa",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Villa Sample में ठहरने के लिए धन्यवाद",
+    "text": "हमारे साथ ठहरने के लिए धन्यवाद
+
+नमस्ते Sample Guest,
+
+हमें उम्मीद है कि Villa Sample में आपका ठहराव अच्छा रहा। कभी भी इस ईमेल का जवाब देकर हमें बताएँ कि कैसा रहा।
+
+'मेरी यात्रा' खोलें: https://resort.example/hi/trip/<token>
+
+कोई सवाल? इस ईमेल का जवाब दें, हम मदद करेंगे।
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "149e68a438352548892e780ddfb9be481d7536f61154ebfcff6d8c290e3c46eb",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Villa Sample में आपका ठहराव पक्का हो गया है",
+    "text": "आपकी बुकिंग हो गई
+
+नमस्ते Sample Guest,
+
+धन्यवाद। Villa Sample में आपका ठहराव पक्का हो गया है।
+
+विला: Villa Sample
+चेक-इन: गुरु, 3 दिस॰ 2026
+चेक-आउट: शनि, 5 दिस॰ 2026
+रातें: 2
+मेहमान: 2
+कुल: ฿30,000
+
+'मेरी यात्रा' खोलें: https://resort.example/hi/trip/<token>
+
+आपके आने से कुछ दिन पहले हम आपको फिर से ईमेल करेंगे।
+
+कोई सवाल? इस ईमेल का जवाब दें, हम मदद करेंगे।
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "569629c04201b6916aea286fe785c91de83ab3caf25850f456342be97b61a463",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Villa Sample में आपकी बुकिंग रद्द हो गई है",
+    "text": "बुकिंग रद्द
+
+नमस्ते Sample Guest,
+
+Villa Sample में आपकी बुकिंग रद्द कर दी गई है।
+
+विला: Villa Sample
+चेक-इन: गुरु, 3 दिस॰ 2026
+चेक-आउट: शनि, 5 दिस॰ 2026
+रातें: 2
+मेहमान: 2
+
+'मेरी यात्रा' खोलें: https://resort.example/hi/trip/<token>
+
+कोई सवाल? इस ईमेल का जवाब दें, हम मदद करेंगे।
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (it) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "14447e5a758870145cac717f2bbb51dbc89f5481a47216b56337b12ea9c5e9a1",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Il tuo soggiorno a Villa Sample è confermato",
+    "text": "Prenotazione confermata
+
+Ciao Sample Guest,
+
+Grazie. Il tuo soggiorno a Villa Sample è confermato.
+
+Villa: Villa Sample
+Arrivo: ven 13 nov 2026
+Partenza: lun 16 nov 2026
+Notti: 3
+Ospiti: 2
+Totale: ฿30,000
+
+Apri Il mio viaggio: https://resort.example/it/trip/<token>
+
+Ti scriveremo di nuovo qualche giorno prima del tuo arrivo.
+
+Domande? Rispondi a questa email e ti aiuteremo.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "07523c8742768e7f7c730dc1cd411bd0a2318e5adc1433325d67fcdd0d2dd018",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "La tua prenotazione a Villa Sample è stata modificata",
+    "text": "Prenotazione modificata
+
+Ciao Sample Guest,
+
+Ecco i dati aggiornati del tuo soggiorno. Se qualcosa non va, rispondi a questa email.
+
+Villa: Villa Sample
+Arrivo: sab 14 nov 2026
+Partenza: mar 17 nov 2026
+Notti: 3
+Ospiti: 3
+Totale: ฿30,000
+
+Apri Il mio viaggio: https://resort.example/it/trip/<token>
+
+Domande? Rispondi a questa email e ti aiuteremo.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ff66b25b078106cefc2e14fc263a82668c1218a39f6e9b476fb4196001aee9ba",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Il tuo soggiorno a Villa Sample si avvicina",
+    "text": "A presto
+
+Ciao Sample Guest,
+
+Non vediamo l’ora di accoglierti a Villa Sample.
+
+Villa: Villa Sample
+Arrivo: sab 14 nov 2026
+Partenza: mar 17 nov 2026
+Notti: 3
+Ospiti: 3
+
+Apri Il mio viaggio: https://resort.example/it/trip/<token>
+
+Domande? Rispondi a questa email e ti aiuteremo.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "c77b92590d21198ac48238b2b56f80115151dc9fa3d421fb77d0955953a4ae10",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Grazie per aver soggiornato a Villa Sample",
+    "text": "Grazie per essere stato con noi
+
+Ciao Sample Guest,
+
+Speriamo che il soggiorno a Villa Sample ti sia piaciuto. Rispondi a questa email quando vuoi per raccontarci com’è andata.
+
+Apri Il mio viaggio: https://resort.example/it/trip/<token>
+
+Domande? Rispondi a questa email e ti aiuteremo.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "f538936077903184c78d5d5f61c1a524327b52b95e7b773e4ce3b95eb405049f",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Il tuo soggiorno a Villa Sample è confermato",
+    "text": "Prenotazione confermata
+
+Ciao Sample Guest,
+
+Grazie. Il tuo soggiorno a Villa Sample è confermato.
+
+Villa: Villa Sample
+Arrivo: gio 3 dic 2026
+Partenza: sab 5 dic 2026
+Notti: 2
+Ospiti: 2
+Totale: ฿30,000
+
+Apri Il mio viaggio: https://resort.example/it/trip/<token>
+
+Ti scriveremo di nuovo qualche giorno prima del tuo arrivo.
+
+Domande? Rispondi a questa email e ti aiuteremo.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "60a27fcdbc8130c6321731a39a8f0db1c7e4e91071cd1f5392eda919dfc7afc2",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "La tua prenotazione a Villa Sample è stata cancellata",
+    "text": "Prenotazione cancellata
+
+Ciao Sample Guest,
+
+La tua prenotazione a Villa Sample è stata cancellata.
+
+Villa: Villa Sample
+Arrivo: gio 3 dic 2026
+Partenza: sab 5 dic 2026
+Notti: 2
+Ospiti: 2
+
+Apri Il mio viaggio: https://resort.example/it/trip/<token>
+
+Domande? Rispondi a questa email e ti aiuteremo.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (ja) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "15c5a53b3d18008b3b975de93a056330d9ed200ead233b7ba87a559603d0dbae",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Villa Sampleのご予約が確定しました",
+    "text": "ご予約が確定しました
+
+Sample Guest 様
+
+ありがとうございます。Villa Sampleでのご滞在が確定しました。
+
+ヴィラ: Villa Sample
+チェックイン: 2026年11月13日(金)
+チェックアウト: 2026年11月16日(月)
+泊数: 3
+人数: 2
+合計: ฿30,000
+
+マイトリップを開く: https://resort.example/ja/trip/<token>
+
+ご到着の数日前に、改めてメールをお送りします。
+
+ご不明な点は、このメールにご返信ください。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "d3be8fe3a20167a4f43b16aca04f327a12624549f9a22b0198a38c636203ceb0",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Villa Sampleのご予約内容が変更されました",
+    "text": "ご予約内容の変更
+
+Sample Guest 様
+
+現在のご予約内容は以下のとおりです。誤りがあれば、このメールにご返信ください。
+
+ヴィラ: Villa Sample
+チェックイン: 2026年11月14日(土)
+チェックアウト: 2026年11月17日(火)
+泊数: 3
+人数: 3
+合計: ฿30,000
+
+マイトリップを開く: https://resort.example/ja/trip/<token>
+
+ご不明な点は、このメールにご返信ください。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "272803f4b798c8681019e9f93c6fc311546861d7826f03fb763b0360d5edea46",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Villa Sampleでのご滞在が近づいています",
+    "text": "まもなくお会いできます
+
+Sample Guest 様
+
+Villa Sampleでお待ちしております。
+
+ヴィラ: Villa Sample
+チェックイン: 2026年11月14日(土)
+チェックアウト: 2026年11月17日(火)
+泊数: 3
+人数: 3
+
+マイトリップを開く: https://resort.example/ja/trip/<token>
+
+ご不明な点は、このメールにご返信ください。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33a51fb969f7c353ca7f1fa001c7c6bdb49554c2d5f2a27304165ea2a10c2e44",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Villa Sampleにご滞在いただきありがとうございました",
+    "text": "ご滞在ありがとうございました
+
+Sample Guest 様
+
+Villa Sampleでのご滞在を楽しんでいただけたなら幸いです。ご感想があれば、いつでもこのメールにご返信ください。
+
+マイトリップを開く: https://resort.example/ja/trip/<token>
+
+ご不明な点は、このメールにご返信ください。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "a333f7a0db0510b40961b900340bbbe9abe69fe14a7b6d34cca4c713c0a26fa9",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Villa Sampleのご予約が確定しました",
+    "text": "ご予約が確定しました
+
+Sample Guest 様
+
+ありがとうございます。Villa Sampleでのご滞在が確定しました。
+
+ヴィラ: Villa Sample
+チェックイン: 2026年12月3日(木)
+チェックアウト: 2026年12月5日(土)
+泊数: 2
+人数: 2
+合計: ฿30,000
+
+マイトリップを開く: https://resort.example/ja/trip/<token>
+
+ご到着の数日前に、改めてメールをお送りします。
+
+ご不明な点は、このメールにご返信ください。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "8357a2e7403e2ef37c645cfefdd26c0e24441992e8554a5b6488bbdbc80da770",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Villa Sampleのご予約はキャンセルされました",
+    "text": "ご予約のキャンセル
+
+Sample Guest 様
+
+Villa Sampleのご予約はキャンセルされました。
+
+ヴィラ: Villa Sample
+チェックイン: 2026年12月3日(木)
+チェックアウト: 2026年12月5日(土)
+泊数: 2
+人数: 2
+
+マイトリップを開く: https://resort.example/ja/trip/<token>
+
+ご不明な点は、このメールにご返信ください。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (ko) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "51331a77ee88315c9c394ed30faef81998388641097b6092c464b4280562857b",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Villa Sample 숙박이 확정되었습니다",
+    "text": "예약이 완료되었습니다
+
+Sample Guest님, 안녕하세요.
+
+감사합니다. Villa Sample 숙박이 확정되었습니다.
+
+빌라: Villa Sample
+체크인: 2026년 11월 13일 (금)
+체크아웃: 2026년 11월 16일 (월)
+박: 3
+인원: 2
+합계: ฿30,000
+
+내 여행 열기: https://resort.example/ko/trip/<token>
+
+도착 며칠 전에 다시 이메일을 보내 드리겠습니다.
+
+궁금한 점이 있으면 이 이메일에 회신해 주세요.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "b2515f8abb9907b2ff6a9e4d9f22bbf943409e9345435ea71c51f87e935d3845",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Villa Sample 예약이 변경되었습니다",
+    "text": "예약 변경
+
+Sample Guest님, 안녕하세요.
+
+현재 숙박 정보는 다음과 같습니다. 잘못된 내용이 있으면 이 이메일에 회신해 주세요.
+
+빌라: Villa Sample
+체크인: 2026년 11월 14일 (토)
+체크아웃: 2026년 11월 17일 (화)
+박: 3
+인원: 3
+합계: ฿30,000
+
+내 여행 열기: https://resort.example/ko/trip/<token>
+
+궁금한 점이 있으면 이 이메일에 회신해 주세요.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "e40ccd983a656b3a5209c8ff2d73c5842a09c479355044d6c874d453fd6cebd7",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Villa Sample 숙박이 곧 시작됩니다",
+    "text": "곧 뵙겠습니다
+
+Sample Guest님, 안녕하세요.
+
+Villa Sample에서 뵙기를 기다리고 있습니다.
+
+빌라: Villa Sample
+체크인: 2026년 11월 14일 (토)
+체크아웃: 2026년 11월 17일 (화)
+박: 3
+인원: 3
+
+내 여행 열기: https://resort.example/ko/trip/<token>
+
+궁금한 점이 있으면 이 이메일에 회신해 주세요.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "cb9da490131c81ab235219ef0411506b432e8bfdaf5a2ad284f7608151eaeff7",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Villa Sample에 머물러 주셔서 감사합니다",
+    "text": "머물러 주셔서 감사합니다
+
+Sample Guest님, 안녕하세요.
+
+Villa Sample에서 즐거운 시간을 보내셨기를 바랍니다. 소감은 언제든 이 이메일에 회신해 알려 주세요.
+
+내 여행 열기: https://resort.example/ko/trip/<token>
+
+궁금한 점이 있으면 이 이메일에 회신해 주세요.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "29b7ef4fda21123fd3a8fe9106032757f0bcbbc17de6708b000a0ead5e1f2d20",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Villa Sample 숙박이 확정되었습니다",
+    "text": "예약이 완료되었습니다
+
+Sample Guest님, 안녕하세요.
+
+감사합니다. Villa Sample 숙박이 확정되었습니다.
+
+빌라: Villa Sample
+체크인: 2026년 12월 3일 (목)
+체크아웃: 2026년 12월 5일 (토)
+박: 2
+인원: 2
+합계: ฿30,000
+
+내 여행 열기: https://resort.example/ko/trip/<token>
+
+도착 며칠 전에 다시 이메일을 보내 드리겠습니다.
+
+궁금한 점이 있으면 이 이메일에 회신해 주세요.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "c6013e569b0d996dfe5226c706fed069a67578bc52eccaecbcf75550388fccd7",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Villa Sample 예약이 취소되었습니다",
+    "text": "예약 취소
+
+Sample Guest님, 안녕하세요.
+
+Villa Sample 예약이 취소되었습니다.
+
+빌라: Villa Sample
+체크인: 2026년 12월 3일 (목)
+체크아웃: 2026년 12월 5일 (토)
+박: 2
+인원: 2
+
+내 여행 열기: https://resort.example/ko/trip/<token>
+
+궁금한 점이 있으면 이 이메일에 회신해 주세요.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (ru) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "c21d41aa86e8b9a30d9380410396eccae700e3a31522085e609c999495c106ce",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Ваше проживание в Villa Sample подтверждено",
+    "text": "Бронирование подтверждено
+
+Здравствуйте, Sample Guest!
+
+Спасибо! Ваше проживание в Villa Sample подтверждено.
+
+Вилла: Villa Sample
+Заезд: пт, 13 нояб. 2026 г.
+Выезд: пн, 16 нояб. 2026 г.
+Ночей: 3
+Гостей: 2
+Итого: ฿30,000
+
+Открыть «Моя поездка»: https://resort.example/ru/trip/<token>
+
+Мы напишем вам ещё раз за несколько дней до приезда.
+
+Есть вопросы? Просто ответьте на это письмо, и мы поможем.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "6ec15636631c8dd6534b7863a63fb1da7711b7a47a69bc57eea9d08657b5c119",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Ваше бронирование в Villa Sample изменено",
+    "text": "Бронирование изменено
+
+Здравствуйте, Sample Guest!
+
+Вот актуальные данные вашего проживания. Если что-то не так, ответьте на это письмо.
+
+Вилла: Villa Sample
+Заезд: сб, 14 нояб. 2026 г.
+Выезд: вт, 17 нояб. 2026 г.
+Ночей: 3
+Гостей: 3
+Итого: ฿30,000
+
+Открыть «Моя поездка»: https://resort.example/ru/trip/<token>
+
+Есть вопросы? Просто ответьте на это письмо, и мы поможем.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "f39967f15c3659e7be432a5f3b23433981c60ae39fafec02d2a288c60b2840a9",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Скоро ваше проживание в Villa Sample",
+    "text": "До скорой встречи
+
+Здравствуйте, Sample Guest!
+
+Мы с нетерпением ждём вас в Villa Sample.
+
+Вилла: Villa Sample
+Заезд: сб, 14 нояб. 2026 г.
+Выезд: вт, 17 нояб. 2026 г.
+Ночей: 3
+Гостей: 3
+
+Открыть «Моя поездка»: https://resort.example/ru/trip/<token>
+
+Есть вопросы? Просто ответьте на это письмо, и мы поможем.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "2ba941b8e0fb8e2428ccfdc9801b4e0cfbd7325e295cb72271669cf95f8a26c9",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Спасибо, что остановились в Villa Sample",
+    "text": "Спасибо, что были с нами
+
+Здравствуйте, Sample Guest!
+
+Надеемся, вам понравилось в Villa Sample. Ответьте на это письмо в любое время и расскажите, как всё прошло.
+
+Открыть «Моя поездка»: https://resort.example/ru/trip/<token>
+
+Есть вопросы? Просто ответьте на это письмо, и мы поможем.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "e562357943b92b2ef496d175fe9630f35aa83b1a5267ae09cc2f2e068e342eec",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Ваше проживание в Villa Sample подтверждено",
+    "text": "Бронирование подтверждено
+
+Здравствуйте, Sample Guest!
+
+Спасибо! Ваше проживание в Villa Sample подтверждено.
+
+Вилла: Villa Sample
+Заезд: чт, 3 дек. 2026 г.
+Выезд: сб, 5 дек. 2026 г.
+Ночей: 2
+Гостей: 2
+Итого: ฿30,000
+
+Открыть «Моя поездка»: https://resort.example/ru/trip/<token>
+
+Мы напишем вам ещё раз за несколько дней до приезда.
+
+Есть вопросы? Просто ответьте на это письмо, и мы поможем.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "1b1d2e8e22f4f3ef823c2d59ebc18eac889d211f33b550e07345a9efe0d9448a",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Ваше бронирование в Villa Sample отменено",
+    "text": "Бронирование отменено
+
+Здравствуйте, Sample Guest!
+
+Ваше бронирование в Villa Sample отменено.
+
+Вилла: Villa Sample
+Заезд: чт, 3 дек. 2026 г.
+Выезд: сб, 5 дек. 2026 г.
+Ночей: 2
+Гостей: 2
+
+Открыть «Моя поездка»: https://resort.example/ru/trip/<token>
+
+Есть вопросы? Просто ответьте на это письмо, и мы поможем.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (th) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "6c66a33dce92744b84b954ff6790f7246a391aab7d81808ef7da2574d101ab2b",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "ยืนยันการเข้าพักที่ Villa Sample แล้ว",
+    "text": "จองเรียบร้อยแล้ว
+
+สวัสดีคุณ Sample Guest
+
+ขอบคุณ การเข้าพักของคุณที่ Villa Sample ได้รับการยืนยันแล้ว
+
+วิลล่า: Villa Sample
+เช็กอิน: ศุกร์ 13 พ.ย. 2569
+เช็กเอาต์: จันทร์ 16 พ.ย. 2569
+จำนวนคืน: 3
+จำนวนผู้เข้าพัก: 2
+ยอดรวม: ฿30,000
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+เราจะส่งอีเมลถึงคุณอีกครั้งก่อนวันเข้าพักไม่กี่วัน
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "71d9c068f44200c95955511e34dc3d20ba09d14ca2db45cff7fc11241aaffed3",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "การจองที่ Villa Sample มีการเปลี่ยนแปลง",
+    "text": "อัปเดตการจองแล้ว
+
+สวัสดีคุณ Sample Guest
+
+นี่คือรายละเอียดล่าสุดของการเข้าพัก หากมีข้อมูลใดไม่ถูกต้อง โปรดตอบกลับอีเมลนี้
+
+วิลล่า: Villa Sample
+เช็กอิน: เสาร์ 14 พ.ย. 2569
+เช็กเอาต์: อังคาร 17 พ.ย. 2569
+จำนวนคืน: 3
+จำนวนผู้เข้าพัก: 3
+ยอดรวม: ฿30,000
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "2331d8d7a0c3d05e2dcc3896a0a5a92cfa465aa49bcd50f2e3bf384f2d557ab4",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "ใกล้ถึงวันเข้าพักที่ Villa Sample แล้ว",
+    "text": "แล้วพบกันเร็วๆ นี้
+
+สวัสดีคุณ Sample Guest
+
+เราตั้งตารอต้อนรับคุณที่ Villa Sample
+
+วิลล่า: Villa Sample
+เช็กอิน: เสาร์ 14 พ.ย. 2569
+เช็กเอาต์: อังคาร 17 พ.ย. 2569
+จำนวนคืน: 3
+จำนวนผู้เข้าพัก: 3
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "598eced6ebf00e03d7965366902031a0e72188da8d41df341992a4b3943c8a31",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "ขอบคุณที่เข้าพักที่ Villa Sample",
+    "text": "ขอบคุณที่เข้าพักกับเรา
+
+สวัสดีคุณ Sample Guest
+
+หวังว่าคุณจะมีความสุขกับการเข้าพักที่ Villa Sample ตอบกลับอีเมลนี้ได้ทุกเมื่อเพื่อเล่าให้เราฟัง
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "c93717340d0f9f3aa9f0849af06506d02649bf85d549ce9ae56f23075815fa2f",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "ยืนยันการเข้าพักที่ Villa Sample แล้ว",
+    "text": "จองเรียบร้อยแล้ว
+
+สวัสดีคุณ Sample Guest
+
+ขอบคุณ การเข้าพักของคุณที่ Villa Sample ได้รับการยืนยันแล้ว
+
+วิลล่า: Villa Sample
+เช็กอิน: พฤหัส 3 ธ.ค. 2569
+เช็กเอาต์: เสาร์ 5 ธ.ค. 2569
+จำนวนคืน: 2
+จำนวนผู้เข้าพัก: 2
+ยอดรวม: ฿30,000
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+เราจะส่งอีเมลถึงคุณอีกครั้งก่อนวันเข้าพักไม่กี่วัน
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "657027a23e32bd34e90250a1fa14fff6101771a1fd5cff860fba19c84164aa2b",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "การจองที่ Villa Sample ถูกยกเลิกแล้ว",
+    "text": "ยกเลิกการจองแล้ว
+
+สวัสดีคุณ Sample Guest
+
+การจองของคุณที่ Villa Sample ถูกยกเลิกแล้ว
+
+วิลล่า: Villa Sample
+เช็กอิน: พฤหัส 3 ธ.ค. 2569
+เช็กเอาต์: เสาร์ 5 ธ.ค. 2569
+จำนวนคืน: 2
+จำนวนผู้เข้าพัก: 2
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay from booking to review sends today’s emails at today’s times (zh-CN) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "6f7324b22477d979c3317c61ae6492b5fc0da5c57faca98442676b1e374d4c1f",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "您在 Villa Sample 的入住已确认",
+    "text": "预订成功
+
+Sample Guest，您好：
+
+感谢您！您在 Villa Sample 的入住已确认。
+
+别墅: Villa Sample
+入住: 2026年11月13日周五
+退房: 2026年11月16日周一
+晚数: 3
+人数: 2
+总计: ฿30,000
+
+打开“我的行程”: https://resort.example/zh-CN/trip/<token>
+
+我们会在您抵达前几天再次给您发邮件。
+
+有疑问？直接回复此邮件，我们乐意为您解答。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "f09607977417338d022d0c7c12025aa7c6d980af5336d48a5adb7d0c6d423aa1",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "您在 Villa Sample 的预订已更新",
+    "text": "预订已更新
+
+Sample Guest，您好：
+
+以下是您入住的最新信息。如有任何不对，请回复此邮件。
+
+别墅: Villa Sample
+入住: 2026年11月14日周六
+退房: 2026年11月17日周二
+晚数: 3
+人数: 3
+总计: ฿30,000
+
+打开“我的行程”: https://resort.example/zh-CN/trip/<token>
+
+有疑问？直接回复此邮件，我们乐意为您解答。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "98f27d70798767d6865b01b5fa214cb3fe2e28f6b677dc2049bc8701aeaff7c4",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "您在 Villa Sample 的入住即将到来",
+    "text": "期待与您见面
+
+Sample Guest，您好：
+
+我们期待在 Villa Sample 迎接您。
+
+别墅: Villa Sample
+入住: 2026年11月14日周六
+退房: 2026年11月17日周二
+晚数: 3
+人数: 3
+
+打开“我的行程”: https://resort.example/zh-CN/trip/<token>
+
+有疑问？直接回复此邮件，我们乐意为您解答。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "21fdcfe0bd97eba85ab22e056184c8489def640b9167cadd1254cd99b5f9fc7c",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "感谢您入住 Villa Sample",
+    "text": "感谢您的光临
+
+Sample Guest，您好：
+
+希望您在 Villa Sample 度过了愉快的时光。欢迎随时回复此邮件，告诉我们您的感受。
+
+打开“我的行程”: https://resort.example/zh-CN/trip/<token>
+
+有疑问？直接回复此邮件，我们乐意为您解答。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "9f2f6c40ed6ba3b958102556ae8307f63b25f185172180b6cfb60f1f59cdae04",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "您在 Villa Sample 的入住已确认",
+    "text": "预订成功
+
+Sample Guest，您好：
+
+感谢您！您在 Villa Sample 的入住已确认。
+
+别墅: Villa Sample
+入住: 2026年12月3日周四
+退房: 2026年12月5日周六
+晚数: 2
+人数: 2
+总计: ฿30,000
+
+打开“我的行程”: https://resort.example/zh-CN/trip/<token>
+
+我们会在您抵达前几天再次给您发邮件。
+
+有疑问？直接回复此邮件，我们乐意为您解答。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "2ff5b96fc79a82776776ffa52ce38e58c68ae831e637cc05493cec72816f8c1b",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "您在 Villa Sample 的预订已取消",
+    "text": "预订已取消
+
+Sample Guest，您好：
+
+您在 Villa Sample 的预订已取消。
+
+别墅: Villa Sample
+入住: 2026年12月3日周四
+退房: 2026年12月5日周六
+晚数: 2
+人数: 2
+
+打开“我的行程”: https://resort.example/zh-CN/trip/<token>
+
+有疑问？直接回复此邮件，我们乐意为您解答。
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay with a price range keeps its price, pay link and refund lines (de) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "d60d08f3c2617e5136a4c7349d460c6c7e06a582528629311bd3133f4758e082",
+    "key": "guest-email/booking_update:<id>:0",
+    "subject": "Ihre Buchung in Villa Sample wurde geändert",
+    "text": "Buchung geändert
+
+Hallo Sample Guest,
+
+Hier sind die aktuellen Angaben zu Ihrem Aufenthalt. Falls etwas nicht stimmt, antworten Sie auf diese E-Mail.
+
+Villa: Villa Sample
+Check-in: Fr., 13. Nov. 2026
+Check-out: Mo., 16. Nov. 2026
+Nächte: 3
+Gäste: 2
+
+Preisspanne des Aufenthalts: ฿24,000–฿36,000
+Jetzt fällige Anzahlung: ฿0
+Bisher bezahlt: ฿5,000
+
+Geändertes Angebot ansehen: https://resort.example/de/booking/pay?bookingId=<id>&token=pay-token
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "db24942a3d68573a32792a99895fd5aaa91f80b0c395d3ee6b6ee85bbdd93923",
+    "key": "guest-email/booking_update:<id>:0",
+    "subject": "Ihre Buchung in Villa Sample wurde geändert",
+    "text": "Buchung geändert
+
+Hallo Sample Guest,
+
+Hier sind die aktuellen Angaben zu Ihrem Aufenthalt. Falls etwas nicht stimmt, antworten Sie auf diese E-Mail.
+
+Villa: Villa Sample
+Check-in: Mo., 23. Nov. 2026
+Check-out: Do., 26. Nov. 2026
+Nächte: 3
+Gäste: 2
+
+Gesamt: ฿30,000
+Preisbedingung: Low season
+Bisher bezahlt: ฿5,000
+Offener Betrag: ฿25,000
+
+Endpreis ansehen und bezahlen: https://resort.example/de/booking/pay?bookingId=<id>&token=pay-token
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "dd39a674d5a35edee3113da89d70841708c5a811f41003f6456dceb6fda51c55",
+    "key": "guest-email/stay_cancelled:<id>:1793682000000",
+    "subject": "Ihre Buchung in Villa Sample ist storniert",
+    "text": "Buchung storniert
+
+Hallo Sample Guest,
+
+Ihre Buchung in Villa Sample wurde storniert.
+
+Villa: Villa Sample
+Check-in: Fr., 13. Nov. 2026
+Check-out: Mo., 16. Nov. 2026
+Nächte: 3
+Gäste: 2
+
+Als Ihre Anzahlung einging, waren Ihre Daten nicht mehr frei. Wir haben ฿5,000 an Ihre ursprüngliche Zahlungsart zurückerstattet.
+
+„Meine Reise“ öffnen: https://resort.example/de/trip/<token>
+
+Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen gern.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay with a price range keeps its price, pay link and refund lines (en) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ab50f53dc7738683136bb2a336a6d7e75667a471f9a5e8de0248e924b78ce553",
+    "key": "guest-email/booking_update:<id>:0",
+    "subject": "Your booking at Villa Sample was updated",
+    "text": "Booking updated
+
+Hi Sample Guest,
+
+Here are the current details of your stay. If anything looks wrong, reply to this email.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 13, 2026
+Check-out: Mon, Nov 16, 2026
+Nights: 3
+Guests: 2
+
+Stay price range: ฿24,000–฿36,000
+Deposit due now: ฿0
+Paid so far: ฿5,000
+
+Review the updated offer: https://resort.example/booking/pay?bookingId=<id>&token=pay-token
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "00b251636e25ab83576779c5a10a5c14595065b4ee6a376b389d39efac927f63",
+    "key": "guest-email/booking_update:<id>:0",
+    "subject": "Your booking at Villa Sample was updated",
+    "text": "Booking updated
+
+Hi Sample Guest,
+
+Here are the current details of your stay. If anything looks wrong, reply to this email.
+
+Villa: Villa Sample
+Check-in: Mon, Nov 23, 2026
+Check-out: Thu, Nov 26, 2026
+Nights: 3
+Guests: 2
+
+Total: ฿30,000
+Pricing condition: Low season
+Paid so far: ฿5,000
+Balance due: ฿25,000
+
+Review the final price and pay: https://resort.example/booking/pay?bookingId=<id>&token=pay-token
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "81bd2d9e152e5e8d7a1fddb067ec54a688080bdd8f040e1255da170a96f571be",
+    "key": "guest-email/stay_cancelled:<id>:1793682000000",
+    "subject": "Your booking at Villa Sample is cancelled",
+    "text": "Booking cancelled
+
+Hi Sample Guest,
+
+Your booking at Villa Sample has been cancelled.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 13, 2026
+Check-out: Mon, Nov 16, 2026
+Nights: 3
+Guests: 2
+
+Your dates were unavailable when your deposit arrived, so we returned ฿5,000 to your original payment method.
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay with a price range keeps its price, pay link and refund lines (th) 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "9782d33ac0d04ae923ef8be58cd9f1ea3a02fa1ebc6efced360225bb10527ac4",
+    "key": "guest-email/booking_update:<id>:0",
+    "subject": "การจองที่ Villa Sample มีการเปลี่ยนแปลง",
+    "text": "อัปเดตการจองแล้ว
+
+สวัสดีคุณ Sample Guest
+
+นี่คือรายละเอียดล่าสุดของการเข้าพัก หากมีข้อมูลใดไม่ถูกต้อง โปรดตอบกลับอีเมลนี้
+
+วิลล่า: Villa Sample
+เช็กอิน: ศุกร์ 13 พ.ย. 2569
+เช็กเอาต์: จันทร์ 16 พ.ย. 2569
+จำนวนคืน: 3
+จำนวนผู้เข้าพัก: 2
+
+ช่วงราคาที่พัก: ฿24,000–฿36,000
+มัดจำที่ต้องชำระตอนนี้: ฿0
+ชำระแล้ว: ฿5,000
+
+ดูข้อเสนอที่อัปเดต: https://resort.example/th/booking/pay?bookingId=<id>&token=pay-token
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "247ad89be9eefc686d0b93af7da8e59db7d8e15150dbba0c7158db0894b7a623",
+    "key": "guest-email/booking_update:<id>:0",
+    "subject": "การจองที่ Villa Sample มีการเปลี่ยนแปลง",
+    "text": "อัปเดตการจองแล้ว
+
+สวัสดีคุณ Sample Guest
+
+นี่คือรายละเอียดล่าสุดของการเข้าพัก หากมีข้อมูลใดไม่ถูกต้อง โปรดตอบกลับอีเมลนี้
+
+วิลล่า: Villa Sample
+เช็กอิน: จันทร์ 23 พ.ย. 2569
+เช็กเอาต์: พฤหัส 26 พ.ย. 2569
+จำนวนคืน: 3
+จำนวนผู้เข้าพัก: 2
+
+ยอดรวม: ฿30,000
+เงื่อนไขราคา: Low season
+ชำระแล้ว: ฿5,000
+ยอดคงเหลือที่ต้องชำระ: ฿25,000
+
+ดูราคาสุดท้ายและชำระเงิน: https://resort.example/th/booking/pay?bookingId=<id>&token=pay-token
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "4bca1d866d8a2dee346887041ee22d3d1580495c409b79f16e02f8686f046660",
+    "key": "guest-email/stay_cancelled:<id>:1793682000000",
+    "subject": "การจองที่ Villa Sample ถูกยกเลิกแล้ว",
+    "text": "ยกเลิกการจองแล้ว
+
+สวัสดีคุณ Sample Guest
+
+การจองของคุณที่ Villa Sample ถูกยกเลิกแล้ว
+
+วิลล่า: Villa Sample
+เช็กอิน: ศุกร์ 13 พ.ย. 2569
+เช็กเอาต์: จันทร์ 16 พ.ย. 2569
+จำนวนคืน: 3
+จำนวนผู้เข้าพัก: 2
+
+วันที่คุณเลือกไม่ว่างแล้วเมื่อเราได้รับเงินมัดจำ เราจึงคืนเงิน ฿5,000 ไปยังช่องทางชำระเงินเดิมของคุณ
+
+เปิด ทริปของฉัน: https://resort.example/th/trip/<token>
+
+มีคำถามหรือไม่ ตอบกลับอีเมลนี้ได้เลย เรายินดีช่วยเหลือ
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;
+
+exports[`a stay without a language gets English 1`] = `
+[
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "84eade060c0e8076509b4e7cd9cc95a420f809a9092275910b4844a07be837f2",
+    "key": "guest-email/stay_confirmed:<id>:1793682000000:<random>",
+    "subject": "Your stay at Villa Sample is confirmed",
+    "text": "You're booked
+
+Hi Sample Guest,
+
+Thank you. Your stay at Villa Sample is confirmed.
+
+Villa: Villa Sample
+Check-in: Fri, Nov 13, 2026
+Check-out: Mon, Nov 16, 2026
+Nights: 3
+Guests: 2
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+We will email you again a few days before you arrive.
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-03T05:00:00.001Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "33c9101052beef099e235a0351d03ac049d0610d4c7542121b5d75c058ecbdc4",
+    "key": "guest-email/owner_confirmed:<id>:1793682000000:<random>",
+    "subject": "New Booking: Villa Sample (2026-11-13 - 2026-11-16)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-11-13 → 2026-11-16 (3 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-03T06:00:00.009Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "39c4bf4606b2fa52f995d7b5e56f482fc8b7a4789a49ee900b2bee8198ba2051",
+    "key": "guest-email/booking_update:<id>:2",
+    "subject": "Your booking at Villa Sample was updated",
+    "text": "Booking updated
+
+Hi Sample Guest,
+
+Here are the current details of your stay. If anything looks wrong, reply to this email.
+
+Villa: Villa Sample
+Check-in: Sat, Nov 14, 2026
+Check-out: Tue, Nov 17, 2026
+Nights: 3
+Guests: 3
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-11T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "4648a97669579bafb0a735445def919f8b2c59dafa201cb21c40f34483069c5b",
+    "key": "guest-email/pre_arrival:<id>:1794362400000",
+    "subject": "Your stay at Villa Sample is coming up",
+    "text": "See you soon
+
+Hi Sample Guest,
+
+We look forward to welcoming you to Villa Sample.
+
+Villa: Villa Sample
+Check-in: Sat, Nov 14, 2026
+Check-out: Tue, Nov 17, 2026
+Nights: 3
+Guests: 3
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-18T02:00:00.002Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "d38abccb635809b704d7c81a94fdc9c4ef1c5733a3237437d354291ca0474083",
+    "key": "guest-email/post_stay:<id>:1794967200000",
+    "subject": "Thank you for staying at Villa Sample",
+    "text": "Thank you for staying with us
+
+Hi Sample Guest,
+
+We hope you enjoyed your stay at Villa Sample. Reply to this email any time to tell us how it went.
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "c80aa52b25b03cfd953ecd25b0dcf3c0a1085ffd53cf0d45eee9a482c8ca89bb",
+    "key": "guest-email/stay_confirmed:<id>:1795053600004:<random>",
+    "subject": "Your stay at Villa Sample is confirmed",
+    "text": "You're booked
+
+Hi Sample Guest,
+
+Thank you. Your stay at Villa Sample is confirmed.
+
+Villa: Villa Sample
+Check-in: Thu, Dec 3, 2026
+Check-out: Sat, Dec 5, 2026
+Nights: 2
+Guests: 2
+Total: ฿30,000
+
+Open My trip: https://resort.example/trip/<token>
+
+We will email you again a few days before you arrive.
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+  {
+    "at": "2026-11-19T02:00:00.005Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "ee31688db1c480ae0a24ecb728a39cefaaa9860425dd68596b7e71ceb7b2163a",
+    "key": "guest-email/owner_confirmed:<id>:1795053600004:<random>",
+    "subject": "New Booking: Villa Sample (2026-12-03 - 2026-12-05)",
+    "text": "New direct booking
+
+Villa: Villa Sample
+Guest: Sample Guest
+Email: guest@example.com
+Phone/WhatsApp: +66810000001
+Dates: 2026-12-03 → 2026-12-05 (2 nights)
+Guests: 2
+Revenue: ฿30,000
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "owner@example.com",
+  },
+  {
+    "at": "2026-11-19T03:00:00.013Z",
+    "from": ""Sample Resort" <stay@example.com>",
+    "html": "defe51622db99853c31cefad0f1eaa04624ec6976d67cd826008ebec1357b3cd",
+    "key": "guest-email/stay_cancelled:<id>:1795057200011",
+    "subject": "Your booking at Villa Sample is cancelled",
+    "text": "Booking cancelled
+
+Hi Sample Guest,
+
+Your booking at Villa Sample has been cancelled.
+
+Villa: Villa Sample
+Check-in: Thu, Dec 3, 2026
+Check-out: Sat, Dec 5, 2026
+Nights: 2
+Guests: 2
+
+Open My trip: https://resort.example/trip/<token>
+
+Questions? Reply to this email and we will help.
+
+Sample Resort
+1 Sample Road
+stay@example.com · +66 81 000 0000",
+    "to": "guest@example.com",
+  },
+]
+`;

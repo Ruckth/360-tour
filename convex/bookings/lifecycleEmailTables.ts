@@ -1,18 +1,20 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { messageLanguage } from '../shared/guestProfileOptions';
+import { messageId } from '../shared/notifications/types';
 
 /**
  * The guest email outbox (shop plan W5a-1, contract D). One row per
  * email event: a stay's confirmation (to the guest and to the owner), a cancellation, an update, the
- * pre-arrival and after-stay emails. `queued` → `sending` → `sent`, with `retry` between automatic
+ * pre-arrival and after-stay emails, and every message the notifications engine sends by email
+ * (`notification`, built by the engine). `queued` → `sending` → `sent`, with `retry` between automatic
  * attempts, or `failed`. Every automatic attempt reuses the row's provider key and stored message, so the
  * provider replays an accepted send instead of sending twice; a staff resend is a new, audited attempt to
  * the same stored address. Owned by bookings and spread into its tables; assembled only by convex/schema.ts.
  */
 export const guestEmailKind = v.union(
 	v.literal('stay_confirmed'), v.literal('owner_confirmed'), v.literal('booking_update'),
-	v.literal('stay_cancelled'), v.literal('pre_arrival'), v.literal('post_stay'),
+	v.literal('stay_cancelled'), v.literal('pre_arrival'), v.literal('post_stay'), v.literal('notification'),
 );
 
 export const guestEmailState = v.union(
@@ -45,7 +47,11 @@ export const lifecycleEmailTables = {
 		/** The My trip link this email carries, issued on the first attempt; it replaces the stay's older link once sent. */
 		grantId: v.optional(v.id('tripLinkGrants')),
 		/** The prepared message while in flight, so retries send it unchanged. It can hold a secret link, so it is cleared when the row ends. */
-		envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string(), text: v.string() })),
+		envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string(), text: v.string(), replyTo: v.optional(v.string()) })),
+		/** `notification`: the engine's message, its job and which of the job's tries this email is. */
+		message: v.optional(messageId),
+		jobId: v.optional(v.id('notificationJobs')),
+		tryIndex: v.optional(v.number()),
 		/** Set once an attempt may have gone out (no answer, worker stopped): staff check the provider before a new copy. Cleared on staff resend. */
 		uncertain: v.optional(v.boolean()),
 		/** Why the last attempt did not go out: a fixed code (deliveryJobs.ts), never provider text. */
