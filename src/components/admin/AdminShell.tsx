@@ -59,26 +59,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
 }
 
 /**
- * Loads the person's staff access (live), lets an invited person activate it, then shows the
- * admin. A person with no admin access, including one whose access is removed mid-session, gets
- * "No access" with Sign out instead of the frame.
- *
- * The access question is asked at once, so it goes out with the sign-in token instead of after the
- * server has confirmed it: Convex holds every question back until the token is there. No answer is
- * shown before that confirmation, so an answer for nobody never reads as "No access".
+ * Waits for the server to confirm the sign-in. The access question is asked here already, so it goes out with
+ * the sign-in token instead of after it: Convex holds every question back until the token is there. Its answer
+ * is read only by `AdminAccess`, which starts after the confirmation. Until then this one may still hold the
+ * answer for nobody, or for the person signed in before.
  */
 function AdminAccessGate({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
   const convexAuth = useConvexAuth();
-  const pathname = usePathname();
-  const access = useQuery(api.auth.staffAccess.myAccess, {});
-  const syncName = useMutation(api.auth.staffAccess.syncMyDisplayName);
-  useEffect(() => {
-    if (access?.needsNameSync) void syncName({}).catch(error => console.warn("Could not sync staff display name", error));
-  }, [access?.needsNameSync, syncName]);
-  const allowed = access !== undefined && !adminNoAccess(access);
-  // Whether this session has had access, so losing it reads as a change rather than a refusal.
-  const [hadAccess, setHadAccess] = useState(false);
-  if (allowed && !hadAccess) setHadAccess(true);
+  useQuery(api.auth.staffAccess.myAccess, {});
 
   if (convexAuth.isLoading) {
     return (
@@ -109,6 +97,25 @@ function AdminAccessGate({ userEmail, children }: { userEmail?: string; children
     );
   }
 
+  return <AdminAccess userEmail={userEmail}>{children}</AdminAccess>;
+}
+
+/**
+ * Loads the person's staff access (live), lets an invited person activate it, then shows the
+ * admin. A person with no admin access, including one whose access is removed mid-session, gets
+ * "No access" with Sign out instead of the frame.
+ */
+function AdminAccess({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
+  const pathname = usePathname();
+  const access = useQuery(api.auth.staffAccess.myAccess, {});
+  const syncName = useMutation(api.auth.staffAccess.syncMyDisplayName);
+  useEffect(() => {
+    if (access?.needsNameSync) void syncName({}).catch(error => console.warn("Could not sync staff display name", error));
+  }, [access?.needsNameSync, syncName]);
+  const allowed = access !== undefined && !adminNoAccess(access);
+  // Whether this session has had access, so losing it reads as a change rather than a refusal.
+  const [hadAccess, setHadAccess] = useState(false);
+  if (allowed && !hadAccess) setHadAccess(true);
   if (access === undefined) {
     return (
       <div className="grid min-h-dvh place-items-center">

@@ -2,6 +2,7 @@
 import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { commerceIntl } from "../support/commerce-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
@@ -716,7 +717,7 @@ describe("Customer stays", () => {
 
 describe("Customer quick view", () => {
   const rows = () => state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
-  const render = (qv?: string) => act(async () => root.render(createElement(CustomersDirectory, { archived: false, qv })));
+  const render = (qv?: string) => act(async () => root.render(commerceIntl(createElement(CustomersDirectory, { archived: false, qv }))));
   const panel = () => document.querySelector<HTMLElement>('[data-testid="customer-quick-view"]');
   const click = (el: Element, init: MouseEventInit = {}) => {
     const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });

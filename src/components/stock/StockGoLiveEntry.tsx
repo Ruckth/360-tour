@@ -8,7 +8,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 
-const GoLiveSheet = lazySheet(() => import("./StockGoLive"), "StockGoLiveSheet");
+const GoLiveSheet = lazySheet(() => import("./StockGoLive").then((m) => m.StockGoLiveSheet));
 const preload = { onPointerEnter: GoLiveSheet.preload, onFocus: GoLiveSheet.preload, onTouchStart: GoLiveSheet.preload };
 
 /**

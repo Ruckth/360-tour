@@ -3,7 +3,7 @@ import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorSheet } from "@/components/admin/marketing/MarketingBits";
-import { lazySheet, type LazySheet } from "@/components/stock/lazy-sheet";
+import { lazySheet, type LazySheet } from "@/components/admin/lazy-sheet";
 import { SheetTitle } from "@/components/ui/sheet";
 import { commerceIntl } from "../support/commerce-intl";
 
@@ -26,7 +26,7 @@ function deferredSheet() {
   return { sheet: lazySheet<Props>(load), load, attempts };
 }
 
-describe("lazy stock sheets", () => {
+describe("lazy sheets", () => {
   let root: Root;
   let host: HTMLDivElement;
   const closed = vi.fn();
@@ -120,6 +120,32 @@ describe("lazy stock sheets", () => {
     await settle();
     expect(text()).toContain("Loaded sheet");
     expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it("is a dialog of its own over an open sheet: reachable, and a press on it closes nothing behind", async () => {
+    const { sheet, attempts } = deferredSheet();
+    const behindClosed = vi.fn();
+    const behind = { open: true, onClose: behindClosed, header: createElement(SheetTitle, null, "Sales"), children: createElement(Page, { Sheet: sheet }) };
+    await act(async () => root.render(commerceIntl(createElement(EditorSheet, behind))));
+    await settle();
+    await act(async () => document.getElementById("opener")!.click());
+    await act(async () => attempts[0].reject());
+    await settle();
+    const again = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Try again")!;
+    expect(again.closest('[aria-hidden="true"]')).toBeNull();
+    await act(async () => again.focus());
+    await settle();
+    expect(document.activeElement).toBe(again);
+    await act(async () => {
+      again.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+      again.click();
+    });
+    await settle();
+    expect(attempts).toHaveLength(2);
+    await act(async () => attempts[1].resolve());
+    await settle();
+    expect([...document.querySelectorAll('[role="dialog"]')].map((dialog) => dialog.textContent)).toEqual([expect.stringContaining("Sales"), expect.stringContaining("Loaded sheet")]);
+    expect(behindClosed).not.toHaveBeenCalled();
   });
 
   it("tries again on opening when a warm-up failed", async () => {

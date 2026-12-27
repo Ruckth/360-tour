@@ -44,8 +44,6 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
   const [nonce, setNonce] = useState(0);
   const [state, setState] = useState<ReportState>({ status: "loading" });
   const [stay, setStay] = useState<Id<"bookings"> | null>(null);
-  // Kept once opened, so the sheet can close with its own motion.
-  const [stayOpened, setStayOpened] = useState(false);
   const saveSpend = useMutation(api.marketing.report.saveSpend);
   const properties = useQuery(api.catalog.properties.adminList, access.role === "admin" && stay ? {} : "skip");
 
@@ -132,7 +130,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
         campaignsHref={adminMarketingPath("campaigns")}
         linksHref={adminMarketingPath("links")}
         orderHref={receiptPath}
-        onOpenStay={(id) => { if (access.role !== "admin") return; setStay(id as Id<"bookings">); setStayOpened(true); }}
+        onOpenStay={(id) => { if (access.role === "admin") setStay(id as Id<"bookings">); }}
         onSaveSpend={async ({ id, campaignId, amount, from: spendFrom, to: spendTo, note }) => {
           if (!access.capabilities.spend) throw new Error("Your Marketing role cannot manage spend.");
           await saveSpend({ id, campaignId, amount, from: spendFrom, to: spendTo, note });
@@ -142,7 +140,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
       {/* Customers Phase 4b: count-only outreach audiences, below the report. */}
       <div className="mx-auto w-full min-w-0 max-w-7xl px-4 pb-4 sm:px-6"><AudiencesCard /></div>
       {/* Hotel bookings has no deep link, so a stay opens the same booking sheet here. */}
-      {stayOpened && access.role === "admin" ? <LazyBookingSheet bookingId={stay} properties={sheetProperties} onClose={() => setStay(null)} /> : null}
+      {stay && access.role === "admin" ? <LazyBookingSheet bookingId={stay} properties={sheetProperties} onClose={() => setStay(null)} /> : null}
     </>
   );
 }

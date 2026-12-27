@@ -9,7 +9,6 @@ import { useAuth } from "@clerk/tanstack-react-start";
 import type { AbstractIntlMessages } from "use-intl";
 import { loadAdminTexts } from "@/components/admin/admin-texts";
 import { isServerFnRpcRequest } from "../guest/room-route";
-import { pathLocale } from "../request-locale";
 import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import {
   AdminClerkSetupRequired,
@@ -20,21 +19,18 @@ import {
   buildAdminHead,
   createAdminRedirect,
   resolveAdminRedirect,
-  validateAdminLayoutInput,
 } from "../admin/admin-route";
-import type { StartAdminLayoutData } from "../admin/admin-layout.server";
 
 export const loadStartAdminLayoutServerFn = createServerFn({ method: "GET" })
-  .validator(validateAdminLayoutInput)
-  .handler(async ({ data }): Promise<StartAdminLayoutData> => {
-    const [{ loadStartAdminLayoutData }, { getRequest, setResponseHeader }] = await Promise.all([
+  .handler(async () => {
+    const [{ isStartClerkConfigured }, { getRequest, setResponseHeader }] = await Promise.all([
       import("../admin/admin-layout.server"),
       import("@tanstack/react-start/server"),
     ]);
-    const layout = loadStartAdminLayoutData(data);
+    const clerkConfigured = isStartClerkConfigured();
     // Only the server's own render of a page is marked (shared-pages.ts), never the browser's call.
-    if (layout.clerkConfigured && !isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "static");
-    return layout;
+    if (clerkConfigured && !isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "static");
+    return { clerkConfigured };
   });
 
 export const Route = createFileRoute("/admin")({
@@ -44,10 +40,9 @@ export const Route = createFileRoute("/admin")({
       throw createAdminRedirect(target);
     }
   },
-  loader: ({ location }) =>
-    loadStartAdminLayoutServerFn({ data: { locale: pathLocale(location.pathname) } }),
-  // Per-deploy config (are Clerk keys set) and the path's locale, which no /admin page changes, so
-  // opening an admin page (even the current one again) never calls the server function again.
+  loader: () => loadStartAdminLayoutServerFn(),
+  // Per-deploy config (are Clerk keys set), so opening an admin page (even the current one again) never
+  // calls the server function again.
   staleTime: Infinity,
   head: ({ matches }) => buildAdminHead(matches.at(-1)),
   component: StartAdminLayoutRoute,

@@ -4,7 +4,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type {} from "@/start-app/routeTree.gen";
 import {
   isStartClerkConfigured,
-  loadStartAdminLayoutData,
 } from "@/start-app/admin/admin-layout.server";
 import { loadAdminTexts } from "@/components/admin/admin-texts";
 import commerce from "../../messages/commerce/en.json";
@@ -12,7 +11,6 @@ import {
   buildAdminHead,
   resolveAdminRedirect,
   resolveMarketingAccessRedirect,
-  validateAdminLayoutInput,
   validateAdminSettingsSearch,
 } from "@/start-app/admin/admin-route";
 import { SHARED_ANSWER_HEADER } from "@/start-app/shared-pages";
@@ -97,12 +95,7 @@ describe("Start admin routes and bundle boundaries", () => {
 });
 
 describe("start admin route helpers and server logic", () => {
-  it("validates layout loader inputs, viewport head metadata, and settings search params", () => {
-    expect(validateAdminLayoutInput({ locale: "en" })).toEqual({ locale: "en" });
-    expect(validateAdminLayoutInput({ locale: "th" })).toEqual({ locale: "th" });
-    expect(() => validateAdminLayoutInput(null)).toThrow("Invalid admin layout request");
-    expect(() => validateAdminLayoutInput({ locale: "zz" })).toThrow("Unsupported admin locale");
-
+  it("validates viewport head metadata, and settings search params", () => {
     const head = buildAdminHead();
     expect(head.meta).toEqual([
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
@@ -201,17 +194,6 @@ describe("start admin route helpers and server logic", () => {
     expect(isStartClerkConfigured({ NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_real", CLERK_SECRET_KEY: "sk_test_1" })).toBe(true);
     expect(isStartClerkConfigured({ PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_real", CLERK_SECRET_KEY: "sk_test_1" })).toBe(true);
 
-    expect(await loadStartAdminLayoutData({ locale: "en" }, {})).toEqual({ clerkConfigured: false });
-
-    const configured = await loadStartAdminLayoutData(
-      { locale: "en" },
-      { VITE_CLERK_PUBLISHABLE_KEY: "pk_test_real", CLERK_SECRET_KEY: "sk_test_1" },
-    );
-    expect(configured.clerkConfigured).toBe(true);
-    if (!configured.clerkConfigured) throw new Error("expected configured");
-    expect(configured.locale).toBe("en");
-    expect(configured).not.toHaveProperty("commerce");
-
     expect(await loadAdminTexts()).toEqual(commerce);
     expect(commerce).toHaveProperty("Commerce.couponScan");
   });
@@ -306,7 +288,7 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
       id: string;
       options: {
         beforeLoad: (args: { location: { pathname: string } }) => void;
-        loader: (args: { location: { pathname: string } }) => Promise<{ clerkConfigured: boolean; locale?: string; commerce?: Record<string, unknown> }>;
+        loader: (args: { location: { pathname: string } }) => Promise<{ clerkConfigured: boolean }>;
         head: (context: { matches: Array<{ routeId: string; pathname: string; search: object }> }) => { meta: Array<Record<string, string>> };
         staleTime?: number;
       };
@@ -328,9 +310,7 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
 
     expect(() => route.options.beforeLoad({ location: { pathname: "/admin/chats" } })).not.toThrow();
     const loaded = await route.options.loader({ location: { pathname: "/admin/chats" } });
-    expect(loaded.clerkConfigured).toBe(true);
-    expect(loaded.locale).toBe("en");
-    expect(loaded).not.toHaveProperty("commerce");
+    expect(loaded).toEqual({ clerkConfigured: true });
     // Only the server's own render of a page is marked as storable, not the browser's call for the same config.
     expect(setResponseHeader.mock.calls).toEqual([[SHARED_ANSWER_HEADER, "static"]]);
     setResponseHeader.mockClear();

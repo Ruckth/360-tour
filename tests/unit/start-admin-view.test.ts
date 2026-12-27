@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminClerkSetupRequired, AdminViewErrorCard, StartAdminNotFound } from "@/start-app/admin/AdminBoundaries";
 
 const state = vi.hoisted(() => ({
-  loaderData: { clerkConfigured: true, locale: "en", commerce: { Commerce: { ok: "OK" } } } as Record<string, unknown>,
+  loaderData: { clerkConfigured: true } as Record<string, unknown>,
   params: { id: "prop-123", orderId: "order-789" } as Record<string, string>,
   search: {} as Record<string, unknown>,
   routeContext: { tab: "services" } as Record<string, unknown>,
@@ -231,7 +231,7 @@ describe("Start admin route components wiring", () => {
     expect(unconfiguredHtml).toContain("Clerk is required for admin");
     expect(unconfiguredHtml).not.toContain("real-admin-shell");
 
-    state.loaderData = { clerkConfigured: true, locale: "en" };
+    state.loaderData = { clerkConfigured: true };
     const anonymous = renderToStaticMarkup(React.createElement(Layout));
     expect(anonymous).toContain('data-testid="real-admin-shell"');
     expect(anonymous).toContain('data-testid="admin-outlet"');
@@ -258,7 +258,7 @@ describe("Start admin route components wiring", () => {
   it("says so when the admin words can't be fetched, and offers to try again", async () => {
     const adminMod = await import("@/start-app/routes/admin");
     const Layout = (adminMod.Route as unknown as { options: { component: React.ComponentType } }).options.component;
-    state.loaderData = { clerkConfigured: true, locale: "en" };
+    state.loaderData = { clerkConfigured: true };
     state.sessionId = "owner-session";
     state.loadTexts.mockRejectedValue(new Error("offline"));
     const host = document.body.appendChild(document.createElement("div"));

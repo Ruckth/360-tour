@@ -41,7 +41,7 @@ import { MANAGE_TAGS_PATH } from "./TagPicker";
 import { withSearch } from "@/platform/href";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
-const CustomerQuickView = lazySheet(() => import("./CustomerQuickView"), "CustomerQuickView");
+const CustomerQuickView = lazySheet(() => import("./CustomerQuickView").then((m) => m.CustomerQuickView));
 
 type SearchResult = FunctionReturnType<typeof api.pos.customers.listCustomers>;
 type ValueResult = FunctionReturnType<typeof api.pos.customerValue.listCustomerValues>;

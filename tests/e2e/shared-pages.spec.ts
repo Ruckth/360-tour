@@ -49,9 +49,12 @@ test("the staff shell is one stored page for everybody", async ({ playwright, ba
     expect(first.status(), path).toBe(200);
     expect(headers["vercel-cdn-cache-control"], path).toBe("max-age=60, stale-while-revalidate=604800");
     expect(headers["set-cookie"], path).toBeUndefined();
+    const html = await first.text();
+    // Also on a server's very first staff page, the one most likely to be kept.
+    expect(html, path).not.toContain('<template id="B:0">');
     const second = await staff.get(path, { maxRedirects: 0 });
     expect(second.headers()["set-cookie"], path).toBeUndefined();
-    expect(page(await second.text()) === page(await first.text()), `${path} for a signed-in person`).toBe(true);
+    expect(page(await second.text()) === page(html), `${path} for a signed-in person`).toBe(true);
   }
   await visitor.dispose();
   await staff.dispose();
