@@ -62,13 +62,13 @@ describe('the Language field', () => {
     await act(async () => root.render(createElement(GuestLanguageField, { id: 'language', onChange: () => {}, value: undefined, ...props })));
     return document.querySelector('[role=combobox]')!.textContent;
   };
-  const hint = 'Emails to the guest use it.';
+  const label = () => document.querySelector('label')!.textContent;
 
-  it('reads English when nothing is known, and mentions emails on stays only', async () => {
+  it('reads English when nothing is known, and names messages on stays only', async () => {
     expect(await show({})).toBe('English');
-    expect(document.body.textContent).not.toContain(hint);
+    expect(label()).toBe('Language');
     await show({ emails: true });
-    expect(document.body.textContent).toContain(hint);
+    expect(label()).toBe('Message language');
   });
 
   it('says in words that a noticed language was not chosen', async () => {
