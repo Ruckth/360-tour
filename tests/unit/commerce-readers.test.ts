@@ -9,6 +9,10 @@ const balance = { unit: "money" as const, before: { paid: 600, goodwill: 0 }, af
 describe("History rows from the live backend", () => {
   it("keeps a fact whose arguments are all there", () => {
     expect(historyEntry({ entryId: "a", at: 1, fact: { key: "spent", args: { amount: 200 } }, balance }).fact).toEqual({ key: "spent", amount: 200 });
+    // Passed on: the new guest reads "to you", staff read "to someone else".
+    const moved = { entryId: "a", at: 1, fact: { key: "transferredIn" as const }, balance: null };
+    expect(historyEntry(moved).fact).toEqual({ key: "transferredIn" });
+    expect(historyEntry({ ...moved, before: null, after: null, staff: { actorName: "Mali", reason: null, reasonText: null } } as unknown as Parameters<typeof historyEntry>[0]).fact).toEqual({ key: "transferredOut" });
     expect(historyEntry({ entryId: "a", at: 1, fact: { key: "renamed", args: { name: "Mia" } }, balance: null }).fact).toEqual({ key: "renamed", name: "Mia" });
   });
 

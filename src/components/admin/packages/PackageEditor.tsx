@@ -66,7 +66,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
         </DialogHeader>
         <form id={`${id}-form`} onSubmit={(event) => void submit(event)} className="grid gap-5">
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
-            <div className="grid gap-1.5">
+            <div className="grid content-start gap-1.5">
               <Label htmlFor={`${id}-name`}>Name</Label>
               <Input id={`${id}-name`} className="h-11" autoComplete="off" autoFocus={!item} maxLength={PACKAGE_SALE.nameMax} placeholder="Massage 5" disabled={saving} value={name} onChange={(event) => setName(event.target.value)} />
             </div>

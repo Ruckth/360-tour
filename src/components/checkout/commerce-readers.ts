@@ -47,7 +47,9 @@ export function historyEntry(row: HistoryRow): HistoryEntry {
   const known = reason !== null && (EDIT_REASONS.has(reason) || STOCK_REASONS.has(reason)) ? (reason as EditReason | StockReason) : null;
   const fields = "before" in row || "after" in row ? { before: row.before, after: row.after } : null;
   const ruleChanges = "changes" in row && row.changes ? row.changes : null;
-  return { ...entry, staff: { actorName, reason: known, reasonText }, ...(fields ? { fields } : {}), ...(ruleChanges ? { ruleChanges } : {}) };
+  // "Passed on to you" is the new guest's own line; staff read who moved it, not that it came to them.
+  const fact: GuestFact = entry.fact.key === "transferredIn" ? { key: "transferredOut" } : entry.fact;
+  return { ...entry, fact, staff: { actorName, reason: known, reasonText }, ...(fields ? { fields } : {}), ...(ruleChanges ? { ruleChanges } : {}) };
 }
 
 // ─── Receipt status (getOrder's paymentAttempt and activeReturn) ────────────────────────────────

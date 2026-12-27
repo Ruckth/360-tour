@@ -139,6 +139,21 @@ describe("commerce receipt", () => {
     expect(text()).toContain("เงินมัดจำส่วนเกินในใบเสร็จมัดจำเดิม · ฿100");
   });
 
+  it("says each part's own last day where a package's sessions end before the voucher in it", async () => {
+    const line = commerceReceipt.lines.find((row) => row.kind === "package")!;
+    const voucher = commerceReceipt.commerce!.issuedBenefits.find((benefit) => benefit.lineId === line._id && benefit.codeMask)!;
+    const later: typeof commerceReceipt = {
+      ...commerceReceipt,
+      commerce: { ...commerceReceipt.commerce!, issuedBenefits: commerceReceipt.commerce!.issuedBenefits.map((benefit) => benefit === voucher ? { ...benefit, issuedExpiresAt: benefit.issuedExpiresAt + 10 * 86_400_000 } : benefit) },
+    };
+    await receipt(darkReading(() => later));
+    const gold = rowOf("Gold Wellness")!;
+    const part = (name: string) => [...gold.querySelectorAll("li")].find((li) => li.textContent?.includes(name))!.textContent;
+    expect(part("5 × Thai massage 60")).toContain("Valid through 28 Apr 2027");
+    expect(part("voucher value")).toContain("Valid through 8 May 2027");
+    expect(gold.textContent!.match(/Valid through/g)).toHaveLength(2);
+  });
+
   // Astra and Sol r3: getOrder puts a voucher that never expires in `unlimitedIssuedBenefits` (D20).
   it("reads a voucher with no expiry like any other: its mask on paper and in shared text, and its own History", async () => {
     const line = commerceReceipt.lines.find((row) => row.kind === "voucher")!;
