@@ -34,6 +34,11 @@ async function world(...args: Parameters<typeof spa>) {
 			const customerId = await t.run((ctx) => ctx.db.insert('customers', { name, revision: 0, createdBy: 'desk@example.com', createdAt: 1, updatedAt: 1 }));
 			await admin.mutation(commands.setAppointmentAttendee.setAppointmentAttendee, { ...await fresh(id), customerId, reason: 'Known guest' });
 			await settle();
+			return customerId;
+		},
+		merge: async (sourceId: Id<'customers'>, destinationId: Id<'customers'>) => {
+			await admin.mutation(api.pos.customers.mergeCustomers, { sourceId, destinationId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-profiles' });
+			await settle();
 		},
 		/** That many minutes, with nothing but what the server scheduled. */
 		wait: (minutes: number) => made.until(Date.now() + minutes * 60_000, []),
@@ -281,6 +286,71 @@ describe('another guest', () => {
 	});
 });
 
+describe('staff put the appointment on another customer profile', () => {
+	/** On a first profile, whose guest got the confirmation. */
+	async function linked() {
+		const made = await world({}), id = await made.desk(2, '14:00'), first = await made.link(id, 'Saved Guest');
+		await made.gathered();
+		return { ...made, id, first };
+	}
+
+	it('with the same phone and email: no second confirmation', async () => {
+		const { id, link, gathered, heard, toCall } = await linked();
+		await link(id, 'Saved Guest Two');
+		await gathered();
+		expect([heard(), await toCall()]).toEqual([['booked 14:00'], []]);
+	});
+
+	it('with the same phone and email, and cancelled before the wait is over: called off, once', async () => {
+		const { id, link, cancel, wait, gathered, heard, toCall } = await linked();
+		await link(id, 'Saved Guest Two');
+		await wait(2);
+		await cancel(id);
+		await gathered();
+		await wait(30);
+		expect([heard(), await toCall()]).toEqual([['booked 14:00', 'cancelled 14:00'], []]);
+	});
+
+	it('that the first was merged into, with another email: no second confirmation, and called off once', async () => {
+		const { id, first, link, merge, details, cancel, wait, gathered, heard } = await linked();
+		const second = await link(id, 'Saved Guest Two');
+		await details(id, { guestEmail: 'new@example.com' });
+		await merge(first, second);
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00']);
+		await wait(2);
+		await cancel(id);
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'cancelled new@example.com 14:00']);
+	});
+
+	it('that was never merged with the first, with another email: another guest', async () => {
+		const { id, link, details, gathered, heard } = await linked();
+		await link(id, 'Saved Guest Two');
+		await details(id, { guestEmail: 'new@example.com' });
+		await gathered();
+		expect(heard()).toEqual(['booked 14:00', 'booked new@example.com 14:00']);
+	});
+
+	it.each([[false, ['booked 14:00', 'booked other@example.com 14:00']], [true, ['booked 14:00']]])('with another phone and email: another guest, as before (cancelled within the wait: %s)', async (cancelled, expected) => {
+		const { id, link, details, cancel, wait, gathered, heard } = await linked();
+		await link(id, 'Saved Guest Two');
+		await details(id, other);
+		await wait(2);
+		if (cancelled) await cancel(id);
+		await gathered();
+		expect(heard()).toEqual(expected);
+	});
+
+	it.each([['before', '09:00'], ['after', '20:00']])('%s the reminder of the day before: that one and the one two hours before still go once', async (_name, time) => {
+		const { id, link, until, heard } = await linked();
+		await until(at(1, time));
+		await link(id, 'Saved Guest Two');
+		await until(at(2, '14:30'), [8, 9, 10, 11, 12, 13, 14]);
+		expect(heard()).toEqual(['booked 14:00', 'reminder 14:00', 'reminder 14:00']);
+	});
+});
+
 describe('a contact that changes while the email is on its way', () => {
 	it('a phone put right between two attempts counts, also when no answer ever came', async () => {
 		const { desk, details, provider, wait, gathered, heard } = await world({});
@@ -325,7 +395,7 @@ describe('a contact that changes while the email is on its way', () => {
 	});
 
 	it('nobody took what came of it: a later customer has not heard it through the one before', async () => {
-		const { desk, move, cancel, link, again, provider, wait, gathered, heard } = await world({});
+		const { desk, move, cancel, link, details, again, provider, wait, gathered, heard } = await world({});
 		const id = await desk(2, '14:00');
 		await gathered();
 		provider.does = 'lose';
@@ -336,8 +406,9 @@ describe('a contact that changes while the email is on its way', () => {
 		await link(id, 'Saved Guest');
 		await wait(30);
 		await link(id, 'Saved Guest Two');
+		await details(id, { guestEmail: 'new@example.com' });
 		await wait(30);
-		expect(heard().filter((text) => text.startsWith('cancelled'))).toEqual(['cancelled 16:00', 'cancelled 16:00']);
+		expect(heard().filter((text) => text.startsWith('cancelled'))).toEqual(['cancelled 16:00', 'cancelled new@example.com 16:00']);
 	});
 
 
