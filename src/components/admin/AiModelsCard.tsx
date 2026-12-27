@@ -15,7 +15,7 @@ export function AiModelsCard({ models }: { models: FunctionReturnType<typeof api
           {([["Guest chat", models.guest], ["Ask AI", models.staff]] as const).map(([label, { model, provider, problem }]) => (
             <div key={label} className="flex min-w-0 flex-wrap justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
               <dt className="text-muted-foreground">{label}</dt>
-              <dd className="min-w-0 break-words [overflow-wrap:anywhere]">
+              <dd className="min-w-0 sm:text-right break-words [overflow-wrap:anywhere]">
                 <span className="font-medium">{model}</span>{provider ? ` · ${provider}` : null}
                 {problem ? <span className={cn("block text-[13px]", TONES.warning.text)}>Off: {problem}</span> : null}
               </dd>
