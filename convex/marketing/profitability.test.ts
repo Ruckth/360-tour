@@ -3,7 +3,6 @@ import { asTestOwner } from '../testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { convexToJson, jsonToConvex, type JSONValue } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import schema from '../schema';
@@ -12,7 +11,11 @@ import { resortMidnight } from '../shared/time';
 import type { FunctionArgs } from 'convex/server';
 import { readServiceFinanceFacts } from './private/serviceFinanceFacts';
 import { READ_BUDGET_DOCUMENTS, ReadBudget, readBudget } from '../lib/readBudget';
-import { profitVisitPage, profitVisits, recordAppointmentChange, visitRecognizedRevenue } from '../services/model';
+import { recordAppointmentChange } from '../services/model';
+import { expectSameProfit } from '../testing/reportCompare.test-support';
+import { reportsOn } from '../testing/reports.test-support';
+import { profitLinesOf } from './private/profitFacts';
+import { visitRecognizedRevenue } from './private/profitRows';
 import { serviceReceiptShares } from '../shared/serviceVat';
 import { buildServiceRangeOffer } from '../shared/serviceRange';
 
@@ -40,7 +43,8 @@ const month = {
   expected: null,
   campaignIds: [],
 };
-async function setup() {
+type Ids = { staffId: Id<'staff'>; serviceId: Id<'services'>; attendeeId: Id<'customers'> };
+async function setup(seed?: (ctx: MutationCtx, ids: Ids) => Promise<void>) {
   const t = convexTest(schema, modules),
     user = await asTestOwner(t, { email, emailVerified: true, tokenIdentifier: 'owner' });
   const ids = await t.run(async (ctx) => {
@@ -76,9 +80,16 @@ async function setup() {
     });
     return { staffId, serviceId, attendeeId };
   });
+  await reportsOn(t, seed && ((ctx) => seed(ctx, ids)));
   const query = (overrides: Partial<FunctionArgs<typeof finance.report>> = {}) =>
     user.query(finance.report, { ...base, ...overrides });
   return { t, user, ids, query };
+}
+type Client = Pick<Awaited<ReturnType<typeof setup>>['user'], 'mutation'>;
+async function openView(client: Client, range: { from: string; to: string; refresh: boolean }) {
+  const id = await client.mutation(api.marketing.profitViews.openView, range);
+  if (!id) throw new Error('The report is not ready');
+  return id;
 }
 async function deliver(
   ctx: MutationCtx,
@@ -270,8 +281,7 @@ it('denies anonymous and viewer writes, and refuses stale monthly edits', async 
   await expect(query({ from: '2026-01-01' })).rejects.toThrow('92');
 });
 it('keeps a 92-day report with 100 customers and 1000 deliveries within the shared read budget', async () => {
-  const { t, user, ids, query } = await setup();
-  await t.run(async (ctx) => {
+  const { t, user, query } = await setup(async (ctx, ids) => {
     for (let c = 0; c < 100; c++) {
       const attendeeId = await ctx.db.insert('customers', {
         name: 'Test ' + c,
@@ -281,17 +291,7 @@ it('keeps a 92-day report with 100 customers and 1000 deliveries within the shar
       });
       for (let n = 0; n < 10; n++) await deliver(ctx, { ...ids, attendeeId }, nov + n * day, 10_700);
     }
-  });
-  const data = await t.run(async (ctx) => {
-    const result = await profitVisits(ctx, nov - 30 * day, nov + 62 * day);
-    const { documents, ranges, bytes } = readBudget(ctx);
-    return { count: result.lines.length, documents, ranges, bytes };
-  });
-  expect(data.count).toBe(1000);
-  expect(data.ranges).toBeLessThan(125);
-  expect(data.documents).toBeLessThan(2200);
-  expect(data.bytes).toBeLessThan(4_000_000);
-  await t.run(async (ctx) => {
+    // Bills without a fee: the report never reads one.
     for (let i = 0; i < 600; i++)
       await ctx.db.insert('orders', {
         orderNumber: i,
@@ -308,6 +308,15 @@ it('keeps a 92-day report with 100 customers and 1000 deliveries within the shar
         updatedAt: nov,
       });
   });
+  const data = await t.run(async (ctx) => {
+    const result = await profitLinesOf(ctx, '2026-10-01', '2026-12-31');
+    const { documents, ranges, bytes } = readBudget(ctx);
+    return { count: result.lines.length, documents, ranges, bytes };
+  });
+  // The visits, and one row for each of their customers.
+  expect(data).toMatchObject({ count: 1000, documents: 1100 });
+  expect(data.ranges).toBeLessThan(110);
+  expect(data.bytes).toBeLessThan(600_000);
   const start = performance.now();
   const metrics = await t.run(async (ctx) => {
     const facts = await readServiceFinanceFacts(ctx, '2026-10-01', '2026-12-31', true);
@@ -315,10 +324,10 @@ it('keeps a 92-day report with 100 customers and 1000 deliveries within the shar
     return { rows: facts.lines.length, documents, ranges, bytes };
   });
   const openMs = Math.round(performance.now() - start);
-  expect(metrics.ranges).toBeLessThan(140);
-  expect(metrics.documents).toBeLessThan(3000);
-  expect(metrics.bytes).toBeLessThan(3_000_000);
-  const viewId = await user.mutation(api.marketing.profitViews.openView, {
+  expect(metrics.ranges).toBeLessThan(120);
+  expect(metrics.documents).toBeLessThan(1110);
+  expect(metrics.bytes).toBeLessThan(600_000);
+  const viewId = await openView(user, {
     from: base.from,
     to: base.to,
     refresh: false,
@@ -336,7 +345,7 @@ it('keeps a 92-day report with 100 customers and 1000 deliveries within the shar
   expect(result.detail).toMatchObject({ page: 2, count: 1000, sum: 10_000_000 });
   expect(result.detail?.rows).toHaveLength(25);
   expect(JSON.stringify(result).length).toBeLessThan(25_000);
-});
+}, 30_000);
 it('holds a refund out of gross profit until its original delivery has finance costs', async () => {
   const { t, user, ids, query } = await setup();
   const id = await t.run((ctx) =>
@@ -374,7 +383,7 @@ it('freezes the cost version on completion and preserves an open view across fin
     return id;
   });
   expect((await query()).summary.gross).toBe(8850);
-  const viewId = await user.mutation(api.marketing.profitViews.openView, {
+  const viewId = await openView(user, {
     from: base.from,
     to: base.to,
     refresh: false,
@@ -439,7 +448,7 @@ it('protects names, entry, profile changes, exports and snapshots on direct call
   const { t, user, ids } = await setup();
   const id = await t.run((ctx) => deliver(ctx, ids));
   const range = { from: base.from, to: base.to, refresh: false };
-  const namedView = await user.mutation(api.marketing.profitViews.openView, range);
+  const namedView = await openView(user, range);
   const manager = t.withIdentity({
     email: 'manager@company.test',
     tokenIdentifier: 'manager',
@@ -455,7 +464,7 @@ it('protects names, entry, profile changes, exports and snapshots on direct call
       updatedByEmail: email,
     }),
   );
-  const privateView = await manager.mutation(api.marketing.profitViews.openView, range);
+  const privateView = await openView(manager, range);
   const detail = await manager.query(finance.report, { ...base, viewId: privateView, metric: 'ltv' });
   expect(JSON.stringify(detail)).not.toContain('Customer One');
   expect(detail.detail?.rows[0].ref).toBe('Attendee 1');
@@ -568,7 +577,7 @@ it('lets a finance grant enter accounts and export without an operations role', 
     reason: 'Payroll record',
   });
   await financeUser.mutation(finance.recordMonth, { ...month, overhead: 35 });
-  const viewId = await financeUser.mutation(api.marketing.profitViews.openView, {
+  const viewId = await openView(financeUser, {
     from: base.from,
     to: base.to,
     refresh: false,
@@ -586,7 +595,7 @@ it('lets a finance grant enter accounts and export without an operations role', 
 it('exports matching evidence without identifying customers unless finance opts in', async () => {
   const { t, user, ids, query } = await setup();
   await t.run((ctx) => deliver(ctx, ids));
-  const viewId = await user.mutation(api.marketing.profitViews.openView, {
+  const viewId = await openView(user, {
     from: base.from,
     to: base.to,
     refresh: false,
@@ -658,79 +667,57 @@ it('locates the schedule before and after the effective date for the selected se
 });
 
 async function seedMaturePagingReport() {
-  const { t, ids } = await setup();
-  const identity = {
-    email: 'report-paging@example.com',
-    emailVerified: true,
-    tokenIdentifier: 'profit-paging',
-  };
+  const { from, to } = { from: '2026-09-01', to: '2026-12-01' }, periodStart = resortMidnight(from);
+  const attendeeCount = 63;
+  const lines: { id: Id<'appointments'>; day: string; ref: string; customer: string }[] = [];
+  const { t } = await setup(async (ctx, ids) => {
+    const person = (name: string, at: number) => ctx.db.insert('customers', { name, createdAt: at, updatedAt: at, createdBy: email });
+    const attendees: Id<'customers'>[] = [];
+    // Two earlier visits: one of somebody in the period, one of somebody who isn't.
+    for (let index = 0; index < attendeeCount; index++) {
+      const attendeeId = await person('Named attendee ' + index, nov), earlier = await person('Earlier unrelated attendee ' + index, nov - 170 * day);
+      attendees.push(attendeeId);
+      for (const [turn, id] of [attendeeId, earlier].entries()) {
+        const number = index * 2 + turn;
+        await deliver(ctx, { ...ids, attendeeId: id }, periodStart - (number % 120 + 1) * day, 107, {
+          confirmationCode: 'OLD-' + number, receiptVatShare: 7, ...(number === 0 && { paidAt: periodStart }),
+        });
+      }
+    }
+    for (let index = 0; index < 875; index++) {
+      const at = periodStart + (index % 92) * day;
+      const legacyReceipt = index % 100 === 0;
+      const id = await deliver(ctx, { ...ids, attendeeId: attendees[index % attendees.length] }, at, 107, {
+        confirmationCode: 'PERF-' + index,
+        paidBy: email,
+        receiptVatShare: legacyReceipt ? undefined : 7,
+      });
+      if (legacyReceipt) {
+        const orderId = await ctx.db.insert('orders', {
+          status: 'paid', orderNumber: index + 1, currency: 'THB', itemCount: 1, total: 107, due: 0,
+          hasItems: true, revision: 0, paidAt: at, createdAt: at, updatedAt: at, createdBy: email,
+        });
+        await ctx.db.insert('orderLines', {
+          orderId, kind: 'service', serviceId: ids.serviceId, appointmentId: id,
+          name: 'Service A', unitPrice: 107, catalogUnitPrice: 107, qty: 1, currency: 'THB', createdAt: at,
+        });
+      }
+      lines.push({
+        id, day: new Date(at + 7 * 3600_000).toISOString().slice(0, 10),
+        ref: 'PERF-' + index, customer: 'Named attendee ' + (index % attendees.length),
+      });
+    }
+  });
+  const identity = { email: 'report-paging@example.com', emailVerified: true, tokenIdentifier: 'profit-paging' };
   const financeUser = t.withIdentity(identity);
-  const { from, to } = { from: '2026-09-01', to: '2026-12-01' };
   const grant = await t.run((ctx) => ctx.db.insert('marketingGrants', {
     email: identity.email, tokenIdentifier: identity.tokenIdentifier, role: 'finance',
     updatedByEmail: email, createdAt: nov, updatedAt: nov,
   }));
-  const attendeeCount = 63;
-  const historicalVisitCount = attendeeCount * 2; // 126 (>2 visit pages in lane 0)
-  const periodVisitCount = 875; // 126 + 875 = 1,001 completed visits (trips needsPagedProfitSource)
-  const { historical, attendees } = await t.run(async (ctx) => {
-    const historical: Id<'customers'>[] = [];
-    const attendees: Id<'customers'>[] = [];
-    for (let index = 0; index < attendeeCount; index++) {
-      historical.push(await ctx.db.insert('customers', {
-        name: 'Earlier unrelated attendee ' + index, createdAt: nov - 170 * day, updatedAt: nov - 170 * day, createdBy: email,
-      }));
-      attendees.push(await ctx.db.insert('customers', {
-        name: 'Named attendee ' + index, createdAt: nov, updatedAt: nov, createdBy: email,
-      }));
-    }
-    const periodStart = resortMidnight(from);
-    for (let index = 0; index < historicalVisitCount; index++) {
-      const at = periodStart - (index % 120 + 1) * day;
-      const customerIndex = Math.floor(index / 2);
-      await deliver(ctx, { ...ids, attendeeId: index % 2 ? historical[customerIndex] : attendees[customerIndex] },
-        at, 107, { confirmationCode: 'OLD-' + index, receiptVatShare: 7,
-          ...(index === 0 && { paidAt: periodStart }),
-        });
-    }
-    return { historical, attendees };
-  });
-  void historical;
-  const lines: { id: Id<'appointments'>; day: string; ref: string; customer: string }[] = [];
-  for (let offset = 0; offset < periodVisitCount; offset += 250) {
-    lines.push(...await t.run(async (ctx) => {
-      const batch = [];
-      const limit = Math.min(offset + 250, periodVisitCount);
-      for (let index = offset; index < limit; index++) {
-        const at = resortMidnight(from) + (index % 92) * day;
-        const legacyReceipt = index % 100 === 0;
-        const id = await deliver(ctx, { ...ids, attendeeId: attendees[index % attendees.length] }, at, 107, {
-          confirmationCode: 'PERF-' + index,
-          paidBy: email,
-          receiptVatShare: legacyReceipt ? undefined : 7,
-        });
-        if (legacyReceipt) {
-          const orderId = await ctx.db.insert('orders', {
-            status: 'paid', orderNumber: index + 1, currency: 'THB', itemCount: 1, total: 107, due: 0,
-            hasItems: true, revision: 0, paidAt: at, createdAt: at, updatedAt: at, createdBy: email,
-          });
-          await ctx.db.insert('orderLines', {
-            orderId, kind: 'service', serviceId: ids.serviceId, appointmentId: id,
-            name: 'Service A', unitPrice: 107, catalogUnitPrice: 107, qty: 1, currency: 'THB', createdAt: at,
-          });
-        }
-        batch.push({
-          id, day: new Date(at + 7 * 3600_000).toISOString().slice(0, 10),
-          ref: 'PERF-' + index, customer: 'Named attendee ' + (index % attendees.length),
-        });
-      }
-      return batch;
-    }));
-  }
   return { t, financeUser, grant, from, to, lines };
 }
 
-it('assembles a mature paged source with all financial history at one pinned timestamp', async () => {
+it('opens a mature report at once, with every customer’s whole history, and pages and exports it', async () => {
   const { t, financeUser, from, to, grant, lines } = await seedMaturePagingReport();
   const readCounts = await t.run(async (ctx) => {
     readBudget(ctx).documents = READ_BUDGET_DOCUMENTS;
@@ -738,45 +725,12 @@ it('assembles a mature paged source with all financial history at one pinned tim
     const { bytes, documents, ranges } = readBudget(ctx);
     return { bytes, documents, ranges };
   });
-  console.info('Mature source needs bounded pages', readCounts);
+  expect(readCounts.ranges).toBeLessThan(80);
 
-  const calls: { ts: string; batch: string }[] = [];
-  const origin = 'http://127.0.0.1:4270';
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-  vi.stubEnv('CONVEX_CLOUD_URL', origin);
-  vi.stubGlobal('fetch', async (input: string | URL | Request, options?: RequestInit) => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input : input.url);
-    expect(url.origin).toBe(origin);
-    if (url.pathname === '/api/query_ts') return Response.json({ ts: 'pinned-finance-test' });
-    expect(url.pathname).toBe('/api/query_at_ts');
-    const body = JSON.parse(String(options?.body)) as { args: [JSONValue]; ts: string; path: string };
-    expect(body.path).toBe('marketing/profitViews:sourceBatch');
-    const args = jsonToConvex(body.args[0]) as FunctionArgs<typeof api.marketing.profitViews.sourceBatch>;
-    calls.push({ ts: body.ts, batch: args.batch });
-    const result = await t.query(api.marketing.profitViews.sourceBatch, args);
-    return Response.json({ status: 'success', value: convexToJson(result) });
-  });
   try {
-    const viewId = await financeUser.mutation(api.marketing.profitViews.openView, { from, to, refresh: true });
-    const job = await t.run(async (ctx) => {
-      const tasks = await ctx.db.system.query('_scheduled_functions').take(10);
-      return tasks.find((task) => task.name === 'marketing/profitViews:buildLargeSource');
-    });
-    expect(job).toBeDefined();
-    const input = job!.args[0] as FunctionArgs<typeof internal.marketing.profitViews.buildLargeSource>;
-    expect(input.id).toBe(viewId);
-    await expect(financeUser.query(api.marketing.profitViews.sourceStatus, { id: viewId })).resolves.toBe('building');
-    await expect(t.query(api.marketing.profitViews.sourceBatch, { id: viewId, key: 'x'.repeat(72), batch: 'visits', lane: 0, cursor: null }))
-      .rejects.toThrow('access expired');
-    const buildStart = performance.now();
-    await t.action(internal.marketing.profitViews.buildLargeSource, input);
-    const buildMs = performance.now() - buildStart;
-    expect(calls[0]?.batch).toBe('extras');
-    expect(calls.filter((call) => call.batch === 'visits').length).toBeGreaterThan(4);
-    expect(new Set(calls.map((call) => call.ts))).toEqual(new Set(['pinned-finance-test']));
+    const viewId = await openView(financeUser, { from, to, refresh: true });
     expect(await financeUser.query(api.marketing.profitViews.sourceStatus, { id: viewId })).toBe('ready');
-    await expect(t.query(api.marketing.profitViews.sourceBatch, { ...input, batch: 'visits', lane: 0, cursor: null }))
-      .rejects.toThrow('access expired');
 
     const scope = { ...baseScope, from, to, viewId, metric: 'revenue' as const };
     const preparedViewId = await financeUser.mutation(finance.prepareTransactions, scope);
@@ -817,9 +771,6 @@ it('assembles a mature paged source with all financial history at one pinned tim
     const p95 = durations.sort((a, b) => a - b)[sampledPages - 1]!;
     expect(p95).toBeLessThanOrEqual(400);
     expect(maxBytes).toBeLessThanOrEqual(128 * 1024);
-    console.info('Mature profitability snapshot through pinned HTTP protocol test transport', {
-      buildMs, sourcePages: calls.length - 1, p95, maxBytes, evidenceRowsPerPage: 25,
-    });
     const exportPage = (number: number, includeCustomer?: boolean) =>
       financeUser.query(finance.report, { ...scope, preparedViewId, page: number, exportRows: true, includeCustomer });
     const clamped = await page(500);
@@ -838,8 +789,6 @@ it('assembles a mature paged source with all financial history at one pinned tim
     await expect(exportPage(1)).rejects.toThrow('export');
     await expect(exportPage(1, true)).rejects.toThrow('export');
   } finally {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
     vi.useRealTimers();
   }
 }, 30_000);
@@ -851,7 +800,7 @@ it('exports each matching source row across all pages in both privacy modes', as
       await deliver(ctx, ids, nov + index, 107, { confirmationCode: 'PAY-' + index });
     await deliver(ctx, ids, nov, 107, { confirmationCode: 'Outside search' });
   });
-  const viewId = await user.mutation(api.marketing.profitViews.openView, {
+  const viewId = await openView(user, {
     from: base.from, to: base.to, refresh: false,
   });
   const scope = {
@@ -900,7 +849,7 @@ it('keeps at most three prepared scopes per source and expires multi-batch scope
     await t.run(async (ctx) => {
       for (let i = 0; i < 810; i++) await deliver(ctx, ids, nov, 107, { confirmationCode: 'Scope ' + i });
     });
-    const viewId = await user.mutation(api.marketing.profitViews.openView, {
+    const viewId = await openView(user, {
       from: base.from, to: base.to, refresh: false,
     });
     const scope = {
@@ -925,12 +874,11 @@ it('keeps at most three prepared scopes per source and expires multi-batch scope
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await chunks(viewId)).toBe(0);
   } finally {
-    vi.unstubAllEnvs();
     vi.useRealTimers();
   }
 }, 45_000);
 
-it('projects disjoint visit pages with exact merged history, period refunds and range boundaries', async () => {
+it('reads a day with merged history, period refunds and range boundaries as before', async () => {
   const { t, ids } = await setup();
   const start = nov;
   const end = nov + day;
@@ -950,25 +898,12 @@ it('projects disjoint visit pages with exact merged history, period refunds and 
     await deliver(ctx, ids, start, 107, { status: 'cancelled' });
     await deliver(ctx, ids, end, 107);
   });
-  const full = await t.run((ctx) => profitVisits(ctx, start, end));
-  const first = await t.run((ctx) => profitVisitPage(ctx, start, end, null));
-  expect(first.cursor).not.toBeNull();
-  const last = await t.run((ctx) => profitVisitPage(ctx, start, end, first.cursor));
-  expect(last.cursor).toBeNull();
-  expect([...first.lines, ...last.lines].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
-    full.lines.sort((a, b) => a.id.localeCompare(b.id)),
-  );
-  expect(full.lines.map((row) => row.kind).sort()).toEqual(['Refund', 'Service']);
-  expect(full.excludedCurrency).toBe(1);
-  expect(first.excludedCurrency + last.excludedCurrency).toBe(full.excludedCurrency);
-  const history = [...first.customers, ...last.customers];
-  expect(history.map((customer) => customer.id)).toEqual([ids.attendeeId, ids.attendeeId]);
-  expect(full.customers).toEqual([{
-    id: ids.attendeeId,
-    name: 'Customer One',
-    lifetime: history.reduce((sum, customer) => sum + customer.lifetime, 0),
-    firstDay: history.flatMap((customer) => customer.firstDay ?? []).sort()[0],
-  }]);
+  await expectSameProfit(t, 'one day', [{ from: '2026-11-02', to: '2026-11-02' }]);
+  const { lines, customers, excludedCurrency } = await t.run((ctx) => profitLinesOf(ctx, '2026-11-02', '2026-11-02'));
+  expect(lines.map((row) => [row.kind, row.customerId]).sort()).toEqual([['Refund', ids.attendeeId], ['Service', ids.attendeeId]]);
+  expect(excludedCurrency).toBe(1);
+  // 70 visits of ฿1 before VAT the day before, one of them half given back, and one of ฿2.
+  expect(customers).toEqual([{ id: ids.attendeeId, name: 'Customer One', lifetime: 7000 - 50 + 200, firstDay: '2026-11-01' }]);
 });
 
 it('preserves service revenue when returning a ranged deposit surplus', async () => {
@@ -994,7 +929,7 @@ it('preserves service revenue when returning a ranged deposit surplus', async ()
     return appointmentId;
   });
   const recognized = () => t.run(async ctx => visitRecognizedRevenue(ctx, (await ctx.db.get(visitId))!));
-  const report = () => t.run(ctx => profitVisits(ctx, nov, nov + 3 * day));
+  const report = () => t.run(ctx => profitLinesOf(ctx, '2026-11-02', '2026-11-04'));
   expect(await recognized()).toBe(20000);
   expect((await report()).lines).toMatchObject([{ kind: 'Service', revenue: 20000 }]);
   await t.run(async ctx => {

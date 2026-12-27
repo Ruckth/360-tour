@@ -3,11 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import { monthMetrics } from './services/private/pay/metrics';
 import { monthCommission } from './services/private/pay/ledger';
-import { profitVisits } from './services/private/profitVisits';
+import { profitLinesOf } from './marketing/private/profitFacts';
 import { recordAppointmentChange } from './services/private/appointmentChanges';
 import { commission, commissionSetup, nextMonth, paidAt, pct, resetCommission } from './testing/staffCommission.test-support';
 import { seedTestBranch } from './testing/staff.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
+import { reportsOn } from './testing/reports.test-support';
+import { addDays } from './shared/dates';
+import { resortTodayIso } from './shared/time';
 
 afterEach(resetCommission);
 
@@ -53,10 +56,11 @@ it('keeps the original rate across later edits, splits, overrides, resets and sw
 
 it('moves a backdated refund to the open month and keeps manual costs ahead of commission', async () => {
   const s = await commissionSetup();
+  await reportsOn(s.t);
   const id = await s.visit({ paymentStatus: 'paid', status: 'completed', paidAt });
   const key = 'appointment:' + id;
   await s.sync(key);
-  const report = () => s.t.run(ctx => profitVisits(ctx, paidAt - 1, paidAt + 86400000));
+  const report = () => s.t.run(ctx => profitLinesOf(ctx, resortTodayIso(paidAt), addDays(resortTodayIso(paidAt), 1)));
   // Without a cost schedule, visits stay awaiting cost rather than fabricating zero materials/tools.
   expect((await report()).lines[0]).toMatchObject({ cost: null });
   await s.t.run(ctx => ctx.db.insert('serviceCostSchedules', {

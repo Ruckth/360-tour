@@ -5,10 +5,12 @@ import { api } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { resolveCommerceSettings, writeStockMovement } from '../commerce/model';
 import { addDays } from '../shared/dates';
+import { buildServiceRangeOffer } from '../shared/serviceRange';
+import { PAY_DEFAULTS, type Group } from '../shared/staffPay/programme';
 import { resortDateTime, resortTodayIso } from '../shared/time';
 import { insertFixture } from './completeFixture.test-support';
 import { visitWorld } from './customerVisit.test-support';
-import { expectSameMissing, expectSameReports, expectStoredRows, random, rangesOf } from './reportCompare.test-support';
+import { expectSameMissing, expectSameProfit, expectSameReports, expectStoredRows, random, rangesOf } from './reportCompare.test-support';
 import { makeWaiting, reportsOn } from './reports.test-support';
 import { takePayment, testTill } from './takePayment.test-support';
 
@@ -18,15 +20,23 @@ import { takePayment, testTill } from './takePayment.test-support';
  * moved to another villa, cancelled and refunded; visits paid at the desk, corrected and refunded; lines linked to
  * visits; merged customers. After every step the stored rows are made again and compared; every few steps the whole
  * report is compared with the old reader. Invented people and an invented resort.
+ *
+ * `visits` is the same resort seen from the spa, for Profitability: visits finished and taken back, on another day or
+ * by another therapist; deposits, final prices and fees; packages sold, used, taken off a visit and used again;
+ * who came, told later or changed; costs entered for one visit or from a past day on; commission rules.
  */
 const FIRST = '2026-11-02', DAYS = 55, STEPS = 120;
+export type Focus = 'sales' | 'visits';
+const NEEDED: Record<Focus, Record<string, number>> = { sales: { sales: 300, missing: 20 }, visits: { lines: 250, new: 25, refunds: 20, packages: 8, commissions: 25 } };
+/** Of the steps above, those that touch a visit. */
+const WITH_VISITS = ['sell', 'pay with a voucher', 'refund a line', 'correct a payment', 'void a bill', 'void as never received', 'book a visit', 'pay a visit', 'pay a visit on a bill', 'refund a visit', 'correct a visit payment', 'link a paid line', 'unlink a paid line', 'merge customers', 'sell a gift voucher'];
 const commands = api.pos.commands, stays = api.bookings.commands, visits = api.services.commands;
 
 type Tally = Map<string, { done: number; refused: Map<string, number> }>;
 const row = (tally: Tally, name: string) => { const found = tally.get(name) ?? { done: 0, refused: new Map() }; tally.set(name, found); return found; };
 
-export async function history(modules: Record<string, () => Promise<unknown>>, seed: number, tally: Tally) {
-  const r = random(20261227 + seed), { int, pick, chance, parts } = r;
+async function history(modules: Record<string, () => Promise<unknown>>, focus: Focus, seed: number, tally: Tally) {
+  const r = random(20261227 + seed + (focus === 'visits' ? 1000 : 0)), { int, pick, chance, parts } = r;
   vi.setSystemTime(resortDateTime(FIRST, '09:00'));
   const world = await visitWorld(modules), { owner, propertyId, branchId, staffId } = world, t = await reportsOn(world.t);
   let n = 0, day = FIRST;
@@ -41,7 +51,7 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
 
   const things = await t.run(async ctx => {
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone', memberships: 'everyone', vouchers: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone', memberships: 'everyone', vouchers: 'everyone', sessionPackages: 'everyone', mixedPackages: 'everyone' } });
     const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 0 });
     const productId = await ctx.db.insert('products', { categoryId, name: 'Travel pouch', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 1, sort: 0, revision: 0 });
     const variantId = await ctx.db.insert('productVariants', { productId, label: 'Blue', sku: 'POUCH', normalizedSku: 'pouch', productName: 'Travel pouch', productStatus: 'active', searchText: 'Travel pouch Blue POUCH', price: 30000, status: 'active', optionValueIds: [], revision: 0 });
@@ -64,7 +74,7 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
   const linkId = await owner.mutation(api.marketing.commands.saveLink.saveLink, { campaignId, couponId: spa, slug: 'spa', name: 'Spa card', destination: { kind: 'home' }, entry: 'qr' });
   await owner.mutation(api.marketing.commands.setLinkStatus.setLinkStatus, { linkId, status: 'active' });
   const touch = { linkId, campaignId, slug: 'spa', campaignName: 'November', source: 'print', medium: 'qr', entry: 'qr' as const };
-  for (let guest = 0; guest < 3; guest++) await t.run(ctx => ctx.db.insert('customers', { name: `Invented Guest ${guest}`, phone: `08990000${guest}0`, phoneDigits: `08990000${guest}0`, createdBy: 'test', createdAt: 1, updatedAt: 1 }));
+  for (let guest = 0; guest < (focus === 'visits' ? 7 : 3); guest++) await t.run(ctx => ctx.db.insert('customers', { name: `Invented Guest ${guest}`, phone: `08990000${guest}0`, phoneDigits: `08990000${guest}0`, createdBy: 'test', createdAt: 1, updatedAt: 1 }));
 
   /** Now, or a time on one of the last days. */
   const when = () => chance(0.3) ? Math.max(resortDateTime(FIRST, '08:00'), Date.now() - int(1, 6) * 86_400_000) : Date.now();
@@ -81,7 +91,7 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
   async function fill(orderId?: Id<'orders'>) {
     let bill = orderId;
     // The desk corrects a bill with products or memberships in other ways, so many bills have none.
-    const kinds = chance(0.6) ? ['extra', 'service', 'service'] as const : ['extra', 'service', 'product', 'membership'] as const;
+    const kinds = focus === 'visits' || chance(0.6) ? ['extra', 'service', 'service'] as const : ['extra', 'service', 'product', 'membership'] as const;
     for (let index = int(1, 3); index > 0; index--) {
       const kind = pick(kinds), customerId = bill ? undefined : chance(0.5) || kind === 'membership' ? (await one('customers', row => !row.mergedInto && !row.archivedAt))!._id : undefined;
       const on = { ...(bill ? { orderId: bill } : {}), ...(customerId ? { customerId } : {}) };
@@ -254,17 +264,137 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
     },
   };
 
-  const names = Object.keys(ACTIONS);
+  const spaThings = async () => {
+    const group = (id: string, bps: number): Group => ({ id, name: id, overrides: [], rates: { service: { kind: 'percent', bps }, product: { kind: 'none' }, package: { kind: 'none' }, session: { kind: 'fixed', amount: 5000 }, stayAddon: { kind: 'none' } } });
+    await owner.mutation(api.services.pay.programme.save, { expectedVersion: 0, expectedInForce: 0, expectedScheduled: [], programme: { ...PAY_DEFAULTS, groups: [group('junior', 500), group('senior', 1000), ...PAY_DEFAULTS.groups] }, reason: 'Opening rates' });
+    for (const [id, groupId] of [[staffId, 'junior'], [things.seller, 'senior']] as const) await owner.mutation(api.services.pay.plans.set, { staffId: id, expectedLatestRowId: null, change: { group: { groupId } }, effectiveFrom: FIRST, reason: 'Starting plan' });
+    return t.run(async ctx => {
+      const massage = omit((await ctx.db.get(world.massage))!, ['_id', '_creationTime']);
+      const ranged = await ctx.db.insert('services', { ...massage, slug: 'scrub', name: 'Body Scrub', price: 90000, rangedPrice: { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Condition decides' } });
+      const packageId = await ctx.db.insert('packages', { name: 'Ten massages', status: 'active', sort: 0, revision: 0 });
+      const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Ten massages', price: 251900, validityDays: 180, allowTransfer: true, estimatedSplit: [],
+        contents: [{ kind: 'session', contentKey: 'massage', serviceIds: [world.massage, world.facial], units: 3 }, { kind: 'product', contentKey: 'pouch', variantId: things.variantId, units: 1 }] });
+      await ctx.db.patch(packageId, { currentVersionId: packageVersionId });
+      return { ranged, packageVersionId };
+    });
+  };
+  const spaRoom = focus === 'visits' ? await spaThings() : null;
+  const customer = async (fits: (row: Doc<'customers'>) => boolean = () => true) => (await one('customers', row => !row.mergedInto && !row.archivedAt && fits(row)))!;
+  const visit = (fits: (row: Doc<'appointments'>) => boolean) => one('appointments', fits);
+  const seen = (row: { _id: Id<'appointments'>; revision?: number }) => ({ appointmentId: row._id, expectedRevision: row.revision ?? 0 });
+  /** Made at the desk for someone known or not, now and then in another currency. */
+  const book = async (serviceId: Id<'services'>, more: Partial<Doc<'appointments'>> = {}) => {
+    const id = await world.appointment({ date: day, time: `${int(10, 20)}:00`, serviceId, ...(chance(0.6) ? { customerId: (await customer())._id } : {}) });
+    await t.run(async ctx => { const { name, price } = (await ctx.db.get(serviceId))!; await ctx.db.patch(id, { price, serviceNameSnapshot: name, confirmationCode: `SPA${++n}`, createdAt: Date.now(), ...more }); });
+    return get(id);
+  };
+  const SPA: typeof ACTIONS = {
+    'book for a customer': () => book(pick([world.massage, world.facial]), chance(0.06) ? { currency: 'USD' } : {}),
+    'finish a visit': async () => {
+      const found = await visit(row => row.status === 'booked' && row.start < Date.now());
+      return found ? owner.mutation(visits.correctAppointmentStatus.correctAppointmentStatus, { ...seen(found), status: 'completed', reason: 'Went ahead', effectiveAt: Date.now() }) : false;
+    },
+    'take a finish back': async () => {
+      const found = await visit(row => row.status === 'completed');
+      return found && chance(0.4) ? owner.mutation(visits.correctAppointmentStatus.correctAppointmentStatus, { ...seen(found), status: pick(['booked', 'arrived'] as const), reason: 'Pressed by mistake', effectiveAt: Date.now() }) : false;
+    },
+    'nobody came': async () => {
+      const found = await visit(row => row.status === 'booked' && row.paymentStatus === 'unpaid' && row.start < Date.now());
+      return found ? owner.mutation(visits.correctAppointmentStatus.correctAppointmentStatus, { ...seen(found), status: pick(['no_show', 'cancelled'] as const), reason: 'Not here', effectiveAt: Date.now() }) : false;
+    },
+    'charge a fee': async () => {
+      const found = await visit(row => (row.status === 'no_show' || row.status === 'cancelled') && row.paymentStatus === 'unpaid' && row.currency === 'THB');
+      if (!found) return false;
+      const { orderId } = await owner.mutation(commands.addAppointmentFee.addAppointmentFee, { appointmentId: found._id, kind: found.status === 'no_show' ? 'no_show' : 'late_cancellation', amount: int(1, found.price) });
+      if (chance(0.4)) await fill(orderId);
+      await pay(orderId);
+    },
+    'take a deposit': async () => {
+      const service = await t.run(async ctx => (await ctx.db.get(spaRoom!.ranged))!), made = await book(service._id);
+      const rangeOffer = buildServiceRangeOffer({ serviceId: service._id, serviceSlug: service.slug, serviceName: service.name, durationMin: 60, start: made.start, currency: 'THB', rangedPrice: service.rangedPrice! });
+      await t.run(ctx => ctx.db.patch(made._id, { rangeOffer }));
+      await owner.mutation(visits.recordAppointmentDeposit.recordAppointmentDeposit, { ...seen(made), offerVersion: rangeOffer.version, method: pick(['cash', 'card'] as const), idempotencyKey: key() });
+    },
+    'agree the final price': async () => {
+      const found = await visit(row => row.rangeOffer !== undefined && row.amountPaid > 0 && row.status !== 'cancelled' && row.status !== 'no_show' && row.paymentStatus !== 'refunded' && (!row.rangeFinal || chance(0.3)));
+      if (!found) return false;
+      const price = found.rangeFinal?.price ?? int(90000, 120000);
+      return owner.mutation(visits.finalizeAppointmentRange.finalizeAppointmentRange, { ...seen(found), offerVersion: found.rangeOffer!.version, price, condition: 'As agreed', ...(chance(0.5) ? { discount: int((found.rangeFinal?.discount ?? 0) + 1, price) } : {}) });
+    },
+    'say who came': async () => {
+      const found = await visit(row => row.status !== 'cancelled');
+      return found ? owner.mutation(visits.setAppointmentAttendee.setAppointmentAttendee, { ...seen(found), customerId: chance(0.25) ? null : (await customer())._id, reason: 'Asked at the desk' }) : false;
+    },
+    'finance says who came': async () => {
+      const found = await visit(row => row.status === 'completed' && !row.attendeeId);
+      return found ? owner.mutation(api.marketing.profitability.identifyCustomer, { appointmentId: found._id, expected: found.reportCustomerId ?? null, customerId: found.reportCustomerId && chance(0.3) ? null : (await customer())._id }) : false;
+    },
+    'enter the costs of a visit': async () => {
+      const found = await visit(row => row.status === 'completed' && (!row.actualCosts || chance(0.3)));
+      return found ? owner.mutation(api.marketing.profitability.recordVisitCosts, { appointmentId: found._id, version: found.actualCosts?.version ?? 0, staff: int(0, 40_000), materials: int(0, 9000), tools: int(0, 900), reason: 'From the payroll' }) : false;
+    },
+    'enter costs from a day on': async () => {
+      const serviceId = pick([world.massage, world.facial, spaRoom!.ranged]), from = addDays(day, -int(0, 30));
+      const now = await t.run(ctx => ctx.db.query('serviceCostSchedules').withIndex('by_serviceId_and_from', q => q.eq('serviceId', serviceId).lte('from', from)).order('desc').first());
+      await owner.mutation(api.marketing.profitability.recordCosts, { serviceId, from, expected: now?._id ?? null, reason: 'Counted again', staff: int(0, 40_000), materials: int(0, 9000), tools: int(0, 900) });
+    },
+    'change what a visit earns': async () => {
+      const found = await visit(row => row.paymentStatus === 'paid'), sourceKey = `appointment:${found?._id}`;
+      if (!found) return false;
+      const rule = await t.run(ctx => ctx.db.query('commissionSourceRules').withIndex('by_sourceKey', q => q.eq('sourceKey', sourceKey)).unique());
+      return owner.mutation(api.services.pay.commission.setShares, { sourceKey, expectedRevision: rule?.revision ?? 0, reason: 'Agreed', shares: rule?.shares?.length ? null : [{ staffId, bps: 5000 }, { staffId: things.seller, bps: 5000 }] });
+    },
+    'move a visit': async () => {
+      const found = await visit(row => row.status === 'booked' || row.status === 'completed');
+      return found ? owner.mutation(visits.rescheduleAppointment.rescheduleAppointment, { ...seen(found), staffId: found.staffId === staffId ? things.seller : staffId, start: chance(0.5) ? found.start : found.start - int(1, 3) * 86_400_000, historicalReason: 'Written down late' }) : false;
+    },
+    'sell a package': async () => {
+      const { orderId, lineId } = await owner.mutation(commands.addItem.addItem, { customerId: (await customer())._id, item: { kind: 'extra', name: 'Ten massages', price: 251900 } });
+      await t.run(ctx => ctx.db.patch(lineId, { kind: 'package', packageVersionId: spaRoom!.packageVersionId, sellerId: things.seller }));
+      if (chance(0.3)) await owner.mutation(commands.updateLine.updateLine, { lineId, discount: { type: 'percent', value: int(1, 4000) } });
+      if (chance(0.4)) await fill(orderId);
+      await pay(orderId);
+    },
+    'use a session': async () => {
+      const grants = await t.run(async ctx => { const out = []; for (const grant of await ctx.db.query('sessionGrants').collect()) if (grant.paidUnits > 0 && !grant.pendingReturnId && !(await ctx.db.get(grant.ownerId))!.mergedInto) out.push(grant); return out; });
+      const found = await visit(row => row.paymentStatus === 'unpaid' && !row.coverage && row.status !== 'cancelled' && row.status !== 'no_show' && row.currency === 'THB' && !row.rangeOffer && grants.some(grant => grant.ownerId === row.attendeeId));
+      if (!found) return false;
+      const grant = grants.find(item => item.ownerId === found.attendeeId)!;
+      const { orderId, lineId } = await owner.mutation(commands.addItem.addItem, { customerId: grant.ownerId, item: { kind: 'extra', name: 'Session', price: 1000 } });
+      await t.run(async ctx => {
+        await ctx.db.patch(lineId, { kind: 'appointment', appointmentId: found._id, staffId: found.staffId, serviceId: found.serviceId, startAt: found.start, durationMin: 60, name: found.serviceNameSnapshot, unitPrice: found.price, catalogUnitPrice: found.price,
+          discount: { type: 'amount', value: found.price }, coverage: { grantId: grant._id, attendeeId: grant.ownerId, priceBefore: found.price } });
+        await ctx.db.patch(orderId, { total: 0, due: 0 });
+      });
+      await pay(orderId);
+    },
+    'give a session back': async () => {
+      const found = await visit(row => row.coverage !== undefined), line = found && await one('orderLines', row => row.appointmentId === found._id && row.coverage?.useId === found.coverage!.useId), bill = line && await get(line.orderId);
+      if (!found || !line || bill?.status !== 'paid') return false;
+      const { load: { tillId } } = await testTill(owner);
+      await owner.mutation(commands.returnItems.authorize, { orderId: bill._id, tillId, reason: 'Paid in another way', clientKey: key(), expectedRevision: bill.revision, expectedCorrectionRevision: bill.correctionRevision ?? 0, parts: [{ kind: 'restoreSession', lineId: line._id, useId: found.coverage!.useId }] });
+    },
+    'rename a customer': async () => {
+      const { _id, revision, phone } = await customer();
+      return owner.mutation(api.pos.customers.updateCustomer, { customerId: _id, expectedRevision: revision ?? 0, name: `Invented Guest ${int(10, 99)}`, ...(phone ? { phone } : {}) });
+    },
+  };
+
+  const steps: typeof ACTIONS = focus === 'sales' ? ACTIONS : { ...pickKeys(ACTIONS, WITH_VISITS), ...SPA };
+  // Rare ones, that need a row of another step first, get more turns.
+  const often = focus === 'sales' ? ['link a paid line', 'link a paid line', 'unlink a paid line', 'unlink a paid line', 'correct a visit payment', 'change the seller', 'change the seller', 'pay with a voucher']
+    : ['book for a customer', 'book for a customer', 'book for a customer', 'finish a visit', 'finish a visit', 'finish a visit', 'finish a visit', 'pay a visit', 'pay a visit', 'take a deposit', 'agree the final price', 'sell a package', 'use a session', 'use a session', 'use a session', 'give a session back', 'give a session back', 'say who came', 'charge a fee', 'nobody came', 'sell', 'correct a payment', 'link a paid line', 'link a paid line', 'link a paid line', 'unlink a paid line', 'pay a visit on a bill', 'pay a visit on a bill', 'change what a visit earns'];
+  const names = Object.keys(steps);
   for (const name of names) row(tally, name);
-  let sales = 0, missing = 0;
+  const total: Record<string, number> = {};
+  const count = (found: Record<string, number>) => { for (const [what, times] of Object.entries(found)) total[what] = (total[what] ?? 0) + times; };
   for (let step = 1; step <= STEPS; step++) {
     if (chance(0.5) && day < addDays(FIRST, DAYS - 8)) day = addDays(day, int(1, 2));
     vi.setSystemTime(Math.max(Date.now() + 60_000, resortDateTime(day, `${int(10, 23)}:${int(10, 59)}`)));
     day = resortTodayIso(Date.now());
-    // Rare ones, that need a row of another step first, get more turns.
-    const name = pick([...names, 'link a paid line', 'link a paid line', 'unlink a paid line', 'unlink a paid line', 'correct a visit payment', 'change the seller', 'change the seller', 'pay with a voucher']), where = `seed ${seed}, step ${step}, ${name}`;
+    const name = pick([...names, ...often]), where = `seed ${seed}, step ${step}, ${name}`;
     try {
-      if (await ACTIONS[name]!() !== false) row(tally, name).done++;
+      if (await steps[name]!() !== false) row(tally, name).done++;
     } catch (error) {
       // The desk refuses some of what chance asks for. What it refused must leave no trace either.
       if (!(error instanceof ConvexError)) throw Object.assign(new Error(where), { cause: error });
@@ -273,17 +403,19 @@ export async function history(modules: Record<string, () => Promise<unknown>>, s
     }
     await later();
     expect(await expectStoredRows(t, where), where).toEqual([]);
-    if (step % 16 === 0) {
-      sales += await expectSameReports(t, where, rangesOf(r, FIRST, DAYS + 5));
-      missing += await expectSameMissing(t, where, ['2026-11', '2026-12']);
-    }
+    if (step % 16) continue;
+    if (focus === 'sales') {
+      count({ sales: await expectSameReports(t, where, rangesOf(r, FIRST, DAYS + 5)) });
+      count({ missing: await expectSameMissing(t, where, ['2026-11', '2026-12']) });
+    } else count(await expectSameProfit(t, where, rangesOf(r, FIRST, DAYS + 5)));
   }
-  return { sales, missing };
+  return total;
 }
+const pickKeys = <T>(from: Record<string, T>, keys: readonly string[]) => Object.fromEntries(keys.map(name => [name, from[name]!]));
 
 /** One test for each seed, and one that everything above really happened. */
-export function histories(modules: Record<string, () => Promise<unknown>>, seeds: readonly number[]) {
-  const tally: Tally = new Map(), total = { sales: 0, missing: 0 };
+export function histories(modules: Record<string, () => Promise<unknown>>, seeds: readonly number[], focus: Focus = 'sales') {
+  const tally: Tally = new Map(), total: Record<string, number> = {};
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.stubEnv('STAFF_PAY_ENABLED', 'true');
@@ -291,13 +423,11 @@ export function histories(modules: Record<string, () => Promise<unknown>>, seeds
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
   it.each(seeds)('a random season reads the same as before (seed %i)', { timeout: 120_000 }, async seed => {
-    const { sales, missing } = await history(modules, seed, tally);
-    total.sales += sales; total.missing += missing;
+    for (const [what, times] of Object.entries(await history(modules, focus, seed, tally))) total[what] = (total[what] ?? 0) + times;
   });
   afterAll(() => {
     if (process.env.REPORT_TALLY) console.log(JSON.stringify([...tally].map(([name, { done, refused }]) => [name, done, Object.fromEntries(refused)]), null, 1), total);
     expect([...tally].filter(([, { done }]) => !done).map(([name]) => name), 'never happened').toEqual([]);
-    expect(total.sales).toBeGreaterThan(300);
-    expect(total.missing).toBeGreaterThan(20);
+    for (const [what, least] of Object.entries(NEEDED[focus])) expect(total[what], what).toBeGreaterThan(least);
   });
 }

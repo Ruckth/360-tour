@@ -1,18 +1,23 @@
 import { omit } from 'convex-helpers';
 import type { TestConvex } from 'convex-test';
+import { ConvexError } from 'convex/values';
 import { expect } from 'vitest';
-import type { Doc } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { readMarketingReport } from '../marketing/reportRead';
+import { profitLinesOf } from '../marketing/private/profitFacts';
+import { isPaidDelivery, visitLines } from '../marketing/private/profitRows';
 import { billRows, SaleNotMade, stayRows, visitRows } from '../marketing/private/saleRows';
 import { ReadBudget } from '../lib/readBudget';
 import { monthWindow } from '../shared/staffPay/metrics';
 import type schema from '../schema';
 import { addDays } from '../shared/dates';
+import { calculateProfit, type ProfitFacts } from '../shared/profitability';
 import type { ReportSource } from '../shared/reportSources';
 import { isExternalRefund, isSettledOrder, tenderDay } from '../shared/tenderProjection';
 import { oldMissingSellers } from './oldCommissionAlerts.test-support';
 import { readMarketingReport as oldReport } from './oldMarketingReport.test-support';
+import { oldPagedLines } from './oldProfitability.test-support';
 
 type Test = Pick<TestConvex<typeof schema>, 'run'>;
 type Rows = Record<string, unknown>[];
@@ -40,28 +45,56 @@ const text = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => 
 const sorted = (rows: readonly unknown[]): Rows => rows.map(text).sort().map(row => JSON.parse(row) as Record<string, unknown>);
 const plain = (row: Record<string, unknown>) => omit(row, ['_id', '_creationTime']);
 
+/** Every customer's history as their lines and the merges make it, worked out for everybody at once. */
+async function historiesOf(ctx: MutationCtx, lines: readonly Doc<'profitLines'>[]) {
+  const made = new Map<Id<'customers'>, Omit<Doc<'customerSpaHistory'>, '_id' | '_creationTime'>>();
+  const people = new Map((await ctx.db.query('customers').collect()).map(row => [row._id, row]));
+  const of = (id: Id<'customers'>) => {
+    const person = people.get(id), row = made.get(id) ?? { customerId: id, name: person?.name ?? 'Deleted customer', days: [], ...(person?.mergedInto ? { mergedInto: person.mergedInto, mergedAt: person.mergedAt ?? 0 } : {}) };
+    made.set(id, row);
+    return row;
+  };
+  for (const { customerId, day, line } of [...lines].sort((a, b) => a.day < b.day ? -1 : 1)) {
+    if (!customerId || !line) continue;
+    const row = of(customerId), last = row.days[row.days.length - 1], paid = isPaidDelivery(line) ? { paid: true } : {};
+    if (last?.day === day) Object.assign(last, { amount: last.amount + line.revenue }, paid);
+    else row.days.push({ day, amount: line.revenue, ...paid });
+    row.lastDay = day;
+  }
+  // Merged on: a row leads from one to the next.
+  for (const { customerId } of [...made.values()]) for (let next = people.get(customerId)?.mergedInto; next && people.get(next)?.mergedInto; next = people.get(next)?.mergedInto) of(next);
+  return [...made.values()];
+}
+
 /**
  * Every stored row is what its records make now: nothing missing, nothing left over, nothing old. Answers the sources
  * whose rows can't be made; each of them must be on the list the reports name.
  */
 export async function expectStoredRows(t: Test, where: string): Promise<ReportSource[]> {
   const { stored, made, late, named } = await t.run(async (ctx: MutationCtx) => {
-    const sales = await ctx.db.query('reportSales').collect(), gaps = await ctx.db.query('commissionGaps').collect();
-    const made: { sales: unknown[]; gaps: unknown[] } = { sales: [], gaps: [] }, late: ReportSource[] = [];
-    const attempt = async (id: ReportSource, make: () => Promise<void>) => {
-      try { await make(); } catch (error) { if (!(error instanceof SaleNotMade)) throw error; late.push(id); }
+    const [sales, gaps, profit, histories] = await Promise.all([ctx.db.query('reportSales').collect(), ctx.db.query('commissionGaps').collect(), ctx.db.query('profitLines').collect(), ctx.db.query('customerSpaHistory').collect()]);
+    const made: Record<'sales' | 'gaps' | 'profit' | 'histories', unknown[]> = { sales: [], gaps: [], profit: [], histories: [] }, late: { id: ReportSource; part: 'sales' | 'profit' }[] = [];
+    const attempt = async (id: ReportSource, part: 'sales' | 'profit', make: () => Promise<void>) => {
+      try { await make(); } catch (error) { if (!(error instanceof SaleNotMade || error instanceof ConvexError)) throw error; late.push({ id, part }); }
     };
-    for (const { _id } of await ctx.db.query('bookings').collect()) await attempt(_id, async () => { made.sales.push(...await stayRows(ctx, _id)); });
-    for (const { _id } of await ctx.db.query('appointments').collect()) await attempt(_id, async () => { made.sales.push(...await visitRows(ctx, _id)); });
-    for (const { _id } of await ctx.db.query('orders').collect()) await attempt(_id, async () => { const bill = await billRows(ctx, _id); made.sales.push(...bill.sales); made.gaps.push(...bill.gaps); });
-    const named = (await ctx.db.query('reportGaps').collect()).map(gap => gap.failed ?? 'waiting');
+    for (const { _id } of await ctx.db.query('bookings').collect()) await attempt(_id, 'sales', async () => { made.sales.push(...await stayRows(ctx, _id)); });
+    for (const { _id } of await ctx.db.query('appointments').collect()) {
+      await attempt(_id, 'sales', async () => { made.sales.push(...await visitRows(ctx, _id)); });
+      await attempt(_id, 'profit', async () => { made.profit.push(...await visitLines({ ...ctx }, _id)); });
+    }
+    for (const { _id } of await ctx.db.query('orders').collect()) { const bill = await billRows(ctx, _id); made.sales.push(...bill.sales); made.gaps.push(...bill.gaps); made.profit.push(...bill.fees); }
+    const named = (await ctx.db.query('reportGaps').collect()).map(gap => gap.failed ? `${gap.failed} ${gap.part ?? 'all'}` : 'waiting');
     // A source that can't be made keeps the rows it had, with its name beside the report.
-    return { stored: { sales: sales.filter(row => !late.includes(row.sourceId)).map(plain), gaps: gaps.map(plain) }, made, late, named };
+    const is = (part: 'sales' | 'profit') => { const ids = new Set(late.flatMap(row => row.part === part ? [row.id] : [])); return (row: { sourceId: ReportSource }) => !ids.has(row.sourceId); };
+    made.histories = await historiesOf(ctx, profit);
+    return { stored: { sales: sales.filter(is('sales')).map(plain), gaps: gaps.map(plain), profit: profit.filter(is('profit')).map(plain), histories: histories.map(plain) }, made, late, named };
   });
   expect(sorted(stored.sales), `${where}: stored sales`).toEqual(sorted(made.sales));
   expect(sorted(stored.gaps), `${where}: stored missing sellers`).toEqual(sorted(made.gaps));
-  expect([...named].sort(), `${where}: what the reports name`).toEqual([...late].sort());
-  return late;
+  expect(sorted(stored.profit), `${where}: stored profit lines`).toEqual(sorted(made.profit));
+  expect(sorted(stored.histories), `${where}: stored visits of customers`).toEqual(sorted(made.histories));
+  expect([...named].sort(), `${where}: what the reports name`).toEqual(late.map(({ id, part }) => `${id} ${part}`).sort());
+  return [...new Set(late.map(row => row.id))];
 }
 
 /**
@@ -107,6 +140,32 @@ export async function expectSameReports(t: Test, where: string, ranges: readonly
     sales += now.sales.length;
   }
   return sales;
+}
+
+/**
+ * Profitability from the stored rows and from the old reader, which went through every visit up to the last day: the
+ * same lines at the same cost for the same people, and with them the same totals, new customers and lifetime values.
+ */
+export async function expectSameProfit(t: Test, where: string, ranges: readonly { from: string; to: string }[]): Promise<Record<'lines' | 'new' | 'refunds' | 'packages' | 'commissions', number>> {
+  const seen = { lines: 0, new: 0, refunds: 0, packages: 0, commissions: 0 };
+  for (const { from, to } of ranges) {
+    // A read budget belongs to a context, so the new reader's is its own.
+    const [was, now] = await t.run(async ctx => [await oldPagedLines(ctx, from, to), await profitLinesOf({ ...ctx }, from, to)]);
+    const shape = ({ lines, customers, excludedCurrency }: typeof now) => {
+      const facts: ProfitFacts = { lines, customers, expenses: [], missingMonths: [] };
+      return {
+        // The page asks for the present customer only where one can be chosen.
+        lines: sorted(lines.map(line => line.linkable ? line : { ...line, currentCustomer: undefined })), customers: sorted(customers), excludedCurrency,
+        totals: omit(calculateProfit(facts, lines, from, to, true), ['customers', 'acquired']),
+        // The page calls a service as its last line does.
+        services: sorted([...new Map(lines.map(line => [line.serviceId, line.service]))]),
+      };
+    };
+    expect(shape(now), `${where}: profit ${from} to ${to}`).toEqual(shape(was));
+    seen.lines += now.lines.length; seen.new += shape(now).totals.newCount; seen.refunds += now.lines.filter(line => line.kind === 'Refund').length;
+    seen.packages += now.lines.filter(line => /^(redeem|restore|recollection)-/.test(line.id)).length; seen.commissions += now.lines.filter(line => line.costBasis === 'Commission').length;
+  }
+  return seen;
 }
 
 /** Missing sellers and therapists of a month: the old way, bill by bill, and the stored rows. */

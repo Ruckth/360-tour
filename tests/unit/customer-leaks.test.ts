@@ -299,7 +299,6 @@ const NOT_ASKED: Record<string, string> = {
     bookings/bookings:confirmProposal bookings/bookings:create bookings/bookings:resumeGuestBooking pos/guestPay:cancelOpenAttempt pos/guestPay:markTransferSent pos/guestPay:startTransfer`,
   'a guest paying online, which is not set up here': 'bookings/payments/stripe:createCheckout services/payments/stripe:createCheckout pos/guestPay:startGateway',
   'anyone on the website, about a coupon and a villa': 'marketing/public:previewCoupon',
-  'the server\'s own report job, by a key made for that one run': 'marketing/profitViews:sourceBatch',
   // Own pay only, no customer in it (convex/visitPagePay.test.ts): needs staff pay on and a login linked to a team record.
   'a team member about their own pay': 'services/pay/me:summary services/pay/me:lines',
   // Refused here for what was typed, after the check of who asks.
