@@ -71,7 +71,8 @@ for (const size of WIDTHS) {
       await trigger.press("Enter");
       const sheet = page.getByTestId("edit-history");
       await expect(sheet.getByText("Extended through 28 May 2027")).toBeVisible();
-      await expect(sheet.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
+      await expect(sheet.getByText("5 sessions left")).toBeVisible();
+      await expect(sheet.getByRole("button", { name: "Extend" })).toBeEnabled();
       await expect(sheet.getByText("By Ploy · Health pause or extension")).toBeVisible();
       expect.soft(await overflowX(page), "history sideways scroll").toBeLessThanOrEqual(0);
       if (size.touch) expect.soft(await smallTargets(page), "history targets under 44 × 44 px").toEqual([]);
@@ -79,6 +80,7 @@ for (const size of WIDTHS) {
       await sheet.getByRole("button", { name: "Show guest" }).click();
       await expect(sheet.getByRole("heading", { name: "Your history" })).toBeVisible();
       await expect(sheet.getByText(/By Ploy|By Nok/)).toHaveCount(0);
+      await expect(sheet.getByRole("button", { name: "Extend" })).toHaveCount(0);
       if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/history-guest-${size.name}.png` });
     });
 
