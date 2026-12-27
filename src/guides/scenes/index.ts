@@ -17,5 +17,6 @@ export const SCENES: Record<string, Entry> = {
   "marketing-coupons": { texts: [], load: () => import("./marketing-coupons").then((m) => m.marketingCoupons) },
   "marketing-links": { texts: [], load: () => import("./marketing-links").then((m) => m.marketingLinks) },
   "marketing-campaigns": { texts: [], load: () => import("./marketing-campaigns").then((m) => m.marketingCampaigns) },
+  "settings-team": { texts: [], load: () => import("./settings-team").then((m) => m.settingsTeam) },
   "settings-business": { texts: [], load: () => import("./settings-business").then((m) => m.settingsBusiness) },
 };

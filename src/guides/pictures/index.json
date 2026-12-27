@@ -364,6 +364,46 @@
    }
   ]
  },
+ "team.invite": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "team.invite-open.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.121,
+    "step": "open"
+   },
+   {
+    "file": "team.invite-email.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.3,
+    "step": "email"
+   },
+   {
+    "file": "team.invite-role.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "role"
+   },
+   {
+    "file": "team.invite-send.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "send"
+   },
+   {
+    "file": "team.invite-link.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "link"
+   }
+  ]
+ },
  "settings.phone": {
   "made": "2026-12-27",
   "shots": [

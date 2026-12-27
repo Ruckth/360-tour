@@ -10,6 +10,7 @@ import { stockSendTransfer } from "./stockSendTransfer";
 import { stockSetCost } from "./stockSetCost";
 import { stockTraceChange } from "./stockTraceChange";
 import { stockWriteOff } from "./stockWriteOff";
+import { teamInvite } from "./teamInvite";
 import type { Guide } from "./types";
 
 /** Every guide's script, in the order of ./list.ts. Adding one: ARCHITECTURE.md, "How-to guides". */
@@ -24,6 +25,7 @@ export const GUIDES = {
   "marketing.coupon": marketingCoupon,
   "marketing.link": marketingLink,
   "marketing.spend": marketingSpend,
+  "team.invite": teamInvite,
   "settings.phone": settingsPhone,
 } as const satisfies Record<GuideId, Guide>;
 export type { GuideId };
