@@ -65,6 +65,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
     const confirm = panel.getByRole("button", { name: "Confirm ฿1,200" });
     await expect(confirm).toBeFocused();
     expect(await inView(page, confirm)).toBe(true);
+    expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(56);
     if (touch) expect(await targets(panel.getByTestId("pay-panel"))).toEqual([]);
     await shot(page, "card-instruction");
     await taps.tap(confirm, "Confirm ฿1,200");
@@ -85,6 +86,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
     await expect(panel.getByTestId("cash-change")).toHaveText("฿300");
     const confirm = panel.getByRole("button", { name: "Confirm · ฿1,200 cash received" });
     expect(await inView(page, confirm)).toBe(true);
+    expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(56);
     await shot(page, "cash-keyboard");
     await taps.tap(confirm, "Confirm cash");
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
