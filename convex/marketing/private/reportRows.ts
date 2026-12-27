@@ -1,7 +1,7 @@
 import type { WithoutSystemFields } from 'convex/server';
 import { compareValues, type Infer } from 'convex/values';
 import { omit } from 'convex-helpers';
-import type { Doc, Id, TableNames } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { reportGapSource } from '../../shared/marketingReport';
 import { REPORT_TABLE_NAMES, sourcesOf, type ReportSource } from '../../shared/reportSources';
@@ -14,19 +14,20 @@ export type Difference = { sourceId: ReportSource; report: Doc<'reportFixes'>['r
 const net = (rows: readonly SaleRow[]) => rows[0]?.sale ? rows[0].sale.collected - rows[0].sale.refunded : 0;
 const amounts = (rows: readonly { amount: number }[]) => rows.reduce((sum, row) => sum + row.amount, 0);
 
+type StoredTable = 'reportSales' | 'commissionGaps';
 /** Makes the stored rows equal to `next`, touching only those that differ. Returns whether any did. */
-async function store<T extends 'reportSales' | 'commissionGaps'>(ctx: MutationCtx, table: T, stored: Doc<T>[], next: WithoutSystemFields<Doc<T>>[]): Promise<boolean> {
+async function store(ctx: MutationCtx, table: StoredTable, stored: Doc<StoredTable>[], next: WithoutSystemFields<Doc<StoredTable>>[]): Promise<boolean> {
   let changed = false;
   for (const [index, row] of next.entries()) {
     const before = stored[index];
     if (!before) await ctx.db.insert(table, row);
     else {
       if (compareValues(omit(before, ['_id', '_creationTime']) as never, row as never) === 0) continue;
-      await ctx.db.replace(before._id as Id<TableNames>, row as never);
+      await ctx.db.replace(before._id, row);
     }
     changed = true;
   }
-  for (const row of stored.slice(next.length)) { await ctx.db.delete(row._id as Id<TableNames>); changed = true; }
+  for (const row of stored.slice(next.length)) { await ctx.db.delete(row._id); changed = true; }
   return changed;
 }
 

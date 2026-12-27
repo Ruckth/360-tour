@@ -18,7 +18,7 @@ export const REPORT_TABLES = {
   orders: {
     owners: [],
     fields: ['status', 'voidUnreceived', 'currency', 'paidAt', 'paymentEffectiveAt', 'orderNumber', 'receiptNumber', 'bookingId',
-      'customerSnapshot', 'amendedCustomer', 'amendedTenders', 'returnedTotal', 'vatVersion', 'promotion'],
+      'customerSnapshot', 'amendedCustomer', 'amendedTenders', 'vatVersion', 'promotion'],
   },
   orderLines: {
     owners: ['orderId'],

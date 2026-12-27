@@ -9,6 +9,7 @@ import { isTestSource } from '../../scripts/lib/architecture.mjs';
  * that can reach an appointment fails unless its value provably cannot carry one of the two statuses.
  */
 const ALLOWED: Record<string, string> = {
+  'convex/auth/private/reportSources.ts#watchReportSources': 'the `db` every mutation gets: it passes on the caller\'s own write, which is checked where it is written',
   'convex/services/private/appointmentStatus.ts#changeAppointmentStatus': 'the one transition helper',
   'convex/services/private/appointmentChanges.ts#recordAppointmentChange': 'the shared history writer; its callers are checked here',
   'convex/services/private/serviceSlots.ts#createAppointmentRecord': 'a booking entered after it ended is created as completed: a new record, not a transition',

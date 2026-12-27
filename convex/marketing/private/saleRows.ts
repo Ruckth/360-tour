@@ -118,7 +118,8 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
       ...visitRefunds.filter(refund => refund.status !== 'pending').map(refund => ({ ...refund, date: refund.effectiveAt })),
       ...refunds.map(refund => ({ ...refund, date: refund.businessDate })),
     ],
-    payouts, recordedPayoutTotal: bill.returnedTotal,
+    // All of them are read, so their sum is the bill's own `returnedTotal`; that is written while nothing is given back yet, too.
+    payouts,
   });
   const { collected, refunded } = projection;
   const itemised = bill.vatVersion === 2;
