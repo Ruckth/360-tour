@@ -43,7 +43,7 @@ const stay = async (ctx: MutationCtx, amount = 900, more: Record<string, unknown
 const delivered = async (ctx: MutationCtx, more: Record<string, unknown> = {}, ago = 1) => {
   const end = NOON - ago * DAY, id = await insertRow(ctx, 'appointments', { serviceNameSnapshot: 'Massage', guestName: 'Someone Private', status: 'completed', paymentStatus: 'paid', currency: 'THB', price: 10_700, amountPaid: 10_700, amountRefunded: 0,
     start: end - 3_600_000, end, paidAt: end, confirmationCode: 'SPA1', ...more });
-  await insertRow(ctx, 'appointmentPayments', { ...at, appointmentId: id, amount: 10_700, effectiveAt: end, recordedAt: end });
+  if (more.amountPaid !== 0) await insertRow(ctx, 'appointmentPayments', { ...at, appointmentId: id, amount: 10_700, effectiveAt: end, recordedAt: end });
   return id;
 };
 const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
@@ -449,8 +449,12 @@ describe('the nightly check', () => {
 
   it('puts Profitability right too: a price changed in the dashboard, a lost row and a visit that is gone', async () => {
     const { t, owner, customerId } = await world();
-    const [dearer, lost, gone] = await t.run(async ctx => [await delivered(ctx, { attendeeId: customerId, confirmationCode: 'SPA1' }), await delivered(ctx, { attendeeId: customerId }, 2), await delivered(ctx, { attendeeId: customerId }, 3)]);
+    // Not paid yet, so no other report knows of them.
+    const unpaid = { amountPaid: 0, paymentStatus: 'unpaid', paidAt: undefined };
+    const [dearer, lost, gone] = await t.run(async ctx => [await delivered(ctx, { attendeeId: customerId, confirmationCode: 'SPA1' }), await delivered(ctx, { attendeeId: customerId, ...unpaid }, 2), await delivered(ctx, { attendeeId: customerId, ...unpaid }, 3)]);
     await t.withIdentity({}).run(async ctx => {
+      // The turn of the older ones is over for tonight: the visits of the last days are found by themselves.
+      await ctx.db.patch((await ctx.db.query('reportState').first())!._id, { older: { table: 'appointments', after: NOON * 2 } });
       await ctx.db.patch(dearer, { price: 21_400 });
       await ctx.db.delete((await ctx.db.query('profitLines').withIndex('by_sourceId', q => q.eq('sourceId', lost)).first())!._id);
       await ctx.db.delete(gone);
@@ -461,7 +465,7 @@ describe('the nightly check', () => {
     expect(fixes).toHaveLength(3);
     expect(fixes).toEqual(expect.arrayContaining([{ sourceId: dearer, was: 10_000, now: 20_000 }, { sourceId: lost, was: 0, now: 10_000 }, { sourceId: gone, was: 10_000, now: 0 }]));
     const [{ days }] = await all(t, 'customerSpaHistory');
-    expect(days).toEqual([{ day: '2026-11-08', amount: 10_000, paid: true }, { day: '2026-11-09', amount: 20_000, paid: true }]);
+    expect(days).toEqual([{ day: '2026-11-08', amount: 10_000 }, { day: '2026-11-09', amount: 20_000, paid: true }]);
     const read = await t.run(ctx => readServiceFinanceFacts(ctx, NOVEMBER.from, NOVEMBER.to, true));
     expect(read.health.fixes).toHaveLength(3);
     // Said on this report only: Marketing counts the payments, which are as they were.
