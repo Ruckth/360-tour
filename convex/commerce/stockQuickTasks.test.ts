@@ -40,7 +40,7 @@ const addRows = ({ t, branchId, variantId }: Fixture, rows: { actor: string; lab
   t.run(async ctx => {
     const ids: Id<'stockMovements'>[] = [];
     for (const [index, row] of rows.entries()) {
-      ids.push(await ctx.db.insert('stockMovements', {
+      ids.push(await ctx.db.insert('stockMovements', { fingerprint: 'seed',
         branchId, variantId, kind: row.kind ?? 'sale', delta: -1, before: 9, after: 8, sourceKey: `sale:rows:${index}`,
         actor: row.actor, actorLabel: row.label, reasonCode: row.reasonCode, itemLabel: 'Linen robe · Medium', createdAt: 1_000 + index,
       }));

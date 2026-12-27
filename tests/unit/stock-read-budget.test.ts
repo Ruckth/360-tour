@@ -193,7 +193,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         }
       }
       for (let i = 0; i < 200; i++) {
-        await ctx.db.insert('stockMovements', {
+        await ctx.db.insert('stockMovements', { fingerprint: 'seed',
           branchId: hotBranchId, variantId: variantIds[(i % 58) + 2], delta: -1, before: 500, after: 499, kind: 'sale',
           sourceKey: `sale:review:${i}`, actor: 'test|buyer20', actorLabel: 'buyer20@example.com', createdAt: now - 900 + i,
         });
@@ -263,7 +263,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           });
         }
         for (let i = 0; i < movements; i++) {
-          await ctx.db.insert('stockMovements', {
+          await ctx.db.insert('stockMovements', { fingerprint: 'seed',
             branchId: setup.hotBranchId,
             variantId: i % 2 === 0 ? hotVariantId : setup.variantIds[(i % 50) + 2],
             delta: 1,
@@ -1006,7 +1006,7 @@ describe('lot correction budgets', () => {
         await ctx.db.insert('stockBinPositions', { branchId: here, variantId, binId, lotId, quantity: 1 });
       }
       for (let m = 0; m < shape.movements; m++) {
-        const movementId = await ctx.db.insert('stockMovements', {
+        const movementId = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
           branchId: here, variantId, delta: -1, before: onHand, after: onHand - 1, kind: 'sale', sourceKey: `sale-${m}`,
           actor: 'till', actorLabel: 'till@example.com', createdAt: now - m * 60_000,
         });

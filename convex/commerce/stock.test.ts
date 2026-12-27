@@ -507,11 +507,11 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
       branchId, variantId, kind: 'opening', delta: 2, sourceKey: 'fixture:current', actor: token,
       actorLabel: 'Kamon@example.com', reasonCode: '  Found ', createdAt: 3,
     });
-    const legacyActor = await ctx.db.insert('stockMovements', {
+    const legacyActor = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId, variantId, kind: 'sale', delta: -1, before: 2, after: 1, sourceKey: 'sale:legacy-filter:robe',
       actor: ' KAMON@example.com ', reasonCode: '  ＦＯＵＮＤ ', createdAt: 2,
     });
-    const legacyToken = await ctx.db.insert('stockMovements', {
+    const legacyToken = await ctx.db.insert('stockMovements', { fingerprint: 'seed',
       branchId, variantId, kind: 'write_off', delta: -1, before: 1, after: 0, sourceKey: 'legacy:token',
       actor: token, createdAt: 1,
     });
@@ -593,32 +593,18 @@ it('detects a normalized duplicate active label when an existing variant was omi
   })).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_VARIANT' } });
 });
 
-it.each([
-  ['sale', 'sale:legacy-order:robe', 'legacy-order'],
-  ['return', 'return:legacy-return:robe', 'legacy-return'],
-  ['taken_back', 'approval:legacy-take-back', undefined],
-  ['direct_receipt', 'purchasing:receipt:legacy-delivery', 'legacy-receipt'],
-] as const)('replays a pre-migration %s with new source evidence and rejects mismatching facts', async (kind, sourceKey, sourceId) => {
+it('replays a movement key and refuses it for any other details', async () => {
   const { t, branchId, otherBranchId, variantId } = await fixture();
-  const originalMovementId = await t.run(ctx => ctx.db.insert('stockMovements', {
-    branchId, variantId, kind: 'opening', delta: 5, before: 0, after: 5, sourceKey: 'legacy:original', actor: 'manager', createdAt: 1,
-  }));
-  const delta = kind === 'sale' ? -1 : 1;
-  const input = { branchId, variantId, kind, delta, sourceKey, actor: 'manager', reason: 'Legacy reason' };
-  const old = await t.run(ctx => ctx.db.insert('stockMovements', { ...input, before: 5, after: 5 + delta, createdAt: 2 }));
-  const replay = { ...input, originalMovementId, actorLabel: 'Manager', sourceId, reasonCode: 'fixture' };
-  await expect(t.run(ctx => writeStockMovement(ctx, replay))).resolves.toEqual({ movementId: old, before: 5, after: 5 + delta });
+  const input = { branchId, variantId, kind: 'opening' as const, delta: 5, sourceKey: 'seed:robe', actor: 'manager', reason: 'Counted at the start', reasonCode: 'found' };
+  const first = await t.run(ctx => writeStockMovement(ctx, input));
+  await expect(t.run(ctx => writeStockMovement(ctx, input))).resolves.toEqual(first);
   for (const changed of [
-    { branchId: otherBranchId }, { delta: 2 }, { reason: 'Wrong reason' }, { actor: 'wrong' },
-    ...(kind === 'sale' || kind === 'return' ? [{ sourceId: 'different-document' }] : []),
+    { branchId: otherBranchId }, { delta: 6 }, { kind: 'adjust' as const }, { actor: 'other' }, { reason: 'Other words' },
+    { reasonCode: 'damaged' }, { sourceId: 'another-document' },
   ]) {
-    await expect(t.run(ctx => writeStockMovement(ctx, { ...replay, ...changed })))
+    await expect(t.run(ctx => writeStockMovement(ctx, { ...input, ...changed })))
       .rejects.toMatchObject({ data: { code: 'STOCK_KEY_CONFLICT' } });
   }
-  await t.run(ctx => ctx.db.patch(old, { originalMovementId }));
-  await expect(t.run(ctx => writeStockMovement(ctx, { ...replay, originalMovementId: old })))
-    .rejects.toMatchObject({ data: { code: 'STOCK_KEY_CONFLICT' } });
-  expect(await t.run(ctx => ctx.db.query('stockLevels').first())).toBeNull();
 });
 
 it('opts a branch into bin custody and relocates three units without changing legacy branch stock', async () => {
