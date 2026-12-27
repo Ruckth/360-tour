@@ -21,9 +21,9 @@ export function GuestLanguageField({ id, value, onChange, noticed, emails, disab
 }) {
   return (
     <div className="grid content-start gap-1.5">
-      <Label htmlFor={id}>Language</Label>
+      <Label htmlFor={id}>{emails ? "Message language" : "Language"}</Label>
       <Select value={value ?? (noticed ? "" : "en")} onValueChange={(next) => onChange(next as MessageLanguage)} disabled={disabled}>
-        <SelectTrigger id={id} className="w-full" aria-describedby={emails ? `${id}-hint` : undefined}>
+        <SelectTrigger id={id} className="w-full">
           <SelectValue placeholder={noticed ? `Not chosen (guest used ${MESSAGE_LANGUAGE_NAMES[noticed]})` : undefined} />
         </SelectTrigger>
         <SelectContent>
@@ -32,7 +32,6 @@ export function GuestLanguageField({ id, value, onChange, noticed, emails, disab
           ))}
         </SelectContent>
       </Select>
-      {emails ? <p id={`${id}-hint`} className="text-xs text-muted-foreground">Emails to the guest use it.</p> : null}
     </div>
   );
 }
