@@ -189,6 +189,9 @@ export const reportGapSource = v.union(
   v.object({ villa: v.id('bookings') })
 );
 
+/** How far the nightly turn through the older records is. */
+export const olderRecordsPlace = v.object({ table: v.union(v.literal('orders'), v.literal('bookings'), v.literal('appointments')), after: v.number() });
+
 /** Whether the figures are complete, for the note beside them. Titles only for people who may see which sale it is. */
 export const reportHealthValidator = v.object({
   /** Every record has its stored rows. Until then a report shows no figures. */

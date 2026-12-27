@@ -4,6 +4,7 @@ import type { Id } from '../_generated/dataModel';
 import { internalMutation, marketingMutation, marketingQuery } from '../auth/model';
 import { ReadBudgetExceeded } from '../lib/readBudget';
 import { MAX_REPORT_DAYS, reportDayCount } from '../shared/marketingReport';
+import { filled, readState } from './private/reportHealth';
 import { retireView, storeSourceView, viewOwner } from './private/profitViews';
 import { readServiceFinanceFacts } from './private/serviceFinanceFacts';
 
@@ -26,7 +27,9 @@ export const openView = marketingMutation({
       )
       .order('desc')
       .first();
-    if (previous && previous.expiresAt > Date.now() + 60_000 && !refresh) return previous._id;
+    // One saved before the last fill may hold figures of older rules, or lack what an update added.
+    const rows = await readState(ctx);
+    if (previous && previous.expiresAt > Date.now() + 60_000 && !refresh && filled(rows, 'profit') && previous._creationTime >= rows.filledAt) return previous._id;
     const facts = await readServiceFinanceFacts(ctx, from, to, named).catch((error: unknown) => {
       if (error instanceof ReadBudgetExceeded) throw new ConvexError('Choose a shorter period to open this report.');
       throw error;

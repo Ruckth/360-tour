@@ -123,7 +123,7 @@ for (const width of [390, 1440]) {
 
     test(`names what is not counted and what was corrected (${width}px, ${theme})`, async ({ page }) => {
       await open(page, "notes", width, theme);
-      const late = page.getByRole("status").filter({ hasText: "2 sales are not up to date" });
+      const late = page.getByRole("status").filter({ hasText: "2 visits and fees are not up to date" });
       await expect(late).toContainText("Traditional Thai massage · 90 min, Order #142");
       const fixes = page.getByRole("status").filter({ hasText: "2 figures were corrected" });
       await expect(fixes.getByRole("listitem")).toHaveCount(2);
@@ -136,7 +136,7 @@ for (const width of [390, 1440]) {
   test(`says that visits are being added, and the note goes by itself (${width}px)`, async ({ page }) => {
     await open(page, "updating", width);
     const note = page.getByRole("status").filter({ hasText: "Figures are being updated" });
-    await expect(note).toContainText("3 sales changed a moment ago and are being added now.");
+    await expect(note).toContainText("3 visits and fees changed a moment ago and are being added now.");
     await expectFits(page, width, `updating ${width}`);
     await shot(page, `updating-${width}`);
     await expect(note).toHaveCount(0, { timeout: 10_000 });

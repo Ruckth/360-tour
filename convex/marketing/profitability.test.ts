@@ -592,6 +592,23 @@ it('lets a finance grant enter accounts and export without an operations role', 
   expect(result.detail?.rows.some((r) => r.customer === 'Customer One')).toBe(true);
 });
 
+it('opens the saved view again, but not after Refresh nor one from before the last fill', async () => {
+  const { t, user } = await setup();
+  const range = { from: base.from, to: base.to };
+  const again = () => openView(user, { ...range, refresh: false });
+  const state = (value: Partial<Doc<'reportState'>>) => t.run(async (ctx) => ctx.db.patch((await ctx.db.query('reportState').first())!._id, value));
+  const first = await again();
+  expect(await again()).toBe(first);
+  const refreshed = await openView(user, { ...range, refresh: true });
+  expect(refreshed).not.toBe(first);
+  expect(await again()).toBe(refreshed);
+  await state({ filledAt: Date.now() + 1000 });
+  expect(await again()).not.toBe(refreshed);
+  // An update that changes the rows, before they are made again: no view at all, not even a saved one.
+  await state({ filledAt: 1, profitRules: 0 });
+  expect(await user.mutation(api.marketing.profitViews.openView, { ...range, refresh: false })).toBeNull();
+});
+
 it('exports matching evidence without identifying customers unless finance opts in', async () => {
   const { t, user, ids, query } = await setup();
   await t.run((ctx) => deliver(ctx, ids));

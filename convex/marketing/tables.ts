@@ -9,7 +9,7 @@ import { checkValidator, payeeKind, withholdingValidator } from '../shared/affil
 import { partnerLocale, partnerPayee, partnerPayoutMethod } from '../shared/partnerPayout';
 import { inviteCategory, newGuestRule } from '../shared/inviteOffers';
 import { storedPaymentMethod } from '../shared/financeValidators';
-import { reportGapSource, reportSource, storedSaleValidator } from '../shared/marketingReport';
+import { olderRecordsPlace, reportGapSource, reportSource, storedSaleValidator } from '../shared/marketingReport';
 import { storedProfitLineValidator } from '../shared/profitability';
 
 // Owned by marketing; assembled only by convex/schema.ts.
@@ -558,6 +558,6 @@ export const marketingTables = {
 		fillStartedAt: v.optional(v.number()),
 		checkedAt: v.optional(v.number()),
 		/** Where the check of older records goes on. */
-		older: v.optional(v.object({ table: v.union(v.literal('orders'), v.literal('bookings'), v.literal('appointments')), after: v.number() }))
+		older: v.optional(olderRecordsPlace)
 	})
 };

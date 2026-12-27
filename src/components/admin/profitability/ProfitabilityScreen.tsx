@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input';
 import { EmptyState } from '../admin-bulk';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
 import { Callout } from '../marketing/MarketingBits';
-import { healthNotes, NOT_READY } from '../report-health';
+import { healthNotes, notReadyNote, VISITS } from '../report-health';
 import { formatMoney } from '@/shared/format';
 import { errorText } from '@/shared/format/errors';
 import { FinanceInputs, type FinanceInputsHandle } from './FinanceInputs';
@@ -508,7 +508,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       {valid && !invalidRules && notReady && (
         <div className={box}>
           <EmptyState action={<Button size="sm" variant="outline" onClick={() => setRevision((n) => n + 1)}>Check again</Button>}>
-            <strong className="font-medium text-foreground">{NOT_READY.title}.</strong> {NOT_READY.text}
+            <strong className="font-medium text-foreground">{notReadyNote(VISITS).title}.</strong> {notReadyNote(VISITS).text}
           </EmptyState>
         </div>
       )}
@@ -530,7 +530,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           aria-busy={loading}
           inert={!report}
         >
-          {healthNotes(shown.health).map(({ key: name, title, text, lines, warning }) => (
+          {healthNotes(shown.health, VISITS).map(({ key: name, title, text, lines, warning }) => (
             <Callout key={name} tone={warning ? 'warning' : 'info'} role="status" title={title}>
               {text}
               {lines && <ul className="mt-1 grid gap-0.5 tabular-nums">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>}

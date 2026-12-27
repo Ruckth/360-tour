@@ -8,7 +8,7 @@ import { PROFIT_RULES, REPORT_RULES, type ReportSource } from '../../shared/repo
 export const readState = (ctx: QueryCtx) => ctx.db.query('reportState').first();
 type Report = Doc<'reportFixes'>['report'];
 /** Every record has this report's rows, made by today's rules. */
-export const filled = (state: Doc<'reportState'> | null, report: Report) => state?.filledAt !== undefined && (report === 'profit' ? state.profitRules === PROFIT_RULES : state.rules === REPORT_RULES);
+export const filled = (state: Doc<'reportState'> | null, report: Report): state is Doc<'reportState'> & { filledAt: number } => state?.filledAt !== undefined && (report === 'profit' ? state.profitRules === PROFIT_RULES : state.rules === REPORT_RULES);
 
 /** What the desk calls it: the bill's number, the stay's code, the visit's service. No names. */
 async function titleOf(ctx: QueryCtx, sourceId: ReportSource): Promise<string> {

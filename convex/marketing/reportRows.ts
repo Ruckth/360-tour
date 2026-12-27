@@ -1,11 +1,11 @@
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 import { internal } from '../_generated/api';
-import type { Doc, Id } from '../_generated/dataModel';
+import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { internalMutation } from '../auth/model';
 import { PROFIT_RULES, REPORT_RULES, type ReportSource } from '../shared/reportSources';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { reportGapSource, reportSource as source } from '../shared/marketingReport';
+import { olderRecordsPlace, reportGapSource, reportSource as source } from '../shared/marketingReport';
 import { filled, NOTE_MS, readState } from './private/reportHealth';
 import { expand, listFailed, remakeSource, type Difference } from './private/reportRows';
 
@@ -75,6 +75,8 @@ const TABLES = ['orders', 'bookings', 'appointments'] as const;
 const table = v.union(...TABLES.map(name => v.literal(name)));
 /** A fill is thought lost after this long without a new page. */
 const FILL_LOST_MS = 30 * 60_000;
+/** How often a fill says that it goes on. Whoever opens Profitability reads that row, and a write to it makes them start over. */
+const FILL_SIGN_MS = 5 * 60_000;
 
 /**
  * Makes the rows of every bill, stay and visit, a page at a time. Operator command after the deploy that adds the
@@ -89,14 +91,15 @@ export const fill = internalMutation({
     const rules = { rules: REPORT_RULES, profitRules: PROFIT_RULES };
     if (next && (next.rules !== REPORT_RULES || next.profitRules !== PROFIT_RULES)) return null;
     const at = next ?? { ...rules, table: TABLES[0], cursor: null };
-    const stateId = (await readState(ctx))?._id ?? await ctx.db.insert('reportState', {});
+    const state = await readState(ctx), now = Date.now();
+    const stateId = state?._id ?? await ctx.db.insert('reportState', {});
     const page = await ctx.db.query(at.table).paginate({ numItems: PAGE, cursor: at.cursor });
     for (const row of page.page) await tryRemake(ctx, row._id);
     const following = page.isDone ? TABLES[TABLES.indexOf(at.table) + 1] : at.table;
     if (following) {
-      await ctx.db.patch(stateId, { fillStartedAt: Date.now() });
+      if (!state?.fillStartedAt || state.fillStartedAt <= now - FILL_SIGN_MS) await ctx.db.patch(stateId, { fillStartedAt: now });
       await ctx.scheduler.runAfter(0, internal.marketing.reportRows.fill, { next: { ...rules, table: following, cursor: page.isDone ? null : page.continueCursor } });
-    } else await ctx.db.patch(stateId, { ...rules, filledAt: Date.now(), fillStartedAt: undefined });
+    } else await ctx.db.patch(stateId, { ...rules, filledAt: now, fillStartedAt: undefined });
     return null;
   },
 });
@@ -111,7 +114,7 @@ const step = v.union(...STEPS.map(name => v.literal(name)));
  * thing that sees a change made in the dashboard or by an import, which run no mutation of ours.
  */
 export const check = internalMutation({
-  args: { next: v.optional(v.object({ step, cursor: v.union(v.null(), v.string()), since: v.number(), pages: v.number() })) },
+  args: { next: v.optional(v.object({ step, cursor: v.union(v.null(), v.string()), since: v.number(), pages: v.number(), older: v.optional(olderRecordsPlace) })) },
   returns: v.null(),
   handler: async (ctx, { next }): Promise<null> => {
     const state = await readState(ctx), now = Date.now();
@@ -127,7 +130,7 @@ export const check = internalMutation({
       await ctx.scheduler.runAfter(60_000, internal.marketing.reportRows.check, { next: { step: STEPS[0], cursor: null, since: now - LOOK_BACK_MS, pages: 0 } });
       return null;
     }
-    const page = next.step === 'older' ? await olderPage(ctx, state) : await recentPage(ctx, next.step, next.since, next.cursor);
+    const page = next.step === 'older' ? await olderPage(ctx, next.older ?? state.older) : await recentPage(ctx, next.step, next.since, next.cursor);
     // One that waits for the job is not wrong, only not made yet.
     const waiting = new Set((await ctx.db.query('reportGaps').withIndex('by_failed', q => q.eq('failed', undefined)).take(200)).flatMap(row => (row.waiting ?? []).flatMap(item => 'id' in item ? [item.id] : [])));
     for (const id of new Set(page.ids)) {
@@ -140,13 +143,15 @@ export const check = internalMutation({
     const pages = next.step === 'older' ? next.pages + 1 : 0;
     const more = next.step === 'older' ? pages < OLDER_PAGES && !page.isDone : !page.isDone;
     const following = more ? next.step : STEPS[STEPS.indexOf(next.step) + 1];
-    if (following) await ctx.scheduler.runAfter(0, internal.marketing.reportRows.check, { next: { step: following, cursor: more ? page.cursor : null, since: next.since, pages } });
-    else await ctx.db.patch(state._id, { checkedAt: now });
+    if (following) await ctx.scheduler.runAfter(0, internal.marketing.reportRows.check, { next: { step: following, cursor: more ? page.cursor : null, since: next.since, pages, ...(page.older ? { older: page.older } : {}) } });
+    // Once, at the end: whoever opens Profitability reads this row.
+    else await ctx.db.patch(state._id, { checkedAt: now, ...(page.older ? { older: page.older } : {}) });
     return null;
   },
 });
 
-type Page = { ids: ReportSource[]; isDone: boolean; cursor: string | null };
+type Place = Infer<typeof olderRecordsPlace>;
+type Page = { ids: ReportSource[]; isDone: boolean; cursor: string | null; /** Where the older records go on. */ older?: Place };
 async function recentPage(ctx: MutationCtx, name: Exclude<typeof STEPS[number], 'older'>, since: number, cursor: string | null): Promise<Page> {
   const opts = { numItems: PAGE, cursor }, from = resortTodayIso(since);
   const of = <T>(page: { page: T[]; isDone: boolean; continueCursor: string }, ids: (row: T) => (ReportSource | undefined)[]): Page =>
@@ -167,11 +172,12 @@ async function recentPage(ctx: MutationCtx, name: Exclude<typeof STEPS[number], 
   }
 }
 /** A page of the oldest records not looked at yet; at the end of one kind the next, and round again. */
-async function olderPage(ctx: MutationCtx, state: Doc<'reportState'>): Promise<Page> {
-  const { table: name, after } = state.older ?? { table: TABLES[0], after: 0 };
+async function olderPage(ctx: MutationCtx, { table: name, after }: Place = { table: TABLES[0], after: 0 }): Promise<Page> {
   const rows = await ctx.db.query(name).withIndex('by_creation_time', q => q.gt('_creationTime', after)).take(PAGE);
   const last = rows.length < PAGE, following = TABLES[(TABLES.indexOf(name) + 1) % TABLES.length]!;
-  await ctx.db.patch(state._id, { older: last ? { table: following, after: 0 } : { table: name, after: rows[rows.length - 1]!._creationTime } });
   // Once round everything is enough for a night.
-  return { ids: rows.map(row => row._id as Id<'orders'> | Id<'bookings'> | Id<'appointments'>), isDone: last && following === TABLES[0], cursor: null };
+  return {
+    ids: rows.map(row => row._id as Id<'orders'> | Id<'bookings'> | Id<'appointments'>), isDone: last && following === TABLES[0], cursor: null,
+    older: last ? { table: following, after: 0 } : { table: name, after: rows[rows.length - 1]!._creationTime },
+  };
 }

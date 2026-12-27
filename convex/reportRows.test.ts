@@ -323,6 +323,14 @@ describe('Profitability among the other reports', () => {
     expect(await profit(t)).toMatchObject({ health: { late: [] }, lines: [{ kind: 'Service', revenue: 10_000 }] });
   });
 
+  it('says nothing of a stay that could not be made: it has none', async () => {
+    const { t } = await world();
+    const failed = await t.run(ctx => stay(ctx));
+    await t.run(ctx => ctx.db.insert('reportGaps', { failed }));
+    expect((await profit(t)).health).toMatchObject({ ready: true, late: [] });
+    expect((await t.run(ctx => reportHealth(ctx, 'marketing', true))).late).toEqual([{ title: 'Stay STAY' }]);
+  });
+
   it('is filled by itself after the update while Marketing keeps its figures', async () => {
     const { t, owner, customerId } = await visitWorld(modules);
     await t.run(async ctx => { for (let ago = 1; ago <= 40; ago++) await delivered(ctx, { attendeeId: customerId }, ago); });
@@ -336,12 +344,15 @@ describe('Profitability among the other reports', () => {
     const before = await marketing();
     expect(before.health.ready).toBe(true);
     expect(await open()).toBeNull();
+    // Nobody runs the command: the night begins it.
     await t.mutation(reports.check, {});
-    await t.mutation(reports.fill, {});
+    const round = async () => { await new Promise(resolve => { setTimeout(resolve, 0); }); await t.finishInProgressScheduledFunctions(); };
+    for (let rounds = 0; rounds < 60 && !(await all(t, 'profitLines')).length; rounds++) await round();
     // Half done: this one still waits, the other never does.
+    expect((await all(t, 'profitLines')).length).toBe(25);
     expect(await open()).toBeNull();
     expect(await marketing()).toEqual(before);
-    for (let round = 0; round < 60; round++) { await new Promise(resolve => { setTimeout(resolve, 0); }); await t.finishInProgressScheduledFunctions(); }
+    for (let rounds = 0; rounds < 60; rounds++) await round();
     expect((await all(t, 'reportState'))[0]).toMatchObject({ rules: REPORT_RULES, profitRules: PROFIT_RULES });
     await expectStoredRows(t, 'filled');
     expect(await open()).not.toBeNull();
@@ -399,6 +410,20 @@ describe('the first fill', () => {
     vi.setSystemTime(NOON + 31 * 60_000);
     await t.mutation(reports.check, {});
     expect(await scheduled()).toBe(1);
+    await run(t);
+  });
+
+  // Each write of that row makes whoever is opening Profitability start over, and a long period then never opens.
+  it('writes how far it is every five minutes, not with every page', async () => {
+    const { t } = await old(40);
+    const page = { rules: REPORT_RULES, profitRules: PROFIT_RULES, table: 'orders' as const, cursor: null };
+    await t.mutation(reports.fill, {});
+    vi.setSystemTime(NOON + 4 * 60_000);
+    await t.mutation(reports.fill, { next: page });
+    expect(await ready(t)).toMatchObject({ fillStartedAt: NOON });
+    vi.setSystemTime(NOON + 5 * 60_000);
+    await t.mutation(reports.fill, { next: page });
+    expect(await ready(t)).toMatchObject({ fillStartedAt: NOON + 5 * 60_000 });
     await run(t);
   });
 
@@ -498,10 +523,16 @@ describe('the nightly check', () => {
       return made;
     });
     await t.withIdentity({}).run(ctx => ctx.db.patch(ids[59]!, { guestName: 'Last one' }));
-    // One page a time: a night that ends early goes on from there the next night.
+    // The last page of each night: the next night goes on from there.
     const step = { step: 'older' as const, cursor: null, since: NOON, pages: 39 };
     for (let page = 0; page < 3; page++) await t.mutation(reports.check, { next: step });
-    expect((await all(t, 'reportState'))[0]!.older).toMatchObject({ table: 'bookings', after: expect.any(Number) as number });
+    const place = (await all(t, 'reportState'))[0]!.older;
+    expect(place).toMatchObject({ table: 'bookings', after: expect.any(Number) as number });
+    // Within a night the place goes from page to page, and that row is left alone until the end.
+    await t.mutation(reports.check, { next: { ...step, pages: 0, older: { table: 'orders', after: 0 } } });
+    const jobs = await t.withIdentity({}).run(ctx => ctx.db.system.query('_scheduled_functions').collect());
+    expect(jobs[jobs.length - 1]!.args).toMatchObject([{ next: { step: 'older', pages: 1, older: { table: 'bookings', after: 0 } } }]);
+    expect((await all(t, 'reportState'))[0]!.older).toEqual(place);
     expect((await all(t, 'reportFixes')).length).toBe(0);
     await t.mutation(reports.check, { next: step });
     expect((await all(t, 'reportFixes')).map(fix => fix.sourceId)).toEqual([ids[59]]);
