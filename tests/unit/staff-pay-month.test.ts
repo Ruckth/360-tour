@@ -79,7 +79,8 @@ function report(month: string, over: Partial<MonthReport> = {}): MonthReport {
 const ALERTS: MonthAlerts = {
   enabled: true,
   missingSeller: [{ orderId: "order_1" as Id<"orders">, lineId: "line_1" as Id<"orderLines">, name: "Lemongrass oil", amount: 45_000, receiptNumber: 1042 }],
-  missingTherapist: [], noCommission: [], rateNone: 0, partial: false,
+  moreSellers: false, missingTherapist: [], moreTherapists: false, noCommission: [], rateNone: 0, partial: false,
+  health: { ready: true, updating: 0, late: [], fixes: [] },
 };
 
 let root: Root;
