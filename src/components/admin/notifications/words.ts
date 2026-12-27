@@ -59,6 +59,8 @@ export const whenWords = (id: MessageId, setting: MessageSetting) =>
 export const planOf = (config: NotificationConfig, id: MessageId): Plan<App> => config.messages[id].plan ?? config.usual[MESSAGE_KINDS[id].audience];
 
 export type Ready = Record<App, boolean>;
+/** Why an app can't be used now, by the server's code: nobody set it up, or Meta still has to say something about its texts. */
+export const notReadyWords = (code: string | null | undefined) => code?.startsWith("texts_") && code !== "texts_not_sent" ? "Not ready now" : "Not set up yet";
 
 /** The apps this plan can really use: set up, allowed, and chosen for it. */
 export function usedApps(plan: Plan<App>, allowed: NotificationConfig["allowed"], ready: Ready) {
@@ -191,6 +193,7 @@ const REASONS: Record<string, string> = {
   no_business_account: "that app is not set up",
   no_webhook: "that app is not set up",
   texts_not_sent: "that app is not ready",
+  texts_not_known: "that app is not ready",
   texts_not_read: "that app is not ready",
   texts_not_approved: "that app is not ready",
 };
