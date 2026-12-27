@@ -7,7 +7,7 @@ import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
-import { listBranchesForAccess, requireBranchAccess } from '../branches/model';
+import { requireBranchAccess } from '../branches/model';
 import { readCommerceSettings } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
 import { MAX_QTY } from '../shared/orderMath';
@@ -18,21 +18,11 @@ import { readOrderStockDemand } from './private/stockDemand';
 import { assertNoPendingApprovals } from './private/staffApprovalState';
 import { canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 
-const branchValidator = v.object({ branchId: v.id('branches'), name: v.string() });
 const variantValidator = v.object({
   variantId: v.id('productVariants'), productName: v.string(), label: v.string(),
   sku: v.union(v.string(), v.null()), price: v.number(), rangedPrice: v.optional(rangedPriceValidator), onHand: v.number(), needsRecount: v.boolean(),
   /** Counted lot by lot, on Balances; the till offers no one-number count. */
   lotTracked: v.optional(v.literal(true)),
-});
-
-export const branches = staffQuery({
-  capability: 'checkout',
-  args: {},
-  returns: v.array(branchValidator),
-  handler: async ctx => (await listBranchesForAccess(ctx, ctx.staff))
-    .filter(branch => branch.state === 'active')
-    .map(branch => ({ branchId: branch._id, name: branch.name })),
 });
 
 export const browse = staffQuery({

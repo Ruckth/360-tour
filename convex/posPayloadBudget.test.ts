@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
+import { testTill } from './testing/takePayment.test-support';
+import { resortTodayIso } from './shared/time';
 
 /*
  * POS payload and read budget on one realistic till: 40 services, 10 villas, 15 staff, 300 history
@@ -28,7 +30,10 @@ const CEILINGS: Record<string, Cost> = {
   'displays.current': { bytes: 3471, reads: 26 },
   addItem: { reads: 47, writes: 4 },
   updateLine: { reads: 28, writes: 4 },
-  settleOrder: { reads: 47, writes: 5 },
+  startPaymentAttempt: { reads: 47, writes: 3 },
+  armPaymentLeg: { reads: 48, writes: 3 },
+  recordPaymentLeg: { reads: 5, writes: 2 },
+  settlePaymentAttempt: { reads: 54, writes: 29 },
 };
 
 const modules = import.meta.glob('./**/*.ts');
@@ -129,10 +134,16 @@ it('keeps POS query payloads and command reads/writes within budget', async () =
   expect(shown.state).toBe('order');
 
   if (!order) throw new Error('order missing');
-  await measure('settleOrder', () => admin.mutation(api.pos.commands.settleOrder.settleOrder, {
-    orderId, expectedRevision: order.order.revision, expectedDue: order.totals.due, idempotencyKey: 'budget-settle-0001',
-    tenders: [{ method: 'cash', amount: order.totals.due }],
+  const { at, load } = await testTill(admin), { commands } = api.pos, legKey = 'cash-1', amount = order.totals.due;
+  const started = await measure('startPaymentAttempt', () => admin.mutation(commands.startPaymentAttempt.startPaymentAttempt, {
+    ...at, load, orderId, clientKey: 'budget-settle-0001', expectedRevision: order.order.revision, expectedDue: amount,
+    businessDate: resortTodayIso(), customers: [], vouchers: [], legs: [{ key: legKey, method: 'cash', amount }],
   }), false);
+  if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+  const attempt = { ...at, attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision };
+  expect(await measure('armPaymentLeg', () => admin.mutation(commands.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey, tendered: amount }), false)).toMatchObject({ status: 'instruct' });
+  await measure('recordPaymentLeg', () => admin.mutation(commands.recordPaymentLeg.recordPaymentLeg, { ...attempt, legKey, outcome: 'taken', received: amount }), false);
+  expect(await measure('settlePaymentAttempt', () => admin.mutation(commands.settleOrder.settlePaymentAttempt, attempt), false)).toMatchObject({ status: 'settled' });
 
   const rows = Object.entries(CEILINGS).map(([label, ceiling]) => {
     const seen = observed[label];

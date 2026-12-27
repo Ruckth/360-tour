@@ -125,8 +125,8 @@ export const addDemoCustomers = internalMutation({
     const today = resortTodayIso(now);
     const tags = await tagIds(ctx, now);
     const settings = resolveCommerceSettings(null);
-    const { saleSwitches, paymentsMode, revision, ...terms } = settings;
-    void saleSwitches; void paymentsMode;
+    const { saleSwitches, revision, ...terms } = settings;
+    void saleSwitches;
     const made: Id<'customers'>[] = [];
     let keeper: Id<'customers'> | null = null;
     let stayCount = 0;

@@ -81,7 +81,7 @@ async function paidOrder() {
   const added = actions.addItem({ item: { kind: "extra", name: "Massage", price: 120000 } });
   await settle();
   const { orderId } = await added;
-  const settled = actions.settleOrder({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: `nav-${orderId}`, tenders: [{ method: "cash", amount: 120000 }] });
+  const settled = actions.takePayment({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: `nav-${orderId}`, tenders: [{ method: "cash", amount: 120000 }] });
   return { orderId, settled };
 }
 
@@ -108,7 +108,7 @@ it("goes back from the receipt of an order paid at checkout to the page before c
   expect(receiptShown()).toBeNull();
 
   // Taking payment turns the live order paid, and the checkout moves on to its receipt.
-  const paid = actions.settleOrder({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: `nav-pay-${orderId}`, tenders: [{ method: "cash", amount: 120000 }] });
+  const paid = actions.takePayment({ orderId, expectedRevision: 1, expectedDue: 120000, idempotencyKey: `nav-pay-${orderId}`, tenders: [{ method: "cash", amount: 120000 }] });
   await settle();
   await paid;
   await settle();

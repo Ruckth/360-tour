@@ -6,6 +6,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { NOON, TODAY, visitWorld } from './testing/customerVisit.test-support';
 import { seedTestBranch } from './testing/staff.test-support';
+import { takePayment } from './testing/takePayment.test-support';
 
 /** "To pay" on the Money tab asks what Checkout asks: every debt once, to the satang. */
 const modules = import.meta.glob('./**/*.ts');
@@ -125,7 +126,7 @@ describe('a stay or visit on a bill', () => {
     const appointmentId = await s.visit({ status: 'completed' });
     const orderId = await s.open({ appointmentId }, s.customerId);
     const { order, totals } = await s.bill(orderId);
-    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'paid-from-tab', expectedRevision: order.revision!, expectedDue: totals.due, expectedCustomerRevision: (await s.t.run(ctx => ctx.db.get(s.customerId)))!.revision ?? 0, tenders: [{ method: 'cash', amount: totals.due }] });
+    await takePayment(s.owner, { orderId, idempotencyKey: 'paid-from-tab', expectedRevision: order.revision!, expectedDue: totals.due, expectedCustomerRevision: (await s.t.run(ctx => ctx.db.get(s.customerId)))!.revision ?? 0, tenders: [{ method: 'cash', amount: totals.due }] });
     expect(await s.toPay()).toMatchObject({ items: [], bills: [], totals: [], mayBeMore: false });
     const { rows } = await s.owner.query(api.pos.customerMoney.transactions, { customerId: s.customerId, cursor: null, kind: null, today: TODAY });
     expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'receipt', orderId, amount: 1000, paid: 1000 })]));

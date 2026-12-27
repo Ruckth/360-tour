@@ -28,7 +28,7 @@ async function fixture() {
     const productId = await ctx.db.insert('products', { categoryId, name: 'Travel pouch', status: 'active', vatProfile: 'standard', options: [], minPrice: 30005, maxPrice: 30005, variantCount: 1, sort: 0, revision: 0 });
     const variantId = await ctx.db.insert('productVariants', { productId, label: 'Blue', sku: 'POUCH', normalizedSku: 'pouch', productName: 'Travel pouch', productStatus: 'active', searchText: 'Travel pouch Blue POUCH', price: 30005, status: 'active', optionValueIds: [], revision: 0 });
     const settings = resolveCommerceSettings(null);
-    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
     for (const branchId of [samui, phuket]) {
       await writeStockMovement(ctx, { branchId, variantId, delta: 12, kind: 'opening', actor: 'seed', sourceKey: `opening-${branchId}` });
     }
@@ -39,8 +39,8 @@ async function fixture() {
   const serviceId = await owner.mutation(api.services.commands.createService.createService, {
     slug: 'thai-massage', name: 'Thai massage', description: '', category: 'Massage', durationMin: 60, bufferMin: 15, price: 120000, currency: 'THB', staffIds: [nok],
   });
-  const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
-  const load = { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+  const { tillId } = await owner.mutation(api.commerce.tills.acknowledge, { deviceKey });
+  const load = { tillId, deviceKey };
 
   /** Saves and publishes a 10% code. */
   const code = async (couponCode: string, rules: Record<string, unknown>) => {

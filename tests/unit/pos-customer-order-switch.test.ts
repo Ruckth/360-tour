@@ -93,7 +93,7 @@ it('keeps a pending customer write on its original order after an order switch',
   await show(backend, b);
   await act(async () => pending.resolve(customerId));
   await settle();
-  expect(link.mock.calls[0][0]).toEqual({ orderId: a, customerId });
+  expect(link.mock.calls[0][0]).toMatchObject({ orderId: a, customerId });
   expect(changes).not.toHaveBeenCalled();
   expect(document.querySelector('[data-testid="order-title"]')?.textContent).toBe('Order #1044');
   expect(document.querySelector('[aria-label^="Customer:"]')).toBeNull();

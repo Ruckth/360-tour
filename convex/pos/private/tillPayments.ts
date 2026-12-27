@@ -6,28 +6,18 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 import type { Tender, TenderMethod } from '../../shared/orderMath';
 import { sha256 } from '../../shared/displayTokens';
 
-const TILL_STATUS_PAGE_SIZE = 32;
+const TILL_PAGE_SIZE = 32;
 const ATTEMPT_STATUS_LIMIT = 12;
 
-const directPanel = v.object({
-  panelKey: v.string(),
-  orderId: v.id('orders'),
-  actor: v.string(),
-  openedAt: v.number(),
-});
-
 export const tillPaymentRollout = v.object({
-  acknowledged: v.optional(v.object({
-    mode: v.literal('attempts'),
-    revision: v.number(),
-    at: v.number(),
-  })),
-  panels: v.optional(v.array(directPanel)),
   retired: v.optional(v.object({
     at: v.number(),
     actor: v.string(),
     reason: v.string(),
   })),
+  /** Retired: which pay panel the till had loaded, and its open direct panels. Cleared by maintenance/paymentRollout. */
+  acknowledged: v.optional(v.object({ mode: v.literal('attempts'), revision: v.number(), at: v.number() })),
+  panels: v.optional(v.array(v.object({ panelKey: v.string(), orderId: v.id('orders'), actor: v.string(), openedAt: v.number() }))),
 });
 
 export async function readPaymentRows<T>(ctx: QueryCtx, read: () => Promise<readonly T[]>) {
@@ -40,19 +30,9 @@ export async function readPaymentRows<T>(ctx: QueryCtx, read: () => Promise<read
   return rows;
 }
 
-export async function readPaymentOrder(ctx: QueryCtx, orderId: Id<'orders'>): Promise<Doc<'orders'> | undefined> {
-  const [order] = await readPaymentRows(ctx, async () => {
-    const order = await ctx.db.get('orders', orderId);
-    return order ? [order] : [];
-  });
-  return order;
-}
-
-export async function findPaymentTill(ctx: QueryCtx, tillId?: Id<'tills'>): Promise<Doc<'tills'> | undefined> {
+export async function findPaymentTill(ctx: QueryCtx, tillId: Id<'tills'>): Promise<Doc<'tills'> | undefined> {
   const [till] = await readPaymentRows(ctx, async () => {
-    const till = tillId
-      ? await ctx.db.get('tills', tillId)
-      : await ctx.db.query('tills').withIndex('by_key', q => q.eq('key', 'default')).unique();
+    const till = await ctx.db.get('tills', tillId);
     return till ? [till] : [];
   });
   return till;
@@ -79,26 +59,15 @@ export async function findDevicePaymentTill(ctx: QueryCtx, deviceKey: string) {
   return till;
 }
 
-export async function ensurePaymentTill(ctx: MutationCtx, deviceKey?: string) {
-  const till = deviceKey ? await findDevicePaymentTill(ctx, deviceKey) : await findPaymentTill(ctx);
+export async function ensurePaymentTill(ctx: MutationCtx, deviceKey: string) {
+  const till = await findDevicePaymentTill(ctx, deviceKey);
   if (till) return till._id;
-  if (deviceKey) {
-    reserveWrites(ctx, 1);
-    return await ctx.db.insert('tills', { key: 'payment', paymentDeviceHash: await sha256(deviceKey) });
-  }
   reserveWrites(ctx, 1);
-  return await ctx.db.insert('tills', { key: 'default' });
+  return await ctx.db.insert('tills', { key: 'payment', paymentDeviceHash: await sha256(deviceKey) });
 }
 
 export function paymentTillLabel(till: Pick<Doc<'tills'>, '_id'> & Partial<Pick<Doc<'tills'>, 'key'>>) {
   return `${till.key === 'default' ? 'Default till' : 'Till'} ${till._id.slice(-8).toUpperCase()}`;
-}
-
-export async function patchPaymentTill(
-  ctx: MutationCtx, till: Doc<'tills'>, patch: NonNullable<Doc<'tills'>['paymentRollout']>,
-) {
-  reserveWrites(ctx, 1);
-  await ctx.db.patch('tills', till._id, { paymentRollout: { ...till.paymentRollout, ...patch } });
 }
 
 export async function retirePaymentTill(
@@ -111,28 +80,11 @@ export async function retirePaymentTill(
   });
 }
 
-export async function tillHasDirectPanels(ctx: QueryCtx, till: Doc<'tills'>) {
-  if (till.paymentRollout?.panels?.length) return true;
-  const rows = await readPaymentRows(ctx, () => ctx.db.query('directPaymentPanels')
-    .withIndex('by_tillId_and_panelKey', q => q.eq('tillId', till._id)).take(1));
-  return rows.length > 0;
-}
-
-export async function paymentTillsAtRevision(ctx: QueryCtx, revision: number, limit = TILL_STATUS_PAGE_SIZE + 1) {
-  const [acknowledged, older, newer] = await Promise.all([
-    readPaymentRows(ctx, () => ctx.db.query('tills').withIndex('by_key_and_acknowledgedRevision', q =>
-      q.eq('key', 'payment').eq('paymentRollout.acknowledged.revision', revision)).take(limit)),
-    readPaymentRows(ctx, () => ctx.db.query('tills').withIndex('by_key_and_acknowledgedRevision', q =>
-      q.eq('key', 'payment').lt('paymentRollout.acknowledged.revision', revision)).take(limit)),
-    readPaymentRows(ctx, () => ctx.db.query('tills').withIndex('by_key_and_acknowledgedRevision', q =>
-      q.eq('key', 'payment').gt('paymentRollout.acknowledged.revision', revision)).take(limit)),
-  ]);
-  const pending = [...older, ...newer];
-  return {
-    acknowledged: acknowledged.slice(0, TILL_STATUS_PAGE_SIZE),
-    pending: pending.slice(0, TILL_STATUS_PAGE_SIZE),
-    moreTills: acknowledged.length > TILL_STATUS_PAGE_SIZE || pending.length > TILL_STATUS_PAGE_SIZE,
-  };
+/** The tills that can take payment, newest first. */
+export async function paymentTills(ctx: QueryCtx) {
+  const tills = await readPaymentRows(ctx, () => ctx.db.query('tills')
+    .withIndex('by_key', q => q.eq('key', 'payment')).order('desc').take(TILL_PAGE_SIZE + 1));
+  return { tills: tills.slice(0, TILL_PAGE_SIZE), more: tills.length > TILL_PAGE_SIZE };
 }
 
 export async function openPaymentAttempts(ctx: QueryCtx) {

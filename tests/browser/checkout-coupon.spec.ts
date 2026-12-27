@@ -80,10 +80,11 @@ for (const theme of ["light", "dark"] as const) {
 
       await open(page, width, "coupon-soldout", theme);
       panel = await orderPanel(page, width);
+      // Refused before the terminal is asked for anything: there is no Confirm to press.
       await panel.getByRole("button", { name: "Card", exact: true }).click();
-      await panel.getByRole("button", { name: /^Confirm ฿[\d,.]+ card$/ }).click();
       const refused = panel.getByTestId("pay-coupon-problem");
-      await expect(refused).toContainText("Payment not recorded.");
+      await expect(refused).toContainText("Payment not recorded");
+      await expect(panel.getByTestId("pay-confirm")).toHaveCount(0);
       await expectInside(refused, panel, "refused at payment");
       await expectNoSideScroll(page, width);
       await shot(page, `coupon-soldout-${width}-${theme}`);

@@ -10,6 +10,7 @@ import { resolveCommerceSettings, writeStockMovement } from './commerce/model';
 import { resortTodayIso } from './shared/time';
 import { fillDefaultSellers, finishPaidOrder, type GuestSaleSource, type PaymentActor } from './pos/private/finalizeOrderPayment';
 import { reserveOnlineAttempt } from './pos/private/onlinePayment';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-12-16T03:00:00Z');
@@ -64,7 +65,7 @@ async function setup({ on = true } = {}) {
   };
   const pay = async (client: typeof owner, orderId: Id<'orders'>) => {
     const current = await view(orderId);
-    return client.mutation(api.pos.commands.settleOrder.settleOrder, {
+    return takePayment(client, {
       orderId, idempotencyKey: `pay:${orderId}`, expectedDue: current.totals.due, expectedRevision: current.order.revision,
       tenders: [{ method: 'cash', amount: current.totals.due }],
     });
@@ -161,7 +162,7 @@ describe('staff pay seller, switch on', () => {
       const productId = await ctx.db.insert('products', { categoryId, name: 'Travel pouch', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 1, sort: 0, revision: 0 });
       const variantId = await ctx.db.insert('productVariants', { productId, label: 'Blue', sku: 'POUCH', normalizedSku: 'pouch', productName: 'Travel pouch', productStatus: 'active', searchText: 'Travel pouch Blue POUCH', price: 30000, status: 'active', optionValueIds: [], revision: 0 });
       const settings = resolveCommerceSettings(null);
-      await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+      await ctx.db.insert('commerceSettings', { key: 'default', ...settings, saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
       await writeStockMovement(ctx, { branchId: s.branchId, variantId, delta: 10, kind: 'opening', actor: 'seed', sourceKey: 'seller-opening' });
       return variantId;
     });
@@ -256,7 +257,7 @@ describe('changePaidSeller', () => {
   });
 });
 
-describe('default seller when the bill is paid online or on new payments', () => {
+describe('default seller when the bill is paid online or at the till', () => {
   const CARD = { method: 'card' as const, providerId: 'stripe', mode: 'hosted' as const };
   const TRANSFER = { method: 'transfer' as const, providerId: null, mode: 'hosted' as const };
 
@@ -332,13 +333,13 @@ describe('default seller when the bill is paid online or on new payments', () =>
     expect((await s.line(menu.addOnLine)).sellerId).toBeUndefined();
   });
 
-  it('credits the cashier’s linked person when the till settles a payment attempt (new payments)', async () => {
+  it('credits the cashier’s linked person when the till settles a payment attempt', async () => {
     const s = await setup();
-    await s.t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' }));
+    await s.t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null) }));
     const deviceKey = 'test-device-seller-cashier';
     const tabKey = 'test-tab-seller-cashier-aa';
-    const { tillId } = await s.cashier.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
-    const load = { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+    const { tillId } = await s.cashier.mutation(api.commerce.tills.acknowledge, { deviceKey });
+    const load = { tillId, deviceKey };
     const { orderId, serviceLine, addOnLine } = await s.draft();
     const { order, totals } = await s.view(orderId);
     const started = await s.cashier.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {

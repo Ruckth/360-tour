@@ -8,6 +8,7 @@ import { TAX_ID } from '../testing/papers.test-support';
 import { insertFixture } from '../testing/completeFixture.test-support';
 import { command, destination, give, setup as returnSetup, soldProduct } from '../../tests/support/return-items-fixture';
 import { NOON, visitWorld } from '../testing/customerVisit.test-support';
+import { takePayment } from '../testing/takePayment.test-support';
 
 /** Every way money comes in or goes back writes one frozen paper, whatever the switches say. */
 const modules = Object.fromEntries(Object.entries(import.meta.glob('../**/*.ts')).map(([path, load]) => [path.replace(/^\.\//, '../pos/'), load]));
@@ -41,7 +42,7 @@ async function setup() {
       ...(payer ? { expectedCustomerRevision: payer.revision ?? 0 } : {}), tenders: tenders ?? [{ method: 'cash' as const, amount: order.due }],
     };
   };
-  const settle = async (...args: Parameters<typeof settleArgs>) => { const input = await settleArgs(...args); await owner.mutation(api.pos.commands.settleOrder.settleOrder, input); return input; };
+  const settle = async (...args: Parameters<typeof settleArgs>) => { const input = await settleArgs(...args); await takePayment(owner, input); return input; };
   const refund = async (orderId: Id<'orders'>, line: number, amount: number, more: { key?: string } = {}) => owner.mutation(api.pos.commands.refundLine.refundLine, {
     orderId, lineId: (await view(orderId)).lines[line]._id, amount, currency: 'THB', method: 'cash', reason: 'Not as described', idempotencyKey: more.key ?? key('refund'),
   });
@@ -66,7 +67,7 @@ it('one bill = one receipt with every way to pay, the lines, and VAT only on wha
   expect(paper.totals.vat).toBe(totals.vat);
   expect(paper.lines.map(line => [line.name, line.amount, line.covered, line.vatProfile, line.vatBase])).toEqual([['Oil', 33333, 33333, 'standard', 33333], ['Tax-free tea', 10001, 10001, 'exempt', 0]]);
   // The same tap again writes nothing more.
-  await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, input);
+  await takePayment(s.owner, input);
   expect(await s.papers()).toHaveLength(1);
   // A rename, a new price or new company details never reach the paper.
   await s.t.run(async ctx => { const branch = (await ctx.db.get(s.branchId))!; await ctx.db.patch(s.branchId, { issuer: { ...branch.issuer, legalName: 'Another Company' } }); await ctx.db.patch(s.customerId, { name: 'Changed Name' }); });
@@ -76,7 +77,7 @@ it('one bill = one receipt with every way to pay, the lines, and VAT only on wha
 it('two people paying the same bill at once get one payment and one receipt', async () => {
   const s = await setup(), orderId = await s.bill([{ name: 'Oil', price: 5000 }]);
   const inputs = [await s.settleArgs(orderId), await s.settleArgs(orderId)];
-  const results = await Promise.allSettled(inputs.map(input => s.owner.mutation(api.pos.commands.settleOrder.settleOrder, input)));
+  const results = await Promise.allSettled(inputs.map(input => takePayment(s.owner, input)));
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
   expect(await s.brief()).toEqual([['payment', 'first', 5000, 327, 'cash 5000']]);
 });

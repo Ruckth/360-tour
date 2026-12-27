@@ -61,12 +61,11 @@ export function creditAllowed(settings: Pick<CommerceSettings, 'saleSwitches'>, 
 
 /**
  * Whether Checkout takes credit now (Customers Phase 4c-b): the `credit` sale switch is on (for
- * everyone or managers) and tills are on the new payments. Until then the profile says credit is
- * recorded but can't be used at Checkout yet.
+ * everyone or managers). Until then the profile says credit is recorded but can't be used at
+ * Checkout yet.
  */
 export async function creditUsable(ctx: ReadCtx, actor: Pick<StaffActor, 'role'>) {
-	const settings = await readCommerceSettings(ctx);
-	return settings.paymentsMode === 'attempts' && !(settings.cutover && !settings.cutover.activatedAt) && creditAllowed(settings, actor);
+	return creditAllowed(await readCommerceSettings(ctx), actor);
 }
 
 /** How far a merge chain is followed to its kept customer. */

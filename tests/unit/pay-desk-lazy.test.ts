@@ -4,12 +4,12 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 /*
- * Dormant payments cost cashiers no initial JavaScript: with paymentsMode "direct" the checkout
- * loads none of the attempt flow. Everything below is reachable only through import() (in attempts
- * mode, or when a recovery, pause or reload screen shows). Walks the static, non-type imports.
+ * The payment steps cost the checkout no initial JavaScript: the products and the order show first, and
+ * everything below is reachable only through import(), on the first tap on Pay (or when a recovery or
+ * reload screen shows). Walks the static, non-type imports.
  */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const ATTEMPT_ONLY = ["PayDeskPanel", "PayRecovery", "PayDeskNotices", "pay-desk-attempts", "pay-desk-rules", "pay-desk-copy", "pay-desk-tab", "pay-desk-problem"];
+const PAY_ONLY = ["PayDeskPanel", "PayRecovery", "PayDeskNotices", "pay-desk-attempts", "pay-desk-rules", "pay-desk-copy", "pay-desk-tab", "pay-desk-problem"];
 
 function resolveImport(from: string, spec: string) {
   const base = spec.startsWith("@/") ? join(root, "src", spec.slice(2)) : spec.startsWith(".") ? resolve(dirname(from), spec) : null;
@@ -37,11 +37,10 @@ function staticGraph(entries: string[]) {
   return [...seen].map((file) => file.slice(root.length + 1));
 }
 
-it("keeps the pay panel and attempt flow out of the checkout's initial JavaScript", () => {
+it("keeps the payment steps out of the checkout's initial JavaScript", () => {
   const graph = staticGraph(["src/components/checkout/AdminCheckoutPage.tsx", "src/components/checkout/commerce.ts"]);
   expect(graph).toContain("src/components/checkout/OrderPanel.tsx");
-  expect(graph).not.toContain("src/components/checkout/PayPanel.tsx");
   expect(graph).toContain("src/components/checkout/pay-desk-backend.ts");
-  const leaked = graph.filter((file) => ATTEMPT_ONLY.some((name) => file.endsWith(`/checkout/${name}.ts`) || file.endsWith(`/checkout/${name}.tsx`)));
+  const leaked = graph.filter((file) => PAY_ONLY.some((name) => file.endsWith(`/checkout/${name}.ts`) || file.endsWith(`/checkout/${name}.tsx`)));
   expect(leaked).toEqual([]);
 });

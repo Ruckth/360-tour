@@ -24,6 +24,7 @@ import { useRouter } from "@/platform/navigation";
 
 type Report = FunctionReturnType<typeof api.commerce.stock.goLiveChecks>;
 type Check = Report["checks"][number];
+type Fix = Check["fix"]["kind"] | "checkoutRules";
 type Branch = Report["branches"][number];
 type SellMode = Branch["sellMode"];
 type Products = "managers" | "everyone";
@@ -42,13 +43,13 @@ function goLiveRefusalText(err: unknown): string {
     case "already_live": return g("refusals.alreadyLive");
     case "STALE_STOCK_POLICY": return g("refusals.stalePolicy");
     case "PRODUCT_SEARCH_NOT_READY": return g("checks.productSearchMissing");
-    case "STALE_ADJUSTMENT_REVISION": case "PAYMENT_ROLLOUT_PENDING": case "ADJUSTMENT_KEY_CONFLICT": return settingsRefusalText(err);
+    case "STALE_ADJUSTMENT_REVISION": case "ADJUSTMENT_KEY_CONFLICT": return settingsRefusalText(err);
   }
   const shared = commerceRefusal(err);
   return shared ? commerceRefusalText(shared, COPY) : g("couldNotStart");
 }
 /** Where each problem is fixed. There is no link that opens the stock roles sheet itself: it opens from Balances. */
-export const GO_LIVE_FIX_HREF: Record<Check["fix"]["kind"], AppHref> = {
+export const GO_LIVE_FIX_HREF: Record<Fix, AppHref> = {
   branches: adminSettingsTabPath("branches"),
   checkoutRules: adminSettingsTabPath("checkoutRules"),
   stockRoles: adminStockPath("balances"),
@@ -299,7 +300,7 @@ function checkText(check: Check, branch: string): { title: string; detail?: stri
   const failed = check.severity !== "ok";
   if (check.unchecked) {
     const neutral: Record<Check["id"], string> = {
-      sellingBranch: c("sellingBranch"), newPayments: c("newPayments"), productSearch: c("productSearch"),
+      sellingBranch: c("sellingBranch"), productSearch: c("productSearch"),
       stockLead: c("stockLead", { branch }), activeProducts: c("activeProductsUnchecked"), lotsMatch: c("lotsMatchUnchecked", { branch }),
       neverStocked: c("neverStockedUnchecked", { branch }), noCost: c("noCostUnchecked"),
     };
@@ -308,11 +309,6 @@ function checkText(check: Check, branch: string): { title: string; detail?: stri
   switch (check.id) {
     case "sellingBranch":
       return { title: c("sellingBranch"), detail: failed ? c("sellingBranchMissing") : undefined };
-    case "newPayments":
-      return {
-        title: c("newPayments"),
-        detail: !failed ? undefined : count ? c(check.atLeast ? "newPaymentsWaitingMore" : "newPaymentsWaiting", { count }) : c("newPaymentsOff"),
-      };
     case "productSearch":
       return { title: c("productSearch"), detail: failed ? c("productSearchMissing") : undefined };
     case "stockLead":
@@ -332,7 +328,7 @@ function checkText(check: Check, branch: string): { title: string; detail?: stri
 }
 
 /** One fix per problem, on the existing page; a branch's fix switches to that branch first. */
-function FixLink({ check, onNavigate }: { check: Pick<Check, "branchId" | "fix">; onNavigate: () => void }) {
+function FixLink({ check, onNavigate }: { check: { branchId?: Check["branchId"]; fix: { kind: Fix } }; onNavigate: () => void }) {
   const { current, select } = useAdminBranch();
   const router = useRouter();
   async function go() {

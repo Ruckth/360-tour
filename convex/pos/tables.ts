@@ -16,7 +16,6 @@ import { guestAccountTables } from './guestAccountTables';
 import { onlinePaymentTables } from './onlinePaymentTables';
 import { paperTables } from './paperTables';
 import { tillPaymentRollout } from './private/tillPayments';
-import { directPanelFields } from './private/directPanels';
 
 import {
   adjustmentApprovalPayload, checkoutApprovalKind, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
@@ -154,7 +153,7 @@ export const posTables = {
 		due: v.number(),
 		/** itemCount > 0, indexed so empty orders (e.g. one created with a booking) stay out of the orders list. */
 		hasItems: v.boolean(),
-		/** Bumped on every change to the lines or customer; settleOrder refuses a payment reviewed on an older one. */
+		/** Bumped on every change to the lines or customer; a payment reviewed on an older one is refused. */
 		revision: v.number(),
 		/** Advances in the transaction that changes this order's commerce effects. */
 		commerceRevision: v.optional(v.number()),
@@ -162,13 +161,8 @@ export const posTables = {
 		receiptNumber: v.optional(v.number()),
 		/** Idempotency key of the payment attempt that settled the bill. */
 		settleKey: v.optional(v.string()),
-		/** The order revision a direct settlement (settleOrder) reviewed and paid. Absent on older receipts and on attempt settlements. */
+		/** The order revision a guest's online payment paid. Absent on a till's receipt: its payment attempt holds what was reviewed. */
 		settledRevision: v.optional(v.number()),
-		/**
-		 * The one direct pay panel registration this receipt accounts for during the payments rollout:
-		 * the panel that settled it, or the one a manager reconciled as Recorded with it.
-		 */
-		directPanel: v.optional(v.object({ tillId: v.id('tills'), panelKey: v.string(), by: v.union(v.literal('settlement'), v.literal('manager')) })),
 		paidAt: v.optional(v.number()),
 		paidBy: v.optional(v.string()),
 		voidedAt: v.optional(v.number()),
@@ -195,7 +189,7 @@ export const posTables = {
 		/**
 		 * Marketing release 2b: the order's one coupon (pos.applyOrderCoupon). Its version is frozen when
 		 * applied; the rows carry the split (orderLines.couponDiscount). Nothing is held while unpaid:
-		 * settleOrder re-checks it and writes a consumed couponRedemptions row in the same transaction.
+		 * Payment re-checks it and writes a consumed couponRedemptions row in the same transaction.
 		 */
 		promotion: v.optional(v.object({
 			couponId: v.id('coupons'),
@@ -907,11 +901,7 @@ export const posTables = {
 		leaseId: v.optional(v.string()),
 		pairGeneration: v.optional(v.number()),
 		paymentRollout: v.optional(tillPaymentRollout),
-	}).index('by_key', ['key']).index('by_paymentDeviceHash', ['paymentDeviceHash'])
-		.index('by_key_and_acknowledgedRevision', ['key', 'paymentRollout.acknowledged.revision']),
-
-	/** A direct pay panel's registration during the payments rollout (pos/private/directPanels). */
-	directPaymentPanels: defineTable(directPanelFields).index('by_tillId_and_panelKey', ['tillId', 'panelKey']).index('by_orderId_and_actor', ['orderId', 'actor']),
+	}).index('by_key', ['key']).index('by_paymentDeviceHash', ['paymentDeviceHash']),
 
 
 	/**

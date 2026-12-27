@@ -179,15 +179,5 @@ export async function createFixtureBackend(options: { variant?: ReturnsVariant }
     returns: () => t.run((ctx) => ctx.db.query("orderReturns").take(10)),
     payouts: () => t.run((ctx) => ctx.db.query("returnPayouts").take(10)),
     stock: () => t.run(async (ctx) => (await ctx.db.query("stockLevels").take(1))[0]?.onHand ?? null),
-    /** Payments on attempts since cutover revision 1, as on the live resort (once per database). */
-    attempts: () => t.run(async (ctx) => {
-      if (await ctx.db.query("commerceSettings").first()) return null;
-      const now = Date.now();
-      await ctx.db.insert("commerceSettings", {
-        key: "default", ...settings, paymentsMode: "attempts", revision: 1,
-        cutover: { pausedAt: now - 60_000, activatedAt: now, actor: "owner", revision: 1 },
-      });
-      return null;
-    }),
   };
 }

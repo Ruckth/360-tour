@@ -9,6 +9,7 @@ import type { Id } from './_generated/dataModel';
 import { PAIRING_TTL_MS } from './pos/private/displayModel';
 import { sha256 } from './shared/displayTokens';
 import schema from './schema';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const code_ = (value: string) => ({ data: expect.objectContaining({ code: value }) });
@@ -324,7 +325,7 @@ describe('display order projection', () => {
 		const view = (orderId: Id<'orders'>) => admin.query(api.pos.orders.getOrder, { orderId }).then((result) => result!);
 		const settle = async (orderId: Id<'orders'>) => {
 			const { order, totals, customer } = await view(orderId);
-			await admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+			await takePayment(admin, {
 				orderId, idempotencyKey: `attempt-${orderId}`, expectedDue: totals.due, expectedRevision: order.revision,
 				...(customer && 'revision' in customer && typeof customer.revision === 'number' ? { expectedCustomerRevision: customer.revision } : {}),
 				tenders: totals.due ? [{ method: 'cash', amount: totals.due }] : []

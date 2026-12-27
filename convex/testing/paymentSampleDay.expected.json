@@ -1,0 +1,1481 @@
+{
+ "sales": {
+  "cash with change and a tip": {
+   "order": 1,
+   "receipt": 1,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 25001,
+    "subtotal": 25001,
+    "total": 25001,
+    "vat": 1636,
+    "vatBase": 25001
+   },
+   "lines": [
+    {
+     "name": "Tea",
+     "qty": 3,
+     "unitPrice": 6667
+    },
+    {
+     "name": "Tip",
+     "qty": 1,
+     "unitPrice": 5000
+    }
+   ],
+   "tenders": [
+    {
+     "method": "cash",
+     "amount": 25001,
+     "received": 100000,
+     "change": 74999
+    }
+   ]
+  },
+  "split three ways": {
+   "order": 2,
+   "receipt": 2,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 213283,
+    "subtotal": 213283,
+    "total": 213283,
+    "vat": 13953,
+    "vatBase": 213283
+   },
+   "lines": [
+    {
+     "name": "Massage",
+     "qty": 1,
+     "unitPrice": 123333
+    },
+    {
+     "name": "Facial",
+     "qty": 1,
+     "unitPrice": 89950
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 71095
+    },
+    {
+     "method": "cash",
+     "amount": 71094,
+     "received": 80000,
+     "change": 8906
+    },
+    {
+     "method": "promptpay",
+     "amount": 71094
+    }
+   ]
+  },
+  "discounts and a typed price": {
+   "order": 3,
+   "receipt": 3,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 9212,
+    "due": 146945,
+    "subtotal": 156157,
+    "total": 146945,
+    "vat": 9613,
+    "vatBase": 146945
+   },
+   "lines": [
+    {
+     "name": "Fruit basket",
+     "qty": 1,
+     "unitPrice": 33335
+    },
+    {
+     "name": "Flowers",
+     "qty": 1,
+     "unitPrice": 45045
+    },
+    {
+     "name": "Facial",
+     "qty": 1,
+     "unitPrice": 89950
+    }
+   ],
+   "tenders": [
+    {
+     "method": "transfer",
+     "amount": 146945
+    }
+   ]
+  },
+  "coupon": {
+   "order": 4,
+   "receipt": 4,
+   "status": "paid",
+   "totals": {
+    "coupon": 31992,
+    "deposit": 0,
+    "discount": 31992,
+    "due": 183290,
+    "subtotal": 215282,
+    "total": 183290,
+    "vat": 11991,
+    "vatBase": 183290
+   },
+   "lines": [
+    {
+     "name": "Massage",
+     "qty": 1,
+     "unitPrice": 123333
+    },
+    {
+     "name": "Facial",
+     "qty": 1,
+     "unitPrice": 89950
+    },
+    {
+     "name": "Water",
+     "qty": 1,
+     "unitPrice": 1999
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 183290
+    }
+   ]
+  },
+  "stay with deposit and a massage": {
+   "order": 5,
+   "receipt": 5,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 300033,
+    "discount": 0,
+    "due": 723400,
+    "subtotal": 1023433,
+    "total": 1023433,
+    "vat": 66954,
+    "vatBase": 1023433
+   },
+   "lines": [
+    {
+     "name": "Stay · Villa",
+     "qty": 1,
+     "unitPrice": 900100
+    },
+    {
+     "name": "Massage",
+     "qty": 1,
+     "unitPrice": 123333
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 500000
+    },
+    {
+     "method": "cash",
+     "amount": 223400,
+     "received": 300000,
+     "change": 76600
+    }
+   ]
+  },
+  "stay add-ons with and without VAT": {
+   "order": 6,
+   "receipt": 6,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 215558,
+    "subtotal": 215558,
+    "total": 215558,
+    "vat": 6251,
+    "vatBase": 95555,
+    "vatExempt": 120003
+   },
+   "lines": [
+    {
+     "name": "BBQ set",
+     "qty": 1,
+     "unitPrice": 95555
+    },
+    {
+     "name": "Park ticket",
+     "qty": 3,
+     "unitPrice": 40001
+    }
+   ],
+   "tenders": [
+    {
+     "method": "promptpay",
+     "amount": 215558
+    }
+   ]
+  },
+  "no-show fee": {
+   "order": 7,
+   "receipt": 7,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 44975,
+    "subtotal": 44975,
+    "total": 44975,
+    "vat": 2942,
+    "vatBase": 44975
+   },
+   "lines": [
+    {
+     "name": "No-show fee · Facial",
+     "qty": 1,
+     "unitPrice": 44975
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 44975
+    }
+   ]
+  },
+  "nothing due": {
+   "order": 8,
+   "receipt": 8,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 12000,
+    "due": 0,
+    "subtotal": 12000,
+    "total": 0,
+    "vat": 0,
+    "vatBase": 0
+   },
+   "lines": [
+    {
+     "name": "Welcome drink",
+     "qty": 1,
+     "unitPrice": 12000
+    }
+   ],
+   "tenders": []
+  },
+  "entered a day late": {
+   "order": 9,
+   "receipt": 9,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 65432,
+    "subtotal": 65432,
+    "total": 65432,
+    "vat": 4281,
+    "vatBase": 65432
+   },
+   "lines": [
+    {
+     "name": "Late supper",
+     "qty": 1,
+     "unitPrice": 65432
+    }
+   ],
+   "tenders": [
+    {
+     "method": "cash",
+     "amount": 65432,
+     "received": 65432,
+     "change": 0
+    }
+   ]
+  },
+  "two refunds": {
+   "order": 10,
+   "receipt": 10,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 100010,
+    "subtotal": 100010,
+    "total": 100010,
+    "vat": 6543,
+    "vatBase": 100010
+   },
+   "lines": [
+    {
+     "name": "Scarf",
+     "qty": 1,
+     "unitPrice": 70007
+    },
+    {
+     "name": "Hat",
+     "qty": 1,
+     "unitPrice": 30003
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 50000
+    },
+    {
+     "method": "cash",
+     "amount": 50010,
+     "received": 50020,
+     "change": 10
+    }
+   ],
+   "corrected": [
+    {
+     "amount": 50000,
+     "method": "card"
+    },
+    {
+     "amount": 50010,
+     "method": "cash",
+     "received": 50020
+    }
+   ],
+   "refunds": [
+    30003,
+    35003
+   ]
+  },
+  "corrected tenders": {
+   "order": 11,
+   "receipt": 11,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 210021,
+    "subtotal": 210021,
+    "total": 210021,
+    "vat": 13740,
+    "vatBase": 210021
+   },
+   "lines": [
+    {
+     "name": "Dinner",
+     "qty": 1,
+     "unitPrice": 210021
+    }
+   ],
+   "tenders": [
+    {
+     "method": "cash",
+     "amount": 210021,
+     "received": 250000,
+     "change": 39979
+    }
+   ],
+   "corrected": [
+    {
+     "amount": 100000,
+     "method": "card"
+    },
+    {
+     "amount": 110021,
+     "method": "cash",
+     "received": 120000
+    }
+   ]
+  },
+  "voided": {
+   "order": 12,
+   "receipt": 12,
+   "status": "void",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 11111,
+    "subtotal": 11111,
+    "total": 11111,
+    "vat": 727,
+    "vatBase": 11111
+   },
+   "lines": [
+    {
+     "name": "Entered twice",
+     "qty": 1,
+     "unitPrice": 11111
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 11111
+    }
+   ]
+  },
+  "membership sold": {
+   "order": 13,
+   "receipt": 13,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 299900,
+    "subtotal": 299900,
+    "total": 299900,
+    "vat": 19620,
+    "vatBase": 299900
+   },
+   "lines": [
+    {
+     "name": "Membership · Gold",
+     "qty": 1,
+     "unitPrice": 299900
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 299900
+    }
+   ]
+  },
+  "member price": {
+   "order": 14,
+   "receipt": 14,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 14334,
+    "due": 129004,
+    "member": 14334,
+    "subtotal": 143338,
+    "total": 129004,
+    "vat": 8440,
+    "vatBase": 129004
+   },
+   "lines": [
+    {
+     "name": "Massage",
+     "qty": 1,
+     "unitPrice": 123333
+    },
+    {
+     "name": "Oil",
+     "qty": 1,
+     "unitPrice": 20005
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 129004
+    }
+   ]
+  },
+  "products, one returned": {
+   "order": 15,
+   "receipt": 15,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 279248,
+    "subtotal": 279248,
+    "total": 279248,
+    "vat": 14988,
+    "vatBase": 229098,
+    "vatExempt": 50150
+   },
+   "lines": [
+    {
+     "name": "Robe",
+     "qty": 1,
+     "unitPrice": 129099
+    },
+    {
+     "name": "Balm",
+     "qty": 3,
+     "unitPrice": 33333
+    },
+    {
+     "name": "Book",
+     "qty": 2,
+     "unitPrice": 25075
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 200000
+    },
+    {
+     "method": "cash",
+     "amount": 79248,
+     "received": 100000,
+     "change": 20752
+    }
+   ],
+   "returned": 33333
+  },
+  "credit bought": {
+   "order": 16,
+   "receipt": 16,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 170005,
+    "subtotal": 170005,
+    "total": 170005,
+    "vat": 1309,
+    "vatBase": 20005
+   },
+   "lines": [
+    {
+     "name": "Oil",
+     "qty": 1,
+     "unitPrice": 20005
+    },
+    {
+     "name": "Credit top-up",
+     "qty": 1,
+     "unitPrice": 150000
+    }
+   ],
+   "tenders": [
+    {
+     "method": "transfer",
+     "amount": 170005
+    }
+   ]
+  },
+  "credit spent with a card": {
+   "order": 17,
+   "receipt": 17,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 143338,
+    "subtotal": 143338,
+    "total": 143338,
+    "vat": 9377,
+    "vatBase": 143338
+   },
+   "lines": [
+    {
+     "name": "Massage",
+     "qty": 1,
+     "unitPrice": 123333
+    },
+    {
+     "name": "Oil",
+     "qty": 1,
+     "unitPrice": 20005
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 43338
+    }
+   ],
+   "credit": [
+    100000
+   ]
+  },
+  "package": {
+   "order": 18,
+   "receipt": 18,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 690010,
+    "subtotal": 690010,
+    "total": 690010,
+    "vat": 41870,
+    "vatBase": 640010
+   },
+   "lines": [
+    {
+     "name": "Gold Wellness",
+     "qty": 1,
+     "unitPrice": 690010
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 690010
+    }
+   ]
+  },
+  "gift voucher and cash": {
+   "order": 19,
+   "receipt": 19,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 80080,
+    "subtotal": 80080,
+    "total": 80080,
+    "vat": 5239,
+    "vatBase": 80080
+   },
+   "lines": [
+    {
+     "name": "Dinner",
+     "qty": 1,
+     "unitPrice": 80080
+    }
+   ],
+   "tenders": [
+    {
+     "method": "cash",
+     "amount": 30080,
+     "received": 40000,
+     "change": 9920
+    }
+   ],
+   "vouchers": [
+    50000
+   ]
+  },
+  "two tills, slow terminal": {
+   "order": 20,
+   "receipt": 20,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 99999,
+    "subtotal": 99999,
+    "total": 99999,
+    "vat": 6542,
+    "vatBase": 99999
+   },
+   "lines": [
+    {
+     "name": "One bill, two tills",
+     "qty": 1,
+     "unitPrice": 99999
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 99999
+    }
+   ]
+  },
+  "smaller bill after the card": {
+   "order": 21,
+   "receipt": 21,
+   "status": "paid",
+   "totals": {
+    "coupon": 0,
+    "deposit": 0,
+    "discount": 0,
+    "due": 150015,
+    "subtotal": 150015,
+    "total": 150015,
+    "vat": 9814,
+    "vatBase": 150015
+   },
+   "lines": [
+    {
+     "name": "Boat trip",
+     "qty": 1,
+     "unitPrice": 150015
+    }
+   ],
+   "tenders": [
+    {
+     "method": "card",
+     "amount": 150015
+    }
+   ]
+  }
+ },
+ "refusals": {
+  "two tills": [
+   "ready",
+   "in_progress_elsewhere"
+  ],
+  "slow terminal": [
+   "instruct",
+   "check_previous",
+   "refused",
+   "recorded",
+   "recorded"
+  ],
+  "smaller bill": -20020
+ },
+ "papers": [
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000001",
+   "totals": {
+    "exempt": 0,
+    "total": 25001,
+    "vat": 1636,
+    "vatBase": 25001
+   },
+   "tenders": [
+    {
+     "amount": 25001,
+     "method": "cash",
+     "received": 100000
+    }
+   ],
+   "lines": [
+    {
+     "name": "Tea",
+     "amount": 20001,
+     "vatBase": 20001
+    },
+    {
+     "name": "Tip",
+     "amount": 5000,
+     "vatBase": 5000
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000002",
+   "totals": {
+    "exempt": 0,
+    "total": 213283,
+    "vat": 13953,
+    "vatBase": 213283
+   },
+   "tenders": [
+    {
+     "amount": 71095,
+     "method": "card"
+    },
+    {
+     "amount": 71094,
+     "method": "cash",
+     "received": 80000
+    },
+    {
+     "amount": 71094,
+     "method": "promptpay"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Massage",
+     "amount": 123333,
+     "vatBase": 123333
+    },
+    {
+     "name": "Facial",
+     "amount": 89950,
+     "vatBase": 89950
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000003",
+   "totals": {
+    "exempt": 0,
+    "total": 146945,
+    "vat": 9613,
+    "vatBase": 146945
+   },
+   "tenders": [
+    {
+     "amount": 146945,
+     "method": "transfer"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Fruit basket",
+     "amount": 29168,
+     "vatBase": 29168
+    },
+    {
+     "name": "Flowers",
+     "amount": 40000,
+     "vatBase": 40000
+    },
+    {
+     "name": "Facial",
+     "amount": 77777,
+     "vatBase": 77777
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000004",
+   "totals": {
+    "exempt": 0,
+    "total": 183290,
+    "vat": 11991,
+    "vatBase": 183290
+   },
+   "tenders": [
+    {
+     "amount": 183290,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Massage",
+     "amount": 104833,
+     "vatBase": 104833
+    },
+    {
+     "name": "Facial",
+     "amount": 76458,
+     "vatBase": 76458
+    },
+    {
+     "name": "Water",
+     "amount": 1999,
+     "vatBase": 1999
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000005",
+   "totals": {
+    "exempt": 0,
+    "total": 723400,
+    "vat": 47326,
+    "vatBase": 723400
+   },
+   "tenders": [
+    {
+     "amount": 500000,
+     "method": "card"
+    },
+    {
+     "amount": 223400,
+     "method": "cash",
+     "received": 300000
+    }
+   ],
+   "lines": [
+    {
+     "name": "Stay · Villa",
+     "amount": 900100,
+     "vatBase": 600067
+    },
+    {
+     "name": "Massage",
+     "amount": 123333,
+     "vatBase": 123333
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000006",
+   "totals": {
+    "exempt": 120003,
+    "total": 215558,
+    "vat": 6251,
+    "vatBase": 95555
+   },
+   "tenders": [
+    {
+     "amount": 215558,
+     "method": "promptpay"
+    }
+   ],
+   "lines": [
+    {
+     "name": "BBQ set",
+     "amount": 95555,
+     "vatBase": 95555
+    },
+    {
+     "name": "Park ticket",
+     "amount": 120003,
+     "vatBase": 0
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000007",
+   "totals": {
+    "exempt": 0,
+    "total": 44975,
+    "vat": 2942,
+    "vatBase": 44975
+   },
+   "tenders": [
+    {
+     "amount": 44975,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "No-show fee · Facial",
+     "amount": 44975,
+     "vatBase": 44975
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000008",
+   "totals": {
+    "exempt": 0,
+    "total": 0,
+    "vat": 0,
+    "vatBase": 0
+   },
+   "tenders": [],
+   "lines": [
+    {
+     "name": "Welcome drink",
+     "amount": 0,
+     "vatBase": 0
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000009",
+   "totals": {
+    "exempt": 0,
+    "total": 65432,
+    "vat": 4281,
+    "vatBase": 65432
+   },
+   "tenders": [
+    {
+     "amount": 65432,
+     "method": "cash"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Late supper",
+     "amount": 65432,
+     "vatBase": 65432
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000010",
+   "totals": {
+    "exempt": 0,
+    "total": 100010,
+    "vat": 6543,
+    "vatBase": 100010
+   },
+   "tenders": [
+    {
+     "amount": 50000,
+     "method": "card"
+    },
+    {
+     "amount": 50010,
+     "method": "cash",
+     "received": 50020
+    }
+   ],
+   "lines": [
+    {
+     "name": "Scarf",
+     "amount": 70007,
+     "vatBase": 70007
+    },
+    {
+     "name": "Hat",
+     "amount": 30003,
+     "vatBase": 30003
+    }
+   ]
+  },
+  {
+   "kind": "refund",
+   "receiptNumber": "R-000010",
+   "totals": {
+    "exempt": 0,
+    "total": 35003,
+    "vat": 2290,
+    "vatBase": 35003
+   },
+   "tenders": [
+    {
+     "amount": 35003,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Scarf",
+     "amount": 35003,
+     "vatBase": 35003
+    }
+   ]
+  },
+  {
+   "kind": "refund",
+   "receiptNumber": "R-000010",
+   "totals": {
+    "exempt": 0,
+    "total": 30003,
+    "vat": 1963,
+    "vatBase": 30003
+   },
+   "tenders": [
+    {
+     "amount": 30003,
+     "method": "cash"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Hat",
+     "amount": 30003,
+     "vatBase": 30003
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000011",
+   "totals": {
+    "exempt": 0,
+    "total": 210021,
+    "vat": 13740,
+    "vatBase": 210021
+   },
+   "tenders": [
+    {
+     "amount": 210021,
+     "method": "cash",
+     "received": 250000
+    }
+   ],
+   "lines": [
+    {
+     "name": "Dinner",
+     "amount": 210021,
+     "vatBase": 210021
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000011",
+   "totals": {
+    "exempt": 0,
+    "total": 210021,
+    "vat": 13740,
+    "vatBase": 210021
+   },
+   "tenders": [
+    {
+     "amount": 100000,
+     "method": "card"
+    },
+    {
+     "amount": 110021,
+     "method": "cash",
+     "received": 120000
+    }
+   ],
+   "lines": [
+    {
+     "name": "Dinner",
+     "amount": 210021,
+     "vatBase": 210021
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000012",
+   "totals": {
+    "exempt": 0,
+    "total": 11111,
+    "vat": 727,
+    "vatBase": 11111
+   },
+   "tenders": [
+    {
+     "amount": 11111,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Entered twice",
+     "amount": 11111,
+     "vatBase": 11111
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000013",
+   "totals": {
+    "exempt": 0,
+    "total": 299900,
+    "vat": 19620,
+    "vatBase": 299900
+   },
+   "tenders": [
+    {
+     "amount": 299900,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Membership · Gold",
+     "amount": 299900,
+     "vatBase": 299900
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000014",
+   "totals": {
+    "exempt": 0,
+    "total": 129004,
+    "vat": 8440,
+    "vatBase": 129004
+   },
+   "tenders": [
+    {
+     "amount": 129004,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Massage",
+     "amount": 111000,
+     "vatBase": 111000
+    },
+    {
+     "name": "Oil",
+     "amount": 18004,
+     "vatBase": 18004
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000015",
+   "totals": {
+    "exempt": 50150,
+    "total": 279248,
+    "vat": 14988,
+    "vatBase": 229098
+   },
+   "tenders": [
+    {
+     "amount": 200000,
+     "method": "card"
+    },
+    {
+     "amount": 79248,
+     "method": "cash",
+     "received": 100000
+    }
+   ],
+   "lines": [
+    {
+     "name": "Robe",
+     "amount": 129099,
+     "vatBase": 129099
+    },
+    {
+     "name": "Balm",
+     "amount": 99999,
+     "vatBase": 99999
+    },
+    {
+     "name": "Book",
+     "amount": 50150,
+     "vatBase": 0
+    }
+   ]
+  },
+  {
+   "kind": "refund",
+   "receiptNumber": "R-000015",
+   "totals": {
+    "exempt": 0,
+    "total": 33333,
+    "vat": 2181,
+    "vatBase": 33333
+   },
+   "tenders": [
+    {
+     "amount": 33333,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Balm",
+     "amount": 33333,
+     "vatBase": 33333
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000016",
+   "totals": {
+    "exempt": 150000,
+    "total": 170005,
+    "vat": 1309,
+    "vatBase": 20005
+   },
+   "tenders": [
+    {
+     "amount": 170005,
+     "method": "transfer"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Oil",
+     "amount": 20005,
+     "vatBase": 20005
+    },
+    {
+     "name": "Credit top-up",
+     "amount": 150000,
+     "vatBase": 0
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000017",
+   "totals": {
+    "exempt": 0,
+    "total": 143338,
+    "vat": 9377,
+    "vatBase": 143338
+   },
+   "tenders": [
+    {
+     "amount": 100000,
+     "method": "voucher"
+    },
+    {
+     "amount": 43338,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Massage",
+     "amount": 123333,
+     "vatBase": 123333
+    },
+    {
+     "name": "Oil",
+     "amount": 20005,
+     "vatBase": 20005
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000018",
+   "totals": {
+    "exempt": 50000,
+    "total": 690010,
+    "vat": 41870,
+    "vatBase": 640010
+   },
+   "tenders": [
+    {
+     "amount": 690010,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Gold Wellness",
+     "amount": 690010,
+     "vatBase": 640010
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000019",
+   "totals": {
+    "exempt": 0,
+    "total": 80080,
+    "vat": 5239,
+    "vatBase": 80080
+   },
+   "tenders": [
+    {
+     "amount": 50000,
+     "method": "voucher"
+    },
+    {
+     "amount": 30080,
+     "method": "cash",
+     "received": 40000
+    }
+   ],
+   "lines": [
+    {
+     "name": "Dinner",
+     "amount": 80080,
+     "vatBase": 80080
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000020",
+   "totals": {
+    "exempt": 0,
+    "total": 99999,
+    "vat": 6542,
+    "vatBase": 99999
+   },
+   "tenders": [
+    {
+     "amount": 99999,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "One bill, two tills",
+     "amount": 99999,
+     "vatBase": 99999
+    }
+   ]
+  },
+  {
+   "kind": "payment",
+   "receiptNumber": "R-000021",
+   "totals": {
+    "exempt": 0,
+    "total": 150015,
+    "vat": 9814,
+    "vatBase": 150015
+   },
+   "tenders": [
+    {
+     "amount": 150015,
+     "method": "card"
+    }
+   ],
+   "lines": [
+    {
+     "name": "Boat trip",
+     "amount": 150015,
+     "vatBase": 150015
+    }
+   ]
+  }
+ ],
+ "balances": [
+  {
+   "faceValue": 150000,
+   "paidBalance": 50000,
+   "goodwillBalance": 0,
+   "status": "active"
+  },
+  {
+   "faceValue": 50000,
+   "paidBalance": 0,
+   "goodwillBalance": 0,
+   "status": "active"
+  }
+ ],
+ "sessions": [
+  {
+   "total": 5,
+   "used": 0,
+   "paidUnits": 5,
+   "paidShare": 529218
+  }
+ ],
+ "stock": [
+  {
+   "onHand": 18
+  },
+  {
+   "onHand": 18
+  },
+  {
+   "onHand": 18
+  }
+ ],
+ "visits": [
+  {
+   "price": 123333,
+   "amountPaid": 123333,
+   "amountRefunded": 0,
+   "receiptVatShare": 8069,
+   "paymentStatus": "paid"
+  },
+  {
+   "price": 89950,
+   "amountPaid": 0,
+   "amountRefunded": 0,
+   "paymentStatus": "unpaid"
+  }
+ ],
+ "stays": [
+  {
+   "total": 900100,
+   "amountPaid": 900100,
+   "amountRefunded": 0,
+   "paymentStatus": "paid"
+  }
+ ]
+}

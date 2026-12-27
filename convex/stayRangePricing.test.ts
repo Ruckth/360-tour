@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import schema from './schema';
 import { asTestOwner } from './testing/staff.test-support';
+import { takePayment } from './testing/takePayment.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const range = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: 'Pool access changes the nightly rate.' };
@@ -303,7 +304,7 @@ it('requires a reviewed offer for a desk deposit and exposes only the finalized 
   const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
   const order = (await admin.query(api.pos.orders.getOrder, { orderId }))!;
   expect(order.totals).toMatchObject({ total: 1140000, deposit: 150000, due: 990000 });
-  await admin.mutation(api.pos.commands.settleOrder.settleOrder, {
+  await takePayment(admin, {
     orderId, idempotencyKey: 'desk-range-balance', expectedRevision: order.order.revision!,
     expectedDue: 990000, tenders: [{ method: 'cash', amount: 990000 }],
   });

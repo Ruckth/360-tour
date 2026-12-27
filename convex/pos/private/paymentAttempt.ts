@@ -114,11 +114,6 @@ export function holdsInstruction(attempt: Attempt) {
   return attempt.legs.some(leg => leg.instructedAt !== undefined);
 }
 
-export function assertNewPayments(settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>) {
-  if (settings.paymentsMode !== 'attempts') paymentError('payments_direct', 'This till uses direct payments.');
-  if (settings.cutover && !settings.cutover.activatedAt) paymentError('checkout_paused', 'Checkout is paused for update.');
-}
-
 /**
  * `checkPrevious` on a part: no screen may show its instruction again, only Check previous payment.
  * Its outcome is unknown, or it was instructed under an earlier owner revision (before a handover,
@@ -202,11 +197,11 @@ export async function defaultPaymentBranch(ctx: PaymentCtx) {
 type Tab = { tillId: string; tabKey?: string };
 type Load = Tab & { load?: Infer<typeof paymentTillLoad> };
 
-export async function assertOperatorLoad(ctx: PaymentCtx, args: Load, settings?: Awaited<ReturnType<typeof checkoutPaymentSettings>>) {
+export async function assertOperatorLoad(ctx: PaymentCtx, args: Load) {
   if (!validPaymentDeviceKey(args.tabKey) || !args.load || args.load.tillId !== args.tillId) {
     paymentError('TILL_NEEDS_RELOAD', 'Reload this till before taking payment.');
   }
-  return { till: await assertAttemptPaymentAdmission(ctx, args.load, settings), tabKey: args.tabKey };
+  return { till: await assertAttemptPaymentAdmission(ctx, args.load), tabKey: args.tabKey };
 }
 
 export async function paymentOperator(ctx: PaymentCtx, actor: StaffActor, till: Doc<'tills'>, tabKey: string) {

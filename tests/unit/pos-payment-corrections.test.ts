@@ -7,7 +7,7 @@ import type { ComponentProps as ReceiptProps } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { CustomerId, OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider, pageOf } from "../support/convex-client";
 import { withCommerceMessages } from "../support/commerce-intl";
@@ -35,13 +35,13 @@ const input = (selector: string, value: string) => act(async () => {
 });
 const provide = (backend: CheckoutFixture, child: ReturnType<typeof createElement>) => createElement(FixtureProvider, { backend }, child);
 async function run<T>(promise: Promise<T>) { await tick(); return await promise; }
-function Probe({ orderId, paying = false, onPaid = () => {} }: { orderId: OrderId; paying?: boolean; onPaid?: () => void }) {
+function Probe({ orderId, paying, onPaid = () => {} }: { orderId: OrderId; paying?: "card" | "split"; onPaid?: () => void }) {
   const view = useQuery(api.pos.orders.getOrder, { orderId });
   useEffect(() => { if (view) current = view; });
   if (!view) return null;
-  return paying ? createElement(PayPanel, { view, mode: "card", onBack: () => {}, onPaid }) : null;
+  return paying ? createElement(PayPanel, { view, mode: paying, onBack: () => {}, onPaid }) : null;
 }
-const show = (backend: CheckoutFixture, orderId: OrderId, paying = false, onPaid?: () => void) => act(async () => root.render(provide(backend, createElement(Probe, { orderId, paying, onPaid }))));
+const show = (backend: CheckoutFixture, orderId: OrderId, paying?: "card" | "split", onPaid?: () => void) => act(async () => root.render(provide(backend, createElement(Probe, { orderId, paying, onPaid }))));
 const receipt = (backend: CheckoutFixture, orderId: OrderId) => act(async () => root.render(provide(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
 async function sale(link = false, backend?: Awaited<ReturnType<typeof createFixtureBackend>>) {
   backend ??= await createFixtureBackend();
@@ -53,7 +53,7 @@ async function sale(link = false, backend?: Awaited<ReturnType<typeof createFixt
 }
 async function paidSale(link = false) {
   const result = await sale(link);
-  await run(result.actions.settleOrder({ orderId: result.orderId, idempotencyKey: "paid-original-01", expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: link ? 0 : undefined, effectiveAt: Date.parse("2026-10-01T03:00:34.567Z"), tenders: [{ method: "card", amount: 10000 }] }));
+  await run(result.actions.takePayment({ orderId: result.orderId, idempotencyKey: "paid-original-01", expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: link ? 0 : undefined, effectiveAt: Date.parse("2026-10-01T03:00:34.567Z"), tenders: [{ method: "card", amount: 10000 }] }));
   return result;
 }
 const correctPayment = () => pickReceiptAction("Correct payment");
@@ -69,6 +69,10 @@ const expandHistory = async (title: string) => act(async () => {
   const details = summary.parentElement as HTMLDetailsElement;
   details.open = true;
   details.dispatchEvent(new Event("toggle"));
+});
+beforeAll(async () => {
+  // The panel's own files load on the first tap; loaded here so no test waits for them.
+  await Promise.all([import("@/components/checkout/PayPanel"), import("@/components/checkout/PayDeskPanel"), import("@/components/checkout/PayDeskNotices"), import("@/components/checkout/pay-desk-attempts"), import("@/components/checkout/pay-desk-tab")]);
 });
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-01T09:12:34Z"));
@@ -89,41 +93,55 @@ it("directs staff to refund and reissue when the membership was sold to the wron
   expect(document.querySelector("#corrected-payer")).toBeNull();
 });
 
-it("uses actual received date in Bangkok and freezes every attempt input after a lost response, even after a customer edit", async () => {
+it("records the chosen received day and settles once after a lost answer, even when the customer is edited meanwhile", async () => {
   const { backend, actions, orderId } = await sale(true);
-  const original = actions.settleOrder;
-  const settle = vi.spyOn(actions, "settleOrder").mockImplementationOnce(async args => { await original(args); throw new Error("Response lost"); });
+  const starts: { businessDate: string; customers: unknown }[] = [], settles: unknown[] = [], answers: unknown[] = [];
+  backend.override(api.pos.commands.startPaymentAttempt.startPaymentAttempt, ((args: never, next: (args: never) => unknown) => { starts.push(args); return next(args); }) as never);
+  backend.override(api.pos.commands.settleOrder.settlePaymentAttempt, (async (args: never, next: (args: never) => unknown) => {
+    settles.push(args);
+    answers.push(await next(args));
+    if (settles.length === 1) throw new Error("Response lost");
+    return answers.at(-1);
+  }) as never);
   const onPaid = vi.fn();
-  await show(backend, orderId, true, onPaid);
-  await click("Edit time");
-  await input("#payment-effective", "2026-10-02");
-  await input("#payment-effective-time", "14:15");
-  await click("Confirm ฿100 card"); await tick();
-  expect(document.body.textContent).toContain("Response lost");
-  expect(document.querySelector<HTMLInputElement>("#payment-effective")?.disabled).toBe(false); // disabled by its fieldset
-  expect(document.querySelector("#payment-effective")?.closest("fieldset")?.disabled).toBe(true);
-  expect(settle.mock.calls[0][0]).toMatchObject({ expectedCustomerRevision: 0, effectiveAt: Date.parse("2026-10-02T07:15:00Z"), notifyGuest: false });
+  await show(backend, orderId, "split", onPaid); await tick();
+  await click("Change date");
+  await input('[data-testid="pay-panel"] input[type="date"]', "2026-10-02");
+  await click("Card"); await tick();
+  expect(starts).toMatchObject([{ businessDate: "2026-10-02", customers: [{ customerId, revision: 0 }] }]);
+  await click("Confirm ฿100"); await tick();
+  expect(document.body.textContent).toContain("No answer from the server");
+  expect(onPaid).not.toHaveBeenCalled();
   await run(actions.updateCustomer({ customerId, expectedRevision: 0, name: "Unseen correction" }));
-  await click("Retry payment"); await tick();
-  expect(settle.mock.calls[1][0]).toEqual(settle.mock.calls[0][0]);
-  await expect(settle.mock.results[1].value).resolves.toMatchObject({ replayed: true });
+  await click("Retry"); await tick();
+  expect(settles).toHaveLength(2);
+  expect(settles[1]).toEqual(settles[0]);
+  expect(answers).toMatchObject([{ status: "settled", replayed: false }, { status: "settled", replayed: true }]);
   expect(onPaid).toHaveBeenCalledOnce();
   expect(current.receiptCustomer?.name).toBe("Somchai Prasert");
   expect(current.payments).toHaveLength(1);
+  // The day at the resort, not the time of the tap.
+  expect(current.paymentRecord.effectiveAt).toBe(Date.parse("2026-10-02T00:00:00+07:00"));
   expect(current.order.paidAt).toBeGreaterThan(current.paymentRecord.effectiveAt!);
 });
 
-it("invalidates an unseen customer edit while payment is open without substituting the latest revision", async () => {
+it("takes nothing when the customer was edited a moment before the payment started, and pays after another look", async () => {
   const { backend, actions, orderId } = await sale(true);
-  const settle = vi.spyOn(actions, "settleOrder");
-  await show(backend, orderId, true);
-  await run(actions.updateCustomer({ customerId, expectedRevision: 0, name: "Changed profile" }));
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain("changed while payment was open");
-  expect(button("Review updated order")).toBeTruthy();
-  expect(settle).not.toHaveBeenCalled();
-  const stale = actions.settleOrder({ orderId, idempotencyKey: "stale-fixture-01", expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 0, tenders: [{ method: "card", amount: 10000 }] });
-  const check = expect(stale).rejects.toThrow("customer changed"); await tick(); await check;
+  let edited = false;
+  backend.override(api.pos.commands.startPaymentAttempt.startPaymentAttempt, (async (args: never, next: (args: never) => unknown) => {
+    if (!edited) { edited = true; await actions.updateCustomer({ customerId, expectedRevision: 0, name: "Changed profile" }); }
+    return next(args);
+  }) as never);
+  await show(backend, orderId, "card"); await tick();
+  expect(document.querySelector('[data-testid="pay-panel"]')?.textContent).toContain("The customer changed. Review the customer and pay again.");
+  expect(document.body.textContent).not.toContain("on the terminal");
   expect(current.order.status).toBe("draft");
+  const stale = actions.takePayment({ orderId, idempotencyKey: "stale-fixture-01", expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 0, tenders: [{ method: "card", amount: 10000 }] });
+  const check = expect(stale).rejects.toThrow("customer changed"); await tick(); await check;
+  await click("Card"); await tick();
+  await click("Confirm ฿100"); await tick();
+  expect(current.receiptCustomer?.name).toBe("Changed profile");
+  expect(current.payments).toHaveLength(1);
 });
 
 it("amends a wrong tender through the real control while preserving the original printed/shared receipt", async () => {
@@ -155,7 +173,7 @@ it("amends a wrong tender through the real control while preserving the original
   expect(document.querySelector('[aria-label="Payment record"]')!.textContent).toContain("Transfer · ฿100 · corrected");
   await show(backend, orderId);
   expect(current.payments).toEqual(originalPayments);
-  expect(current.paymentRecord.effectiveAt).toBe(Date.parse("2026-10-01T03:00:34.567Z"));
+  expect(current.paymentRecord.effectiveAt).toBe(Date.parse("2026-10-01T00:00:00+07:00"));
   expect(receiptText(current, "Retreat")).toBe(originalText);
   expect(current.corrections[0]).toMatchObject({ tendersBefore: [{ method: "card", amount: 10000 }], tendersAfter: [{ method: "transfer", amount: 10000 }], actor: "preview@example.com" });
 });
@@ -243,7 +261,7 @@ it("Void… · Yes voids the sale through pos.voidOrder, which takes no attempt 
 it("shows imported booking refunds with amount, actor and effective/recorded dates without presenting a send action", async () => {
   const orderId = "fxbill000002" as OrderId;
   const backend = await createFixtureBackend({ recordedRefunds: [{ sourceType: "booking", orderId: orderId, _id: "refund-1" as Id<"bookingRefunds">, bookingId: "fxbkg000001" as Id<"bookings">, amount: 5000, currency: "THB", method: "transfer", reason: "Returned overpayment", effectiveAt: Date.parse("2026-10-30T00:00:00Z"), recordedAt: Date.now(), recordedBy: "cashier@example.com" }] });
-  await run(backend.useActions().settleOrder({ orderId, idempotencyKey: "refund-view-01", expectedDue: 78000, expectedRevision: 2, expectedCustomerRevision: 0, tenders: [{ method: "card", amount: 78000 }] }));
+  await run(backend.useActions().takePayment({ orderId, idempotencyKey: "refund-view-01", expectedDue: 78000, expectedRevision: 2, expectedCustomerRevision: 0, tenders: [{ method: "card", amount: 78000 }] }));
   await receipt(backend, orderId);
   const text = document.querySelector('[aria-label="Recorded refunds"]')!.textContent;
   expect(text).toContain("Recorded · ฿50 · transfer"); expect(text).toContain("cashier@example.com"); expect(text).toContain("Effective"); expect(text).toContain("Recorded");
@@ -320,7 +338,7 @@ it("reopens only the fixture order’s proven linked payment on a mistaken entry
   const { orderId } = await run(actions.openOrderFor({ bookingId: "fxbkg000001" as NonNullable<Parameters<typeof actions.openOrderFor>[0]["bookingId"]> }));
   await show(backend, orderId);
   expect(current.totals.due).toBe(2600000);
-  await run(actions.settleOrder({ orderId, idempotencyKey: "stay-paid-fixture", expectedDue: 2600000, expectedRevision: current.order.revision, tenders: [{ method: "card", amount: 2600000 }] }));
+  await run(actions.takePayment({ orderId, idempotencyKey: "stay-paid-fixture", expectedDue: 2600000, expectedRevision: current.order.revision, tenders: [{ method: "card", amount: 2600000 }] }));
   await run(actions.voidUnreceivedOrder({ orderId, idempotencyKey: "stay-void-fixture", expectedCorrectionRevision: 0, reason: "Mistaken entry; no money received" }));
   const replacement = await run(actions.openOrderFor({ bookingId: "fxbkg000001" as NonNullable<Parameters<typeof actions.openOrderFor>[0]["bookingId"]> }));
   await show(backend, replacement.orderId);

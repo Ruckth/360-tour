@@ -12,9 +12,8 @@ import { useOrderWrites } from "@/components/checkout/useOrderWrites";
 import commerceTh from "../../messages/commerce/th.json";
 import { FixtureProvider } from "../support/convex-client";
 import { PayPanel } from "@/components/checkout/PayPanel";
-import { resetLoadedPayMode } from "@/components/checkout/pay-desk";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
-import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
+import { resetTillAdmission } from "@/components/checkout/pay-desk-backend";
 import { PayStockBox, StockCheckNotice, type PayStock, type StockRow } from "@/components/checkout/PayStockBox";
 import { CloseWithAttempt } from "@/components/checkout/PayDeskNotices";
 import { writeStockMovement } from "../../convex/commerce/model";
@@ -116,8 +115,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-19T07:00:00Z"));
   localStorage.setItem("checkout.deviceKey", "front-desk-ipad-0000000000000001");
   sessionStorage.clear();
-  resetLoadedPayMode();
-  resetPinnedAccess();
+  resetTillAdmission();
   resetTabKey();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -385,7 +383,7 @@ describe("pay panel · Products box", () => {
     // Only the rows matter here: an order with a product row.
     const view = { order: { _id: orderId, revision: 1 }, lines: [{ kind: "product" }] } as unknown as OrderView;
     const onReview = vi.fn();
-    await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(CloseWithAttempt, { view, disabled: false, onPaid: vi.fn(), onReview, mode: "attempts" }))));
+    await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(CloseWithAttempt, { view, disabled: false, onPaid: vi.fn(), onReview, mode: "ready" }))));
     await settle();
     await act(async () => button("Close ฿0")!.click());
     await settle();
