@@ -40,7 +40,7 @@ const liveLink = {
 const draftLink = { ...liveLink, _id: "l2" as Id<"marketingLinks">, slug: "spa-week", name: "Spa week poster", status: "draft", opens: 0, shortUrlPath: "/spa-week" } as LinkRow;
 
 const results = {
-  from: "2026-10-08", to: "2026-11-06", truncated: false,
+  from: "2026-10-08", to: "2026-11-06", truncated: false, ready: true, behind: 0,
   campaigns: [{ id: campaign._id, bookings: 3, net: 2700000 }],
   links: [{ id: liveLink._id, bookings: 2, net: 1800000 }],
   coupons: [],

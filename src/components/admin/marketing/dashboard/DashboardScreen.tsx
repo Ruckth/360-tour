@@ -100,7 +100,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
       live = false;
     };
   }, [convex, priorReadKey]);
-  const previousReport = current && !current.report.truncated && previous?.scope === priorScope ? previous.report ?? undefined : undefined;
+  const previousReport = current && current.report.health.ready && !current.report.truncated && previous?.scope === priorScope ? previous.report ?? undefined : undefined;
 
   const sheetProperties = useMemo<AdminProperty[]>(
     () =>

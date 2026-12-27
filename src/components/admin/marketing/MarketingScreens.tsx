@@ -103,7 +103,7 @@ function useCouponNet(hasCoupons: boolean | undefined, today: string): CouponNet
   const results = useListResults(hasCoupons === true);
   return useMemo<CouponNet>(() => {
     if (hasCoupons === undefined) return { status: "loading" };
-    if (!hasCoupons) return { status: "ready", ...listResultsRange(today), truncated: false, rows: [] };
+    if (!hasCoupons) return { status: "ready", ...listResultsRange(today), truncated: false, ready: true, behind: 0, rows: [] };
     if (results === undefined) return { status: "loading" };
     if (results === null) return { status: "error" };
     return {
@@ -111,6 +111,8 @@ function useCouponNet(hasCoupons: boolean | undefined, today: string): CouponNet
       from: results.from,
       to: results.to,
       truncated: results.truncated,
+      ready: results.ready,
+      behind: results.behind,
       rows: results.coupons.map(({ id, bookings, net }) => ({ couponId: id, paidStays: bookings, net })),
     };
   }, [hasCoupons, results, today]);

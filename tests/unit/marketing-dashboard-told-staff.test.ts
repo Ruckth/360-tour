@@ -43,7 +43,7 @@ function report(sales: ReportSale[], patch: Partial<ReportData> = {}): ReportDat
     campaigns: [{ id: cid("ca"), name: "ca", source: "facebook", medium: "social", status: "active" }],
     links: [{ id: lid("la"), slug: "la", name: "A", campaignId: cid("ca"), entry: "link", status: "active" }],
     coupons: [], properties: [], spend: [{ id: "sp" as Id<"marketingSpend">, campaignId: cid("ca"), amount: 100000, from: "2026-10-01", to: "2026-10-31" }],
-    excluded: { nonThb: 0 }, truncated: false,
+    excluded: { nonThb: 0 }, truncated: false, health: { ready: true, updating: 0, late: [], fixes: [] },
     ...patch,
   };
 }
