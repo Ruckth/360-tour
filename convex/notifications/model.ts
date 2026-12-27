@@ -51,10 +51,10 @@ export const languageOf = (language: 'guest' | 'en', record: Parameters<typeof m
 /** `time`: the id of the message's time, never its place in the list, which the owner can change; 0 for a message that goes when something happens. */
 export const jobKey = (message: string, subjectType: SubjectType, subjectId: string, time: string | 0, version: string) => `${message}:${subjectType}:${subjectId}:${time}:${version}`;
 
-export const jobByKey = (ctx: Read, key: string) => ctx.db.query('notificationJobs').withIndex('by_key', (q) => q.eq('key', key)).first();
+const jobByKey = (ctx: Read, key: string) => ctx.db.query('notificationJobs').withIndex('by_key', (q) => q.eq('key', key)).first();
 
 /** A subject's messages, oldest first. A booking has a handful for each of its dates. */
-export const SUBJECT_JOBS = 200;
+const SUBJECT_JOBS = 200;
 export const subjectJobs = (ctx: Read, subjectType: SubjectType, subjectId: string) =>
 	ctx.db.query('notificationJobs').withIndex('by_subjectType_and_subjectId', (q) => q.eq('subjectType', subjectType).eq('subjectId', subjectId)).take(SUBJECT_JOBS);
 
