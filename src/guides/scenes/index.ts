@@ -14,5 +14,11 @@ export const SCENES: Record<string, Entry> = {
   "stock-add-product": stock(() => import("./stock-add-product").then((m) => m.addProduct)),
   "stock-valuation": stock(() => import("./stock-valuation").then((m) => m.stockValuation)),
   "stock-transfers": stock(() => import("./stock-transfers").then((m) => m.stockTransfers)),
+  "marketing-coupons": { texts: [], load: () => import("./marketing-coupons").then((m) => m.marketingCoupons) },
+  "marketing-links": { texts: [], load: () => import("./marketing-links").then((m) => m.marketingLinks) },
+  "marketing-campaigns": { texts: [], load: () => import("./marketing-campaigns").then((m) => m.marketingCampaigns) },
+  "settings-team": { texts: [], load: () => import("./settings-team").then((m) => m.settingsTeam) },
+  "staff-roster": { texts: [], load: () => import("./staff-roster").then((m) => m.staffRoster) },
+  "staff-time-off": { texts: [], load: () => import("./staff-time-off").then((m) => m.staffTimeOff) },
   "settings-business": { texts: [], load: () => import("./settings-business").then((m) => m.settingsBusiness) },
 };

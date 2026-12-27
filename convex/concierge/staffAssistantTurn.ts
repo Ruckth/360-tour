@@ -20,6 +20,7 @@ import { ASSISTANT_LIMITS, refusedResult, runAssistantLoop, type ToolOutcome } f
 import { historyMessages, staffAssistantSystemPrompt } from './staffAssistantPrompt';
 import { undoChainLookup } from './staffTasks/chain';
 import { nameLookup, openUndosPastWindow } from './staffTasks/changes';
+import { maskEmails } from './metrics';
 import { outcomeNote, prepareUndo } from './staffTasks/engine';
 import { taskByKind } from './staffTasks/registry';
 import { readOnlyCtx } from './staffTasks/task';
@@ -180,7 +181,8 @@ export const recentChanges = internalQuery({
         ...(row.result ? { result: row.result.rows } : {}),
       };
     }));
-    return JSON.stringify({ changes });
+    // Whom an invitation went to stays between the owners; the undo card shows it.
+    return maskEmails(JSON.stringify({ changes }));
   },
 });
 
