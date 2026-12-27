@@ -47,6 +47,7 @@ import "@/app.css";
  *   meta=silent|refuses            Meta never answers a check; or it does not take a text that is sent again
  *   unsure=1                       a message nobody can tell the fate of (`only`: no others)
  *   news=1                         a guest to tell that their appointment is on again, and one who knew of it
+ *   email=unset                    no app is set up: email lacks its key and sender, and returned emails go unnoticed
  *   theme=dark                     dark app theme
  * window.fixture.otherScreen() saves a change from "another screen".
  */
@@ -125,6 +126,9 @@ const settings = () => {
   return turnedOn ? { ...made, allowed: { ...made.allowed, whatsapp: true } } : made;
 };
 const config = () => server.config ?? (params.get("times") === "crowded" ? crowded() : settings());
+/** window.fixture.setUpEmail() sets it up while the page is open. */
+let emailSetUp = params.get("email") !== "unset";
+const noEmail = () => !emailSetUp;
 const refused = (message: string) => new ConvexError({ code: "refused", message });
 function write(expectedRevision: number, change: () => void) {
   if (expectedRevision !== server.revision) throw refused("These settings changed. Look at them again, then try once more.");
@@ -221,9 +225,9 @@ registerFixtureFunctions({
     "notifications/settings:get": () => loading ? undefined : {
       on: server.on, since: server.since, paused: server.paused, revision: server.revision, updatedAt: null, updatedBy: null, config: config(), desk: params.get("desk") !== "no",
       apps: APPS.map((id) => {
-        const code = id === "email" ? null : id === "whatsapp" ? whatsappCode() : "not_set_up";
-        return { id, ready: code === null, code, tells: id !== "email" };
-      }),
+        const code = id === "email" ? noEmail() ? "not_set_up" : null : id === "whatsapp" ? whatsappCode() : "not_set_up";
+        return { id, ready: code === null, code, keys: id === "email" && code && role === "owner" ? ["RESEND_API_KEY", "EMAIL_FROM"] : [], tells: id !== "email" };
+      }), returnsUnnoticed: noEmail() && role === "owner",
     },
     "notifications/whatsapp:overview": () => params.get("meta") === "loading" ? undefined : overview(),
     "notifications/admin:upcoming": upcoming,
@@ -287,6 +291,7 @@ registerFixtureFunctions({
 
 Object.assign(window, {
   fixture: {
+    setUpEmail() { emailSetUp = true; notifyFixtureStore(); },
     otherScreen() { server.config = { ...config(), gapHours: 4 }; server.revision += 1; notifyFixtureStore(); },
     server() { return { ...server, config: config(), bookingRules: site.bookingRules, tests: state.tests, whatsappTests: state.whatsappTests, askedAt: whatsapp.askedAt }; },
   },

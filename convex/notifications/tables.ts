@@ -74,7 +74,9 @@ export const notificationsTables = {
 		.index('by_state_and_nextAt', ['state', 'nextAt'])
 		.index('by_subjectType_and_subjectId', ['subjectType', 'subjectId'])
 		.index('by_person_and_due', ['person', 'due'])
-		.index('by_restarts', ['restarts']),
+		.index('by_restarts', ['restarts'])
+		// Whom staff still have to contact, soonest first: only those jobs have a `contactAt` above 0.
+		.index('by_state_and_contacted_and_contactAt', ['state', 'contacted', 'contactAt']),
 
 	/**
 	 * Who gets nothing more on an app: a number that wrote STOP (or told WhatsApp so), an email address that no

@@ -12,7 +12,7 @@ export type AppAdapter = {
 	/** It tells us later whether a message arrived, by calling `finishTry` again. Without it, sent is all we ever know. */
 	tells: boolean;
 	/** Set up on this deployment: keys, sender, approved texts. */
-	ready(ctx: QueryCtx): Promise<Answer<object>>;
+	ready(ctx: QueryCtx): Promise<Answer<object> & { /** When it is not: the Convex variables still to set, for the owner. Names only. */ keys?: string[] }>;
 	/** Whether this person can be reached here with this message, in the job's language. */
 	reach(ctx: QueryCtx, job: Doc<'notificationJobs'>, person: Person): Promise<Answer<{ to: string }>>;
 	/**

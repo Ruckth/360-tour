@@ -26,7 +26,10 @@ export async function writeEmail(ctx: QueryCtx, to: string, content: Content, se
 export const email: AppAdapter = {
 	id: 'email',
 	tells: TELLS.email,
-	ready: async () => readEnv('EMAIL_FROM') && readEnv('RESEND_API_KEY') ? { ok: true } : { ok: false, code: 'not_set_up' },
+	ready: async () => {
+		const keys = (['RESEND_API_KEY', 'EMAIL_FROM'] as const).filter((name) => !readEnv(name));
+		return keys.length ? { ok: false, code: 'not_set_up', keys } : { ok: true };
+	},
 	reach: async (ctx, _job, person) => {
 		if (!person.email) return { ok: false, code: 'no_address' };
 		return await emailStopped(ctx, person.email) ? { ok: false, code: 'address_dead' } : { ok: true, to: person.email };

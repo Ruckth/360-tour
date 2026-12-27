@@ -6,7 +6,7 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 
 const PAGE = { initialNumItems: 50 };
 
-export type Coming = { message: keyof NotificationConfig["messages"]; at: number | null; planned: number | null; note: string | null };
+type Coming = { message: keyof NotificationConfig["messages"]; at: number | null; planned: number | null; note: string | null };
 /** `person`: the server's key for one guest, so two with the same name count as two. */
 export type ComingGuest = { key: string; person: string; guest: string; broken: boolean; messages: Coming[] };
 

@@ -93,6 +93,34 @@ test.describe("desktop", () => {
     expect((await server(page)).paused).not.toBeNull();
   });
 
+  for (const viewport of [DESKTOP, PHONE]) {
+    test(`can't start yet at ${viewport.width}: says why and what is missing, asks nothing, and learns of the set-up by itself`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await open(page, "&email=unset");
+      const start = card(page).getByRole("button", { name: "Start sending" });
+      await expect(card(page)).toContainText("Guest messages can't start yet: no app is ready, so nothing would reach your guests.");
+      await expect(card(page)).toContainText("Email is missing the email key (RESEND_API_KEY) in Convex and the sender address (EMAIL_FROM) in Convex.");
+      await expect(card(page)).toContainText("the inbound email secret (RESEND_INBOUND_WEBHOOK_SECRET) is missing in Convex.");
+      // The keyboard reaches the button, a screen reader hears why, and pressing it asks nothing.
+      await expect(start).toHaveAttribute("aria-disabled", "true");
+      await expect(start).toHaveAccessibleDescription(/can't start yet.*EMAIL_FROM/);
+      await start.focus();
+      await expect(start).toBeFocused();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Space");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await noSidewaysScroll(page);
+      if (SCREENS) {
+        mkdirSync(SCREENS, { recursive: true });
+        await page.screenshot({ path: `${SCREENS}/12-cannot-start-yet-${viewport.width}.png`, animations: "disabled" });
+      }
+      await page.evaluate(() => (window as unknown as { fixture: { setUpEmail(): void } }).fixture.setUpEmail());
+      await expect(card(page)).not.toContainText("can't start yet");
+      await start.click();
+      await expect(page.getByRole("dialog")).toContainText("Start sending guest messages?");
+    });
+  }
+
   test("your own Pause, Resume and Stop keep what is not saved yet", async ({ page }) => {
     await open(page, "&state=on");
     await page.getByRole("switch", { name: "Send Before arrival" }).click();
