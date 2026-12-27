@@ -15,7 +15,7 @@ import { resolveCommerceSettings } from '../commerce/model';
 import { cleanBranchProfile, insertBranch, PRIMARY_BRANCH } from '../branches/model';
 import { DEFAULT_CASHIER_RULES, STAFF_INVITATION_TTL_MS } from '../shared/staffTypes';
 import { createGuestToken, hashGuestToken } from '../auth/model';
-import { REPORT_RULES } from '../shared/reportSources';
+import { PROFIT_RULES, REPORT_RULES } from '../shared/reportSources';
 
 export type ScenarioName = 'empty' | 'new-resort' | 'demo-resort' | 'busy-weekend' | 'two-branch';
 const tables = Object.keys(schema.tables) as TableNames[];
@@ -91,7 +91,7 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
   // No earlier orders to mark here, so Returned reads its own index from the first sale.
   await ctx.db.insert('listBackfills', { name: 'returnedOrders' });
   // Nor to fill: every sale from here on makes its own report rows.
-  await ctx.db.insert('reportState', { rules: REPORT_RULES, filledAt: now });
+  await ctx.db.insert('reportState', { rules: REPORT_RULES, profitRules: PROFIT_RULES, filledAt: now });
   if (name === 'new-resort') return { scenario: name, counts: await scenarioCounts(ctx), bookings: [], conversation: null };
   if (name === 'two-branch') await seedSecondBranch(ctx, samui, now, demoAccess);
   const properties = await seedProperties(ctx);
