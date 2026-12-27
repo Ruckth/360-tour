@@ -128,10 +128,10 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 	const settings = (change: (row: Awaited<ReturnType<typeof world.settings>>) => object) => t.run(async (ctx) => { const row = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(row._id, change(row)); });
 	const switchBooked = (on: boolean) => settings(({ config }) => ({ config: { ...config, messages: { ...config.messages, booked: { ...config.messages.booked, on } } } }));
 
-	/** `without`: as if this message had not come. `then`: as far as anyone knew at that moment, before some turned out to have failed. */
-	const heard = (visit: Visit, without?: Text, then = Infinity) => {
+	/** `without`: as if this message had not come. `then`: as far as anyone knew at that moment, before some turned out to have failed. `now`: for who had it then. */
+	const heard = (visit: Visit, without?: Text, then = Infinity, now = visit.marks) => {
 		// Email repeats it to whoever the text was for: staff may have corrected the email before it and the phone since.
-		const was = without && visit.facts.find((fact) => fact.text === without)?.marks, same = (marks: Marks) => isSame(marks, visit.marks, kept) || was !== undefined && isSame(was, visit.marks, kept) && isSame(marks, was, kept);
+		const was = without && visit.facts.find((fact) => fact.text === without)?.marks, same = (marks: Marks) => isSame(marks, now, kept) || was !== undefined && isSame(was, now, kept) && isSame(marks, was, kept);
 		return [...visit.facts].reverse().find((fact) => same(fact.marks) && !(fact.text?.came?.as === 'failed' && fact.text.came.at < then) && !(without && fact.text === without));
 	};
 	/** Reads each visit as it is now, then every mail that came since: nothing about a visit changes in between. */
@@ -214,7 +214,9 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		for (const visit of visits) {
 			const line = lines.find((item) => item.service === visit.service);
 			if (!line) continue;
-			const on = visit.status !== 'cancelled', known = [heard(visit, before), heard(visit, before, decided)], due = known.map((last) => news(last, { on, start: visit.start }));
+			// Being sent while staff put the contact right: "booked" or "moved" goes as it was written, with the time it has now.
+			const written = kind === 'dropped' ? undefined : [...visit.was].reverse().find((was) => was.from <= decided)?.marks;
+			const on = visit.status !== 'cancelled', known = [heard(visit, before), heard(visit, before, decided), ...(written && isSame(written, visit.marks, kept) ? [heard(visit, before, decided, written)] : [])], due = known.map((last) => news(last, { on, start: visit.start }));
 			visit.facts.push({ on: kind !== 'dropped', at: line.at, marks: visit.marks, ...(text ? { text } : {}) });
 			if (visit.unpaid && kind !== 'dropped') fail(`(b) ${visit.service}: "${kind}" while its deposit is open`);
 			else if (kind === 'dropped' && !known.some((last) => last?.on) && !copy) fail(`(c) ${visit.service} is called off and was never on`);
