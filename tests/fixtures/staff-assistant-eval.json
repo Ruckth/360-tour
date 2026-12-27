@@ -1664,14 +1664,14 @@
     },
     {
       "id": "how-to-none-en",
-      "say": "How do I give a new cashier a login?",
+      "say": "How do I add another villa to the website?",
       "expect": {
         "calls": [
           "show_how_to"
         ],
         "args": {
           "show_how_to": {
-            "page": "team"
+            "page": "villas"
           }
         },
         "guide": "none",
@@ -1852,6 +1852,230 @@
           }
         },
         "maxCards": 1
+      }
+    },
+    {
+      "id": "how-to-coupon-en",
+      "say": "Where do I set up a promo code guests can type when they book?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.coupon",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-coupon-th",
+      "say": "อยากทำโค้ดส่วนลดไว้ให้แขกกรอกตอนจอง ต้องทำที่ไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.coupon",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-coupon-en",
+      "say": "How do I knock a bit off one customer’s bill at the till?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-link-en",
+      "say": "I want to know which bookings come from our Instagram bio. How do I set that up?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.link",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-link-th",
+      "say": "อยากได้ลิงก์สั้นไว้แปะในโปรไฟล์ TikTok จะดูว่าใครจองจากตรงนั้น ทำยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.link",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-link-th",
+      "say": "จะส่งลิงก์การจองของแขกคนหนึ่งให้เขาอีกรอบ ต้องทำยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-spend-en",
+      "say": "We paid for some ads last week. Where do I type in what they cost?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.spend",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-spend-th",
+      "say": "จ่ายค่ายิงแอดไปแล้ว ต้องกรอกยอดตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "marketing.spend",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-spend-en",
+      "say": "How do I pay Facebook to put our ads in front of more people?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-invite-en",
+      "say": "We hired someone for the desk. How do they get to sign in here?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "team.invite",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-invite-th",
+      "say": "รับพนักงานใหม่มาแล้ว จะให้เขาเข้าใช้ระบบหลังบ้านได้ยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "team.invite",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-invite-en",
+      "say": "How do I put a new massage therapist on the list guests can book?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-roster-en",
+      "say": "Where do I alter which hours somebody works this Saturday?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.change",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-roster-th",
+      "say": "จะปรับเวลาเข้างานของพนักงานเฉพาะวันพุธนี้ แก้ตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.change",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-roster-th",
+      "say": "ลูกค้าอยากเลื่อนเวลานวด ต้องเลื่อนนัดตรงไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-leave-en",
+      "say": "Someone is going on holiday next week. Where do I put that in so nobody books them?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.time_off",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-leave-th",
+      "say": "พนักงานขอลากิจพรุ่งนี้ ต้องบันทึกที่ไหน",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "roster.time_off",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-near-leave-en",
+      "say": "The pool villa needs repairs next week. How do I stop guests taking those nights?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "none",
+        "noCard": true,
+        "reply": true
       }
     }
   ]
