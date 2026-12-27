@@ -9,6 +9,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 const SCREENS = process.env.WHATSAPP_SCREENS;
 const DESKTOP = { width: 1280, height: 900 }, PHONE = { width: 390, height: 844 };
 
+// With a fixed clock the browser formats resort times in its own zone, so the zone is the resort's.
+test.use({ timezoneId: "Asia/Bangkok" });
+
 async function open(page: Page, query = "") {
   await page.clock.setFixedTime(new Date("2027-01-04T10:00:00+07:00"));
   await page.goto(`/tests/browser/notifications.html?path=/admin/settings&tab=notifications${query}`);
