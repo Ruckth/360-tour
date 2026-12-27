@@ -18,6 +18,8 @@ const textOf = (id: TextId): Text => TEXTS[id];
 export const textName = (id: TextId) => `${id}_v${textOf(id).version}`;
 const BY_NAME = new Map(TEXT_IDS.map((id) => [textName(id), id]));
 export const textByName = (name: string) => BY_NAME.get(name);
+/** What a text we sent asks the guest to write back; also one of an older version. */
+export const askedBy = (name: string) => { const id = TEXT_IDS.find((known) => name.replace(/_v\d+$/, '') === known); return id && textOf(id).asks; };
 /** The values a text needs, in the order they stand in it. */
 export const placesOf = (text: string) => [...new Set([...text.matchAll(PLACE)].map((match) => match[1]))];
 

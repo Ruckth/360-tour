@@ -11,17 +11,17 @@ import { chatLanguage } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import { appointmentRefusal, GATHER_MS, hasContact, isBooked, sameGuest } from '../shared/notifications/appointment';
 import { outcome, type TryState } from '../shared/notifications/rules';
-import { APPOINTMENT_MESSAGES, STAY_MESSAGES, TELLS, WHATSAPP_WORDING_VERSION, type AppointmentEvent, type AppointmentMessage, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
+import { APPOINTMENT_MESSAGES, STAY_MESSAGES, TELLS, WHATSAPP_WORDING_VERSION, type AppointmentEvent, type AppointmentMessage, type MessageAbout, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
 import { isKnownZone } from '../shared/notifications/zones';
 import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
 import { settingsRow } from './private/settingsRow';
 import { emailStopped, endEmailStop, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
-import { receiptNews, whatsappStop, whatsappStopSignal, type Receipt } from './private/whatsapp/inbound';
+import { receiptNews, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout, type Receipt } from './private/whatsapp/inbound';
 import { whatsappReady } from './private/whatsappReady';
 
-export { settingsRow, whatsappAnswer, whatsappReady, whatsappStop, whatsappStopSignal };
+export { settingsRow, whatsappAnswer, whatsappReady, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout };
 
 type Job = Doc<'notificationJobs'>;
 type Read = Pick<QueryCtx, 'db'>;
@@ -246,6 +246,13 @@ export async function jobAppointment(ctx: Read, job: Pick<Job, 'subjectType' | '
 
 /** The stay an appointment belongs to. */
 export const appointmentStay = async (ctx: Read, appointment: Appointment) => appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
+
+/** What a guest's line was about, for staff who read it: the villa and dates of the stay, or the service and its time. Null once it was deleted. */
+export async function aboutBooking(ctx: Read, about: MessageAbout) {
+	const stay = await jobStay(ctx, about), appointment = stay ? null : await jobAppointment(ctx, about);
+	if (stay) return { name: (await ctx.db.get(stay.propertyId))?.name ?? null, checkIn: stay.checkIn, checkOut: stay.checkOut };
+	return appointment && { name: appointment.serviceNameSnapshot, start: appointment.start };
+}
 
 /**
  * Who a message about an appointment is written to: the person on the calendar, else the stay's customer when

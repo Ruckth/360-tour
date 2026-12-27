@@ -1,11 +1,12 @@
-// A guest who writes STOP on WhatsApp, or presses WhatsApp's own stop button: no more booking updates there
-// (notifications). The chat keeps the message, the AI leaves it alone, and one short answer goes out.
+// What a guest's WhatsApp message means for our booking messages there (notifications). STOP, or WhatsApp's own stop
+// button: no more of them; the chat keeps the message, the AI leaves it alone, and one short answer goes out.
+// Anything else may be the answer to the last one.
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, maintenancePaused, type MutationCtx } from '../auth/model';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import { runtimeEnv } from '../lib/env';
-import { whatsappStop, whatsappStopSignal } from '../notifications/model';
+import { whatsappReply, whatsappStop, whatsappStopSignal } from '../notifications/model';
 import { whatsappAddressFields, whatsappText } from '../shared/richMessages';
 import { resolveWhatsAppAccount } from '../shared/socialAccounts';
 import { patchSessionAfterMessages } from './adminChatMetadata';
@@ -17,11 +18,20 @@ import { recordProviderMessages } from './deliveryStatus';
 /** Meta lets us answer freely for 24 hours after a guest's message; one delayed on the way may be older. */
 const ANSWER_WITHIN_MS = 23 * 60 * 60_000;
 
+function senderOf(event: InboundEvent) {
+  const phone = normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(event.recipient);
+  return { phone, ...(event.recipient === phone ? {} : { userId: event.recipient }) };
+}
+
+/** The booking message a guest's WhatsApp message comes after, if it may be an answer to it. `staff`: we asked for something only staff can use. */
+export async function replyFromGuest(ctx: MutationCtx, event: InboundEvent, now: number) {
+  return event.eventType !== 'message' || event.standby || !event.recipient ? null : await whatsappReply(ctx, senderOf(event), event.eventTimestamp ?? now);
+}
+
 /** Whether this message is a guest's STOP that the chat must not answer. Notes it, and sends the one answer. */
 export async function stopFromGuest(ctx: MutationCtx, event: InboundEvent, session: Doc<'conversations'> | null, now: number): Promise<boolean> {
   if (event.eventType !== 'message' || event.standby || event.attachments?.length || !event.recipient) return false;
-  const phone = normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(event.recipient);
-  const stop = await whatsappStop(ctx, { text: event.messageText, phone, ...(event.recipient === phone ? {} : { userId: event.recipient }), chatPhone: session?.visitorPhone }, now);
+  const stop = await whatsappStop(ctx, { text: event.messageText, ...senderOf(event), chatPhone: session?.visitorPhone }, now);
   if (!stop) return false;
   if (stop.reply && session && now - (event.eventTimestamp ?? now) < ANSWER_WITHIN_MS) {
     await ctx.scheduler.runAfter(0, internal.messaging.guestStop.answer, { sessionId: session._id, text: stop.reply });

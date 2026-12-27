@@ -18,6 +18,8 @@ export type Text = {
 	button?: TextButton;
 	/** About a set time: of no use once that has passed, so Meta stops trying after hours, not days. */
 	timed?: true;
+	/** What it asks the guest to write back, which staff need and the AI can't use. */
+	asks?: 'flight';
 	body: Worded;
 };
 
@@ -90,11 +92,11 @@ export const TEXTS = {
 		fr: 'Bonjour {{name}}, votre séjour à {{villa}} commence le {{check_in}}. Il reste {{amount_due}} à payer pour cette réservation. Le bouton ci-dessous ouvre la page de paiement. Si vous avez une question, répondez à ce message.',
 	}, { button: 'pay', timed: true }),
 	stay_trip: v1(joined(TRIP, CARD), { button: 'card', timed: true }),
-	stay_trip_ride: v1(joined(TRIP, FLIGHT.ride, CARD), { button: 'card', timed: true }),
-	stay_trip_pickup: v1(joined(TRIP, FLIGHT.pickup, CARD), { button: 'card', timed: true }),
+	stay_trip_ride: v1(joined(TRIP, FLIGHT.ride, CARD), { button: 'card', timed: true, asks: 'flight' }),
+	stay_trip_pickup: v1(joined(TRIP, FLIGHT.pickup, CARD), { button: 'card', timed: true, asks: 'flight' }),
 	stay_before: v1(joined(BEFORE, CARD), { button: 'card', timed: true }),
-	stay_before_ride: v1(joined(BEFORE, FLIGHT.ride, CARD), { button: 'card', timed: true }),
-	stay_before_pickup: v1(joined(BEFORE, FLIGHT.pickup, CARD), { button: 'card', timed: true }),
+	stay_before_ride: v1(joined(BEFORE, FLIGHT.ride, CARD), { button: 'card', timed: true, asks: 'flight' }),
+	stay_before_pickup: v1(joined(BEFORE, FLIGHT.pickup, CARD), { button: 'card', timed: true, asks: 'flight' }),
 	stay_arrive: v1({
 		en: 'Hello {{name}}, we are ready to welcome you at {{villa}}. Check-in is from {{check_in_time}} on {{check_in}}.\n\nAddress: {{address}}\nContact: {{contact}}\n\nIf you need help on the way, reply to this message.',
 		de: 'Hallo {{name}}, wir sind bereit, Sie in {{villa}} zu begrüßen. Check-in ist am {{check_in}} ab {{check_in_time}} Uhr.\n\nAdresse: {{address}}\nKontakt: {{contact}}\n\nWenn Sie unterwegs Hilfe brauchen, antworten Sie auf diese Nachricht.',
@@ -130,7 +132,7 @@ export const TEXTS = {
 		en: 'Hello {{name}}, your pick-up on {{day}} is booked: {{list}}. What is your flight number, and when do you land? Reply to this message, so your driver knows.',
 		de: 'Hallo {{name}}, Ihre Abholung am {{day}} ist gebucht: {{list}}. Wie ist Ihre Flugnummer, und wann landen Sie? Antworten Sie auf diese Nachricht, damit Ihr Fahrer Bescheid weiß.',
 		fr: 'Bonjour {{name}}, votre transfert du {{day}} est réservé : {{list}}. Quel est votre numéro de vol, et à quelle heure atterrissez-vous ? Répondez à ce message pour que votre chauffeur le sache.',
-	}),
+	}, { asks: 'flight' }),
 	appointment_remind: v1({
 		en: 'Hello {{name}}, this is a reminder of your booking on {{day}}: {{list}}.\n\nAddress: {{address}}\n\nIf you need to change something, reply to this message.',
 		de: 'Hallo {{name}}, zur Erinnerung an Ihre Buchung am {{day}}: {{list}}.\n\nAdresse: {{address}}\n\nWenn Sie etwas ändern möchten, antworten Sie auf diese Nachricht.',
@@ -145,7 +147,7 @@ export const TEXTS = {
 		en: 'Hello {{name}}, this is a reminder of your pick-up on {{day}}: {{list}}. What is your flight number, and when do you land? Reply to this message, so your driver knows.',
 		de: 'Hallo {{name}}, zur Erinnerung an Ihre Abholung am {{day}}: {{list}}. Wie ist Ihre Flugnummer, und wann landen Sie? Antworten Sie auf diese Nachricht, damit Ihr Fahrer Bescheid weiß.',
 		fr: 'Bonjour {{name}}, petit rappel de votre transfert du {{day}} : {{list}}. Quel est votre numéro de vol, et à quelle heure atterrissez-vous ? Répondez à ce message pour que votre chauffeur le sache.',
-	}, { timed: true }),
+	}, { timed: true, asks: 'flight' }),
 	appointment_moved: v1({
 		en: 'Hello {{name}}, your booking has changed. The new details for {{day}} are: {{list}}. If this does not suit you, reply to this message.',
 		de: 'Hallo {{name}}, Ihre Buchung wurde geändert. Die neuen Angaben für {{day}} sind: {{list}}. Wenn Ihnen das nicht passt, antworten Sie auf diese Nachricht.',
@@ -155,7 +157,7 @@ export const TEXTS = {
 		en: 'Hello {{name}}, your pick-up has changed. The new details for {{day}} are: {{list}}. What is your flight number, and when do you land? Reply to this message, so your driver knows.',
 		de: 'Hallo {{name}}, Ihre Abholung wurde geändert. Die neuen Angaben für {{day}} sind: {{list}}. Wie ist Ihre Flugnummer, und wann landen Sie? Antworten Sie auf diese Nachricht, damit Ihr Fahrer Bescheid weiß.',
 		fr: 'Bonjour {{name}}, votre transfert a été modifié. Voici les nouvelles informations pour le {{day}} : {{list}}. Quel est votre numéro de vol, et à quelle heure atterrissez-vous ? Répondez à ce message pour que votre chauffeur le sache.',
-	}),
+	}, { asks: 'flight' }),
 	appointment_dropped: v1({
 		en: 'Hello {{name}}, your booking on {{day}} is cancelled: {{list}}. If you did not expect this, or would like a new time, reply to this message.',
 		de: 'Hallo {{name}}, Ihre Buchung am {{day}} ist abgesagt: {{list}}. Wenn Sie das nicht erwartet haben oder eine neue Zeit möchten, antworten Sie auf diese Nachricht.',

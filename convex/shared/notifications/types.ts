@@ -185,6 +185,12 @@ export const timingRules = (config: NotificationConfig): TimingRules => ({ clock
 // ---------------------------------------------------------------------------------------------
 // Jobs: one per message, subject and date.
 
+/** On a guest's WhatsApp line: which message of ours it came after, sent when, about what, and whether that asked for their flight. The words of neither. */
+export const messageAbout = v.object({
+	message: messageId, at: v.number(), subjectType: v.union(v.literal('stay'), v.literal('appointment')), subjectId: v.string(), asked: v.optional(v.literal('flight')),
+});
+export type MessageAbout = Infer<typeof messageAbout>;
+
 export const jobState = v.union(
 	v.literal('due'), v.literal('trying'), v.literal('sent'), v.literal('unsure'), v.literal('failed'), v.literal('skipped'), v.literal('held'),
 );

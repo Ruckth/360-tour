@@ -21,7 +21,7 @@ import { refuse } from '../shared/refuse';
 import { openServiceItems } from '../shared/serviceChatContact';
 
 const BROWSER_HANDOFF_TTL_MS = 5 * 60 * 1000;
-import { whatsappReady, whatsappYes } from '../notifications/model';
+import { whatsappReady, whatsappYes, withFreshAbout } from '../notifications/model';
 
 const chatActionValidator = v.union(v.literal('booking'), v.literal('tour'), v.literal('none'));
 
@@ -396,7 +396,7 @@ export const getRecentMessages = internalQuery({
  handler: async (ctx, args) => {
   const limit = Math.min(100, Math.max(1, args.limit));
   const through = args.throughMessageId ? await ctx.db.get(args.throughMessageId) : null;
-  if (!through) return (await ctx.db.query('messages').withIndex('by_session', q => q.eq('sessionId', args.sessionId)).order('desc').take(limit)).reverse();
+  if (!through) return await withFreshAbout(ctx, (await ctx.db.query('messages').withIndex('by_session', q => q.eq('sessionId', args.sessionId)).order('desc').take(limit)).reverse());
   const [users, answers] = await Promise.all([
     ctx.db.query('messages').withIndex('by_sessionId_and_role', q => q.eq('sessionId', args.sessionId).eq('role', 'user').lte('_creationTime', through._creationTime)).order('desc').take(limit),
     ctx.db.query('messages').withIndex('by_sessionId_and_role', q => q.eq('sessionId', args.sessionId).eq('role', 'assistant')).order('desc').take(limit),
@@ -408,7 +408,7 @@ export const getRecentMessages = internalQuery({
   const ordered = anchors.flatMap(row => row.role === 'user'
     ? [row, ...answers.filter(answer => answer.replyToMessageId === row._id).reverse()]
     : [row]);
-  return ordered.slice(-limit);
+  return await withFreshAbout(ctx, ordered.slice(-limit));
  }
 });
 

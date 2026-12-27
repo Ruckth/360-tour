@@ -20,7 +20,7 @@ import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
 import { channelEnv } from '../lib/env';
 import { DELIVERY_UPDATE_BATCH, deliveryUpdates } from './deliveryStatus';
-import { stopFromGuest, stopSignals } from './guestStop';
+import { replyFromGuest, stopFromGuest, stopSignals } from './guestStop';
 
 async function resolveOrCreateSocialSession(
   ctx: MutationCtx,
@@ -139,7 +139,11 @@ export const accept = internalMutation({
       const sessionId = recordable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
       // STOP ends booking updates on WhatsApp. It has its own answer, whoever has the chat: the AI and staff have nothing to do.
       const stopped = channel === 'whatsapp' && !!sessionId && await stopFromGuest(ctx, event, await ctx.db.get(sessionId), now);
-      const usable = answerable && !stopped;
+      // A sticker in an ongoing chat (or a 👍 opening one) is kept in the transcript without opening or reopening it.
+      const ack = stopped || (!!sessionId && stickerOnly(event) && (likeOnly(event) || !!(await ctx.db.get(sessionId))?.latestGuestMessageId));
+      // We asked for their flight in a booking message: the answer is for staff, who know the question.
+      const reply = channel === 'whatsapp' && sessionId && content && !ack ? await replyFromGuest(ctx, event, now) : null;
+      const usable = answerable && !stopped && !reply?.staff;
       let userMessageId;
       const explicitCallback =
         (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&
@@ -147,11 +151,9 @@ export const accept = internalMutation({
         parseLineIntentFromPostback(event.postbackData) === 'contact';
       if (sessionId && content) {
         const timestamp = event.eventTimestamp ?? now;
-        // A sticker in an ongoing chat (or a 👍 opening one) is kept in the transcript without opening or reopening it.
-        const ack = stopped || (stickerOnly(event) && (likeOnly(event) || !!(await ctx.db.get(sessionId))?.latestGuestMessageId));
         userMessageId = ack
           ? await recordGuestAcknowledgement(ctx, sessionId, content, timestamp)
-          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention');
+          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention', reply?.about);
       }
       // P1-4: a plain text line waits out the quiet window so a quick burst becomes one turn.
       const quiet = usable ? quietDelay(event) : 0;

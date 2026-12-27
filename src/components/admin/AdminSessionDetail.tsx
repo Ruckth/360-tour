@@ -3,6 +3,7 @@ import { ClosedWindowReply } from "./ClosedWindowReply";
 import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";
 import { InsertedNote, InsertFlash, ReplyInsertMenu, useReplyInsert } from "./share/ReplyInsertMenu";
 import { adminReplyCounterText, MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
+import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import { buildContactEmailDraftHref } from "@/lib/contact-links";
 import Link from "@/platform/link";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -51,10 +52,17 @@ import { sourceLabel } from "@/components/admin/labels";
 import { TONES, type Tone } from "@/components/admin/status-tones";
 import { ChatCustomer } from "@/components/admin/customers/ChatCustomer";
 import type { SendingReply } from "@/components/admin/useAdminReplyComposer";
+import { formatDateRange, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 export function chronologicalTranscriptMessages<T>(newestFirst: readonly T[]): T[] {
   return [...newestFirst].reverse();
+}
+
+/** Which booking message of ours a guest's line came after, so staff know what they answer. */
+function afterOurMessage({ message, at, asked, booking }: NonNullable<AdminMessage["about"]>) {
+  const about = booking && [booking.name, "checkIn" in booking ? formatDateRange(booking.checkIn, booking.checkOut) : staffDateTime(booking.start)].filter(Boolean).join(", ");
+  return `After our message “${MESSAGE_NAMES[message]}” (${staffDateTime(at)})${about ? ` for ${about}` : ""}.${asked ? " We asked for their flight." : ""}`;
 }
 
 /** Whether the transcript already shows this reply: a staff message with its text, newer than what was on screen at Send. */
@@ -515,6 +523,7 @@ export function AdminSessionDetail({
                     >
                       {formatDateTime(message.timestamp)}
                     </ChatBubbleTimestamp>
+                    {message.about ? <p className="mt-1 text-xs text-muted-foreground">{afterOurMessage(message.about)}</p> : null}
                     {author === "ai" ? messageFooter?.(message) : null}
                     {fromGuest && message._id === escalatedGuestId && onAddBusinessFact ? (
                       <button

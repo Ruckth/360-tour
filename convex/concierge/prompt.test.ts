@@ -93,3 +93,18 @@ it('keeps everything before THIS CONVERSATION the same for every guest of a chan
   expect(firstEnd).toContain('Guest name: Anna'); expect(firstEnd).toContain('Today is 2026-11-13');
   expect(secondEnd).toContain('Guest name: Somchai'); expect(secondEnd).toContain('Today is 2026-11-14');
 });
+
+it('names the booking message a guest writes back to, and only then', async () => {
+  const t = createHarness(convexTest);
+  await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  const properties = await t.run(ctx => ctx.db.query('properties').take(10));
+  const settings = await t.query(internal.settings.settings.effective, {});
+  const session = (await t.run(ctx => ctx.db.query('conversations').take(1)))[0];
+  const now = Date.UTC(2026, 10, 13, 1), line = { role: 'user' as const, content: 'Can we come earlier?' };
+  const about = { message: 'arrive' as const, at: now - 60_000, subjectType: 'stay' as const, subjectId: 'private-id' };
+  const system = (history: Parameters<typeof buildPrompt>[4]) => String(buildPrompt({ userMessage: 'And a pool?', channel: 'whatsapp' }, { ...session, channel: 'whatsapp' }, properties, settings, history, now)[0].content);
+  const [plain, noted] = [system([line]), system([{ ...line, about }, { role: 'user', content: 'And a pool?' }])];
+  expect(plain).not.toContain('booking message "');
+  expect(noted).toContain('\n- We sent this guest our booking message "Arrival day" on WhatsApp in the last two days.');
+  expect(noted).not.toContain('private-id');
+});

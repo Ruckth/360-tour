@@ -8,6 +8,8 @@ import { handoffAcceptedReply, staffReplyHoursFor } from '../shared/handoffCopy'
 import { chatMoney } from '../shared/conciergeCopy';
 import { satangToBaht } from '../shared/money';
 import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, guestPolicyFrom } from '../shared/guestPolicy';
+import { MESSAGE_NAMES } from '../shared/notifications/names';
+import type { MessageAbout } from '../shared/notifications/types';
 function normalizeSiteUrl(siteUrl?: string) {
 	const trimmed = siteUrl?.trim().replace(/\/+$/, '');
 	if (!trimmed) return undefined;
@@ -171,7 +173,7 @@ function villaFacts(villa: Doc<'properties'>) {
 const USUAL_REPLY_WORDS = 45;
 
 export type PromptInput = { userMessage: string; locale?: string; siteUrl?: string; propertySlug?: string; channel?: Doc<'conversations'>['channel']; burstText?: string };
-export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, properties: Doc<'properties'>[], settings: EffectiveSettings, recentHistory: Array<{role: 'user' | 'assistant'; content: string}>, now: number): ChatMessage[] {
+export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, properties: Doc<'properties'>[], settings: EffectiveSettings, recentHistory: Array<{role: 'user' | 'assistant'; content: string; about?: MessageAbout}>, now: number): ChatMessage[] {
  // The same facts the Terms and booking summary show (shared/guestPolicy).
  const policy = guestPolicyFrom(settings);
  // 'demo' (the default) keeps the demonstration framing; 'live' is the owner's launch switch (W11).
@@ -186,6 +188,7 @@ export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, p
  const currentProperty = properties.find(p => p.slug === (input.propertySlug ?? session.propertySlug));
  const channel = input.channel ?? session.channel;
  const isMessaging = channel !== 'web';
+ const ours = [...recentHistory].reverse().find(line => line.about)?.about;
 	// Everything up to THIS CONVERSATION is the same for every guest of a channel, so the provider can reuse it
 	// between requests. Keep per-guest and per-day details below that line.
 	const systemPrompt = `${live
@@ -257,7 +260,8 @@ THIS CONVERSATION:
 - ${currentProperty ? `The guest is currently viewing: ${currentProperty.name} (${currentProperty.slug})` : 'The guest is browsing all properties.'}
 - Reply in guest locale ${input.locale ?? "detected from the latest message"}; explicit menu locale takes precedence for translated menus.
 - Staff sentence for [[NEEDS_STAFF]]: "${handoffAcceptedReply('en', staffReplyHoursFor(properties, session.propertySlug))}"${input.burstText ? `
-- The guest sent several quick messages in a row. Answer every guest message since your last reply together in one coherent reply, not only the latest one.` : ''}${bookingStateGuidance(session, properties, settings.bookingRules.chatQuoteValidityMinutes, now, isMessaging)}`;
+- The guest sent several quick messages in a row. Answer every guest message since your last reply together in one coherent reply, not only the latest one.` : ''}${ours ? `
+- We sent this guest our booking message "${MESSAGE_NAMES[ours.message]}" on WhatsApp in the last two days. What they write may be about it.` : ''}${bookingStateGuidance(session, properties, settings.bookingRules.chatQuoteValidityMinutes, now, isMessaging)}`;
 
 	const apiMessages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
 

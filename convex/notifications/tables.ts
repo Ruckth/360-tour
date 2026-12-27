@@ -120,6 +120,8 @@ export const notificationsTables = {
 		/** How WhatsApp names this guest, from a receipt: its own id, and the number as it writes it. A later STOP may come under either. */
 		userId: v.optional(v.string()),
 		waId: v.optional(v.string()),
+		/** When the guest first wrote back after it. */
+		repliedAt: v.optional(v.number()),
 		createdAt: v.number(),
 	})
 		.index('by_jobId', ['jobId'])
