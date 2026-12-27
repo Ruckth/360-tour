@@ -186,7 +186,8 @@ describe('before payment', () => {
         await s.pay(orderId);
         const settled = (await s.view(orderId)).totals, [paper] = await papers(s, orderId);
         const label = `${packageVatTiming} ${packageSplit} ${index}`;
-        expect(open, label).toEqual(settled);
+        // `vatBase` is on a paid bill only.
+        expect({ ...open, vatBase: paper.totals.vatBase }, label).toEqual(settled);
         expect(open.vatUnknown, label).toBeUndefined();
         expect(shown, label).toMatchObject({ state: 'order', vat: settled.vat });
         expect(asked.totals, label).toEqual(paper.totals);

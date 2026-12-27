@@ -161,8 +161,8 @@ export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLi
 	const vatExempt = lines.reduce((sum, line) => sum + lineExemptTotal(line, draft), 0);
 	// The VAT of a package session used here is on money paid earlier: it is no part of this total (its paper and the reports say it).
 	const vat = order.vatVersion === 2
-		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.coverage ? 0 : line.saleSnapshot?.vatBase ?? draftVatBase(line, draft) })) }).vat
-		: draft ? includedVat(lines.reduce((base, line) => base + draftVatBase(line, draft), 0)) : totals.vat;
+		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.coverage ? 0 : line.saleSnapshot?.vatBase ?? draftVatBase(line, draft) })) })
+		: draft ? { vat: includedVat(lines.reduce((base, line) => base + draftVatBase(line, draft), 0)) } : null;
 	const vatUnknown = lines.some(line => draft?.packages.get(line._id) === null);
 	const vatLater = lines.some(line => vatComesLater(line.saleSnapshot) || !!draft?.packages.get(line._id)?.later);
 	return {
@@ -171,7 +171,7 @@ export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLi
 		...(vatExempt ? { vatExempt } : {}),
 		...(vatUnknown ? { vatUnknown: true as const } : {}),
 		...(vatLater ? { vatLater: true as const } : {}),
-		vat,
+		...vat,
 	};
 }
 
