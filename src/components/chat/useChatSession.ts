@@ -167,12 +167,17 @@ export function useChatSession(props: ChatExperienceProps) {
     window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, closeChat]);
   const lastLength = useRef(0);
+  const movedTo = useRef<number>(undefined);
   useEffect(() => {
     if (messages.length === lastLength.current) return;
-    // What the guest just asked always comes into view, wherever they were reading.
-    const follow = lastLength.current === 0 || isTranscriptNearEnd() || messages.slice(lastLength.current).some(message => message.role === 'user');
+    const transcript = chatMessagesRef.current;
+    // What the guest just asked always comes into view, wherever they were reading. So does the answer while they are
+    // still where their question put them: it can be there before the browser tells of that move.
+    const follow = lastLength.current === 0 || isTranscriptNearEnd() || transcript?.scrollTop === movedTo.current || messages.slice(lastLength.current).some(message => message.role === 'user');
     lastLength.current = messages.length;
-    if (follow && chatMessagesRef.current) followTranscript(chatMessagesRef.current);
+    if (!follow || !transcript) return;
+    followTranscript(transcript);
+    movedTo.current = transcript.scrollTop;
   }, [messages, chatMessagesRef, isTranscriptNearEnd]);
   async function saveContact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
