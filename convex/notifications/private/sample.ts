@@ -4,7 +4,7 @@ import { getEffectiveSettings } from '../../settings/model';
 import { addDaysIso } from '../../shared/dates';
 import { guestPolicyFrom } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { APPOINTMENT_MESSAGES, type AppointmentMessage, type StayMessage } from '../../shared/notifications/types';
+import { APPOINTMENT_MESSAGES, STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../../shared/notifications/types';
 import { resortDateTime, resortTodayIso } from '../../shared/time';
 import { writeEmail } from './apps/email';
 import { appointmentContent } from './appointmentContent';
@@ -51,4 +51,20 @@ export async function sampleEmail(ctx: QueryCtx, message: StayMessage | Appointm
 		content = await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
 	}
 	return await writeEmail(ctx, to, { ...content, subject: `[Test] ${content.subject}` });
+}
+
+/** What one message would say, in one language, with invented data: its words only, for the settings screen. Null without a villa or service to show. */
+export async function previewContent(ctx: QueryCtx, message: StayMessage | AppointmentMessage, locale: MessageLanguage, now = Date.now()) {
+	let content;
+	if ((STAY_MESSAGES as readonly string[]).includes(message)) {
+		const subject = await sampleStay(ctx, locale, now);
+		content = subject && await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
+	} else {
+		const sample = await sampleAppointment(ctx, locale, now);
+		content = sample && await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now });
+	}
+	if (!content) return null;
+	const { subject, title, blocks } = content;
+	// Links of a sample open nothing, so only their words are sent.
+	return { subject, title, blocks: blocks.map((block) => block.type === 'button' ? { type: 'button' as const, label: block.label } : block) };
 }

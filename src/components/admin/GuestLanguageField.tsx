@@ -15,7 +15,7 @@ export function GuestLanguageField({ id, value, onChange, noticed, emails, disab
   value: MessageLanguage | undefined;
   onChange: (language: MessageLanguage) => void;
   noticed?: MessageLanguage;
-  /** Stays only: appointments send the guest no email yet. */
+  /** Says that emails to the guest use it. Set by the stay forms; appointment messages use it too, once the owner starts them. */
   emails?: boolean;
   disabled?: boolean;
 }) {

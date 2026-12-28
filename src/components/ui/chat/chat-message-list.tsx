@@ -6,13 +6,29 @@ import { cn } from "@/lib/utils";
 
 export const ChatMessageList = React.forwardRef<
   HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & { contentKey?: string | number }
->(({ className, children, contentKey, onScroll, ...props }, forwardedRef) => {
+  React.HTMLAttributes<HTMLDivElement> & {
+    contentKey?: string | number;
+    /** How many messages in it are the guest's own. */
+    asked?: number;
+  }
+>(({ className, children, contentKey, asked = 0, onScroll, ...props }, forwardedRef) => {
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = React.useState(true);
   const pinnedRef = React.useRef(true);
+  const askedRef = React.useRef(asked);
+  // Where the guest was last known to be, and how far they have read on by themselves since their newest question.
+  const placedRef = React.useRef(0);
+  const readToRef = React.useRef(0);
 
   React.useImperativeHandle(forwardedRef, () => scrollRef.current!);
+
+  const follow = React.useCallback(() => {
+    const node = scrollRef.current;
+    if (!node || !pinnedRef.current) return;
+    followTranscript(node, readToRef.current);
+    placedRef.current = node.scrollTop;
+    if (readToRef.current) readToRef.current = node.scrollTop;
+  }, []);
 
   const scrollToBottom = React.useCallback(() => {
     const node = scrollRef.current;
@@ -23,19 +39,20 @@ export const ChatMessageList = React.forwardRef<
   }, []);
 
   React.useLayoutEffect(() => {
-    const node = scrollRef.current;
-    if (node && pinnedRef.current) followTranscript(node);
-  }, [contentKey]);
+    // What the guest just asked always comes into view, wherever they were reading, and its answer after it.
+    if (asked > askedRef.current) pinnedRef.current = true;
+    if (asked !== askedRef.current) readToRef.current = 0;
+    askedRef.current = asked;
+    follow();
+  }, [contentKey, asked, follow]);
 
   React.useEffect(() => {
     const node = scrollRef.current;
     if (!node || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      if (pinnedRef.current) followTranscript(node);
-    });
+    const observer = new ResizeObserver(follow);
     observer.observe(node.firstElementChild ?? node);
     return () => observer.disconnect();
-  }, []);
+  }, [follow]);
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -46,7 +63,12 @@ export const ChatMessageList = React.forwardRef<
           const node = event.currentTarget;
           const nextAtBottom =
             node.scrollHeight - node.scrollTop - node.clientHeight < 96;
-          pinnedRef.current = nextAtBottom;
+          // Still where they were, the guest didn't scroll: the browser tells of our own moves late, when more may
+          // have come below already.
+          if (node.scrollTop !== placedRef.current) {
+            pinnedRef.current = nextAtBottom;
+            placedRef.current = readToRef.current = node.scrollTop;
+          }
           setAtBottom(nextAtBottom);
           onScroll?.(event);
         }}

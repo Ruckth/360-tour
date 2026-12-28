@@ -96,7 +96,7 @@ function useSetupChecklist(): { items: Item[]; loading: boolean } {
       label: "Email sending set up",
       done: facts.email,
       detail: "Set RESEND_API_KEY and EMAIL_FROM in Convex.",
-      href: "/admin/settings?tab=email",
+      href: "/admin/settings?tab=notifications",
       linkLabel: "Email settings",
       testEmail: true,
     },

@@ -87,7 +87,9 @@ export const failed = adminQuery({
 		if (!await canAccessResortDesk(ctx, 'bookings')) return [];
 		const rows = await ctx.db.query('guestEmailDeliveries').withIndex('by_state_and_nextAt', (q) => q.eq('state', 'failed')).order('desc').take(FAILED_LIMIT);
 		const reach = reachReader(ctx, ctx.operationsAccess);
-		return await Promise.all(rows.map(async (row) => {
+		// A message staff already told the guest about themselves is not offered again.
+		const jobs = await Promise.all(rows.map((row) => row.jobId ? ctx.db.get(row.jobId) : null));
+		return await Promise.all(rows.filter((_, i) => !jobs[i]?.contacted).map(async (row) => {
 			const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
 			const booking = bookingId ? await ctx.db.get(bookingId) : null;
 			// A message about appointments: the same contact rules, on the appointment.
@@ -95,7 +97,7 @@ export const failed = adminQuery({
 			const subject = booking ?? (appointmentId ? await ctx.db.get(appointmentId) : null);
 			const lastResend = [...row.audit].reverse().find((entry) => entry.action === 'resend');
 			return {
-				id: row._id, kind: row.kind, message: row.message ?? null, bookingId, guestName: subject?.guestName ?? null, checkIn: booking?.checkIn ?? null,
+				id: row._id, kind: row.kind, message: row.message ?? null, sourceId: row.sourceId, bookingId, guestName: subject?.guestName ?? null, checkIn: booking?.checkIn ?? null,
 				recipient: await (subject ? reach.guestContact(subject) : reach.billContact(undefined)) ? row.recipient : 'the guest', issue: issueText(row.issue) ?? 'The email did not go out.', attempts: row.attempts, endedAt: row.nextAt,
 				// False when a resend would be refused now (booking deleted, cancelled, or its address changed).
 				canResend: await resendBlocker(ctx, row) === null,

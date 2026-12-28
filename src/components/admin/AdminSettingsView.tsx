@@ -18,6 +18,7 @@ import { WebsiteSettings } from "./WebsiteSettings";
 import { BranchesSettings } from "./branch/BranchesSettings";
 import { ChannelsPanel } from "./AdminChannelsPanel";
 import { SettingsForm } from "./AdminSettingsForm";
+import { NotificationsTab } from "./notifications/NotificationsTab";
 import { PanelSpinner } from "./AdminSettingsPanel";
 
 const TABS = ADMIN_SETTINGS_TABS;
@@ -41,7 +42,7 @@ export function AdminSettingsView() {
         Number(b.id === "branches") - Number(a.id === "branches"),
     )
     .filter(({ id }) => !isOwnerOnlySettingsTab(id) || access.capabilities.manageTeam);
-  // The tab lives in the URL (?tab=email) so the setup checklist can link straight to it.
+  // The tab lives in the URL (?tab=notifications) so the setup checklist can link straight to it.
   const requested = adminSettingsTab(searchParams.get("tab"));
   const tab: Tab = tabs.some(({ id }) => id === requested) ? requested : "business";
   const [dirty, setDirty] = useState(false);
@@ -103,7 +104,7 @@ export function AdminSettingsView() {
         ) : tab === "ai" ? (
           <SettingsForm key={tab} section="ai" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
         ) : (
-          <SettingsForm key={tab} section="email" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
+          <NotificationsTab settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
         )}
       </div>
 

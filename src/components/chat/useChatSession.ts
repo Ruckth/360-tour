@@ -23,7 +23,6 @@ import { useChatViewport } from './session/useChatViewport';
 import { useChatHandoff } from './session/useChatHandoff';
 import { useChatSuggestions } from './session/useChatSuggestions';
 import { useHoldingReply } from './session/useHoldingReply';
-import { followTranscript } from '@/lib/chat/transcript-scroll';
 
 export type ChatExperienceProps = {
   mode: 'page' | 'overlay'; propertySlug?: string; propertyName?: string; contactEmail: string; whatsappNumber: string;
@@ -91,7 +90,6 @@ export function useChatSession(props: ChatExperienceProps) {
   const { suggestions, visibleSuggestions } = useChatSuggestions(guest.credentials?.sessionId ?? null, activePropertySlug, latestExchange);
   const handoff = useChatHandoff(mode, hydrated, guest.ensureSession);
   const viewport = useChatViewport(mode, open, mounted);
-  const { chatMessagesRef, isTranscriptNearEnd } = viewport;
   const sessionKey = guest.credentials?.sessionId;
   const activeSession = useRef(sessionKey);
   useEffect(() => { activeSession.current = sessionKey; }, [sessionKey]);
@@ -166,14 +164,6 @@ export function useChatSession(props: ChatExperienceProps) {
     };
     window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, closeChat]);
-  const lastLength = useRef(0);
-  useEffect(() => {
-    if (messages.length === lastLength.current) return;
-    // What the guest just asked always comes into view, wherever they were reading.
-    const follow = lastLength.current === 0 || isTranscriptNearEnd() || messages.slice(lastLength.current).some(message => message.role === 'user');
-    lastLength.current = messages.length;
-    if (follow && chatMessagesRef.current) followTranscript(chatMessagesRef.current);
-  }, [messages, chatMessagesRef, isTranscriptNearEnd]);
   async function saveContact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const contactHandle = selectedContactHandle(contactForm).trim();

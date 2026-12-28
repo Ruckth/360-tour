@@ -42,7 +42,7 @@ export function chatLanguage(chat: { words: string; path?: string; browserLangua
 	return ENGLISH.test(chat.words) ? undefined : browserLocale(chat.browserLanguage);
 }
 
-/** The language the new booking messages are written in: chosen, else noticed, else English. Nothing sends them yet. */
+/** The language the booking messages are written in: chosen, else noticed, else English. */
 export function messageLocale(record: { guestLocale?: MessageLanguage; noticedLocale?: MessageLanguage }): MessageLanguage {
 	return record.guestLocale ?? record.noticedLocale ?? 'en';
 }

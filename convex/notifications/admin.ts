@@ -13,14 +13,14 @@ import { seenOnArg } from '../shared/customerToday';
 import { guestPolicyFrom } from '../shared/guestPolicy';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { fromResortClock } from '../shared/notifications/clock';
-import { APPOINTMENT_MESSAGES, STAY_MESSAGES, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
+import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
 import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, settingsRow, stillRight, STUCK, subjectJobs } from './model';
-import { appointmentComing, upcomingAppointments } from './private/appointmentViews';
+import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
 import { safely } from './private/safely';
-import { sampleEmail } from './private/sample';
+import { previewContent, sampleEmail } from './private/sample';
 import { goesAt } from './private/subjects';
 import { isLeftOut, isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
@@ -30,7 +30,12 @@ import { isLeftOut, isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyB
  */
 const AHEAD_DAYS = 7;
 const MAX_PAGE = 50;
-const LISTED = 100;
+/** A list of the desk. Each row costs some ten index ranges, and one call may read 4,096. */
+const LISTED = 50;
+/** How far the contact list looks past jobs whose booking was cancelled or moved since. */
+const SCANNED = 150;
+/** Longer than a booking is made ahead: an older one has left the list, however long its message was of use. */
+const CONTACT_REACH_MS = 2 * 365 * DAY_MS;
 const phase = v.union(v.literal('arrival'), v.literal('departure'));
 type Staff = Parameters<typeof reachReader>[1];
 
@@ -48,13 +53,19 @@ async function comingRows(ctx: QueryCtx, about: Phase, stay: Doc<'bookings'>, gi
 	return coming.filter((row) => row !== null);
 }
 
-/** Who gets what in the next 7 days, a page of stays at a time: those that arrive, or those that leave. Works before Start too, as a preview. */
+/**
+ * Who gets what in the next 7 days, a page of stays at a time: those that arrive, or those that leave. Works
+ * before Start too, as a preview. `draft`: the same with settings not saved yet, so the screen can say who a change touches.
+ */
 export const upcoming = adminQuery({
-	args: { about: v.union(...phase.members, v.literal('appointment')), paginationOpts: paginationOptsValidator, ...seenOnArg },
-	handler: async (ctx, { about, paginationOpts }) => {
+	args: { about: v.union(...phase.members, v.literal('appointment')), paginationOpts: paginationOptsValidator, draft: v.optional(sentNotificationConfig), ...seenOnArg },
+	handler: async (ctx, { about, paginationOpts, draft }) => {
 		const none = { page: [], isDone: true, continueCursor: '' };
-		if (!await canAccessResortDesk(ctx, 'bookings')) return none;
-		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site);
+		if (!await canAccessResortDesk(ctx, 'bookings') || draft && configProblem(draft)) return none;
+		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), saved = await readConfig(ctx, row, site);
+		// The draft as it would be saved now: a time that changes counts from this moment.
+		let fresh = 0;
+		const config = draft ? withTimeIds(draft, saved, () => `draft${fresh++}`, now) : saved;
 		const paging = { ...paginationOpts, numItems: Math.min(paginationOpts.numItems, MAX_PAGE) };
 		if (about === 'appointment') return await upcomingAppointments(ctx, { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : now }, paging, now, now + AHEAD_DAYS * DAY_MS);
 		const dates = phaseDates(about, config, resortTodayIso(now), AHEAD_DAYS);
@@ -62,7 +73,7 @@ export const upcoming = adminQuery({
 		const page = await phaseStays(ctx, about, dates).paginate(paging);
 		const given = { config, policy: guestPolicyFrom(site), since: row?.on ? row.since : now, booked: await recentlyBooked(ctx, about, now) };
 		const stays = await Promise.all(page.page.map(async (stay) => ({
-			bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
+			bookingId: stay._id, person: String(stay.customerId ?? stay._id), guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
 			/** null: something on this stay is broken, and its timed messages don't go either. */
 			messages: await safely('notification_stay_failed', stay._id, () => comingRows(ctx, about, stay, given, now + AHEAD_DAYS * DAY_MS)),
 		})));
@@ -122,7 +133,7 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 		if (!appointment) return null;
 		const open = await reach.guestContact(appointment);
 		return {
-			...jobView(job), last: job.last ?? null, appointmentId: appointment._id, bookingId: appointment.bookingId ?? null, guestName: appointment.guestName,
+			...jobView(job), last: job.last ?? null, person: await guestKey(ctx, appointment), appointmentId: appointment._id, bookingId: appointment.bookingId ?? null, guestName: appointment.guestName,
 			appointments: listed.map((item) => ({ appointmentId: item.id, service: item.appointment.serviceNameSnapshot, start: item.at })),
 			phone: open ? appointment.guestPhone || null : null, email: open ? appointment.guestEmail ?? null : null,
 		};
@@ -131,7 +142,7 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 	if (!stay) return null;
 	const open = await reach.guestContact(stay);
 	return {
-		...jobView(job), last: job.last ?? null, bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
+		...jobView(job), last: job.last ?? null, person: String(stay.customerId ?? stay._id), bookingId: stay._id, guestName: stay.guestName, checkIn: stay.checkIn, checkOut: stay.checkOut,
 		phone: open ? stay.guestPhone || null : null, email: open ? stay.guestEmail ?? null : null,
 	};
 }
@@ -139,22 +150,33 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 /**
  * Guests no app reached, whom staff should contact, soonest first; messages that are stuck on something broken,
  * which the engine still tries; and messages held by a pause. `more`: there are others behind those of a list.
+ * `heldOnly` reads that last list alone and leaves the others empty.
  */
 export const problems = adminQuery({
-	args: seenOnArg,
-	handler: async (ctx) => {
+	args: { ...seenOnArg, heldOnly: v.optional(v.boolean()) },
+	handler: async (ctx, { heldOnly }) => {
 		const more = { failed: false, stuck: false, held: false };
 		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], stuck: [], held: [], more, paused: false };
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
-		const ended = (state: 'failed' | 'held') => jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', state).gt('nextAt', Date.now()));
-		const list = async (kind: keyof typeof more, found: Job[], shown: (job: Job) => boolean = () => true) => {
-			more[kind] = found.length > LISTED;
-			return (await Promise.all(found.slice(0, LISTED).filter(shown).map((job) => safely('notification_job_failed', job._id, () => problemView(ctx, reach, job))))).filter((view) => view !== null);
+		const now = Date.now();
+		/** The first `LISTED` there is still something to show for, among at most `most` of those found. */
+		const list = async (kind: keyof typeof more, found: Job[], most = LISTED, shown: (job: Job) => boolean = () => true) => {
+			const views = [];
+			let looked = 0;
+			for (; looked < Math.min(found.length, most) && views.length < LISTED; looked++) {
+				const job = found[looked]!;
+				const view = shown(job) ? await safely('notification_job_failed', job._id, () => problemView(ctx, reach, job)) : null;
+				if (view) views.push(view);
+			}
+			more[kind] = looked < found.length;
+			return views;
 		};
-		const failed = await list('failed', await ended('failed').take(LISTED + 1), (job) => job.contactAt !== undefined);
-		const stuck = await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), isStuck);
-		const held = await list('held', await ended('held').take(LISTED + 1));
-		return { failed: failed.sort((a, b) => a.contactAt! - b.contactAt!), stuck, held, more, paused: row?.paused !== undefined };
+		// A job whose time in the list is over is passed by in the query, so it takes no place.
+		const failed = heldOnly ? [] : await list('failed', await jobs.withIndex('by_state_and_contacted_and_contactAt', (q) => q.eq('state', 'failed').eq('contacted', undefined).gt('contactAt', now - CONTACT_REACH_MS))
+			.filter((q) => q.gt(q.field('nextAt'), now)).take(SCANNED + 1), SCANNED);
+		const stuck = heldOnly ? [] : await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), LISTED, isStuck);
+		const held = await list('held', await jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', 'held').gt('nextAt', now)).take(LISTED + 1));
+		return { failed, stuck, held, more, paused: row?.paused !== undefined };
 	},
 });
 
@@ -201,11 +223,18 @@ export const decideHeld = adminMutation({
 	},
 });
 
+const anyMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
+
+/** One message as it would read, in one language, with an invented guest: no guest's data. */
+export const preview = adminQuery({
+	args: { message: anyMessage, locale: messageLanguage },
+	handler: async (ctx, { message, locale }) => await previewContent(ctx, message as StayMessage | AppointmentMessage, locale),
+});
+
 const TESTS_A_MINUTE = 5;
-const testMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
 
 export const prepareTest = internalMutation({
-	args: { message: testMessage, locale: messageLanguage, to: v.string() },
+	args: { message: anyMessage, locale: messageLanguage, to: v.string() },
 	returns: v.union(v.null(), v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string(), text: v.string(), replyTo: v.optional(v.string()) })),
 	handler: async (ctx, { message, locale, to }) => {
 		await enforceRateLimit(ctx, `notification-test:${to}`, TESTS_A_MINUTE, 60_000);
@@ -215,7 +244,7 @@ export const prepareTest = internalMutation({
 
 /** Sends the signed-in person a sample of one message, to their own email only. */
 export const sendTest = adminAction({
-	args: { message: testMessage, locale: v.optional(messageLanguage) },
+	args: { message: anyMessage, locale: v.optional(messageLanguage) },
 	returns: v.object({ ok: v.boolean(), code: v.union(v.null(), v.literal('not_set_up'), v.literal('not_sent')) }),
 	handler: async (ctx, { message, locale }): Promise<{ ok: boolean; code: 'not_set_up' | 'not_sent' | null }> => {
 		const envelope = await ctx.runMutation(internal.notifications.admin.prepareTest, { message, locale: locale ?? 'en', to: ctx.admin.email });

@@ -51,7 +51,7 @@ export type Mail = { at: number; to: string; subject: string; text: string; html
 type Provider = 'accept' | 'refuse' | 'busy' | 'lose';
 
 /** `row`: the owner's settings; none at all when left out. */
-export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationTime'>>) {
+export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationTime'>>, { limits = false } = {}) {
 	const all: Mail[] = [], taken = new Map<string, string>();
 	/** `takes`: each request it took, also one it took before, whose answer was lost. */
 	const provider = { does: 'accept' as Provider, takes: [] as { mail: Mail; again: boolean }[] };
@@ -68,7 +68,8 @@ export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationT
 		if (provider.does === 'lose') throw new TypeError('fetch failed');
 		return answer(200, { id });
 	}));
-	const t = convexTest(schema, modules);
+	/** `limits`: what one call may read, as Convex has it. */
+	const t = limits ? convexTest({ schema, modules, transactionLimits: true }) : convexTest(schema, modules);
 	const admin = await asTestOwner(t, { email: 'desk@example.com', emailVerified: true, tokenIdentifier: 'issuer|desk' });
 	await t.run(async (ctx) => {
 		await seedTestBranch(ctx);

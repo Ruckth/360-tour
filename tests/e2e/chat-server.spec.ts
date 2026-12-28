@@ -25,7 +25,19 @@ test.describe('durable web chat on an isolated local backend', () => {
     await page.locator('[data-testid="chat-messages"]').evaluateAll(nodes => { for (const node of nodes) node.scrollTop = 0; });
     expect(before).toContain('What time is check-in?');
   });
-  test('shows a tapped answer from its start on a phone', async ({ page }) => {
+  // On a slow phone the next answer can be there before the page is done with the last scroll or the keyboard.
+  for (const slow of [false, true]) test(`shows a tapped answer from its start on a phone${slow ? ', also a slow one' : ''}`, async ({ page }) => {
+    if (slow) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    if (slow) await page.addInitScript(() => {
+      const told = new WeakSet<Event>();
+      document.addEventListener('scroll', event => {
+        if (told.has(event) || !(event.target instanceof HTMLElement)) return;
+        event.stopImmediatePropagation();
+        const again = new Event('scroll'), { target } = event;
+        told.add(again);
+        setTimeout(() => target.dispatchEvent(again), 1500);
+      }, true);
+    });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/en/chat');
     const messages = page.getByTestId('chat-messages');
