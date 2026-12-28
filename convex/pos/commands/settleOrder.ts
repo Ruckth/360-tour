@@ -18,6 +18,7 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { fundedAmounts } from '../private/creditSpend';
 import { writeOrderPayment } from '../private/finalizeOrderPayment';
+import { vatComesLater } from '../private/orderLifecycle';
 
 /**
  * The verified legs, customer review and date all come from the durable attempt. `notifyGuest` is the
@@ -78,7 +79,7 @@ export const settlePaymentAttempt = staffMutation({
     // The tick taken now (a sale with nothing to collect), else the one stored when a part was armed.
     const stockReview = reviewed ?? attempt.stockReview;
     const result = await writeOrderPayment(ctx, order, cart, sale.payments, ctx.staff, {
-      key: attempt.key, now, effectiveAt, notifyGuest: args.notifyGuest ?? attempt.notifyGuest, paidShares: sale.snapshots.map(snapshot => snapshot.paidShare), vatBases: sale.snapshots.map(snapshot=>snapshot.vatBase),
+      key: attempt.key, now, effectiveAt, notifyGuest: args.notifyGuest ?? attempt.notifyGuest, paidShares: sale.snapshots.map(snapshot => snapshot.paidShare), vatBases: sale.snapshots.map(snapshot=>snapshot.vatBase), vatLater: sale.snapshots.map(vatComesLater),
       defaultSeller: { tokenIdentifier: ctx.staff.tokenIdentifier },
     });
     await writeCommercePayment(ctx, sale, ctx.staff.email, now, { attemptId: attempt._id, review: stockReview });

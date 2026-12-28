@@ -17,7 +17,7 @@ export const marketingLinks: SceneMaker = () => {
     answer(api.marketing.queries.listCoupons)(() => []),
     answer(api.marketing.queries.catalog)(() => sampleVillas()),
     answer(api.marketing.queries.checkSlug)(({ slug }) => ({ ok: true, slug })),
-    answer(api.marketing.listResults.listResults)(() => ({ ...listResultsRange(resortTodayIso(Date.now())), truncated: false, campaigns: [], links: [], coupons: [] })),
+    answer(api.marketing.listResults.listResults)(() => ({ ...listResultsRange(resortTodayIso(Date.now())), truncated: false, ready: true, behind: 0, campaigns: [], links: [], coupons: [] })),
     answer(api.marketing.affiliateOverview.needsDecision)(() => ({ count: 0, more: false })),
   ], [
     write(api.marketing.commands.saveLink.saveLink)(({ name, slug, publish }) => {

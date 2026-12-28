@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
-import type { ApprovalRequest, OrderId } from "./types";
+import type { ApprovalId, ApprovalRequest, OrderId } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { checkoutErrorText } from "@/shared/format/errors";
 import { approvalDecisionWhat, approvalOutcome, approvalResultText, approvalWhat, shownRequest } from "./staff-approvals";
@@ -86,6 +86,11 @@ export function ApprovalRequestForm({
  * server checks the approver, the order's revision and the expiry, and writes the audit trail.
  */
 export function useApprovalDecision(request: Pick<ApprovalRequest, "_id" | "payload" | "amount">, lineName?: string, title = "Order") {
+  return useDecision(request._id, approvalDecisionWhat(request, lineName), title);
+}
+
+/** The same for any request: `what` names it in the result line, `stale` replaces the line for one whose item changed. */
+export function useDecision(requestId: ApprovalId, what: string, title = "Order", stale?: string) {
   const actions = useCheckoutActions();
   const [busy, setBusy] = useState<"approve" | "decline" | null>(null);
   const [error, setError] = useState("");
@@ -95,13 +100,13 @@ export function useApprovalDecision(request: Pick<ApprovalRequest, "_id" | "payl
     lock.current = true;
     setBusy(choice);
     setError("");
-    const what = approvalDecisionWhat(request, lineName);
     try {
       if (choice === "approve") {
-        const result = await actions.approveApproval({ requestId: request._id });
+        const result = await actions.approveApproval({ requestId });
+        if (stale && result.status === "stale") return stale;
         return approvalResultText(result.status, result.replayed, what, title);
       }
-      const result = await actions.rejectApproval({ requestId: request._id });
+      const result = await actions.rejectApproval({ requestId });
       return approvalResultText(result.status, false, what, title);
     } catch (err) {
       setError(checkoutErrorText(err, choice === "approve" ? "Couldn’t approve. Nothing changed." : "Couldn’t decline. Try again."));

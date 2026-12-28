@@ -107,6 +107,16 @@
     ]
    },
    {
+    "href": "/admin/staff/packages",
+    "label": "Packages & vouchers",
+    "keywords": [
+     "gift voucher",
+     "gift card",
+     "code",
+     "expired"
+    ]
+   },
+   {
     "href": "/admin/staff/pay",
     "label": "Pay",
     "keywords": [

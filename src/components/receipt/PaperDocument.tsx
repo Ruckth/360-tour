@@ -203,7 +203,7 @@ function PaperSlip({ paper, width, mark, ref }: { paper: PaperContent; width: 58
         <Row strong className="text-[1.2em]" label={t(isMoneyBack(kind) ? "totalReturned" : "total")} value={paperTotal(totals.total, currency)} />
         {kind === "taxInvoice" && totals.vatBase > 0 ? <Row label={t("beforeVat")} value={paperMoney(totals.vatBase - totals.vat)} /> : null}
         {totals.vat > 0 ? <Row label={t("vatIncluded")} value={paperMoney(totals.vat)} /> : null}
-        {mixed ? <Row label={<>* {t("noVat")}</>} value={paperMoney(totals.exempt)} /> : totals.vatBase === 0 ? <Row label={t("noVat")} /> : null}
+        {mixed ? <Row label={<>* {t("noVat")}</>} value={paperMoney(totals.exempt)} /> : totals.vatBase === 0 && !lines.some((line) => line.prepaid || line.vatLater) ? <Row label={t("noVat")} /> : null}
       </div>
       <div className={cn(DASH, "empty:hidden")}>
         {tenders.map((tender, index) => (

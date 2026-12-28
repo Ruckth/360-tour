@@ -3,10 +3,13 @@ import { makeFunctionReference, type SchemaDefinition } from 'convex/server';
 import { convexToJson, type Value } from 'convex/values';
 import type { Doc, Id } from '../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../convex/_generated/server';
+import { remakeSource } from '../../convex/marketing/private/reportRows';
 import schema from '../../convex/schema';
 import type { CustomerPermission } from '../../convex/shared/customerPermissions';
+import { PROFIT_RULES, REPORT_RULES } from '../../convex/shared/reportSources';
 import { resortTodayIso } from '../../convex/shared/time';
 import { PRESET_ACTIVITIES, PRESET_FORMS } from '../../convex/shared/visitActivities';
+import { voucherCodeMask } from '../../convex/shared/voucherCode';
 import type { StockClock } from './stock-clock';
 import { seedVisit } from './visit-seed';
 
@@ -17,6 +20,9 @@ import { seedVisit } from './visit-seed';
  */
 export const CANARY = { name: 'Quill Away', phone: '+66 81 555 0199', digits: '66815550199', email: 'quill@away.example', words: 'quill words', guarded: 'quill guarded', money: 7654300 };
 /** N: their name. C: a phone or email. E: only the end of it, to tell two people apart. W: words from them or about them. G: the answers only `care` opens. $: money. */
+/** The code of the canary's gift voucher: whoever reads it can spend the voucher. */
+export const GIFT_CODE = 'GV-QXAW-7K4M';
+
 export type Mark = 'N' | 'C' | 'E' | 'W' | 'G' | '$';
 const MARKS: readonly [Mark, RegExp][] = [['N', /Quill Away/], ['C', /555 ?0199|815550199|quill@away/], ['E', /(?<!555 ?)\b0199\b|\*@away/], ['W', /quill words/], ['G', /quill guarded/], ['$', /76[ ,.]?543|7,654,300/]];
 /** Digits alone turn up by chance in ids and tokens, so for these two marks long unbroken runs are left out first. */
@@ -157,7 +163,7 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     ids._storage = await (ctx.storage as unknown as { store: (blob: Blob) => Promise<string> }).store(new Blob(['x']));
     ids.conversations = await db.insert('conversations', { channel: 'web', visitorName: CANARY.name, visitorEmail: CANARY.email, visitorPhone: CANARY.phone, adminSearchText: `${CANARY.name} ${CANARY.phone}`, lastSeenAt: Date.now(), latestMessageAt: Date.now(), adminSortAt: Date.now(), messageCount: 2, inboxState: 'needs_staff', createdAt: Date.now() });
     // Rows point at each other, so what fails for a row that isn't there yet is tried again.
-    let open = TABLES.filter(table => !/^(staffGrants|conversations|customers|bookings|appointments|orders|orderLines|branches|properties|siteSettings|commerceSettings|notificationSettings)$/.test(table));
+    let open = TABLES.filter(table => !/^(staffGrants|conversations|customers|bookings|appointments|orders|orderLines|branches|properties|siteSettings|commerceSettings|notificationSettings|reportSales|commissionGaps|profitLines|customerSpaHistory|reportState)$/.test(table));
     for (let pass = 0; pass < 6 && open.length; pass++) {
       const later: string[] = [];
       for (const table of open) {
@@ -169,6 +175,14 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     // Someone on the register of the stay, with a document.
     ids.stayingGuests = await db.insert('stayingGuests', { bookingId: ids.bookings, propertyId: ids.properties, number: 9, revision: 1, status: 'registered', hasDocumentNumber: true, addRequestId: 'x' });
     await db.insert('occupantRegistrations', { occupantId: ids.stayingGuests, profileRevision: 'x', purgeAt: at('31T10:00'), answers: { legalName: CANARY.name, documentType: 'passport', documentNumber: CANARY.words } });
+    // Their gift voucher, with a code somebody could type: it was sold on the paid bill.
+    const gift = await ctx.db.get(ids.vouchers as Id<'vouchers'>);
+    if (gift && gift.source.kind !== 'credit' && gift.source.kind !== 'referral') {
+      await ctx.db.patch(ids.voucherCodes as Id<'voucherCodes'>, { code: GIFT_CODE, mask: voucherCodeMask(GIFT_CODE), voucherId: gift._id, status: 'active' });
+      await ctx.db.patch(gift._id, { activeCodeId: ids.voucherCodes as Id<'voucherCodes'>, status: 'active', effectiveExpiresAt: at('31T00:00'), pause: undefined, pendingReturnId: undefined });
+    }
+    // A voucher product on sale.
+    await ctx.db.patch(ids.voucherTemplates as Id<'voucherTemplates'>, { status: 'active' });
     /** One more row of a table, with these fields its own (undefined leaves one out). */
     const more = (table: string, change: Record<string, unknown>) => db.insert(table, { ...fill(tableJson(table), ids, '', pick, true) as object, ...change });
     // Rows the plain ones don't lead to: a bill's corrected customer, a failed mail, histories, fees, unlinked stays, visits and chats.
@@ -259,6 +273,11 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     ids.healthReviews = await db.insert('healthReviews', { ...by, date: '2026-12-20', summary: CANARY.words, massageRule: 'gentle', consentId, operationKey: 'canary-review' });
     ids.ruleWarning = ids.customerWarnings;
     ids.customerWarnings = await db.insert('customerWarnings', { ...by, text: CANARY.words, detail: CANARY.words, sensitivity: 'care', source: { kind: 'manual' }, from: '2026-12-01', open: true, operationKey: 'canary-warning', revision: 1 });
+  });
+  // The rows the reports read are only ever made from the records above, so they are made here in the same way.
+  await t.run(async ctx => {
+    await ctx.db.insert('reportState', { rules: REPORT_RULES, profitRules: PROFIT_RULES, filledAt: 0 });
+    for (const table of ['orders', 'bookings', 'appointments'] as const) for (const { _id } of await ctx.db.query(table).collect()) await remakeSource(ctx, _id);
   });
   let count = 0;
   /** Someone with a list of their own, who also holds every Stock role and a Marketing role: what a list closes stays closed. */
@@ -389,6 +408,8 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
     customerId: ids.customers, summary: 'All well', nextCheckMonths: null, massageRule: 'any', seen: { reviewId: ids.healthReviews, rules }, operationKey: 'canary-fresh-tap',
   })),
   'visits/health:setGoal': ids => [{ customerId: ids.customers, metric: 'weight', target: 75, unit: 'kg', operationKey: 'canary-fresh-tap' }],
+  'pos/vouchers:enterCode': ids => [{ orderId: ids.orders, code: GIFT_CODE }],
+  'pos/vouchers:find': () => [{ code: GIFT_CODE }],
   'pos/taxDocuments:get': ids => [{ paper: { snapshotId: ids.receiptSnapshots } }, { paper: { documentId: ids.taxDocuments } }],
   'pos/taxDocuments:saveSettings': ids => [{ branchId: ids.branches, expectedRevision: 0, size: 'a4', language: 'en', invoiceDays: 7, footer: '', payNote: '', operationKey: 'canary-fresh-tap' }],
   'bookings/admin:searchAttachableStays': () => [{ query: 'Quill', date: '2026-12-29' }, { query: CANARY.email, date: '2026-12-29' }],
@@ -397,6 +418,7 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
   'notifications/admin:forSubject': ids => [{ subjectType: 'stay', subjectId: ids.bookings }],
   'bookings/bookings:getById': ids => [{ id: ids.bookings }, { id: ids.pastStay }],
   'marketing/queries:getCoupon': ids => [{ couponId: ids.coupons }],
+  'marketing/profitability:report': () => ([undefined, 'revenue', 'ltv'] as const).map(metric => ({ from: '2026-12-01', to: '2026-12-31', overview: { join: 'and', rules: [] }, additional: { join: 'and', rules: [] }, search: '', category: '', descending: true, page: 0, ...(metric ? { metric } : {}) })),
   'marketing/profitability:suggestCustomers': ids => [{ appointmentId: ids.unlinkedVisit }],
   'pos/customerHistory:customerTransactionPayments': ids => [['stay', ids.bookings], ['stay', ids.pastStay], ['visit', ids.appointments], ['receipt', ids.paidOrder], ['bill', ids.orders]].map(([kind, id]) => ({ customerId: ids.customers, kind, id })),
   'pos/customerMoney:payments': ids => [['stay', ids.bookings], ['stay', ids.pastStay], ['visit', ids.appointments], ['receipt', ids.paidOrder], ['bill', ids.orders]].map(([kind, id]) => ({ customerId: ids.customers, kind, id })),

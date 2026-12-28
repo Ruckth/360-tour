@@ -25,6 +25,7 @@ import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-cop
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 import { useConnected, usePayActions, usePaymentAttempt } from "./pay-desk-backend";
 import { PayStockBox, usePayStock } from "./PayStockBox";
+import type { VoucherPart } from "./OrderVoucher";
 
 /*
  * The pay panel. The order is quoted,
@@ -35,6 +36,7 @@ import { PayStockBox, usePayStock } from "./PayStockBox";
 
 const { t, money } = payCopy;
 type Mode = ExternalMethod | "split" | "none";
+const NO_VOUCHERS: readonly VoucherPart[] = [];
 const ROW: (ExternalMethod | "split")[] = ["cash", "promptpay", "card", "transfer", "split"];
 
 const selectAll = {
@@ -52,9 +54,11 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
   } catch { /* The server keeps the last saved tender. */ }
 }
 
-export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
+export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHERS, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
   mode: Mode;
   view: OrderView;
+  /** What each gift voucher entered on the order pays; the rest is credit, then the tender. */
+  vouchers?: readonly VoucherPart[];
   /** The payer's prepaid credit to use first (Customers Phase 4c), chosen on the order; the rest is charged. */
   credit?: number;
   paidCreditTender?: boolean;
@@ -108,13 +112,14 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
     void actions.setEmailChoice({ attemptId: attempt.attemptId, ownerRevision: attempt.ownerRevision, notifyGuest: localEmail }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per attempt, owner revision and choice
   }, [attempt?.attemptId, attempt?.ownerRevision, attempt?.mine, attempt?.notifyGuest, localEmail]);
+  const funded = vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, credit);
   const step = attempt ? deskStep(attempt, armedHere) : null;
   const moneyHeld = attempt ? attempt.legs.some((leg) => leg.state === "taken" || isUnchecked(leg)) : false;
   const instructing = step?.kind === "instruct";
   // Products: the stock check comes before any method. Once money is held the sale finishes as the server decides.
   // As payment will receive it: whether a part is charged (and so held for ten minutes), and the credit spent.
   const stock = usePayStock(view, {
-    charge: view.totals.due - credit > 0,
+    charge: view.totals.due - funded > 0,
     credit: credit ? { amount: credit, ...(creditOwner ? { branchId: creditOwner.branchId } : {}) } : undefined,
   });
   // The tick the next arm or settle sends; kept current before this commit's other effects run.
@@ -123,8 +128,8 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
   const stockLocked = stock.goods && !stock.ready && !moneyHeld && !instructing;
   // Shown until a part is taken (read-only while a part's instruction shows).
   const showStock = stock.goods && (!moneyHeld || instructing) && !attempt?.legs.some((leg) => leg.state === "taken") && step?.kind !== "settle" && step?.kind !== "recovery";
-  const remaining = attempt ? stillToCharge(attempt, view.totals.due) : view.totals.due - credit;
-  const tenderSlots = externalTenderSlots(attempt, paidCreditTender);
+  const remaining = attempt ? stillToCharge(attempt, view.totals.due) : view.totals.due - funded;
+  const tenderSlots = externalTenderSlots(attempt ?? { vouchers, credit: { paid: Number(paidCreditTender) } });
   const submitting = busy || moneyHeld || instructing || step?.kind === "settle";
   useEffect(() => {
     onSubmittingChange?.(submitting);
@@ -186,7 +191,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
       try {
         current = await actions.startAttempt({
           clientKey: startKey.current, orderId, orderRevision: view.order.revision, due: view.totals.due, businessDate,
-          customers: reviewedCustomers(view), legs: plan, vouchers: [],
+          customers: reviewedCustomers(view), legs: plan, vouchers: [...vouchers],
           ...(credit ? { credit: { amount: credit, ...(creditOwner ? { customerId: creditOwner.customerId, branchId: creditOwner.branchId } : {}) } } : {}),
         });
       } catch (err) {
@@ -228,13 +233,13 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the method the panel opened on, when stock is known
   }, [stock.state]);
 
-  // Prepaid credit that covers the whole bill (Customers Phase 4c): start with no part to charge; it then settles.
-  const creditOnly = useRef(false);
+  // Vouchers or prepaid credit that cover the whole bill: start with no part to charge; it then settles.
+  const fundedOnly = useRef(false);
   useEffect(() => {
-    if (creditOnly.current || active || opened !== "none" || credit <= 0 || credit < view.totals.due || stock.state === "loading") return;
-    creditOnly.current = true;
+    if (fundedOnly.current || active || opened !== "none" || funded <= 0 || funded < view.totals.due || stock.state === "loading") return;
+    fundedOnly.current = true;
     if (!stockLocked) void run(() => charge([], ""));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel opens on credit alone and stock is known
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel opens on vouchers or credit alone and stock is known
   }, [stock.state]);
 
   // After Pay the room first the room order is re-quoted: charge its new total by the same method.

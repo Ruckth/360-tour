@@ -261,6 +261,7 @@ export function ExportDialog({
   stale: boolean;
 }) {
   const identifiable = canReadMarketingPersonalData(useMarketingAccess());
+  const behind = p.report.health.updating + p.report.health.late.length;
   const [selectedKind, setKind] = useState<ExportKind>("summary");
   const canExportDrill = Boolean(pathLabel && breakdown.scopedLines.length);
   const kind = selectedKind === "drill" && !canExportDrill ? "summary" : selectedKind;
@@ -314,7 +315,7 @@ export function ExportDialog({
             </Disclosure>
           </> : null}
         </div>
-        {stale || p.report.truncated ? <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{stale ? "Refresh failed. This download uses the retained snapshot. " : ""}{p.report.truncated ? "The read limit was reached. The exported figures are partial." : ""}</p> : null}
+        {stale || p.report.truncated || behind ? <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{stale ? "Refresh failed. This download uses the retained snapshot. " : ""}{p.report.truncated ? "The read limit was reached. The exported figures are partial. " : ""}{behind ? `${pluralize(behind, "sale")} changed and ${behind === 1 ? "isn’t" : "aren’t"} counted yet.` : ""}</p> : null}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel

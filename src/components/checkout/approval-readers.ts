@@ -13,6 +13,13 @@ type ApprovalDetail = FunctionReturnType<typeof api.pos.staffApprovals.detail>;
 
 export const isTargetRow = (row: QueueRow): row is TargetQueueRow => row.kind === "adjustment" || row.kind === "returnItems";
 
+/** A voucher's name alone doesn't say which one: its masked code comes first. */
+function labelOf(target: Extract<ApprovalDetail, { kind: "adjustment" }>["target"]) {
+  if (!target || !("label" in target)) return null;
+  const mask = "maskedCode" in target ? target.maskedCode : undefined;
+  return (mask && target.label !== mask ? `${mask} · ${target.label}` : target.label) ?? null;
+}
+
 /**
  * A return or edit request in the Approvals panel: the queue row, completed by its detail (reason,
  * label and the revisions it was asked against). null once the detail says it's no longer waiting.
@@ -28,13 +35,14 @@ export function targetApproval(row: TargetQueueRow, detail: ApprovalDetail | und
     const adjustment = known?.kind === "adjustment" ? known : null;
     return {
       ...common, kind: "adjustment", target: row.target, adjustmentKind: row.summary.adjustmentKind,
-      targetLabel: (adjustment?.target && "label" in adjustment.target ? adjustment.target.label : null) ?? null, orderId: null, amount: null,
+      targetLabel: adjustment ? labelOf(adjustment.target) : null, orderId: null, amount: null,
+      asked: adjustment?.request.payload.input ?? null,
       revisions: adjustment?.revisions.map(({ expected, current }) => ({ expected, current })) ?? [],
     };
   }
   const items = known?.kind === "returnItems" ? known : null;
   return {
-    ...common, kind: "returnItems", target: null, adjustmentKind: null, targetLabel: null, orderId: row.orderId,
+    ...common, kind: "returnItems", target: null, adjustmentKind: null, targetLabel: null, asked: null, orderId: row.orderId,
     amount: row.summary.amount ?? null,
     revisions: items ? [items.orderRevision, ...items.revisions].map(({ expected, current }) => ({ expected, current })) : [],
   };

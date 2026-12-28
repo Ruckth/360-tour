@@ -1,3 +1,5 @@
+import { checkoutSellPackage } from "./checkoutSellPackage";
+import { checkoutSellVoucher } from "./checkoutSellVoucher";
 import { marketingCoupon } from "./marketingCoupon";
 import { marketingLink } from "./marketingLink";
 import { marketingSpend } from "./marketingSpend";
@@ -31,6 +33,8 @@ export const GUIDES = {
   "roster.change": rosterChange,
   "roster.time_off": rosterTimeOff,
   "settings.phone": settingsPhone,
+  "checkout.sell_voucher": checkoutSellVoucher,
+  "checkout.sell_package": checkoutSellPackage,
 } as const satisfies Record<GuideId, Guide>;
 export type { GuideId };
 

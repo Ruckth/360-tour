@@ -19,7 +19,7 @@ export const marketingCampaigns: SceneMaker = () => {
     answer(api.marketing.queries.listLinks)(() => []),
     answer(api.marketing.queries.listCampaignCoupons)(() => []),
     answer(api.marketing.report.listSpend)(({ campaignId }) => spend.filter((entry) => entry.campaignId === campaignId)),
-    answer(api.marketing.listResults.listResults)(() => ({ ...listResultsRange(resortTodayIso(Date.now())), truncated: false, campaigns: [], links: [], coupons: [] })),
+    answer(api.marketing.listResults.listResults)(() => ({ ...listResultsRange(resortTodayIso(Date.now())), truncated: false, ready: true, behind: 0, campaigns: [], links: [], coupons: [] })),
     answer(api.marketing.affiliateOverview.needsDecision)(() => ({ count: 0, more: false })),
   ], [
     write(api.marketing.report.saveSpend)(({ id, ...entry }) => {

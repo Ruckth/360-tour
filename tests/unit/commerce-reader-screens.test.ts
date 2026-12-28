@@ -139,6 +139,21 @@ describe("commerce receipt", () => {
     expect(text()).toContain("เงินมัดจำส่วนเกินในใบเสร็จมัดจำเดิม · ฿100");
   });
 
+  it("says each part's own last day where a package's sessions end before the voucher in it", async () => {
+    const line = commerceReceipt.lines.find((row) => row.kind === "package")!;
+    const voucher = commerceReceipt.commerce!.issuedBenefits.find((benefit) => benefit.lineId === line._id && "codeMask" in benefit)!;
+    const later: typeof commerceReceipt = {
+      ...commerceReceipt,
+      commerce: { ...commerceReceipt.commerce!, issuedBenefits: commerceReceipt.commerce!.issuedBenefits.map((benefit) => benefit === voucher ? { ...benefit, issuedExpiresAt: benefit.issuedExpiresAt + 10 * 86_400_000 } : benefit) },
+    };
+    await receipt(darkReading(() => later));
+    const gold = rowOf("Gold Wellness")!;
+    const part = (name: string) => [...gold.querySelectorAll("li")].find((li) => li.textContent?.includes(name))!.textContent;
+    expect(part("5 × Thai massage 60")).toContain("Valid through 28 Apr 2027");
+    expect(part("voucher value")).toContain("Valid through 8 May 2027");
+    expect(gold.textContent!.match(/Valid through/g)).toHaveLength(2);
+  });
+
   // Astra and Sol r3: getOrder puts a voucher that never expires in `unlimitedIssuedBenefits` (D20).
   it("reads a voucher with no expiry like any other: its mask on paper and in shared text, and its own History", async () => {
     const line = commerceReceipt.lines.find((row) => row.kind === "voucher")!;
@@ -656,7 +671,7 @@ describe("Edit · History", () => {
     return backend;
   }
 
-  it("opens from a receipt row with Edit switched off, and Show guest hides staff", async () => {
+  it("opens from a receipt row, and Show guest hides staff", async () => {
     await receipt(dark());
     const trigger = document.querySelector<HTMLElement>('button[aria-label="Edit · History: Gold Wellness · 5 × Thai massage 60 or Hot stone 60"]')!;
     await act(async () => trigger.click());
@@ -667,8 +682,8 @@ describe("Edit · History", () => {
     expect(sheet.textContent).toContain("3 → 4 sessions · 3 paid + 1 goodwill");
     expect(sheet.querySelectorAll('[data-testid="history-staff"]').length).toBe(4);
     expect(sheet.textContent).toContain("By Ploy · Health pause or extension");
-    const edit = [...sheet.querySelectorAll("button")].find((el) => el.textContent === "Edit")!;
-    expect(edit.disabled).toBe(true);
+    // A package's changes stand above its history, so there is no switched-off Edit.
+    expect([...sheet.querySelectorAll("button")].some((el) => el.textContent === "Edit")).toBe(false);
     const guest = [...sheet.querySelectorAll("button")].find((el) => el.textContent === "Show guest")!;
     await act(async () => guest.click());
     await settle();
@@ -760,7 +775,7 @@ describe("Edit · History", () => {
     await until(() => document.querySelector('[data-testid="history-changes"]') !== null);
     const changes = [...document.querySelectorAll('[data-testid="history-changes"] li')].map((li) => li.textContent);
     expect(changes).toEqual([
-      "Price: ฿1,000 → ฿1,200", "Validity days: 180 → 365", "Allow transfer: On → Off", "Refund due days · Card: 45 → 30",
+      "Price: ฿1,000 → ฿1,200", "Days valid: 180 → 365", "Allow transfer: On → Off", "Refund due days · Card: 45 → 30",
       "Contents: — → B", "Note: GV-••••-Q9XD → GV-••••-H3LN", "Ends: — → 30 Dec 2026",
     ]);
     expect(document.querySelector('[data-testid="history-staff"]')?.textContent).toContain("By Ploy · Health pause or extension · Owner asked");
@@ -792,7 +807,7 @@ describe("Edit · History", () => {
       { entryId: "price", at: Date.UTC(2026, 10, 19, 3), fact: { key: "published" }, balance: null, before: { price: 100000 }, after: { price: 120000 }, staff },
       // A voucher rename: the ledger row with its linked adjustment's fields (convex/commerce/history.staffPage).
       { entryId: "name", at: Date.UTC(2026, 10, 19, 4), fact: { key: "renamed", args: { name: "Mia Tanaka" } },
-        balance: { unit: "money", before: { paid: 40000, goodwill: 0 }, after: { paid: 40000, goodwill: 0 } }, before: { name: "Mia Tanka" }, after: { name: "Mia Tanaka" }, staff },
+        balance: { unit: "money", before: { paid: 40000, goodwill: 0 }, after: { paid: 40000, goodwill: 0 } }, before: { name: "Mia Tanka" }, after: { name: "Mia Tanaka" }, staff: { ...staff, agreed: "Mia wrote GV-7K2M-Q9XD on a slip" } },
     ];
     const entries = rows.map((row) => historyEntry(row as unknown as Parameters<typeof historyEntry>[0]));
     expect(fieldChanges(entries[0].fields?.before, entries[0].fields?.after)).toEqual([{ field: "contents", before: { part: "Massage", count: 5, amount: null, sessions: true }, after: { part: "Massage", count: 6, amount: null, sessions: true } }]);
@@ -808,11 +823,13 @@ describe("Edit · History", () => {
       ["Price: ฿1,000 → ฿1,200"],
       ["Name: Mia Tanka → Mia Tanaka"],
     ]);
+    // How the guest agreed: one line under its own change, without a full code.
+    expect(items.map((item) => item.querySelector('[data-testid="history-agreed"]')?.textContent)).toEqual([undefined, undefined, undefined, undefined, "Guest agreed: Mia wrote GV-••••-Q9XD on a slip"]);
     expect(text()).not.toContain("New price");
     expect(items[0].textContent).toContain("Changed for future sales");
     await render(backend, createElement(HistoryList, { target: { targetType: "voucher", targetId: "fxvch" as never }, audience: "guest" }));
     await until(() => document.querySelectorAll('[data-testid="history-entry"]').length === rows.length);
-    expect(text()).not.toMatch(/Mia Tanka\b|5 → 6|Ploy/);
+    expect(text()).not.toMatch(/Mia Tanka\b|5 → 6|Ploy|agreed|slip/);
   });
 
   // Astra r4: only the eligible service changed. staffPage names the stored IDs (convex/commerce/historyEvidence.test.ts).

@@ -28,7 +28,7 @@ const TAB_ORDER: CouponState[] = ["active", "scheduled", "sold_out", "budget_use
 export type CouponNet =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; from: string; to: string; truncated: boolean; rows: readonly { couponId: Id<"coupons">; paidStays: number; net: number }[] };
+  | { status: "ready"; from: string; to: string; truncated: boolean; ready: boolean; behind: number; rows: readonly { couponId: Id<"coupons">; paidStays: number; net: number }[] };
 
 type CouponsViewProps = {
   coupons?: CouponRow[];
@@ -107,9 +107,9 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
   const netCell = (coupon: CouponRow, inline = false) => {
     if (!net || net.status === "loading") return <Skeleton className="ms-auto h-4 w-14" />;
     if (!ready || !netRows) return <span className="text-muted-foreground" title="Not available">—</span>;
-    const figures = readRow(netRows.get(coupon._id), ready.truncated);
+    const figures = readRow(netRows.get(coupon._id), ready.truncated || !ready.ready);
     if (figures === "none") return <span className="text-muted-foreground" title="No sales with this code in the last 30 days">—</span>;
-    if (figures === "unknown") return <span className="text-muted-foreground"><span aria-hidden>—</span><span className="sr-only">Not counted, the read stopped early</span></span>;
+    if (figures === "unknown") return <span className="text-muted-foreground"><span aria-hidden>—</span><span className="sr-only">{ready.ready ? "Not counted, the read stopped early" : "Not counted yet"}</span></span>;
     const atLeast = figures.atLeast ? <><span aria-hidden>≥</span><span className="sr-only">at least </span></> : null;
     return (
       <SwapIn swapKey={`${figures.net}:${figures.paidStays}:${figures.atLeast}`} className={inline ? "gap-1" : "grid justify-items-end"}>

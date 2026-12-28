@@ -8,8 +8,9 @@ import { percentageOf } from '../../shared/money';
 import { type PricedLine } from '../../shared/orderMath';
 import { manualReduction } from '../../shared/staffDiscount';
 import type { CashierAction } from '../../shared/staffTypes';
+import { isSettledOrder } from '../../shared/tenderProjection';
 import { resortTodayIso } from '../../shared/time';
-import { isOpenOrder, isSettledOrder } from './orderLinks';
+import { isOpenOrder } from './orderLinks';
 
 export async function requireCashierAction(ctx: QueryCtx | MutationCtx, actor: StaffActor, action: CashierAction) {
   if (actor.role === 'cashier' && cashierRulesOf(await cashierRules(ctx), actor)[action] !== 'cashier')

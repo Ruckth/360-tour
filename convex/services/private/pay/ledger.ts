@@ -68,7 +68,7 @@ export async function visitSource(ctx: QueryCtx, visit: Doc<'appointments'>): Pr
     itemId: visit.serviceId, categoryId: (await ctx.db.get(visit.serviceId))?.category };
 }
 
-export async function lineSource(ctx: QueryCtx, order: Order, line: Line, draft?: { now: number; sellerId?: Id<'staff'> }): Promise<Source | null> {
+export async function lineSource(ctx: QueryCtx, order: Order, line: Line, draft?: { now: number; sellerId?: Id<'staff'>; packageVatBase?: number }): Promise<Source | null> {
   const saleType = saleTypeOfLine(line);
   const paidAt = draft?.now ?? order.paymentEffectiveAt ?? order.paidAt;
   if (!saleType || paidAt === undefined || (!draft && order.status !== 'paid') || await linkedVisit(ctx, line)) return null;
@@ -87,7 +87,7 @@ export async function lineSource(ctx: QueryCtx, order: Order, line: Line, draft?
     categoryId = (await ctx.db.get(line.serviceId))?.category;
   } else itemId = line.membershipPlanId ?? line.stayAddOnId ?? (line.kind === 'voucher' ? 'credit' : undefined);
   const refunds = draft ? [] : await readRangeWithinBudget(ctx, ctx.db.query('orderRefunds').withIndex('by_lineId', q => q.eq('lineId', line._id)));
-  const target = lineTarget(line, refunds.reduce((sum, r) => sum + r.amount, 0), draft ? { exempt: productExempt } : undefined);
+  const target = lineTarget(line, refunds.reduce((sum, r) => sum + r.amount, 0), draft ? { exempt: productExempt, packageVatBase: draft.packageVatBase } : undefined);
   if (!target.units) return null;
   return { ...target, orderId: order._id, lineId: line._id, saleType, label: line.name, paidAt,
     staffId: saleType === 'service' ? line.staffId : line.sellerId ?? draft?.sellerId, itemId, categoryId };

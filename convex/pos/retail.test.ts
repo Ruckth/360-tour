@@ -10,6 +10,7 @@ import { ReadBudget } from '../lib/readBudget';
 import { projectOrderSale } from '../shared/tenderProjection';
 import { resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { reportsOn } from '../testing/reports.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const retail = api.pos.retail;
@@ -20,7 +21,7 @@ const tabKey = 'retail-test-tab-position';
 afterEach(() => vi.useRealTimers());
 
 async function stockFixture(initialQuantity: number, lotExpiry?: number) {
-  const t = convexTest(schema, modules);
+  const t = await reportsOn(convexTest(schema, modules));
   const owner = await asTestOwner(t, { email: 'stockowner@example.com', emailVerified: true, tokenIdentifier: 'retail-test-owner' });
   const data = await t.run(async ctx => {
     const primary = await seedTestBranch(ctx);

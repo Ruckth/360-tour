@@ -114,6 +114,14 @@ describe('stay_addon line kind and VAT-exempt math', () => {
     expect(MERGES_QTY.stay_addon).toBe(false);
   });
 
+  it('taxes nothing on voucher value being sold, and only the rest of a mixed bill', () => {
+    const voucher = { kind: 'voucher' as const, unitPrice: 200_000, qty: 1 };
+    expect(orderTotals([voucher])).toMatchObject({ total: 200_000, due: 200_000, vat: 0 });
+    // Not an exempt supply either: the VAT comes later, on what the voucher buys.
+    expect(orderTotals([voucher])).not.toHaveProperty('vatExempt');
+    expect(orderTotals([voucher, { kind: 'service', unitPrice: 107_000, qty: 1 }])).toMatchObject({ total: 307_000, vat: 7_000 });
+  });
+
   it('excludes exempt rows from the 7% VAT base and reports vatExempt only when present', () => {
     const bbq = { unitPrice: 150_000, qty: 1, vatProfile: 'standard' as const };
     const celebration = { unitPrice: 250_000, qty: 1, vatProfile: 'exempt' as const };

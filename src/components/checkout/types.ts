@@ -369,7 +369,7 @@ export type HistoryEntry = {
   at: number;
   fact: GuestFact;
   balance: HistoryBalance | null;
-  staff?: { actorName: string; reason: EditReason | StockReason | null; reasonText: string | null };
+  staff?: { actorName: string; reason: EditReason | StockReason | null; reasonText: string | null; agreed?: string };
   /** Staff only: the fields an edit stored (catalogue, settings, a rename), before and after. History shows what changed. */
   fields?: { before?: StoredFields; after?: StoredFields };
   /** Checkout rules rows only: each changed rule before → after (`refundDueDays.card`, `saleSwitches.vouchers`). */
@@ -404,6 +404,9 @@ type RefusalArgs = {
   VOUCHER_WRONG_BRANCH: { maskedCode: string; branchName: string };
   VOUCHER_NOT_ALLOWED: { reason: "sellsVoucherValue" | "roomStay" };
   VOUCHER_LIMIT: { max: number };
+  /** An older code of a voucher that has a new one. */
+  VOUCHER_REPLACED: { maskedCode: string };
+  VOUCHER_TRIES: object;
   PAYMENT_ROWS_LIMIT: { max: number };
   STOCK_CONFIRM_NEEDED: { variantId: Id<"productVariants">; variantLabel: string; onHand: number; quantity: number; shortages?: { variantId: Id<"productVariants">; label: string; onHand: number; quantity: number }[] };
   /** Block: the line or lines past what the branch can sell (server code stock_short). */
@@ -420,12 +423,18 @@ type RefusalArgs = {
   SESSION_PAUSED: { packageName: string };
   NO_SESSIONS_LEFT: { packageName: string };
   ATTENDEE_MISMATCH: { ownerName: string };
+  SESSION_WRONG_BRANCH: { packageName: string; branchName: string };
+  SESSION_CONFIRM_GUEST: { ownerName: string };
+  PACKAGE_NEEDS_GUEST: object;
+  PACKAGE_NOT_ALLOWED: object;
+  PACKAGE_CHOICE: object;
+  PACKAGE_DISCOUNT: object;
   PAYMENT_IN_PROGRESS: { attemptId: Id<"paymentAttempts">; tillLabel: string; staffName: string };
   PAYMENT_HANDED_OVER: object;
   CHECK_PREVIOUS_PAYMENT: { method: ExternalMethod; amount: Satang; at: number };
   TILL_NEEDS_RELOAD: object;
   PRICE_CHANGED: object;
-  RETURN_IN_PROGRESS: { returnId: Id<"orderReturns"> };
+  RETURN_IN_PROGRESS: { returnId?: Id<"orderReturns"> };
   RETURN_HANDED_OVER: object;
   RETURN_TOO_LARGE: { visitRows: number; grants: number };
   ROOM_CHARGES_OFF: { roomLabel: string };

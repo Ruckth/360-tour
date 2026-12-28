@@ -59,14 +59,15 @@ function argumentNames(message: string): string[] {
 }
 
 /** A value for every argument any commerce message uses. */
-const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "฿100", quantity: 2, total: "฿200", amount: "฿600", rest: "฿600", n: 2, price: "฿1,290", count: 3, units: 5, max: 2, cash: 15, card: 45, here: 0, there: 3, before: "3", after: "2", paid: 3, goodwill: 1, spent: "฿300", left: "฿200", min: "฿100", name: "Maya Lin", product: "Spa robe", service: "Thai massage 60", variant: "Blue / M", option: "Size", branch: "Beach spa", room: "12", guest: "Maya Lin", till: "Till 1", staff: "Ploy", method: "Card", time: "14:02", date: "30 Dec 2026", days: 4, direction: "after", code: "GV-••••-Q9XD", kind: "Products", label: "Spa robe", reason: "Voucher used up", expected: 3, current: 4, what: "extend", target: "Massage 5", value: "7 days", who: "loyalty members", state: "Everyone", help: "Everyone at checkout can sell these.", status: "refused", order: "R-1042", receipt: "R-000042", part: "Massage", change: "5 → 6 sessions", seconds: "0.6", destinations: "฿700 to Card · ฿500 back to voucher GV-••••-Q9XD", scope: "Shop shelf B", leads: 2, lead: "Nok", otherLead: "Ploy", onHand: "9", incoming: "4", search: "aloe", origin: "Hilltop", spare: "5", revenue: "฿841.12", cost: "฿300.00", lost: "฿200.00", found: "฿80.00", per: "ml", item: "Massage oil", mark: "No cost", title: "Resume waiting email", field: "approval reference", done: 13, minutes: 7, by: "you", box: "Spa robe", number: "8", reference: "PO-261128-AAAAA", supplier: "Island Supply", suppliers: "Island Supply, Blue Coast", limit: "฿5,000", entered: 2, changed: 1, from: "3 Jan 2027", to: "5 Jan 2027", times: "14:00–15:00" };
+const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "฿100", quantity: 2, total: "฿200", amount: "฿600", rest: "฿600", n: 2, price: "฿1,290", count: 3, units: 5, max: 2, cash: 15, card: 45, here: 0, there: 3, before: "3", after: "2", paid: 3, goodwill: 1, spent: "฿300", left: "฿200", min: "฿100", name: "Maya Lin", product: "Spa robe", service: "Thai massage 60", variant: "Blue / M", option: "Size", branch: "Beach spa", room: "12", guest: "Maya Lin", till: "Till 1", staff: "Ploy", method: "Card", time: "14:02", date: "30 Dec 2026", days: 4, direction: "after", code: "GV-••••-Q9XD", kind: "Products", label: "Spa robe", reason: "Voucher used up", expected: 3, current: 4, what: "extend", target: "Massage 5", value: "7 days", who: "loyalty members", state: "Everyone", help: "Everyone at checkout can sell these.", status: "refused", order: "R-1042", receipt: "R-000042", part: "Massage", change: "5 → 6 sessions", seconds: "0.6", destinations: "฿700 to Card · ฿500 back to voucher GV-••••-Q9XD", scope: "Shop shelf B", leads: 2, lead: "Nok", otherLead: "Ploy", onHand: "9", incoming: "4", search: "aloe", origin: "Hilltop", spare: "5", revenue: "฿841.12", cost: "฿300.00", lost: "฿200.00", found: "฿80.00", per: "ml", item: "Massage oil", mark: "No cost", title: "Resume waiting email", how: "By phone", field: "approval reference", done: 13, minutes: 7, by: "you", box: "Spa robe", number: "8", reference: "PO-261128-AAAAA", supplier: "Island Supply", suppliers: "Island Supply, Blue Coast", limit: "฿5,000", entered: 2, changed: 1, from: "3 Jan 2027", to: "5 Jan 2027", times: "14:00–15:00" };
 
 /**
  * Loanwords these languages use as is at a till: Spa, Shop, Stock, Code, Name, PromptPay; the SI "s" for seconds;
  * FIFO, the abbreviation the German, Spanish, Italian and Indian texts of IAS 2 use (French says PEPS, Russian ФИФО);
- * Chat / Chats, which German, Spanish and Italian use as is; and Barcode, German's own word.
+ * Chat / Chats, which German, Spanish and Italian use as is; Barcode, German's own word;
+ * and min, the SI sign for minutes.
  */
-const LOANWORDS = /^Commerce\.(tabs\.(spa|shop)|vouchers\.giftSlipCode|edits\.name|admin\.stock|approvals\.targets\.stock|history\.stockBeforeAfter|pay\.promptPay|hold\.seconds|stock\.valuation\.methods\.fifo|assistant\.values\.method\.fifo|assistant\.page\.pane\.chat|assistant\.chat\.chats|stock\.scan\.label|stock\.products\.history\.barcode|stock\.search\.heading|assistant\.taskInfo\.(request_stock|set_reorder_point|draft_transfer)\.domain)$/;
+const LOANWORDS = /^Commerce\.(tabs\.(spa|shop)|vouchers\.giftSlipCode|edits\.name|packages\.minutes|admin\.stock|approvals\.targets\.stock|history\.stockBeforeAfter|pay\.promptPay|hold\.seconds|stock\.valuation\.methods\.fifo|assistant\.values\.method\.fifo|assistant\.page\.pane\.chat|assistant\.chat\.chats|stock\.scan\.label|stock\.products\.history\.barcode|stock\.search\.heading|assistant\.taskInfo\.(request_stock|set_reorder_point|draft_transfer)\.domain)$/;
 /** Same text as English is fine only where the message is nothing but arguments and symbols. */
 const symbolsOnly = (message: string) => message.replace(/\{[^}]*\}/g, "").replace(/[\s·→–×:()]/g, "") === "";
 
@@ -164,6 +165,8 @@ const refusals: { [C in CommerceRefusalCode]: Extract<CommerceRefusal, { code: C
   VOUCHER_WRONG_BRANCH: { code: "VOUCHER_WRONG_BRANCH", maskedCode: "GV-••••-Q9XD", branchName: "Beach spa" },
   VOUCHER_NOT_ALLOWED: { code: "VOUCHER_NOT_ALLOWED", reason: "roomStay" },
   VOUCHER_LIMIT: { code: "VOUCHER_LIMIT", max: 2 },
+  VOUCHER_REPLACED: { code: "VOUCHER_REPLACED", maskedCode: "GV-••••-Q9XD" },
+  VOUCHER_TRIES: { code: "VOUCHER_TRIES" },
   PAYMENT_ROWS_LIMIT: { code: "PAYMENT_ROWS_LIMIT", max: 3 },
   STOCK_CONFIRM_NEEDED: { code: "STOCK_CONFIRM_NEEDED", variantId: id("fxvar"), variantLabel: "Blue / M", onHand: 0, quantity: 1 },
   STOCK_SHORT: { code: "STOCK_SHORT", sellable: 1 },
@@ -177,6 +180,12 @@ const refusals: { [C in CommerceRefusalCode]: Extract<CommerceRefusal, { code: C
   SESSION_EXPIRED: { code: "SESSION_EXPIRED", packageName: "Massage 5", expiredAt: 0 },
   SESSION_PAUSED: { code: "SESSION_PAUSED", packageName: "Massage 5" },
   NO_SESSIONS_LEFT: { code: "NO_SESSIONS_LEFT", packageName: "Massage 5" },
+  SESSION_WRONG_BRANCH: { code: "SESSION_WRONG_BRANCH", packageName: "Massage 5", branchName: "Beach spa" },
+  SESSION_CONFIRM_GUEST: { code: "SESSION_CONFIRM_GUEST", ownerName: "Maya Lin" },
+  PACKAGE_NEEDS_GUEST: { code: "PACKAGE_NEEDS_GUEST" },
+  PACKAGE_NOT_ALLOWED: { code: "PACKAGE_NOT_ALLOWED" },
+  PACKAGE_CHOICE: { code: "PACKAGE_CHOICE" },
+  PACKAGE_DISCOUNT: { code: "PACKAGE_DISCOUNT" },
   ATTENDEE_MISMATCH: { code: "ATTENDEE_MISMATCH", ownerName: "Maya Lin" },
   PAYMENT_IN_PROGRESS: { code: "PAYMENT_IN_PROGRESS", attemptId: id("fxatt"), tillLabel: "Till 1", staffName: "Ploy" },
   PAYMENT_HANDED_OVER: { code: "PAYMENT_HANDED_OVER" },

@@ -11,6 +11,8 @@ const selection = {
   orderId: v.id('orders'), expectedRevision: v.number(), expectedCorrectionRevision: v.number(),
   clientKey: v.string(), tillId: v.string(), reason: v.string(), parts: v.array(returnPart),
   mistakenSale: v.optional(v.boolean()),
+  // How the guest who holds a passed-on package agreed; asked for when the preview names one (consentFrom).
+  consent: v.optional(v.string()),
 };
 const control = { returnId: v.id('orderReturns'), tillId: v.string(), operatorRevision: v.number() };
 const destination = { ...control, destinationKey: v.string() };

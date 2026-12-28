@@ -39,7 +39,7 @@ export type BillSettings = { commerce: CommerceSettings; actor: StaffActor; toda
  * known yet. Its other refusals (a branch, a stock hold, a row limit) block taking payment now, but
  * the amount stays owed, so the bill still counts.
  */
-const ROW_REFUSALS = new Set(['catalogue_changed', 'handover_changed', 'package_review_required', 'sale_disabled', 'voucher_face_value', 'coverage_changed']);
+const ROW_REFUSALS = new Set(['catalogue_changed', 'handover_changed', 'package_review_required', 'sale_disabled', 'voucher_face_value', 'coverage_changed', 'stay_package']);
 
 /**
  * The staff member the sale review plans as: the viewer at manager level, so who is looking never

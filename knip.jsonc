@@ -8,7 +8,7 @@
     "convex/*.ts!",
     "convex/maintenance/*.ts!",
     // The how-to guides' locked frame: its own build (scripts/guide-stage.ts), whose aliases put the shims in place.
-    "src/guides/stage/{main,nav-shim,link-shim,clerk-shim,camera-shim,calendar-shim,more-menu-shim,how-to-shim}.{ts,tsx}",
+    "src/guides/stage/{main,nav-shim,link-shim,clerk-shim,camera-shim,calendar-shim,more-menu-shim,how-to-shim,checkout-shim,phone-shim}.{ts,tsx}",
     "tests/**/*.test.ts",
     "tests/**/*.spec.ts",
     "tests/e2e/auth.setup.ts",

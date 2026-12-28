@@ -25,7 +25,9 @@ import { tileKeys } from "./waiting-items";
 const StayAddOnSheet = lazy(() => import("./StayAddOnSheet").then((m) => ({ default: m.StayAddOnSheet })));
 
 type CatalogTab = "frequent" | "services" | "rooms" | "extras";
-type Tab = CatalogTab | "products";
+type Tab = CatalogTab | "products" | "gifts";
+/** A tab with its own list and search, shown only to staff who may sell from it. */
+type OwnTab = { label: string; content: ReactNode };
 type Tile = {
   key: string;
   kind: CatalogItem["kind"];
@@ -145,6 +147,7 @@ export function CatalogPane({
   saleId = 0,
   customNeedsManager = false,
   products,
+  gifts,
   className,
 }: {
   catalog: Catalog | undefined;
@@ -163,13 +166,16 @@ export function CatalogPane({
   saleId?: number;
   /** A cashier whose custom items need a manager: the custom item form asks instead of adding. */
   customNeedsManager?: boolean;
-  products?: { label: string; content: ReactNode };
+  products?: OwnTab;
+  gifts?: OwnTab;
   className?: string;
 }) {
   const canBook = useStaffAccess().capabilities.bookings;
   const [selectedTab, setTab] = useState<Tab>("frequent");
-  const tab = selectedTab === "products" && !products ? "frequent" : selectedTab;
-  const tabs = products ? [...TABS, { value: "products" as const, label: products.label }] : TABS;
+  const own = { products, gifts };
+  const tab = (selectedTab === "products" || selectedTab === "gifts") && !own[selectedTab] ? "frequent" : selectedTab;
+  const inOwnTab = tab === "products" || tab === "gifts";
+  const tabs = [...TABS, ...(["products", "gifts"] as const).flatMap((value) => own[value] ? [{ value, label: own[value].label }] : [])];
   const [search, setSearch] = useState("");
   const searchField = useRef<HTMLInputElement>(null);
   // Groups folded by hand, per tab ("services:Massage").
@@ -184,15 +190,15 @@ export function CatalogPane({
   const all = useMemo(() => (catalog ? catalogTiles(catalog, tripStay) : null), [catalog, tripStay]);
   const query = search.trim();
   const searching = query.length > 0;
-  const tiles = all && tab !== "products" ? (searching ? searchTiles(tab === "frequent" ? all : { services: tab === "services" ? all.services : [], rooms: tab === "rooms" ? all.rooms : [], extras: tab === "extras" ? all.extras : [] }, query) : all[tab]) : [];
+  const tiles = all && !inOwnTab ? (searching ? searchTiles(tab === "frequent" ? all : { services: tab === "services" ? all.services : [], rooms: tab === "rooms" ? all.rooms : [], extras: tab === "extras" ? all.extras : [] }, query) : all[tab]) : [];
   const [searchStatus, setSearchStatus] = useState("");
   const count = tiles.length;
   useEffect(() => {
     const timer = window.setTimeout(() => setSearchStatus(
-      searching && catalog && tab !== "products" ? `${count} matching ${count === 1 ? "item" : "items"} for “${query}” in ${tab === "frequent" ? "all categories" : tab}` : "",
+      searching && catalog && !inOwnTab ? `${count} matching ${count === 1 ? "item" : "items"} for “${query}” in ${tab === "frequent" ? "all categories" : tab}` : "",
     ), 250);
     return () => window.clearTimeout(timer);
-  }, [searching, query, count, catalog, tab]);
+  }, [searching, query, count, catalog, tab, inOwnTab]);
   const singleMatch = searching && tiles.length === 1 && (!tiles[0].rangedPrice || tiles[0].options) ? tiles[0] : undefined;
   const flat = searching || tab === "frequent";
   const sections = flat
@@ -254,7 +260,7 @@ export function CatalogPane({
           controls="checkout-catalog"
           className="shrink-0 gap-7 border-border/70 [&_[aria-selected=true]]:border-gold-text [&_[role=tab]]:pt-2"
         />
-        {tab !== "products" ? <div className="relative min-w-0 flex-1">
+        {!inOwnTab ? <div className="relative min-w-0 flex-1">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={searchField}
@@ -298,7 +304,7 @@ export function CatalogPane({
       </div>
 
       <fieldset disabled={disabled} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
-      {tab === "products" ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 lg:pb-6">{products?.content}</div> : (
+      {inOwnTab ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 lg:pb-6">{own[tab]?.content}</div> : (
       <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 scroll-pb-28 overflow-y-auto px-4 pt-1 pb-28 sm:px-6 lg:scroll-pb-6 lg:pb-6">
         <p role="status" className="sr-only">{searchStatus}</p>
         {singleMatch && !disabled ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : singleMatch.stayAddOn ? "to choose quantity" : "to add this item"}.</p> : null}

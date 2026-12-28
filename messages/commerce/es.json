@@ -62,7 +62,8 @@
       "sessionPackages": "Paquetes de sesiones",
       "mixedPackages": "Paquetes mixtos",
       "credit": "Saldo prepago",
-      "memberships": "Membresías"
+      "memberships": "Membresías",
+      "packages": "Paquetes"
     },
     "switches": {
       "off": "Desactivado",
@@ -160,7 +161,34 @@
       "print": "Imprimir",
       "showCodeAtCheckout": "Muestra este código en caja",
       "newCodeFromReturn": "Nuevo vale {code} · {amount} · válido 90 días",
-      "noExpiry": "Sin caducidad"
+      "noExpiry": "Sin caducidad",
+      "use": "Usar un vale",
+      "codeLabel": "Código del vale regalo",
+      "useCode": "Usar",
+      "checking": "Comprobando el código…",
+      "cancel": "Cancelar",
+      "takeOff": "Quitar",
+      "onOrder": "Vale {code}",
+      "staysOn": "Quedan {amount} en el vale",
+      "nothingLeft": "No queda nada en el vale",
+      "notNeeded": "No hace falta para este pedido",
+      "creditOff": "No se puede usar crédito con dos vales.",
+      "scanTitle": "Escanear un vale regalo",
+      "scanHint": "Pon el código QR del ticket regalo delante de la cámara.",
+      "addToOrder": "Añadir al pedido",
+      "amount": "Importe",
+      "validDays": "Válido {days, plural, one {# día} other {# días}}",
+      "amountRule": "Introduce un importe entero de {min} a {max}.",
+      "nameHint": "Escribe un nombre o elige un huésped abajo.",
+      "chooseGuest": "Elegir a {name}",
+      "loading": "Cargando vales…",
+      "loadFailed": "Los vales no se han cargado. Revisa la conexión e inténtalo de nuevo.",
+      "unavailable": "Este vale no se puede abrir aquí.",
+      "statusHeld": "En una devolución",
+      "unusedAtEnd": "{amount} sin usar al caducar",
+      "soldOn": "Vendido el {date}",
+      "useAt": "Se usa en {branch}",
+      "newSlip": "El código anterior ya no funciona. Da al huésped este ticket nuevo."
     },
     "packages": {
       "sessionsLeft": "{name} · quedan {count}",
@@ -183,7 +211,26 @@
       "contentsVoucher": "{amount} en saldo de vale",
       "passOnWarning": "Corrige antes cualquier visita errónea; las visitas usadas no se pueden deshacer tras ceder.",
       "upcomingVisits": "Visitas reservadas que usan estas sesiones",
-      "goodwillFirst": "Las sesiones de cortesía se usan primero y nunca se reembolsan."
+      "goodwillFirst": "Las sesiones de cortesía se usan primero y nunca se reembolsan.",
+      "loading": "Cargando paquetes…",
+      "loadFailed": "Los paquetes no se han cargado. Revisa la conexión e inténtalo de nuevo.",
+      "unavailable": "Este paquete no se puede abrir aquí.",
+      "noneOnSale": "Todavía no hay paquetes a la venta.",
+      "left": "{count, plural, one {Queda # sesión} other {Quedan # sesiones}}",
+      "minutes": "{count} min",
+      "passedOn": "Cedido el {date}",
+      "endedKept": "Las sesiones sin usar conservan su valor: un responsable puede devolver el dinero o ampliar el paquete.",
+      "endedLost": "Las sesiones sin usar terminaron con el paquete. Un responsable puede devolverlas como cortesía.",
+      "backAsGoodwill": "{count, plural, one {La sesión sin usar vuelve} other {Las # sesiones sin usar vuelven}} como cortesía. No se pueden devolver en dinero.",
+      "sessions": "Sesiones",
+      "passOnMoves": "{count, plural, one {Pasa la única sesión sin usar.} other {Pasa las # sesiones sin usar.}} El último día no cambia.",
+      "passOnAlso": "También pasa {count} × {service} del mismo paquete.",
+      "voucherStays": "El vale de este paquete sigue siendo de quien tenga el código.",
+      "passOnTo": "Nuevo huésped",
+      "whoFor": "¿Quién usa las sesiones?",
+      "guestHint": "Escribe un nombre, teléfono o correo y elige al huésped.",
+      "servicesKept": "Servicios que siguen contando",
+      "paysVisit": "{name} paga esta visita"
     },
     "pay": {
       "cash": "Efectivo",
@@ -472,7 +519,10 @@
       "givenAt": "Cuándo se devolvió",
       "approveRestore": "Aprobar · restaurar la sesión",
       "sessionsStopped": "{count, plural, one {# sesión detenida} other {# sesiones detenidas}}",
-      "completedNotice": "Devolución completada · reembolso registrado."
+      "completedNotice": "Devolución completada · reembolso registrado.",
+      "consentFrom": "Las sesiones son ahora de {name}. ¿Cómo dio su acuerdo?",
+      "consentFromUnnamed": "Las sesiones son ahora de otro huésped. ¿Cómo dio su acuerdo?",
+      "agreed": "{name} aceptó: {how}"
     },
     "roomBill": {
       "postToRoomPrice": "Cargar a la habitación {room} · {price}",
@@ -532,7 +582,21 @@
         "lost": "Perdido",
         "returnedToStock": "Devuelto al stock"
       },
-      "notYet": "La edición llegará en una próxima actualización. El historial está al día."
+      "notYet": "La edición llegará en una próxima actualización. El historial está al día.",
+      "extend": "Ampliar",
+      "goodwillTitle": "Añadir cortesía",
+      "newLastDay": "Nuevo último día",
+      "bringBack": "Los {amount} sin usar vuelven como cortesía. No se pueden devolver en dinero.",
+      "reissueHelp": "El código anterior deja de funcionar al instante.",
+      "disableHelp": "Nadie podrá usarlo hasta que le des un código nuevo.",
+      "pauseHelp": "Nadie puede usarlo en pausa. Los días en pausa se suman al final.",
+      "pausedDayMoves": "Mientras siga en pausa, este día se retrasa. Los días en pausa hasta hoy no se suman.",
+      "goodwillHelp": "Un regalo del resort. No se puede devolver en dinero.",
+      "goodwillAmount": "Importe de cortesía",
+      "agreement": "Cómo aceptó el huésped",
+      "back": "Atrás",
+      "failed": "No se ha guardado. Inténtalo de nuevo.",
+      "goodwillSessions": "Añadir sesiones de cortesía"
     },
     "history": {
       "title": "Historial",
@@ -586,6 +650,7 @@
       "partChanged": "{part}: cambiado",
       "on": "Activado",
       "off": "Desactivado",
+      "agreed": "El huésped aceptó: {how}",
       "items": "{count, plural, one {# elemento} other {# elementos}}",
       "fields": {
         "name": "Nombre",
@@ -597,7 +662,10 @@
         "goodwillBalance": "Cortesía",
         "paidBalance": "Valor pagado",
         "contents": "Contenido",
-        "services": "Servicios"
+        "services": "Servicios",
+        "validityDays": "Días de validez",
+        "onSale": "A la venta",
+        "code": "Código del vale"
       }
     },
     "customer": {
@@ -683,13 +751,23 @@
       "stayNotCheckedIn": "Solo una estancia con check-in puede recibir cargos a la habitación.",
       "itemWithGuest": "El cliente aún tiene este artículo. Usa Recuperar.",
       "keyConflict": "Esto ya se envió con otros datos. Empieza de nuevo.",
-      "receiptTooOld": "Solo un gerente puede abrir tickets de días anteriores."
+      "receiptTooOld": "Solo un gerente puede abrir tickets de días anteriores.",
+      "voucherReplaced": "El vale {code} tiene un código nuevo. Pide al huésped el ticket más reciente.",
+      "voucherTries": "Demasiados códigos erróneos. Espera un minuto e inténtalo de nuevo.",
+      "sessionWrongBranch": "{name} solo se puede usar en {branch}.",
+      "sessionConfirmGuest": "Esta visita no tiene huésped. ¿Es para {name}?",
+      "packageNeedsGuest": "Añade primero al huésped a la cuenta. Las sesiones serán suyas.",
+      "packageNotAllowed": "Cobra la estancia en su propia cuenta. No puede ir con un paquete o una sesión.",
+      "packageChoice": "Elige un producto para cada opción del paquete.",
+      "packageDiscount": "El vale del paquete conserva todo su valor. Descuenta menos y escribe el importe en baht."
     },
     "receipt": {
       "voucherTender": "Vale regalo {code}",
       "goodwill": "Saldo de cortesía",
       "sessionUsed": "Sesión usada · precio normal {price}",
       "notTaxInvoice": "Venta de vale · no es factura fiscal",
+      "vatWithVisits": "El IVA de las sesiones se cuenta en cada visita",
+      "vatNotKnown": "Aún no se sabe",
       "payment": "Pago",
       "attempt": {
         "collecting": "En curso",
@@ -743,7 +821,10 @@
         "moveRoomCharge": "pasar a otra habitación",
         "amendPayment": "corregir el pago",
         "updateSettings": "cambiar las reglas de caja"
-      }
+      },
+      "newLastDay": "Nuevo último día: {date}",
+      "goodwill": "Cortesía: {amount}",
+      "goodwillSessions": "Cortesía: {count, plural, one {# sesión} other {# sesiones}}"
     },
     "rules": {
       "ownerOnly": "Solo propietario",
@@ -834,7 +915,8 @@
         "label": "IVA de los paquetes",
         "sale": "En la venta",
         "use": "En cada uso",
-        "hint": "Cuándo se devenga el IVA de las sesiones y productos de un paquete. El valor del vale tributa cuando se gasta.",
+        "hint": "Cuándo se devenga el IVA de las sesiones de un paquete. Los productos tributan en la venta y el valor del vale cuando se gasta.",
+        "useNote": "Consulta a tu contable antes de elegir esto.",
         "affects": "facturas fiscales e informes de IVA"
       },
       "points": {

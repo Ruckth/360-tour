@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { COMMERCE_LIMITS } from '../../shared/commerce';
+import { COMMERCE_LIMITS, packageContentVariant } from '../../shared/commerce';
 import { openHandoversForOrder } from './handoverCustody';
 
 /*
@@ -12,18 +12,10 @@ import { openHandoversForOrder } from './handoverCustody';
  */
 
 type Line = Doc<'orderLines'>;
-type PackageContent = Doc<'packageVersions'>['contents'][number];
 
 /** The row a handover belongs to on this order: a recollection names its new row; a moved handover keeps its line. */
 export function handoverLineId(handover: Doc<'handovers'>, order: Doc<'orders'>) {
   return (handover.successorOrderId === order._id ? handover.successorLineId : undefined) ?? handover.lineId;
-}
-
-/** The variant a package content takes from stock: the fixed one, or the one chosen for this row. */
-export function packageContentVariant(line: Line, content: PackageContent) {
-  if (content.kind === 'product') return content.variantId;
-  if (content.kind === 'chooseProduct') return line.saleSnapshot?.chosenVariants.find(choice => choice.contentKey === content.contentKey)?.variantId;
-  return undefined;
 }
 
 /** Units per variant over the rows; handed-over rows count nothing. */

@@ -2109,6 +2109,56 @@
       }
     },
     {
+      "id": "how-to-voucher-en",
+      "say": "A guest wants to give a friend 2,000 baht to spend here. How do I sell that at the till?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "checkout.sell_voucher",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-voucher-th",
+      "say": "ลูกค้าอยากซื้อบัตรของขวัญให้เพื่อน ขายที่หน้าเคาน์เตอร์ยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "checkout.sell_voucher",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
+      "id": "how-to-package-en",
+      "say": "A regular wants to pay for five massages today and come when they like. How do I ring that up?",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "checkout.sell_package",
+        "noCard": true,
+        "reply": true
+      }
+    },
+    {
+      "id": "how-to-package-th",
+      "say": "ลูกค้าอยากซื้อคอร์สนวด 5 ครั้ง ขายที่หน้าเคาน์เตอร์ยังไง",
+      "expect": {
+        "calls": [
+          "show_how_to"
+        ],
+        "guide": "checkout.sell_package",
+        "noCard": true,
+        "reply": true,
+        "thai": true
+      }
+    },
+    {
       "id": "invite-en",
       "say": "Let nira@example.com into the system as a cashier at our Samui branch",
       "expect": {

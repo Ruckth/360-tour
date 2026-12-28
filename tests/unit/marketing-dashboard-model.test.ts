@@ -51,7 +51,7 @@ function report(patch: Partial<ReportData>): ReportData {
       { id: lid("la"), slug: "la", name: "A", campaignId: cid("ca"), entry: "link", status: "active" },
       { id: lid("lb"), slug: "lb", name: "B", campaignId: cid("cb"), entry: "link", status: "active" },
     ],
-    coupons: [], properties: [], spend: [], excluded: { nonThb: 0 }, truncated: false,
+    coupons: [], properties: [], spend: [], excluded: { nonThb: 0 }, truncated: false, health: { ready: true, updating: 0, late: [], fixes: [] },
     ...patch,
   };
 }

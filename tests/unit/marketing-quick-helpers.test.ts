@@ -182,7 +182,7 @@ describe("results link and figures", () => {
 
   it("reads a row with no tracked sales as zero, and passes loading and failure through", () => {
     const results = {
-      from: "2026-10-08", to: "2026-11-06", truncated: false,
+      from: "2026-10-08", to: "2026-11-06", truncated: false, ready: true, behind: 0,
       campaigns: [{ id: "c1" as Id<"marketingCampaigns">, bookings: 2, net: 1800000 }],
       links: [],
       coupons: [],
@@ -195,7 +195,7 @@ describe("results link and figures", () => {
 
   it("after a read that stopped early: counted rows are lower bounds, missing rows unknown, never zero", () => {
     const results = {
-      from: "2026-10-08", to: "2026-11-06", truncated: true,
+      from: "2026-10-08", to: "2026-11-06", truncated: true, ready: true, behind: 0,
       campaigns: [{ id: "c1" as Id<"marketingCampaigns">, bookings: 2, net: 1800000 }],
       links: [],
       coupons: [],
@@ -207,7 +207,7 @@ describe("results link and figures", () => {
 
 describe("shared list figures", () => {
   afterEach(() => clearListResultsCache());
-  const figures = { from: "2026-10-10", to: "2026-11-08", truncated: false, campaigns: [], links: [], coupons: [] };
+  const figures = { from: "2026-10-10", to: "2026-11-08", truncated: false, ready: true, behind: 0, campaigns: [], links: [], coupons: [] };
 
   it("reads once per person and range for five minutes, then again", async () => {
     const read = vi.fn(() => Promise.resolve(figures));

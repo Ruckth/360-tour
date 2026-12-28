@@ -9,6 +9,9 @@
  * A field where somebody can type, or a fingerprint of what was typed, is not on this list: it is in the
  * rule's `text`. What is left cannot hold a guest's words: the server writes it (ids, codes, hashes,
  * amounts, dates), or it names staff, a partner, a supplier or the resort's own products and wording.
+ * reportSales, commissionGaps, profitLines and customerSpaHistory are not looked at: they are copies, made again from their
+ * bill, stay, visit or customer in the same mutation that changes it, so its new words replace the old ones there too (auth/private/reportSources).
+ * convex/reportErase.test.ts holds that.
  * Rows that are dropped are not listed: nothing of them is kept. A field that is neither here nor in
  * visits/private/erasure/rules fails tests/unit/customer-erasure-fields.test.ts.
  */
@@ -71,6 +74,9 @@ export const KEPT: Record<string, string> = {
   staffMonthMetrics: 'month',
   commissionEntries: 'month sourceKey label groupId actor',
   commissionSourceRules: 'sourceKey updatedBy',
+  commissionGaps: 'name',
+  reportSales: 'day createdDay visitDay sale.label sale.ref sale.last.slug sale.last.campaignName sale.last.source sale.last.medium sale.first.slug sale.first.campaignName sale.first.source sale.first.medium sale.paidDay sale.settlementDay sale.coupon.code sale.session.day sale.returnedVat.days[].day',
+  reportGaps: 'waiting[].row',
   payMonths: 'month closedBy paidBy',
   payLines: 'month challengeId actor',
   // A closed month's copy of the team: staff names and the pay programme's own level and group names.
@@ -87,7 +93,7 @@ export const KEPT: Record<string, string> = {
   membershipPlans: 'name createdBy',
   customerMemberships: 'name startsOn endsOn soldBy',
   retailCartAdds: 'actor clientKey',
-  orderLines: 'retailRange.offer.conditions retailRange.offer.cancellationPolicy retailRange.acceptedBy retailRange.acceptedLocale retailRange.disclosedCancellation retailRange.finalizedBy rangeCancellation.actor packing[].contentKey saleSnapshot.chosenVariants[].contentKey saleSnapshot.contents[].contentKey saleSnapshot.contents[].label detail currency staffName schedule.date schedule.time priceOverride.by fee.by',
+  orderLines: 'packageChoices[].contentKey retailRange.offer.conditions retailRange.offer.cancellationPolicy retailRange.acceptedBy retailRange.acceptedLocale retailRange.disclosedCancellation retailRange.finalizedBy rangeCancellation.actor packing[].contentKey saleSnapshot.chosenVariants[].contentKey saleSnapshot.contents[].contentKey saleSnapshot.contents[].label detail currency staffName schedule.date schedule.time priceOverride.by fee.by saleSnapshot.vatBackOn',
   orderRefunds: 'currency idempotencyKey createdBy createdByEmail businessDate',
   orderPayments: 'idempotencyKey createdBy provider.providerId provider.attemptKey provider.providerObjectId provider.providerCaptureId',
   paymentAttempts: 'key reviewedRequest.businessDate legs[].key legs[].instructedTillId legs[].instructedTab owner tillId ownerToken ownerTab ownerDisplayName tillLabel stockReview.reviewedBy refusal.code refusal.args refusal.shortages[].label resolution.giveBackLegs[].key resolution.giveBackLegs[].instructedTillId resolution.giveBackLegs[].instructedTab',
@@ -158,11 +164,11 @@ export const KEPT: Record<string, string> = {
   stockMovements: 'sourceKey actor actorLabel actorSearch reasonCode itemLabel sku sourceRef sourceId',
   handovers: 'contents[].contentKey clientKey',
   packages: 'name',
-  packageVersions: 'name contents[].contentKey estimatedSplit[].contentKey',
+  packageVersions: 'name contents[].contentKey contents[].label estimatedSplit[].contentKey',
   sessionGrants: 'contentKey',
   sessionUses: 'sourceKey guestFact guestFact.args.service reasonCode actor',
   voucherTemplates: 'name',
-  vouchers: 'source.contentKey name',
+  vouchers: 'source.contentKey',
   voucherCodes: 'code mask',
   voucherEntries: 'sourceKey guestFact guestFact.args.service actor reasonCode',
   commerceAdjustments: 'reasonCode actor actorLabel requesterKey clientKey businessDate',
@@ -179,7 +185,9 @@ export const KEPT: Record<string, string> = {
   whatsappTemplateCache: 'businessAccountId templates[].name templates[].language templates[].text',
   staffChannelInbound: 'providerKey accountAddress',
   chatStaticSuggestionInteractions: 'suggestionKey',
-  serviceProfitViews: 'owner from to scope assemblyKey',
+  profitLines: 'day line.id line.ref line.service line.serviceId line.source',
+  customerSpaHistory: 'name days[].day lastDay',
+  serviceProfitViews: 'owner from to scope',
   serviceCostSchedules: 'from actor',
   serviceFinanceMonths: 'month actor',
   marketingAffiliates: 'name slug contactEmail propertySlugs[] startsOn endsOn updatedByEmail partnerType contactPhone lineId',

@@ -6,9 +6,12 @@ export { assertAttemptPaymentAdmission, paymentTillLoad } from './private/paymen
 export { bumpOrderCommerceRevision } from './private/orderRevision';
 export { insertVoucherCode } from './private/voucherCodes';
 export {
-  adjust, catalogueFields, catalogueRevision, recordCatalogueEdit,
+  adjust, adjustmentRoute, catalogueFields, catalogueRevision, executeApprovedAdjustment, recordCatalogueEdit,
   type AdjustmentChange, type AdjustmentWriter,
 } from './private/adjustments';
+export { transferHistorySourceKey } from './private/history';
+export { draftVat } from './private/draftVat';
+export { packagePart, packageReader, partGone, sessionWorthAlone } from './private/packageContents';
 export { writeStockMovement } from './private/stockLedger';
 export { placeCheckoutHolds, releaseCheckoutHolds, reserveStock, consumeStock, releaseStock, extendPaidPickupHold } from './private/stockReservations';
 export { allocateStockLots, maxActiveReservations, readStockAvailability } from './private/stockAvailability';
