@@ -169,7 +169,7 @@ export function useChatViewport(mode: ChatExperienceMode, open: boolean, mounted
         if (!shouldKeepTranscriptPinned || !chatMessagesRef.current) return;
         // An answer that came meanwhile reads from its start: the end can be a screen further.
         if (written() === writtenBefore) scrollTranscriptToEnd();
-        else followTranscript(chatMessagesRef.current);
+        else followTranscript(chatMessagesRef.current, chatMessagesRef.current.scrollTop);
       });
     });
   }, [
