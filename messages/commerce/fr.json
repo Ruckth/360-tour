@@ -650,6 +650,7 @@
       "partChanged": "{part} : modifié",
       "on": "Activé",
       "off": "Désactivé",
+      "agreed": "Accord du client : {how}",
       "items": "{count, plural, one {# élément} other {# éléments}}",
       "fields": {
         "name": "Nom",

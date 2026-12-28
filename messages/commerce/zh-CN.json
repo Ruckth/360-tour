@@ -650,6 +650,7 @@
       "partChanged": "{part}已更改",
       "on": "开",
       "off": "关",
+      "agreed": "客人已同意：{how}",
       "items": "{count, plural, other {# 项}}",
       "fields": {
         "name": "名称",

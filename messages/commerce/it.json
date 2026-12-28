@@ -650,6 +650,7 @@
       "partChanged": "{part}: modificato",
       "on": "Attivo",
       "off": "Disattivo",
+      "agreed": "L’ospite ha accettato: {how}",
       "items": "{count, plural, one {# elemento} other {# elementi}}",
       "fields": {
         "name": "Nome",

@@ -152,6 +152,7 @@ export function HistoryEntries({ page, copy, audience, describe }: {
             {entry.balance ? <p className="text-sm text-muted-foreground tabular-nums">{balanceText(entry.balance, copy)}</p> : null}
             {!guest && describe ? describe(entry).map((line) => <p key={line} className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{line}</p>) : null}
             {!guest && !describe && entry.fields ? <EntryChanges fields={entry.fields} copy={copy} /> : null}
+            {!guest && entry.staff?.agreed ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]" data-testid="history-agreed">{copy.t("history.agreed", { how: maskVoucherCodes(entry.staff.agreed) })}</p> : null}
             {!guest && entry.staff ? <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="history-staff">{staffText(entry.staff, copy)}</p> : null}
           </li>
         ))}

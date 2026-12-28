@@ -36,6 +36,8 @@ export type ErasureRule = {
   spent?: string[];
   /** Changed by their own code in apply.ts; named here for the schema test and for searching. */
   handled?: string[];
+  /** What a guest said (`text`), and who (`by`): theirs also on a row that is somebody else's by now. */
+  agreed?: { by: string; text: string };
 };
 
 const guest: Contact = { name: 'guestName', phone: ['guestPhone', 'guestPhoneDigits'], email: ['guestEmail', 'guestEmailNormalized'] };
@@ -144,7 +146,7 @@ export const ERASURE_RULES = {
   staffDays: { text: ['note', 'breaks[].label'] },
   staffTimeOff: { text: ['label'] },
   businessFacts: { text: ['title', 'body', 'searchText'] },
-  commerceAdjustments: { parents: [['targetId', 'sessionGrants'], ['targetId', 'vouchers'], ['targetId', 'orders']], spent: ['fingerprint'], text: ['before', 'after', 'reasonText', 'consent.evidence'] },
+  commerceAdjustments: { parents: [['targetId', 'sessionGrants'], ['targetId', 'vouchers'], ['targetId', 'orders']], spent: ['fingerprint'], text: ['before', 'after', 'reasonText'], erase: ['consent.evidence'], agreed: { by: 'consent.customerId', text: 'consent.evidence' } },
   paymentAttempts: { ...byOrder, spent: ['fingerprint'], text: ['refusal.message', 'legs[].reference', 'resolution.giveBackLegs[].reference'] },
   bookingCreateAttempts: { ...byBooking, spent: ['fingerprint'], by: ['actor'] },
   stayGatewayEvents: { text: ['note'] },
@@ -205,7 +207,7 @@ export const ERASURE_RULES = {
     ...byOrder, erase: ['reason'],
     contacts: [['customerBefore', 'customerIdBefore'], ['customerAfter', 'customerIdAfter']].map(([at, id]) => ({ name: `${at}.name`, phone: [`${at}.phone`], email: [`${at}.email`], id })),
   },
-  orderReturns: { ...byOrder, spent: ['fingerprint'], text: ['claims[].reference'], erase: ['reason', 'consent'] },
+  orderReturns: { ...byOrder, spent: ['fingerprint'], text: ['claims[].reference'], erase: ['reason', 'consent'], agreed: { by: 'consentFrom[]', text: 'consent' } },
   returnPayouts: { parents: [['orderId', 'orders'], ['returnId', 'orderReturns']], text: ['reference'] },
   orderRefunds: { ...byOrder, erase: ['reason'] },
   orderLineLinks: { ...byOrder, erase: ['reason', 'unlinkReason'] },

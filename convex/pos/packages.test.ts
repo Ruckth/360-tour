@@ -484,6 +484,41 @@ describe('changes to a sold package', () => {
     expect(audit).toMatchObject([{ consent: { evidence: 'Mia wrote it at the desk' } }]);
   });
 
+  it('tells managers and the owner afterwards how the guest agreed, on every package passed on together and on its return', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia'), noi = await s.guest('Noi');
+    const { grants: [thai, oil], orderId, lineId, voucherId } = await s.sellPackage(mia, { price: 9_000_00, contents: [
+      ...gold(s).contents, { kind: 'session', units: 2, serviceIds: [s.services.oil], durationMins: [60] }] }, pick(s));
+    await s.edit(thai, { kind: 'transfer', input: { customerId: noi, consent: 'Signed the paper slip' } });
+    await s.t.run(ctx => ctx.db.insert('staffGrants', { branchIds: [s.branches.town], role: 'manager', email: 'town@example.com', tokenIdentifier: 'town', createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' }));
+    const town = s.t.withIdentity({ email: 'town@example.com', tokenIdentifier: 'town', emailVerified: true });
+    const read = async (grantId: typeof thai, who: typeof s.owner, page: typeof api.commerce.history.staffPage | typeof api.commerce.history.guestPage = api.commerce.history.staffPage) =>
+      (await who.query(page, { target: { targetType: 'grant', targetId: grantId }, paginationOpts: { numItems: 20, cursor: null } })).page;
+    const said = async (grantId: typeof thai, who: typeof s.owner) => (await read(grantId, who)).flatMap(entry => entry.staff?.agreed ? [`${entry.fact.key}: ${entry.staff.agreed}`] : []);
+    for (const grantId of [thai, oil]) {
+      for (const who of [s.owner, s.manager]) expect(await said(grantId, who)).toEqual(['transferredIn: Signed the paper slip']);
+      const cashier = await read(grantId, s.cashier);
+      expect(cashier.map(entry => entry.fact.key)).toContain('transferredIn');
+      expect(JSON.stringify(cashier)).not.toMatch(/agreed|paper slip/);
+      expect(await read(grantId, town)).toEqual([]);
+      for (const who of [s.owner, s.cashier]) expect(JSON.stringify(await read(grantId, who, api.commerce.history.guestPage))).not.toMatch(/agreed|paper slip/);
+    }
+    // The return of what was passed on: the new holder's own yes, on the package only, not on the voucher sold with it.
+    await s.giveBack(orderId, [{ kind: 'cancelPackage', lineId }], 'Said yes on the phone');
+    for (const grantId of [thai, oil]) {
+      expect(await said(grantId, s.manager)).toEqual(['cancelled: Said yes on the phone', 'transferredIn: Signed the paper slip']);
+      expect(JSON.stringify([await read(grantId, s.cashier), await read(grantId, s.owner, api.commerce.history.guestPage)])).not.toMatch(/agreed|phone|paper slip/);
+    }
+    const voucher = await s.owner.query(api.commerce.history.staffPage, { target: { targetType: 'voucher', targetId: voucherId! }, paginationOpts: { numItems: 20, cursor: null } });
+    expect(JSON.stringify(voucher)).not.toContain('agreed');
+    // A package on the same bill that was never passed on: that yes was not about it.
+    await s.t.run(ctx => ctx.db.patch(oil, { passedOnAt: undefined }));
+    expect(await said(oil, s.owner)).toEqual(['transferredIn: Signed the paper slip']);
+    // Whose words they are, for erasing them.
+    const rows = await s.t.run(async ctx => [await ctx.db.query('commerceAdjustments').filter(q => q.eq(q.field('kind'), 'transfer')).first(), await ctx.db.query('orderReturns').first()]);
+    expect(rows).toMatchObject([{ consent: { customerId: mia } }, { consentFrom: [noi] }]);
+  });
+
   it('asks the new holder before a refund goes to the buyer', async () => {
     const s = await packageDesk();
     const { grantId, orderId, lineId } = await s.sellPackage(await s.guest('Mia'));

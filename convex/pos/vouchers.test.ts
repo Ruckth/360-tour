@@ -451,6 +451,9 @@ describe('the last day', () => {
     await s.change(voucherId, { kind: 'pause', input: {} });
     s.at(NOON + 10 * 86_400_000);
     await s.change(voucherId, { kind: 'shorten', input: { lastDay: '2027-01-31', consent: 'Agreed at the desk' } });
+    const history = (who: typeof s.owner) => who.query(api.commerce.history.staffPage, { target: { targetType: 'voucher', targetId: voucherId }, paginationOpts: { numItems: 20, cursor: null } });
+    expect((await history(s.manager)).page[0].staff).toMatchObject({ agreed: 'Agreed at the desk' });
+    expect((await history(s.cashier)).page[0]).not.toHaveProperty('staff.agreed');
     await s.change(voucherId, { kind: 'resume', input: {} });
     expect((await s.voucher(voucherId)).effectiveExpiresAt).toBe(bangkok('2027-02-01T00:00:00'));
     await s.change(voucherId, { kind: 'pause', input: {} });

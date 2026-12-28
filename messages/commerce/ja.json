@@ -650,6 +650,7 @@
       "partChanged": "{part}を変更",
       "on": "オン",
       "off": "オフ",
+      "agreed": "ゲストの同意：{how}",
       "items": "{count, plural, other {#件}}",
       "fields": {
         "name": "名前",

@@ -650,6 +650,7 @@
       "partChanged": "{part} 변경됨",
       "on": "켜짐",
       "off": "꺼짐",
+      "agreed": "고객 동의: {how}",
       "items": "{count, plural, other {#개}}",
       "fields": {
         "name": "이름",

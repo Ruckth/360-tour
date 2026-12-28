@@ -6,7 +6,7 @@ import { staffQuery, type StaffActor } from '../auth/model';
 import { readBudget } from '../lib/readBudget';
 import { isCredit } from '../shared/commerce/credit';
 import type { AdjustmentTarget } from './private/adjustments';
-import { assertPageBytes, listGuestCommerceHistory, listStaffCommerceHistory } from './private/history';
+import { assertPageBytes, listGuestCommerceHistory, listStaffCommerceHistory, type CommerceHistoryRow } from './private/history';
 import { staffHistoryEntry, type HistoryEntryView } from './private/historyView';
 import { adjustmentTarget } from './validators';
 import { canReadCheckoutOrder, reachReader } from '../pos/model';
@@ -62,6 +62,16 @@ async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: Adjustme
   }
 }
 
+/** What the guest said to a voucher's or package's change, or to the return of a package passed on to them. */
+async function agreementOf(ctx: QueryCtx, row: CommerceHistoryRow) {
+  if (!('voucherId' in row || 'grantId' in row)) return;
+  if (row.adjustmentId) return (await get(ctx, row.adjustmentId))?.consent?.evidence;
+  const [from, id] = row.sourceKey.split(':');
+  const returnId = 'grantId' in row && from === 'return' ? ctx.db.normalizeId('orderReturns', id) : null;
+  if (!returnId || !('grantId' in row) || (await get(ctx, row.grantId))?.passedOnAt === undefined) return;
+  return (await get(ctx, returnId))?.consent;
+}
+
 const nothing: PaginationResult<HistoryEntryView> = { page: [], isDone: true, continueCursor: '' };
 
 /** One item's History for staff, newest first, ≤ 20 rows and ≤ 160 KiB a page, from its one stream (D19). */
@@ -70,7 +80,11 @@ export const staffPage = staffQuery({
   args: { target: adjustmentTarget, paginationOpts: paginationOptsValidator },
   handler: async (ctx, { target, paginationOpts }) => {
     if (!await canReadHistory(ctx, ctx.staff, target)) return nothing;
-    return await listStaffCommerceHistory(ctx, target, paginationOpts, staffHistoryEntry);
+    const mayRead = ctx.staff.role === 'owner' || ctx.staff.role === 'manager';
+    return await listStaffCommerceHistory(ctx, target, paginationOpts, async row => {
+      const entry = staffHistoryEntry(row), agreed = mayRead && await agreementOf(ctx, row);
+      return agreed && entry.staff ? { ...entry, staff: { ...entry.staff, agreed } } : entry;
+    });
   },
 });
 

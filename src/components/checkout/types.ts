@@ -369,7 +369,7 @@ export type HistoryEntry = {
   at: number;
   fact: GuestFact;
   balance: HistoryBalance | null;
-  staff?: { actorName: string; reason: EditReason | StockReason | null; reasonText: string | null };
+  staff?: { actorName: string; reason: EditReason | StockReason | null; reasonText: string | null; agreed?: string };
   /** Staff only: the fields an edit stored (catalogue, settings, a rename), before and after. History shows what changed. */
   fields?: { before?: StoredFields; after?: StoredFields };
   /** Checkout rules rows only: each changed rule before → after (`refundDueDays.card`, `saleSwitches.vouchers`). */

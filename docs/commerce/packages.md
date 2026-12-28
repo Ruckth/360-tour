@@ -106,7 +106,7 @@ Every change needs a reason and is added to the package's history. Nothing is ov
 | Shorten the last day, or take a service away (the guest's consent is written down) | no | no | yes |
 
 **Passing on** moves every unused session of the package, or none, to another guest on file. The last day stays the same.
-How the guest agreed is written down. A gift voucher in the package stays with whoever holds its code, and the screen says
+How the guest agreed is written down; managers and the owner read it later in the package's history. A gift voucher in the package stays with whoever holds its code, and the screen says
 so when there is one. A package sold as fixed to its guest can't be passed on.
 
 ## Money back

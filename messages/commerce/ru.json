@@ -650,6 +650,7 @@
       "partChanged": "{part}: изменено",
       "on": "Вкл.",
       "off": "Выкл.",
+      "agreed": "Согласие гостя: {how}",
       "items": "{count, plural, one {# позиция} few {# позиции} many {# позиций} other {# позиции}}",
       "fields": {
         "name": "Имя",

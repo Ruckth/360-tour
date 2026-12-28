@@ -650,6 +650,7 @@
       "partChanged": "{part} बदला गया",
       "on": "चालू",
       "off": "बंद",
+      "agreed": "मेहमान की सहमति: {how}",
       "items": "{count, plural, one {# आइटम} other {# आइटम}}",
       "fields": {
         "name": "नाम",

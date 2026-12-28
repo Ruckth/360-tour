@@ -392,7 +392,7 @@ async function startReturn(
     operatorRevision: 0, approvalId, reason: args.reason, createdAt: now,
     ...(visitReturns.length ? { visitReturns } : {}),
     ...(topUpAmounts.length ? { lineAmounts: topUpAmounts } : {}),
-    ...(passedOnTo(parts).length ? { consent: args.consent } : {}),
+    ...(passedOnTo(parts).length ? { consent: args.consent, consentFrom: passedOnTo(parts) } : {}),
   };
   reserveWrites(ctx, 3);
   const returnId = await ctx.db.insert('orderReturns', data);

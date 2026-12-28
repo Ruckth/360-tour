@@ -313,6 +313,11 @@ async function applyChange(
   const adjustmentId = await ctx.db.insert('commerceAdjustments', row);
   // A stock movement is its own History row (its count before → after); only benefit ledgers keep the fields.
   if (primary && primary.kind !== 'stockMovement') await recordLedgerChanges(ctx, target, primary, adjustmentId, audit);
+  // Sessions passed on together were agreed to together: each one's own row leads to the same agreement.
+  if (audit.consent) for (const effect of effects) if (effect.kind === 'sessionUse' && effect !== primary) {
+    reserveWrites(ctx, 1);
+    await ctx.db.patch(effect.id, { adjustmentId });
+  }
   return { status: 'applied', adjustmentId, revision: revisionAfter, effects };
 }
 

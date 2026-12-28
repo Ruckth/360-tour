@@ -162,7 +162,7 @@ export const grantWriter: AdjustmentWriter = {
     })();
     const { before, after, patch, fact, balances = held, sessions = 0, consent, moves } = edit;
     return {
-      before, after, quantityDelta: sessions, ...(consent === undefined ? {} : { consent: { recordedAt: now, evidence: consent.trim() } }),
+      before, after, quantityDelta: sessions, ...(consent === undefined ? {} : { consent: { recordedAt: now, evidence: consent.trim(), customerId: grant.ownerId } }),
       apply: async ({ revisionAfter, recordedAt, sourceKey, reasonCode, reasonText }) => {
         const write = async (row: Grant, revision: number, key: string, change: Partial<Grant>, next: Balances) => {
           reserveWrites(ctx, 2 + row.grantServiceIds.length);
