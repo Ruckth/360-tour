@@ -105,8 +105,8 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	if (owned.liveCut) instrumentsCut = true;
 	if (instrumentsCut) partial = true;
 	const rows: LedgerRow[] = [];
-	// Only instruments not ended yet can be to chase; the ended ones need no rows.
-	const live = { grants: owned.grants.filter(item => item.grant.expiresAt > start), vouchers: owned.vouchers.filter(item => item.voucher.effectiveExpiresAt !== null && item.voucher.effectiveExpiresAt > start) };
+	// Only instruments not ended yet can be to chase (a pause stops the clock); the ended ones need no rows.
+	const live = { grants: owned.grants.filter(item => item.grant.pause || item.grant.expiresAt > start), vouchers: owned.vouchers.filter(item => item.voucher.effectiveExpiresAt !== null && (item.voucher.pause || item.voucher.effectiveExpiresAt > start)) };
 	const ledgerCut = await ledgerRows(ctx, live, read, start, rows);
 	if (ledgerCut) partial = true;
 	const ending = rows.filter(item => item.state === 'active' && item.validThrough !== null)

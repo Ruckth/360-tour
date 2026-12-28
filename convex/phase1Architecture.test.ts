@@ -12,7 +12,9 @@ it('seeds the demo-resort scenario from empty', async () => {
   const empty = await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'empty' });
   expect(Object.values(empty.counts).every(count => count === 0)).toBe(true);
   const demo = await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
-  expect(demo.counts).toMatchObject({ properties: 3, tourScenes: 5, staff: 5, services: 6, appointments: 4, bookings: 2, bookingPayments: 1, orders: 3, orderLines: 1, conversations: 1, messages: 1, siteSettings: 1, cashierRules: 1, businessFacts: 1 });
+  expect(demo.counts).toMatchObject({ properties: 3, tourScenes: 5, staff: 5, services: 6, appointments: 4, bookings: 2, bookingPayments: 1, orders: 3, orderLines: 1, conversations: 1, messages: 1, siteSettings: 1, cashierRules: 1, businessFacts: 1, voucherTemplates: 3, vouchers: 0 });
+  // Vouchers to try, with selling still off.
+  expect((await t.run(ctx => ctx.db.query('commerceSettings').first()))!.saleSwitches.vouchers).toBe('off');
   const rooms = await t.run(ctx => ctx.db.query('tourScenes').take(5));
   expect(rooms).toHaveLength(5);
   const stay = await t.run(ctx => ctx.db.get(demo.bookings[0].bookingId));

@@ -3,7 +3,7 @@ import { maskVoucherCodes } from './voucherCodes';
 import { ConvexError, convexToJson, type Infer } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { MutationCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { cashierRulesOf, staffCapabilities, type StaffActor } from '../../auth/model';
 import { listAssignedBranches } from '../../branches/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
@@ -200,7 +200,7 @@ export async function cashierAdjustmentRoute(ctx: MutationCtx, actor: StaffActor
   return actor.role === 'cashier' && cashierRulesOf(await approvalRules(ctx), actor)[rule] !== 'cashier' ? 'approval' : 'direct';
 }
 
-function adjustmentPermission(actor: StaffActor, { target, kind }: AdjustmentCommand): 'direct' | 'approval' | CashierRule {
+function adjustmentPermission(actor: StaffActor, { target, kind }: Pick<AdjustmentCommand, 'target' | 'kind'>): 'direct' | 'approval' | CashierRule {
   if (!actor.capabilities.checkout || !actor.role) refuse('ADJUSTMENT_FORBIDDEN', 'Staff access is required.');
   if (target.targetType === 'settings' || kind === 'updateSettings' || kind === 'shorten' || kind === 'narrowServices') {
     if (actor.role !== 'owner') refuse('ADJUSTMENT_FORBIDDEN', 'This edit requires the owner.');
@@ -214,6 +214,18 @@ function adjustmentPermission(actor: StaffActor, { target, kind }: AdjustmentCom
     if (kind === 'addGoodwill') return 'approval';
   }
   refuse('ADJUSTMENT_FORBIDDEN', 'This edit requires a manager.');
+}
+
+/** How this person's edit would go through: at once, through a manager, or not at all (null). For screens; the command decides again. */
+export async function adjustmentRoute(ctx: QueryCtx, actor: StaffActor, command: Pick<AdjustmentCommand, 'target' | 'kind'>): Promise<'direct' | 'approval' | null> {
+  try {
+    const permission = adjustmentPermission(actor, command);
+    if (permission === 'direct' || permission === 'approval') return permission;
+    return cashierRulesOf(await cashierRules(ctx), actor)[permission] === 'cashier' ? 'direct' : 'approval';
+  } catch (error) {
+    if (error instanceof ConvexError) return null;
+    throw error;
+  }
 }
 
 async function requesterGrant(ctx: MutationCtx, token: string) {
@@ -301,10 +313,15 @@ async function applyChange(
   const adjustmentId = await ctx.db.insert('commerceAdjustments', row);
   // A stock movement is its own History row (its count before → after); only benefit ledgers keep the fields.
   if (primary && primary.kind !== 'stockMovement') await recordLedgerChanges(ctx, target, primary, adjustmentId, audit);
+  // Sessions passed on together were agreed to together: each one's own row leads to the same agreement.
+  if (audit.consent) for (const effect of effects) if (effect.kind === 'sessionUse' && effect !== primary) {
+    reserveWrites(ctx, 1);
+    await ctx.db.patch(effect.id, { adjustmentId });
+  }
   return { status: 'applied', adjustmentId, revision: revisionAfter, effects };
 }
 
-type CatalogueTarget = Extract<AdjustmentTarget, { targetType: 'service' | 'property' | 'product' | 'variant' }>;
+type CatalogueTarget = Extract<AdjustmentTarget, { targetType: 'service' | 'property' | 'product' | 'variant' | 'voucherTemplate' | 'package' }>;
 
 export function catalogueRevision(target: CatalogueTarget, record: { revision?: number }, expectedRevision?: number) {
   const currentRevision = record.revision ?? 0;

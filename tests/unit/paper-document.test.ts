@@ -69,6 +69,17 @@ describe("the drawn paper", () => {
       for (const words of ["Not a tax invoice", "บริการ: Thai massage", "1,100.00", "Change", "30.00", "Made from the record on 24 Dec 2026"]) expect(text()).toContain(words);
     }
   });
+  it("a package whose VAT counts at each visit says so on every size, and never that it has none or is exempt", async () => {
+    const sessions = line({ name: "Thai 5", vatBase: 0, vatLater: true }), robe = line({ name: "Robe", unitPrice: 90_000, amount: 90_000 });
+    for (const size of ["a4", "80", "58"] as const) {
+      await draw(paper({ lines: [sessions] }), size);
+      expect(text(), size).toContain("VAT on the sessions counts with each visit");
+      expect(text(), size).not.toMatch(/No VAT|ยกเว้น/);
+      await draw(paper({ lines: [sessions, robe] }), size);
+      expect(text(), size).toContain("VAT on the sessions counts with each visit");
+      expect(text(), size).not.toContain("ยกเว้น");
+    }
+  });
   it("every kind goes on the roll, with what an invoice or credit note must say", async () => {
     await draw(paper({ kind: "invoice", number: "INV1", tenders: [], left: 57_000, billState: "partPaid", dueDate: "2026-12-30", payNote: "Sample Bank" }), "58");
     for (const words of ["INV1", "To pay฿570.00", "30 Dec 2026", "Sample Bank", "Not a tax invoice"]) expect(text()).toContain(words);

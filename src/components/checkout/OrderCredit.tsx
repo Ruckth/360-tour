@@ -2,7 +2,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { eligibleGoodwill } from "convex/shared/membership";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { Wallet } from "lucide-react";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,11 +18,11 @@ export type PayerCredit = NonNullable<ReturnType<typeof usePayerCredit>>;
 
 export type TopUpTarget = { customerId: CustomerId; branchId?: Id<"branches"> };
 
-/** How much credit the bill uses: what the payer holds, at most what is due. */
-export function creditAmounts(credit: Pick<PayerCredit, "available" | "goodwill">, view: { lines: OrderView["lines"]; totals: Pick<OrderView["totals"], "due"> }) {
-  const goodwill = Math.min(credit.goodwill, eligibleGoodwill(view.lines));
+/** How much credit the bill uses: what the payer holds, at most what is due after its gift vouchers (`first`). */
+export function creditAmounts(credit: Pick<PayerCredit, "available" | "goodwill">, view: { lines: OrderView["lines"]; totals: Pick<OrderView["totals"], "due"> }, first = { total: 0, goodwill: 0 }) {
+  const goodwill = Math.min(credit.goodwill, Math.max(0, eligibleGoodwill(view.lines) - first.goodwill));
   const usable = credit.available - credit.goodwill + goodwill;
-  const applied = Math.min(usable, view.totals.due);
+  const applied = Math.min(usable, view.totals.due - first.total);
   return { usable, applied, paid: Math.max(0, applied - goodwill) };
 }
 
@@ -33,9 +33,13 @@ export const creditChoiceKey = (orderId: string, credit: Pick<PayerCredit, "cust
  * Use the payer's prepaid credit first (Customers Phase 4c): shown only when the bill has rows credit
  * can pay and the payer holds credit at this branch. Amounts only, never an account.
  */
-export function UseCredit({ view, credit, use, onUseChange, disabled }: {
+export function UseCredit({ view, credit, first, blocked, use, onUseChange, disabled }: {
   view: OrderView;
   credit: PayerCredit;
+  /** What gift vouchers already pay. */
+  first?: { total: number; goodwill: number };
+  /** Why credit can't be added beside the vouchers on the bill. */
+  blocked?: ReactNode;
   use: boolean;
   onUseChange: (use: boolean) => void;
   disabled?: boolean;
@@ -49,7 +53,9 @@ export function UseCredit({ view, credit, use, onUseChange, disabled }: {
       : "Credit can't pay for stays, rooms, gift vouchers or credit top-ups.";
     return <p className="mb-2 text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. {reason}</p>;
   }
-  const { applied, usable } = creditAmounts(credit, view);
+  if (first && first.total >= view.totals.due) return null;
+  if (blocked) return <p className="mb-2 text-xs text-muted-foreground">{blocked}</p>;
+  const { applied, usable } = creditAmounts(credit, view, first);
   if (!applied) return <p className="mb-2 text-xs text-muted-foreground">Goodwill credit is available for other items on the bill.</p>;
   return (
     // The row wraps: with a large amount or enlarged text the applied amount takes its own line.

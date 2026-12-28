@@ -3,6 +3,8 @@ import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { COMMERCE_LIMITS } from '../../shared/commerce';
 import { openOrderReturn, readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle';
+import { sessionPaid } from '../../shared/commerce/returns';
+import { refuse } from '../../shared/refuse';
 import { orderLines } from './orderLines';
 
 type ReadCtx = QueryCtx | MutationCtx;
@@ -17,6 +19,13 @@ export async function assertNoOpenReturn(ctx: ReadCtx, order: Doc<'orders'>) {
 export function returnPayments(ctx: ReadCtx, order: Doc<'orders'>) {
   return readOrderProjection(ctx, () => ctx.db.query('orderPayments')
     .withIndex('by_orderId', q => q.eq('orderId', order._id)).take(COMMERCE_LIMITS.sale.paymentRows + 1));
+}
+
+/** A void can't put a used session back, so it would leave the visit paid by a void receipt. Return items can. */
+export function assertNoSessionPaid(lines: readonly Pick<Doc<'orderLines'>, 'coverage' | 'saleSnapshot'>[]) {
+  if (lines.some(sessionPaid)) {
+    refuse('GIVE_SESSION_BACK', "A package session paid for a visit here, so this receipt can't be voided. Give the session back with Return items instead.");
+  }
 }
 
 /** The one commerce-receipt predicate the receipt, refunds, corrections and approvals share. */

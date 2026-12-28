@@ -6,12 +6,12 @@ import { PRIMARY_BRANCH, readBranch, readBranchByKey } from '../../branches/mode
 import { reserveWrites } from '../../lib/readBudget';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { roundRatio } from '../../shared/money';
-import { formatReceiptNumber, includedVat, isLineVatExempt, lineAppliedDeposit, lineBalance, lineDepositTaken, lineNet, linePrice, lineVatBase, MAX_ORDER_REFUNDS } from '../../shared/orderMath';
+import { formatReceiptNumber, includedVat, isLineVatExempt, lineAppliedDeposit, lineBalance, lineDepositTaken, lineNet, linePrice, MAX_ORDER_REFUNDS } from '../../shared/orderMath';
 import { lineCovered, paperTotalsOf, partVat, refundLines, thaiName, type Credited, type PaperBuyer, type PaperLine, type PaperTender, type RefundRow } from '../../shared/papers';
 import { resortLocalParts } from '../../shared/time';
 import { maskVoucherCodes } from '../../shared/voucherCode';
 import { sourceLineLinks } from './lineLinks';
-import { receiptTotals } from './orderLifecycle';
+import { draftVatBase, vatComesLater, type DraftVat } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { closeGap, noteGap, payerGap, roomLeft, type PaperJob } from './paperGaps';
 import { cancelTaxInvoiceOf, livePaper, noteCredit, signerName, taxPapersOn } from './taxPapers';
@@ -103,16 +103,18 @@ const paidWith = (payment: { method: string; tender?: 'card' | 'promptpay' }, me
 type BillPaper = Pick<PaidBill, 'lines' | 'vatBase' | 'advances'>;
 /**
  * A bill's rows as its receipt names them, with what is paid here and what of that has VAT. `money`: how a payment
- * shared itself out; without it, what each row still owes. `exemptVariants`: checkout's own look-up for an open bill.
+ * shared itself out; without it, what each row still owes. `draft`: checkout's own look-up of an open bill's VAT.
  */
-export function orderPaperLines(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], money?: { paidShares: readonly number[]; vatBases: readonly number[] }, exemptVariants?: ReadonlySet<Id<'productVariants'>>): BillPaper {
+export function orderPaperLines(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], money?: { paidShares: readonly number[]; vatBases: readonly number[]; vatLater?: readonly boolean[] }, draft?: DraftVat): BillPaper {
   const bill: BillPaper = { lines: [], vatBase: 0, advances: [] };
   lines.forEach((line, index) => {
     const share = money ? { paid: money.paidShares[index], base: money.vatBases[index] } : line.saleSnapshot ? { paid: line.saleSnapshot.paidShare, base: line.saleSnapshot.vatBase } : null;
     const covered = share ? share.paid : lineBalance(line);
+    // A visit a package session paid for: nothing is paid here. Its VAT, when it counts at each use, is said on its line.
+    const prepaid = line.coverage && share ? share.base : 0;
     // With a goodwill voucher the row costs less than its net; what was paid before keeps its own paper.
     const amount = share ? Math.min(lineNet(line), covered + lineDepositTaken(line)) : covered + lineAppliedDeposit(line);
-    const whole = share ? share.base : exemptVariants?.size && receiptTotals(order, [line], exemptVariants).vatExempt ? 0 : lineVatBase(line);
+    const whole = line.coverage ? 0 : share ? share.base : draftVatBase(line, draft);
     const vatBase = Math.min(whole, covered);
     bill.vatBase += whole;
     if (whole > covered) bill.advances.push({ ...(line.appointmentId ? { appointmentId: line.appointmentId } : line.bookingId ? { bookingId: line.bookingId } : {}), base: whole - covered });
@@ -121,7 +123,8 @@ export function orderPaperLines(order: Doc<'orders'>, lines: readonly Doc<'order
     bill.lines.push({
       key: line._id, name, nameTh: kind === 'topUp' || kind === 'voucher' ? thaiName(kind) : thaiName(kind, name), ...(detail ? { detail: maskVoucherCodes(detail) } : {}), qty: line.qty, unitPrice: linePrice(line), amount, covered,
       ...(amount > covered ? { before: amount - covered } : {}), ...(line.retailRange?.sourceLineId ? { part: 'balance' as const } : line.retailRange ? { part: 'deposit' as const } : {}),
-      vatProfile: covered > 0 ? vatBase > 0 ? 'standard' : 'exempt' : whole > 0 || !isLineVatExempt(line) && !exemptVariants?.size ? 'standard' : 'exempt', vatBase,
+      ...(prepaid > 0 ? { prepaid } : {}), ...((money?.vatLater ? money.vatLater[index] : vatComesLater(line.saleSnapshot) || draft?.packages.get(line._id)?.later) ? { vatLater: true } : {}),
+      vatProfile: covered > 0 ? vatBase > 0 ? 'standard' : 'exempt' : whole > 0 || !isLineVatExempt(line) && !draft?.exemptVariants.size ? 'standard' : 'exempt', vatBase,
     });
   });
   return bill;
@@ -138,12 +141,12 @@ export async function billVat(ctx: ReadCtx, { vatBase, advances }: Pick<BillPape
 
 type OrderPayment = {
   lines: readonly Doc<'orderLines'>[]; tenders: ReadonlyArray<{ method: string; amount: number; received?: number }>; receiptNumber: number; key: string; at: number; by: string;
-  customer: { name: string; phone?: string; email?: string } | null; paidShares?: number[]; vatBases?: number[];
+  customer: { name: string; phone?: string; email?: string } | null; paidShares?: number[]; vatBases?: number[]; vatLater?: boolean[];
 };
 function paidBillOf(order: Doc<'orders'>, paid: OrderPayment): PaidBill {
   const buyer = contact(paid.customer), branchId = orderSellingBranch(order);
   return {
-    ...orderPaperLines(order, paid.lines, paid.paidShares ? { paidShares: paid.paidShares, vatBases: paid.vatBases ?? paid.paidShares } : undefined),
+    ...orderPaperLines(order, paid.lines, paid.paidShares ? { paidShares: paid.paidShares, vatBases: paid.vatBases ?? paid.paidShares, vatLater: paid.vatLater } : undefined),
     ...(order.customerId ? { customerId: order.customerId } : {}), ...(branchId ? { branchId } : {}), ...(buyer ? { buyer } : {}), tenders: paid.tenders.map(tenderOf), currency: order.currency,
     revision: order.revision, receiptNumber: formatReceiptNumber(paid.receiptNumber), key: orderKey({ _id: order._id, settleKey: paid.key }), at: paid.at, by: paid.by,
   };
@@ -329,9 +332,9 @@ function orderNow(order: Doc<'orders'>): OrderWas {
 }
 
 /** Money back on rows of a bill: a row refund, or one finished return with every way it was paid back. */
-export function keepOrderRefund(ctx: MutationCtx, order: Doc<'orders'>, refund: { of: { refundId: Id<'orderRefunds'> } | { returnId: Id<'orderReturns'> }; rows: Array<{ lineId: Id<'orderLines'>; amount: number }>; tenders: PaperTender[]; at: number; by: string; reason: string }): Promise<void> {
+export function keepOrderRefund(ctx: MutationCtx, order: Doc<'orders'>, refund: { of: { refundId: Id<'orderRefunds'> } | { returnId: Id<'orderReturns'> }; rows: Array<{ lineId: Id<'orderLines'>; amount: number; vatBase?: number }>; tenders: PaperTender[]; at: number; by: string; reason: string }): Promise<void> {
   const { of, rows, ...event } = refund;
-  return keep(ctx, { kind: 'orderRefund', orderId: order._id, ...event, rows: rows.map(row => ({ key: row.lineId, amount: row.amount })), ...('refundId' in of ? { key: refundKey.order(of.refundId), refundId: of.refundId, returned: false } : { key: refundKey.return(of.returnId), returnId: of.returnId, returned: true }) });
+  return keep(ctx, { kind: 'orderRefund', orderId: order._id, ...event, rows: rows.map(({ lineId, ...row }) => ({ key: lineId, ...row })), ...('refundId' in of ? { key: refundKey.order(of.refundId), refundId: of.refundId, returned: false } : { key: refundKey.return(of.returnId), returnId: of.returnId, returned: true }) });
 }
 /** What one finished return took off each row: the money rows it wrote beside itself, for its visits too. */
 async function returnRows(ctx: ReadCtx, orderId: Id<'orders'>, returnId: Id<'orderReturns'>, lines?: readonly Doc<'orderLines'>[]): Promise<Array<{ key: string; amount: number }>> {

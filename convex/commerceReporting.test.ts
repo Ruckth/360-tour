@@ -10,6 +10,7 @@ import { creditMoney, syncAffiliateCredit } from './marketing/affiliateCredits';
 import { readMarketingReport } from './marketing/reportRead';
 import schema from './schema';
 import { projectTender } from './shared/tenderProjection';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const email = 'reporting@example.com';
@@ -84,7 +85,7 @@ async function affiliate(ctx: MutationCtx): Promise<NonNullable<Doc<'orders'>['a
 }
 
 async function setup() {
-	const t = convexTest(schema, modules);
+	const t = await reportsOn(convexTest(schema, modules));
 	const admin = await asTestOwner(t, { email, emailVerified: true, tokenIdentifier: 'reporting' });
 	const report = (from: string, to = from, basis: 'cash' | 'cohort' = 'cash') =>
 		admin.query(api.marketing.report.getReport, { from, to, basis });
@@ -225,7 +226,7 @@ it('projects mixed commerce rows, reconciles paid and goodwill voucher value, an
 	await t.run(async ctx => {
 		const { service: orderId, serviceLine, productLine, returnId, voucherId } = seeded;
 		await ctx.db.insert('returnPayouts', {
-			returnId, key: 'completed-cash', destinationKey: 'cash', amount: 48_000, method: 'cash', businessDate: payoutDay,
+			returnId, orderId, key: 'completed-cash', destinationKey: 'cash', amount: 48_000, method: 'cash', businessDate: payoutDay,
 			sourceOwner: { kind: 'pos' }, operator: email, createdAt: paidBackAt,
 		});
 		const mirror = { orderId, returnId, currency: 'THB', reason: 'Return', createdBy: email, createdByEmail: email, createdAt: paidBackAt, businessDate: payoutDay };

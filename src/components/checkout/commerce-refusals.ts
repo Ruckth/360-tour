@@ -24,6 +24,8 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   VOUCHER_WRONG_BRANCH: "voucherWrongBranch",
   VOUCHER_NOT_ALLOWED: "voucherNotAllowed",
   VOUCHER_LIMIT: "voucherLimit",
+  VOUCHER_REPLACED: "voucherReplaced",
+  VOUCHER_TRIES: "voucherTries",
   PAYMENT_ROWS_LIMIT: "paymentRowsLimit",
   STOCK_CONFIRM_NEEDED: "stockConfirmNeeded",
   STOCK_SHORT: "stockShort",
@@ -38,6 +40,12 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   SESSION_PAUSED: "sessionPaused",
   NO_SESSIONS_LEFT: "noSessionsLeft",
   ATTENDEE_MISMATCH: "attendeeMismatch",
+  SESSION_WRONG_BRANCH: "sessionWrongBranch",
+  SESSION_CONFIRM_GUEST: "sessionConfirmGuest",
+  PACKAGE_NEEDS_GUEST: "packageNeedsGuest",
+  PACKAGE_NOT_ALLOWED: "packageNotAllowed",
+  PACKAGE_CHOICE: "packageChoice",
+  PACKAGE_DISCOUNT: "packageDiscount",
   PAYMENT_IN_PROGRESS: "paymentInProgress",
   PAYMENT_HANDED_OVER: "paymentHandedOver",
   CHECK_PREVIOUS_PAYMENT: "checkPreviousPayment",
@@ -98,7 +106,9 @@ export function refusalText(refusal: CommerceRefusal, { t, money, date }: Commer
     case "SALE_SWITCH_MANAGERS_ONLY":
       return t(key, { kind: t(`kinds.${refusal.kind}`) });
     case "VOUCHER_EXPIRED":
-      return t(key, { code: refusal.maskedCode, date: date(refusal.expiredAt) });
+      // The stored end is exclusive: say the last day it could be used.
+      return t(key, { code: refusal.maskedCode, date: date(lastUsableAt(refusal.expiredAt)) });
+    case "VOUCHER_REPLACED":
     case "VOUCHER_PAUSED":
     case "VOUCHER_DISABLED":
     case "VOUCHER_USED_UP":
@@ -119,6 +129,9 @@ export function refusalText(refusal: CommerceRefusal, { t, money, date }: Commer
     case "SESSION_PAUSED":
     case "NO_SESSIONS_LEFT":
       return t(key, { name: refusal.packageName });
+    case "SESSION_WRONG_BRANCH":
+      return t(key, { name: refusal.packageName, branch: refusal.branchName });
+    case "SESSION_CONFIRM_GUEST":
     case "ATTENDEE_MISMATCH":
       return t(key, { name: refusal.ownerName });
     case "PAYMENT_IN_PROGRESS":

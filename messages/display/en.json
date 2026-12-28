@@ -15,6 +15,7 @@
     "discounts": "Discounts",
     "couponRow": "Coupon {code}",
     "vatIncluded": "VAT 7% included",
+    "vatNotKnown": "Not known yet",
     "paidInAdvance": "Paid in advance",
     "toPay": "To pay",
     "qtyTimes": "{qty} × {price}",

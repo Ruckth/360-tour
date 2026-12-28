@@ -71,7 +71,8 @@ for (const size of WIDTHS) {
       await trigger.press("Enter");
       const sheet = page.getByTestId("edit-history");
       await expect(sheet.getByText("Extended through 28 May 2027")).toBeVisible();
-      await expect(sheet.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
+      await expect(sheet.getByText("5 sessions left")).toBeVisible();
+      await expect(sheet.getByRole("button", { name: "Extend" })).toBeEnabled();
       await expect(sheet.getByText("By Ploy · Health pause or extension")).toBeVisible();
       expect.soft(await overflowX(page), "history sideways scroll").toBeLessThanOrEqual(0);
       if (size.touch) expect.soft(await smallTargets(page), "history targets under 44 × 44 px").toEqual([]);
@@ -79,6 +80,7 @@ for (const size of WIDTHS) {
       await sheet.getByRole("button", { name: "Show guest" }).click();
       await expect(sheet.getByRole("heading", { name: "Your history" })).toBeVisible();
       await expect(sheet.getByText(/By Ploy|By Nok/)).toHaveCount(0);
+      await expect(sheet.getByRole("button", { name: "Extend" })).toHaveCount(0);
       if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/history-guest-${size.name}.png` });
     });
 
@@ -269,3 +271,19 @@ for (const size of WIDTHS) {
     });
   });
 }
+
+test("the gift slip prints alone and whole, though its dialog is centred on the screen over a receipt", async ({ page }) => {
+  const mm = 96 / 25.4;
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await open(page, "commerce=live&receipt=1&slip=1");
+  const paper = page.locator("[data-gift-slip-paper]");
+  await expect(paper).toContainText("GV-7K2M-Q9XD");
+  await page.emulateMedia({ media: "print" });
+  const printed = (await paper.boundingBox())!;
+  expect(printed.x).toBe(0);
+  expect(printed.y).toBe(0);
+  expect(printed.width).toBeCloseTo(80 * mm, 0);
+  expect(printed.height).toBeLessThanOrEqual(150 * mm);
+  await expect(page.locator(".pos-receipt")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Print" }).first()).toBeHidden();
+});

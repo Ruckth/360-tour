@@ -18,7 +18,7 @@ import { paperTables } from './paperTables';
 import { tillPaymentRollout } from './private/tillPayments';
 
 import {
-  adjustmentApprovalPayload, checkoutApprovalKind, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
+  adjustmentApprovalPayload, checkoutApprovalKind, chosenVariant, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
   orderPaymentTenderFields, orderRefundTenderFields, orderReturnStatus, packedPart, paymentAttemptReview,
   paymentAttemptRefusal, paymentAttemptStatus, paymentExternalLeg, returnClaim, returnEffect, returnItemsApprovalPayload,
   returnPart, returnSourceOwner, returnVoucherCredit,
@@ -117,6 +117,12 @@ export const posTables = {
 		 * spends credit; branch access checks use it as they use `stockBranchId`, which takes precedence.
 		 */
 		creditBranchId: v.optional(v.id('branches')),
+		/**
+		 * Gift vouchers whose code staff entered on this open bill (pos/vouchers enterCode), at most two.
+		 * Payment spends only these, and only while that code is still the voucher's own: a voucher id
+		 * alone never spends one, and a new code takes the old one off every bill.
+		 */
+		enteredVouchers: v.optional(v.array(v.object({ voucherId: v.id('vouchers'), codeId: v.id('voucherCodes') }))),
 
 		orderNumber: v.number(),
 		activeAttemptId: v.optional(v.id('paymentAttempts')),
@@ -682,6 +688,14 @@ export const posTables = {
 		 * payer's credit at the selling branch instead of issuing a gift voucher.
 		 */
 		topUp: v.optional(v.literal(true)),
+		/**
+		 * A gift voucher sale, on a `voucher` row: the product it came from (absent for a custom amount),
+		 * how many days it lasts, and who it is for: a guest, only a name, or (both absent) the bill's guest.
+		 */
+		voucherSale: v.optional(v.object({
+			templateId: v.optional(v.id('voucherTemplates')), validityDays: v.optional(v.number()),
+			customerId: v.optional(v.id('customers')), name: v.optional(v.string()),
+		})),
 		/** A membership sale (Customers Phase 4d), on an `extra` row: paying it starts the plan for the payer. */
 		membershipPlanId: v.optional(v.id('membershipPlans')),
 		/**
@@ -689,6 +703,8 @@ export const posTables = {
 		 * discount. Recomputed while unpaid, frozen once paid (shared/membership).
 		 */
 		memberDiscount: v.optional(v.object({ membershipId: v.id('customerMemberships'), percent: v.number() })),
+		/** The products the guest chose for an unpaid package row; the sale keeps them in its snapshot (chosenVariants). */
+		packageChoices: v.optional(v.array(chosenVariant)),
 		createdAt: v.number()
 	})
 		.index('by_orderId', ['orderId'])
@@ -766,6 +782,9 @@ export const posTables = {
      * top-up on the receipt already took refunds 0 and stays open. Absent on returns without top-ups.
      */
     lineAmounts: v.optional(v.array(v.object({ lineId: v.id('orderLines'), amount: v.number() }))),
+    /** How the holder of a package that was passed on agreed to give its sessions back. */
+    consent: v.optional(v.string()),
+    consentFrom: v.optional(v.array(v.id('customers'))),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
     .index('by_completedAt', ['completedAt'])
     .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips']),

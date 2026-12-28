@@ -481,5 +481,85 @@
     "step": "save"
    }
   ]
+ },
+ "checkout.sell_voucher": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "checkout.sell_voucher-gifts.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.177,
+    "step": "gifts"
+   },
+   {
+    "file": "checkout.sell_voucher-amount.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.427,
+    "step": "amount"
+   },
+   {
+    "file": "checkout.sell_voucher-add.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.5,
+    "step": "add"
+   },
+   {
+    "file": "checkout.sell_voucher-pay.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.512,
+    "step": "pay"
+   },
+   {
+    "file": "checkout.sell_voucher-slip.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.424,
+    "step": "slip"
+   }
+  ]
+ },
+ "checkout.sell_package": {
+  "made": "2026-12-27",
+  "shots": [
+   {
+    "file": "checkout.sell_package-gifts.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.177,
+    "step": "gifts"
+   },
+   {
+    "file": "checkout.sell_package-package.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.389,
+    "step": "package"
+   },
+   {
+    "file": "checkout.sell_package-guest.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.499,
+    "step": "guest"
+   },
+   {
+    "file": "checkout.sell_package-add.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.499,
+    "step": "add"
+   },
+   {
+    "file": "checkout.sell_package-pay.webp",
+    "w": 1100,
+    "h": 733,
+    "at": 0.512,
+    "step": "pay"
+   }
+  ]
  }
 }

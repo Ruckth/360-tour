@@ -40,7 +40,7 @@ const liveLink = {
 const draftLink = { ...liveLink, _id: "l2" as Id<"marketingLinks">, slug: "spa-week", name: "Spa week poster", status: "draft", opens: 0, shortUrlPath: "/spa-week" } as LinkRow;
 
 const results = {
-  from: "2026-10-08", to: "2026-11-06", truncated: false,
+  from: "2026-10-08", to: "2026-11-06", truncated: false, ready: true, behind: 0,
   campaigns: [{ id: campaign._id, bookings: 3, net: 2700000 }],
   links: [{ id: liveLink._id, bookings: 2, net: 1800000 }],
   coupons: [],
@@ -235,8 +235,16 @@ describe("Links list", () => {
     const counted = document.querySelector(`a[href="/admin/marketing/dashboard?breakdown=link&link=l1&${DAYS}"]`);
     expect(counted?.textContent).toContain("Results for /f1: at least ≥2 bookings, at least ·≥฿18,000 net");
     const missing = document.querySelector(`a[href="/admin/marketing/dashboard?breakdown=link&link=l2&${DAYS}"]`);
-    expect(missing?.textContent).toContain("—not counted");
+    expect(missing?.textContent).toContain("—not counted, the read stopped early");
     expect(missing?.textContent).not.toContain("0 bookings");
+  });
+
+  it("says a row is not counted yet while past sales are still being added up, never zero", async () => {
+    await render(links(linkActions(), { results: { ...results, ready: false, links: [] } }));
+    expect(labelled("About these figures")).not.toBeNull();
+    const row = document.querySelector(`a[href="/admin/marketing/dashboard?breakdown=link&link=l1&${DAYS}"]`);
+    expect(row?.textContent).toContain("—not counted yet");
+    expect(row?.textContent).not.toContain("0 bookings");
   });
 
   it("pauses without asking and offers Undo", async () => {

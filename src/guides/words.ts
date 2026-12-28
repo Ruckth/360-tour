@@ -8,12 +8,12 @@ const CUT = "\u0001";
 export function wordsFrom(locale: string, messages: AbstractIntlMessages) {
   const t = createTranslator({ locale, messages, timeZone: "Asia/Bangkok" }) as unknown as (key: string, values?: Record<string, unknown>) => string;
   const raw = (key: string) => key.split(".").reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], messages);
-  /** With `starts`, the words before the first blank ("Saved {time}" gives "Saved"). */
+  /** With `starts` and nothing to fill in, the words before the first blank ("Saved {time}" gives "Saved"). */
   return (name: Name, starts?: true): string => {
     if (typeof name === "string") return name;
     const text = raw(name.msg);
     if (typeof text !== "string") throw new Error(`No message ${name.msg} in ${locale}`);
-    if (!starts) return t(name.msg, name.values);
+    if (!starts || name.values) return t(name.msg, name.values);
     return text.split("{")[0].trim() || t(name.msg, new Proxy({}, { get: () => CUT })).split(CUT)[0];
   };
 }

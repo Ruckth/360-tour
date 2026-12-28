@@ -5,7 +5,10 @@ import { OrderLineRow } from "./OrderLineRow";
 import { CommissionAside, useBillCommission } from "./CommissionAside";
 import { CloseNothingDue } from "./CloseNothingDue";
 import { PayPanel } from "./PayPanel";
+import { COMMERCE_LIMITS } from "convex/shared/commerce/caps";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
+import { CreditOff, UseVoucher, useOrderVouchers } from "./OrderVoucher";
+import { useOrderSessions } from "./order-sessions";
 import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -18,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { roundMoney, type OrderTotals, type TenderMethod } from "convex/shared/orderMath";
+import { VatNotKnown, VatWithVisits } from "./VatNotes";
 import { ApprovalInline } from "./ApprovalRequest";
 import { OrderLifecycle } from "./OrderLifecycle";
 import type { Catalog, OrderId, OrderMembership, OrderLine, OrderView } from "./types";
@@ -90,12 +94,15 @@ export function OrderPanel({
   initialPay,
   discountNotice,
   onOpenOrder,
+  branchId,
   payerCredit,
   pendingMembershipPayer,
   membership,
   topUp,
   openTopUp,
 }: {
+  /** The screen's working branch: a voucher's code is looked up there until the order has its own. */
+  branchId?: Id<"branches">;
   payerCredit?: PayerCredit | null;
   pendingMembershipPayer?: Id<"customers">;
   membership?: OrderMembership | null;
@@ -134,19 +141,26 @@ export function OrderPanel({
   const lines = view?.lines ?? EMPTY_LINES;
   const editingLine = lines.some((line) => line._id === expanded);
   const totals = view?.totals ?? EMPTY_TOTALS;
+  // Voucher value carries no VAT when it is sold; its receipt has no VAT row either.
+  const sellsOnlyVouchers = lines.length > 0 && lines.every((line) => line.kind === "voucher");
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, waitingBill.count);
+  const sessionFor = useOrderSessions(view, branchId);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
   // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
   // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
   const creditKey = orderId && payerCredit && payerCredit.customerId === view?.order.customerId ? creditChoiceKey(orderId, payerCredit) : null;
   const [creditFor, setCreditFor] = useState<string | null>(null);
   if (creditFor !== null && creditFor !== creditKey) setCreditFor(null);
-  const credit = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
-    ? creditAmounts(payerCredit, view)
+  // Gift vouchers entered on the bill pay first, then credit, then the tender.
+  const vouchers = useOrderVouchers(view);
+  const creditFits = vouchers.parts.length < COMMERCE_LIMITS.sale.distinctFundingVouchers;
+  const credit = creditFits && creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
+    ? creditAmounts(payerCredit, view, vouchers)
     : null;
   const creditUsed = credit?.applied ?? 0;
-  const rest = roundMoney(totals.due - creditUsed);
+  const funded = vouchers.total + creditUsed;
+  const rest = roundMoney(totals.due - funded);
   // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
   const stillDue = headerDue(view);
   // While a payment holds the order its rows can't change; a swap after a refusal reopens them for its owning tab only.
@@ -159,7 +173,7 @@ export function OrderPanel({
     : [];
   const rowsLocked = attemptActive && !(swapping && swapAttempt?.mine);
   // A queued line edit (a discount applied on blur) would change the total under an open pay panel.
-  const payLocked = cannotPay || busy || memberPricesStale(membership) || Boolean(membership?.merging);
+  const payLocked = cannotPay || busy || vouchers.loading || memberPricesStale(membership) || Boolean(membership?.merging);
   const payLockedRef = useRef(payLocked);
   useLayoutEffect(() => { payLockedRef.current = payLocked; }, [payLocked]);
   // Opened from the phone's "Cash ฿X": straight to the cash panel, if the order can be paid. Confirm is still required.
@@ -341,7 +355,7 @@ export function OrderPanel({
       ) : null}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
+          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
         <>
@@ -369,6 +383,8 @@ export function OrderPanel({
                     catalog={catalog}
                     sellers={view?.sellers}
                     commission={commission?.lines.find((row) => row.lineId === line._id)}
+                    session={sessionFor(line._id)}
+                    sessionLocked={busy || waiting || rowsLocked || offline}
                     open={expanded === line._id}
                     onToggle={() => { void confirmDiscard().then((discard) => { if (discard) setExpanded(expanded === line._id ? null : line._id); }); }}
                     run={run}
@@ -413,10 +429,11 @@ export function OrderPanel({
                     <dd className="text-right font-medium font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd>
                   </div>
                 ) : null}
-                {!totals.vatExempt || totals.vat > 0 ? <TotalRow label="VAT 7% included" value={formatMoney(totals.vat)} muted /> : null}
+                {totals.vatUnknown || (!totals.vatExempt && !sellsOnlyVouchers) || totals.vat > 0 ? <TotalRow label="VAT 7% included" value={totals.vatUnknown ? <VatNotKnown /> : formatMoney(totals.vat)} muted /> : null}
                 {totals.vatExempt ? <TotalRow label="VAT exempt" value={formatMoney(totals.vatExempt)} muted /> : null}
                 {totals.deposit ? <TotalRow label="Paid in advance" value={formatMoney(-totals.deposit)} /> : null}
               </dl>
+              {totals.vatLater ? <VatWithVisits className="mt-1 text-xs text-muted-foreground" /> : null}
               <div className="mt-2 mb-3 flex flex-wrap items-baseline justify-between gap-x-2 border-t border-border/70 pt-2 [@media(max-height:32rem)]:mb-2 [@media(max-height:32rem)]:pt-1">
                 <span className="text-xs text-muted-foreground whitespace-nowrap">Balance due{busy ? " · updating…" : ""}</span>
                 {/* Never wider than the panel: shrinks with it, and wraps under "Balance due" if it must. */}
@@ -440,15 +457,16 @@ export function OrderPanel({
                 </p>
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
+              {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
               {view && payerCredit && !payDesk ? <>
-                <UseCredit view={view} credit={payerCredit} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
+                <UseCredit view={view} credit={payerCredit} first={vouchers} blocked={creditFits ? undefined : <CreditOff />} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
                   onUseChange={(use) => setCreditFor(use ? creditKey : null)} />
                 {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} disabled={payLocked} className="mb-2" /> : null}
               </> : null}
               {payDesk && view ? payNotice : lines.length && totals.due === 0 ? (
                 <CloseNothingDue view={view!} disabled={payLocked} onPaid={onPaid} onReview={() => { void openPayment("none"); }} />
-              ) : creditUsed > 0 && rest <= 0 ? (
-                <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("none"); }}>Pay {formatMoney(totals.due)} with credit</Button>
+              ) : funded > 0 && rest <= 0 ? (
+                <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("none"); }}>Pay {formatMoney(totals.due)} with {[vouchers.total ? "voucher" : "", creditUsed ? "credit" : ""].filter(Boolean).join(" and ")}</Button>
               ) : (
                 <>
                   <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
@@ -458,9 +476,6 @@ export function OrderPanel({
                     ))}
                     <Button variant="outline" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
                   </div>
-                  {lines.some((line) => line.kind === "stay_addon") ? (
-                    <p data-testid="voucher-stay-rule" className="mt-2 text-xs text-muted-foreground">Vouchers can&apos;t be used on stay orders.</p>
-                  ) : null}
                 </>
               )}
             </> : attemptActive ? payNotice : null /* a swap that removed every row: the money taken stays reachable */}
@@ -491,7 +506,7 @@ function AddingItem({ row }: { row: AddingRow }) {
  * with a stay offers the guest's booking confirmation email right beside it (off, as on the pay step).
  */
 /** A typed amount that is a number: "" and a lone "." are not. */
-function TotalRow({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+function TotalRow({ label, value, muted }: { label: string; value: ReactNode; muted?: boolean }) {
   return (
     <div className={cn("flex justify-between gap-3", muted ? "text-xs text-muted-foreground" : "text-muted-foreground")}>
       <dt>{label}</dt>

@@ -270,8 +270,8 @@ describe('credit spend safety', () => {
 			await expect(checkFundingVouchers(ctx, order, lines, [{ voucherId: credit._id, paid: 0, goodwill: 10000 }], false, now, branch))
 				.rejects.toMatchObject({ data: { code: 'voucher_changed' } });
 			// Recovery works out its balance from the vouchers it finds still available: credit is refused first, never counted.
-			await expect(availableRecoveryVouchers(ctx, [{ voucherId, paid: 10000, goodwill: 0 }], s.branchId, now)).resolves.toHaveLength(1);
-			await expect(availableRecoveryVouchers(ctx, [{ voucherId, paid: 10000, goodwill: 0 }, { voucherId: credit._id, paid: 0, goodwill: 30000 }], s.branchId, now))
+			await expect(availableRecoveryVouchers(ctx, order, [{ voucherId, paid: 10000, goodwill: 0 }], s.branchId, now)).resolves.toHaveLength(1);
+			await expect(availableRecoveryVouchers(ctx, order, [{ voucherId, paid: 10000, goodwill: 0 }, { voucherId: credit._id, paid: 0, goodwill: 30000 }], s.branchId, now))
 				.rejects.toMatchObject({ data: { code: 'voucher_changed' } });
 		});
 	});

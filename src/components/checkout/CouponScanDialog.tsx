@@ -9,6 +9,8 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 import { scanProblem, type ScanProblem } from "@/lib/camera-problem";
 
 export { scanProblem,  } from "@/lib/camera-problem";
+/** What the camera looks for, in the dialog's words; a coupon unless said. */
+export type ScanWords = { title: string; description: string };
 type ScanState = "starting" | "scanning" | ScanProblem;
 
 function stopStream(stream: MediaStream | null) {
@@ -16,7 +18,7 @@ function stopStream(stream: MediaStream | null) {
 }
 
 // Own the stream so closing the dialog also stops cameras still awaiting permission.
-export default function CouponScanDialog({ onDecode, onClose, onRestoreFocus }: { onDecode: (text: string) => void; onClose: () => void; onRestoreFocus?: () => void }) {
+export default function CouponScanDialog({ words, onDecode, onClose, onRestoreFocus }: { words?: ScanWords; onDecode: (text: string) => void; onClose: () => void; onRestoreFocus?: () => void }) {
   const t = useTranslations("Commerce.couponScan");
   // State, not a ref: the dialog portal mounts its content after this component's first render.
   const [element, setElement] = useState<HTMLVideoElement | null>(null);
@@ -108,8 +110,8 @@ export default function CouponScanDialog({ onDecode, onClose, onRestoreFocus }: 
         }}
       >
         <DialogHeader>
-          <DialogTitle>{t("title")}</DialogTitle>
-          <DialogDescription>{t("description")}</DialogDescription>
+          <DialogTitle>{words?.title ?? t("title")}</DialogTitle>
+          <DialogDescription>{words?.description ?? t("description")}</DialogDescription>
         </DialogHeader>
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-black">
           {/* Never `hidden`: Safari stops a hidden video's stream, so problems cover it instead. */}
