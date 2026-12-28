@@ -129,7 +129,29 @@ it("keeps a guest at the end of a tall answer when its card grows or staff write
   const before = list.scrollTop;
   await say("tall", "assistant", 400);
   expect(list.scrollTop).toBe(before);
+  // The arrow says that something is there.
+  expect(document.querySelector('[aria-label="Scroll to bottom"]')).not.toBeNull();
   // Their next question and its answer come into view as ever.
   await say("q2", "user", 50); await say("a2", "assistant", 900);
   expect([seen("q2"), seen("a2")]).toEqual([true, true]);
+});
+
+/* Safari leaves the scroll position alone when something above changes its height; so does the page here. */
+it("shows the answer from its start when something above it closes, also after a keyboard moved the guest to the end", async () => {
+  await say("q1", "user", 50); await say("a1", "assistant", 900); await say("q2", "user", 50);
+  await readAt(list.scrollTop - 20); await readAt(9999);
+  await say("a2", "assistant", 900);
+  const start = list.scrollTop;
+  expect(top("q2") - start).toBe(12);
+  await show(items.map((item) => (item.id === "a1" ? { ...item, height: 700 } : item)));
+  expect(top("q2") - list.scrollTop).toBe(12);
+});
+
+it("keeps a guest at the end of a tall answer when something above it opens or closes", async () => {
+  await say("q1", "user", 50); await say("a1", "assistant", 900); await say("q2", "user", 50); await say("a2", "assistant", 900);
+  await readAt(9999);
+  for (const height of [1200, 600]) {
+    await show(items.map((item) => (item.id === "a1" ? { ...item, height } : item)));
+    expect(top("a2") + 900 - list.scrollTop).toBe(VIEW);
+  }
 });

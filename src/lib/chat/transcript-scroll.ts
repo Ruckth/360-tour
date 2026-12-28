@@ -9,16 +9,23 @@ export function followTop({ end, question }: { end: number; question: number | n
   return Math.max(0, question === null ? end : Math.min(end, question - QUESTION_GAP));
 }
 
-/**
- * Moves a transcript there. Guest messages carry `data-chat-role="user"`. A guest who has read on to `readTo` isn't taken
- * back up to their question: a short thing that comes below comes into view, a tall one waits for them to scroll.
- */
-export function followTranscript(transcript: HTMLElement, readTo = 0) {
+/** Where the guest's newest question starts. Guest messages carry `data-chat-role="user"`. */
+function questionTop(transcript: HTMLElement) {
   const newest = [...transcript.querySelectorAll('[data-chat-role="user"]')].at(-1);
+  return newest ? transcript.scrollTop + newest.getBoundingClientRect().top - transcript.getBoundingClientRect().top : null;
+}
+
+/** How far past the start of their newest question a guest is; what changes its height above that doesn't count. */
+export const readPast = (transcript: HTMLElement) => Math.max(0, transcript.scrollTop - (questionTop(transcript) ?? 0));
+
+/**
+ * Moves a transcript there. A guest who has read on, `past` the start of their question, isn't taken back up to it: a
+ * short thing that comes below comes into view, a tall one waits for them to scroll.
+ */
+export function followTranscript(transcript: HTMLElement, past = 0) {
+  const question = questionTop(transcript);
   const end = transcript.scrollHeight - transcript.clientHeight;
-  const top = followTop({
-    end,
-    question: newest ? transcript.scrollTop + newest.getBoundingClientRect().top - transcript.getBoundingClientRect().top : null,
-  });
+  const top = followTop({ end, question });
+  const readTo = past && (question ?? 0) + past;
   transcript.scrollTop = top >= readTo ? top : end - readTo < transcript.clientHeight / 2 ? end : readTo;
 }
