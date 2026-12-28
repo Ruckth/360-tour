@@ -144,7 +144,7 @@ function howToTool(access: PageAccess, all: readonly Guide[]): { def: ToolDef; t
     path: { type: 'string', enum: ['whatIf'], description: 'If it goes differently.' },
     share: { type: 'boolean', description: 'They want to send it.' },
     ...(pages.size ? { page: { type: 'string', enum: [...pages.keys()], description: 'Where it is done.' } } : {}),
-    topic: { type: 'string', description: 'The job in 2 to 6 English words, no names.' },
+    topic: { type: 'string', description: 'Job in 2 to 6 English words, no names.' },
   };
   return {
     def: { type: 'function', function: {

@@ -95,6 +95,7 @@ describe('guests no app reached', () => {
 		const [row, ...more] = await failed(admin);
 		expect(more).toEqual([]);
 		expect(row).toMatchObject({ message: 'confirmed', bookingId: stay, guestName: 'Sample Guest', phone: '+66810000001', email: 'guest@example.com', contactAt: at(0, '12:07'), tries: [{ app: 'email', state: 'failed', code: 'refused' }] });
+		expect((await admin.query(desk.problems, { seenOn, heldOnly: true })).failed).toEqual([]);
 		await admin.mutation(desk.contacted, { id: row.id });
 		expect(await failed(admin)).toEqual([]);
 		await expect(admin.mutation(desk.contacted, { id: row.id })).resolves.toBeNull();
@@ -153,6 +154,8 @@ it('says when more messages are held than it lists, and shows those once the fir
 	});
 	const list = async () => { const { held, more } = await admin.query(desk.problems, { seenOn }); return [held.length, more]; };
 	expect(await list()).toEqual([50, { failed: false, stuck: false, held: true }]);
+	// The Settings card asks for this list alone.
+	expect(await admin.query(desk.problems, { seenOn, heldOnly: true })).toEqual(await admin.query(desk.problems, { seenOn }));
 	await admin.mutation(desk.decideHeld, { ids: (await jobs()).slice(0, 50).map((job) => job._id), send: false });
 	expect(await list()).toEqual([50, { failed: false, stuck: false, held: true }]);
 	await admin.mutation(desk.decideHeld, { ids: (await jobs()).slice(50, 100).map((job) => job._id), send: false });

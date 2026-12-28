@@ -150,10 +150,11 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 /**
  * Guests no app reached, whom staff should contact, soonest first; messages that are stuck on something broken,
  * which the engine still tries; and messages held by a pause. `more`: there are others behind those of a list.
+ * `heldOnly` reads that last list alone and leaves the others empty.
  */
 export const problems = adminQuery({
-	args: seenOnArg,
-	handler: async (ctx) => {
+	args: { ...seenOnArg, heldOnly: v.optional(v.boolean()) },
+	handler: async (ctx, { heldOnly }) => {
 		const more = { failed: false, stuck: false, held: false };
 		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], stuck: [], held: [], more, paused: false };
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
@@ -171,9 +172,9 @@ export const problems = adminQuery({
 			return views;
 		};
 		// A job whose time in the list is over is passed by in the query, so it takes no place.
-		const failed = await list('failed', await jobs.withIndex('by_state_and_contacted_and_contactAt', (q) => q.eq('state', 'failed').eq('contacted', undefined).gt('contactAt', now - CONTACT_REACH_MS))
+		const failed = heldOnly ? [] : await list('failed', await jobs.withIndex('by_state_and_contacted_and_contactAt', (q) => q.eq('state', 'failed').eq('contacted', undefined).gt('contactAt', now - CONTACT_REACH_MS))
 			.filter((q) => q.gt(q.field('nextAt'), now)).take(SCANNED + 1), SCANNED);
-		const stuck = await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), LISTED, isStuck);
+		const stuck = heldOnly ? [] : await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), LISTED, isStuck);
 		const held = await list('held', await jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', 'held').gt('nextAt', now)).take(LISTED + 1));
 		return { failed, stuck, held, more, paused: row?.paused !== undefined };
 	},
