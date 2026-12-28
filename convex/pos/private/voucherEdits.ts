@@ -126,7 +126,7 @@ export const voucherWriter: AdjustmentWriter = {
             if (current !== null && end >= current) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose an earlier last day.');
             const evidence = input.consent?.trim() ?? '';
             return { before: { effectiveExpiresAt }, after: { effectiveExpiresAt: end }, patch: { effectiveExpiresAt: end, ...pausedFromNow },
-              fact: { key: 'updated' }, consent: { recordedAt: now, evidence } };
+              fact: { key: 'updated' }, consent: { recordedAt: now, evidence, ...(voucher.customerId ? { customerId: voucher.customerId } : {}) } };
           }
           if (current === null) refuse('ADJUSTMENT_NO_CHANGE', 'This voucher has no last day.');
           if (end <= current) refuse('ADJUSTMENT_INVALID_INPUT', 'Choose a later last day.');

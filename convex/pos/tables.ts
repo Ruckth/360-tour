@@ -784,6 +784,7 @@ export const posTables = {
     lineAmounts: v.optional(v.array(v.object({ lineId: v.id('orderLines'), amount: v.number() }))),
     /** How the holder of a package that was passed on agreed to give its sessions back. */
     consent: v.optional(v.string()),
+    consentFrom: v.optional(v.array(v.id('customers'))),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
     .index('by_completedAt', ['completedAt'])
     .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips']),

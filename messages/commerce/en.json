@@ -650,6 +650,7 @@
       "partChanged": "{part} changed",
       "on": "On",
       "off": "Off",
+      "agreed": "Guest agreed: {how}",
       "items": "{count, plural, one {# item} other {# items}}",
       "fields": {
         "name": "Name",

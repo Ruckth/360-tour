@@ -650,6 +650,7 @@
       "partChanged": "{part}: cambiado",
       "on": "Activado",
       "off": "Desactivado",
+      "agreed": "El huésped aceptó: {how}",
       "items": "{count, plural, one {# elemento} other {# elementos}}",
       "fields": {
         "name": "Nombre",

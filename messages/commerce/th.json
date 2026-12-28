@@ -650,6 +650,7 @@
       "partChanged": "{part} มีการเปลี่ยนแปลง",
       "on": "เปิด",
       "off": "ปิด",
+      "agreed": "แขกตกลงแล้ว: {how}",
       "items": "{count, plural, other {# รายการ}}",
       "fields": {
         "name": "ชื่อ",
