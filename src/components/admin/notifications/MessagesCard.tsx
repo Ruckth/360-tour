@@ -17,7 +17,8 @@ import { Switch } from "@/components/ui/switch";
 import { TimePicker } from "@/components/ui/time-picker";
 import { errorText } from "@/shared/format/errors";
 import { AppMark, AppOrder } from "./AppOrder";
-import { anchorWords, APP_NAMES, crowdedWords, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, sameTime, usedApps, whenWords, type Ready } from "./words";
+import { peopleWords, StaffEditor, StaffFailed, staffPlan } from "./StaffMessages";
+import { anchorWords, APP_NAMES, crowdedWords, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, sameTime, staffApps, usedApps, whenWords, type Ready } from "./words";
 
 /** Every message but the staff ones can be read and tried. */
 type Testable = Exclude<MessageId, "newb" | "help" | "smoved" | "tomorrow">;
@@ -37,16 +38,20 @@ export function MessagesCard(props: Props) {
   const { config, ready, readOnly, off, onChange } = props;
   const [tab, setTab] = useState(MESSAGE_GROUPS[0].id);
   const [open, setOpen] = useState<MessageId | null>(null);
-  const group = MESSAGE_GROUPS.find((item) => item.id === tab) ?? MESSAGE_GROUPS[0];
+  const team = useStaffAccess().capabilities.manageTeam;
+  const groups = MESSAGE_GROUPS.filter((item) => team || item.id !== "staff");
+  const group = groups.find((item) => item.id === tab) ?? groups[0];
+  const staff = group.id === "staff";
+  const people = useQuery(api.notifications.staff.choices, staff ? {} : "skip");
   return (
     <Card className="min-w-0 p-4 sm:p-5 lg:p-6">
       <h3 className="text-lg font-semibold">Messages</h3>
       {off ? <p className="mt-1 text-sm text-muted-foreground">These start when you press Start.</p> : null}
-      <SegmentedTabs id="messages" variant="pill" className="mt-3" label="Messages about" tabs={MESSAGE_GROUPS.map(({ id, label }) => ({ value: id, label }))} value={group.id} onValueChange={(next) => { setTab(next); setOpen(null); }} />
+      <SegmentedTabs id="messages" variant="pill" className="mt-3" label="Messages about" tabs={groups.map(({ id, label }) => ({ value: id, label }))} value={group.id} onValueChange={(next) => { setTab(next); setOpen(null); }} />
       <ul {...tabPanelProps("messages", group.id)} className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)]">
         {group.messages.map((id) => {
           const setting = config.messages[id], shown = open === id;
-          const used = usedApps(planOf(config, id), config.allowed, ready), apps = [...used.every, ...used.turn];
+          const used = usedApps(staff ? staffPlan(config, id) : planOf(config, id), config.allowed, ready), apps = [...used.every, ...used.turn];
           return (
             <li key={id} className="border-b border-border last:border-b-0">
               <div className="flex min-w-0 items-center gap-2">
@@ -55,7 +60,7 @@ export function MessagesCard(props: Props) {
                   <ChevronRight aria-hidden className={`size-4 shrink-0 text-muted-foreground motion-reduce:transition-none ${shown ? "rotate-90" : ""}`} />
                   <span className="grid min-w-0 flex-1 gap-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-center sm:gap-4">
                     <span className="break-words font-medium">{MESSAGE_NAMES[id]}</span>
-                    <span className="break-words text-[13px] text-muted-foreground">{whenWords(id, setting)}</span>
+                    <span className="break-words text-[13px] text-muted-foreground">{[whenWords(id, setting), staff ? peopleWords(id, setting, people, staffApps(staffPlan(config, id), config.allowed, ready)) : ""].filter(Boolean).join(" · ")}</span>
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground sm:justify-end">
                       {apps.length ? apps.map((app) => <span key={app} className="flex items-center gap-1"><AppMark app={app} />{APP_NAMES[app]}</span>) : <span>No app</span>}
                     </span>
@@ -63,11 +68,13 @@ export function MessagesCard(props: Props) {
                 </button>
                 <Switch checked={setting.on} disabled={readOnly} aria-label={`Send ${MESSAGE_NAMES[id]}`} onCheckedChange={(on) => onChange(setMessage(id, (old) => ({ ...old, on })))} />
               </div>
-              {shown ? <Editor id={id} {...props} /> : null}
+              {!shown ? null : staff ? <StaffEditor id={id} config={config} ready={ready} tells={props.tells} people={people} readOnly={readOnly} onChange={(next) => onChange(setMessage(id, next))} />
+                : <Editor id={id} {...props} />}
             </li>
           );
         })}
       </ul>
+      {staff ? <StaffFailed /> : null}
     </Card>
   );
 }

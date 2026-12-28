@@ -46,6 +46,8 @@ import "@/app.css";
  *                                  did not take two texts, so they can be sent again
  *   meta=silent|refuses            Meta never answers a check; or it does not take a text that is sent again
  *   unsure=1                       a message nobody can tell the fate of (`only`: no others)
+ *   line=ready                     the resort's LINE is set up
+ *   staff=failed                   staff messages that didn't arrive
  *   news=1                         a guest to tell that their appointment is on again, and one who knew of it
  *   email=unset                    no app is set up: email lacks its key and sender, and returned emails go unnoticed
  *   theme=dark                     dark app theme
@@ -205,6 +207,20 @@ function forSubject({ subjectType }: { subjectType: string }) {
   };
 }
 
+/* The team, for the staff messages: one with LINE, one with email only, one nobody can reach. */
+const person = (ref: string, name: string, patch: object = {}) => ({ ref, refs: [ref], name: guest(name), therapist: false, team: true, line: false, email: true, ...patch });
+const PEOPLE = [
+  person("staffGrant:desk", "Ben Sample", { line: true }),
+  person("staff:dao", "Dao Sample", { therapist: true, team: false, email: false }),
+  person("staff:mali", "Mali Sample", { therapist: true, line: true }),
+  person("staffGrant:owner", "Owner Sample"),
+];
+const notArrived = () => params.get("staff") !== "failed" ? [] : [
+  { id: "staff-1", message: "newb", name: guest("Ben Sample"), at: at(0, "09:10"), state: "failed", tries: [{ app: "line", code: "quota" }, { app: "email", code: "refused" }] },
+  { id: "staff-2", message: "tomorrow", name: guest("Dao Sample"), at: at(-1, "18:00"), state: "failed", tries: [{ app: "line", code: "not_linked" }] },
+  { id: "staff-3", message: "help", name: null, at: at(-2, "22:40"), state: "unsure", tries: [{ app: "email", code: "no_answer" }] },
+];
+
 const PREVIEW: Record<string, string> = { en: "See you soon", de: "Bis bald", th: "แล้วพบกัน", ja: "まもなくお会いします", "zh-CN": "期待与您相见" };
 const preview = ({ message, locale }: { message: string; locale: keyof typeof MESSAGE_LANGUAGE_NAMES }) => ({
   subject: `${PREVIEW[locale] ?? PREVIEW.en} · Sample Villa`,
@@ -225,7 +241,7 @@ registerFixtureFunctions({
     "notifications/settings:get": () => loading ? undefined : {
       on: server.on, since: server.since, paused: server.paused, revision: server.revision, updatedAt: null, updatedBy: null, config: config(), desk: params.get("desk") !== "no",
       apps: APPS.map((id) => {
-        const code = id === "email" ? noEmail() ? "not_set_up" : null : id === "whatsapp" ? whatsappCode() : "not_set_up";
+        const code = id === "email" ? noEmail() ? "not_set_up" : null : id === "line" && params.get("line") === "ready" ? null : id === "whatsapp" ? whatsappCode() : "not_set_up";
         return { id, ready: code === null, code, keys: id === "email" && code && role === "owner" ? ["RESEND_API_KEY", "EMAIL_FROM"] : [], tells: id !== "email" };
       }), returnsUnnoticed: noEmail() && role === "owner",
     },
@@ -237,6 +253,8 @@ registerFixtureFunctions({
     }),
     "notifications/admin:forSubject": forSubject,
     "bookings/guestEmailDelivery:failed": () => state.emails,
+    "notifications/staff:choices": () => PEOPLE,
+    "notifications/staff:failed": notArrived,
     "audit/history:list": () => [],
   },
   mutations: {

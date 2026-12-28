@@ -10,6 +10,7 @@ import { appointmentContent } from './appointmentContent';
 import { appointmentHappening, appointmentPerson, gather } from './appointments';
 import { stayContent, type Content } from './content';
 import { stayPerson, type Person } from './people';
+import { aboutStaff } from './staff/about';
 import { stayHappening, stayRows, staySubject, type StaySubject } from './subjects';
 
 /** What the engine needs from whatever a job is about: a stay, or appointments of one day. */
@@ -87,6 +88,7 @@ export async function contactOf(ctx: QueryCtx, job: Job): Promise<Pick<About, 'p
 }
 
 export async function aboutJob(ctx: MutationCtx, job: Job): Promise<About | null> {
+	if (job.audience === 'staff') return await aboutStaff(ctx, job);
 	if (job.subjectType === 'appointment') {
 		const appointment = await jobAppointment(ctx, job);
 		return appointment && await aboutAppointment(ctx, appointment);

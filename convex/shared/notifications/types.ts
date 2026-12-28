@@ -2,7 +2,7 @@ import { v, type Infer } from 'convex/values';
 import { messageLanguage } from '../guestProfileOptions';
 import { BOOKING_RULE_DEFAULTS } from '../siteSettings';
 import { RESORT_OFFSET_MS } from '../time';
-import type { MessageRule, Plan, TimingRules } from './rules';
+import { isQuiet, type MessageRule, type Plan, type TimingRules } from './rules';
 
 // ---------------------------------------------------------------------------------------------
 // What a booking or appointment keeps about the guest, so later messages reach them.
@@ -226,6 +226,12 @@ export function configProblem(config: SentConfig): string | null {
 		const times = (message.times ?? []).map(({ n, unit, at }) => `${n} ${unit} ${at}`);
 		if (new Set(times).size < times.length) return 'Two times of a message are the same. Change or remove one.';
 		if ((message.people?.length ?? 0) > 100) return 'Choose at most 100 people.';
+		if (id === 'tomorrow') {
+			const [first, ...more] = message.times ?? [];
+			if (more.length) return '“Your work tomorrow” has one time.';
+			// It is never sent at night, and by morning tomorrow is today.
+			if (message.on && first?.at && isQuiet(Date.parse(`1970-01-01T${first.at}:00Z`), config.quiet)) return 'Choose a time outside the quiet hours for “Your work tomorrow”.';
+		}
 	}
 	for (const { order } of [config.usual.guest, config.usual.staff, ...MESSAGES.flatMap((id) => config.messages[id]?.plan ?? [])]) {
 		if (order.length !== APPS.length || !APPS.every((app) => order.includes(app))) return 'Put every app in the order once.';

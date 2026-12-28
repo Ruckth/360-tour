@@ -1,4 +1,5 @@
 import { ConvexError, type Infer } from 'convex/values';
+import { internal } from '../../_generated/api';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
@@ -42,6 +43,8 @@ export async function saveStaffGrant(ctx: MutationCtx, actor: string, args: Staf
   if (args.role === null) {
     if (old) {
       const staffId = await unlinkOnRevoke(ctx, old);
+      // Their LINE links end with their access (notifications; this layer can't import it).
+      await ctx.scheduler.runAfter(0, internal.notifications.staff.accessRemoved, { grantId: old._id, ...(old.tokenIdentifier && staffId ? { staffId } : {}) });
       await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: old._id, actor: actor, kind: 'revoked', before: { email, role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [], ...(old.customerAccess ? { customerAccess: old.customerAccess, staffId } : {}) } });
       await recordLeft(ctx, old, actor);
       await ctx.db.delete(old._id);

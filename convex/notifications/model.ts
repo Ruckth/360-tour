@@ -19,11 +19,15 @@ import { isKnownZone } from '../shared/notifications/zones';
 import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
+import { isErased } from './private/erased';
 import { settingsRow } from './private/settingsRow';
+import { staffRefusal } from './private/staff/refusal';
 import { endEmailStop, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
 import { receiptNews, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout, type Receipt } from './private/whatsapp/inbound';
 import { whatsappReady } from './private/whatsappReady';
 
+export { notifyStaff, staffTold } from './private/staff/events';
+export { answerLinkCode } from './private/staff/webhook';
 export { whatsappAnswer, whatsappReady, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout };
 
 type Job = Doc<'notificationJobs'>;
@@ -99,8 +103,10 @@ export async function stayConfirmation(ctx: Read, bookingId: Id<'bookings'>): Pr
 
 /** Deletes a deleted booking's messages; a step already on its way finds nothing. */
 export async function removeNotifications(ctx: MutationCtx, subjectType: SubjectType, subjectId: string) {
-	for (const job of await subjectJobs(ctx, subjectType, subjectId)) {
+	// Staff messages about it are `day` subjects under the same id.
+	for (const job of [...await subjectJobs(ctx, subjectType, subjectId), ...await subjectJobs(ctx, 'day', subjectId)]) {
 		for (const send of await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(10)) await ctx.db.delete(send._id);
+		for (const send of await ctx.db.query('staffSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(20)) await ctx.db.delete(send._id);
 		await ctx.db.delete(job._id);
 	}
 }
@@ -113,12 +119,6 @@ export async function jobStay(ctx: Read, job: Pick<Job, 'subjectType' | 'subject
 	return bookingId ? await ctx.db.get(bookingId) : null;
 }
 
-/** Whether this guest asked for everything about them to be erased: nothing goes to them, also before the erasing gets to this booking. */
-export async function isErased(ctx: Read, { customerId }: Pick<Doc<'bookings'>, 'customerId'>) {
-	const customer = customerId ? await ctx.db.get(customerId) : null;
-	return customer?.erasingAt !== undefined || customer?.erasedAt !== undefined;
-}
-
 /** The messages about the arrival on this date that come after this one and had their turn, or are having it, the last first: this one must not follow them. */
 export function laterArrivals(jobs: readonly Job[], message: Job['message'], version: string): Job[] {
 	const order = (id: Job['message']) => MESSAGE_KINDS[id].order ?? 0;
@@ -127,6 +127,7 @@ export function laterArrivals(jobs: readonly Job[], message: Job['message'], ver
 
 /** Why this message must not go (any more), read from what it is about as that is now; null when it may. Asked before every try. */
 export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<string | null> {
+	if (job.audience === 'staff') return await staffRefusal(ctx, job, now);
 	if (job.subjectType === 'appointment') return await appointmentJobRefusal(ctx, job, now);
 	const stay = await jobStay(ctx, job);
 	if (!stay || !isStayMessage(job.message)) return 'gone';

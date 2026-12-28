@@ -2,6 +2,7 @@ import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/gues
 import {
   APPOINTMENT_MESSAGES,
   MESSAGE_KINDS,
+  STAFF_MESSAGES,
   STAY_MESSAGES,
   type App,
   type MessageId,
@@ -20,10 +21,11 @@ export const APP_NAMES: Record<App, string> = { whatsapp: "WhatsApp", email: "Em
 const KEY_WORDS: Record<string, string> = { RESEND_API_KEY: "the email key (RESEND_API_KEY)", EMAIL_FROM: "the sender address (EMAIL_FROM)" };
 export const missingWords = (app: App, keys: readonly string[]) => `${APP_NAMES[app]} is missing ${keys.map((key) => `${KEY_WORDS[key] ?? key} in Convex`).join(" and ")}.`;
 
-/** The tabs of the message list. Staff messages join as one line: `{ id: "staff", label: "Staff", messages: STAFF_MESSAGES }`. */
+/** The tabs of the message list. Staff is for whoever manages the team. */
 export const MESSAGE_GROUPS: readonly { id: string; label: string; messages: readonly MessageId[] }[] = [
   { id: "stays", label: "Stays", messages: STAY_MESSAGES },
   { id: "appointments", label: "Appointments", messages: APPOINTMENT_MESSAGES },
+  { id: "staff", label: "Staff", messages: STAFF_MESSAGES },
 ];
 
 export const LANGUAGES = Object.entries(MESSAGE_LANGUAGE_NAMES) as [MessageLanguage, string][];
@@ -58,7 +60,7 @@ const RIGHT_AWAY: Partial<Record<MessageId, string>> = {
 };
 
 export const whenWords = (id: MessageId, setting: MessageSetting) =>
-  setting.times?.length ? setting.times.map((time) => timeWords(id, time)).join(" and ") : RIGHT_AWAY[id] ?? "Right away";
+  id === "tomorrow" ? `The day before, at ${setting.times?.[0]?.at}` : setting.times?.length ? setting.times.map((time) => timeWords(id, time)).join(" and ") : RIGHT_AWAY[id] ?? "Right away";
 
 export const planOf = (config: NotificationConfig, id: MessageId): Plan<App> => config.messages[id].plan ?? config.usual[MESSAGE_KINDS[id].audience];
 
@@ -197,6 +199,14 @@ const REASONS: Record<string, string> = {
   texts_not_known: "that app is not ready",
   texts_not_read: "that app is not ready",
   texts_not_approved: "that app is not ready",
+  not_linked: "no LINE is linked",
+  quota_low: "few free LINE messages were left",
+  quota: "no free LINE messages were left",
+  already_told: "the shared staff chat was told",
+  person_gone: "they no longer work here",
+  not_chosen: "they are no longer chosen for it",
+  nothing: "there was nothing to tell",
+  nothing_new: "there was nothing new to tell",
   unreached: "nobody could be reached, so call them",
   no_app_ready: "no app that is allowed is set up",
   recipient_changed: "the phone number or email changed",
@@ -210,6 +220,10 @@ const REASONS: Record<string, string> = {
   link_replaced: "a newer My trip link replaced the one in it",
 };
 export const reasonWords = (code: string | null | undefined) => code ? REASONS[code] ?? "it did not go out" : "";
+
+/** The same for a staff message, where a guest's words would not fit. */
+const STAFF_REASONS: Record<string, string> = { recipient_changed: "their email or LINE chat changed", too_late: "it was too late to be of use", off: "the message is switched off" };
+export const staffReasonWords = (code: string) => STAFF_REASONS[code] ?? reasonWords(code);
 
 /** What a message's end means for this guest, where the reason's own words would not say it. */
 export function endWords({ message, state, reason }: { message: MessageId; state: string; reason?: string | null }): string {
@@ -238,4 +252,22 @@ export function tryWords({ app, at, state, code }: TryView) {
   // "Refused" alone says no more than "did not arrive".
   const why = state === "failed" && code && code !== "refused" && REASONS[code];
   return `${APP_NAMES[app]} ${TRY_WORDS[state]} ${staffDateTime(at)}${why ? `: ${why}` : ""}`;
+}
+
+/** Which of the staff apps go out for a message now. */
+export type StaffApps = { line: boolean; email: boolean };
+type Contact = { line: boolean; email: boolean };
+
+export const staffApps = (plan: Plan<App>, allowed: NotificationConfig["allowed"], ready: Ready): StaffApps => {
+  const open = (app: "line" | "email") => Boolean(allowed[app] && ready[app] && plan.use[app] !== "never");
+  return { line: open("line"), email: open("email") };
+};
+export const canBeReached = (person: Contact, apps: StaffApps) => (person.line && apps.line) || (person.email && apps.email);
+
+/** The line under a person's name: how a staff message gets to them as things are now. */
+export function contactWords(person: Contact, apps: StaffApps) {
+  if (person.line && apps.line) return "LINE linked";
+  const email = person.email && apps.email;
+  if (person.line) return email ? "Email, while LINE is off" : "Can't be reached while LINE is off";
+  return email ? "Email only" : "Can't be reached";
 }

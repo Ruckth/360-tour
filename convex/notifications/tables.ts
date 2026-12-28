@@ -1,10 +1,13 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { messageLanguage } from '../shared/guestProfileOptions';
+import { staffAbout } from '../shared/notifications/staff';
+import { staffNotificationTables } from './staffTables';
 import { appId, jobState, jobTry, messageId, notificationConfig } from '../shared/notifications/types';
 
 // Owned by notifications; assembled only by convex/schema.ts.
 export const notificationsTables = {
+	...staffNotificationTables,
 	/** The owner's settings: one row. Without it, or with `on: false`, guests get the emails the app always sent. */
 	notificationSettings: defineTable({
 		key: v.literal('default'),
@@ -66,6 +69,8 @@ export const notificationsTables = {
 		told: v.optional(v.array(v.object({
 			id: v.id('appointments'), on: v.boolean(), at: v.number(), who: v.optional(v.array(v.string())), told: v.number(), by: v.optional(v.number()), heard: v.optional(v.boolean()),
 		}))),
+		/** Staff messages: who and what about. */
+		staff: v.optional(staffAbout),
 		/** On a job ended as `together`: the job whose message lists its appointment instead. */
 		carrier: v.optional(v.id('notificationJobs')),
 		createdAt: v.number(),
@@ -74,6 +79,7 @@ export const notificationsTables = {
 		.index('by_state_and_nextAt', ['state', 'nextAt'])
 		.index('by_subjectType_and_subjectId', ['subjectType', 'subjectId'])
 		.index('by_person_and_due', ['person', 'due'])
+		.index('by_audience_and_state', ['audience', 'state', 'createdAt'])
 		.index('by_restarts', ['restarts'])
 		// Whom staff still have to contact, soonest first: only those jobs have a `contactAt` above 0.
 		.index('by_state_and_contacted_and_contactAt', ['state', 'contacted', 'contactAt']),

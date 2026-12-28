@@ -113,7 +113,8 @@ it("renders owner rows as read-only with deployment-admin copy and an Owners & r
   const ownerRow = row(owner.email);
   expect(ownerRow.querySelector('[data-testid="team-roles"]')!.textContent).toBe("Owner · Company");
   expect(ownerRow.textContent).toContain("Managed by the deployment admin");
-  expect(ownerRow.querySelectorAll("button")).toHaveLength(0);
+  // Nothing changes an owner here; linking their LINE is not a role.
+  expect(buttonsIn(ownerRow)).toEqual(["Link LINE for Narin"]);
   expect(ownerRow.querySelector("select")).toBeNull();
 
   const recoverySection = host.querySelector<HTMLElement>('[aria-label="Owners and recovery"]')!;
@@ -142,7 +143,7 @@ it("shows a separate Marketing account at an owner email with its own role contr
   expect(ownerRow.querySelector('[data-testid="team-roles"]')!.textContent).toBe("Owner · Company");
   expect(ownerRow.textContent).toContain("Marketing Viewer · Separate account");
   const changeButton = ownerRow.querySelector<HTMLButtonElement>('[data-change-role]')!;
-  expect(buttonsIn(ownerRow)).toEqual([`Change Marketing role for the separate account at ${owner.email}`]);
+  expect(buttonsIn(ownerRow)).toEqual(["Link LINE for Narin", `Change Marketing role for the separate account at ${owner.email}`]);
   await act(async () => changeButton.click());
   expect(ownerRow.querySelectorAll('[role="combobox"]')).toHaveLength(1);
   expect(ownerRow.querySelector('[role="checkbox"]')).toBeNull();
@@ -164,7 +165,7 @@ it("shows a separate Marketing account at an owner email with its own role contr
   mocks.people = [owner];
   await render();
   expect(ownerRow.querySelector('[data-testid="team-roles"]')!.textContent).toBe("Owner · Company");
-  expect(buttonsIn(ownerRow)).toEqual([]);
+  expect(buttonsIn(ownerRow)).toEqual(["Link LINE for Narin"]);
 });
 
 it("grants Marketing access from the row, through the unchanged Marketing mutation", async () => {
@@ -202,7 +203,7 @@ it("keeps invite actions in ⋯, and shows Renew only when the invite has expire
   await render();
   expect(buttonsIn(row(pending.email))).toEqual(["Change roles for Lek", "More for Lek"]);
   expect(buttonsIn(row(expired.email))).toEqual(["Change roles for May", "Renew invitation for May"]);
-  expect(buttonsIn(row(active.email))).toEqual(["Change roles for Mint"]);
+  expect(buttonsIn(row(active.email))).toEqual(["Link LINE for Mint", "Change roles for Mint"]);
   await act(async () => row(expired.email).querySelector<HTMLButtonElement>('button[aria-label="Renew invitation for May"]')!.click());
   expect(mocks.calls).toEqual([["auth/staffAccess:updateInvitation", { grantId: "grant-may", expectedRevision: 7, action: "resend" }]]);
   expect(host.querySelector('[role="status"]')!.textContent).toBe("Invite renewed for May.");
