@@ -55,6 +55,19 @@ test.describe('durable web chat on an isolated local backend', () => {
     await expect(messages.getByText('What time is check-in?', { exact: true })).toBeInViewport();
     await expect(messages.getByText(/Check-in is from/)).toBeInViewport();
   });
+  test('the arrow over a villa picture takes a guest on a short phone to the end of the card', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto('/en/chat');
+    const messages = page.getByTestId('chat-messages');
+    const chip = messages.getByRole('button', { name: 'What will my stay cost?', exact: true });
+    await expect(chip).toBeEnabled();
+    await chip.click();
+    const book = messages.getByRole('button', { name: 'Book', exact: true });
+    await expect(book).toBeVisible();
+    await expect(book).not.toBeInViewport();
+    await page.getByRole('button', { name: 'Scroll to bottom', exact: true }).click();
+    await expect(book).toBeInViewport();
+  });
   test('keeps IME composition and multiline drafts from submitting early', async ({ page }) => {
     await page.goto('/en/chat');
     const notice = page.getByRole('button', { name: 'I understand', exact: true });

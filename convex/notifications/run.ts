@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { internalMutation } from '../_generated/server';
+import { internalMutation } from '../auth/model';
 import { rewriteEmail as writeAgain, stepJob } from './private/engine';
 import { recoverJobs, stopJobs, tickPage } from './private/tick';
 import { engineOn } from './model';

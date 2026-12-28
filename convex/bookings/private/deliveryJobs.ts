@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { attemptRefusal, emailCameBack, emailWorksAgain, finishTry, noteAttempt } from '../../notifications/model';
+import { attemptRefusal, emailCameBack, emailWorksAgain, finishTry, isErased, noteAttempt } from '../../notifications/model';
 import type { MessageId } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
@@ -95,6 +95,9 @@ function blocker(kind: BookingKind, recipient: string, booking: Doc<'bookings'>,
 	return booking.status === 'confirmed' && !booking.guestEmailsOff ? null : 'stay_ineligible';
 }
 
+/** Nothing goes to a guest who asked to be erased. The owner's own email is still sent. */
+const erasedGuest = async (ctx: QueryCtx, kind: BookingKind, booking: Doc<'bookings'>) => kind !== 'owner_confirmed' && await isErased(ctx, booking);
+
 const askedByStaff = (row: Delivery) => row.audit.some((entry) => entry.action === 'resend');
 
 /** The same for a queued row, whichever part of the app wrote it. */
@@ -105,7 +108,9 @@ async function rowBlocker(ctx: QueryCtx, row: Delivery, byStaff: boolean, now: n
 	}
 	const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
 	const booking = bookingId ? await ctx.db.get(bookingId) : null;
-	return booking ? blocker(row.kind, row.recipient, booking, await getEffectiveSettings(ctx)) : 'stay_gone';
+	if (!booking) return 'stay_gone';
+	if (await erasedGuest(ctx, row.kind, booking)) return 'stay_ineligible';
+	return blocker(row.kind, row.recipient, booking, await getEffectiveSettings(ctx));
 }
 
 /** Queues one email event once. False when that event was already queued or the booking should not get it. */
@@ -116,7 +121,7 @@ export async function queueGuestEmail(
 	now = Date.now(),
 ): Promise<boolean> {
 	if (await ctx.db.query('guestEmailDeliveries').withIndex('by_key', (q) => q.eq('key', job.key)).first()) return false;
-	if (blocker(job.kind, job.recipient, job.booking, await getEffectiveSettings(ctx))) return false;
+	if (await erasedGuest(ctx, job.kind, job.booking) || blocker(job.kind, job.recipient, job.booking, await getEffectiveSettings(ctx))) return false;
 	const deliveryId = await ctx.db.insert('guestEmailDeliveries', {
 		key: job.key, kind: job.kind, sourceId: job.booking._id, recipient: job.recipient, locale: job.locale,
 		state: 'queued', attempts: 0, nextAt: now, createdAt: now, sendKey: `guest-email/${job.key}`,

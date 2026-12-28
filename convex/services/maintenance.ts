@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { internalMutation } from '../_generated/server';
+import { internalMutation } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { appointmentHoldExpiresAt, isPendingServiceHold } from '../shared/serviceRange';
 import { STAFF_AVATAR_UPLOAD_TTL_MS } from './private/administration';

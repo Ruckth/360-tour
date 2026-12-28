@@ -30,6 +30,8 @@ import { whatsappReady } from './private/whatsappReady';
 export { notifyStaff, staffTold } from './private/staff/events';
 export { answerLinkCode } from './private/staff/webhook';
 export { forgetLine, lineStop } from './private/line/links';
+export { isErased };
+
 /** An erased guest's stay: its LINE link and codes go, and a stop noted for that LINE alone. */
 export async function eraseGuestLine(ctx: MutationCtx, bookingId: string) {
 	const link = await bookingLink(ctx, bookingId);

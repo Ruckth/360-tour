@@ -2,6 +2,7 @@ import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { enforceRateLimit, rateLimitReached } from '../../messaging/model';
+import { isErased } from '../../notifications/model';
 import { getEffectiveSettings } from '../../settings/model';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { DAY_MS } from '../../shared/time';
@@ -149,6 +150,8 @@ export async function prepareTripDelivery(ctx: MutationCtx, args: TripDeliveryAt
 	if (normalizeEmail(booking.guestEmail ?? '') !== normalizeEmail(row.recipient)) {
 		return await end(ctx, row, now, { state: 'failed', issue: 'recipient_changed' });
 	}
+	// Nothing goes to a guest who asked to be erased.
+	if (await isErased(ctx, booking)) return await end(ctx, row, now, { state: 'failed', issue: 'link_unavailable' });
 	if (row.firstSendAt !== undefined && now - row.firstSendAt >= SAFE_REPLAY_MS) {
 		// The first send may have gone out: keep its link live, and send nothing more.
 		return await end(ctx, row, now, { state: 'failed', issue: 'outcome_unknown', keepGrant: true });

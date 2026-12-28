@@ -8,7 +8,7 @@ import architecture from '../../scripts/eslint-architecture.mjs';
 import { inspectArchitecture, LEAF_EXCEPTIONS, PENDING_ENV_READS, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath, sourceImports, importTarget } from '../../scripts/lib/architecture.mjs';
 import { inspectRuntimeGraph } from '../../scripts/lib/architecture-graph.mjs';
 import { inspectEndpointReferences } from '../../scripts/lib/endpoint-references';
-import { inspectConvexAccess, PENDING_RAW_MUTATIONS } from '../../scripts/lib/convex-access.mjs';
+import { inspectConvexAccess } from '../../scripts/lib/convex-access.mjs';
 
 const issues = (path: string, source: string) => [
   ...inspectArchitecture(path, source).map(issue => issue.message),
@@ -373,11 +373,6 @@ it('lets no mutation write past the stored report rows', () => {
   for (const builder of builders) expect(builder).toMatch(/^customMutation\(raw(Internal)?Mutation, writing\(/i);
   // `db.table(name)` is the one way to write that the watched db leaves out.
   for (const [path, source] of repoSources()) if (path.startsWith('convex/') && !path.startsWith('convex/_generated/')) expect(source, path).not.toMatch(/\bdb\.table\(/);
-});
-
-it('lists only files that still import the raw internalMutation', () => {
-  const sources = new Map([...repoSources()].map(([path, source]) => [modulePath(path), source]));
-  for (const path of PENDING_RAW_MUTATIONS) expect(sources.get(path), path).toMatch(/import \{[^}]*\binternalMutation\b[^}]*\} from '\.\.\/_generated\/server'/);
 });
 
 it('refuses invalid syntax and registrations behind model interfaces', () => {

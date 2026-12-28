@@ -229,6 +229,24 @@ it('sends lifecycle emails through the outbox once per event, in the stay\'s lan
 	expect((await jobs()).map((row) => [row.kind, row.state])).toEqual([['pre_arrival', 'sent'], ['stay_cancelled', 'sent']]);
 });
 
+it.each([['is being erased', { erasingAt: now }], ['was erased', { erasedAt: now }]])('writes nothing to a guest who %s, also when the email already waits; the owner is still told', async (_, mark) => {
+	const mails = stubMail();
+	const { t, admin, bookingId, wait, confirm, jobs, job, patch } = await setup({ checkIn: day(-3), checkOut: day(-1), status: 'completed' });
+	const customerId = await t.run((ctx) => ctx.db.insert('customers', { name: 'Example Guest', createdBy: 'test', createdAt: now, updatedAt: now }));
+	await patch({ customerId, reviewEmailQueuedAt: now });
+	// Queued before they asked: it must not leave.
+	await confirm();
+	await t.run((ctx) => ctx.db.patch(customerId, mark));
+	await wait();
+	expect(await job('stay_confirmed')).toMatchObject({ state: 'failed', issue: 'stay_ineligible' });
+	// Asked for afterwards: nothing is queued.
+	expect(await t.mutation(internal.bookings.emails.sendReviewRequest, { bookingId })).toBe(false);
+	await expect(admin.mutation(api.bookings.guestEmailDelivery.resend, { id: (await job('stay_confirmed'))._id })).rejects.toThrow('no longer needs');
+	await wait();
+	expect(mails.map((mail) => mail.to)).toEqual(['owner@example.com']);
+	expect((await jobs()).map((row) => row.kind)).toEqual(['stay_confirmed', 'owner_confirmed']);
+});
+
 it('deletes a booking\'s outbox rows with the booking', async () => {
 	stubMail();
 	const { t, bookingId, wait, confirm, jobs } = await setup();
