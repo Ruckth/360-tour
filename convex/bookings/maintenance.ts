@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { internalMutation } from '../_generated/server';
+import { internalMutation } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { BOOKING_RULE_RANGES, bookingHoldExpiresAt } from '../shared/siteSettings';
 import { getEffectiveSettings } from '../settings/model';
