@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { internalAction, internalMutation } from '../_generated/server';
+import { internalAction, internalMutation } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { claimStaffSend, finishStaffSend, type SendOutcome } from './private/staff/send';
 import { pushLine } from './private/staff/linePush';
