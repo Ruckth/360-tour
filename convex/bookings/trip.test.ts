@@ -681,6 +681,19 @@ it('a second request while a send is on its way rides on it, and a stay whose ad
 	expect(await view(current.token)).toMatchObject({ state: 'trip' });
 });
 
+it('a guest who is being erased is sent no link, and the answer to the request is the same', async () => {
+	const mail = stubMail();
+	const { t, book, patch, ask, settle, deliveries, grants } = await recovery();
+	const { bookingId } = await book();
+	const customerId = await t.run((ctx) => ctx.db.insert('customers', { name: 'Example Guest', createdBy: 'test', createdAt: now, updatedAt: now, erasingAt: now }));
+	await patch(bookingId, { customerId });
+	expect(await ask('trip-guest@example.com')).toEqual({ state: 'sent' });
+	await settle();
+	expect(mail.trips).toHaveLength(0);
+	expect((await deliveries()).map((row) => [row.state, row.issue])).toEqual([['failed', 'link_unavailable']]);
+	expect(await grants(bookingId)).toEqual([]);
+});
+
 it('emails at most three stays, newest first, only while their receipts are open and never one marked for no guest email', async () => {
 	const mail = stubMail();
 	const { book, patch, ask, wait, settle } = await recovery();
