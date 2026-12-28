@@ -169,11 +169,11 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 /**
  * Guests staff should contact, soonest first: no app reached them (`failed`), or none can tell (`unsure`); messages
  * that are stuck on something broken, which the engine still tries; and messages held by a pause. `more`: there are
- * others behind those of a list.
+ * others behind those of a list. `heldOnly` reads that last list alone and leaves the others empty.
  */
 export const problems = adminQuery({
-	args: seenOnArg,
-	handler: async (ctx) => {
+	args: { ...seenOnArg, heldOnly: v.optional(v.boolean()) },
+	handler: async (ctx, { heldOnly }) => {
 		const more = { failed: false, unsure: false, stuck: false, held: false };
 		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], unsure: [], stuck: [], held: [], more, paused: false };
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
@@ -191,11 +191,11 @@ export const problems = adminQuery({
 			return views;
 		};
 		// A job whose time in the list is over is passed by in the query, so it takes no place.
-		const toContact = async (state: 'failed' | 'unsure') => await list(state, await jobs
+		const toContact = async (state: 'failed' | 'unsure') => heldOnly ? [] : await list(state, await jobs
 			.withIndex('by_state_and_contacted_and_contactAt', (q) => q.eq('state', state).eq('contacted', undefined).gt('contactAt', now - CONTACT_REACH_MS))
 			.filter((q) => q.gt(q.field('nextAt'), now)).take(SCANNED + 1), SCANNED);
 		const failed = await toContact('failed'), unsure = await toContact('unsure');
-		const stuck = await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), LISTED, isStuck);
+		const stuck = heldOnly ? [] : await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), LISTED, isStuck);
 		const held = await list('held', await jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', 'held').gt('nextAt', now)).take(LISTED + 1));
 		return { failed, unsure, stuck, held, more, paused: row?.paused !== undefined };
 	},

@@ -25,7 +25,18 @@ test.describe('durable web chat on an isolated local backend', () => {
     await page.locator('[data-testid="chat-messages"]').evaluateAll(nodes => { for (const node of nodes) node.scrollTop = 0; });
     expect(before).toContain('What time is check-in?');
   });
-  test('shows a tapped answer from its start on a phone', async ({ page }) => {
+  // A busy phone tells of a scroll late: the next answer can be there before.
+  for (const late of [false, true]) test(`shows a tapped answer from its start on a phone${late ? ', also when scrolling is told late' : ''}`, async ({ page }) => {
+    if (late) await page.addInitScript(() => {
+      const told = new WeakSet<Event>();
+      document.addEventListener('scroll', event => {
+        if (told.has(event) || !(event.target instanceof HTMLElement)) return;
+        event.stopImmediatePropagation();
+        const again = new Event('scroll'), { target } = event;
+        told.add(again);
+        setTimeout(() => target.dispatchEvent(again), 1500);
+      }, true);
+    });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/en/chat');
     const messages = page.getByTestId('chat-messages');

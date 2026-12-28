@@ -5,6 +5,7 @@ import { stayDate, type EmailBlock } from '../../../bookings/model';
 import { ownerNotificationEmail } from '../../../lib/email';
 import { staffLink } from '../../../messaging/model';
 import { getEffectiveSettings } from '../../../settings/model';
+import { resortDayOf } from '../../../shared/notifications/appointment';
 import { fromResortClock, resortClock } from '../../../shared/notifications/clock';
 import { LINE_EXTERNAL_BROWSER_PARAM } from '../../../shared/lineQuota';
 import { resortDateTime } from '../../../shared/time';
@@ -25,8 +26,7 @@ function firstName(name: string, copy: Copy) {
 }
 
 const clockTime = (instant: number) => new Date(resortClock(instant)).toISOString().slice(11, 16);
-const dayOf = (instant: number) => new Date(resortClock(instant)).toISOString().slice(0, 10);
-const moment = (instant: number, locale: 'en' | 'th') => `${stayDate(dayOf(instant), locale)} ${clockTime(instant)}`;
+const moment = (instant: number, locale: 'en' | 'th') => `${stayDate(resortDayOf(instant), locale)} ${clockTime(instant)}`;
 
 async function words(ctx: QueryCtx, job: Job, locale: 'en' | 'th'): Promise<{ text: string; path: string }> {
 	const about = job.staff!, copy = STAFF_COPY[locale];
@@ -40,7 +40,7 @@ async function words(ctx: QueryCtx, job: Job, locale: 'en' | 'th'): Promise<{ te
 		return { text: copy.newStay({ guest: firstName(stay.guestName, copy), villa: villa?.name ?? '', from: stayDate(stay.checkIn, locale), to: stayDate(stay.checkOut, locale) }), path: `/admin/hotel?booking=${stay._id}` };
 	}
 	const appointment = about.appointmentId ? await ctx.db.get(about.appointmentId) : null;
-	const path = appointment ? `/admin/staff/calendar?appointment=${appointment._id}&date=${dayOf(appointment.start)}` : '/admin/staff/calendar';
+	const path = appointment ? `/admin/staff/calendar?appointment=${appointment._id}&date=${resortDayOf(appointment.start)}` : '/admin/staff/calendar';
 	const change = job.message === 'smoved' ? staffChange(about.known!, appointment, about.staffId!) : null;
 	const known = about.known;
 	// Somebody else's now: nothing about it beyond what they already knew.
@@ -69,7 +69,7 @@ export async function aboutStaff(ctx: MutationCtx, job: Job): Promise<About | nu
 	// Nor a second email about a stay to the person who has that inbox: theirs is the owner's usual one.
 	const usual = job.message === 'newb' && job.staff?.bookingId !== undefined && job.staff.inbox;
 	const email = one.email && !usual && normalizeEmail(one.email) !== owner ? one.email : undefined;
-	const at = job.staff?.day ? fromResortClock(Date.parse(`${job.staff.day}T00:00:00Z`)) : resortDateTime(dayOf(Date.now()), '00:00');
+	const at = job.staff?.day ? fromResortClock(Date.parse(`${job.staff.day}T00:00:00Z`)) : resortDateTime(resortDayOf(Date.now()), '00:00');
 	return {
 		person: { name: one.name, locale: one.locale, ...(email ? { email } : {}) },
 		happening: { booked: resortClock(job.createdAt), start: resortClock(at), end: resortClock(at) },

@@ -19,6 +19,7 @@ import { isKnownZone } from '../shared/notifications/zones';
 import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
+import { isErased } from './private/erased';
 import { bookingLink, forgetLine, removeGuestLine } from './private/line/links';
 import { settingsRow } from './private/settingsRow';
 import { staffRefusal } from './private/staff/refusal';
@@ -126,12 +127,6 @@ const isStayMessage = (message: Job['message']): message is StayMessage => (STAY
 export async function jobStay(ctx: Read, job: Pick<Job, 'subjectType' | 'subjectId'>) {
 	const bookingId = job.subjectType === 'stay' ? ctx.db.normalizeId('bookings', job.subjectId) : null;
 	return bookingId ? await ctx.db.get(bookingId) : null;
-}
-
-/** Whether this guest asked for everything about them to be erased: nothing goes to them, also before the erasing gets to this booking. */
-export async function isErased(ctx: Read, { customerId }: Pick<Doc<'bookings'>, 'customerId'>) {
-	const customer = customerId ? await ctx.db.get(customerId) : null;
-	return customer?.erasingAt !== undefined || customer?.erasedAt !== undefined;
 }
 
 /** The messages about the arrival on this date that come after this one and had their turn, or are having it, the last first: this one must not follow them. */

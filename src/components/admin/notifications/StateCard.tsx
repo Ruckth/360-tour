@@ -43,7 +43,7 @@ export function StateCard({ state, unsaved, own }: {
   const [error, setError] = useState("");
   const paused = state.paused !== null;
   const args = useForReach({});
-  const problems = useQuery(api.notifications.admin.problems, state.on && state.desk ? args : "skip");
+  const problems = useQuery(api.notifications.admin.problems, state.on && state.desk ? { ...args, heldOnly: true } : "skip");
   const waiting = problems?.held.length ?? 0;
   // The button that was pressed is gone or greyed out by then: the title takes the keyboard.
   const title = useRef<HTMLHeadingElement>(null);
