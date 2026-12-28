@@ -18,7 +18,7 @@ export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/m
 export { recordStayStatusChange } from './private/stayStatus';
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
-export { TRIP_RECEIPT_DAYS, confirmTripLink, issueTripLink, withdrawTripLink } from './private/tripAccess';
+export { TRIP_RECEIPT_DAYS, confirmTripLink, isForContact, issueTripLink, withdrawTripLink } from './private/tripAccess';
 export { applyGuestRule, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
 export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,

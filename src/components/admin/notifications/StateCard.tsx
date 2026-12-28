@@ -71,8 +71,8 @@ export function StateCard({ state, unsaved, own }: {
 
   async function stopSending() {
     const yes = await confirm({
-      title: "Stop sending and use today's emails?",
-      description: "Guests get today's emails again. Messages still waiting are closed, and nothing is sent twice.",
+      title: "Stop sending and go back to the old emails?",
+      description: "Guests get the old emails again. Messages still waiting are closed, and nothing is sent twice.",
       confirmLabel: "Stop sending",
       cancelLabel: "Keep it on",
       destructive: true,
@@ -85,7 +85,7 @@ export function StateCard({ state, unsaved, own }: {
       title: "Resume sending?",
       description: !state.desk ? "New messages go again. Messages that waited stay until someone decides on them."
         : !waiting ? "No message is waiting. New messages go again."
-        : `${count(waiting, "message")}${problems?.more.held ? " and more" : ""} waiting. Resume first, then choose Send or Don't send.`,
+        : `${count(waiting, "message")}${problems?.more.held ? " and more" : ""} waiting. After you resume, choose which ones go.`,
       confirmLabel: "Resume",
       cancelLabel: "Stay paused",
     });
@@ -95,7 +95,7 @@ export function StateCard({ state, unsaved, own }: {
   // With no app to send through, Start would only fill the contact list. The server refuses it too.
   const canStart = state.apps.some((app) => app.ready && state.config.allowed[app.id]);
   const heading = !state.on ? "Guest messages are off" : paused ? "Guest messages are paused" : "Guest messages are on";
-  const line = !state.on ? "Guests get today's emails only."
+  const line = !state.on ? "Guests get these emails now."
     : paused ? `Paused ${staffDateTime(state.paused!.at)}. Messages due now wait here.`
     : `Sending since ${staffDateTime(state.since!)}.`;
 
@@ -129,7 +129,7 @@ export function StateCard({ state, unsaved, own }: {
                 {preview ? "Hide what goes out next" : "See what goes out next"}
               </Button>
             ) : null}
-            {!readOnly ? <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void stopSending()}>Stop and use today&apos;s emails</Button> : null}
+            {!readOnly ? <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void stopSending()}>Stop and go back to the old emails</Button> : null}
           </>
         )}
       </div>
@@ -261,7 +261,7 @@ function HeldList({ problems, paused, title }: { problems: Problems | undefined;
   return (
     <section aria-label="Waiting messages" className="grid gap-3 border-t border-border pt-4">
       <h4 className="text-[15px] font-semibold">{count(held.length, "message")} waiting{more ? ", and more" : ""}</h4>
-      <p className="text-sm text-muted-foreground">{paused ? "Resume first, then choose Send or Don't send." : "They came due during the pause. Choose what happens."}</p>
+      <p className="text-sm text-muted-foreground">{paused ? "To send them, resume first." : "They came due during the pause. Choose what happens."}</p>
       <div className="flex flex-wrap gap-2">
         {!paused ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void chooseAll(true)}>Send {more ? "these" : "all"} {held.length}</Button> : null}
         <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void chooseAll(false)}>Don&apos;t send {more ? "these" : "any"}</Button>

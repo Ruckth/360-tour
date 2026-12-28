@@ -1,30 +1,58 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useState } from "react";
-import type { WhatsappUpdates } from "convex/shared/notifications/types";
+import type { FunctionReturnType } from "convex/server";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { staffDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
+import { useConfirm } from "./ConfirmDialog";
 
-type Props = { record: { bookingId: Id<"bookings"> } | { appointmentId: Id<"appointments"> }; yes?: WhatsappUpdates };
+type Props = { record: { bookingId: Id<"bookings"> } | { appointmentId: Id<"appointments"> } };
+type Said = NonNullable<FunctionReturnType<typeof api.notifications.booking.whatsappSaid>>;
 
-/** The guest's yes to booking updates on WhatsApp, recorded or removed by staff. Renders nothing until WhatsApp updates are ready. */
+/** A line of a booking's details: the guest's yes to booking updates on WhatsApp, recorded or removed by staff. Renders nothing until WhatsApp updates are ready. */
 export function WhatsappYesRow(props: Props) {
   return useQuery(api.notifications.booking.whatsappUpdatesReady, {}) === true ? <Row {...props} /> : null;
 }
 
-function Row({ record, yes }: Props) {
+function words({ is, at, byGuest, ofStay }: Said) {
+  const day = at === null ? "" : ` ${staffDate(at)}`;
+  if (is === "stopped") return `Stopped by the guest${day}`;
+  if (is === "no") return `No, yes removed by staff${day}`;
+  if (is === "none") return "No yes yet";
+  return ofStay ? `Yes, from the stay${day}` : `Yes, ${byGuest ? "from the guest" : "recorded by staff"}${day}`;
+}
+
+/** A yes is the guest's own: staff only write down what they said, and one press never does or undoes it. */
+function question({ is, at }: Said) {
+  if (is === "yes") return { title: "Remove the guest's yes?", description: "They get booking messages on the next app instead. To go back, they have to say yes again.", confirmLabel: "Remove yes", cancelLabel: "Keep it", destructive: true };
+  return {
+    title: "Did the guest say yes?",
+    description: is === "stopped" && at !== null ? `They stopped these messages on ${staffDate(at)}. Record a new yes only if they asked for them again.` : "Record it only if they want booking messages on WhatsApp. They can stop them at any time with STOP.",
+    confirmLabel: is === "stopped" ? "Record new yes" : "Record yes", cancelLabel: "Not now",
+  };
+}
+
+function Row({ record }: Props) {
   const setStay = useMutation(api.bookings.commands.setWhatsappUpdates.setWhatsappUpdates);
   const setVisit = useMutation(api.services.commands.setAppointmentWhatsapp.setAppointmentWhatsapp);
+  const said = useQuery(api.notifications.booking.whatsappSaid, { record });
+  const confirm = useConfirm();
+  const button = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  if (!said) return null;
+  const on = said.is !== "yes", asks = question(said);
   async function save() {
+    // Named, because the sheet around it takes the keyboard when a quick save ends before the question has closed.
+    if (saving || !await confirm({ ...asks, returnFocusTo: () => button.current })) return;
     setSaving(true);
     setError("");
     try {
-      if ("bookingId" in record) await setStay({ ...record, on: !yes });
-      else await setVisit({ ...record, on: !yes });
+      if ("bookingId" in record) await setStay({ ...record, on });
+      else await setVisit({ ...record, on });
     } catch (err) {
       setError(errorText(err, "Could not save."));
     } finally {
@@ -32,14 +60,16 @@ function Row({ record, yes }: Props) {
     }
   }
   return (
-    <div className="grid gap-1 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p>WhatsApp updates: {yes ? `Yes, ${yes.by === "guest" ? "from the guest" : "recorded by staff"} ${staffDate(yes.at)}` : "No yes yet"}</p>
-        <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={saving} onClick={() => void save()}>
-          {yes ? "Remove yes" : "Record yes"}
+    <div className="grid min-h-12 grid-cols-[96px_minmax(0,1fr)] items-start gap-3 py-3 text-sm">
+      <dt className="pt-px text-[13px] text-muted-foreground">WhatsApp</dt>
+      <dd className="grid min-w-0 gap-2">
+        <span className="break-words">{words(said)}</span>
+        {/* Not disabled while it saves, so the keyboard stays on it. */}
+        <Button ref={button} type="button" variant="outline" size="sm" className="min-h-11 justify-self-start" aria-disabled={saving} onClick={() => void save()}>
+          {saving ? <Spinner label="Saving" /> : null}{asks.confirmLabel}
         </Button>
-      </div>
-      {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+        {error ? <span role="alert" className="text-destructive">{error}</span> : null}
+      </dd>
     </div>
   );
 }

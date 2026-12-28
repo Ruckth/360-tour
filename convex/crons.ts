@@ -45,6 +45,10 @@ crons.cron('purge expired pay links', '45 3 * * *', internal.pos.guestPay.purgeE
 crons.cron('purge expired receipt links', '55 3 * * *', internal.pos.receiptLinks.purgeExpired, {});
 // Messages to guests with a set time (notifications). Until the owner presses Start, a tick reads one settings row and stops.
 crons.interval('send due notifications', { minutes: 10 }, internal.notifications.run.tick, {});
+// Where our WhatsApp texts stand at Meta. Idle until the owner sent them for approval.
+crons.interval('read WhatsApp texts', { hours: 1 }, internal.notifications.whatsapp.readTexts, {});
+// 03:55 Asia/Bangkok.
+crons.cron('purge old WhatsApp sends', '55 20 * * *', internal.notifications.whatsapp.purge, {});
 crons.interval('sweep guest email deliveries', { minutes: 30 }, internal.bookings.guestEmailDelivery.sweep, {});
 // Completed referred sales go on hold; held money past its release date becomes payable. Idle while the programme is off.
 crons.interval('affiliate release', { hours: 1 }, internal.marketing.referralLedger.release, { phase: 'complete', cursor: null });

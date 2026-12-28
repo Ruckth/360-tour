@@ -3,12 +3,13 @@ import { Resend } from 'resend';
 import { internal } from '../_generated/api';
 import { adminMutation, adminQuery, canAccessResortDesk, internalAction, internalMutation } from '../auth/model';
 import {
-	finishGuestEmail, issueText, needsProviderCheck, prepareGuestEmail, recoverGuestEmail,
+	emailReturned, finishGuestEmail, issueText, needsProviderCheck, prepareGuestEmail, recoverGuestEmail,
 	resendBlocker, resendGuestEmail, sweepGuestEmails, type PreparedGuestEmail,
 } from './private/deliveryJobs';
 import { seenOnArg } from '../shared/customerToday';
 import { reachReader } from '../pos/model';
 import { readEnv } from '../lib/env';
+import { maintenancePaused } from '../lib/maintenance';
 
 /**
  * The guest email outbox (shop plan W5a-1): the send pipeline for `guestEmailDeliveries`, and the staff
@@ -38,6 +39,20 @@ export const recover = internalMutation({
 	handler: async (ctx, args) => {
 		await recoverGuestEmail(ctx, args);
 		return null;
+	},
+});
+
+/** The provider's news can be faster than its answer to the send: then we look once more. */
+const LOOK_AGAIN_MS = 2 * 60_000;
+/** An email the provider took came back, could not be delivered, or was marked as spam. False when it isn't one of ours. */
+export const cameBack = internalMutation({
+	args: { emailId: v.string(), how: v.union(v.literal('returned'), v.literal('failed'), v.literal('complained')), again: v.optional(v.literal(true)) },
+	returns: v.boolean(),
+	handler: async (ctx, { emailId, how, again }) => {
+		if (maintenancePaused()) throw new Error('Maintenance'); // invariant-only: the provider sends it again
+		const known = await emailReturned(ctx, emailId, how);
+		if (!known && !again) await ctx.scheduler.runAfter(LOOK_AGAIN_MS, internal.bookings.guestEmailDelivery.cameBack, { emailId, how, again: true });
+		return known;
 	},
 });
 

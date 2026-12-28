@@ -80,7 +80,7 @@ describe('the guests to contact', () => {
 		const first = await bookAtDesk(2, '14:00');
 		const { _id, _creationTime, ...copy } = (await t.run((ctx) => ctx.db.get(first)))!;
 		expect([_id, typeof _creationTime]).toEqual([first, 'number']);
-		for (const [list, state] of [[0, 'failed'], [1, 'stuck'], [2, 'held']] as const) {
+		for (const [list, state] of [[0, 'failed'], [1, 'stuck'], [2, 'held'], [3, 'unsure']] as const) {
 			for (let from = 0; from < 60; from += 20) await t.run(async (ctx) => {
 				for (let i = from; i < from + 20; i++) {
 					const guestPhone = `+6681000${list}${String(i).padStart(3, '0')}`, guestEmail = `guest-${list}-${i}@example.com`;
@@ -93,14 +93,14 @@ describe('the guests to contact', () => {
 					await ctx.db.insert('notificationJobs', {
 						key: `booked:appointment:${pair[0]!.id}:0:x`, message: 'booked', audience: 'guest', subjectType: 'appointment', subjectId: pair[0]!.id, version: String(pair[0]!.at), person: guestPhone, locale: 'en',
 						due: at(0, '12:00'), covers: pair, tries: [], createdAt: at(0, '12:00'), nextAt: at(2, '12:00'),
-						...(state === 'failed' ? { state: 'failed', contactAt: at(0, '13:00') } : state === 'held' ? { state: 'held', reason: 'paused' } : { state: 'due', restarts: 3 }),
+						...(state === 'failed' || state === 'unsure' ? { state, contactAt: at(0, '13:00') } : state === 'held' ? { state: 'held', reason: 'paused' } : { state: 'due', restarts: 3 }),
 					});
 				}
 			});
 		}
-		const { failed, stuck, held, more } = await world.admin.query(desk.problems, { seenOn });
-		for (const list of [failed, stuck, held]) expect([list.length, list.every((item) => 'appointments' in item && item.appointments!.length === 2)]).toEqual([50, true]);
-		expect(more).toEqual({ failed: true, stuck: true, held: true });
+		const { failed, stuck, held, unsure, more } = await world.admin.query(desk.problems, { seenOn });
+		for (const list of [failed, stuck, held, unsure]) expect([list.length, list.every((item) => 'appointments' in item && item.appointments!.length === 2)]).toEqual([50, true]);
+		expect(more).toEqual({ failed: true, stuck: true, held: true, unsure: true });
 	});
 });
 

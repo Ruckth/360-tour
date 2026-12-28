@@ -5,7 +5,8 @@ import { adminQuery, canAccessResortDesk, staffMutation, type MutationCtx } from
 import { readEnv } from '../lib/env';
 import { APPS, configProblem, sentNotificationConfig, withTimeIds } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
-import { settingsRow, TRY_LIMIT_MS } from './model';
+import { TRY_LIMIT_MS } from './model';
+import { settingsRow } from './private/settingsRow';
 import { ADAPTERS } from './private/apps';
 import { readConfig } from './private/engine';
 

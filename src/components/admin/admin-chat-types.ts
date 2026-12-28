@@ -1,4 +1,5 @@
 import type { InboxReason } from "convex/shared/inboxTypes";
+import type { MessageAbout } from "convex/shared/notifications/types";
 import type { Id } from "convex/_generated/dataModel";
 
 export type AdminSessionStatus = "open" | "resolved" | "archived";
@@ -11,6 +12,10 @@ export type AdminMessage = {
   source?: "admin" | "staff_native";
   content: string;
   timestamp: number;
+  /** The booking message of ours a guest's WhatsApp line came after. */
+  about?: Pick<MessageAbout, "message" | "at" | "asked"> & {
+    booking: { name: string | null; checkIn: string; checkOut: string } | { name: string; start: number } | null;
+  };
 };
 
 export type LineWebhookStatus = "received" | "processing" | "replied" | "ignored" | "failed" | "reconciliation" | "coalesced";

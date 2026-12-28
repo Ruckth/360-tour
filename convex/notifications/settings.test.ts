@@ -225,7 +225,7 @@ describe('saving', () => {
 		expect(await admin.query(settings.get, {})).toEqual({
 			on: false, since: null, paused: null, revision: 0, config: config(), updatedAt: null, updatedBy: null,
 			desk: true, returnsUnnoticed: true,
-			apps: [{ id: 'whatsapp', ready: false, code: 'not_set_up', keys: [], tells: false }, { id: 'email', ready: true, code: null, keys: [], tells: false }, { id: 'line', ready: false, code: 'not_set_up', keys: [], tells: false }],
+			apps: [{ id: 'whatsapp', ready: false, code: 'not_set_up', keys: [], tells: true }, { id: 'email', ready: true, code: null, keys: [], tells: false }, { id: 'line', ready: false, code: 'not_set_up', keys: [], tells: false }],
 		});
 	});
 });

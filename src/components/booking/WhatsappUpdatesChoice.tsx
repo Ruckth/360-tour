@@ -1,14 +1,16 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 
-/** "Send my booking updates on WhatsApp", empty at first. Renders nothing until WhatsApp updates are ready. */
+/** The guest's yes to booking updates on WhatsApp, empty at first. It names who will write to them. Renders nothing until WhatsApp updates are ready. */
 export function WhatsappUpdatesChoice({ label, checked, onChange, disabled }: {
-  label: string;
+  label: (resort: string) => string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
 }) {
-  if (useQuery(api.notifications.booking.whatsappUpdatesReady, {}) !== true) return null;
+  const ready = useQuery(api.notifications.booking.whatsappUpdatesReady, {}) === true;
+  const resort = useQuery(api.settings.settings.publicProfile, ready ? {} : "skip")?.businessName;
+  if (!ready || !resort) return null;
   return (
     <label className="flex min-h-11 items-center gap-3 text-sm leading-snug">
       <input
@@ -18,7 +20,7 @@ export function WhatsappUpdatesChoice({ label, checked, onChange, disabled }: {
         disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.checked)}
       />
-      {label}
+      <span className="min-w-0 break-words">{label(resort)}</span>
     </label>
   );
 }

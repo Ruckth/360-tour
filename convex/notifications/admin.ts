@@ -16,11 +16,12 @@ import { fromResortClock } from '../shared/notifications/clock';
 import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortTodayIso } from '../shared/time';
-import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, settingsRow, stillRight, STUCK, subjectJobs } from './model';
+import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, stillRight, STUCK, subjectJobs } from './model';
 import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
 import { safely } from './private/safely';
 import { previewContent, sampleEmail } from './private/sample';
+import { settingsRow } from './private/settingsRow';
 import { goesAt } from './private/subjects';
 import { isLeftOut, isNow, madeFor, phaseDates, phaseRows, phaseStays, recentlyBooked, saidByToday, type Phase } from './private/tick';
 
@@ -123,9 +124,15 @@ export const forSubject = adminQuery({
 type Job = Doc<'notificationJobs'>;
 const isStuck = (job: Job) => (job.state === 'due' || job.state === 'trying') && (job.restarts ?? 0) >= STUCK;
 
+/** When a message in the list is judged. One whose time is over as of then, and one that went out as of its first try: what it said counts, not the time. */
+function asOf(job: Job, now: number) {
+	const last = job.last ?? Infinity, tried = job.state === 'unsure' || now > last ? job.tries.map((item) => item.at) : [];
+	return job.state === 'failed' || job.state === 'unsure' ? Math.min(now, last, ...tried) : now;
+}
+
 async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: ReturnType<typeof reachReader>, job: Doc<'notificationJobs'>) {
 	// Cancelled, moved or over since: nobody has to be told this any more.
-	const at = job.state === 'failed' ? Math.min(Date.now(), job.last ?? Infinity) : Date.now();
+	const at = asOf(job, Date.now());
 	if (await jobRefusal(ctx, job, at)) return null;
 	if (job.subjectType === 'appointment') {
 		// Whose contact it shows: one it lists still, never somebody who has the job's own by now.
@@ -148,15 +155,15 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
 }
 
 /**
- * Guests no app reached, whom staff should contact, soonest first; messages that are stuck on something broken,
- * which the engine still tries; and messages held by a pause. `more`: there are others behind those of a list.
- * `heldOnly` reads that last list alone and leaves the others empty.
+ * Guests staff should contact, soonest first: no app reached them (`failed`), or none can tell (`unsure`); messages
+ * that are stuck on something broken, which the engine still tries; and messages held by a pause. `more`: there are
+ * others behind those of a list. `heldOnly` reads that last list alone and leaves the others empty.
  */
 export const problems = adminQuery({
 	args: { ...seenOnArg, heldOnly: v.optional(v.boolean()) },
 	handler: async (ctx, { heldOnly }) => {
-		const more = { failed: false, stuck: false, held: false };
-		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], stuck: [], held: [], more, paused: false };
+		const more = { failed: false, unsure: false, stuck: false, held: false };
+		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], unsure: [], stuck: [], held: [], more, paused: false };
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
 		const now = Date.now();
 		/** The first `LISTED` there is still something to show for, among at most `most` of those found. */
@@ -172,11 +179,13 @@ export const problems = adminQuery({
 			return views;
 		};
 		// A job whose time in the list is over is passed by in the query, so it takes no place.
-		const failed = heldOnly ? [] : await list('failed', await jobs.withIndex('by_state_and_contacted_and_contactAt', (q) => q.eq('state', 'failed').eq('contacted', undefined).gt('contactAt', now - CONTACT_REACH_MS))
+		const toContact = async (state: 'failed' | 'unsure') => heldOnly ? [] : await list(state, await jobs
+			.withIndex('by_state_and_contacted_and_contactAt', (q) => q.eq('state', state).eq('contacted', undefined).gt('contactAt', now - CONTACT_REACH_MS))
 			.filter((q) => q.gt(q.field('nextAt'), now)).take(SCANNED + 1), SCANNED);
+		const failed = await toContact('failed'), unsure = await toContact('unsure');
 		const stuck = heldOnly ? [] : await list('stuck', await jobs.withIndex('by_restarts', (q) => q.gte('restarts', STUCK)).take(LISTED + 1), LISTED, isStuck);
 		const held = await list('held', await jobs.withIndex('by_state_and_nextAt', (q) => q.eq('state', 'held').gt('nextAt', now)).take(LISTED + 1));
-		return { failed, stuck, held, more, paused: row?.paused !== undefined };
+		return { failed, unsure, stuck, held, more, paused: row?.paused !== undefined };
 	},
 });
 
@@ -187,11 +196,11 @@ export const contacted = adminMutation({
 	handler: async (ctx, { id }) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Messages unavailable.');
 		const job = await ctx.db.get(id), now = Date.now();
-		if (!job || (job.state !== 'failed' && !isStuck(job))) refuse('not_found', 'This message is no longer in the list.');
+		if (!job || (job.state !== 'failed' && job.state !== 'unsure' && !isStuck(job))) refuse('not_found', 'This message is no longer in the list.');
 		// What it lists they have heard, from staff.
-		if (job.subjectType === 'appointment') await noteTold(ctx, id, await stillRight(ctx, job, Math.min(now, job.last ?? now)), now);
+		if (job.subjectType === 'appointment') await noteTold(ctx, id, await stillRight(ctx, job, asOf(job, now)), now);
 		// Stuck: the guest knows now, so the engine stops trying.
-		if (job.state !== 'failed') await endJob(ctx, job, { state: 'failed', tries: job.tries }, now);
+		if (isStuck(job)) await endJob(ctx, job, { state: 'failed', tries: job.tries }, now);
 		await ctx.db.patch(id, { contacted: { at: now, by: ctx.admin.email }, nextAt: now });
 		return null;
 	},

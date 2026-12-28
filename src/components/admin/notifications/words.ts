@@ -63,6 +63,8 @@ export const whenWords = (id: MessageId, setting: MessageSetting) =>
 export const planOf = (config: NotificationConfig, id: MessageId): Plan<App> => config.messages[id].plan ?? config.usual[MESSAGE_KINDS[id].audience];
 
 export type Ready = Record<App, boolean>;
+/** Why an app can't be used now, by the server's code: nobody set it up, or Meta still has to say something about its texts. */
+export const notReadyWords = (code: string | null | undefined) => code?.startsWith("texts_") && code !== "texts_not_sent" ? "Not ready now" : "Not set up yet";
 
 /** The apps this plan can really use: set up, allowed, and chosen for it. */
 export function usedApps(plan: Plan<App>, allowed: NotificationConfig["allowed"], ready: Ready) {
@@ -73,21 +75,22 @@ export function usedApps(plan: Plan<App>, allowed: NotificationConfig["allowed"]
 const later = (minutes: number) => minutes % 60 === 0 && minutes >= 60 ? plural(minutes / 60, "hour") : plural(minutes, "minute");
 
 /**
- * What happens, in a sentence or two: "WhatsApp first. If it does not arrive in 30 minutes, email." `tells`: the apps
+ * What happens, in a sentence or two: "WhatsApp (if the guest said yes) first. If it does not arrive in 30 minutes, Email." `tells`: the apps
  * that report arrival. On the others, only a message that can't be sent moves on.
  */
 export function resultWords(plan: Plan<App>, config: Pick<NotificationConfig, "allowed" | "waitMinutes" | "ownFirst">, ready: Ready, tells: Ready) {
   const { every, turn } = usedApps(plan, config.allowed, ready);
   if (!every.length && !turn.length) return "No app can be used, so this does not go out.";
   const parts: string[] = [];
-  if (every.length) parts.push(`${every.map((app) => APP_NAMES[app]).join(" and ")} every time.`);
+  const named = (app: App) => app === "whatsapp" ? "WhatsApp (if the guest said yes)" : APP_NAMES[app];
+  if (every.length) parts.push(`${every.map(named).join(" and ")} every time.`);
   const [first, ...rest] = turn;
   if (first) {
-    if (!rest.length) parts.push(every.length ? `Also ${APP_NAMES[first]}.` : `${APP_NAMES[first]} only.`);
+    if (!rest.length) parts.push(every.length ? `Also ${named(first)}.` : `${named(first)} only.`);
     else {
-      const next = rest.map((app) => APP_NAMES[app]).join(", then ");
+      const next = rest.map(named).join(", then ");
       const condition = !tells[first] ? "If it can't be sent" : config.waitMinutes ? `If it does not arrive in ${later(config.waitMinutes)}` : "If sending fails";
-      parts.push(`${every.length ? "Also " : ""}${APP_NAMES[first]} first. ${condition}, ${next}.`);
+      parts.push(`${every.length ? "Also " : ""}${named(first)} first. ${condition}, ${next}.`);
       // Only an app a booking can come from: not email.
       const from = turn.filter((app) => app !== "email");
       if (config.ownFirst && from.length) parts.push(`A guest who booked from ${from.map((app) => APP_NAMES[app]).join(" or ")} gets it there first.`);
@@ -146,7 +149,7 @@ const REASONS: Record<string, string> = {
   not_confirmed: "the booking is not confirmed",
   over: "it was already over",
   nothing_to_say: "there was nothing to say",
-  already_sent: "today's email already said it",
+  already_sent: "an earlier email already said it",
   already_left: "the guest had left",
   already_here: "the guest had arrived",
   messages_off: "messages are off for this booking",
@@ -170,9 +173,33 @@ const REASONS: Record<string, string> = {
   no_time: "there was no time left",
   no_answer: "no answer came back",
   refused: "the provider refused it",
+  returned: "it came back",
+  not_delivered: "the mail service could not deliver it",
+  address_dead: "emails to this address come back",
+  no_phone: "there is no phone number it can go to",
+  no_yes: "the guest has not said yes to WhatsApp",
+  guest_stopped: "the guest asked us to stop",
+  no_text: "there is no approved text in the guest's language",
+  value_missing: "a detail the text needs is missing",
+  too_long: "it is too long for the app",
+  not_on_app: "the number can't be reached there",
+  text_refused: "the text was not accepted",
+  no_access: "our key was refused",
+  account_problem: "our account has a problem",
+  busy: "the app was too busy",
+  held_back: "the app held it back",
+  not_allowed: "the app did not allow it",
+  not_started: "it was never handed over",
+  bad_keys: "that app is not set up",
+  no_business_account: "that app is not set up",
+  no_webhook: "that app is not set up",
+  texts_not_sent: "that app is not ready",
+  texts_not_known: "that app is not ready",
+  texts_not_read: "that app is not ready",
+  texts_not_approved: "that app is not ready",
   unreached: "nobody could be reached, so call them",
   no_app_ready: "no app that is allowed is set up",
-  recipient_changed: "the email address changed",
+  recipient_changed: "the phone number or email changed",
   rewrite: "what it listed changed while it waited",
   not_configured: "email is not set up",
   no_response: "the email provider did not answer",
@@ -203,8 +230,12 @@ const COMING: Record<string, string> = {
 };
 export const comingWords = (code: string | null) => `Won't be sent: ${code ? COMING[code] ?? reasonWords(code) : "nothing to say to this guest"}`;
 
-const TRY_WORDS = { sending: "sending", sent: "sent", delivered: "arrived", read: "read", failed: "did not arrive", unsure: "not sure it arrived", skipped: "not used" } as const;
+const TRY_WORDS = { sending: "sending", sent: "sent", delivered: "arrived", read: "read", failed: "did not arrive", unsure: "may have arrived", skipped: "not used" } as const;
 export type TryView = { app: App; at: number; state: keyof typeof TRY_WORDS; code: string | null };
-/** "Email sent 27 Dec, 09:00", "WhatsApp not used: that app is not set up". */
-export const tryWords = ({ app, at, state, code }: TryView) =>
-  state === "skipped" ? `${APP_NAMES[app]} not used: ${reasonWords(code)}` : `${APP_NAMES[app]} ${TRY_WORDS[state]} ${staffDateTime(at)}`;
+/** "Email sent 27 Dec, 09:00", "WhatsApp not used: that app is not set up", "WhatsApp did not arrive 27 Dec, 09:00: the number can't be reached there". */
+export function tryWords({ app, at, state, code }: TryView) {
+  if (state === "skipped") return `${APP_NAMES[app]} not used: ${reasonWords(code)}`;
+  // "Refused" alone says no more than "did not arrive".
+  const why = state === "failed" && code && code !== "refused" && REASONS[code];
+  return `${APP_NAMES[app]} ${TRY_WORDS[state]} ${staffDateTime(at)}${why ? `: ${why}` : ""}`;
+}

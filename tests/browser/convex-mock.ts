@@ -294,12 +294,15 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   };
   // WIRE-1d: the remember-me switch stays off in fixtures (the booking form's tick, the privacy page's section).
   if (name === "settings/guestPayments:publicSwitches") return { rememberGuestDetails: false };
+  // WhatsApp updates are off in fixtures; ?whatsappUpdates turns them on.
+  if (name === "notifications/booking:whatsappUpdatesReady") return params.has("whatsappUpdates");
   // Guest messages were never started: the settings say so, and nothing is listed on bookings.
   if (name === "notifications/settings:get") return {
     on: false, since: null, paused: null, revision: 0, updatedAt: null, updatedBy: null,
     config: configFrom(undefined, BOOKING_RULE_DEFAULTS), apps: APPS.map((id) => ({ id, ready: id === "email", code: id === "email" ? null : "not_set_up", tells: false })), desk: true,
   };
-  if (name === "notifications/admin:problems") return { failed: [], stuck: [], held: [], more: { failed: false, stuck: false, held: false }, paused: false };
+  if (name === "notifications/admin:problems") return { failed: [], unsure: [], stuck: [], held: [], more: { failed: false, unsure: false, stuck: false, held: false }, paused: false };
+  if (name === "notifications/whatsapp:overview") return { code: "not_set_up", keys: false, askedAt: null, readAt: null, checkedAt: null, readCode: null, missing: 0, texts: [] };
   if (name === "notifications/admin:forSubject" || name === "notifications/admin:preview") return null;
   return [];
 }

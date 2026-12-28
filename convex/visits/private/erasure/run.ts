@@ -1,6 +1,7 @@
 /** The job's steps: one bounded transaction at a time. */
 import type { Doc, Id, TableNames } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
+import { forgetEmail } from '../../../notifications/model';
 import { eraseAgreement, eraseLeftAnswers, eraseOwn, eraseTicked, eraseWords } from './apply';
 import { lookAt, markOf } from './find';
 import { addContacts, addWords, emptyIdentity, finder, phoneForms, type Identity } from './identity';
@@ -127,6 +128,8 @@ export async function erasureStep(ctx: MutationCtx, row: Job): Promise<{ next: P
   else if (kind === 'recheck') {
     const page = await ctx.db.query('careErasureFinds').withIndex('by_jobId_and_rowId', q => q.eq('jobId', job._id)).paginate({ numItems: BATCH, cursor: job.cursor, maximumBytesRead: BATCH_BYTES });
     for (const line of page.page as Line[]) await recheck(ctx, subject, job, line);
+    // Last, when no row is left that an email could come back for. One that somebody else also uses stays stopped.
+    if (job.phase === 'erase') for (const email of new Set([...identity.now.emails, ...identity.before.emails])) await forgetEmail(ctx, email);
     cursor = page.isDone ? null : page.continueCursor;
   } else {
     const table = name as keyof typeof ERASURE_RULES;

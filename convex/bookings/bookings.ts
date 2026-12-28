@@ -13,7 +13,7 @@ import { createBookingRecord, guestStayRefusal, loadProperty, quoteBookableStay,
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
-import { guestDetailFields } from '../notifications/model';
+import { guestDetailFields, hasWhatsappYes, saidYes } from '../notifications/model';
 import { invalidatedServiceListPatch } from '../shared/serviceChatContact';
 import { assertSameProposal } from '../shared/chatWriteGuard';
 import { demoCode, signProposal, verifyProposal } from '../shared/codes';
@@ -401,7 +401,7 @@ async function recordProposalPageDetails(ctx: MutationCtx, bookingId: Id<'bookin
 	};
 	// Neither is in the history, so no row for them.
 	if (Object.keys(seen).length) await ctx.db.patch(bookingId, seen);
-	if (whatsappUpdates && !booking.whatsappUpdates) await writeBooking(ctx, booking, { whatsappUpdates }, { actor: 'guest:web', kind: 'edited' });
+	if (whatsappUpdates && !await hasWhatsappYes(ctx, booking)) await writeBooking(ctx, booking, saidYes(whatsappUpdates), { actor: 'guest:web', kind: 'edited' });
 }
 
 /** What the proposal page sends about the guest. */

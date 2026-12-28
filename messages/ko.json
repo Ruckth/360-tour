@@ -142,7 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "확인 및 결제",
-    "whatsappUpdates": "예약 안내를 WhatsApp으로 보내 주세요.",
+    "whatsappUpdates": "{resort}에서 보내는 예약 안내를 WhatsApp으로 받겠습니다.",
     "summaryExpired": "이 요약의 유효기간이 만료되었습니다. 채팅에서 새 요약을 요청해 주세요.",
     "summaryPriceChanged": "요금 또는 쿠폰이 변경되었습니다. 위의 새 내용을 확인하고 다시 동의해 주세요.",
     "cancellationPolicy": "취소 정책",
@@ -350,7 +350,7 @@
     "initialPrompt": "무엇이든 물어보세요",
     "thinking": "생각 중...",
     "serviceForMe": "이 메시지로 서비스 예약을 확정하면 제가 이용합니다. 내 계정에 추가해 주세요.",
-    "whatsappUpdates": "예약 안내를 WhatsApp으로 보내 주세요.",
+    "whatsappUpdates": "{resort}에서 보내는 예약 안내를 WhatsApp으로 받겠습니다.",
     "shareContact": "연락처 공유",
     "name": "이름",
     "email": "이메일",

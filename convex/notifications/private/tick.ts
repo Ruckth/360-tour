@@ -10,10 +10,11 @@ import { takesPlace, type Row } from '../../shared/notifications/rules';
 import { stayDateOf, stayRefusal } from '../../shared/notifications/stay';
 import type { NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
-import { guestLanguage, isErased, jobKey, languageOf, laterArrivals, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
+import { guestLanguage, isErased, jobKey, languageOf, laterArrivals, opensAgain, personOf, scheduleStep, subjectJobs } from '../model';
 import { endJob, readConfig, stopJob, withAnswers } from './engine';
 import { appointmentDates, appointmentPage } from './appointments';
 import { safely } from './safely';
+import { settingsRow } from './settingsRow';
 import { flightQuestion, goesAt, stayRows, stayTimes } from './subjects';
 
 /**
@@ -225,6 +226,6 @@ export async function recoverJobs(ctx: MutationCtx, now = Date.now()): Promise<b
 /** Everything still open when the owner stopped, a page at a time. */
 export async function stopJobs(ctx: MutationCtx, { state, before, cursor }: { state: 'due' | 'trying' | 'held'; before: number; cursor: string | null }, now = Date.now()) {
 	const page = await ctx.db.query('notificationJobs').withIndex('by_state_and_nextAt', (q) => q.eq('state', state)).paginate({ numItems: BATCH, cursor });
-	for (const job of page.page) if (job.createdAt <= before) await stopJob(ctx, withAnswers(job, now), 'stopped', now);
+	for (const job of page.page) if (job.createdAt <= before) await stopJob(ctx, await withAnswers(ctx, job, now), 'stopped', now);
 	return page.isDone ? null : page.continueCursor;
 }

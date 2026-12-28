@@ -342,7 +342,8 @@ export function AppointmentSheet({
                   <Detail label="Source">
                     {sourceLabel(appointment.source)}
                   </Detail>
-                </dl><WhatsappYesRow record={{ appointmentId: appointment._id }} yes={appointment.whatsappUpdates} /></Card>
+                  <WhatsappYesRow record={{ appointmentId: appointment._id }} />
+                </dl></Card>
                 <InlineErrorBoundary resetKey={appointment._id} message="Couldn't load the messages."><SubjectMessages subjectType="appointment" subjectId={appointment._id} /></InlineErrorBoundary>
                 {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} onDirtyChange={setIntakeDirty} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (

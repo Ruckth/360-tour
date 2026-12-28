@@ -226,7 +226,7 @@ export function ChatComposer({
         </details>
       ) : null}
       {whatsappUpdates ? (
-        <WhatsappUpdatesChoice label={t("whatsappUpdates")} {...whatsappUpdates} disabled={chatInputDisabled} />
+        <WhatsappUpdatesChoice label={(resort) => t("whatsappUpdates", { resort })} {...whatsappUpdates} disabled={chatInputDisabled} />
       ) : null}
       {showServiceAttendance && setServiceForMe ? (
         <ServiceAttendance selected={serviceForMe} onChange={setServiceForMe} disabled={chatInputDisabled} />

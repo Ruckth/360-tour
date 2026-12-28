@@ -16,18 +16,18 @@ function codes() {
   for (const text of files) {
     // Written where a reason, a try's code or a coming message's note is set.
     take(text, /\b(?:reason|code|stop|note|issue):\s*'([a-z]+(?:_[a-z]+)*)'/g);
-    take(text, /\b(?:stopJob\([^;\n]*?,|refusal \?\?|skip\(app,|none\(|unsaid \?)\s*'([a-z]+(?:_[a-z]+)*)'/g);
+    take(text, /\b(?:stopJob\([^;\n]*?,|refusal \?\?|skip\(app,|none\(|end\(|unsaid \?)\s*'([a-z]+(?:_[a-z]+)*)'/g);
     // Chosen between two on the same line, and the rules' notes.
-    for (const [line] of text.matchAll(/\b(?:refusal:|none\()[^\n]*/g)) take(line, /[?:] '([a-z]+(?:_[a-z]+)*)'/g);
+    for (const [line] of text.matchAll(/\b(?:refusal:|none\()[^\n]*|\bcode: [^,;{}\n]*\?[^,;{}\n]*/g)) take(line, /[?:] '([a-z]+(?:_[a-z]+)*)'/g);
     take(text, /\bnote = '([a-z]+(?:_[a-z]+)*)'/g);
     // What the functions that say "why not" give back.
-    for (const [body] of text.matchAll(/function (?:\w*Refusal|\w*Blocker|blocker|silentState)\b[\s\S]*?\n}/g))
+    for (const [body] of text.matchAll(/function (?:\w*Refusal|\w*Blocker|blocker|silentState|sendCode)\b[\s\S]*?\n}/g))
       take(body, /(?:return|\?|:|\?\?) '([a-z]+(?:_[a-z]+)*)'/g);
   }
   // The outbox's codes reach a job's try.
   take(outbox.match(/const ISSUE_TEXT[\s\S]*?\n};/)![0], /^\t([a-z_]+):/gm);
-  // Not about a message to a guest: the answer to "send me a test".
-  found.delete("not_sent");
+  // Not about a message to a guest: the answers to "send me a test", and what Meta thinks of a text.
+  for (const code of ["not_sent", "bad_number", "incorrect_category", "other"]) found.delete(code);
   return [...found].sort();
 }
 
@@ -35,7 +35,7 @@ describe("why a message did not go, in words", () => {
   it("has words for every code the server can return", () => {
     const all = codes();
     // The reading itself works: one of each way a code is written.
-    expect(all).toEqual(expect.arrayContaining(["gone", "no_contact", "unreached", "no_answer", "no_address", "no_time", "already_here", "reopened", "never_told", "off", "stay_gone", "before_start", "too_close", "after_its_time", "booked_late", "before_night"]));
+    expect(all).toEqual(expect.arrayContaining(["gone", "no_contact", "unreached", "no_answer", "no_address", "no_time", "already_here", "reopened", "never_told", "off", "stay_gone", "before_start", "too_close", "after_its_time", "booked_late", "before_night", "no_yes", "not_on_app", "bad_keys", "not_delivered", "not_started"]));
     expect(all.filter((code) => reasonWords(code) === reasonWords("a code nobody wrote"))).toEqual([]);
   });
 

@@ -46,7 +46,7 @@ type Tracked = (typeof TRACKED)[number];
 export type AppointmentPatch = Partial<Pick<Appointment,
 	Tracked
 	| 'serviceDurationMin' | 'addOns' | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'
-	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt' | 'whatsappUpdates'
+	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt' | 'whatsappUpdates' | 'whatsappRefused'
 	| 'checkoutAttempt' | 'checkoutRequest' | 'stripeCheckoutSessionId' | 'stripeCheckoutUrl' | 'stripeCheckoutExpiresAt' | 'stripeCheckoutAmount' | 'stripePaymentIntentId'
 >>;
 

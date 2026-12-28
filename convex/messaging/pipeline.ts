@@ -6,15 +6,16 @@ import { maintenancePaused } from '../lib/maintenance';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import { guestReceived, sendFailed } from './inboxState';
 import { asksForStaff, queueStaffAlert } from './staffRequests';
+import type { MessageAbout } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 
 export const LEASE_MS = 60_000;
 
 export const MAX_ATTEMPTS = 4;
 
-/** `staffOnly`: no AI turn follows (media without text, Messenger standby), so the message waits for staff. */
-export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp = Date.now(), explicitCallback = false, staffOnly: false | 'attention' | 'handoff' = false) {
-  const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp });
+/** `staffOnly`: no AI turn follows (media without text, an answer to a question of ours, Messenger standby), so the message waits for staff. */
+export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp = Date.now(), explicitCallback = false, staffOnly: false | 'attention' | 'handoff' = false, about?: MessageAbout) {
+  const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp, ...(about ? { about } : {}) });
   await patchSessionAfterMessages(ctx, sessionId, { addedMessages: 1, latestMessageAt: timestamp, lastSeenAt: Date.now() });
   await guestReceived(ctx, sessionId, messageId, staffOnly);
   if (explicitCallback || asksForStaff(content)) {

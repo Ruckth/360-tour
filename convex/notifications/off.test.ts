@@ -55,11 +55,10 @@ async function setup(off: Off) {
 	const mails: unknown[] = [];
 	vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
 		const { html, text, ...head } = JSON.parse(String(init?.body)) as Record<string, string>;
-		mails.push({
-			at: new Date(Date.now()).toISOString(), ...head, text: steady(text), html: await digest(steady(html)),
-			key: steady(new Headers(init?.headers).get('Idempotency-Key') ?? ''),
-		});
-		return new Response(JSON.stringify({ id: `email-${mails.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+		// Its place in the list is where it came in: two mails of one moment must not swap while they are hashed.
+		const mail: Record<string, string> = { at: new Date(Date.now()).toISOString(), ...head, text: steady(text), key: steady(new Headers(init?.headers).get('Idempotency-Key') ?? '') }, count = mails.push(mail);
+		mail.html = await digest(steady(html));
+		return new Response(JSON.stringify({ id: `email-${count}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 	}));
 	const t = convexTest(schema, modules);
 	const admin = await asTestOwner(t, { email: 'desk@example.com', emailVerified: true, tokenIdentifier: 'issuer|desk' });

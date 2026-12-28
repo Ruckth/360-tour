@@ -14,7 +14,7 @@ import { asTestOwner, seedTestBranch } from './staff.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 // Weeks of ticks and crons take some seconds on a busy machine.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 120_000 });
 /** 12:00 at the resort, a Tuesday. */
 export const start = Date.UTC(2026, 10, 3, 5);
 export const HOUR = 3_600_000;
@@ -54,7 +54,7 @@ type Provider = 'accept' | 'refuse' | 'busy' | 'lose';
 export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationTime'>>, { limits = false } = {}) {
 	const all: Mail[] = [], taken = new Map<string, string>();
 	/** `takes`: each request it took, also one it took before, whose answer was lost. */
-	const provider = { does: 'accept' as Provider, takes: [] as { mail: Mail; again: boolean }[] };
+	const provider = { does: 'accept' as Provider, takes: [] as { at: number; mail: Mail; again: boolean }[] };
 	vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
 		const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 		if (provider.does === 'refuse') return answer(422, { name: 'validation_error', message: 'Not this one' });
@@ -63,7 +63,7 @@ export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationT
 		// The provider replays a key it knows: the guest gets one email.
 		const before = all.find((mail) => key !== '' && mail.key === key), mail = before ?? { at: Date.now(), ...JSON.parse(String(init?.body)) as Omit<Mail, 'at' | 'key'>, key };
 		if (!before) all.push(mail);
-		provider.takes.push({ mail, again: before !== undefined });
+		provider.takes.push({ at: Date.now(), mail, again: before !== undefined });
 		if (key) taken.set(key, id);
 		if (provider.does === 'lose') throw new TypeError('fetch failed');
 		return answer(200, { id });

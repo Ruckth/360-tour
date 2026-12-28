@@ -55,7 +55,7 @@ export async function appointmentContent(
 	const address = settings.address.trim(), gone = message === 'dropped', past = message === 'thanks';
 	const flights: { number?: string; ask: boolean }[] = [];
 	const details: EmailBlock[] = [];
-	const facts: { service: string; day: string; time: string }[] = [];
+	const facts: { service: string; day: string; time: string; line: string }[] = [], several = new Set(list.map((item) => item.guestName.trim())).size > 1;
 	for (const [index, appointment] of list.entries()) {
 		const isRide = rides[index], date = stayDate(resortLocalParts(appointment.start).date, locale);
 		const clock = resortLocalParts(appointment.start).time, time = await away(ctx, appointment, person, now) ? fill(words.resortTime, { time: clock }) : clock;
@@ -65,13 +65,16 @@ export async function appointmentContent(
 		// Guests who booked in chat were told who it is with; those the desk booked were not.
 		const therapist = appointment.source === 'admin' || isRide ? '' : appointment.staffNameSnapshot.trim().split(/\s+/)[0];
 		const price = agreed(appointment);
-		facts.push({ service: appointment.serviceNameSnapshot, day: date, time });
+		const length = gone || past || isRide ? '' : fill(words.minutes, { n: String(serviceMinutes(appointment) + appointmentAddOnsMinutes(appointment)) });
+		// The same in one line, for an app whose texts have no table.
+		const line = [`${past ? '' : `${time} `}${appointment.serviceNameSnapshot}${several ? ` (${appointment.guestName.trim()})` : ''}`, length].filter(Boolean).join(', ');
+		facts.push({ service: appointment.serviceNameSnapshot, day: date, time, line });
 		const rows: [string, string][] = [
 			[isRide ? words.pickup : words.service, appointment.serviceNameSnapshot],
 			// Appointments booked for several people under one contact.
-			...(new Set(list.map((item) => item.guestName.trim())).size > 1 ? [['', appointment.guestName.trim()] as [string, string]] : []),
+			...(several ? [['', appointment.guestName.trim()] as [string, string]] : []),
 			[words.day, date], [words.time, time],
-			...(gone || past || isRide ? [] : [[words.length, fill(words.minutes, { n: String(serviceMinutes(appointment) + appointmentAddOnsMinutes(appointment)) })] as [string, string]]),
+			[words.length, length],
 			...(gone || past ? [] : [[words.extras, addOns], [words.therapist, therapist], [words.price, price > 0 ? formatMoney(price, appointment.currency) : ''], [words.flight, flight.number ?? '']] as [string, string][]),
 		];
 		details.push({ type: 'rows', rows: rows.filter(([, value]) => value) });
@@ -89,6 +92,7 @@ export async function appointmentContent(
 		values: {
 			name: person.name, service: facts.map((item) => item.service).join(', '), day: first.day, time: facts.map((item) => item.time).join(', '),
 			address, flight: flights.map((item) => item.number).filter(Boolean).join(', '), askFlight: ask,
+			ride: ride ? 'ride' : '', list: facts.map((item) => item.line).join('; '),
 		},
 	};
 }

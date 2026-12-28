@@ -8,11 +8,14 @@ import type { MessageRule, Plan, TimingRules } from './rules';
 // What a booking or appointment keeps about the guest, so later messages reach them.
 
 /** The wording a guest ticked. A new wording gets a new id. */
-export const WHATSAPP_WORDING_VERSION = 'whatsapp-updates-v1';
+export const WHATSAPP_WORDING_VERSION = 'whatsapp-updates-v2';
 
 /** A yes to booking updates on WhatsApp: when, to which wording, and by whom (`guest` or the staff email). Not a marketing consent. */
 export const whatsappUpdates = v.object({ at: v.number(), wording: v.string(), by: v.string() });
 export type WhatsappUpdates = Infer<typeof whatsappUpdates>;
+/** Staff took the yes away: when, and who. Kept on the record it was taken from, so a yes on the stay doesn't bring it back for one appointment. A later yes on that record replaces it. */
+const whatsappRefused = v.object({ at: v.number(), by: v.string() });
+export type WhatsappRefused = Infer<typeof whatsappRefused>;
 
 /**
  * Optional fields on `bookings` and `appointments`. `guestTimeZone` is an IANA name that `zones.ts` knows.
@@ -22,6 +25,7 @@ export type WhatsappUpdates = Infer<typeof whatsappUpdates>;
 export const notificationBookingFields = {
 	guestTimeZone: v.optional(v.string()),
 	whatsappUpdates: v.optional(whatsappUpdates),
+	whatsappRefused: v.optional(whatsappRefused),
 	noticedLocale: v.optional(messageLanguage),
 };
 
@@ -30,6 +34,8 @@ export const notificationBookingFields = {
 
 export const APPS = ['whatsapp', 'email', 'line'] as const;
 export type App = (typeof APPS)[number];
+/** Which apps tell us later whether a message arrived. On the others, sent is all we ever know, until it comes back. */
+export const TELLS: Record<App, boolean> = { whatsapp: true, email: false, line: false };
 
 export const STAY_MESSAGES = ['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled'] as const;
 export const APPOINTMENT_MESSAGES = ['booked', 'remind', 'thanks', 'moved', 'dropped'] as const;
@@ -237,6 +243,12 @@ export const timingRules = (config: NotificationConfig): TimingRules => ({ clock
 
 // ---------------------------------------------------------------------------------------------
 // Jobs: one per message, subject and date.
+
+/** On a guest's WhatsApp line: which message of ours it came after, sent when, about what, and whether that asked for their flight. The words of neither. */
+export const messageAbout = v.object({
+	message: messageId, at: v.number(), subjectType: v.union(v.literal('stay'), v.literal('appointment')), subjectId: v.string(), asked: v.optional(v.literal('flight')),
+});
+export type MessageAbout = Infer<typeof messageAbout>;
 
 export const jobState = v.union(
 	v.literal('due'), v.literal('trying'), v.literal('sent'), v.literal('unsure'), v.literal('failed'), v.literal('skipped'), v.literal('held'),

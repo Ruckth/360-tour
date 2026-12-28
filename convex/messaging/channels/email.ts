@@ -108,6 +108,19 @@ export function sentEvent(body: unknown): SentEmailRef | null {
   return messageId ? { emailId: data.email_id, messageId, from: normalizeAddress(data.from), to: stringList(data.to).map(normalizeAddress).filter((a): a is string => !!a) } : null;
 }
 
+/** What became of an email the provider had taken. `failed`: it did not arrive this time, the address itself may be fine. */
+export type ReturnedEmail = { emailId: string; how: 'returned' | 'failed' | 'complained' };
+export function returnedEvent(body: unknown): ReturnedEmail | null {
+  const event = body && typeof body === 'object' ? body as { type?: unknown; data?: Record<string, unknown> } : {};
+  const data = event.data;
+  if (!data || !isResendId(data.email_id)) return null;
+  const bounce = data.bounce && typeof data.bounce === 'object' ? data.bounce as { type?: unknown } : {};
+  // `suppressed`: the provider no longer sends there, after an earlier bounce or complaint.
+  const how = event.type === 'email.complained' ? 'complained' as const : event.type === 'email.suppressed' ? 'returned' as const : event.type === 'email.failed' ? 'failed' as const
+    : event.type === 'email.bounced' ? bounce.type === 'Permanent' ? 'returned' as const : 'failed' as const : null;
+  return how && { emailId: data.email_id, how };
+}
+
 /** True only when the provider's report names exactly the resort→guest pair we stored for this send. */
 export function sentPairMatches(sent: Pick<SentEmailRef, 'from' | 'to'>, pair: { resortAddress: string; guestAddress: string }) {
   return sent.from === pair.resortAddress && sent.to.includes(pair.guestAddress);

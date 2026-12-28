@@ -14,7 +14,7 @@ import { FailedEmailRow, ResendButton, type FailedEmail } from "./FailedEmail";
 import { useRows } from "./useRows";
 import { APP_NAMES, endWords, reasonWords, tryWords } from "./words";
 
-type Problem = FunctionReturnType<typeof api.notifications.admin.problems>["failed"][number];
+type Problem = FunctionReturnType<typeof api.notifications.admin.problems>["failed" | "unsure"][number];
 
 /** This many guests an app did not reach says the app has a problem, not the guests. */
 const MANY = 3;
@@ -31,47 +31,61 @@ const sameMessage = (email: FailedEmail, row: Problem) => email.kind === "notifi
   && email.sourceId === ("appointmentId" in row && row.appointmentId ? row.appointmentId : row.bookingId);
 
 /**
- * For the bookings desk: guests no app reached, to contact by hand, and emails that can be sent again.
- * Nothing shows until there is something to show.
+ * For the bookings desk: guests no app reached, guests nobody can tell about, both to contact by hand, and emails
+ * that can be sent again. Nothing shows until there is something to show.
  */
 export function DidNotArrive() {
   const problems = useQuery(api.notifications.admin.problems, useForReach({}));
   const emails = useQuery(api.bookings.guestEmailDelivery.failed, useForReach({}));
   // Stuck ones are still tried, but the guest has not heard yet either.
   const contacts = [...(problems?.failed ?? []), ...(problems?.stuck ?? [])];
+  const unsure = problems?.unsure ?? [];
   const stuck = problems?.stuck.length ?? 0;
   // An email that is on a contact row is sent again from there, not listed twice.
-  const rest = (emails ?? []).filter((email) => !contacts.some((row) => sameMessage(email, row)));
+  const rest = (emails ?? []).filter((email) => ![...contacts, ...unsure].some((row) => sameMessage(email, row)));
   const heading = useRef<HTMLHeadingElement>(null);
-  // Both lists together: a row that goes from the first also moves the second up.
-  const { ref: card, onClickCapture } = useRows<HTMLDivElement>([...contacts, ...rest].map((row) => row.id), heading);
+  // All lists together: a row that goes from one also moves those below it up.
+  const { ref: card, onClickCapture } = useRows<HTMLDivElement>([...contacts, ...unsure, ...rest].map((row) => row.id), heading);
+  const missing = contacts.length + rest.length;
   // The server can hold more than it could list, also when it listed none.
-  const more = Boolean(problems?.more.failed || problems?.more.stuck);
-  if (!contacts.length && !rest.length && !more) return null;
+  const more = Boolean(problems?.more.failed || problems?.more.stuck), moreUnsure = Boolean(problems?.more.unsure);
+  if (!missing && !unsure.length && !more && !moreUnsure) return null;
   return (
     <Card ref={card} onClickCapture={onClickCapture} className="space-y-3 p-4">
-      <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">Messages that did not arrive</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">{missing || more ? "Messages that did not arrive" : UNSURE}</h2>
       {failingApps(contacts).map(({ app, count }) => (
         <Alert key={app} variant="warning"><AlertDescription>{APP_NAMES[app]} is not getting through: {count} guests in this list. Check that it still works.</AlertDescription></Alert>
       ))}
-      {contacts.length ? (
-        <section aria-label="Contact these guests" className="space-y-2">
-          <h3 className="text-sm font-semibold">Contact these guests</h3>
-          {stuck ? <p className="text-sm text-muted-foreground">{stuck === 1 ? "1 message is" : `${stuck} messages are`} stuck and still being tried. Call the guest, then press I contacted them.</p> : null}
-          <ul className="space-y-2">
-            {contacts.map((row) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} />)}
-          </ul>
-          {more ? <p className="text-sm text-muted-foreground">There are more than these. They show as you clear this list.</p> : null}
-        </section>
-      ) : null}
-      {more && !contacts.length ? <p className="text-sm text-muted-foreground">Some guests to contact can&apos;t be listed here. Open their bookings to see their messages.</p> : null}
+      <Contacts title="Contact these guests" rows={contacts} emails={emails} more={more}
+        note={stuck ? `${stuck === 1 ? "1 message is" : `${stuck} messages are`} stuck and still being tried. Call the guest, then press I contacted them.` : ""} />
+      <Contacts title={UNSURE} hideTitle={!missing && !more} rows={unsure} emails={emails} more={moreUnsure}
+        note="No answer came back, so we don't send it again. Ask the guest if they got it, then press I contacted them." />
+      {more && !contacts.length || moreUnsure && !unsure.length ? <p className="text-sm text-muted-foreground">Some guests to contact can&apos;t be listed here. Open their bookings to see their messages.</p> : null}
       {rest.length ? (
         <section aria-label="Emails that can be sent again" className="space-y-2">
-          {contacts.length ? <h3 className="text-sm font-semibold">Other emails</h3> : null}
+          {contacts.length || unsure.length ? <h3 className="text-sm font-semibold">Other emails</h3> : null}
           <ul className="space-y-2">{rest.map((row) => <FailedEmailRow key={row.id} row={row} />)}</ul>
         </section>
       ) : null}
     </Card>
+  );
+}
+
+const UNSURE = "We can't tell if this arrived";
+
+function Contacts({ title, hideTitle = false, note, rows, emails, more }: {
+  title: string; hideTitle?: boolean; note: string; rows: readonly Problem[]; emails: readonly FailedEmail[] | undefined; more: boolean;
+}) {
+  if (!rows.length) return null;
+  return (
+    <section aria-label={title} className="space-y-2">
+      {hideTitle ? null : <h3 className="text-sm font-semibold">{title}</h3>}
+      {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
+      <ul className="space-y-2">
+        {rows.map((row) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} />)}
+      </ul>
+      {more ? <p className="text-sm text-muted-foreground">There are more than these. They show as you clear this list.</p> : null}
+    </section>
   );
 }
 

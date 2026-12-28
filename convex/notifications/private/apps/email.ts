@@ -5,7 +5,9 @@ import { fromHeader } from '../../../lib/email';
 import { flags, readEnv, runtimeEnv } from '../../../lib/env';
 import { inboundEmailAddress } from '../../../messaging/model';
 import { getEffectiveSettings } from '../../../settings/model';
+import { TELLS } from '../../../shared/notifications/types';
 import type { EffectiveSettings } from '../../../shared/siteSettings';
+import { emailStopped } from '../stops';
 import type { Content } from '../content';
 import type { AppAdapter } from './adapter';
 
@@ -23,12 +25,15 @@ export async function writeEmail(ctx: QueryCtx, to: string, content: Content, se
 /** Email goes through the outbox (`guestEmailDeliveries`): its own key, retries and sweep keep one try from being sent twice. */
 export const email: AppAdapter = {
 	id: 'email',
-	tells: false,
+	tells: TELLS.email,
 	ready: async () => {
 		const keys = (['RESEND_API_KEY', 'EMAIL_FROM'] as const).filter((name) => !readEnv(name));
 		return keys.length ? { ok: false, code: 'not_set_up', keys } : { ok: true };
 	},
-	reach: async (_ctx, _job, person) => person.email ? { ok: true, to: person.email } : { ok: false, code: 'no_address' },
+	reach: async (ctx, _job, person) => {
+		if (!person.email) return { ok: false, code: 'no_address' };
+		return await emailStopped(ctx, person.email) ? { ok: false, code: 'address_dead' } : { ok: true, to: person.email };
+	},
 	start: async (ctx, job, to, content) => {
 		const envelope = await writeEmail(ctx, to, content);
 		if (envelope) await queueNotificationEmail(ctx, { jobId: job._id, tryIndex: job.tries.length - 1, message: job.message, sourceId: job.subjectId, locale: content.locale, envelope });

@@ -100,7 +100,7 @@ function Editor({ id, config, saved, ready, tells, readOnly, desk, onChange }: P
           <p role="status" className="text-sm" data-testid="result-line">{setting.on ? resultWords(plan, config, ready, tells) : "This message is off, so it does not go out."}</p>
         </div>
       </fieldset>
-      <MessageText id={id} language={config.language} desk={desk} />
+      <MessageText id={id} language={config.language} desk={desk} whatsapp={plan.use.whatsapp !== "never" && config.allowed.whatsapp && ready.whatsapp} />
     </div>
   );
 }
@@ -140,7 +140,7 @@ function Times({ id, times, readOnly, onChange }: { id: MessageId; times: Messag
 }
 
 /** The words a guest reads, with an invented guest, and a test to yourself. */
-function MessageText({ id, language, desk }: { id: MessageId; language: NotificationConfig["language"]; desk: boolean }) {
+function MessageText({ id, language, desk, whatsapp }: { id: MessageId; language: NotificationConfig["language"]; desk: boolean; whatsapp: boolean }) {
   const [locale, setLocale] = useState<MessageLanguage>("en");
   const shown = language === "en" ? "en" : locale;
   const content = useQuery(api.notifications.admin.preview, { message: id as Testable, locale: shown });
@@ -155,6 +155,7 @@ function MessageText({ id, language, desk }: { id: MessageId; language: Notifica
           </Select>
         )}
       </div>
+      {whatsapp ? <p className="text-sm text-muted-foreground">This is the email. The WhatsApp text is further down, under WhatsApp.</p> : null}
       {content === undefined ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" />Loading the message…</p>
         : content === null ? <p className="text-sm text-muted-foreground">Add a villa and a service first to see this message.</p>
         : (

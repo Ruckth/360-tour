@@ -8,6 +8,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { classifyMetaError } from '../shared/metaErrors';
 import { channelDisplayName } from '../shared/socialAccounts';
 import { array, number, object, string, type SocialChannel } from './channels/adapter';
+import { whatsappReceipt } from '../notifications/model';
 import { patchChannelEvent } from './inboxProjection';
 import { deliveryFailed } from './inboxState';
 
@@ -17,6 +18,8 @@ const updateValidator = v.union(
   v.object({
     kind: v.literal('status'), providerMessageId: v.string(), status: v.union(v.literal('sent'), v.literal('delivered'), v.literal('read'), v.literal('failed')),
     at: v.optional(v.number()), errorCode: v.optional(v.number()), errorTitle: v.optional(v.string()),
+    /** Only on a receipt for a booking message (notifications): the id we gave it, and how WhatsApp names its guest. */
+    ours: v.optional(v.string()), userId: v.optional(v.string()), waId: v.optional(v.string()),
   }),
   v.object({ kind: v.literal('watermark'), recipient: v.string(), accountId: v.optional(v.string()), deliveredAt: v.optional(v.number()), readAt: v.optional(v.number()) }),
 );
@@ -43,6 +46,12 @@ const finiteTime = (value: unknown) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 };
 
+/** Booking messages carry an id of ours, so their receipts find them also before Meta's answer to the send is stored. */
+function ourSend(status: Record<string, unknown>) {
+  const ours = string(status.biz_opaque_callback_data), userId = string(status.recipient_user_id), waId = string(status.recipient_id);
+  return ours ? { ours: ours.slice(0, MAX_ID_LENGTH), ...(userId ? { userId } : {}), ...(waId && /^\d{6,15}$/.test(waId) ? { waId } : {}) } : {};
+}
+
 /** Pure parse of the receipts in a signed webhook body: WhatsApp statuses[] and Messenger/Instagram delivery/read. */
 export function deliveryUpdates(channel: SocialChannel, body: unknown): DeliveryUpdate[] {
   const entries = array(object(body).entry).map(object);
@@ -59,6 +68,7 @@ export function deliveryUpdates(channel: SocialChannel, body: unknown): Delivery
         ...(seconds ? { at: seconds * 1000 } : {}),
         ...(mapped === 'failed' && errorCode !== undefined ? { errorCode } : {}),
         ...(mapped === 'failed' && errorTitle ? { errorTitle } : {}),
+        ...ourSend(status),
       }];
     });
   }
@@ -119,7 +129,7 @@ async function advanceWatermarks(ctx: MutationCtx, session: Doc<'conversations'>
 /** Returns false when the id is not ours (yet). */
 async function applyStatus(ctx: MutationCtx, channel: MetaChannel, update: StatusUpdate) {
   const row = await providerMessage(ctx, channel, update.providerMessageId);
-  if (!row) return false;
+  if (!row) return channel === 'whatsapp' && update.ours !== undefined && await whatsappReceipt(ctx, update);
   if (!statusAdvances(row.status, update.status)) return true;
   const at = update.at ?? Date.now();
   await ctx.db.patch(row._id, {
@@ -164,7 +174,10 @@ export const apply = internalMutation({
     const unknownFailures: StatusUpdate[] = [];
     for (const update of updates.slice(0, DELIVERY_UPDATE_BATCH)) {
       if (update.kind === 'watermark') await applyWatermark(ctx, channel, update);
-      else if (!await applyStatus(ctx, channel, update) && update.status === 'failed') unknownFailures.push(update);
+      else if (!await applyStatus(ctx, channel, update) && update.status === 'failed') {
+        // Who it is about stays out of the job's arguments: the retry looks for the message only.
+        unknownFailures.push({ ...update, userId: undefined, waId: undefined });
+      }
     }
     // One bounded retry; ids from other apps on the same number never match and are then dropped.
     if (unknownFailures.length && !retried) {

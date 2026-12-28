@@ -20,4 +20,8 @@ export type AppAdapter = {
 	 * `finishTry`. A code: this app can't say what the message says, so nothing was started and the next app does.
 	 */
 	start(ctx: MutationCtx, job: Doc<'notificationJobs'>, to: string, content: Content): Promise<void | { code: string }>;
+	/** Whether this try gave the guest the message's My trip link. Without it: it always does. */
+	gaveLink?(ctx: QueryCtx, jobId: Doc<'notificationJobs'>['_id'], tryIndex: number): Promise<boolean>;
+	/** No answer came in time: what this app still keeps of the message goes. */
+	forget?(ctx: MutationCtx, jobId: Doc<'notificationJobs'>['_id'], tryIndex: number): Promise<void>;
 };

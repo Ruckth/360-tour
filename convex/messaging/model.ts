@@ -13,6 +13,7 @@ export { buildAdminChatMetadataPatch } from './adminChatMetadata';
 export { acceptStaffInbound, recordStaffInbound, handleEmailWebhook, type StaffInboundTurn } from './staffIngress';
 export { inboundEmailAddress } from './channels/email';
 export { handleSmsWebhook } from './smsIngress';
+export { graphSend, graphUrl, requestJson } from './channels/graphClient';
 export {
   pushStaffLine, sendStaffEmail, STAFF_EMAIL_MAX_RECIPIENTS, staffEmailConfigured, staffLineConfigured, staffLink, type StaffDelivery,
 } from './staffNotify';

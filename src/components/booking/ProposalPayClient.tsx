@@ -213,7 +213,7 @@ export function ProposalPayClient({ token }: { token: string }) {
               onChange={(agreed) => setAgreedVersion(agreed ? summary.termsVersion : null)}
               disabled={loading}
             />}
-            <WhatsappUpdatesChoice label={t("whatsappUpdates")} checked={whatsappUpdates} onChange={setWhatsappUpdates} disabled={loading} />
+            <WhatsappUpdatesChoice label={(resort) => t("whatsappUpdates", { resort })} checked={whatsappUpdates} onChange={setWhatsappUpdates} disabled={loading} />
             <p className="text-sm text-muted-foreground">
               {summary.holdExpiresAt
                 ? t("holdUntil", { time: formatDateTime(summary.holdExpiresAt, { locale }) })

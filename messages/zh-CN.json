@@ -142,7 +142,7 @@
   },
   "Booking": {
     "confirmAndPay": "确认并付款",
-    "whatsappUpdates": "通过 WhatsApp 向我发送预订动态。",
+    "whatsappUpdates": "允许 {resort} 通过 WhatsApp 向我发送预订动态。",
     "summaryExpired": "此摘要已过期。请在聊天中索取新的摘要。",
     "summaryPriceChanged": "价格或优惠码已变更。请核对上方更新的摘要，再次确认后继续。",
     "cancellationPolicy": "取消政策",
@@ -350,7 +350,7 @@
     "initialPrompt": "想问什么都可以",
     "thinking": "正在思考...",
     "serviceForMe": "如果此消息确认了服务预订，则由我本人使用。请将预订添加到我的账户。",
-    "whatsappUpdates": "通过 WhatsApp 向我发送预订动态。",
+    "whatsappUpdates": "允许 {resort} 通过 WhatsApp 向我发送预订动态。",
     "shareContact": "留下联系方式",
     "name": "姓名",
     "email": "电子邮箱",

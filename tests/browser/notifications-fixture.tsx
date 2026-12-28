@@ -1,3 +1,5 @@
+import { ALL_TEXTS, sampleValues, textName } from "convex/notifications/private/whatsapp/template";
+import { BUTTONS, FOOTER, TEXTS, type Text } from "convex/notifications/private/whatsapp/texts";
 import { MESSAGE_LANGUAGE_NAMES } from "convex/shared/guestProfileOptions";
 import { APPOINTMENT_MESSAGES, APPS, configFrom, configProblem, type NotificationConfig } from "convex/shared/notifications/types";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
@@ -34,6 +36,16 @@ import "@/app.css";
  *   desk=no                        the person doesn't see bookings here
  *   twins=1                        two guests with the same name
  *   times=crowded                  two messages about the arrival set to one moment
+ *   whatsapp=connected|waiting|ready|on|refused|unread|sitemissing|unknown|stale|some|nottaken
+ *                                  how far WhatsApp is (not set up by default). `on`: also turned on. `refused`: on,
+ *                                  with one text refused and one changed at Meta. `unread`: on, but Meta refused the key
+ *                                  at the last look. `sitemissing`: connected, without the website's address.
+ *                                  `unknown`: the texts were sent, but Meta refused the key and never told us anything.
+ *                                  `stale`: on, but Meta last answered 3 days ago. `some`: on, with one English text
+ *                                  approved, the German ones refused and the others waiting. `nottaken`: on, and Meta
+ *                                  did not take two texts, so they can be sent again
+ *   meta=silent|refuses            Meta never answers a check; or it does not take a text that is sent again
+ *   unsure=1                       a message nobody can tell the fate of (`only`: no others)
  *   news=1                         a guest to tell that their appointment is on again, and one who knew of it
  *   email=unset                    no app is set up: email lacks its key and sender, and returned emails go unnoticed
  *   theme=dark                     dark app theme
@@ -69,10 +81,54 @@ const crowded = () => {
   made.messages.trip.times = [{ id: "first", n: 3, unit: "day", at: "09:00" }];
   return made;
 };
+/* WhatsApp: our real texts, on a Meta that only this page knows. */
+type TextState = "no_site" | "not_sent" | "waiting" | "approved" | "refused" | "changed";
+const stage = params.get("whatsapp") ?? "none";
+const turnedOn = ["on", "refused", "unread", "stale", "some", "nottaken"].includes(stage), texted = turnedOn || stage === "waiting" || stage === "ready";
+const NOT_TAKEN = "meta_2388043";
+const whatsapp = {
+  askedAt: texted ? at(-5, "09:30") : stage === "unknown" ? at(0, "09:30") : null, readAt: texted ? at(stage === "stale" ? -3 : 0, "09:12") : null, checks: 0,
+  readCode: stage === "unread" || stage === "unknown" ? "no_access" : stage === "stale" ? "no_answer" : null,
+  states: ALL_TEXTS.map(({ id, language }) => {
+    const text: Text = TEXTS[id];
+    if (stage === "some") return id === "stay_confirmed" && language === "en" ? { state: "approved" as TextState, code: null as string | null } : language === "de" ? { state: "refused" as TextState, code: "promotional" } : { state: "waiting" as TextState, code: null };
+    if (stage === "nottaken" && id === "stay_after" && language !== "en") return { state: "refused" as TextState, code: NOT_TAKEN };
+    if (stage === "refused" && id === "stay_after" && language === "de") return { state: "refused" as TextState, code: "promotional" as string | null };
+    if (stage === "refused" && id === "stay_leave" && language === "fr") return { state: "changed" as TextState, code: null };
+    if (stage === "sitemissing" && (text.button === "trip" || text.button === "pay")) return { state: "no_site" as TextState, code: null };
+    return { state: (!texted ? "not_sent" : stage === "waiting" ? "waiting" : "approved") as TextState, code: null as string | null };
+  }),
+};
+const whatsappKeys = stage !== "none";
+const whatsappCode = () => !whatsappKeys ? "not_set_up" : whatsapp.askedAt === null ? "texts_not_sent" : whatsapp.readAt === null ? "texts_not_known" : Date.now() - whatsapp.readAt > 48 * 3_600_000 ? "texts_not_read" : whatsapp.states.some(({ state }) => state === "approved") ? null : "texts_not_approved";
+const overview = () => ({
+  code: whatsappCode(), keys: whatsappKeys, askedAt: whatsapp.askedAt, readAt: whatsapp.readAt, readCode: whatsapp.readCode,
+  checkedAt: whatsapp.askedAt === null ? null : (whatsapp.readAt ?? whatsapp.askedAt) + whatsapp.checks,
+  missing: whatsapp.states.filter(({ state, code }) => state === "not_sent" || code?.startsWith("meta_")).length,
+  texts: ALL_TEXTS.map(({ id, language }, index) => {
+    const text: Text = TEXTS[id], { values } = sampleValues(id, language);
+    return {
+      id, language, name: textName(id), ...whatsapp.states[index],
+      body: text.body[language].replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values[name]), footer: FOOTER[language], button: text.button ? BUTTONS[text.button][language] : null,
+    };
+  }),
+});
+/** As the server's action: one text after the other. */
+function askMeta(index = 0) {
+  const next = whatsapp.states.findIndex(({ state }, i) => i >= index && state === "not_sent");
+  if (next < 0) return;
+  whatsapp.states[next] = params.get("meta") === "refuses" ? { state: "refused", code: NOT_TAKEN } : { state: "waiting", code: null };
+  if (next % 6 === 0) notifyFixtureStore();
+  window.setTimeout(() => { askMeta(next + 1); notifyFixtureStore(); }, 15);
+}
+const settings = () => {
+  const made = configFrom(undefined, site.bookingRules);
+  return turnedOn ? { ...made, allowed: { ...made.allowed, whatsapp: true } } : made;
+};
+const config = () => server.config ?? (params.get("times") === "crowded" ? crowded() : settings());
 /** window.fixture.setUpEmail() sets it up while the page is open. */
 let emailSetUp = params.get("email") !== "unset";
 const noEmail = () => !emailSetUp;
-const config = () => server.config ?? (params.get("times") === "crowded" ? crowded() : configFrom(undefined, site.bookingRules));
 const refused = (message: string) => new ConvexError({ code: "refused", message });
 function write(expectedRevision: number, change: () => void) {
   if (expectedRevision !== server.revision) throw refused("These settings changed. Look at them again, then try once more.");
@@ -111,13 +167,18 @@ const contacts = [
   { id: "failed-2", message: "confirmed", bookingId: "stay-3", guestName: guest("Lee Marsh"), contactAt: at(1, "09:00"), phone: null, email: null },
   { id: "failed-3", message: "remind", bookingId: null, appointmentId: "visit-1", appointments: [{ appointmentId: "visit-1", service: "Aroma massage", start: at(1, "14:00") }], guestName: guest("Priya Stone"), contactAt: at(1, "10:00"), phone: "+66810000003", email: "priya@example.com" },
 ].map((row) => ({ person: row.id, state: "failed", reason: null as string | null, at: at(0, "09:00"), createdAt: 0, locale: "en", contacted: null, last: null, tries: [failedTry("email")], ...row }));
+const unsure = !params.has("unsure") ? [] : [
+  { id: "unsure-1", person: "unsure-1", message: "arrive", state: "unsure", reason: null, at: at(0, "09:00"), createdAt: 0, locale: "fr", contactAt: at(0, "14:00"), contacted: null, last: null, tries: [{ app: "whatsapp", at: at(0, "09:00"), state: "unsure", code: "no_answer" }], bookingId: "stay-6", guestName: guest("Mia Laurent"), checkIn: today, checkOut: addDaysIso(today, 3), phone: "+66810000006", email: "mia@example.com" },
+  { id: "unsure-2", person: "unsure-2", message: "remind", state: "unsure", reason: null, at: at(0, "09:30"), createdAt: 0, locale: "de", contactAt: at(0, "16:00"), contacted: null, last: null, tries: [{ app: "whatsapp", at: at(0, "09:30"), state: "unsure", code: "no_answer" }], bookingId: null, appointmentId: "visit-2", appointments: [{ appointmentId: "visit-2", service: "Thai massage", start: at(1, "11:00") }], guestName: guest("Jonas Berg"), phone: "+66810000007", email: null },
+];
+const only = params.get("unsure") === "only";
 const emails = [
   { id: "mail-1", kind: "notification", message: "arrive", sourceId: "stay-2", bookingId: "stay-2", guestName: guest("Sam Porter"), checkIn: today, recipient: "sam@example.com", issue: "The email provider refused it. Try again later.", attempts: 4, endedAt: at(0, "09:05"), canResend: true, needsProviderCheck: false, lastResend: null },
   { id: "mail-2", kind: "owner_confirmed", message: null, sourceId: "stay-4", bookingId: "stay-4", guestName: guest("Kim Rowe"), checkIn: addDaysIso(today, 9), recipient: "owner@example.com", issue: "The email did not go out.", attempts: 4, endedAt: at(-1, "18:00"), canResend: true, needsProviderCheck: false, lastResend: null },
 ];
 const stuck = [{ id: "stuck-1", message: "changed", state: "due", reason: null, at: at(0, "08:00"), createdAt: 0, locale: "en", contactAt: null, contacted: null, last: null, tries: [] as object[], person: "stuck-1", bookingId: "stay-5", guestName: guest("Ari Lane"), phone: "+66810000004", email: null }];
 if (params.has("news")) contacts.push({ ...contacts[2]!, id: "failed-4", person: "failed-4", message: "booked", reason: "off", guestName: guest("Mika Dale"), tries: [] });
-const state = { stuck: [...stuck], held: [...held], contacts: [...contacts], emails: [...emails], tests: [] as unknown[] };
+const state = { stuck: only ? [] : [...stuck], held: [...held], contacts: only ? [] : [...contacts], unsure: [...unsure], emails: only ? [] : [...emails], tests: [] as unknown[], whatsappTests: [] as unknown[] };
 
 const sent = (app: string, days: number, time: string, result = "sent") => ({ app, at: at(days, time), state: result, code: null });
 const job = (id: string, message: string, days: number, time: string, patch: object = {}) =>
@@ -132,7 +193,7 @@ function forSubject({ subjectType }: { subjectType: string }) {
     on: server.on, paused: server.paused !== null, messagesOff: false,
     emails: [{ kind: "stay_confirmed", state: "sent", at: at(-6, "10:00") }],
     messages: server.on ? [
-      job("s1", "trip", -1, "09:00"),
+      job("s1", "trip", -1, "09:00", turnedOn ? { tries: [sent("whatsapp", -1, "09:00", "failed"), sent("email", -1, "09:00")].map((item) => item.state === "failed" ? { ...item, code: "not_on_app" } : item) } : {}),
       job("s2", "before", 0, "09:00", { state: "failed", tries: [{ app: "email", at: at(0, "09:00"), state: "failed", code: "refused" }] }),
       job("s3", "changed", -1, "16:00", { state: "skipped", reason: "replaced", tries: [] }),
     ] : [],
@@ -164,14 +225,15 @@ registerFixtureFunctions({
     "notifications/settings:get": () => loading ? undefined : {
       on: server.on, since: server.since, paused: server.paused, revision: server.revision, updatedAt: null, updatedBy: null, config: config(), desk: params.get("desk") !== "no",
       apps: APPS.map((id) => {
-        const ready = id === "email" && !noEmail();
-        return { id, ready, code: ready ? null : "not_set_up", keys: id === "email" && !ready && role === "owner" ? ["RESEND_API_KEY", "EMAIL_FROM"] : [], tells: id !== "email" };
+        const code = id === "email" ? noEmail() ? "not_set_up" : null : id === "whatsapp" ? whatsappCode() : "not_set_up";
+        return { id, ready: code === null, code, keys: id === "email" && code && role === "owner" ? ["RESEND_API_KEY", "EMAIL_FROM"] : [], tells: id !== "email" };
       }), returnsUnnoticed: noEmail() && role === "owner",
     },
+    "notifications/whatsapp:overview": () => params.get("meta") === "loading" ? undefined : overview(),
     "notifications/admin:upcoming": upcoming,
     "notifications/admin:preview": preview,
     "notifications/admin:problems": () => ({
-      failed: state.contacts, stuck: state.stuck, held: server.on ? state.held : [], more: { failed: false, stuck: false, held: false }, paused: server.paused !== null,
+      failed: state.contacts, unsure: state.unsure, stuck: state.stuck, held: server.on ? state.held : [], more: { failed: false, unsure: false, stuck: false, held: false }, paused: server.paused !== null,
     }),
     "notifications/admin:forSubject": forSubject,
     "bookings/guestEmailDelivery:failed": () => state.emails,
@@ -195,7 +257,20 @@ registerFixtureFunctions({
       const told = [...state.contacts, ...state.stuck].find((row) => row.id === id);
       state.emails = state.emails.filter((email) => !(told && email.kind === "notification" && email.sourceId === told.bookingId && email.message === told.message));
       state.contacts = state.contacts.filter((row) => row.id !== id);
+      state.unsure = state.unsure.filter((row) => row.id !== id);
       state.stuck = state.stuck.filter((row) => row.id !== id);
+    },
+    "notifications/whatsapp:askApproval": () => {
+      if (whatsapp.askedAt !== null && whatsapp.readCode === null && Date.now() - whatsapp.askedAt < 5 * 60_000) throw refused("The texts are on their way to Meta. Try again in 5 minutes.");
+      Object.assign(whatsapp, { askedAt: Date.now(), readCode: null, states: whatsapp.states.map((text) => text.code?.startsWith("meta_") ? { state: "not_sent", code: null } : text) });
+      window.setTimeout(() => { whatsapp.readAt = Date.now(); askMeta(); notifyFixtureStore(); }, 400);
+    },
+    "notifications/whatsapp:readAgain": () => {
+      if (params.get("meta") === "silent") return;
+      window.setTimeout(() => {
+        Object.assign(whatsapp, { readAt: Date.now(), readCode: null, checks: whatsapp.checks + 1, states: whatsapp.states.map((text) => text.state === "waiting" ? { state: "approved", code: null } : text) });
+        notifyFixtureStore();
+      }, 400);
     },
     "bookings/guestEmailDelivery:resend": ({ id }: { id: string }) => { state.emails = state.emails.filter((row) => row.id !== id); },
     "settings/settings:update": ({ bookingRules, email }: { bookingRules?: object; email?: object }) => {
@@ -204,6 +279,13 @@ registerFixtureFunctions({
   },
   actions: {
     "notifications/admin:sendTest": async (args: unknown) => { state.tests.push(args); return { ok: true, code: null }; },
+    "notifications/whatsapp:sendTest": async (args: { phone: string }) => {
+      const digits = args.phone.replace(/\D/g, "");
+      if (digits.length < 9) return { ok: false, code: "bad_number" };
+      if (digits.endsWith("99")) return { ok: false, code: "not_on_app" };
+      state.whatsappTests.push(args);
+      return { ok: true, code: null };
+    },
   },
 });
 
@@ -211,7 +293,7 @@ Object.assign(window, {
   fixture: {
     setUpEmail() { emailSetUp = true; notifyFixtureStore(); },
     otherScreen() { server.config = { ...config(), gapHours: 4 }; server.revision += 1; notifyFixtureStore(); },
-    server() { return { ...server, config: config(), bookingRules: site.bookingRules, tests: state.tests }; },
+    server() { return { ...server, config: config(), bookingRules: site.bookingRules, tests: state.tests, whatsappTests: state.whatsappTests, askedAt: whatsapp.askedAt }; },
   },
 });
 

@@ -1,6 +1,6 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { guestSiteBase, issueTripLink, markLifecycleEmail, tripLinkUrl } from '../../bookings/model';
+import { guestSiteBase, isForContact, issueTripLink, markLifecycleEmail, tripLinkUrl } from '../../bookings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { Happening } from '../../shared/notifications/rules';
 import type { AppointmentMessage, NotificationConfig, StayMessage } from '../../shared/notifications/types';
@@ -30,10 +30,10 @@ export type About = {
 	sending(ctx: MutationCtx, job: Job, now: number): Promise<void>;
 };
 
-/** The stay's My trip link for this message. Null when those links are off or closed. */
+/** The stay's My trip link for this message: a new one once the guest's contact changed since. Null when those links are off or closed. */
 async function tripLink(ctx: MutationCtx, job: Job, stay: Doc<'bookings'>, locale: MessageLanguage, now: number): Promise<Link> {
 	const grant = job.tripGrantId && job.tripLink ? await ctx.db.get(job.tripGrantId) : null;
-	if (grant && grant.revokedAt === undefined) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
+	if (grant && grant.revokedAt === undefined && await isForContact(grant, stay)) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
 	const base = guestSiteBase();
 	const issued = base ? await issueTripLink(ctx, { bookingId: stay._id, scope: 'trip_view', actor: `system:message:${job.message}`, replace: false }, now) : null;
 	return { tripGrantId: issued?.grantId, tripLink: base && issued ? tripLinkUrl(base, locale, issued.token) : undefined };

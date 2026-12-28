@@ -1,10 +1,12 @@
+import { api } from "convex/_generated/api";
 import { APPS, type NotificationConfig } from "convex/shared/notifications/types";
+import { useQuery } from "convex/react";
 import { Card } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TimePicker } from "@/components/ui/time-picker";
-import { AppMark, AppOrder } from "./AppOrder";
+import { AppMark, AppOrder, useNotReady } from "./AppOrder";
 import type { Change } from "./MessagesCard";
 import { APP_NAMES, count, resultWords, type Ready } from "./words";
 
@@ -23,11 +25,11 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string, string?][]; onChange: (value: T) => void }) {
   return (
     <Select value={value} onValueChange={(next) => onChange(next as T)}>
       <SelectTrigger aria-label={label} className="min-h-11 w-full sm:w-72"><SelectValue /></SelectTrigger>
-      <SelectContent>{options.map(([option, words]) => <SelectItem key={option} value={option} className="pointer-coarse:min-h-11">{words}</SelectItem>)}</SelectContent>
+      <SelectContent>{options.map(([option, words, detail]) => <SelectItem key={option} value={option} detail={detail} className="pointer-coarse:min-h-11">{words}</SelectItem>)}</SelectContent>
     </Select>
   );
 }
@@ -35,6 +37,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
 /** What every message follows. Closed at first: the usual settings suit most resorts. */
 export function GeneralRules({ config, ready, tells, readOnly, onChange }: { config: NotificationConfig; ready: Ready; tells: Ready; readOnly: boolean; onChange: (change: Change) => void }) {
   const set = (patch: Partial<NotificationConfig>) => onChange((old) => ({ ...old, ...patch }));
+  const saved = useQuery(api.notifications.settings.get, {})?.config.allowed, notReady = useNotReady();
   const waits = [...new Set([...WAITS, config.waitMinutes])].sort((a, b) => a - b);
   return (
     <Card className="min-w-0 px-4 py-1 sm:px-5 lg:px-6">
@@ -52,7 +55,7 @@ export function GeneralRules({ config, ready, tells, readOnly, onChange }: { con
             </div>
           ) : null}
           <Row label="Daytime where?">
-            <Choice label="Daytime where" value={config.clock} onChange={(clock) => set({ clock })} options={[["guest", "At the guest's home too, until arrival day"], ["resort", "At the resort only"]]} />
+            <Choice label="Daytime where" value={config.clock} onChange={(clock) => set({ clock })} options={[["guest", "Here and at the guest's home", "During the stay, only daytime here counts."], ["resort", "At the resort only"]]} />
           </Row>
           <Row label="Which language?">
             <Choice label="Which language" value={config.language} onChange={(language) => set({ language })} options={[["guest", "The guest's own"], ["en", "Always English"]]} />
@@ -72,9 +75,13 @@ export function GeneralRules({ config, ready, tells, readOnly, onChange }: { con
             {APPS.map((app) => (
               <div key={app} className="flex min-h-11 items-center justify-between gap-4">
                 <span className="flex min-w-0 items-center gap-2"><AppMark app={app} />{APP_NAMES[app]}</span>
-                {ready[app]
-                  ? <Switch aria-label={`Use ${APP_NAMES[app]}`} checked={config.allowed[app]} disabled={readOnly} onCheckedChange={(on) => set({ allowed: { ...config.allowed, [app]: on } })} />
-                  : <span className="text-[13px] text-muted-foreground">Not set up yet</span>}
+                <span className="flex items-center gap-3">
+                  {ready[app] ? null : <span id={`not-ready-${app}`} className="text-[13px] text-muted-foreground">{notReady(app)}</span>}
+                  {/* One that is on can always be turned off, also when it can't be used now. Until that is saved, it can be turned on again. */}
+                  {ready[app] || config.allowed[app] || saved?.[app]
+                    ? <Switch aria-label={`Use ${APP_NAMES[app]}`} aria-describedby={ready[app] ? undefined : `not-ready-${app}`} checked={config.allowed[app]} disabled={readOnly} onCheckedChange={(on) => set({ allowed: { ...config.allowed, [app]: on } })} />
+                    : null}
+                </span>
               </div>
             ))}
           </div>

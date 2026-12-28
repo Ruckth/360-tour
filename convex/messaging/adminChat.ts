@@ -1,6 +1,7 @@
 import { deleteSessionChildrenBatch } from './sessionDeletion';
 import { readChatQuality } from './chatQuality';
 import { readChatLinkedStay } from '../bookings/model';
+import { aboutBooking } from '../notifications/model';
 import { PRIMARY_BRANCH, readBranchByKey } from '../branches/model';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
@@ -835,11 +836,14 @@ export const listTranscriptMessages = adminQuery({
 
 		// No session read: it is patched by every guest heartbeat, which would rerun this live
 		// transcript each time. A deleted chat's messages are removed with it, so it pages empty.
-		return await ctx.db
+		const found = await ctx.db
 			.query('messages')
 			.withIndex('by_session', (q) => q.eq('sessionId', args.sessionId))
 			.order('desc')
 			.paginate(args.paginationOpts);
+		return { ...found, page: await Promise.all(found.page.map(async ({ about, ...message }) => ({
+			...message, about: about && { message: about.message, at: about.at, asked: about.asked, booking: await aboutBooking(ctx, about) },
+		}))) };
 	}
 });
 

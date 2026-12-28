@@ -50,6 +50,22 @@ describe("admin transcript", () => {
     expect(html).not.toContain("Staff is replying");
     expect(html).not.toContain("Staff replying");
   });
+  it("says below a guest's line which booking message it came after, and that we asked for their flight", () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 10, 7, 5) });
+    try {
+      const at = Date.UTC(2026, 10, 6, 2), line = (id: string, about?: object) => ({ _id: id, role: "user", content: "XX 123", timestamp: at + 1, about });
+      const html = renderToStaticMarkup(createElement(AdminSessionDetail, detailWith({}, { messages: [
+        line("stay", { message: "trip", at, asked: "flight", booking: { name: "Villa Sample", checkIn: "2026-11-13", checkOut: "2026-11-16" } }),
+        line("visit", { message: "remind", at, booking: { name: "Airport transfer", start: Date.UTC(2026, 10, 8, 7) } }),
+        line("gone", { message: "arrive", at, booking: null }), line("plain"),
+      ] as DetailProps["messages"] }))).replace(/<!--.*?-->/g, "");
+      expect(html.match(/After our message[^<]*/g)).toEqual([
+        "After our message “Before they fly” (6 Nov, 09:00) for Villa Sample, 13–16 Nov 2026. We asked for their flight.",
+        "After our message “Reminder” (6 Nov, 09:00) for Airport transfer, 8 Nov, 14:00.",
+        "After our message “Arrival day” (6 Nov, 09:00).",
+      ]);
+    } finally { vi.useRealTimers(); }
+  });
   it("shows a reply on its way as Sending… until the transcript has it, and keeps the box open", () => {
     const guest = { _id: "guest", role: "user", content: "Is breakfast included?", timestamp: 1 };
     const earlier = { _id: "earlier", role: "assistant", source: "admin", content: "Yes.", timestamp: 0 };

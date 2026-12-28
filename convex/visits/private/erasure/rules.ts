@@ -74,6 +74,8 @@ export const ERASURE_RULES = {
   // Copies of emails: before the trip links, which some of them hang on.
   tripRecoveryDeliveries: { ...byBooking, erase: ['recipient', 'envelope.to', 'envelope.subject', 'envelope.html', 'envelope.text', 'issue'] },
   guestEmailDeliveries: { parents: [['sourceId', 'bookings'], ['sourceId', 'appointments']], erase: ['recipient', 'envelope.to', 'envelope.subject', 'envelope.html', 'envelope.text', 'issue'] },
+  // Before the messages they hang on.
+  whatsappSends: { parents: [['jobId', 'notificationJobs']], drop: true },
   // Who it was for can be a phone or an email; what went out and when stays.
   notificationJobs: { parents: [['subjectId', 'bookings'], ['subjectId', 'appointments']], erase: ['person', 'tripLink', 'covers[].who', 'told[].who'] },
   tripLinkGrants: { ...byBooking, drop: true },
@@ -227,10 +229,10 @@ export const ERASURE_RULES = {
   },
 
   appointments: {
-    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
+    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
     erase: ['notes', 'cancellationReason', 'checkoutRequest.guestEmail', 'rangeFinal.condition', 'guestTimeZone'],
   },
-  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by'],
+  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
     ...byCustomer, contacts: [guest],
     erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone'],
     handled: invites,

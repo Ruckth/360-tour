@@ -20,6 +20,7 @@ import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
 import { channelEnv } from '../lib/env';
 import { DELIVERY_UPDATE_BATCH, deliveryUpdates } from './deliveryStatus';
+import { replyFromGuest, stopFromGuest, stopSignals } from './guestStop';
 
 async function resolveOrCreateSocialSession(
   ctx: MutationCtx,
@@ -134,8 +135,16 @@ export const accept = internalMutation({
       const content = event.eventType === 'message' || event.eventType === 'postback' ? inboundContent(event) : undefined;
       const recordable = !!event.recipient && (event.eventType === 'follow' || !!content);
       // Media without text and standby messages are logged for staff without an AI turn.
-      const usable = recordable && !event.standby && (event.eventType === 'follow' || !!event.messageText);
+      const answerable = recordable && !event.standby && (event.eventType === 'follow' || !!event.messageText);
       const sessionId = recordable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
+      // STOP ends booking updates on WhatsApp. It has its own answer, whoever has the chat: the AI and staff have nothing to do.
+      const session = sessionId ? await ctx.db.get(sessionId) : null;
+      const stopped = channel === 'whatsapp' && !!session && await stopFromGuest(ctx, event, session, now);
+      // A sticker in an ongoing chat (or a 👍 opening one) is kept in the transcript without opening or reopening it.
+      const ack = stopped || (!!session && stickerOnly(event) && (likeOnly(event) || !!session.latestGuestMessageId));
+      // We asked for their flight in a booking message: the answer is for staff. Everything else they write is the chat's.
+      const reply = channel === 'whatsapp' && session && content && !ack ? await replyFromGuest(ctx, event, session, now) : null;
+      const usable = answerable && !stopped && !reply?.forStaff;
       let userMessageId;
       const explicitCallback =
         (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&
@@ -143,11 +152,10 @@ export const accept = internalMutation({
         parseLineIntentFromPostback(event.postbackData) === 'contact';
       if (sessionId && content) {
         const timestamp = event.eventTimestamp ?? now;
-        // A sticker in an ongoing chat (or a 👍 opening one) is kept in the transcript without opening or reopening it.
-        const ack = stickerOnly(event) && (likeOnly(event) || !!(await ctx.db.get(sessionId))?.latestGuestMessageId);
         userMessageId = ack
           ? await recordGuestAcknowledgement(ctx, sessionId, content, timestamp)
-          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention');
+          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention', reply?.about);
+        if (reply?.forStaff) await queueStaffAlert(ctx, sessionId, content, userMessageId);
       }
       // P1-4: a plain text line waits out the quiet window so a quick burst becomes one turn.
       const quiet = usable ? quietDelay(event) : 0;
@@ -181,11 +189,12 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     const adapter = adapters[channel];
     if (!await adapter.verify(raw, request.headers.get(channel === 'line' ? 'x-line-signature' : 'x-hub-signature-256'))) return new Response('Invalid signature', { status: 401 });
     // A signed delivery is always acknowledged: what we cannot read or use is ignored, never answered with a 4xx.
-    let events, receipts;
+    let events, receipts, signals: ReturnType<typeof stopSignals> = [];
     try {
       const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
       events = await adapter.normalize(body);
       receipts = deliveryUpdates(channel, body);
+      if (channel === 'whatsapp') signals = stopSignals(body);
     } catch {
       return Response.json({ ok: true, processed: 0, ignored: 'unsupported' });
     }
@@ -246,6 +255,13 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     for (let i = 0; channel !== 'line' && i < receipts.length; i += DELIVERY_UPDATE_BATCH) {
       try {
         await ctx.runMutation(internal.messaging.deliveryStatus.apply, { channel, updates: receipts.slice(i, i + DELIVERY_UPDATE_BATCH) });
+      } catch {
+        failed++;
+      }
+    }
+    if (signals.length) {
+      try {
+        await ctx.runMutation(internal.messaging.guestStop.signalled, { signals });
       } catch {
         failed++;
       }

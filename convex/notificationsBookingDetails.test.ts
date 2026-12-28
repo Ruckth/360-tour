@@ -61,7 +61,7 @@ describe('the online stay form', () => {
 		ready();
 		const s = await setup();
 		const made = await s.t.mutation(api.bookings.bookings.create, { ...web, whatsappUpdates: true });
-		expect((await s.booking(made.bookingId)).whatsappUpdates).toEqual({ at: now, wording: 'whatsapp-updates-v1', by: 'guest' });
+		expect((await s.booking(made.bookingId)).whatsappUpdates).toEqual({ at: now, wording: 'whatsapp-updates-v2', by: 'guest' });
 		expect(await s.t.run((ctx) => ctx.db.query('customerConsents').take(1))).toEqual([]);
 	});
 
@@ -261,6 +261,20 @@ describe('appointments made and edited by staff', () => {
 		const row = await s.appointment(other.appointmentId);
 		expect(row.guestLocale).toBe('en');
 		expect(row.whatsappUpdates).toBeUndefined();
+	});
+
+	it('keeps a yes staff took away through a rebooking, for the same number only', async () => {
+		ready();
+		const s = await setup();
+		const { appointmentId: id } = await s.visit();
+		const set = (on: boolean) => s.admin.mutation(api.services.commands.setAppointmentWhatsapp.setAppointmentWhatsapp, { appointmentId: id, on });
+		await set(true);
+		await set(false);
+		expect(await s.appointment(id)).toMatchObject({ whatsappRefused: { by: email } });
+		await s.admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: id, expectedRevision: (await s.appointment(id)).revision ?? 0 });
+		expect(await s.appointment((await s.visit({ rebookedFromId: id })).appointmentId)).toMatchObject({ whatsappRefused: { by: email } });
+		const other = await s.visit({ rebookedFromId: id, guestPhone: otherPhone, start: resortDateTime('2026-11-21', '10:00') });
+		expect((await s.appointment(other.appointmentId)).whatsappRefused).toBeUndefined();
 	});
 
 	it('writes a language change and a dropped yes in the history', async () => {
