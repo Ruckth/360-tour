@@ -38,9 +38,15 @@ test("Checkout works without the way back when that file didn't arrive", async (
 
 for (const [tab, part, shows] of [["money", "MoneyTab", "To pay"], ["files", "FilesTab", "Take photos"]] as const) {
   test(`a whole ${tab} tab that didn't arrive keeps the tab's padding, and Try again draws it without a reload`, async ({ page }) => {
+    // Most browsers keep a failed file for as long as the page lives; newer Chrome fetches it again. So its own address
+    // stays refused here, and only a new one can bring the part.
     let blocked = true;
     const asked: string[] = [];
-    await page.route(new RegExp(`/${part}-[^/]*\\.js`), (route) => { asked.push(route.request().url()); return blocked ? route.abort() : route.continue(); });
+    await page.route(new RegExp(`/${part}-[^/]*\\.js`), (route) => {
+      const url = route.request().url();
+      asked.push(url);
+      return blocked || !url.includes("?again=") ? route.abort() : route.continue();
+    });
     await page.goto(open(`switches=all&path=${encodeURIComponent(`/admin/customers/nicha?tab=${tab}`)}`));
     const alert = page.getByRole("alert").filter({ hasText: "Couldn’t load this." });
     await expect(alert).toBeVisible({ timeout: 30_000 });
@@ -52,7 +58,7 @@ for (const [tab, part, shows] of [["money", "MoneyTab", "To pay"], ["files", "Fi
     await alert.getByRole("button", { name: "Try again" }).tap();
     await expect(page.getByText(shows).first()).toBeVisible();
     await expect(alert).toHaveCount(0);
-    // A new address, as the browser keeps the failed one; and the same page as before.
+    // A new address, and the same page as before.
     expect(asked.slice(before).some((url) => url.includes("?again="))).toBe(true);
     expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
   });

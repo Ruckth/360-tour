@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import {
   useEffect,
+  useRef,
   useState,
   type FocusEvent,
   type KeyboardEvent,
@@ -65,6 +66,13 @@ function reveal(list: Element, item: Element) {
   else if (tab.right > row.right - 32) list.scrollBy(tab.right - row.right + 32, 0);
 }
 
+/** Brings the selected tab into view, and tells where that left the strip. */
+function revealSelected(list: Element) {
+  const selected = list.querySelector('[aria-selected="true"], [aria-current="page"]');
+  if (selected) reveal(list, selected);
+  return list.scrollLeft;
+}
+
 /**
  * Visible focus (keyboard, or a script's focus() in Chromium) reveals its tab too: the browser scrolls
  * it only barely into view, under the fade. A pointer press doesn't, so the strip never moves
@@ -89,6 +97,8 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
   const [overflow, setOverflow] = useState(false);
   const [scrollable, setScrollable] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  /** Where showing the selected tab left the strip. When it stands elsewhere, somebody moved it. */
+  const placed = useRef(0);
   useEffect(() => {
     if (!list) return;
     const update = () => {
@@ -97,8 +107,13 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
       setOverflow(list.scrollWidth - list.clientWidth - list.scrollLeft > 2);
       setScrolled(list.scrollLeft > 2);
     };
-    const observer = new ResizeObserver(update);
-    observer.observe(list);
+    const observer = new ResizeObserver((entries) => {
+      update();
+      // A label got wider after the strip was placed, as when the web font or a count arrives late: the
+      // selected tab moved with it. A strip somebody scrolled since stays where they left it.
+      if (list.scrollLeft === placed.current && entries.some(({ target }) => target !== list)) placed.current = revealSelected(list);
+    });
+    for (const box of [list, ...list.children]) observer.observe(box);
     list.addEventListener("scroll", update);
     update();
     return () => {
@@ -107,8 +122,7 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
     };
   }, [list, tabs.length]);
   useEffect(() => {
-    const selected = list?.querySelector('[aria-selected="true"], [aria-current="page"]');
-    if (list && selected) reveal(list, selected);
+    if (list) placed.current = revealSelected(list);
   }, [list, value, scrollable]);
 
   // The baseline is an inset shadow, not a border, so the selected tab's underline sits on it
