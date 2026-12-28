@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { GUIDES } from "convex/shared/guides";
-import { doByHand, missingTexts, plainStep, watchTexts } from "./frame";
+import { doByHand, drawPlainly, missingTexts, plainStep, watchTexts } from "./frame";
 
 // The app's side: How to on a page, a guide's own address, the list and Share (host/host.tsx serves them over sample data).
 const guide = GUIDES["stock.count"], COUNTS = "/admin/stock/counts";
@@ -9,7 +9,9 @@ const phase = (page: Page, name: string) => page.locator(`[data-phase="${name}"]
 const sent = (page: Page) => page.evaluate(() => window.used);
 declare global { interface Window { used: unknown[] } }
 // Six times a reader's pace, except where the pace itself is tested.
-test.beforeEach(async ({ page }, { tags }) => { watchTexts(page); if (!tags.includes("@pace")) await page.addInitScript(() => { window.guideHurry = 6; }); });
+test.beforeEach(async ({ page }, { tags }) => { watchTexts(page); await drawPlainly(page); if (!tags.includes("@pace")) await page.addInitScript(() => { window.guideHurry = 6; }); });
+/** For a step at its own pace: longer than most waits, and never less than the slow browsers get (the config's `slow`). */
+const played = () => ({ timeout: test.info().project.name === "chromium" ? 15_000 : 45_000 });
 test.afterEach(() => { expect(missingTexts()).toEqual([]); });
 
 test("How to plays the page's guide from step 1 and counts it once, at the end", { tag: "@pace" }, async ({ page }) => {
@@ -116,16 +118,16 @@ test("the list fetches a guide's files before one is picked, once", async ({ bro
 
 test("Bigger on a guide's own page counts one reader, and another screen keeps the step", async ({ page }) => {
   // Plays a guide four times over, at its own pace.
-  test.setTimeout(90_000);
+  test.setTimeout(Math.max(90_000, test.info().timeout));
   await page.goto("/admin/how-to/stock.count");
-  await expect(phase(page, "held")).toBeVisible({ timeout: 15_000 });
+  await expect(phase(page, "held")).toBeVisible(played());
   await page.getByRole("button", { name: "Step 3" }).click();
-  await expect(page.locator('[data-phase="held"][data-step="find"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-phase="held"][data-step="find"]')).toBeVisible(played());
   await page.getByRole("radio", { name: "Phone" }).click();
-  await expect(page.locator('[data-phase="held"][data-step="find"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-phase="held"][data-step="find"]')).toBeVisible(played());
   await page.getByRole("button", { name: "Bigger" }).click();
   const dialog = page.getByRole("dialog", { name: "Count stock" });
-  await expect(dialog.locator('[data-phase="held"][data-step="find"]')).toBeVisible({ timeout: 15_000 });
+  await expect(dialog.locator('[data-phase="held"][data-step="find"]')).toBeVisible(played());
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.getByRole("link", { name: "All guides" }).click();
@@ -151,7 +153,7 @@ for (const [name, viewport] of [["a short phone", { width: 360, height: 640 }], 
     await page.getByRole("button", { name: "Bigger" }).click();
     const dialog = page.getByRole("dialog");
     for (const step of ["way", ...GUIDES["stock.write_off"].steps.map(({ id }) => id)]) {
-      await expect(dialog.locator(`[data-phase="held"][data-step="${step}"]`)).toBeVisible({ timeout: 15_000 });
+      await expect(dialog.locator(`[data-phase="held"][data-step="${step}"]`)).toBeVisible(played());
       if (step !== "save") await dialog.getByRole("button", { name: "Next" }).click();
     }
   });
@@ -186,7 +188,7 @@ test("the switch hides every way in", async ({ page }) => {
 
 test("a link opens the guide at the way to the page, and a guide that is gone says so", async ({ page }) => {
   await page.goto("/admin/how-to/stock.count");
-  await expect(page.locator('[data-step="way"][data-phase="held"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-step="way"][data-phase="held"]')).toBeVisible(played());
   await expect(page.getByRole("link", { name: "Open Counts" })).toHaveAttribute("href", COUNTS);
   await page.goto("/admin/how-to/stock.nothing");
   await expect(page.getByText("This guide isn’t here any more.")).toBeVisible();
