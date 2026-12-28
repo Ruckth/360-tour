@@ -81,8 +81,8 @@ function LineCard({ page, linked, linkedAt, className }: { page: LinePage; linke
               <Suspense fallback={<div aria-hidden className="size-44 rounded-lg bg-white p-2" />}>
                 <QrCode value={made.url} label={t("qrLabel")} className="size-44 rounded-lg bg-white p-2" />
               </Suspense>
+              <p className="text-sm text-foreground">{t("scan")}</p>
             </InlineErrorBoundary>
-            <p className="text-sm text-foreground">{t("scan")}</p>
           </div>
           <div className="grid w-full gap-3 pointer-fine:hidden">
             <Button asChild className="min-h-11 w-full">
