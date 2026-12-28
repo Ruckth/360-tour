@@ -25,9 +25,10 @@ test.describe('durable web chat on an isolated local backend', () => {
     await page.locator('[data-testid="chat-messages"]').evaluateAll(nodes => { for (const node of nodes) node.scrollTop = 0; });
     expect(before).toContain('What time is check-in?');
   });
-  // A busy phone tells of a scroll late: the next answer can be there before.
-  for (const late of [false, true]) test(`shows a tapped answer from its start on a phone${late ? ', also when scrolling is told late' : ''}`, async ({ page }) => {
-    if (late) await page.addInitScript(() => {
+  // On a slow phone the next answer can be there before the page is done with the last scroll or the keyboard.
+  for (const slow of [false, true]) test(`shows a tapped answer from its start on a phone${slow ? ', also a slow one' : ''}`, async ({ page }) => {
+    if (slow) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    if (slow) await page.addInitScript(() => {
       const told = new WeakSet<Event>();
       document.addEventListener('scroll', event => {
         if (told.has(event) || !(event.target instanceof HTMLElement)) return;
