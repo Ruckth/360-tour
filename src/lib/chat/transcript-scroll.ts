@@ -9,11 +9,16 @@ export function followTop({ end, question }: { end: number; question: number | n
   return Math.max(0, question === null ? end : Math.min(end, question - QUESTION_GAP));
 }
 
-/** Moves a transcript there. Guest messages carry `data-chat-role="user"`. */
-export function followTranscript(transcript: HTMLElement) {
+/**
+ * Moves a transcript there. Guest messages carry `data-chat-role="user"`. A guest who has read on to `readTo` isn't taken
+ * back up to their question: a short thing that comes below comes into view, a tall one waits for them to scroll.
+ */
+export function followTranscript(transcript: HTMLElement, readTo = 0) {
   const newest = [...transcript.querySelectorAll('[data-chat-role="user"]')].at(-1);
-  transcript.scrollTop = followTop({
-    end: transcript.scrollHeight - transcript.clientHeight,
+  const end = transcript.scrollHeight - transcript.clientHeight;
+  const top = followTop({
+    end,
     question: newest ? transcript.scrollTop + newest.getBoundingClientRect().top - transcript.getBoundingClientRect().top : null,
   });
+  transcript.scrollTop = top >= readTo ? top : end - readTo < transcript.clientHeight / 2 ? end : readTo;
 }
