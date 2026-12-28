@@ -130,6 +130,7 @@ export const ChatMessages = forwardRef<
     <ChatMessageList
       ref={ref}
       contentKey={`${messages.length}-${isTyping}-${visibleSuggestions.map((item) => item.id).join(",")}`}
+      asked={messages.filter((message) => message.role === "user").length}
       data-testid="chat-messages"
       role="log"
       aria-label={resortName}
