@@ -12,6 +12,8 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { OpenOrders, OrdersBrowser } from "@/components/checkout/OrderStrip";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
+// Loaded at the first tap otherwise, which the faked time does not wait for.
+import "@/components/checkout/pay-desk-tab";
 
 /*
  * P2b: a cashier's Orders is the open orders list (pos.listOpenOrders), one tap per order, plus a
