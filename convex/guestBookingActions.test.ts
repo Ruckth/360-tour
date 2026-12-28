@@ -7,6 +7,7 @@ import type { MutationCtx } from './_generated/server';
 import schema from './schema';
 import { addDays } from './shared/dates';
 import { resortTodayIso } from './shared/time';
+import { sendingOn } from './testing/appointments.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
@@ -171,8 +172,10 @@ describe('guest self-service cancel', () => {
 		const key = `service:${id}`;
 		const actions = await guest.query(api.pos.guestBookingActions.bookingActions, { key });
 		expect(actions).toMatchObject({ cancel: 'self', change: 'request' });
+		const told = await sendingOn(t);
 		await guest.mutation(api.pos.guestBookingActions.cancelBooking, { key, expectedRevision: actions!.revision });
 		expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ status: 'cancelled', cancelledBy: 'guest-account:nicha@example.com', paymentStatus: 'unpaid' });
+		expect(await told()).toEqual([expect.stringMatching(/^dropped due /)]);
 	});
 
 	it('routes money, confirmation, benefits, linked services and started bookings to the resort', async () => {

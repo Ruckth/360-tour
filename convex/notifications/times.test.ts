@@ -72,7 +72,7 @@ describe('a time that becomes earlier', () => {
 			await world.admin.mutation(settings.save, { expectedRevision: revision, config: { ...now, messages: { ...now.messages, before: { on: true, times: edit(now.messages.before.times!) }, ...more } } });
 		};
 		const upcoming = async () => (await world.admin.query(desk.upcoming, { about: 'arrival', paginationOpts: { numItems: 20, cursor: null }, seenOn: day(changeDay) })).page
-			.map(({ checkIn, messages }) => [checkIn, ...messages!.flatMap((row) => [row.message, row.at && when(row.at), when(row.planned!)])]);
+			.map((row) => ['checkIn' in row ? row.checkIn : null, ...row.messages!.flatMap((item) => [item.message, item.at && when(item.at), when(item.planned!)])]);
 		return { ...world, save, upcoming, went: () => world.mails().map((mail) => `${when(mail.at)} ${String(mail.to).split('@')[0]}`) };
 	}
 

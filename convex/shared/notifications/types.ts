@@ -39,6 +39,8 @@ export type StayMessage = (typeof STAY_MESSAGES)[number];
 export type MessageId = (typeof MESSAGES)[number];
 /** What happens to a booking or appointment right now, rather than at a set time before or after it. */
 export type StayEvent = Extract<StayMessage, 'confirmed' | 'changed' | 'cancelled'>;
+export type AppointmentMessage = (typeof APPOINTMENT_MESSAGES)[number];
+export type AppointmentEvent = Extract<AppointmentMessage, 'booked' | 'moved' | 'dropped'>;
 
 export const appId = v.union(v.literal('whatsapp'), v.literal('email'), v.literal('line'));
 export const messageId = v.union(

@@ -12,6 +12,7 @@ import type { NotificationConfig, StayMessage } from '../../shared/notifications
 import { DAY_MS, resortDateTime, resortTodayIso } from '../../shared/time';
 import { guestLanguage, isErased, jobKey, languageOf, laterArrivals, opensAgain, personOf, scheduleStep, settingsRow, subjectJobs } from '../model';
 import { endJob, readConfig, stopJob, withAnswers } from './engine';
+import { appointmentDates, appointmentPage } from './appointments';
 import { safely } from './safely';
 import { flightQuestion, goesAt, stayRows, stayTimes } from './subjects';
 
@@ -24,6 +25,9 @@ type Stay = Doc<'bookings'>;
 type Job = Doc<'notificationJobs'>;
 const PHASES = { arrival: ['pay', 'trip', 'before', 'arrive'], departure: ['leave', 'after'] } as const satisfies Record<string, readonly StayMessage[]>;
 export type Phase = keyof typeof PHASES;
+/** The tick's own pages: stays by the date they arrive or leave, then appointments. */
+/** `dates`: those the first page of a phase looked at. A cursor counts for them only, also when the owner saves other times or the day ends before the next page. `made`: the messages made on the pages before, which start first. */
+export type TickPage = { phase: Phase | 'appointment'; cursor: string | null; dates?: { from: string; to: string }; made?: number };
 type TimedMessage = (typeof PHASES)[Phase][number];
 
 const PAGE = 100;
@@ -167,21 +171,20 @@ async function newJob(ctx: QueryCtx, stay: Stay, row: TimedRow, jobs: readonly J
 	};
 }
 
-/**
- * `dates`: those the first page of a phase looked at. A cursor counts for them only, also when the owner saves
- * other times or the day ends before the next page. `made`: the messages made on the pages before, which start first.
- */
-export type TickPage = { phase: Phase; cursor: string | null; dates?: { from: string; to: string }; made?: number };
-
 /** One page of one phase; what to look at next, or null when this tick is done. */
 export async function tickPage(ctx: MutationCtx, page: TickPage, now = Date.now()): Promise<TickPage | null> {
 	const { phase, cursor } = page;
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return null;
 	let made = page.made ?? 0;
-	const next = phase === 'arrival' ? { phase: 'departure' as const, cursor: null } : null;
-	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), dates = page.dates ?? phaseDates(phase, config, resortTodayIso(now));
+	const next: TickPage | null = phase === 'appointment' ? null : { phase: phase === 'arrival' ? 'departure' : 'appointment', cursor: null };
+	const site = await getEffectiveSettings(ctx), config = await readConfig(ctx, row, site), today = resortTodayIso(now);
+	const dates = page.dates ?? (phase === 'appointment' ? appointmentDates(config, today) : phaseDates(phase, config, today));
 	if (!dates) return next;
+	if (phase === 'appointment') {
+		const more = await appointmentPage(ctx, { config, policy: guestPolicyFrom(site), since: row.since }, dates, cursor, now, made);
+		return more.cursor === null ? null : { phase, cursor: more.cursor, dates, made: more.made };
+	}
 	const stays = await phaseStays(ctx, phase, dates).paginate({ numItems: PAGE, cursor });
 	if (stays.page.length) {
 		const given = { config, policy: guestPolicyFrom(site), since: row.since, booked: await recentlyBooked(ctx, phase, now) };

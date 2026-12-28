@@ -9,4 +9,4 @@ export { afterRelink, relinkState, toldRule } from './private/relink';
 export { handleCustomerFileGet, handleCustomerFileUpload } from './private/fileHttp';
 export { keepBookingChoices } from './private/care';
 export { calendarGate, recordStart } from './private/gate';
-export { stayRideRows } from './private/stayRide';
+export { isAirportRide, stayRideRows } from './private/stayRide';

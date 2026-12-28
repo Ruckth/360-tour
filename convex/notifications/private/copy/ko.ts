@@ -1,4 +1,4 @@
-import type { StayCopy } from './types';
+import type { AppointmentCopy, StayCopy } from './types';
 
 export const ko: StayCopy = {
 	next: '도착하시기 전에 다시 연락드리겠습니다.',
@@ -11,5 +11,43 @@ export const ko: StayCopy = {
 	flight: {
 		ride: '공항 차량이 예약되어 있습니다. 기사님께 전달할 수 있도록 항공편 번호와 도착 시간을 이 이메일에 회신해 주세요.',
 		pickup: '숙박에 무료 공항 픽업이 포함되어 있습니다. 이용하시겠어요? 항공편 번호와 도착 시간을 회신해 주시면 준비해 드리겠습니다.',
+	},
+};
+
+export const koAppointments: AppointmentCopy = {
+	one: {
+		booked: { subject: '{date} 예약이 완료되었습니다', title: '예약 완료', lead: '다음과 같이 예약해 드렸습니다.' },
+		remind: { subject: '알림: {date} 예약', title: '예약 알림', lead: '예약을 다시 알려 드립니다. 변경하시려면 이 이메일에 회신해 주세요.' },
+		thanks: { subject: '방문해 주셔서 감사합니다', title: '감사합니다', lead: '방문해 주셔서 감사합니다. 오늘 컨디션은 어떠신가요?' },
+		moved: { subject: '예약이 변경되었습니다', title: '예약 변경', lead: '변경된 내용은 다음과 같습니다.' },
+		dropped: { subject: '{date} 예약이 취소되었습니다', title: '예약 취소', lead: '이 예약은 취소되었습니다. 다른 시간을 원하시면 이 이메일에 회신해 주세요.' },
+	},
+	many: {
+		booked: { subject: '{date} 예약이 완료되었습니다', title: '예약 완료', lead: '다음과 같이 예약해 드렸습니다.' },
+		remind: { subject: '알림: {date} 예약', title: '예약 알림', lead: '예약을 다시 알려 드립니다. 변경하시려면 이 이메일에 회신해 주세요.' },
+		thanks: { subject: '방문해 주셔서 감사합니다', title: '감사합니다', lead: '방문해 주셔서 감사합니다. 오늘 컨디션은 어떠신가요?' },
+		moved: { subject: '예약이 변경되었습니다', title: '예약 변경', lead: '변경된 내용은 다음과 같습니다.' },
+		dropped: { subject: '{date} 예약이 취소되었습니다', title: '예약 취소', lead: '다음 예약은 취소되었습니다. 다른 시간을 원하시면 이 이메일에 회신해 주세요.' },
+	},
+	ride: {
+		booked: { subject: '{date} 픽업 예약이 완료되었습니다', title: '픽업 예약 완료', lead: '픽업을 예약해 드렸습니다.' },
+		remind: { subject: '알림: {date} 픽업', title: '픽업 알림', lead: '픽업 일정을 다시 알려 드립니다. 변경하시려면 이 이메일에 회신해 주세요.' },
+		moved: { subject: '픽업 일정이 변경되었습니다', title: '픽업 변경', lead: '변경된 픽업 내용은 다음과 같습니다.' },
+		dropped: { subject: '{date} 픽업이 취소되었습니다', title: '픽업 취소', lead: '이 픽업은 취소되었습니다. 다른 시간을 원하시면 이 이메일에 회신해 주세요.' },
+	},
+	words: {
+		service: '서비스',
+		pickup: '픽업',
+		day: '날짜',
+		time: '시간',
+		resortTime: '{time} (코사무이 시간)',
+		length: '소요 시간',
+		minutes: '{n}분',
+		extras: '추가 선택',
+		therapist: '담당',
+		price: '요금',
+		where: '장소',
+		flight: '항공편',
+		askFlight: '항공편 번호와 도착 시간을 알려 주세요. 기사에게 전달할 수 있도록 이 이메일에 회신해 주세요.',
 	},
 };

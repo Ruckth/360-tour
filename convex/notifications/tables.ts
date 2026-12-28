@@ -22,6 +22,8 @@ export const notificationsTables = {
 	 * One message about one booking and date, on every app it was tried on. `due` (made, or waiting for the
 	 * morning) → `trying` → `sent`, `unsure` (it may have arrived), `failed` (no app worked; with `reason`
 	 * `too_late`, it never went in time) or `skipped` (`reason`). `held`: it came due during a pause and waits for staff.
+	 * Until an app is asked, one about something that happened to an appointment only means "look at it": what it says,
+	 * and whether anything, is decided when it goes.
 	 */
 	notificationJobs: defineTable({
 		/** `<message>:<subject type>:<subject id>:<time id>:<date or revision>`: the same event never makes a second job. */
@@ -53,6 +55,19 @@ export const notificationsTables = {
 		/** One My trip link for every app this message goes through. The link itself is a secret, kept only while the job runs. */
 		tripGrantId: v.optional(v.id('tripLinkGrants')),
 		tripLink: v.optional(v.string()),
+		/** The appointments one message lists: the start it names of each, and whom each was for then (`guestMarks`). The job's own may be one of them. */
+		covers: v.optional(v.array(v.object({ id: v.id('appointments'), at: v.number(), who: v.optional(v.array(v.string())) }))),
+		/**
+		 * What a guest was told through this job of each appointment, for good: that it is on at this start, or off.
+		 * Written when a try (`by`) starts. Without `by` they know it anyway: they booked it before there was a message to
+		 * say so, or staff told them. `heard`, when that is not all: true, an earlier copy by the same try may have
+		 * arrived, whatever comes of the next; false, no app is asked, and staff still have to tell them.
+		 */
+		told: v.optional(v.array(v.object({
+			id: v.id('appointments'), on: v.boolean(), at: v.number(), who: v.optional(v.array(v.string())), told: v.number(), by: v.optional(v.number()), heard: v.optional(v.boolean()),
+		}))),
+		/** On a job ended as `together`: the job whose message lists its appointment instead. */
+		carrier: v.optional(v.id('notificationJobs')),
 		createdAt: v.number(),
 	})
 		.index('by_key', ['key'])

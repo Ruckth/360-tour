@@ -12,12 +12,14 @@ import type { StaySubject } from './subjects';
 /** Thailand's own page for its arrival card: free, filled in within 3 days before landing. */
 const ARRIVAL_CARD = 'https://tdac.immigration.go.th';
 
+type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight';
+
 /** What one message says, in one language: written out for email, and fact by fact for apps with approved texts. */
 export type Content = {
 	locale: MessageLanguage;
 	subject: string; title: string; blocks: EmailBlock[];
-	/** Every value the message can hold, ready to print; empty when there is none. */
-	values: Record<'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight', string>;
+	/** Every value the message can hold, ready to print; empty when there is none. Appointments: name, service, day, time, address, flight, askFlight. */
+	values: Record<string, string>;
 	/** The guest's My trip page. A secret: never stored outside the job, never logged. */
 	link: string | null;
 };
@@ -66,6 +68,6 @@ export async function stayContent(
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
 			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '',
-		},
+		} satisfies Record<StayValue, string>,
 	};
 }

@@ -7,6 +7,7 @@ import type { Id } from '../_generated/dataModel';
 import { addDays } from '../shared/dates';
 import { HEALTH_CONSENT_VERSION } from '../shared/healthConsent';
 import { resortDateTime } from '../shared/time';
+import { sendingOn } from '../testing/appointments.test-support';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 import { seedTestBranch } from '../testing/staff.test-support';
 
@@ -344,13 +345,17 @@ describe('book next', () => {
 
   it('moves and cancels with the revision, only that customer\'s coming booking', async () => {
     const world = await booking();
+    const told = await sendingOn(world.t);
     const { appointmentId, revision } = await world.book();
+    expect(await told()).toEqual([`booked due ${resortDateTime(tomorrow, '10:00')}`]);
     const target = { customerId: world.customerId, appointmentId };
     const moved = { ...target, expectedAppointmentRevision: revision, start: resortDateTime(tomorrow, '11:00'), staffId: world.second };
     await expect(world.desk.mutation(day.moveNext, { ...moved, expectedAppointmentRevision: revision + 5 })).rejects.toThrow();
     const after = await world.desk.mutation(day.moveNext, moved);
     expect(await world.desk.mutation(day.moveNext, moved)).toEqual(after);
     expect(await appointmentOf(world, appointmentId)).toMatchObject({ start: resortDateTime(tomorrow, '11:00'), staffId: world.second });
+    // Not told yet: the confirmation that waits now says the new time.
+    expect(await told()).toEqual([`booked due ${resortDateTime(tomorrow, '11:00')}`]);
     const other = await world.customer('Other Example', '0830000003');
     await world.appointment({ customerId: other, time: '08:00' });
     await expect(world.desk.mutation(day.cancelNext, { customerId: other, appointmentId, expectedAppointmentRevision: after.appointmentRevision, reason: 'x' })).rejects.toThrow('isn’t this customer’s');
@@ -358,6 +363,7 @@ describe('book next', () => {
     const cancelled = await world.desk.mutation(day.cancelNext, { ...target, expectedAppointmentRevision: after.appointmentRevision, reason: 'Changed plans' });
     expect(await world.desk.mutation(day.cancelNext, { ...target, expectedAppointmentRevision: after.appointmentRevision, reason: 'Changed plans' })).toEqual(cancelled);
     expect((await appointmentOf(world, appointmentId)).status).toBe('cancelled');
+    expect(await told({ waited: true })).toEqual([`booked skipped ${resortDateTime(tomorrow, '11:00')}`]);
   });
 });
 

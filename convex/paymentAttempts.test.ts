@@ -17,6 +17,7 @@ import { receiptVat } from './shared/commerce';
 import { normalizeVoucherCode, voucherCodeMask } from './shared/voucherCode';
 import { resortTodayIso } from './shared/time';
 import { closeOnlineAttemptUnpaid, reserveOnlineAttempt } from './pos/private/onlinePayment';
+import { sendingOn } from './testing/appointments.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const start = api.pos.commands.startPaymentAttempt.startPaymentAttempt;
@@ -300,9 +301,20 @@ it.each(['freeze', 'switch-off', 'duration'] as const)('checks the armed Gold We
       await ctx.db.patch(appointmentId, { end: now + 90 * 60_000, blockedUntil: now + 90 * 60_000 });
       await ctx.db.patch(visitLineId, { durationMin: 90 });
     });
+    // A visit still to come, of someone who can be written to.
+    await t.run(async ctx => {
+      const start = now + 24 * 60 * 60_000;
+      await ctx.db.patch(appointmentId, { guestPhone: '+66810000001', start, end: start + 90 * 60_000, blockedUntil: start + 90 * 60_000 });
+      await ctx.db.patch(visitLineId, { startAt: start });
+    });
+    const told = await sendingOn(t);
     const visitAttempt = await claim(owner, redemption);
     await expect(owner.mutation(settle, visitAttempt)).resolves.toMatchObject({ status: 'settled' });
     expect(await t.run(ctx => ctx.db.get(grant._id))).toMatchObject({ used: 1, paidUnits: 4 });
+    // The till takes the session through the same change path; a booked visit paid for is no news. (It refuses ranged
+    // visits, so a session never books a held one; that rule is in notifications/appointments.test.)
+    expect((await t.run(ctx => ctx.db.get(appointmentId)))?.coverage?.grantId).toBe(grant._id);
+    expect(await told()).toEqual([]);
   }
 }, 30000);
 

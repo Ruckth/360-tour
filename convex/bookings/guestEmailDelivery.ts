@@ -90,10 +90,13 @@ export const failed = adminQuery({
 		return await Promise.all(rows.map(async (row) => {
 			const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
 			const booking = bookingId ? await ctx.db.get(bookingId) : null;
+			// A message about appointments: the same contact rules, on the appointment.
+			const appointmentId = booking ? null : ctx.db.normalizeId('appointments', row.sourceId);
+			const subject = booking ?? (appointmentId ? await ctx.db.get(appointmentId) : null);
 			const lastResend = [...row.audit].reverse().find((entry) => entry.action === 'resend');
 			return {
-				id: row._id, kind: row.kind, message: row.message ?? null, bookingId, guestName: booking?.guestName ?? null, checkIn: booking?.checkIn ?? null,
-				recipient: await (booking ? reach.guestContact(booking) : reach.billContact(undefined)) ? row.recipient : 'the guest', issue: issueText(row.issue) ?? 'The email did not go out.', attempts: row.attempts, endedAt: row.nextAt,
+				id: row._id, kind: row.kind, message: row.message ?? null, bookingId, guestName: subject?.guestName ?? null, checkIn: booking?.checkIn ?? null,
+				recipient: await (subject ? reach.guestContact(subject) : reach.billContact(undefined)) ? row.recipient : 'the guest', issue: issueText(row.issue) ?? 'The email did not go out.', attempts: row.attempts, endedAt: row.nextAt,
 				// False when a resend would be refused now (booking deleted, cancelled, or its address changed).
 				canResend: await resendBlocker(ctx, row) === null,
 				needsProviderCheck: needsProviderCheck(row), lastResend: lastResend ? { at: lastResend.at, by: lastResend.by } : null,

@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { attemptRefusal, finishTry } from '../../notifications/model';
+import { attemptRefusal, finishTry, noteAttempt } from '../../notifications/model';
 import type { MessageId } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
@@ -60,6 +60,7 @@ const ISSUE_TEXT: Record<string, string> = {
 	stay_ineligible: 'The booking no longer needs this email.',
 	stay_gone: 'The booking was deleted.',
 	paused: 'Sending to guests was paused.',
+	rewrite: 'What this email listed changed while it waited. It may or may not have arrived.',
 	link_replaced: 'Sent, but a newer My trip link replaced the one in this email.',
 };
 
@@ -100,7 +101,7 @@ const askedByStaff = (row: Delivery) => row.audit.some((entry) => entry.action =
 async function rowBlocker(ctx: QueryCtx, row: Delivery, byStaff: boolean, now: number): Promise<string | null> {
 	if (row.kind === 'notification') {
 		const refusal = row.jobId ? await attemptRefusal(ctx, row.jobId, row.recipient, byStaff, now) : 'gone';
-		return refusal === 'gone' ? 'stay_gone' : refusal === null || refusal === 'paused' || refusal === 'recipient_changed' ? refusal : 'stay_ineligible';
+		return refusal === 'gone' ? 'stay_gone' : refusal === null || refusal === 'paused' || refusal === 'recipient_changed' || refusal === 'rewrite' ? refusal : 'stay_ineligible';
 	}
 	const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
 	const booking = bookingId ? await ctx.db.get(bookingId) : null;
@@ -182,9 +183,12 @@ async function buildEnvelope(ctx: MutationCtx, row: Delivery, now: number) {
 async function end(ctx: MutationCtx, row: Delivery, now: number,
 	outcome: { state: 'sent'; providerId: string; issue?: string } | { state: 'failed'; issue: string; keepGrant?: boolean }) {
 	const unsure = outcome.state === 'failed' && (row.uncertain === true || outcome.keepGrant === true);
-	if (row.jobId && row.tryIndex !== undefined) await finishTry(ctx, row.jobId, row.tryIndex, { state: unsure ? 'unsure' : outcome.state, code: outcome.issue?.startsWith('provider') ? 'refused' : outcome.issue }, now);
-	// Nothing went out: the engine holds the message, and staff find it there.
-	if (outcome.state === 'failed' && outcome.issue === 'paused' && !unsure) {
+	if (row.jobId && row.tryIndex !== undefined) {
+		if (unsure) await noteAttempt(ctx, row.jobId, row.tryIndex, { lost: UNCERTAIN.has((row.state === 'sending' ? outcome.issue : row.issue) ?? ''), again: false }, now);
+		await finishTry(ctx, row.jobId, row.tryIndex, { state: unsure ? 'unsure' : outcome.state, code: outcome.issue?.startsWith('provider') ? 'refused' : outcome.issue }, now);
+	}
+	// Nothing went out: the engine holds the message, or writes it again, and staff find it there.
+	if (outcome.state === 'failed' && (outcome.issue === 'paused' || outcome.issue === 'rewrite') && !unsure) {
 		await ctx.db.delete(row._id);
 		return null;
 	}
@@ -219,6 +223,7 @@ export async function prepareGuestEmail(ctx: MutationCtx, args: GuestEmailAttemp
 	const built = row.envelope ? { envelope: row.envelope, grantId: row.grantId } : await buildEnvelope(ctx, row, now);
 	if (!built) return await end(ctx, row, now, { state: 'failed', issue: 'not_configured' });
 	const { envelope } = built;
+	if (row.jobId && row.tryIndex !== undefined) await noteAttempt(ctx, row.jobId, row.tryIndex, { lost: UNCERTAIN.has(row.issue ?? ''), again: true }, now);
 	if (!row.envelope) await ctx.db.patch(row._id, { envelope, grantId: built.grantId });
 	const attempt = row.attempts + 1;
 	await ctx.db.patch(row._id, { state: 'sending', attempts: attempt, firstSendAt: row.firstSendAt ?? now, nextAt: now + LEASE_MS, issue: undefined });
@@ -266,6 +271,8 @@ export async function sweepGuestEmails(ctx: MutationCtx, now = Date.now()): Prom
 /** Why staff cannot send this job again for its booking as it is now; null when they can. */
 export async function resendBlocker(ctx: QueryCtx, row: Delivery, now = Date.now()): Promise<string | null> {
 	const problem = await rowBlocker(ctx, row, true, now);
+	// A resend is written anew anyway.
+	if (problem === 'rewrite') return null;
 	if (problem === 'stay_gone') return 'The booking was deleted.';
 	if (problem === 'recipient_changed') return 'The address on the booking changed. This email can only go to the address it was meant for.';
 	return problem ? 'The booking no longer needs this email.' : null;

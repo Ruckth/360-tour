@@ -10,6 +10,7 @@ import { visitRecognizedRevenue } from './marketing/model';
 import { DEFAULT_RANGE_CANCELLATION, type RangedPrice } from './shared/rangedPrice';
 import { localDateTimeUtc } from './shared/schedule';
 import { includedServiceVat } from './shared/serviceVat';
+import { sendingOn } from './testing/appointments.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { fixtureGuestTokenHash } from './testing/fixtures.test-support';
 import { resolveCommerceSettings } from './commerce/model';
@@ -472,6 +473,18 @@ it('keeps mixed fixed vs ranged duration options and package entitlements workin
 		paymentStatus: 'paid', amountPaid: 105000, price: 105000,
 	});
 
+	// Money given back tells the guest nothing.
+	const told = await sendingOn(t);
+	const payments = await t.run((ctx) => ctx.db.query('appointmentPayments').collect());
+	const paymentId = payments.find((row) => row.appointmentId === ranged.appointmentId && row._id !== dep1.paymentId)!._id;
+	await admin.mutation(api.services.commands.refundAppointment.refundAppointment, {
+		paymentId,
+		appointmentId: ranged.appointmentId, expectedRevision: (await t.run((ctx) => ctx.db.get(ranged.appointmentId)))!.revision, amount: 75000, currency: 'THB',
+		method: 'cash', reason: 'Sample refund', idempotencyKey: 'desk-refund-1',
+	});
+	expect((await t.run((ctx) => ctx.db.get(ranged.appointmentId)))!.amountRefunded).toBeGreaterThan(0);
+	expect(await told()).toEqual([]);
+
 	// 3) Package-covered ranged appointment requires no second deposit, never expires, and can complete directly.
 	const covered = await admin.mutation(api.services.commands.createAppointment.createAppointment, {
 		serviceId, staffId, durationMin: 90, start: localDateTimeUtc(DATE, '13:00'), guestName: 'Member Guest', guestPhone: '+66810000003',
@@ -539,6 +552,8 @@ it('keeps mixed fixed vs ranged duration options and package entitlements workin
 
 it('handles slot races, hold expiry, delayed Stripe recovery on free slots, and capture review when reassigned', async () => {
 	const { t, admin, createAppointment, guestPay, read } = await setup();
+	// What guests are told: nothing for a hold or its expiry, a confirmation when a capture books it.
+	const told = await sendingOn(t);
 
 	// 1) Two guests competing for the last slot cannot both hold it; unpaid hold expiry releases it.
 	const first = await createAppointment(SLOT_START, { guestName: 'Guest A' });
@@ -569,6 +584,7 @@ it('handles slot races, hold expiry, delayed Stripe recovery on free slots, and 
 		data: { object: { id: 'cs_late_free', client_reference_id: second.appointmentId, metadata: { entityType: 'appointment', appointmentId: second.appointmentId } } },
 	})).status).toBe(200);
 	expect(await read(second.appointmentId)).toMatchObject({ status: 'cancelled', cancelledBy: 'system:stripe' });
+	expect(await told()).toEqual([]);
 
 	expect((await postSignedWebhook(t, {
 		id: 'evt_late_free_paid',
@@ -583,6 +599,7 @@ it('handles slot races, hold expiry, delayed Stripe recovery on free slots, and 
 		},
 	})).status).toBe(200);
 	expect(await read(second.appointmentId)).toMatchObject({ status: 'booked', amountPaid: 30000 });
+	expect(await told()).toEqual([`booked due ${SLOT_START}`]);
 
 	// 3) Delayed Stripe deposit webhook after slot reassignment preserves the new guest and logs one capture review.
 	const laterSlot = localDateTimeUtc(DATE, '13:00');
@@ -615,6 +632,8 @@ it('handles slot races, hold expiry, delayed Stripe recovery on free slots, and 
 
 	expect(await read(guestC.appointmentId)).toMatchObject({ status: 'arrived', amountPaid: 0 });
 	expect(await read(replacement.appointmentId)).toMatchObject({ status: 'booked', guestName: 'Guest D' });
+	// A capture that books nothing, and the unpaid replacement hold, tell nobody.
+	expect(await told()).toEqual([`booked due ${SLOT_START}`]);
 
 	// Access control and admin reconciliation on capture reviews.
 	await expect(t.query(api.services.payments.stripe.pendingCaptureReviews, {

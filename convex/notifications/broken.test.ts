@@ -31,7 +31,7 @@ it('one stay that can’t be read holds up nobody else; the log has its id and a
 	await book({ ...await to('leaving'), checkIn: day(-2), checkOut: day(1), nights: 3, createdAt: at(-9, '10:00') });
 	breakIt(bad);
 	const { page } = await admin.query(desk.upcoming, { about: 'arrival', paginationOpts: firstPage, seenOn });
-	expect(page.map(({ bookingId, messages }) => [bookingId === bad, messages?.length])).toEqual([[true, undefined], [false, 3]]);
+	expect(page.map((row) => ['bookingId' in row && row.bookingId === bad, row.messages?.length])).toEqual([[true, undefined], [false, 3]]);
 	expect((await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: bad, seenOn }))!.coming).toBeNull();
 	await until(at(1, '12:00'));
 	expect(mails().map((mail) => String(mail.to)).sort()).toEqual(['leaving@example.com', 'next@example.com', 'next@example.com']);

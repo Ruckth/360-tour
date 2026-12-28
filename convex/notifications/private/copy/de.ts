@@ -1,4 +1,4 @@
-import type { StayCopy } from './types';
+import type { AppointmentCopy, StayCopy } from './types';
 
 export const de: StayCopy = {
 	next: 'Wir schreiben Ihnen vor Ihrer Anreise noch einmal.',
@@ -11,5 +11,43 @@ export const de: StayCopy = {
 	flight: {
 		ride: 'Ihre Fahrt vom Flughafen ist gebucht. Wie ist Ihre Flugnummer, und wann landen Sie? Antworten Sie auf diese E-Mail, damit Ihr Fahrer Bescheid weiß.',
 		pickup: 'Zu Ihrem Aufenthalt gehört eine kostenlose Abholung vom Flughafen. Möchten Sie sie nutzen? Antworten Sie mit Flugnummer und Landezeit, dann organisieren wir sie.',
+	},
+};
+
+export const deAppointments: AppointmentCopy = {
+	one: {
+		booked: { subject: 'Ihr Termin am {date} ist gebucht', title: 'Termin gebucht', lead: 'Wir haben das für Sie gebucht.' },
+		remind: { subject: 'Erinnerung: Ihr Termin am {date}', title: 'Erinnerung', lead: 'Zur Erinnerung an Ihren Termin. Möchten Sie etwas ändern? Antworten Sie einfach auf diese E-Mail.' },
+		thanks: { subject: 'Danke für Ihren Besuch', title: 'Vielen Dank', lead: 'Danke für Ihren Besuch. Wie fühlen Sie sich heute?' },
+		moved: { subject: 'Ihr Termin wurde geändert', title: 'Termin geändert', lead: 'Hier sind die neuen Angaben.' },
+		dropped: { subject: 'Ihr Termin am {date} ist abgesagt', title: 'Termin abgesagt', lead: 'Dieser Termin ist abgesagt. Antworten Sie auf diese E-Mail, wenn Sie eine neue Zeit möchten.' },
+	},
+	many: {
+		booked: { subject: 'Ihre Termine am {date} sind gebucht', title: 'Termine gebucht', lead: 'Wir haben diese Termine für Sie gebucht.' },
+		remind: { subject: 'Erinnerung: Ihre Termine am {date}', title: 'Erinnerung', lead: 'Zur Erinnerung an Ihre Termine. Möchten Sie etwas ändern? Antworten Sie einfach auf diese E-Mail.' },
+		thanks: { subject: 'Danke für Ihren Besuch', title: 'Vielen Dank', lead: 'Danke für Ihren Besuch. Wie fühlen Sie sich heute?' },
+		moved: { subject: 'Ihre Termine wurden geändert', title: 'Termine geändert', lead: 'Hier sind die neuen Angaben.' },
+		dropped: { subject: 'Ihre Termine am {date} sind abgesagt', title: 'Termine abgesagt', lead: 'Diese Termine sind abgesagt. Antworten Sie auf diese E-Mail, wenn Sie neue Zeiten möchten.' },
+	},
+	ride: {
+		booked: { subject: 'Ihre Abholung am {date} ist gebucht', title: 'Abholung gebucht', lead: 'Wir haben Ihre Abholung gebucht.' },
+		remind: { subject: 'Erinnerung: Ihre Abholung am {date}', title: 'Erinnerung', lead: 'Zur Erinnerung an Ihre Abholung. Möchten Sie etwas ändern? Antworten Sie einfach auf diese E-Mail.' },
+		moved: { subject: 'Ihre Abholung wurde geändert', title: 'Abholung geändert', lead: 'Hier sind die neuen Angaben zu Ihrer Abholung.' },
+		dropped: { subject: 'Ihre Abholung am {date} ist abgesagt', title: 'Abholung abgesagt', lead: 'Diese Abholung ist abgesagt. Antworten Sie auf diese E-Mail, wenn Sie eine neue Zeit möchten.' },
+	},
+	words: {
+		service: 'Leistung',
+		pickup: 'Abholung',
+		day: 'Tag',
+		time: 'Uhrzeit',
+		resortTime: '{time} Uhr (Ortszeit Koh Samui)',
+		length: 'Dauer',
+		minutes: '{n} Min.',
+		extras: 'Extras',
+		therapist: 'Bei',
+		price: 'Preis',
+		where: 'Ort',
+		flight: 'Flug',
+		askFlight: 'Wie ist Ihre Flugnummer, und wann landen Sie? Antworten Sie auf diese E-Mail, damit Ihr Fahrer Bescheid weiß.',
 	},
 };

@@ -16,6 +16,8 @@ import { markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
 import type { appointmentAudit } from '../../shared/appointmentAudit';
 import { appendRecordHistory } from '../../audit/model';
+import { notifyAppointment } from '../../notifications/model';
+import { concernsGuest } from '../../shared/notifications/appointment';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -173,6 +175,7 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		before: Object.fromEntries(changes.map(change => [change.field, change.from])),
 		after: { ...Object.fromEntries(changes.map(change => [change.field, change.to])), ...(entry.warnings?.length ? { warnings: entry.warnings } : {}) }
 	});
+	if (concernsGuest(appointment, { ...appointment, ...patch })) await notifyAppointment(ctx, appointment._id, appointment);
 	return true;
 }
 
