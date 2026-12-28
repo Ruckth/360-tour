@@ -31,7 +31,7 @@ async function fixture() {
   const cashier = t.withIdentity({ email: 'cashier@example.com', emailVerified: true, tokenIdentifier: 'cashier' });
   const ids = await t.run(async ctx => {
     for (const role of ['cashier', 'manager'] as const) {
-      await ctx.db.insert('staffGrants', { branchIds: [await seedTestBranch(ctx)],
+      await ctx.db.insert('staffGrants', { branchIds: [await seedTestBranch(ctx, 'main')],
         role, email: `${role}@example.com`, tokenIdentifier: role, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
       });
     }

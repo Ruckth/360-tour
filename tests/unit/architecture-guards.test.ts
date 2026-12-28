@@ -8,7 +8,7 @@ import architecture from '../../scripts/eslint-architecture.mjs';
 import { inspectArchitecture, LEAF_EXCEPTIONS, PENDING_ENV_READS, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath, sourceImports, importTarget } from '../../scripts/lib/architecture.mjs';
 import { inspectRuntimeGraph } from '../../scripts/lib/architecture-graph.mjs';
 import { inspectEndpointReferences } from '../../scripts/lib/endpoint-references';
-import { inspectConvexAccess } from '../../scripts/lib/convex-access.mjs';
+import { inspectConvexAccess, PENDING_RAW_MUTATIONS } from '../../scripts/lib/convex-access.mjs';
 
 const issues = (path: string, source: string) => [
   ...inspectArchitecture(path, source).map(issue => issue.message),
@@ -219,13 +219,13 @@ it('applies architecture/no-date-intl to src/ except src/shared/format/dates.ts'
   expect(await rule('src/shared/format/dates.ts')).toBeUndefined();
 });
 
-it('limits raw public builders to the exact auth model and preserves internal builder reexports', () => {
+it('limits raw public builders to the exact auth model and preserves internal query and action reexports', () => {
   const raw = "import { query as rawQuery } from '../_generated/server';";
   expect(issues('convex/auth/model.ts', raw)).toEqual([]);
   expect(issues('convex/auth/model.js', raw)).not.toEqual([]);
   expect(issues('convex/auth/users.ts', raw)).not.toEqual([]);
   expect(issues('convex/auth/private/access.ts', raw.replace('../_generated', '../../_generated'))).not.toEqual([]);
-  expect(issues('convex/auth/model.ts', "export { internalQuery, internalMutation, internalAction } from '../_generated/server';")).toEqual([]);
+  expect(issues('convex/auth/model.ts', "export { internalQuery, internalAction } from '../_generated/server';")).toEqual([]);
   expect(issues('convex/auth/model.ts', "export { query } from '../_generated/server';")).not.toEqual([]);
 });
 
@@ -359,6 +359,25 @@ it('allows env reads in lib/env.ts, auth.config.ts, tests and local bindings nam
 it('lists only pending env reads that the backend still makes', () => {
   const backend = [...repoSources()].filter(([path]) => path.startsWith('convex/') && !isTestSource(path)).map(([, source]) => source).join('\n');
   for (const name of PENDING_ENV_READS) expect(backend, name).toContain(`process.env.${name}`);
+});
+
+it('lets no mutation write past the stored report rows', () => {
+  const raw = "import { internalMutation } from '../_generated/server'; export const write = internalMutation({ args: {}, handler: () => null });";
+  expect(issues('convex/pos/orders.ts', raw)).toEqual([expect.stringContaining('writes past the stored report rows')]);
+  expect(issues('convex/maintenance/copy.ts', raw)).toEqual([expect.stringContaining('writes past the stored report rows')]);
+  expect(issues('convex/pos/orders.ts', raw.replace('../_generated/server', '../auth/model'))).toEqual([]);
+  expect(issues('convex/auth/model.ts', "export { internalMutation } from '../_generated/server';")).not.toEqual([]);
+  // Every builder of the model hands its handler the watched db.
+  const model = readFileSync('convex/auth/model.ts', 'utf8'), builders = model.match(/customMutation\(.*/g) ?? [];
+  expect(builders.length).toBeGreaterThan(10);
+  for (const builder of builders) expect(builder).toMatch(/^customMutation\(raw(Internal)?Mutation, writing\(/i);
+  // `db.table(name)` is the one way to write that the watched db leaves out.
+  for (const [path, source] of repoSources()) if (path.startsWith('convex/') && !path.startsWith('convex/_generated/')) expect(source, path).not.toMatch(/\bdb\.table\(/);
+});
+
+it('lists only files that still import the raw internalMutation', () => {
+  const sources = new Map([...repoSources()].map(([path, source]) => [modulePath(path), source]));
+  for (const path of PENDING_RAW_MUTATIONS) expect(sources.get(path), path).toMatch(/import \{[^}]*\binternalMutation\b[^}]*\} from '\.\.\/_generated\/server'/);
 });
 
 it('refuses invalid syntax and registrations behind model interfaces', () => {

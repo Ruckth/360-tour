@@ -62,7 +62,8 @@
       "sessionPackages": "Pacchetti di sedute",
       "mixedPackages": "Pacchetti misti",
       "credit": "Credito prepagato",
-      "memberships": "Abbonamenti"
+      "memberships": "Abbonamenti",
+      "packages": "Pacchetti"
     },
     "switches": {
       "off": "Disattivato",
@@ -160,7 +161,34 @@
       "print": "Stampa",
       "showCodeAtCheckout": "Mostra questo codice alla cassa",
       "newCodeFromReturn": "Nuovo buono {code} · {amount} · valido 90 giorni",
-      "noExpiry": "Senza scadenza"
+      "noExpiry": "Senza scadenza",
+      "use": "Usa un buono",
+      "codeLabel": "Codice del buono regalo",
+      "useCode": "Usa",
+      "checking": "Verifica del codice…",
+      "cancel": "Annulla",
+      "takeOff": "Rimuovi",
+      "onOrder": "Buono {code}",
+      "staysOn": "Restano {amount} sul buono",
+      "nothingLeft": "Sul buono non resta nulla",
+      "notNeeded": "Non serve per questo ordine",
+      "creditOff": "Non puoi usare il credito con due buoni.",
+      "scanTitle": "Scansiona un buono regalo",
+      "scanHint": "Metti il QR code del biglietto regalo davanti alla fotocamera.",
+      "addToOrder": "Aggiungi all’ordine",
+      "amount": "Importo",
+      "validDays": "Valido {days, plural, one {# giorno} other {# giorni}}",
+      "amountRule": "Inserisci un importo intero da {min} a {max}.",
+      "nameHint": "Scrivi un nome o scegli un ospite qui sotto.",
+      "chooseGuest": "Scegli {name}",
+      "loading": "Caricamento dei buoni…",
+      "loadFailed": "I buoni non sono stati caricati. Controlla la connessione e riprova.",
+      "unavailable": "Questo buono non si può aprire qui.",
+      "statusHeld": "In un reso",
+      "unusedAtEnd": "{amount} non usati alla scadenza",
+      "soldOn": "Venduto il {date}",
+      "useAt": "Da usare presso {branch}",
+      "newSlip": "Il vecchio codice non vale più. Dai all’ospite questo nuovo biglietto."
     },
     "packages": {
       "sessionsLeft": "{name} · residue: {count}",
@@ -183,7 +211,26 @@
       "contentsVoucher": "{amount} di valore buono",
       "passOnWarning": "Correggi prima eventuali visite errate: dopo la cessione le visite usate non si possono annullare.",
       "upcomingVisits": "Visite prenotate che useranno queste sedute",
-      "goodwillFirst": "Le sedute in omaggio si usano per prime e non sono mai rimborsabili."
+      "goodwillFirst": "Le sedute in omaggio si usano per prime e non sono mai rimborsabili.",
+      "loading": "Caricamento dei pacchetti…",
+      "loadFailed": "I pacchetti non sono stati caricati. Controlla la connessione e riprova.",
+      "unavailable": "Questo pacchetto non si può aprire qui.",
+      "noneOnSale": "Nessun pacchetto in vendita per ora.",
+      "left": "{count, plural, one {# seduta residua} other {# sedute residue}}",
+      "minutes": "{count} min",
+      "passedOn": "Ceduto il {date}",
+      "endedKept": "Le sedute non usate mantengono il loro valore: un responsabile può rimborsarle o prolungare il pacchetto.",
+      "endedLost": "Le sedute non usate sono finite con il pacchetto. Un responsabile può restituirle come omaggio.",
+      "backAsGoodwill": "{count, plural, one {La seduta non usata torna} other {Le # sedute non usate tornano}} come omaggio. Non si possono rimborsare in denaro.",
+      "sessions": "Sedute",
+      "passOnMoves": "{count, plural, one {Cede l’unica seduta non usata.} other {Cede tutte le # sedute non usate.}} L’ultimo giorno resta lo stesso.",
+      "passOnAlso": "Cede anche {count} × {service} dello stesso pacchetto.",
+      "voucherStays": "Il buono di questo pacchetto resta a chi ha il codice.",
+      "passOnTo": "Nuovo ospite",
+      "whoFor": "Chi usa le sedute?",
+      "guestHint": "Scrivi nome, telefono o email, poi scegli l’ospite.",
+      "servicesKept": "Servizi che valgono ancora",
+      "paysVisit": "{name} copre questa visita"
     },
     "pay": {
       "cash": "Contanti",
@@ -472,7 +519,10 @@
       "givenAt": "Quando è stato restituito",
       "approveRestore": "Approva · ripristina la seduta",
       "sessionsStopped": "{count, plural, one {# sessione interrotta} other {# sessioni interrotte}}",
-      "completedNotice": "Reso completato · rimborso registrato."
+      "completedNotice": "Reso completato · rimborso registrato.",
+      "consentFrom": "Le sedute ora sono di {name}. Come ha dato il consenso?",
+      "consentFromUnnamed": "Le sedute ora sono di un altro ospite. Come ha dato il consenso?",
+      "agreed": "{name} ha accettato: {how}"
     },
     "roomBill": {
       "postToRoomPrice": "Addebita in camera {room} · {price}",
@@ -532,7 +582,21 @@
         "lost": "Smarrito",
         "returnedToStock": "Rientrato in magazzino"
       },
-      "notYet": "La modifica arriverà con un prossimo aggiornamento. La cronologia è aggiornata."
+      "notYet": "La modifica arriverà con un prossimo aggiornamento. La cronologia è aggiornata.",
+      "extend": "Prolunga",
+      "goodwillTitle": "Aggiungi omaggio",
+      "newLastDay": "Nuovo ultimo giorno",
+      "bringBack": "I {amount} non usati tornano come omaggio. Non si possono rimborsare in denaro.",
+      "reissueHelp": "Il vecchio codice smette subito di funzionare.",
+      "disableHelp": "Nessuno può usarlo finché non emetti un nuovo codice.",
+      "pauseHelp": "Nessuno può usarlo mentre è sospeso. I giorni di sospensione si aggiungono alla fine.",
+      "pausedDayMoves": "Finché resta sospeso, questo giorno si sposta in avanti. I giorni già sospesi non si aggiungono.",
+      "goodwillHelp": "Un regalo del resort. Non si può rimborsare in denaro.",
+      "goodwillAmount": "Importo omaggio",
+      "agreement": "Come ha accettato l’ospite",
+      "back": "Indietro",
+      "failed": "Non salvato. Riprova.",
+      "goodwillSessions": "Aggiungi sedute in omaggio"
     },
     "history": {
       "title": "Cronologia",
@@ -586,6 +650,7 @@
       "partChanged": "{part}: modificato",
       "on": "Attivo",
       "off": "Disattivo",
+      "agreed": "L’ospite ha accettato: {how}",
       "items": "{count, plural, one {# elemento} other {# elementi}}",
       "fields": {
         "name": "Nome",
@@ -597,7 +662,10 @@
         "goodwillBalance": "Cortesia",
         "paidBalance": "Valore pagato",
         "contents": "Contenuto",
-        "services": "Servizi"
+        "services": "Servizi",
+        "validityDays": "Giorni di validità",
+        "onSale": "In vendita",
+        "code": "Codice del buono"
       }
     },
     "customer": {
@@ -683,13 +751,23 @@
       "stayNotCheckedIn": "Solo un soggiorno con check-in effettuato può ricevere addebiti in camera.",
       "itemWithGuest": "L’ospite ha ancora questo articolo. Usa Ritira.",
       "keyConflict": "Questa richiesta è già stata inviata con dati diversi. Ricomincia.",
-      "receiptTooOld": "Solo un responsabile può aprire scontrini di giorni precedenti."
+      "receiptTooOld": "Solo un responsabile può aprire scontrini di giorni precedenti.",
+      "voucherReplaced": "Il buono {code} ha un nuovo codice. Chiedi all’ospite il biglietto più recente.",
+      "voucherTries": "Troppi codici errati. Aspetta un minuto e riprova.",
+      "sessionWrongBranch": "{name} si può usare solo presso {branch}.",
+      "sessionConfirmGuest": "Questa visita non indica un ospite. È per {name}?",
+      "packageNeedsGuest": "Aggiungi prima l’ospite al conto. Le sedute saranno sue.",
+      "packageNotAllowed": "Paga il soggiorno su un conto a parte. Non può stare con un pacchetto o una seduta.",
+      "packageChoice": "Scegli un prodotto per ogni scelta del pacchetto.",
+      "packageDiscount": "Il buono nel pacchetto mantiene tutto il suo valore. Riduci lo sconto e inseriscilo in baht."
     },
     "receipt": {
       "voucherTender": "Buono regalo {code}",
       "goodwill": "Credito in omaggio",
       "sessionUsed": "Seduta usata · prezzo pieno {price}",
       "notTaxInvoice": "Vendita di buono · non è una fattura fiscale",
+      "vatWithVisits": "L’IVA delle sedute si conta a ogni visita",
+      "vatNotKnown": "Non ancora nota",
       "payment": "Pagamento",
       "attempt": {
         "collecting": "In corso",
@@ -743,7 +821,10 @@
         "moveRoomCharge": "spostare su un’altra camera",
         "amendPayment": "correggere il pagamento",
         "updateSettings": "cambiare le regole di cassa"
-      }
+      },
+      "newLastDay": "Nuovo ultimo giorno: {date}",
+      "goodwill": "Omaggio: {amount}",
+      "goodwillSessions": "Omaggio: {count, plural, one {# seduta} other {# sedute}}"
     },
     "rules": {
       "ownerOnly": "Solo titolare",
@@ -834,7 +915,8 @@
         "label": "IVA sui pacchetti",
         "sale": "Alla vendita",
         "use": "A ogni utilizzo",
-        "hint": "Quando l’IVA è dovuta su sedute e prodotti di un pacchetto. Il valore del buono è tassato quando viene speso.",
+        "hint": "Quando l’IVA è dovuta sulle sedute di un pacchetto. I prodotti sono tassati alla vendita, il valore del buono quando viene speso.",
+        "useNote": "Chiedi al tuo commercialista prima di scegliere questa opzione.",
         "affects": "fatture fiscali e registri IVA"
       },
       "points": {

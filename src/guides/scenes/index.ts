@@ -21,4 +21,6 @@ export const SCENES: Record<string, Entry> = {
   "staff-roster": { texts: [], load: () => import("./staff-roster").then((m) => m.staffRoster) },
   "staff-time-off": { texts: [], load: () => import("./staff-time-off").then((m) => m.staffTimeOff) },
   "settings-business": { texts: [], load: () => import("./settings-business").then((m) => m.settingsBusiness) },
+  "checkout-package": { texts: ["commerce"], load: () => import("./checkout-package").then((m) => m.checkoutPackage) },
+  "checkout-voucher": { texts: ["commerce"], load: () => import("./checkout-voucher").then((m) => m.checkoutVoucher) },
 };

@@ -31,7 +31,7 @@ const covered: ReportSale = {
 async function render(sales: ReportSale[], events: ReportData["events"] = [], access?: MarketingAccess) {
   const report: ReportData = {
     asOf: 0, from: "2026-11-09", to: "2026-11-09", basis: "cash", currency: "THB", timeZone: "Asia/Bangkok", model: "last_touch_30d@1",
-    sales, events, sessions: [], campaigns: [], links: [], coupons: [], properties: [], spend: [], excluded: { nonThb: 0 }, truncated: false,
+    sales, events, sessions: [], campaigns: [], links: [], coupons: [], properties: [], spend: [], excluded: { nonThb: 0 }, truncated: false, health: { ready: true, updating: 0, late: [], fixes: [] },
   };
   const p = prepareReport(report, { property: "all", touch: "last" });
   const sort = { key: "net", dir: "desc" } as const;

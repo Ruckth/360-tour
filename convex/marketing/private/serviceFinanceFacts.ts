@@ -1,11 +1,11 @@
 import type { QueryCtx } from '../../auth/model';
 import type { Id } from '../../_generated/dataModel';
 import { readRangeWithinBudget } from '../../lib/readBudget';
-import { profitFees } from '../../pos/model';
-import { profitVisits } from '../../services/model';
 import { addDays } from '../../shared/dates';
-import { MAX_SPEND_DAYS, reportRangeBounds, spendInRange } from '../../shared/marketingReport';
+import { MAX_SPEND_DAYS, spendInRange, type ReportHealth } from '../../shared/marketingReport';
 import type { Expense, ProfitFacts } from '../../shared/profitability';
+import { profitLinesOf } from './profitFacts';
+import { reportHealth } from './reportHealth';
 function endOfMonth(month: string) {
   const date = new Date(month + '-01T00:00:00Z');
   date.setUTCMonth(date.getUTCMonth() + 1, 0);
@@ -72,17 +72,17 @@ export async function expensesFor(ctx: QueryCtx, from: string, to: string) {
   return { expenses, missingMonths };
 }
 
-export type ReportFacts = ProfitFacts & { excludedCurrency: number; asOf: number };
+export type ReportFacts = ProfitFacts & { excludedCurrency: number; asOf: number; health: ReportHealth };
 export async function readServiceFinanceFacts(
   ctx: QueryCtx,
   from: string,
   to: string,
   named: boolean,
 ): Promise<ReportFacts> {
-  const { start, end } = reportRangeBounds(from, to);
-  const { lines, customers, excludedCurrency } = await profitVisits(ctx, start, end);
-  lines.push(...(await profitFees(ctx, start, end)));
-  const facts = { lines, customers, excludedCurrency, asOf: Date.now(), ...(await expensesFor(ctx, from, to)) };
+  const health = await reportHealth(ctx, 'profit', named);
+  // Without every visit's rows there is nothing to add up yet.
+  const read = health.ready ? await profitLinesOf(ctx, from, to) : { lines: [], customers: [], excludedCurrency: 0 };
+  const facts = { ...read, health, asOf: Date.now(), ...(await expensesFor(ctx, from, to)) };
   return discloseServiceFinanceFacts(facts, named);
 }
 

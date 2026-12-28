@@ -12,7 +12,7 @@ const VIEW_LABEL = { source: "Source", campaign: "Campaign", link: "Link", coupo
 
 /** The `#` lines at the top of every export, so a file explains itself when it's forwarded. */
 export function csvMeta(p: Prepared, propertyName: string, stale = false): string[][] {
-  const { report, filters } = p;
+  const { report, filters } = p, behind = report.health.updating + report.health.late.length;
   return [
     [`# Marketing report`],
     [`# Time zone: ${report.timeZone}`],
@@ -25,6 +25,7 @@ export function csvMeta(p: Prepared, propertyName: string, stale = false): strin
     [`# As of: ${formatDateTime(report.asOf)} ${report.timeZone}`],
     ...(stale ? [[`# Stale: refresh failed; retained snapshot as of ${formatDateTime(report.asOf)}`]] : []),
     ...(report.truncated ? [[`# Incomplete: the read limit was reached, so figures are partial`]] : []),
+    ...(behind ? [[`# Not up to date: the last change on ${behind} ${behind === 1 ? "sale" : "sales"} is not counted yet`]] : []),
     ...(report.excluded.nonThb ? [[`# Left out: ${report.excluded.nonThb} sales in another currency`]] : []),
   ];
 }

@@ -7,6 +7,7 @@ import { sourceEntries } from '../services/private/pay/ledger';
 import { PAY_DEFAULTS, type Group } from '../shared/staffPay/programme';
 import { asTestOwner, seedTestBranch } from './staff.test-support';
 import { insertFixture } from './completeFixture.test-support';
+import { reportsOn } from './reports.test-support';
 import { takePayment } from './takePayment.test-support';
 
 const modules = import.meta.glob('../**/*.ts');
@@ -19,7 +20,7 @@ export async function commissionSetup() {
   vi.useFakeTimers();
   vi.setSystemTime(paidAt);
   vi.stubEnv('STAFF_PAY_ENABLED', 'true');
-  const t = convexTest(schema, modules);
+  const t = await reportsOn(convexTest(schema, modules));
   const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'issuer|owner' });
   const branchId = await owner.run(ctx => seedTestBranch(ctx));
   const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'issuer|manager' });

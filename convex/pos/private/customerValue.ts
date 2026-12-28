@@ -2,7 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { ReadBudgetExceeded } from '../../lib/readBudget';
 import { budgetedReads, mergedProfiles } from './customerReads';
-import { visitRecognizedRevenue } from '../../services/model';
+import { visitRecognizedRevenue } from '../../marketing/model';
 import { isVip, nextTier, scoreToday, stayStarted, stayState, tierBasis, UNTIL_CHECKED_OUT, valueToday } from '../../shared/customerValue';
 import { addDays, isCalendarDate } from '../../shared/dates';
 import { roundMoney } from '../../shared/money';

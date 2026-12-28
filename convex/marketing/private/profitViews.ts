@@ -40,7 +40,6 @@ export async function readView(
 ): Promise<ReportFacts> {
   const view = await requireView(ctx, id, from, to, named);
   if (view.parentViewId) throw new ConvexError('This report view expired. Refresh the report.');
-  if (view.assemblyState) throw new ConvexError('This report snapshot is still being prepared or could not be opened.');
   // Only openView writes this typed payload. A view and all of its chunks commit atomically.
   const chunks = await ctx.db
     .query('serviceProfitViewChunks')

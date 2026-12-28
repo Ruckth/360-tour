@@ -27,9 +27,24 @@ export const watchTexts = (page: Page) => page.on("console", (message) => { if (
 /** Texts the frame asked for and did not have, since the last look. */
 export const missingTexts = () => missing.splice(0);
 
+/**
+ * Safari's engine on Linux has no graphics chip to use: with blur, shadows and round corners it draws one frame a second,
+ * and a guide's clock, which counts drawn frames, plays a step of 5 s in over a minute. The tests ask what a guide does,
+ * not how it looks, so there it goes without. Call it before the page opens; it holds for the frames inside too.
+ */
+export async function drawPlainly(page: Page) {
+  if (process.platform !== "linux" || page.context().browser()?.browserType().name() !== "webkit") return;
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+    const style = document.createElement("style");
+    style.textContent = "*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important;border-radius:0!important}";
+    document.head.append(style);
+  }));
+}
+
 /** The locked frame, alone on a page, with one guide loaded. */
 export async function openGuide(page: Page, guide: Guide, screen: GuideScreen, language: GuideLanguage = "en", size = SIZE[screen]) {
   watchTexts(page);
+  await drawPlainly(page);
   await page.setViewportSize(size);
   await page.goto("/");
   await page.evaluate(async ({ width, height }) => {
@@ -78,10 +93,13 @@ export async function doByHand(frame: FrameLocator, step: Guide["steps"][number]
   };
   for (const move of step.moves) {
     const control = find(move.on);
-    // The app ignores a press in the first 0.7 s of a new sheet (use-opening-guard).
-    const early = await control.evaluate((element) => {
-      const sheet = element.closest<HTMLElement>("[role=dialog]"), now = performance.now();
-      return sheet ? Math.max(0, 800 - (now - Number(sheet.dataset.used ??= String(now)))) : 0;
+    // The app ignores a press in the first 0.7 s of a new sheet, counted from its second frame (use-opening-guard).
+    const early = await control.evaluate(async (element) => {
+      const sheet = element.closest<HTMLElement>("[role=dialog]");
+      if (!sheet) return 0;
+      if (!sheet.dataset.used) for (let frame = 0; frame < 3; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = performance.now();
+      return Math.max(0, 800 - (now - Number(sheet.dataset.used ??= String(now))));
     });
     if (move.act === "tap") {
       if (early) await new Promise((resolve) => setTimeout(resolve, early));

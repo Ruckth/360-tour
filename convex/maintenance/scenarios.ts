@@ -15,6 +15,8 @@ import { resolveCommerceSettings } from '../commerce/model';
 import { cleanBranchProfile, insertBranch, PRIMARY_BRANCH } from '../branches/model';
 import { DEFAULT_CASHIER_RULES, STAFF_INVITATION_TTL_MS } from '../shared/staffTypes';
 import { createGuestToken, hashGuestToken } from '../auth/model';
+import { splitPackagePrice, type PackageContent } from '../shared/commerce';
+import { PROFIT_RULES, REPORT_RULES } from '../shared/reportSources';
 
 export type ScenarioName = 'empty' | 'new-resort' | 'demo-resort' | 'busy-weekend' | 'two-branch';
 const tables = Object.keys(schema.tables) as TableNames[];
@@ -43,6 +45,42 @@ async function seedSecondBranch(ctx: MutationCtx, samui: Id<'branches'>, now: nu
       ...invite, branchIds: [...branchIds], revision: 1, inviteExpiresAt: now + STAFF_INVITATION_TTL_MS,
       createdAt: now, updatedAt: now, updatedByEmail: 'system:seed',
     });
+  }
+}
+
+/** Gift vouchers to try by hand. Selling them stays off until the owner turns it on; a new resort starts with none. */
+async function seedVoucherProducts(ctx: MutationCtx) {
+  for (const [name, faceValue] of [['Small gift', 1_000_00], ['Spa gift', 2_000_00], ['Weekend gift', 5_000_00]] as const) {
+    await ctx.db.insert('voucherTemplates', { name, faceValue, validityDays: 365, status: 'active', sort: faceValue, revision: 1 });
+  }
+}
+
+/** Packages to try by hand: one kind of session, a choice of two, and one with a gift voucher inside. Selling them is off too. */
+async function seedPackages(ctx: MutationCtx) {
+  const [thai, aroma] = await Promise.all(['thai-massage', 'aromatherapy'].map(async slug =>
+    (await ctx.db.query('services').withIndex('by_slug', q => q.eq('slug', slug)).unique())!));
+  const thaiHour = { name: '5 Thai massages', price: 10_800_00, services: [thai], units: 5, minutes: 60, each: 2_400_00, voucher: 0 };
+  const packages = [
+    { ...thaiHour, name: 'Spa day', price: 5_500_00, units: 2, voucher: 1_000_00 },
+    thaiHour,
+    { name: '10 long massages', price: 27_000_00, services: [thai, aroma], units: 10, minutes: 90, each: 3_200_00, voucher: 0 },
+  ];
+  for (const { name, price, services, units, minutes, each, voucher } of packages) {
+    const contents: Doc<'packageVersions'>['contents'] = [{
+      kind: 'session', contentKey: 'part-1', label: services.map(service => service.name).join(' / '), units, serviceIds: services.map(service => service._id), durationMins: [minutes],
+    }];
+    const values: PackageContent[] = [{ kind: 'sessions', contentKey: 'part-1', units, serviceUnitPrices: services.map(() => each) }];
+    if (voucher) {
+      contents.push({ kind: 'voucher', contentKey: 'part-2', faceValue: voucher });
+      values.push({ kind: 'voucher', contentKey: 'part-2', face: voucher });
+    }
+    const { shares } = splitPackagePrice({ price, contents: values }, { packageSplit: 'voucher_face_value' });
+    const packageId = await ctx.db.insert('packages', { name, status: 'active', sort: price, revision: 1 });
+    const currentVersionId = await ctx.db.insert('packageVersions', {
+      packageId, version: 1, name, price, validityDays: 180, allowTransfer: true, contents,
+      estimatedSplit: shares.map(share => ({ contentKey: share.contentKey, amount: share.paidShare })),
+    });
+    await ctx.db.patch(packageId, { currentVersionId });
   }
 }
 
@@ -82,11 +120,15 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
   await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), revision: 1 });
   // No earlier orders to mark here, so Returned reads its own index from the first sale.
   await ctx.db.insert('listBackfills', { name: 'returnedOrders' });
+  // Nor to fill: every sale from here on makes its own report rows.
+  await ctx.db.insert('reportState', { rules: REPORT_RULES, profitRules: PROFIT_RULES, filledAt: now });
   if (name === 'new-resort') return { scenario: name, counts: await scenarioCounts(ctx), bookings: [], conversation: null };
   if (name === 'two-branch') await seedSecondBranch(ctx, samui, now, demoAccess);
   const properties = await seedProperties(ctx);
   await seedRooms(ctx, properties);
   await seedStaffServicesData(ctx);
+  await seedVoucherProducts(ctx);
+  await seedPackages(ctx);
   const { revision, ...rules } = DEFAULT_CASHIER_RULES;
   await ctx.db.insert('cashierRules', { key: 'default', ...rules, revision, updatedAt: now, updatedByEmail: 'system:seed' });
   // W1a: the demo resort has a placeholder transfer account saved but switched off; other scenarios have none.

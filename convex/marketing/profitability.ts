@@ -297,6 +297,7 @@ async function buildReport(
       .sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name));
     const common = {
       asOf: facts.asOf,
+      health: facts.health,
       summary,
       breakdown,
       expenses:

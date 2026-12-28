@@ -43,6 +43,8 @@ export type DisplayOrderState =
 			total: number;
 			/** The 7% VAT included in the total, as the checkout and receipt show it. */
 			vat: number;
+			/** A package on the bill has no VAT figure yet, so the display names none. */
+			vatUnknown?: true;
 			due: number;
 			/** Last activity: the order's last change or its last publish. The display idles a draft left untouched too long. */
 			activeAt: number;

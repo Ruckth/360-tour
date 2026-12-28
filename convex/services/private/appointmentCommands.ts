@@ -2,7 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { stayAttachProblem } from '../../bookings/model';
-import { assertCustomerCanLink } from '../../pos/model';
+import { assertCustomerCanLink, isOpenOrder } from '../../pos/model';
 import { canBookAgain, canCorrectAppointmentTime, movedWindow } from '../../shared/appointmentWindow';
 import { refuse } from '../../shared/refuse';
 import { blocksTime } from '../../shared/schedule';
@@ -72,7 +72,13 @@ export async function linkAppointmentCustomer(ctx: MutationCtx, args: {
 		.withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id))
 		.take(ORDER_LINE_LIMIT + 1);
 	if (lines.length > ORDER_LINE_LIMIT) refuse('refused', 'This appointment has too much order history to safely change the attendee.');
-	if (appointment.coverage || appointment.restoredCoverageAt !== undefined || lines.some(line => line.coverage) ||
+	// A session staff chose on a bill that was then discarded was never used.
+	const chosen = lines.filter(line => line.coverage);
+	const held = (await Promise.all(chosen.map(async line => {
+		const bill = await ctx.db.get(line.orderId);
+		return line.coverage!.useId || bill && isOpenOrder(bill);
+	}))).some(Boolean);
+	if (appointment.coverage || appointment.restoredCoverageAt !== undefined || held ||
 		await ctx.db.query('sessionUses').withIndex('by_activeAppointmentId', q => q.eq('activeAppointmentId', appointment._id)).first()) {
 		refuse('refused', 'Review this appointment’s package session in Checkout before changing the attendee.');
 	}

@@ -24,6 +24,10 @@ export const listResultsValidator = v.object({
 	to: v.string(),
 	/** The read stopped at its budget: figures are a lower bound. */
 	truncated: v.boolean(),
+	/** False while every past sale is being added up again: no figures yet. */
+	ready: v.boolean(),
+	/** Sales whose last change isn't counted yet. */
+	behind: v.number(),
 	campaigns: v.array(v.object({ id: v.id('marketingCampaigns'), ...figures })),
 	links: v.array(v.object({ id: v.id('marketingLinks'), ...figures })),
 	coupons: v.array(v.object({ id: v.id('coupons'), ...figures })),
@@ -35,7 +39,7 @@ export type ResultFigures = { bookings: number; net: number };
  * Figures per campaign, link and coupon from a cohort (sale-date) report. Campaigns and links credit
  * tracked last-touch sales only; coupons credit every sale that used the code.
  */
-export function summarizeListResults(report: Pick<ReportData, 'from' | 'to' | 'basis' | 'truncated' | 'sales'>): ListResults {
+export function summarizeListResults(report: Pick<ReportData, 'from' | 'to' | 'basis' | 'truncated' | 'sales'>): Omit<ListResults, 'ready' | 'behind'> {
 	// invariant-only — listResults always reads a cohort report; a cash report would credit refunds to other days.
 	if (report.basis !== 'cohort') throw new Error('List results use sales by sale date.');
 	const campaigns = new Map<string, ListResults['campaigns'][number]>();

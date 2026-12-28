@@ -94,7 +94,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
             if (isTarget(row)) {
               return (
                 <Suspense key={row._id} fallback={<li><Spinner label="Loading approvals" /></li>}>
-                  {chosen ? <SelectedTarget row={row} /> : <TargetApprovalItem row={row} detail={undefined} onSelect={() => onSelect(row._id)} />}
+                  {chosen ? <SelectedTarget row={row} onResult={(result) => onDecided(row._id, result)} /> : <TargetApprovalItem row={row} detail={undefined} onSelect={() => onSelect(row._id)} />}
                 </Suspense>
               );
             }
@@ -146,9 +146,9 @@ function QueueRow({ row, onSelect }: { row: OrderRow; onSelect: () => void }) {
 }
 
 /** The open return or edit: its one detail read. */
-function SelectedTarget({ row }: { row: Extract<ApprovalQueueRow, { kind: "adjustment" | "returnItems" }> }) {
+function SelectedTarget({ row, onResult }: { row: Extract<ApprovalQueueRow, { kind: "adjustment" | "returnItems" }>; onResult: (text: string) => void }) {
   const detail = useQuery(api.pos.staffApprovals.detail, { requestId: row._id });
-  return <TargetApprovalItem row={row} detail={detail} />;
+  return <TargetApprovalItem row={row} detail={detail} onResult={onResult} />;
 }
 
 /** The open order request: its one detail read, then the reason, totals and Decline · Approve. */

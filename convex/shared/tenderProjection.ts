@@ -8,6 +8,28 @@ type TenderMethod =
 	| Doc<'bookingPayments'>['method']
 	| Doc<'orderRefunds'>['method'];
 
+/**
+ * Paid or void: an order that was settled and is history. Use this, not `status !== 'draft'`, wherever
+ * "an order that took money" is meant: a discarded order is neither open nor settled.
+ */
+export const isSettledOrder = (order: Pick<Doc<'orders'>, 'status'>) => order.status === 'paid' || order.status === 'void';
+
+/** Tender corrections replace the external methods. Voucher spend keeps its sale-time identity and amount. */
+export function orderPaymentRecord(order: Pick<Doc<'orders'>, 'amendedTenders' | 'paymentEffectiveAt' | 'paidAt' | 'amendedCustomer' | 'customerSnapshot'>, payments: readonly Doc<'orderPayments'>[]) {
+	const allTenders = payments.map(payment => payment.method === 'voucher'
+		? { method: payment.method, amount: payment.amount, voucherId: payment.voucherId }
+		: { method: payment.method, amount: payment.amount, ...(payment.received !== undefined ? { received: payment.received } : {}) });
+	const tenders = order.amendedTenders ?? allTenders.filter(tender => tender.method !== 'voucher');
+	const voucherTenders = allTenders.filter(tender => tender.method === 'voucher');
+	return {
+		effectiveAt: order.paymentEffectiveAt ?? order.paidAt ?? null,
+		// Reporting and external refund defaults consume the external column.
+		tenders,
+		...(voucherTenders.length ? { allTenders: order.amendedTenders ? [...tenders, ...voucherTenders] : allTenders } : {}),
+		customer: order.amendedCustomer !== undefined ? order.amendedCustomer : (order.customerSnapshot ?? null)
+	};
+}
+
 type DatedTender = {
 	method: TenderMethod;
 	amount: number;
@@ -129,16 +151,25 @@ export function projectVoucherMovement(
 	return paid || goodwill ? { day: tenderDay(entry.createdAt), kind, paid, goodwill } : null;
 }
 
-type SaleLine = Pick<Doc<'orderLines'>, 'kind' | 'saleSnapshot' | 'unitPrice' | 'qty' | 'priceOverride' | 'discount' | 'couponDiscount' | 'memberDiscount' | 'retailRange' | 'deposit'>;
+type SaleLine = Pick<Doc<'orderLines'>, 'kind' | 'saleSnapshot' | 'unitPrice' | 'qty' | 'priceOverride' | 'discount' | 'couponDiscount' | 'memberDiscount' | 'retailRange' | 'deposit' | 'coverage'>;
+
+/** What a package paid earlier for the visit on this row, where VAT counts at each use: a row that takes no money itself. */
+export const prepaidVatBase = ({ saleSnapshot, coverage }: Pick<SaleLine, 'saleSnapshot' | 'coverage'>) => coverage ? saleSnapshot?.vatBase ?? 0 : 0;
 
 /** The row VAT base already includes its package contents, frozen under its sale-time VAT setting. */
 export function projectOrderSale(lines: readonly SaleLine[]) {
 	let saleValue = 0;
 	let vatBase = 0;
+	let prepaid = 0;
+	let prepaidVat = 0;
+	const vatOf = (base: number) => orderTotals([{ unitPrice: base, qty: 1 }]).vat;
 	for (const line of lines) {
 		// The booking ledger owns the accommodation charged on an attached booking row.
 		if (line.kind === 'booking') continue;
 		vatBase += line.saleSnapshot?.vatBase ?? 0;
+		// Each visit a package pays for has its own VAT, as its paper says; the rest of the bill has one.
+		prepaid += prepaidVatBase(line);
+		prepaidVat += vatOf(prepaidVatBase(line));
 		if (!line.retailRange) {
       saleValue += line.saleSnapshot?.paidShare ?? lineNet(line);
     } else if (line.retailRange.sourceLineId) {
@@ -146,7 +177,7 @@ export function projectOrderSale(lines: readonly SaleLine[]) {
       saleValue += lineNet(line) - (line.saleSnapshot?.goodwillDiscounts.reduce((sum, share) => sum + share.amount, 0) ?? 0);
     }
 	}
-	return { saleValue, vatBase, vat: orderTotals([{ unitPrice: vatBase, qty: 1 }]).vat };
+	return { saleValue, vatBase, vat: vatOf(vatBase - prepaid) + prepaidVat };
 }
 
 /** D1 excludes product and package rows. v27 explicitly allows credit on a standalone voucher sale. */

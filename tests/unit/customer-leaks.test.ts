@@ -6,7 +6,7 @@ import type { Id } from '../../convex/_generated/dataModel';
 import { hasVisitToday } from '../../convex/pos/private/customerScope';
 import schema from '../../convex/schema';
 import { CUSTOMER_PERMISSIONS } from '../../convex/shared/customerPermissions';
-import { CANARY, SWITCHES, VISIT_SWITCHES, ask, canaryWorld, marksIn, publicEndpoints, questions, secondRead, type Client, type Endpoint, type Mark } from '../support/customer-canary';
+import { CANARY, GIFT_CODE, SWITCHES, VISIT_SWITCHES, ask, canaryWorld, marksIn, publicEndpoints, questions, secondRead, type Client, type Endpoint, type Mark } from '../support/customer-canary';
 import { onClock, type StockClock } from '../support/stock-clock';
 import './convex-components';
 
@@ -60,15 +60,19 @@ const ROWS = table(`
   commerce/purchasing:receipt                               $     -     $     $
   commerce/purchasing:receipts                              $     -     $     $
   commerce/purchasing:request                               $     -     $     $
+  commerce/packages:packageServices                         $     -     -     $
   commerce/stock:getProduct                                 $     -     $     $
   commerce/stock:listBalances                               $     -     $     $
   commerce/stock:listProducts                               $     -     $     $
+  commerce/vouchers:forSale                                 $     -     $     $
+  commerce/vouchers:products                                $     -     -     $
   marketing/affiliateOverview:overview                      $     -     $     $
   marketing/affiliates:getCredit                            N$    -     $     $
   marketing/affiliates:listCredits                          N$    -     $     $
   marketing/invites:forCustomer                             $     -     -     -
   marketing/invites:listInviters                            N     N     -     -
   marketing/profitability:findCustomers                     NE    -     -     -
+  marketing/profitability:report                            N$    -     $     $
   marketing/profitability:suggestCustomers                  NE    -     -     -
   marketing/program:current                                 N$    -     N$    N$
   marketing/queries:catalog                                 $     $     $     $
@@ -160,8 +164,11 @@ const ROWS = table(`
   services/payments/stripe:pendingCaptureReviews            $     -     -     $
   settings/recordHistory:list                               NCW$  -     -     N$
   pos/customerCompanies:list                                NC    -     -     -
+  pos/packages:detail                                       N$    -     -     -
   pos/taxDocuments:get                                      NC$   -     -     -
   pos/taxDocuments:list                                     NC$   -     -     -
+  pos/vouchers:detail                                       N$    -     N$    N$
+  pos/vouchers:openSlip                                     N$    -     N$    N$
   visits/access:seeAsPage                                   NW    -     -     -
   visits/activities:options                                 N     N     -     -
   visits/answers:compare                                    W     W     -     -
@@ -236,6 +243,7 @@ const HERE_ROWS = `
   pos/memberships:customerMembership                        N     N     N     N     N     N
   pos/orderHistoryPages:corrections                         -     C     -     -     -     -
   pos/orders:getOrder                                       C     C     -     -     -     -
+  pos/packages:detail                                       N$    N$    N$    N$    N$    N$
   pos/sourceReads:listAttachable                            N$    -     -     -     -     -
   pos/sourceReads:listStayReferences                        N     N     N     N     N     N
   pos/taxDocuments:get                                      NC$   NC$   NC$   NC$   NC$   NC$
@@ -268,8 +276,8 @@ const HERE_ROWS = `
 
 /** A tax paper names its buyer in full, with the email it goes to: that is the paper, and it opens with `money` and reach. */
 const PAPERS = ['pos/customerCompanies:list', 'pos/taxDocuments:get', 'pos/taxDocuments:list'];
-/** A bill anyone at the till can be asked to take money for keeps its name, also when its customer isn't here. */
-const PAYABLE = ['bookings/transferChecks:queue', 'marketing/program:current', 'pos/orders:getOrder', 'pos/orders:listOpenOrders', 'pos/staffApprovals:forOrder'];
+/** A bill anyone at the till can be asked to take money for keeps its name, also when its customer isn't here; so does a voucher somebody hands over. */
+const PAYABLE = ['bookings/transferChecks:queue', 'marketing/program:current', 'pos/orders:getOrder', 'pos/orders:listOpenOrders', 'pos/staffApprovals:forOrder', 'pos/vouchers:detail', 'pos/vouchers:openSlip'];
 
 /**
  * Not people but the records themselves, which keep what is written on them until the erasing gets there: the hotel's
@@ -279,7 +287,7 @@ const RECORDS = `
   bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
   bookings/transferChecks:queue services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
   pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
-  marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport
+  marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report
   messaging/adminChat:getSessionDetail messaging/adminChat:listSessions messaging/adminChat:listTranscriptMessages messaging/leads:exportRows messaging/leads:list
   pos/guestAccount:linkStatus`.trim().split(/\s+/);
 
@@ -300,7 +308,6 @@ const NOT_ASKED: Record<string, string> = {
     notifications/lineGuest:makeCode`,
   'a guest paying online, which is not set up here': 'bookings/payments/stripe:createCheckout services/payments/stripe:createCheckout pos/guestPay:startGateway',
   'anyone on the website, about a coupon and a villa': 'marketing/public:previewCoupon',
-  'the server\'s own report job, by a key made for that one run': 'marketing/profitViews:sourceBatch',
   // Own pay only, no customer in it (convex/visitPagePay.test.ts): needs staff pay on and a login linked to a team record.
   'a team member about their own pay': 'services/pay/me:summary services/pay/me:lines',
   // Refused here for what was typed, after the check of who asks.
@@ -342,6 +349,8 @@ const away: Shown = new Map(), here: Shown = new Map();
 const withoutSwitches: string[] = [];
 /** With the page and erasing switched off: what the owner is still shown by each query of the table. And the erase preview, for each pair of switches. */
 const ownerWithout = new Map<string, string>(), erasing: Record<string, string> = {};
+/** Every function that said a voucher's full code, in an answer or a refusal, and to whom. */
+const saidCode = new Map<string, Set<string>>();
 /** What still shows a customer who is being erased, to the owner. */
 const erased = new Map<string, string[]>();
 /** Saves of the owner after which the customer has a visit today; and what a save shows someone with a list of the customer who was away. */
@@ -374,6 +383,7 @@ beforeAll(async () => {
       const asks = async (client: Client, endpoint: Endpoint, into: Cell, after?: Parameters<typeof ask>[3]) => {
         for (const args of questions(endpoint, world.ids)) {
           const answer = await ask(client, endpoint, args, after);
+          if (JSON.stringify(answer).includes(GIFT_CODE)) saidCode.set(endpoint.name, (saidCode.get(endpoint.name) ?? new Set()).add(Object.keys(people).find(who => people[who as Person] === client) ?? 'stranger'));
           if ('refused' in answer) into.refused.add(answer.refused);
           else { into.answered = true; for (const mark of marksIn(answer.value, true)) into.marks.add(mark); }
         }
@@ -488,6 +498,10 @@ describe('a customer who is not here today, asked about through every public fun
     const own = ['visits/access:people', 'visits/access:seeAs', 'visits/access:setPerson', 'visits/access:invite', 'pos/guestAccount:linkStatus', 'pos/guestAccount:removeLink', 'pos/guestPrivacy:requestsForCustomer'];
     expect(own.map(name => `${name} ${PEOPLE.filter(who => away.get(name)?.[who].answered).join(' ')}`)).toEqual(own.map(name => `${name} owner`));
   });
+});
+
+it('says the full code of a voucher in one place only: its slip, to people who take payment', () => {
+  expect([...saidCode].map(([name, who]) => `${name} ${[...who].sort().join(' ')}`)).toEqual(['pos/vouchers:openSlip book care forms manager noReach owner treat']);
 });
 
 describe('the same customer on a day they are here', () => {

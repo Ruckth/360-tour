@@ -59,7 +59,7 @@
     "@clerk/testing": "^2.2.54",
     "@edge-runtime/vm": "^5.0.0",
     "@eslint-community/eslint-utils": "4.9.1",
-    "@playwright/test": "^1.60.0",
+    "@playwright/test": "^1.66.1",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@tailwindcss/postcss": "^4.2.2",

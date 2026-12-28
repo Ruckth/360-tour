@@ -2,7 +2,7 @@
 import type { Doc, Id, TableNames } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
 import { forgetEmail, forgetLine } from '../../../notifications/model';
-import { eraseLeftAnswers, eraseOwn, eraseTicked, eraseWords } from './apply';
+import { eraseAgreement, eraseLeftAnswers, eraseOwn, eraseTicked, eraseWords } from './apply';
 import { lookAt, markOf } from './find';
 import { addContacts, addWords, emptyIdentity, finder, phoneForms, type Identity } from './identity';
 import { changedLine, doneLine, dropLine, lineFor, putLine, recheck, type Line } from './lines';
@@ -92,7 +92,7 @@ async function eraseRow(ctx: MutationCtx, subject: Subject, job: Job, table: Tab
     if (doubt) await putLine(ctx, subject, job, doubt);
     return changed;
   }
-  if (await eraseLeftAnswers(ctx, subject, table, row)) return true;
+  if (await eraseLeftAnswers(ctx, subject, table, row) || await eraseAgreement(ctx, subject, table, row)) return true;
   const found = await lookAt(ctx, subject, table, row);
   if (!found) return false;
   if (found.row._id !== row._id && (await lineFor(ctx, job._id, found.row._id))?.state === 'done') return eraseWords(ctx, subject, table, row);

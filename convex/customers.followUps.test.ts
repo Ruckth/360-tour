@@ -481,7 +481,11 @@ describe('Phase 4a audit fixes, round 2', () => {
 		expect((await s.card(mia))!.items).toEqual([]);
 		const task = await s.t.run(async ctx => (await ctx.db.query('followUps').collect()).find(row => row.kind === 'expiring')!);
 		expect(task).toMatchObject({ status: 'open', ownerName: 'Mali' });
-		await s.t.run(ctx => ctx.db.patch(voucherId, { pause: undefined }));
+		// Past its old last day too: the pause stops its clock, so nothing has ended.
+		await s.t.run(ctx => ctx.db.patch(voucherId, { effectiveExpiresAt: resortMidnight(day(-3)), pause: { startedAt: resortMidnight(day(-9)) } }));
+		await s.refresh(mia);
+		expect(await s.t.run(ctx => ctx.db.get(task._id))).toMatchObject({ status: 'open', ownerName: 'Mali' });
+		await s.t.run(ctx => ctx.db.patch(voucherId, { effectiveExpiresAt: resortMidnight(day(5)), pause: undefined }));
 		await s.refresh(mia);
 		expect((await s.card(mia))!.items).toMatchObject([{ kind: 'expiring', owner: 'Mali', mine: true, followUpId: task._id }]);
 	});

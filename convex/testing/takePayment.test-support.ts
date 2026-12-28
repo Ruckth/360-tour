@@ -15,6 +15,8 @@ export type Sale = {
   /** When the money came in; a payment is kept on its day at the resort. Now when left out. */
   effectiveAt?: number;
   notifyGuest?: boolean;
+  /** Gift vouchers that pay a part; `tenders` hold the rest. */
+  vouchers?: { voucherId: Id<'vouchers'>; paid: number; goodwill: number }[];
 };
 
 const DEVICE = 'test-till-device-aaaa', TAB = 'test-till-tab-aaaaaaa';
@@ -41,7 +43,7 @@ export async function takePayment(client: Client, sale: Sale) {
   const legs = sale.tenders.map(({ method, amount }, index) => ({ key: `part-${index + 1}`, method, amount }));
   const started = await client.mutation(commands.startPaymentAttempt.startPaymentAttempt, {
     ...at, load, orderId: sale.orderId, clientKey: sale.idempotencyKey, expectedRevision: sale.expectedRevision, expectedDue: sale.expectedDue,
-    businessDate: resortTodayIso(sale.effectiveAt ?? Date.now()), vouchers: [], legs,
+    businessDate: resortTodayIso(sale.effectiveAt ?? Date.now()), vouchers: sale.vouchers ?? [], legs,
     customers: payer && sale.expectedCustomerRevision !== undefined ? [{ customerId: payer, revision: sale.expectedCustomerRevision }] : [],
   });
   if (started.status === 'refused') refuse(started);

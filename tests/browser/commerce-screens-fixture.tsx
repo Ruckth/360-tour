@@ -5,9 +5,12 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { ConvexProvider } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import type { api } from "convex/_generated/api";
 import { notifyFixtureStore } from "./convex-mock";
 import { CommerceMessages } from "@/components/checkout/commerce-messages";
 import EditHistory from "@/components/checkout/EditHistory";
+import { GiftSlip } from "@/components/checkout/GiftSlip";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import type { OrderId } from "@/components/checkout/types";
 import { Screen } from "@/components/display/DisplayScreens";
@@ -25,6 +28,7 @@ import "@/app.css";
  *   commerce=<state>  one of commerceDesignStates (dark is what production ships: every switch Off)
  *   receipt=1         open the issuance receipt (packages, products, a gift voucher, a covered visit) instead of checkout
  *   receipt=redemption  open the redemption receipt (goodwill credit and voucher spend) instead
+ *   slip=1            the gift slip open over that receipt, as "Gift slip" leaves it (for its print check)
  *   theme=dark        dark app theme
  *   typed=<text>      append <text> (e.g. a full voucher code) to the issuance receipt's row names,
  *                     as staff might type it into a custom item
@@ -153,9 +157,19 @@ const roomOrder = {
   ],
 } as const;
 
+// The longest names both can have: the slip must still fit its one page.
+const SLIP = { businessName: "Palm Bay Resort and Spa ".repeat(4).trim(), code: "GV-7K2M-Q9XD", amount: 200000, expiresAt: Date.parse("2027-12-28T00:00:00+07:00"), name: "Aunt Dao and Uncle Lek ".repeat(3).trim(), branchName: "Koh Samui" };
+
+/** The receipt's package as pos/packages.detail answers a cashier: they may extend it, and ask a manager for the pause. */
+const soldPackage: FunctionReturnType<typeof api.pos.packages.detail> = {
+  grantId: "fxgrant" as never, revision: 2, name: "Gold Wellness", branchName: "Koh Samui", services: [{ serviceId: "fxthai" as never, name: "Thai massage" }], durationMins: [60],
+  guest: null, state: "active", total: 5, paid: 5, goodwill: 0, used: 0, returned: 0, soldAt: Date.parse("2026-10-30T00:00:00+07:00"), expiresAt: Date.parse("2027-05-29T00:00:00+07:00"), pausedAt: null,
+  passedOnAt: null, keepsValue: true, together: [], voucherInside: true, edits: [{ kind: "extend", route: "direct" }, { kind: "pause", route: "approval" }],
+};
+
 /** Checkout on the empty state, or (receipt=1 | redemption) a commerce receipt, with Approvals once a commerce state is set. */
 function CommerceScreens() {
-  const [backend] = useState(() => cannedCheckout("empty", commerce));
+  const [backend] = useState(() => cannedCheckout("empty", commerce, { "pos/packages:detail": () => soldPackage }));
   const receipt = params.get("receipt");
   const [receiptId, setReceiptId] = useState(commerce && receipt === "1" ? COMMERCE_RECEIPT_ID : commerce && receipt === "redemption" ? COMMERCE_REDEMPTION_ID : null);
   const [orderId, setOrderId] = useState<OrderId | null>(null);
@@ -168,6 +182,7 @@ function CommerceScreens() {
             {receiptId ? (
               <div className="flex min-h-0 flex-1 overflow-y-auto">
                 <ReceiptView orderId={receiptId} onNewSale={() => setReceiptId(null)} onOpenOrder={(id) => { setReceiptId(null); setOrderId(id); }} />
+                {params.get("slip") === "1" ? <GiftSlip slip={SLIP} onClose={() => {}} /> : null}
               </div>
             ) : (
               <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} />

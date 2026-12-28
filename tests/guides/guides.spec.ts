@@ -1,7 +1,7 @@
 import { brotliCompressSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import { stepsOf } from "../../src/guides/words";
-import { ask, doByHand, guides, missingTexts, openGuide, pathsOf } from "./frame";
+import { allGuides, ask, doByHand, guides, missingTexts, openGuide, pathsOf } from "./frame";
 
 test.afterEach(() => { expect(missingTexts()).toEqual([]); });
 
@@ -31,6 +31,27 @@ for (const guide of guides) for (const screen of guide.screens) {
     }
   });
 }
+
+test("a quick press while the frame still moves to the control is not lost", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const frame = await openGuide(page, allGuides.find(({ id }) => id === "settings.phone")!, "phone");
+  const practised = ask(page, { type: "practise", run: 1, path: "way", index: 0, fresh: true }, "done");
+  practised.catch(() => undefined);
+  await frame.getByRole("button", { name: "Menu", exact: true }).click();
+  const more = frame.getByRole("button", { name: "Show Settings pages" }), business = frame.getByRole("link", { name: "Business", exact: true });
+  await more.waitFor();
+  // The app ignores a press in the first 0.7 s of a new sheet (use-opening-guard).
+  await page.waitForTimeout(800);
+  await more.click();
+  // Pressed at once and held as long as a finger is: the menu may not scroll away under it.
+  await business.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await business.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await practised;
+});
 
 // A small phone's window, less the player's own bars.
 for (const guide of guides.filter(({ screens }) => screens.includes("phone"))) {

@@ -39,9 +39,12 @@ import { CheckoutPhoto } from "./CheckoutPhoto";
 import { discountText, parseDiscount } from "./discount-input";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice } from "./CheckoutDrafts";
 import { discountOverLimit, formatPercent, needsApproval } from "./staff-approvals";
+import type { RowSessions } from "./RowSession";
 import type { Run } from "./useOrderWrites";
 import type { TrackTap } from "./waiting-items";
 
+// Only for a visit whose guest has a package.
+const RowSession = lazy(() => import("./RowSession"));
 // Only managers and the owner, with staff pay on, ever need it.
 const CommissionLineEditor = lazy(() => import("./CommissionLineEditor").then((module) => ({ default: module.CommissionLineEditor })));
 
@@ -81,7 +84,7 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, commission, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, commission, session, sessionLocked = false, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
   line: OrderLine;
   /** Quantity taps still being saved: the count shows them, and the amounts are marked as updating. */
   waitingQty?: number;
@@ -91,6 +94,9 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
   sellers?: OrderView["sellers"];
   /** Staff pay, managers and the owner only: this line's commission, with its rate and split editor. */
   commission?: BillCommissionLine;
+  /** A visit a package can pay for, or already pays for. */
+  session?: RowSessions;
+  sessionLocked?: boolean;
   /** This line's request: waiting for a manager, or its recent outcome. */
   request: ApprovalRequest | null;
   /** A discount request was sent from the editor; it closes, and the request shows in its place. */
@@ -141,6 +147,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
       meta={<span className="flex items-start gap-3">
         <span className={cn(waitingQty !== 0 && "opacity-50")} aria-busy={waitingQty !== 0 || undefined}>
           <span className="block text-sm font-semibold font-sans tabular-nums">{formatMoney(line.net)}</span>
+          {line.coverage ? <span className="block text-xs text-muted-foreground font-sans tabular-nums line-through">{formatMoney(line.coverage.priceBefore)}</span> : null}
           {line.net !== listPrice ? <span className="block text-xs text-muted-foreground font-sans tabular-nums line-through">{formatMoney(listPrice)}</span> : null}
           {lineMemberDiscount(line) ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Member {formatMoney(-lineMemberDiscount(line))}</span> : null}
           {couponShare ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Coupon {formatMoney(-couponShare)}</span> : null}
@@ -163,6 +170,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
             )}
           </div>
         ) : null}
+        {session ? <Suspense fallback={<div className="min-h-11" />}><RowSession session={session} disabled={sessionLocked} run={run} /></Suspense> : null}
         {ask ? (
           <ApprovalRequestForm
             what={ask.what}
@@ -455,7 +463,7 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
     <div ref={editor} className="divide-y divide-border">
       {line.kind === "product" || line.kind === "package" ? <PackedLotEditor key={line._id} line={line} disabled={waiting} /> : null}
       {/* The discount first: it is what a cashier opens a row for most often. */}
-      {line.kind === "booking" || line.membershipPlanId || !retailRangeDiscountAllowed(line) ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
+      {line.kind === "booking" || line.membershipPlanId || line.coverage || !retailRangeDiscountAllowed(line) ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
       {line.kind === "service" ? (
         <ScheduleRow line={line} eligible={eligible} catalogLoaded={Boolean(catalog)} run={run} />
       ) : null}
@@ -467,7 +475,7 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
         </InlineErrorBoundary>
       ) : null}
 
-      {line.membershipPlanId || line.retailRange ? null : line.kind === "booking" ? (
+      {line.membershipPlanId || line.retailRange || line.coverage ? null : line.kind === "booking" ? (
         // The booking records the stay as paid in full, so its price is changed on the booking.
         <p className="text-xs text-muted-foreground">A stay is charged at its booked price. To change it, edit the booking, then update the row here.</p>
       ) : (

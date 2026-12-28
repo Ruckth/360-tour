@@ -165,6 +165,28 @@ describe('a name typed as a custom item', () => {
   });
 });
 
+describe('how they agreed to a change of a package, or to its return', () => {
+  it('goes with whoever said it and with whoever has the package, and nobody else\'s does', async () => {
+    const at = await erasureWorld(modules);
+    const rosa = await at.customer(ROSA);
+    const grant = (ownerId: Id<'customers'>) => at.insert('sessionGrants', { ownerId });
+    const change = async (targetId: Id<'sessionGrants'>, customerId: Id<'customers'>) => at.insert('commerceAdjustments', {
+      targetType: 'grant', targetId, reasonText: 'Moved at the desk', 'consent.evidence': 'Signed the paper slip', 'consent.customerId': customerId,
+    });
+    const back = async (customerId: Id<'customers'>, consentFrom: Id<'customers'>) => at.insert('orderReturns', {
+      orderId: await at.insert('orders', { customerId, status: 'paid' }), status: 'completed', consent: 'Said yes on the phone', 'consentFrom[]': consentFrom,
+    });
+    const passedOn = await change(await grant(rosa), at.customerId), own = await change(await grant(at.customerId), rosa);
+    const returned = await back(rosa, at.customerId), others = [await change(await grant(rosa), rosa), await back(rosa, rosa)];
+    const kept = await at.texts(others);
+    await at.erase();
+    for (const id of [passedOn, own]) expect((await at.get(id))!.consent).toMatchObject({ evidence: '' });
+    expect(await at.get(passedOn)).toMatchObject({ reasonText: 'Moved at the desk' });
+    expect(await at.get(returned)).not.toHaveProperty('consent');
+    expect(await at.texts(others)).toEqual(kept);
+  });
+});
+
 describe('a ticked record that became somebody else’s after the look', () => {
   const ticked = async (at: World, row: Id<TableNames>, change: () => Promise<unknown>, moved: string[] = [row]) => {
     await at.look();
