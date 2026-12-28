@@ -4,6 +4,7 @@ import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { App } from '../../shared/notifications/types';
 import { phoneZone } from '../../shared/notifications/zones';
 import { guestLanguage } from '../model';
+import { bookingLink } from './line/links';
 
 /** Who a message is for, as the booking says now. */
 export type Person = {
@@ -18,8 +19,7 @@ export type Person = {
 
 /** The app a guest of this stay uses with us: a LINE they linked to the booking, for as long as it is linked. */
 export async function linkedApp(ctx: Pick<QueryCtx, 'db'>, stay: Doc<'bookings'>): Promise<App | undefined> {
-	const link = await ctx.db.query('lineLinks').withIndex('by_owner', (q) => q.eq('ownerType', 'booking').eq('ownerId', stay._id).eq('endedAt', undefined)).first();
-	return link ? 'line' : undefined;
+	return await bookingLink(ctx, stay._id) ? 'line' : undefined;
 }
 
 export function stayPerson(stay: Doc<'bookings'>): Person {

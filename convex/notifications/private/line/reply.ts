@@ -4,7 +4,7 @@
  */
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
-import { sameGuest } from '../../../shared/notifications/appointment';
+import { sameGuest, stayGuest } from '../../../shared/notifications/appointment';
 import { flightAnswer, freshFor } from '../../../shared/notifications/flightAnswer';
 import type { MessageAbout } from '../../../shared/notifications/types';
 import { settingsRow } from '../settingsRow';
@@ -20,7 +20,7 @@ type Subject = { subjectType: 'stay' | 'appointment'; subjectId: string };
 async function bookingsOf(ctx: MutationCtx, { lineUserId, sessionId }: Chat): Promise<Subject[]> {
 	const elsewhere = async (stay: Doc<'bookings'>) => (await holderOf(ctx, stay) ?? { lineUserId }).lineUserId !== lineUserId;
 	const found = new Map<string, Subject>();
-	const stayOwn = (appointment: Doc<'appointments'>, stay: Doc<'bookings'>) => sameGuest(appointment, { guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, attendeeId: stay.customerId });
+	const stayOwn = (appointment: Doc<'appointments'>, stay: Doc<'bookings'>) => sameGuest(appointment, stayGuest(stay));
 	const add = (subjectType: Subject['subjectType'], subjectId: string) => found.set(subjectId, { subjectType, subjectId });
 	/** A stay, and the appointments on it that are that guest's own: their messages go where the stay's go. */
 	const addStay = async (stay: Doc<'bookings'>) => {

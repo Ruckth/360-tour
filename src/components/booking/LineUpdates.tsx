@@ -2,14 +2,16 @@ import { api } from "convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { MessageCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
-import { QrCode } from "@/components/ui/qr-code";
 import { Spinner } from "@/components/ui/spinner";
 import type { Locale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
+
+// Only a guest who presses the button needs it: the page doesn't wait for it.
+const QrCode = lazy(() => import("@/components/ui/qr-code").then((module) => ({ default: module.QrCode })));
 
 /** What shows the server that this is the booking's own page. */
 export type LinePage = { bookingId: string; accessToken: string } | { token: string };
@@ -74,7 +76,12 @@ function LineCard({ page, linked, linkedAt, className }: { page: LinePage; linke
         <div ref={panel} tabIndex={-1} role="group" aria-labelledby="line-updates-title" aria-describedby="line-updates-code" className="mt-4 grid justify-items-center gap-3 outline-none">
           {/* A computer can't open LINE's links, so it shows the phone what to open; a phone just opens it. */}
           <div className="hidden justify-items-center gap-3 pointer-fine:grid">
-            <QrCode value={made.url} label={t("qrLabel")} className="size-44 rounded-lg bg-white p-2" />
+            {/* Should it not load, the code below still works. */}
+            <InlineErrorBoundary message="" renderFallback={() => null}>
+              <Suspense fallback={<div aria-hidden className="size-44 rounded-lg bg-white p-2" />}>
+                <QrCode value={made.url} label={t("qrLabel")} className="size-44 rounded-lg bg-white p-2" />
+              </Suspense>
+            </InlineErrorBoundary>
             <p className="text-sm text-foreground">{t("scan")}</p>
           </div>
           <div className="grid w-full gap-3 pointer-fine:hidden">

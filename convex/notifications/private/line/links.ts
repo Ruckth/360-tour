@@ -16,6 +16,7 @@ import { addDaysIso } from '../../../shared/dates';
 import { DAY_MS, resortTodayIso } from '../../../shared/time';
 import { normalizeEmail } from '../../../shared/validation';
 import { runtimeEnv } from '../../../lib/env';
+import { isErased } from '../erased';
 import { settingsRow } from '../settingsRow';
 import { newCode } from '../staff/links';
 import { customerIdSet } from '../../../pos/model';
@@ -132,8 +133,7 @@ export async function holderOf(ctx: Read, stay: Doc<'bookings'>) {
 /** Whether messages about this stay can go out at all. */
 async function messagesGo(ctx: Read, stay: Doc<'bookings'>) {
 	if (stay.guestEmailsOff || stay.checkOut < resortTodayIso() || !await guestLineAllowed(ctx)) return false;
-	const customer = stay.customerId ? await ctx.db.get(stay.customerId) : null;
-	return customer?.erasingAt === undefined && customer?.erasedAt === undefined;
+	return !await isErased(ctx, stay);
 }
 
 /**
@@ -180,7 +180,6 @@ export async function removeGuestLine(ctx: MutationCtx, bookingId: string) {
 	for (const row of [...links, ...codes]) await ctx.db.delete(row._id);
 }
 
-/** Whether a booking could still get a message: not cancelled, and not over for longer than any message comes after. */
 /** Not long over. A cancelled one too: its cancellation may still be on its way, and staff may restore it. */
 const recent = (record: Doc<'bookings'> | Doc<'appointments'>, now: number) =>
 	'propertyId' in record ? record.checkOut >= addDaysIso(resortTodayIso(), -MAX_DAYS) : record.end >= now - MAX_DAYS * DAY_MS;

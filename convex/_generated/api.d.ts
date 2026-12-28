@@ -142,6 +142,7 @@ import type * as commerce_private_aiTasks_setReorderPoint from "../commerce/priv
 import type * as commerce_private_aiTasks_stockParts from "../commerce/private/aiTasks/stockParts.js";
 import type * as commerce_private_costMethodChange from "../commerce/private/costMethodChange.js";
 import type * as commerce_private_defaultBranch from "../commerce/private/defaultBranch.js";
+import type * as commerce_private_draftVat from "../commerce/private/draftVat.js";
 import type * as commerce_private_history from "../commerce/private/history.js";
 import type * as commerce_private_historyView from "../commerce/private/historyView.js";
 import type * as commerce_private_orderRevision from "../commerce/private/orderRevision.js";
@@ -457,9 +458,12 @@ import type * as notifications_private_copy_th from "../notifications/private/co
 import type * as notifications_private_copy_types from "../notifications/private/copy/types.js";
 import type * as notifications_private_copy_zhCN from "../notifications/private/copy/zhCN.js";
 import type * as notifications_private_engine from "../notifications/private/engine.js";
+import type * as notifications_private_erased from "../notifications/private/erased.js";
+import type * as notifications_private_handOver from "../notifications/private/handOver.js";
 import type * as notifications_private_line_guest from "../notifications/private/line/guest.js";
 import type * as notifications_private_line_links from "../notifications/private/line/links.js";
 import type * as notifications_private_line_reply from "../notifications/private/line/reply.js";
+import type * as notifications_private_line_replyText from "../notifications/private/line/replyText.js";
 import type * as notifications_private_people from "../notifications/private/people.js";
 import type * as notifications_private_safely from "../notifications/private/safely.js";
 import type * as notifications_private_sample from "../notifications/private/sample.js";
@@ -797,6 +801,7 @@ import type * as shared_commerce_credit from "../shared/commerce/credit.js";
 import type * as shared_commerce_eligibility from "../shared/commerce/eligibility.js";
 import type * as shared_commerce_index from "../shared/commerce/index.js";
 import type * as shared_commerce_orderLimit from "../shared/commerce/orderLimit.js";
+import type * as shared_commerce_packageParts from "../shared/commerce/packageParts.js";
 import type * as shared_commerce_pricing from "../shared/commerce/pricing.js";
 import type * as shared_commerce_reasons from "../shared/commerce/reasons.js";
 import type * as shared_commerce_returns from "../shared/commerce/returns.js";
@@ -1176,6 +1181,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/aiTasks/stockParts": typeof commerce_private_aiTasks_stockParts;
   "commerce/private/costMethodChange": typeof commerce_private_costMethodChange;
   "commerce/private/defaultBranch": typeof commerce_private_defaultBranch;
+  "commerce/private/draftVat": typeof commerce_private_draftVat;
   "commerce/private/history": typeof commerce_private_history;
   "commerce/private/historyView": typeof commerce_private_historyView;
   "commerce/private/orderRevision": typeof commerce_private_orderRevision;
@@ -1491,9 +1497,12 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/copy/types": typeof notifications_private_copy_types;
   "notifications/private/copy/zhCN": typeof notifications_private_copy_zhCN;
   "notifications/private/engine": typeof notifications_private_engine;
+  "notifications/private/erased": typeof notifications_private_erased;
+  "notifications/private/handOver": typeof notifications_private_handOver;
   "notifications/private/line/guest": typeof notifications_private_line_guest;
   "notifications/private/line/links": typeof notifications_private_line_links;
   "notifications/private/line/reply": typeof notifications_private_line_reply;
+  "notifications/private/line/replyText": typeof notifications_private_line_replyText;
   "notifications/private/people": typeof notifications_private_people;
   "notifications/private/safely": typeof notifications_private_safely;
   "notifications/private/sample": typeof notifications_private_sample;
@@ -1831,6 +1840,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/eligibility": typeof shared_commerce_eligibility;
   "shared/commerce/index": typeof shared_commerce_index;
   "shared/commerce/orderLimit": typeof shared_commerce_orderLimit;
+  "shared/commerce/packageParts": typeof shared_commerce_packageParts;
   "shared/commerce/pricing": typeof shared_commerce_pricing;
   "shared/commerce/reasons": typeof shared_commerce_reasons;
   "shared/commerce/returns": typeof shared_commerce_returns;

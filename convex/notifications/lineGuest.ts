@@ -13,9 +13,10 @@ import { lineCodeUrl } from '../shared/notifications/staff';
 import { refuse } from '../shared/refuse';
 import { resolveLineAccount } from '../shared/socialAccounts';
 import { resortTodayIso } from '../shared/time';
-import { isErased } from './model';
+import { isErased } from './private/erased';
 import { resendAfterBlock, stayLine } from './private/line/guest';
 import { bookingLink, contactChangedSince, createGuestCode, guestLineAllowed, lineAccountReady, lineBlocked } from './private/line/links';
+import { replyText } from './private/line/replyText';
 
 /** New codes one booking may have in an hour. */
 const CODES_AN_HOUR = 6, CODES_A_DAY = 10;
@@ -72,10 +73,7 @@ export const answer = internalAction({
 		const account = resolveLineAccount(accountId, runtimeEnv());
 		if (!account.ok) return false;
 		try {
-			const response = await fetch('https://api.line.me/v2/bot/message/reply', {
-				method: 'POST', headers: { authorization: `Bearer ${account.token}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(15_000),
-				body: JSON.stringify({ replyToken, messages: [{ type: 'text', text }] }),
-			});
+			const response = await replyText(account.token, replyToken, text);
 			if (!response.ok) console.warn('LINE did not take an answer to a guest:', response.status);
 			return response.ok;
 		} catch {

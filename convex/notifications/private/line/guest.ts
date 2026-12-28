@@ -1,11 +1,12 @@
 /** A guest's booking message on LINE, as the engine sends it: who may get it, what it says, and whether it still may go. */
 import type { Doc } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
-import { maintenancePaused } from '../../../lib/maintenance';
+import { fill } from '../../../bookings/model';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
-import { sameGuest } from '../../../shared/notifications/appointment';
+import { sameGuest, stayGuest } from '../../../shared/notifications/appointment';
 import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../../shared/lineQuota';
-import { appointmentStay, coveredNow, finishTry, isAppointmentNews, jobAppointment, jobRefusal, jobStay, listsRight } from '../../model';
+import { appointmentStay, coveredNow, finishTry, jobAppointment, jobStay } from '../../model';
+import { handOverRefusal } from '../handOver';
 import { settingsRow } from '../settingsRow';
 import type { Content } from '../content';
 import { APPOINTMENT_COPY, STAY_COPY } from '../copy';
@@ -45,14 +46,13 @@ export async function stayLine(ctx: Read, stay: Stay): Promise<GuestLine> {
 	return await open(ctx, link.lineUserId, link.accountId, link.linkedAt);
 }
 
-const stayContact = (stay: Stay) => ({ guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, attendeeId: stay.customerId });
 type Appointment = Doc<'appointments'>;
-const contactOf = (record: Record) => 'propertyId' in record ? stayContact(record) : record;
+const contactOf = (record: Record) => 'propertyId' in record ? stayGuest(record) : record;
 
 /** An appointment goes to its stay's LINE when it is that guest's own, else to the chat it was booked in. */
 async function appointmentLine(ctx: Read, appointment: Appointment): Promise<GuestLine> {
 	const stay = await appointmentStay(ctx, appointment);
-	if (stay && sameGuest(appointment, stayContact(stay))) {
+	if (stay && sameGuest(appointment, stayGuest(stay))) {
 		const line = await stayLine(ctx, stay);
 		if (line.ok || line.code !== 'not_linked') return line;
 	}
@@ -80,8 +80,6 @@ export async function guestLine(ctx: Read, job: Job, now: number): Promise<Guest
 	}
 	return holder.line;
 }
-
-const fill = (text: string, values: { [name: string]: string }) => text.replace(/\{(\w+)\}/g, (all, name: string) => values[name] ?? all);
 
 function external(link: string) {
 	const url = new URL(link);
@@ -138,14 +136,9 @@ export async function startGuestLine(ctx: MutationCtx, job: Job, to: string, con
 
 /** Why a guest's push must not go out now; everything is read again before every attempt. */
 export async function guestSendRefusal(ctx: MutationCtx, send: StaffSend, job: Job, now: number): Promise<string | null> {
-	const row = maintenancePaused() ? null : await settingsRow(ctx);
-	if (job.state !== 'trying' || !row?.on || !row.config.allowed.line) return 'off';
-	if (row.paused) return 'paused';
-	const refusal = await jobRefusal(ctx, job, now);
-	// What happened to an appointment is never given up here: the job looks at it again and says what is true now.
-	if (refusal) return isAppointmentNews(job.message) ? 'rewrite' : refusal;
-	// One of several listed has changed: the message is written again without it, or with its new time.
-	if (!await listsRight(ctx, job, now)) return 'rewrite';
+	if (job.state !== 'trying') return 'off';
+	const refusal = await handOverRefusal(ctx, job, 'line', now);
+	if (refusal) return refusal;
 	const line = await guestLine(ctx, job, now);
 	if (!line.ok) return line.code;
 	return line.to === send.to ? null : 'recipient_changed';

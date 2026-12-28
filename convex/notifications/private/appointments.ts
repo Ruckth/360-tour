@@ -4,7 +4,7 @@ import { getGuestPolicy } from '../../settings/model';
 import { isAirportRide } from '../../visits/model';
 import { addDaysIso } from '../../shared/dates';
 import type { GuestPolicy } from '../../shared/guestPolicy';
-import { GATHER_MAX_MS, guestMarks, hasContact, isBooked, resortDayOf, sameGuest, wasVisited } from '../../shared/notifications/appointment';
+import { GATHER_MAX_MS, guestMarks, hasContact, isBooked, resortDayOf, sameGuest, stayGuest, wasVisited } from '../../shared/notifications/appointment';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
 import { schedule, type Happening, type Row } from '../../shared/notifications/rules';
 import { messageRules, timingRules, type NotificationConfig } from '../../shared/notifications/types';
@@ -53,7 +53,7 @@ async function daysAppointments(ctx: QueryCtx, appointment: Appointment, days?: 
 
 export async function appointmentPerson(ctx: QueryCtx, appointment: Appointment, stay: Stay | null): Promise<Person> {
 	// The guest's own appointment on their stay: what they linked to the stay is theirs for it too.
-	const linked = stay && sameGuest(appointment, { guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, attendeeId: stay.customerId }) ? await linkedApp(ctx, stay) : undefined;
+	const linked = stay && sameGuest(appointment, stayGuest(stay)) ? await linkedApp(ctx, stay) : undefined;
 	return {
 		name: appointment.guestName.trim(), phone: appointment.guestPhone.trim() || undefined, email: appointment.guestEmail?.trim() || undefined,
 		customerId: appointmentCustomer(appointment, stay), locale: await appointmentLanguage(ctx, appointment, stay),
