@@ -157,13 +157,16 @@ export async function readMarketingReport(
 		const campaign = link ? await get(link.campaignId) : null;
 		const couponCampaign = coupon ? (await get(coupon.couponId))?.campaignId : undefined;
 		const vatBase = (days: { amount: number }[]) => days.reduce((sum, item) => sum + item.amount, 0);
-		const refundedVatBase = vatBase(returnedVat?.days.filter(item => basis === 'cohort' || inRange(item.day)) ?? []);
-		const left = (returnedVat?.base ?? 0) - vatBase(returnedVat?.days.filter(item => basis === 'cash' && item.day < from) ?? []);
+		// A package session given back takes its own VAT with it; the rest is a part of the receipt's.
+		const days = returnedVat?.days ?? [], receipt = days.filter(item => item.vat === undefined);
+		const back = days.filter(item => basis === 'cohort' || inRange(item.day)), ofReceipt = vatBase(back.filter(item => item.vat === undefined));
+		const refundedVatBase = vatBase(back);
+		const left = (returnedVat?.base ?? 0) - vatBase(receipt.filter(item => basis === 'cash' && item.day < from));
 		return {
 			...sale, id: sourceId, createdDay,
 			...(link && campaign ? { bucket: 'tracked', evidence: 'scanned', last: touchFromLink(link, campaign) } : {}),
 			...(coupon ? { coupon: { ...coupon, ...(couponCampaign ? { campaignId: couponCampaign } : {}) } } : {}),
-			...(refundedVatBase > 0 ? { refundedVatBase, refundedVat: includedVat(left) - includedVat(left - refundedVatBase) } : {}),
+			...(refundedVatBase > 0 ? { refundedVatBase, refundedVat: includedVat(left) - includedVat(left - ofReceipt) + back.reduce((sum, item) => sum + (item.vat ?? 0), 0) } : {}),
 		};
 	}
 	async function readSales() {

@@ -6,6 +6,7 @@ import {
   entryChanges, movedCost, retailLineEntries, splitCost, type LayerCost, type MarginEntry, type RetailLineFacts,
 } from '../../shared/commerce/stockMargins';
 import { lineVatBase } from '../../shared/orderMath';
+import { prepaidVatBase } from '../../shared/tenderProjection';
 import { serviceReceiptShares } from '../../shared/serviceVat';
 import { stockError, stockRead } from './stockReads';
 
@@ -144,7 +145,7 @@ async function computeOrder(ctx: QueryCtx, order: Doc<'orders'> | null, read: Re
   if (!retail.length) return computed;
   const retailIds = new Set(retail.map(item => item.line._id));
   // The receipt's VAT split over its frozen bases, as service profitability and the payment split it.
-  const vatShares = serviceReceiptShares(lines.map(line => line.saleSnapshot?.vatBase ?? lineVatBase(line)));
+  const vatShares = serviceReceiptShares(lines.map(line => prepaidVatBase(line) ? 0 : line.saleSnapshot?.vatBase ?? lineVatBase(line)));
   const returns = (await stockRead(ctx, () => ctx.db.query('orderReturns').withIndex('by_orderId_and_status', q =>
     q.eq('orderId', order._id).eq('status', 'completed')).take(ORDER_RETURNS_MAX)))
     .filter(row => row.completedAt !== undefined).sort((a, b) => a.completedAt! - b.completedAt!);

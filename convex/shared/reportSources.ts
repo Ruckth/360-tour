@@ -24,7 +24,7 @@ export const REPORT_TABLES = {
   orderLines: {
     owners: ['orderId'],
     fields: ['orderId', 'kind', 'name', 'unitPrice', 'qty', 'discount', 'priceOverride', 'deposit', 'couponDiscount', 'memberDiscount',
-      'saleSnapshot', 'retailRange', 'membershipPlanId', 'appointmentId', 'staffId', 'sellerId', 'fee'],
+      'saleSnapshot', 'retailRange', 'membershipPlanId', 'appointmentId', 'staffId', 'sellerId', 'fee', 'coverage'],
   },
   orderPayments: { owners: ['orderId'], fields: ['orderId', 'method', 'amount'] },
   orderRefunds: { owners: ['orderId'], fields: ['orderId', 'lineId', 'method', 'amount', 'businessDate', 'returnId'] },
@@ -44,7 +44,9 @@ export const REPORT_TABLES = {
   appointments: {
     owners: [],
     fields: ['guestName', 'serviceNameSnapshot', 'bookingId', 'currency', 'paidAt', 'amountPaid', 'rangeOffer', 'rangeFinal',
-      // What a delivered visit earned and cost, and for whom. A package's own records change only together with these.
+      // What a delivered visit earned and cost, and for whom. Of a package it paid with, only what never changes is read: how
+      // the sale was split, which session a use was, and a return once it is complete. Extending, pausing, goodwill, passing on,
+      // paying back what is left and voiding the sale change none of that. Using a session and giving it back change `coverage` here.
       'status', 'end', 'price', 'confirmationCode', 'serviceId', 'source', 'attendeeId', 'reportCustomerId', 'amountRefunded', 'refundedAt', 'paidBy',
       'receiptVatShare', 'coverage', 'restoredCoverageAt', 'financialRevision', 'actualCosts', 'costScheduleId'],
   },

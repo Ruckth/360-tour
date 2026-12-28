@@ -33,9 +33,12 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
   const copy = useCommerceCopy();
   const share = line.couponDiscount ? lineCouponDiscount(line) : 0;
   const refunded = truncated ? 0 : line.refundedAmountSatang || extras.returned;
-  // The latest end date of what the row issued; a benefit that never expires outlasts any date (D20).
-  const ends = extras.benefits.map((benefit) => benefit.issuedExpiresAt);
-  const validity = !ends.length ? null : ends.includes(null) ? copy.t("vouchers.noExpiry") : copy.t("vouchers.validUntil", { date: copy.date(lastUsableAt(Math.max(...ends as number[]))) });
+  // One last day for the whole row; each part says its own where they differ (sessions and the voucher beside them).
+  const endText = (expiresAt: number | null) => expiresAt === null ? copy.t("vouchers.noExpiry") : copy.t("vouchers.validUntil", { date: copy.date(lastUsableAt(expiresAt)) });
+  const endOf = (contentKey: string) => extras.benefits.find((benefit) => benefit.contentKey === contentKey)?.issuedExpiresAt;
+  const ends = extras.benefits.map((benefit) => benefit.issuedExpiresAt === null ? null : lastUsableAt(benefit.issuedExpiresAt));
+  const mixedEnds = extras.contents.length > 0 && new Set(ends.map((end) => end === null ? null : copy.date(end))).size > 1;
+  const validity = !ends.length || mixedEnds ? null : endText(extras.benefits[0].issuedExpiresAt);
   const exempt = isLineVatExempt(line);
   const taxMeta = receiptLineTaxMeta(line);
   return (
@@ -65,6 +68,7 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
                 <span className="shrink-0 font-sans tabular-nums">{formatMoney(content.amount)}</span>
               </div>
               {content.codeMask ? <p data-voucher-mask="">{content.codeMask}</p> : null}
+              {mixedEnds && endOf(content.contentKey) !== undefined ? <p>{endText(endOf(content.contentKey) ?? null)}</p> : null}
             </li>
           ))}
         </ul>

@@ -15,7 +15,7 @@ import { assertRetailRangeAdjustment, executeAddItem, executeAttach, executeOver
 import { ATTACHED_PRICE, FEE_FIXED, Line, Order, ReadCtx, appointmentLine, assertRoom, bookingLine, cleanText, isSourceRow, oneSource, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { linkableRow } from './paidLinkModel';
 import { executeLinkPaidLine, executeUnlinkPaidLine } from './paidLinks';
-import { assertNoOpenReturn } from './returnGuards';
+import { assertNoOpenReturn, assertNoSessionPaid } from './returnGuards';
 import { requireSource } from './customerScope';
 import { executeAmendOrderPayment, executeVoidUnreceivedOrder } from './paymentCorrections';
 import { assertReceiptCorrectionSupported, readOrderProjection } from './orderLifecycle';
@@ -102,6 +102,7 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
   return { totalBefore, totalAfter: totals.total, amount, ...(percent !== undefined ? { percent } : {}) };
  }
  if (order.status !== 'paid') throw new ConvexError('Only a paid order can be corrected');
+ if (payload.kind === 'voidPaidSale' || payload.kind === 'paymentFix' && payload.action === 'voidUnreceivedOrder') assertNoSessionPaid(lines);
  if (payload.kind === 'paymentFix' && payload.action === 'voidUnreceivedOrder') await assertNoOpenReturn(ctx, order);
  else await assertReceiptCorrectionSupported(ctx, order, lines);
  if (payload.kind === 'paymentFix') {

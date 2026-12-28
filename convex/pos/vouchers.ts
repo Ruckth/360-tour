@@ -1,7 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { listBranches } from '../branches/model';
 import { adjustmentRoute, bumpOrderCommerceRevision, readCommerceSettings } from '../commerce/model';
@@ -15,6 +14,7 @@ import { resortMidnight, resortTodayIso } from '../shared/time';
 import { containsVoucherCode } from '../shared/voucherCode';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { coversBranch, creditBranchId } from './private/creditSpend';
+import { sellingBranch } from './private/deskBranch';
 import { assertCustomerCanLink } from './private/customerAccess';
 import { reachReader, requireReach } from './private/customerScope';
 import { orderLines } from './private/orderLines';
@@ -31,16 +31,6 @@ import { voucherForCode, voucherMask, voucherProblem, voucherReceiver, voucherRe
 
 const MAX_ENTERED = COMMERCE_LIMITS.sale.distinctFundingVouchers;
 const refused = v.object({ status: v.literal('refused'), refusal: voucherRefusal });
-
-/** The branch this bill sells at, if this person works there: its own, else the screen's, else the default one. */
-async function sellingBranch(ctx: MutationCtx, actor: StaffActor, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId'>, preferred?: Id<'branches'>) {
-  const pinned = orderSellingBranch(order);
-  if (preferred && pinned && pinned !== preferred) refuse('BRANCH_CHANGED', 'This order sells at another branch. Review it again.');
-  const id = await creditBranchId(ctx, order, preferred);
-  const branch = id ? await ctx.db.get(id) : null;
-  if (!branch || branch.state !== 'active' || !coversBranch(actor, branch._id)) refuse('BRANCH_FORBIDDEN', "You don't have access to this branch.");
-  return branch;
-}
 
 /**
  * Adds a gift voucher to a bill: a product, or a custom amount (whole baht, ฿100–฿20,000). It is for the guest
@@ -195,7 +185,7 @@ export const detail = staffQuery({
   returns: v.union(v.null(), v.object({
     voucherId: v.id('vouchers'), revision: v.number(), maskedCode: v.string(), branchName: v.string(),
     state: v.union(v.literal('active'), v.literal('paused'), v.literal('expired'), v.literal('disabled'), v.literal('usedUp'), v.literal('held')),
-    faceValue: v.number(), paid: v.number(), goodwill: v.number(), soldAt: v.number(), expiresAt: v.union(v.number(), v.null()),
+    faceValue: v.number(), paid: v.number(), goodwill: v.number(), soldAt: v.number(), expiresAt: v.union(v.number(), v.null()), pausedAt: v.union(v.null(), v.number()),
     name: v.union(v.string(), v.null()), guest: v.union(v.null(), v.object({ customerId: v.id('customers'), name: v.string() })),
     /** What bringing it back would add as goodwill; 0 unless it ended. */
     lost: v.number(), slip: v.boolean(),
@@ -227,7 +217,7 @@ export const detail = staffQuery({
       : voucher.paidBalance + voucher.goodwillBalance > 0 ? 'active' as const : 'usedUp' as const;
     return {
       voucherId: voucher._id, revision: voucher.revision, maskedCode: await voucherMask(ctx, voucher), branchName: branch?.name ?? '', state,
-      faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt,
+      faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt, pausedAt: voucher.pause?.startedAt ?? null,
       name, guest,
       lost: lost.paid + lost.goodwill,
       slip: live && voucher.paidBalance + voucher.goodwillBalance > 0 && !!code && canOpenSlip(ctx.staff, code, now), edits,

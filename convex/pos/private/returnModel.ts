@@ -13,7 +13,7 @@ import { COMMERCE_LIMITS, isCredit, refundDueOn, type ExternalTender } from '../
 import { addDays } from '../../shared/dates';
 import { excludesAffiliateCredit } from '../../shared/tenderProjection';
 import { sha256 } from '../../shared/displayTokens';
-import { assertMoney } from '../../shared/money';
+import { assertMoney, roundRatio } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { markOrderValueStale } from './customerValueQueue';
@@ -27,10 +27,12 @@ import { assertNoOpenReturn } from './returnGuards';
 import {
   approvalReturnReview, planReturnMoney, planReturnParts, planReturnStock, receiptRowsForReturn, returnedDelta, returnError, returnGet, rowsReturned,
   selectReturnRows, type OrderReturn, type ReturnPart,
+  type ReturnPartAmount,
 } from './returnPlan';
 import { MAX_RETURN_LOTS, packedReturnLots, readReturnMovementLots } from './returnLots';
 import { returnApprovalCheckpoint, isOwnApproval, requesterFingerprint, rulesFingerprint } from './staffApprovalState';
 import { coversBranch } from './creditSpend';
+import { reachedProfile, reachReader } from './customerScope';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './checkoutAccess';
 import { orderAllows } from './orderStates';
 import { keepOrderRefund } from './paperSnapshots';
@@ -41,7 +43,7 @@ type Approval = Extract<Doc<'staffApprovalRequests'>, { kind: 'returnItems' }>;
 type Claim = OrderReturn['claims'][number];
 type ReturnInput = {
   orderId: Id<'orders'>; expectedRevision: number; expectedCorrectionRevision: number;
-  clientKey: string; tillId: string; reason: string; parts: ReturnPart[]; mistakenSale?: boolean;
+  clientKey: string; tillId: string; reason: string; parts: ReturnPart[]; mistakenSale?: boolean; consent?: string;
 };
 type Control = { returnId: Id<'orderReturns'>; tillId: string; operatorRevision: number };
 type RecordPayout = Control & {
@@ -69,7 +71,9 @@ function validateInput(args: ReturnInput): ReturnInput {
       returnError('RETURN_INVALID_LOTS', 'Confirm up to 100 original lots for goods received back.');
     }
   }
-  return { ...args, clientKey: boundedText(args.clientKey, 8, 128, 'request key'),
+  const consent = args.consent?.trim();
+  if (consent) boundedText(consent, 1, 500, 'agreement');
+  return { ...args, consent: consent || undefined, clientKey: boundedText(args.clientKey, 8, 128, 'request key'),
     tillId: boundedText(args.tillId, 1, 128, 'till'), reason: boundedText(args.reason, 1, 500, 'reason') };
 }
 
@@ -83,6 +87,8 @@ async function fingerprint(args: ReturnInput, destinations: ExternalTender[] | u
       'contentKey' in part ? part.contentKey : null, 'disposition' in part ? part.disposition : null, 'useId' in part ? part.useId : null,
       ...('lotAllocations' in part && part.lotAllocations ? [part.lotAllocations.map(({ lotId, quantity }) => [lotId, quantity]).sort()] : [])]),
     destinations?.map(({ amount, method }) => [amount, method]),
+    // Only when given, so a key stored before this field still matches its retry.
+    ...(args.consent ? [args.consent] : []),
   ]));
 }
 
@@ -261,6 +267,14 @@ async function prepare(ctx: ReadCtx, order: Order, args: ReturnInput, now: numbe
   return { parts, stock, money, review, amount, previouslyReturned, confirmedParts, lines };
 }
 
+/** The guests who now hold a package in this return that was passed on: the money goes to its buyer, so the holder has to agree. */
+const passedOnTo = (parts: Awaited<ReturnType<typeof planReturnParts>>) =>
+  [...new Set(parts.grants.flatMap(({ grant }) => grant.passedOnAt === undefined ? [] : [grant.ownerId]))];
+
+function assertHolderAgreed(args: ReturnInput, parts: Awaited<ReturnType<typeof planReturnParts>>) {
+  if (passedOnTo(parts).length && !args.consent) returnError('RETURN_CONSENT_REQUIRED', 'This package was passed on. Write down that the guest who has it now agrees.');
+}
+
 async function pendingPayoutSummary(ctx: ReadCtx, order: Order, money: Awaited<ReturnType<typeof planReturnMoney>>) {
   const payouts: NonNullable<Approval['payoutSummary']> = [];
   if (money.external) {
@@ -308,7 +322,10 @@ export async function previewReturn(ctx: ReadCtx, actor: StaffActor, input: Retu
     return { ...item, maskedCode, destination };
   }));
   const { creditReturns } = splitCredits(money.credits, credit);
+  const reach = reachReader(ctx, actor);
   return {
+    /** Who has to agree first: the holders of passed-on packages, by name where this person may see it. */
+    consentFrom: await Promise.all(passedOnTo(parts).map(async id => (await reachedProfile(ctx, reach, id))?.name ?? null)),
     amount, external: money.external,
     rows: parts.rows.map(row => ({ lineId: row.line._id, label: row.snapshot.label, amount: row.amount, parts: row.parts })),
     voucherCredits, creditReturns,
@@ -344,6 +361,7 @@ async function startReturn(
   destinations?: ExternalTender[], approvalId?: Approval['_id'],
 ) {
   const { parts, stock, money } = prepared;
+  assertHolderAgreed(args, parts);
   const methods = destinations ?? (money.external ? [money.external] : []);
   if (methods.length > COMMERCE_LIMITS.sale.paymentRows) returnError('RETURN_DESTINATION_TOTAL', 'Choose at most three payout destinations.');
   for (const { amount } of methods) assertMoney(amount, 'External payout');
@@ -374,6 +392,7 @@ async function startReturn(
     operatorRevision: 0, approvalId, reason: args.reason, createdAt: now,
     ...(visitReturns.length ? { visitReturns } : {}),
     ...(topUpAmounts.length ? { lineAmounts: topUpAmounts } : {}),
+    ...(passedOnTo(parts).length ? { consent: args.consent } : {}),
   };
   reserveWrites(ctx, 3);
   const returnId = await ctx.db.insert('orderReturns', data);
@@ -435,9 +454,14 @@ export async function authorizeReturn(ctx: MutationCtx, actor: StaffActor, input
 }
 
 /** One finished return = one paper: every row, and every way the money or voucher value went back. */
-function keepReturnPaper(ctx: MutationCtx, order: Order, row: Pick<OrderReturn, '_id' | 'claims' | 'voucherCredits' | 'reason'>, rows: ReadonlyArray<{ line: Doc<'orderLines'>; amount: number }>, at: number, by: string) {
+function keepReturnPaper(ctx: MutationCtx, order: Order, row: Pick<OrderReturn, '_id' | 'claims' | 'voucherCredits' | 'reason'>, rows: ReadonlyArray<{ line: Doc<'orderLines'>; amount: number; parts: readonly ReturnPartAmount[] }>, at: number, by: string) {
+  // A package's parts don't all have VAT: its voucher never, its sessions not when theirs counts at each use.
+  const packageVat = ({ line, parts }: (typeof rows)[number]) => line.kind !== 'package' ? {} : { vatBase: parts.reduce((sum, { contentKey, amount }) => {
+    const sold = line.saleSnapshot?.contents.find(content => content.contentKey === contentKey);
+    return sold?.vatBase ? sum + roundRatio(BigInt(sold.vatBase) * BigInt(amount), sold.paidShare) : sum;
+  }, 0) };
   return keepOrderRefund(ctx, order, {
-    of: { returnId: row._id }, rows: rows.map(({ line, amount }) => ({ lineId: line._id, amount })), at, by, reason: row.reason,
+    of: { returnId: row._id }, rows: rows.map(row => ({ lineId: row.line._id, amount: row.amount, ...packageVat(row) })), at, by, reason: row.reason,
     tenders: [...row.claims.map(({ method, amount }) => ({ method, amount })), ...row.voucherCredits.map(({ paid }) => ({ method: 'voucher', amount: paid }))].filter(({ amount }) => amount > 0),
   });
 }
@@ -465,7 +489,7 @@ function approvalInput(request: Approval): ReturnInput | null {
     if (typeof clientKey !== 'string' || typeof tillId !== 'string' || typeof revision !== 'number' || typeof mistakenSale !== 'boolean') return null;
     return validateInput({
       orderId: request.orderId, clientKey, tillId, expectedRevision: request.orderRevision, expectedCorrectionRevision: revision,
-      reason: request.reason, parts: request.payload.parts, mistakenSale,
+      reason: request.reason, parts: request.payload.parts, mistakenSale, consent: request.payload.consent,
     });
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof ConvexError) return null;
@@ -507,6 +531,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
     prepare(ctx, order, args, now, actor), readOrderProjection(ctx, () => cashierRules(ctx)), requesterFingerprint(ctx, actor.tokenIdentifier),
   ]);
   if (requester.role !== 'cashier') returnError('RETURN_CASHIER_REQUIRED', 'Cashier access changed.');
+  assertHolderAgreed(args, prepared.parts);
   const payoutSummary = await pendingPayoutSummary(ctx, order, prepared.money);
   const expiresAt = now + APPROVAL_TTL_MS;
   reserveWrites(ctx, 2);
@@ -515,7 +540,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
     requesterEmail: actor.email, requesterTokenIdentifier: actor.tokenIdentifier, requesterAccessFingerprint: requester.fingerprint,
     rulesRevision: rules.revision, rulesFingerprint: rulesFingerprint(rules), reason: args.reason, status: 'pending', createdAt: now, expiresAt,
     amount: prepared.amount, totalBefore: order.total, totalAfter: order.total - prepared.amount,
-    payload: { kind: 'returnItems', parts: args.parts, idempotencyKey: approvalKey(args) },
+    payload: { kind: 'returnItems', parts: args.parts, idempotencyKey: approvalKey(args), ...(args.consent ? { consent: args.consent } : {}) },
   });
   await ctx.scheduler.runAfter(APPROVAL_TTL_MS, internal.pos.staffApprovals.expire, { requestId });
   return { requestId, status: 'pending' as const, expiresAt };

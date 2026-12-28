@@ -66,8 +66,9 @@ export type Tender = { method: TenderMethod; amount: number; received?: number }
  * `discount` is every discount, the coupon and member discount included; `coupon` and `member` are their parts of it (`member` only when there is one, so other totals keep their shape).
  * `deposit` is what earlier payments cover on their own rows; `surplus` (only when there is one) is deposit money beyond its row's final net, returnable to the payer and never applied to other rows.
  * `vatExempt` (only when there is one) is the VAT-exempt supply total excluded from the 7% VAT base.
+ * `vatUnknown`: a package on an open bill has no VAT figure yet, so `vat` leaves it out. `vatLater`: a package's sessions have their VAT counted at each visit.
  */
-export type OrderTotals = { subtotal: number; discount: number; coupon: number; member?: number; total: number; vat: number; vatExempt?: number; deposit: number; surplus?: number; due: number };
+export type OrderTotals = { subtotal: number; discount: number; coupon: number; member?: number; total: number; vat: number; vatExempt?: number; vatUnknown?: true; vatLater?: true; deposit: number; surplus?: number; due: number };
 
 const sum = (values: number[]) => roundMoney(values.reduce((a, b) => a + b, 0));
 

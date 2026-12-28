@@ -11,10 +11,10 @@ export function orderSellingBranch(order: Pick<Doc<'orders'>, 'stockBranchId' | 
 
 /**
  * Whether the order itself holds its credit branch, with no payment in progress: a gift voucher or credit
- * top-up row sells there, or a voucher entered on the bill belongs there.
+ * top-up row sells there, or a voucher entered on the bill or a package session on a visit belongs there.
  */
-export function holdsCreditBranch(order: Pick<Doc<'orders'>, 'enteredVouchers'>, lines: readonly Pick<Doc<'orderLines'>, 'kind'>[]) {
-  return !!order.enteredVouchers?.length || lines.some(line => line.kind === 'voucher');
+export function holdsCreditBranch(order: Pick<Doc<'orders'>, 'enteredVouchers'>, lines: readonly Pick<Doc<'orderLines'>, 'kind' | 'coverage'>[]) {
+  return !!order.enteredVouchers?.length || lines.some(line => line.kind === 'voucher' || line.coverage);
 }
 
 /**

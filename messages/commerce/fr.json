@@ -62,7 +62,8 @@
       "sessionPackages": "Forfaits de séances",
       "mixedPackages": "Forfaits mixtes",
       "credit": "Crédit prépayé",
-      "memberships": "Abonnements"
+      "memberships": "Abonnements",
+      "packages": "Forfaits"
     },
     "switches": {
       "off": "Désactivé",
@@ -210,7 +211,26 @@
       "contentsVoucher": "{amount} en valeur de bon",
       "passOnWarning": "Corrigez d’abord toute visite erronée ; les visites utilisées ne peuvent plus être annulées après la cession.",
       "upcomingVisits": "Visites réservées qui utilisent ces séances",
-      "goodwillFirst": "Les séances offertes sont utilisées en premier et jamais remboursées."
+      "goodwillFirst": "Les séances offertes sont utilisées en premier et jamais remboursées.",
+      "loading": "Chargement des forfaits…",
+      "loadFailed": "Les forfaits ne se sont pas chargés. Vérifiez la connexion et réessayez.",
+      "unavailable": "Ce forfait ne peut pas être ouvert ici.",
+      "noneOnSale": "Aucun forfait en vente pour l’instant.",
+      "left": "{count, plural, one {# séance restante} other {# séances restantes}}",
+      "minutes": "{count} min",
+      "passedOn": "Cédé le {date}",
+      "endedKept": "Les séances non utilisées gardent leur valeur : un responsable peut les rembourser ou prolonger le forfait.",
+      "endedLost": "Les séances non utilisées ont pris fin avec le forfait. Un responsable peut les rétablir en geste commercial.",
+      "backAsGoodwill": "{count, plural, one {La séance non utilisée revient} other {Les # séances non utilisées reviennent}} en geste commercial, sans remboursement en argent.",
+      "sessions": "Séances",
+      "passOnMoves": "{count, plural, one {Cède la séance non utilisée.} other {Cède les # séances non utilisées.}} Le dernier jour ne change pas.",
+      "passOnAlso": "Cède aussi {count} × {service} du même forfait.",
+      "voucherStays": "Le bon cadeau de ce forfait reste à la personne qui a son code.",
+      "passOnTo": "Nouveau client",
+      "whoFor": "Qui utilise les séances ?",
+      "guestHint": "Saisissez un nom, un téléphone ou un e-mail, puis choisissez le client.",
+      "servicesKept": "Prestations toujours incluses",
+      "paysVisit": "{name} couvre cette visite"
     },
     "pay": {
       "cash": "Espèces",
@@ -499,7 +519,10 @@
       "givenAt": "Heure du remboursement",
       "approveRestore": "Approuver · rétablir la séance",
       "sessionsStopped": "{count, plural, one {# séance arrêtée} other {# séances arrêtées}}",
-      "completedNotice": "Retour terminé · remboursement enregistré."
+      "completedNotice": "Retour terminé · remboursement enregistré.",
+      "consentFrom": "Les séances sont maintenant à {name}. Comment l’accord a-t-il été donné ?",
+      "consentFromUnnamed": "Les séances sont maintenant à un autre client. Comment l’accord a-t-il été donné ?",
+      "agreed": "Accord de {name} : {how}"
     },
     "roomBill": {
       "postToRoomPrice": "Imputer à la chambre {room} · {price}",
@@ -572,7 +595,8 @@
       "goodwillAmount": "Montant du geste commercial",
       "agreement": "Comment le client a donné son accord",
       "back": "Retour",
-      "failed": "Ce n’est pas enregistré. Réessayez."
+      "failed": "Ce n’est pas enregistré. Réessayez.",
+      "goodwillSessions": "Ajouter des séances offertes"
     },
     "history": {
       "title": "Historique",
@@ -728,13 +752,21 @@
       "keyConflict": "Ceci a déjà été envoyé avec d’autres informations. Recommencez.",
       "receiptTooOld": "Seul un responsable peut ouvrir les tickets des jours précédents.",
       "voucherReplaced": "Le bon {code} a un nouveau code. Demandez au client le ticket le plus récent.",
-      "voucherTries": "Trop de codes erronés. Attendez une minute, puis réessayez."
+      "voucherTries": "Trop de codes erronés. Attendez une minute, puis réessayez.",
+      "sessionWrongBranch": "{name} n’est utilisable qu’à {branch}.",
+      "sessionConfirmGuest": "Cette visite n’a pas de client. Est-ce pour {name} ?",
+      "packageNeedsGuest": "Ajoutez d’abord le client à l’addition. Les séances seront à lui.",
+      "packageNotAllowed": "Réglez le séjour sur sa propre addition. Il ne peut pas être avec un forfait ou une séance.",
+      "packageChoice": "Choisissez un produit pour chaque choix du forfait.",
+      "packageDiscount": "Le bon du forfait garde toute sa valeur. Réduisez la remise et saisissez-la en bahts."
     },
     "receipt": {
       "voucherTender": "Bon cadeau {code}",
       "goodwill": "Crédit offert",
       "sessionUsed": "Séance utilisée · prix normal {price}",
       "notTaxInvoice": "Vente de bon · pas une facture fiscale",
+      "vatWithVisits": "La TVA des séances compte à chaque visite",
+      "vatNotKnown": "Pas encore connue",
       "payment": "Paiement",
       "attempt": {
         "collecting": "En cours",
@@ -790,7 +822,8 @@
         "updateSettings": "modifier les règles de caisse"
       },
       "newLastDay": "Nouveau dernier jour : {date}",
-      "goodwill": "Geste commercial : {amount}"
+      "goodwill": "Geste commercial : {amount}",
+      "goodwillSessions": "Geste commercial : {count, plural, one {# séance} other {# séances}}"
     },
     "rules": {
       "ownerOnly": "Propriétaire uniquement",
@@ -881,7 +914,8 @@
         "label": "TVA sur les forfaits",
         "sale": "À la vente",
         "use": "À chaque utilisation",
-        "hint": "Quand la TVA est exigible sur les séances et produits d’un forfait. La valeur du bon est taxée lorsqu’elle est dépensée.",
+        "hint": "Quand la TVA est exigible sur les séances d’un forfait. Les produits sont taxés à la vente, la valeur du bon lorsqu’elle est dépensée.",
+        "useNote": "Demandez à votre comptable avant de choisir cette option.",
         "affects": "les factures fiscales et les déclarations de TVA"
       },
       "points": {

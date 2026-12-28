@@ -195,7 +195,7 @@ export const ERASURE_RULES = {
   stockValuationLayers: { text: ['reason'] },
   stockMovements: { text: ['reason', 'fingerprint'] },
 
-  staffApprovalRequests: { ...byOrder, second: ['payload.customer.customerId'], erase: ['reason', 'resolutionReason', 'payload.reason', 'payload.note', 'payload.name'] },
+  staffApprovalRequests: { ...byOrder, second: ['payload.customer.customerId'], erase: ['reason', 'resolutionReason', 'payload.reason', 'payload.note', 'payload.name', 'payload.consent'] },
   sessionUses: { text: ['changes.before', 'changes.after'], link: 'beneficiaryId', parents: [['grantId', 'sessionGrants']], erase: ['guestFact.args.name', 'guestFact.args.room', 'reasonText'] },
   // Their own vouchers. A name staff wrote on a voucher nobody is linked to is its receiver's: it is only searched.
   vouchers: { ...byCustomer, erase: ['name'] },
@@ -205,7 +205,7 @@ export const ERASURE_RULES = {
     ...byOrder, erase: ['reason'],
     contacts: [['customerBefore', 'customerIdBefore'], ['customerAfter', 'customerIdAfter']].map(([at, id]) => ({ name: `${at}.name`, phone: [`${at}.phone`], email: [`${at}.email`], id })),
   },
-  orderReturns: { ...byOrder, spent: ['fingerprint'], text: ['claims[].reference'], erase: ['reason'] },
+  orderReturns: { ...byOrder, spent: ['fingerprint'], text: ['claims[].reference'], erase: ['reason', 'consent'] },
   returnPayouts: { parents: [['orderId', 'orders'], ['returnId', 'orderReturns']], text: ['reference'] },
   orderRefunds: { ...byOrder, erase: ['reason'] },
   orderLineLinks: { ...byOrder, erase: ['reason', 'unlinkReason'] },

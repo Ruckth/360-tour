@@ -175,8 +175,8 @@ export const storedSaleValidator = reportSale.omit('id', 'createdDay', 'coupon',
   /** Bills: the link whose code was scanned. */
   viaLinkId: v.optional(v.id('marketingLinks')),
   session: v.optional(reportSession),
-  /** VAT base of the whole receipt, and what was given back of it by day, when anything taxable was. */
-  returnedVat: v.optional(v.object({ base: v.number(), days: v.array(v.object({ day: v.string(), amount: v.number() })) })),
+  /** VAT base of the whole receipt, and what was given back of it by day, when anything taxable was. `vat`: a package session given back, with the VAT of its own that is not in `base`. */
+  returnedVat: v.optional(v.object({ base: v.number(), days: v.array(v.object({ day: v.string(), amount: v.number(), vat: v.optional(v.number()) })) })),
 });
 export type StoredSale = Infer<typeof storedSaleValidator>;
 

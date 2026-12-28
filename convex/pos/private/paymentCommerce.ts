@@ -6,24 +6,26 @@ import { markChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { bumpOrderCommerceRevision, insertVoucherCode, readSellMode, recordOversell, writeStockMovement, type CommerceSettings } from '../../commerce/model';
+import { bumpOrderCommerceRevision, insertVoucherCode, readSellMode, recordOversell, sessionWorthAlone, writeStockMovement, type CommerceSettings } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { requireBranchAccess } from '../../branches/model';
 import {
   addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
-  benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
-  quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, type PackageContent, type TenderCells,
+  benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezeRowVatBase, packageRules, packageShares,
+  packageSwitch, quotePackageVoucherReturn, nextSessionUnit, sessionShare, splitBenefitUse, stayRowsBlock, type PackageContent, type TenderCells,
+  packageContentVariant,
 } from '../../shared/commerce';
-import { recordAppointmentChange, serviceOptions } from '../../services/model';
+import { skuVariantName } from '../../shared/commerce/skuRepair';
+import { recordAppointmentChange } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
 import { serviceMinutes } from '../../shared/appointmentWindow';
 import { MAX_PRICE, isLineVatExempt, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
-import { handoverLineId, packageContentVariant, sumStockDemand } from './stockDemand';
+import { handoverLineId, sumStockDemand } from './stockDemand';
 import { decideStock, packedLots, paymentSellsAt } from './stockDecision';
 import { grantUsable } from './benefitUse';
-import { keptProfile } from './customerIds';
+import { keptProfile, samePerson } from './customerIds';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
 import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
 import { creditAt, openCreditAccount } from './customerCredit';
@@ -31,7 +33,7 @@ import { creditAt, openCreditAccount } from './customerCredit';
 type Line = Doc<'orderLines'>;
 type Snapshot = NonNullable<Line['saleSnapshot']>;
 type Part = Snapshot['contents'][number];
-type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; price: number; exempt: boolean; ranged?: boolean; active: boolean };
+type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; productName?: string; price: number; exempt: boolean; ranged?: boolean; active: boolean };
 type IssuedBenefit =
   | { kind: 'voucher'; face: number; expiresAt: number | null; packageVersionId?: Id<'packageVersions'>; sale?: Pick<NonNullable<Line['voucherSale']>, 'templateId' | 'customerId' | 'name'> }
   | { kind: 'sessions'; ownerId: Id<'customers'>; serviceIds: Id<'services'>[]; durationMins?: number[]; expiresAt: number; allowTransfer: boolean; packageVersionId: Id<'packageVersions'> }
@@ -98,10 +100,12 @@ export async function prepareCommercePayment(
   const settingsRevision = frozen?.settingsRevision ?? settings.revision;
   const rules = {
     ...DEFAULT_COMMERCE_SETTINGS,
-    packageSplit: terms.packageSplit === 'normalPrice' ? 'relative_standalone' as const : 'voucher_face_value' as const,
-    packageVatTiming: terms.packageVatTiming === 'atUse' ? 'at_use' as const : 'at_sale' as const,
+    ...packageRules(terms),
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
+  if (!frozen && stayRowsBlock(lines) && lines.some(line => line.kind === 'package' || line.coverage)) {
+    paymentError('stay_package', 'Pay the stay on its own bill, without the package or session.');
+  }
   const hasGoods = lines.some(isCommerceLine);
   const sellsAt = paymentSellsAt(order, lines);
   const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
@@ -132,8 +136,8 @@ export async function prepareCommercePayment(
       // Planning reviews the variant price. Parent availability and VAT are checked and frozen before
       // any external instruction (or at settlement for a sale without an external instruction).
       const product = planning ? undefined : await currentProduct(variant.productId);
-      facts = { id, productId: variant.productId, price: variant.price, label: variant.label, ...(variant.rangedPrice ? { ranged: true } : {}), exempt: product?.vatProfile === 'exempt',
-        active: variant.status === 'active' && (!product || product.status === 'active') };
+      facts = { id, productId: variant.productId, price: variant.price, label: variant.label, productName: variant.productName, ...(variant.rangedPrice ? { ranged: true } : {}), exempt: product?.vatProfile === 'exempt',
+        active: variant.status === 'active' && variant.productStatus !== 'archived' && (!product || product.status === 'active') };
       variants.set(id, facts);
     }
     if (!handedOver && !facts.active) paymentError('catalogue_changed', 'A variant is no longer sold. Review this item again.');
@@ -145,6 +149,11 @@ export async function prepareCommercePayment(
   const servicePrices = new Map(frozen?.servicePrices);
   const sessionPrices = new Map(frozen?.sessionPrices);
   const sessionServices = new Map<Id<'services'>, Doc<'services'> | null>();
+  const serviceOnce = async (id: Id<'services'>) => {
+    const service = sessionServices.has(id) ? sessionServices.get(id)! : await paymentGet(ctx, id);
+    sessionServices.set(id, service);
+    return service;
+  };
   let coveredRows = 0;
   for (const line of lines) {
     const handover = handoverByLine.get(line._id);
@@ -234,7 +243,7 @@ export async function prepareCommercePayment(
         }
       }
       versions.set(version._id, version);
-      if (!handover) assertSwitch(settings, actor, version.contents.every(content => content.kind === 'session') ? 'sessionPackages' : 'mixedPackages');
+      if (!handover) assertSwitch(settings, actor, packageSwitch(version.contents));
       if (version.contents.length > COMMERCE_LIMITS.package.contents) paymentError('package_limit', 'There are too many package contents.');
       const items: PackageContent[] = [];
       for (const content of version.contents) {
@@ -249,32 +258,19 @@ export async function prepareCommercePayment(
           const { durationMins } = content;
           const sessionKey = `${version._id}:${content.contentKey}`;
           let price = reference ?? (durationMins ? sessionPrices.get(sessionKey) : servicePrices.get(first));
-          if (price === undefined && durationMins) {
-            for (const serviceId of content.serviceIds) {
-              let service = sessionServices.get(serviceId);
-              if (service === undefined) {
-                service = await paymentGet(ctx, serviceId);
-                sessionServices.set(serviceId, service);
-              }
-              if (!service) continue;
-              const shortest = serviceOptions(service).find(option => durationMins.includes(option.durationMin));
-              if (!shortest) continue;
-              const selected = durationMins.includes(service.durationMin) ? service : shortest;
-              if (selected.rangedPrice) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
-              price = selected.price;
-              break;
+          // A new sale needs a service guests can still book; one already agreed or with the guest keeps its terms.
+          if (price === undefined || !frozen && !handover) {
+            const alone = await sessionWorthAlone(content, serviceOnce, !!frozen || !!handover);
+            if (!alone) paymentError('catalogue_changed', "None of this package's services can be booked any more. Take it off the bill.");
+            if (alone.price === null) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
+            price = alone.price;
+            if (reference === undefined) {
+              if (durationMins) sessionPrices.set(sessionKey, price);
+              else servicePrices.set(first, price);
             }
-            if (price === undefined) paymentError('catalogue_changed', 'None of the package services offers a covered duration.');
-            sessionPrices.set(sessionKey, price);
-          } else if (price === undefined) {
-            const service = await paymentGet(ctx, first);
-            if (!service) paymentError('catalogue_changed', 'A package service was removed.');
-            if (service.rangedPrice) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
-            price = service.price;
-            servicePrices.set(first, price);
           }
           items.push({ kind: 'sessions', contentKey: content.contentKey, units: content.units, serviceUnitPrices: content.serviceIds.map(() => price) });
-          parts.push({ ...common, label: version.name, units: content.units, benefit: { kind: 'sessions', packageVersionId: version._id,
+          parts.push({ ...common, label: content.label ?? version.name, units: content.units, benefit: { kind: 'sessions', packageVersionId: version._id,
             ownerId: order.customerId, serviceIds: content.serviceIds, ...(durationMins ? { durationMins } : {}),
             allowTransfer: version.allowTransfer && terms.allowSessionTransfer,
             expiresAt: benefitExpiresAt(now, 'sessions', rules, version.validityDays)! } });
@@ -291,16 +287,14 @@ export async function prepareCommercePayment(
           }
           if (variant.ranged && reference === undefined) paymentError('package_review_required', 'Set a reference price on the package for this ranged product.');
           items.push({ kind: 'product', contentKey: content.contentKey, quantity: content.units, variantUnitPrice: reference ?? variant.price, chooseAtSale: content.kind === 'chooseProduct' });
-          parts.push({ ...common, label: variant.label, variant, units: content.units, vatProfile: variant.exempt ? 'exempt' : 'standard' });
+          parts.push({ ...common, label: variant.productName ? skuVariantName(variant.productName, variant.label) : variant.label, variant, units: content.units, vatProfile: variant.exempt ? 'exempt' : 'standard' });
         }
       }
-      const { shares, net: splitNet } = splitPackagePrice({ price: linePrice(line), contents: items, staffDiscount: line.discount }, rules);
+      const { shares, net: splitNet } = packageShares({
+        price: linePrice(line), staffDiscount: line.discount, parts: items.map((content, index) => ({ content, vatExempt: parts[index].vatProfile === 'exempt' })),
+      }, rules);
       if (splitNet !== net) paymentError('package_review_required', 'Review the discount on the package excluding its voucher value.');
-      const vat = freezePackageVatBases(shares.map((share, index) => ({ ...share, vatExempt: parts[index].vatProfile === 'exempt' })), rules);
-      shares.forEach((share, index) => {
-        parts[index].paidShare = share.paidShare;
-        parts[index].vatBase = vat.contents[index].vatBase;
-      });
+      shares.forEach(({ paidShare, vatBase }, index) => Object.assign(parts[index], { paidShare, vatBase }));
       row.catalogEvidence = [version._id, items];
       if (handover) {
         const given = handover.contents ?? [];
@@ -384,7 +378,9 @@ export async function prepareCommercePayment(
       return { ...entry, packageUnusedPaid: total };
     }));
   funding.push(...(credit?.funding ?? []).map(entry => ({ ...entry, packageUnusedPaid: undefined })));
-  const usedGrants = new Map<Id<'sessionGrants'>, { grant: Doc<'sessionGrants'>; paid: number; goodwill: number; uses: SessionDebit[] }>();
+  /** VAT counted at each use: what a used session is worth, by its row. */
+  const usedVat = new Map<Id<'orderLines'>, number>();
+  const usedGrants = new Map<Id<'sessionGrants'>, { grant: Doc<'sessionGrants'>; paid: number; goodwill: number; usedUnits: number[]; uses: SessionDebit[] }>();
   for (const line of lines) {
     if (!line.coverage) continue;
     const { grantId, attendeeId, useId } = line.coverage;
@@ -393,18 +389,24 @@ export async function prepareCommercePayment(
     const [priorUse] = await paymentRange(ctx, () => ctx.db.query('sessionUses')
       .withIndex('by_activeAppointmentId', q => q.eq('activeAppointmentId', line.appointmentId!)).take(1));
     const grant = usedGrants.get(grantId)?.grant ?? await paymentGet(ctx, grantId);
-    if (!visit || priorUse || !grant || visit.attendeeId !== attendeeId || visit.coverage || grant.ownerId !== attendeeId ||
+    if (!visit || priorUse || !grant || visit.attendeeId !== attendeeId || visit.coverage || !await samePerson(ctx, grant.ownerId, attendeeId) ||
         grant.branchId !== branch!._id || grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant || !grantUsable(grant, now) ||
         !grant.issuedTerms.serviceIds.includes(visit.serviceId) ||
         (grant.issuedTerms.durationMins && !grant.issuedTerms.durationMins.includes(serviceMinutes(visit)))) {
       paymentError('coverage_changed', 'The session is no longer available for this attendee and visit.');
     }
-    const state = usedGrants.get(grantId) ?? { grant, paid: grant.paidUnits, goodwill: grant.goodwillUnits, uses: [] };
+    const state = usedGrants.get(grantId) ?? { grant, paid: grant.paidUnits, goodwill: grant.goodwillUnits, usedUnits: [...grant.usedUnits ?? []], uses: [] };
     const before = { paid: state.paid, goodwill: state.goodwill };
+    // Another till, or another visit on this bill, took the last one.
+    if (before.paid + before.goodwill < 1) paymentError('coverage_changed', 'No session is left for this visit. Take the session off, then take payment.');
     const taken = splitBenefitUse(before, 1);
+    const unit = taken.paid ? nextSessionUnit({ ...grant, usedUnits: state.usedUnits }) : undefined;
+    if (unit) state.usedUnits.push(unit);
+    // By the terms the package was sold under. A goodwill session was never paid for.
+    if (taken.paid && grant.terms.packageVatTiming === 'atUse') usedVat.set(line._id, sessionShare(grant.paidShare, grant.total, unit!));
     state.paid -= taken.paid;
     state.goodwill -= taken.goodwill;
-    state.uses.push({ line, visit, before, after: { paid: state.paid, goodwill: state.goodwill }, bucket: taken.paid ? 'paid' : 'goodwill' });
+    state.uses.push({ line, visit, before, after: { paid: state.paid, goodwill: state.goodwill }, bucket: taken.paid ? 'paid' : 'goodwill', ...(unit ? { unit } : {}) });
     usedGrants.set(grantId, state);
   }
 
@@ -442,7 +444,7 @@ export async function prepareCommercePayment(
       label: line.name, settingsRevision, terms, paidShare: net - deposit,
       vatBase: contents.length
         ? contents.reduce((sum, part) => sum + part.vatBase, 0)
-        : freezeRowVatBase({ kind: isLineVatExempt(line) ? 'exempt' : 'taxable', net }).vatBase,
+        : usedVat.get(line._id) ?? freezeRowVatBase({ kind: isLineVatExempt(line) ? 'exempt' : 'taxable', net }).vatBase,
       chosenVariants: parts.flatMap(part => part.variant ? [{ contentKey: part.contentKey, variantId: part.variant.id }] : []),
       contents, tenderCells: storedCells(allocated.cells, voucherTenders), goodwillDiscounts: goodwill[index], ...blankReturn,
     };
@@ -502,7 +504,7 @@ export function stockReviewMatches(shortages: Shortage[], review: Infer<typeof r
 }
 
 type SessionDebit = { line: Line; visit: Doc<'appointments'>; before: { paid: number; goodwill: number };
-  after: { paid: number; goodwill: number }; bucket: 'paid' | 'goodwill' };
+  after: { paid: number; goodwill: number }; bucket: 'paid' | 'goodwill'; unit?: number };
 type SalePlan = Awaited<ReturnType<typeof prepareCommercePayment>>;
 
 /** The attempt being settled and the stock tick it holds, for the oversell records. */
@@ -545,10 +547,10 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     await markChaseStale(ctx, [voucher.customerId]);
   }
   const coverage = new Map<Id<'orderLines'>, Line['coverage']>();
-  for (const { grant, paid, goodwill, uses } of usedGrants.values()) {
+  for (const { grant, paid, goodwill, usedUnits, uses } of usedGrants.values()) {
     changedOrders.add(grant.orderId);
     reserveWrites(ctx, 1 + uses.length * 3 + (paid + goodwill === 0 ? grant.grantServiceIds.length : 0));
-    await ctx.db.patch(grant._id, { paidUnits: paid, goodwillUnits: goodwill, used: grant.used + uses.length, revision: grant.revision + 1 });
+    await ctx.db.patch(grant._id, { paidUnits: paid, goodwillUnits: goodwill, used: grant.used + uses.length, usedUnits, revision: grant.revision + 1 });
     await markChaseStale(ctx, [grant.ownerId]);
     if (paid + goodwill === 0) {
       for (const id of grant.grantServiceIds) await ctx.db.patch(id, { usable: false });
@@ -556,7 +558,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     for (const use of uses) {
       const useId = await ctx.db.insert('sessionUses', {
         grantId: grant._id, kind: 'use', sourceKey: `sale:${use.line._id}`, createdAt: now, actor,
-        before: use.before, after: use.after, bucket: use.bucket, guestFact: 'Used for a visit',
+        before: use.before, after: use.after, bucket: use.bucket, ...(use.unit ? { unit: use.unit } : {}), guestFact: { key: 'used', args: { service: use.visit.serviceNameSnapshot } },
         lineId: use.line._id, serviceId: use.visit.serviceId, beneficiaryId: grant.ownerId, activeAppointmentId: use.visit._id,
       });
       coverage.set(use.line._id, { ...use.line.coverage!, useId });
@@ -599,7 +601,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
         }
         await ctx.db.patch(grantId, { grantServiceIds });
         await ctx.db.insert('sessionUses', { grantId, kind: 'issue', sourceKey: `issue:${grantId}`, createdAt: now, actor,
-          before: { paid: 0, goodwill: 0 }, after: { paid: part.units, goodwill: 0 }, guestFact: 'Sessions purchased', lineId: line._id });
+          before: { paid: 0, goodwill: 0 }, after: { paid: part.units, goodwill: 0 }, guestFact: { key: 'purchased', args: { name: snapshot.label } }, lineId: line._id });
         record.grantId = grantId;
       } else if (part.benefit?.kind === 'credit') {
         // The payer's primary credit account at the selling branch, opened by their first top-up.

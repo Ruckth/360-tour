@@ -41,6 +41,8 @@ later sales only: a sold voucher keeps its amount and its days. A new resort sta
 - The stored end is midnight *after* the last day. Every screen shows `lastUsableAt` (`convex/shared/commerce/validity`).
 - After that, what is unused on a voucher sold alone is lost. Checkout refuses it at once; a nightly job writes it down.
 - A paused voucher waits, and its last day moves by the days it was paused. So does one held by an open return.
+- While it is paused, its last day is where Resume would put it today. Every screen shows that day, and Extend and Shorten
+  compare with it: Extend can only add days. Past its old last day it is still "Paused", never "Ended", on every screen.
 - "Expired, unused" is a figure of its own in Packages & vouchers: the paid value vouchers lost at their last day, in the
   month of that day. It adds up the ledger's `expire` entries, and the vouchers that have ended and wait for the nightly
   job. Bringing a voucher back changes nothing in it: the money stays counted once, and a second end adds only paid value

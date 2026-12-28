@@ -423,6 +423,12 @@ type RefusalArgs = {
   SESSION_PAUSED: { packageName: string };
   NO_SESSIONS_LEFT: { packageName: string };
   ATTENDEE_MISMATCH: { ownerName: string };
+  SESSION_WRONG_BRANCH: { packageName: string; branchName: string };
+  SESSION_CONFIRM_GUEST: { ownerName: string };
+  PACKAGE_NEEDS_GUEST: object;
+  PACKAGE_NOT_ALLOWED: object;
+  PACKAGE_CHOICE: object;
+  PACKAGE_DISCOUNT: object;
   PAYMENT_IN_PROGRESS: { attemptId: Id<"paymentAttempts">; tillLabel: string; staffName: string };
   PAYMENT_HANDED_OVER: object;
   CHECK_PREVIOUS_PAYMENT: { method: ExternalMethod; amount: Satang; at: number };

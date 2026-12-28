@@ -67,8 +67,6 @@ it("makes a voucher while selling is off, says so, and links to the switch", asy
   expect(document.querySelector('[data-testid="vouchers-selling"]')?.textContent).toBe("Selling is off: Checkout shows no gift vouchers yet. The owner changes this in Checkout rules.");
   expect(document.querySelector('[data-testid="vouchers-selling"] a')?.getAttribute("href")).toBe("/admin/settings?tab=checkoutRules");
   expect(text()).toContain("No vouchers yet.");
-  // Vouchers only: nothing about packages until they can be sold.
-  expect(text()).not.toMatch(/package/i);
   await tap("Add voucher");
   expect(field("Days valid").value).toBe("365");
   await type("Name", "Birthday gift");

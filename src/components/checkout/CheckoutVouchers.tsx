@@ -1,9 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { Search, Ticket, X } from "lucide-react";
-import { lazy, Suspense, useDeferredValue, useId, useState, type FormEvent } from "react";
-import { HowTo } from "@/components/admin/how-to/HowTo";
+import { Search, Ticket } from "lucide-react";
+import { lazy, Suspense, useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,15 +13,14 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { isVoucherAmount, VOUCHER_SALE } from "convex/shared/commerce/vouchers";
 import { amountInput } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
-import { CustomerLabel } from "./CustomerForm";
-import type { CustomerId } from "./types";
+import { GuestPicker, type PickedGuest } from "./GuestPicker";
 import type { Run } from "./useOrderWrites";
 import { withSwapOwner } from "./pay-desk-backend";
 
 const VoucherLookup = lazy(() => import("./VoucherLookup"));
 
 /**
- * Checkout's Packages & gifts tab: sell a gift voucher (an amount on sale, or a custom one), say who it is for, and
+ * The gift vouchers on Checkout's Packages & gifts tab: sell one (an amount on sale, or a custom one), say who it is for, and
  * check what is left on one. The voucher and its code are made when the order is paid.
  */
 export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: Id<"branches">; busy: boolean; run: Run }) {
@@ -33,7 +31,7 @@ export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: I
   const [chosen, setChosen] = useState<Id<"voucherTemplates"> | "custom" | null>(null);
   const [custom, setCustom] = useState("");
   const [name, setName] = useState("");
-  const [guest, setGuest] = useState<{ customerId: CustomerId; name: string } | null>(null);
+  const [guest, setGuest] = useState<PickedGuest | null>(null);
   const [checking, setChecking] = useState(false);
 
   if (sale.status === "pending") return <Spinner label={t("vouchers.loading")} />;
@@ -63,13 +61,10 @@ export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: I
     </button>
   );
   return (
-    <section aria-label={t("kinds.vouchers")} className="grid max-w-3xl gap-4 pt-1">
+    <section aria-label={t("kinds.vouchers")} className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase"><Ticket aria-hidden strokeWidth={1.5} className="size-5 text-gold-text" />{t("kinds.vouchers")}</h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <HowTo page="/admin/checkout" />
-          <Button type="button" variant="outline" className="h-11" onClick={() => setChecking(true)}><Search aria-hidden className="size-4" />{t("vouchers.checkBalance")}</Button>
-        </div>
+        <Button type="button" variant="outline" className="h-11" onClick={() => setChecking(true)}><Search aria-hidden className="size-4" />{t("vouchers.checkBalance")}</Button>
       </div>
       <form onSubmit={(event) => void submit(event)} className="grid gap-4">
         <div className="grid gap-2.5 @min-[34rem]:grid-cols-2 @min-[52rem]:grid-cols-3">
@@ -86,47 +81,12 @@ export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: I
                 <p id={`${id}-rule`} className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>{t("vouchers.amountRule", limits)}</p>
               </div>
             ) : null}
-            <ForWhom name={name} onName={setName} guest={guest} onGuest={setGuest} disabled={busy} />
+            <GuestPicker label={t("vouchers.forNameOptional")} hint={t("vouchers.nameHint")} name={name} onName={setName} guest={guest} onGuest={setGuest} disabled={busy} />
             <Button type="submit" className="h-auto min-h-12 whitespace-normal font-sans tabular-nums" disabled={busy || !amount}>{t("vouchers.addToOrder")}{amount ? ` · ${money(amount)}` : ""}</Button>
           </div>
         ) : null}
       </form>
       {checking ? <Suspense fallback={null}><VoucherLookup branchId={branchId} onClose={() => setChecking(false)} /></Suspense> : null}
     </section>
-  );
-}
-
-/** Who the voucher is for: a guest on file (it then shows in their account), only a name, or nobody (the guest who pays). */
-function ForWhom({ name, onName, guest, onGuest, disabled }: {
-  name: string; onName: (name: string) => void; guest: { customerId: CustomerId; name: string } | null; onGuest: (guest: { customerId: CustomerId; name: string } | null) => void; disabled: boolean;
-}) {
-  const { t } = useCommerceCopy();
-  const id = useId();
-  const search = useDeferredValue(name.trim());
-  const found = useQuery(api.pos.customers.searchCustomers, !guest && search.length >= 2 ? { query: search } : "skip");
-  if (guest) {
-    return (
-      <div className="flex min-h-11 items-center justify-between gap-2 rounded-lg border border-gold/40 bg-gold/5 pl-3">
-        <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{t("vouchers.forName", { name: guest.name })}</span>
-        <Button type="button" size="icon" variant="ghost" className="size-11 shrink-0" disabled={disabled} aria-label={t("vouchers.takeOff")} onClick={() => onGuest(null)}><X aria-hidden className="size-4" /></Button>
-      </div>
-    );
-  }
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={`${id}-name`}>{t("vouchers.forNameOptional")}</Label>
-      <Input id={`${id}-name`} className="h-11" autoComplete="off" maxLength={VOUCHER_SALE.nameMax} disabled={disabled} value={name} onChange={(event) => onName(event.target.value)} aria-describedby={`${id}-hint`} />
-      <p id={`${id}-hint`} className="text-xs text-muted-foreground">{t("vouchers.nameHint")}</p>
-      {found?.length ? (
-        <ul className="grid gap-1" aria-label={t("vouchers.forNameOptional")}>
-          {found.slice(0, 5).map((customer) => (
-            <li key={customer._id}>
-              <button type="button" disabled={disabled} aria-label={t("vouchers.chooseGuest", { name: customer.name })} onClick={() => { onGuest({ customerId: customer._id, name: customer.name }); onName(""); }}
-                className="min-h-11 w-full rounded-lg px-3 py-2 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"><CustomerLabel customer={customer} /></button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
   );
 }

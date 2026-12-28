@@ -1,7 +1,7 @@
 import { scheduleOrderCommission } from '../../services/model';
 import { assertNoActivePayment } from './paymentAttempt';
 import { assertHandoverEditable } from './handoverCustody';
-import { assertExistingMoneyFlow } from './returnGuards';
+import { assertExistingMoneyFlow, assertNoSessionPaid } from './returnGuards';
 import type { Infer } from 'convex/values';
 import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
@@ -14,15 +14,16 @@ import { syncAffiliateCredit } from '../../marketing/model';
 import { appendBookingHistory } from '../../bookings/model';
 import { syncOrderCouponRedemption } from '../../marketing/model';
 import { orderLineLinks } from './lineLinks';
+import { readOrderProjection } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { assertRetailQuantity, requireRetailBranch, retailError } from './retailStock';
 import { readOrderStockDemand } from './stockDemand';
-import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, retailRangeDiscountAllowed, roundMoney } from '../../shared/orderMath';
+import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, lineAfterStaffDiscount, retailRangeDiscountAllowed, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
 import { markOrderValueStale } from './customerValueQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
 import { type StaffActor } from '../../auth/model';
-import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
+import { ATTACHED_PRICE, assertNoPackages, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 import { requireSource } from './customerScope';
 import { orderAllows } from './orderStates';
@@ -33,8 +34,20 @@ import { isSellerLine } from '../../shared/staffPay/lines';
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
 /** A gift voucher sells at its full value, one a row. */
 const VOUCHER_FIXED = 'A gift voucher has no discount or quantity. Remove it and add the amount you want, or add another one.';
+/** A row a package session pays for costs nothing: take the session off to charge it. */
+const SESSION_FIXED = 'A package session pays for this visit. Take the session off the row first.';
 const valueFixed = (line: Pick<Line, 'topUp'>) => line.topUp ? TOP_UP_FIXED : VOUCHER_FIXED;
 
+
+/** The gift voucher in a package is money: a discount or another price comes off its sessions and products only (shared/commerce splitPackagePrice). */
+async function assertPackagePrice(ctx: MutationCtx, line: Line) {
+	if (line.kind !== 'package' || !line.packageVersionId) return;
+	const version = await ctx.db.get(line.packageVersionId);
+	const inside = (version?.contents ?? []).reduce((sum, content) => sum + (content.kind === 'voucher' ? content.faceValue : 0), 0);
+	if (!inside) return;
+	if (line.discount?.type === 'percent') refuse('PACKAGE_DISCOUNT', 'Give this package an amount off instead of a percent. The gift voucher inside keeps its full value.');
+	if (lineAfterStaffDiscount(line) < inside) refuse('PACKAGE_DISCOUNT', 'This price is less than the gift voucher inside, which keeps its full value.');
+}
 
 export function assertRetailRangeAdjustment(line: Line, adjustment: 'discount' | 'price') {
 	if (adjustment === 'discount' && !retailRangeDiscountAllowed(line)) {
@@ -77,6 +90,7 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			if (!property || property.status !== 'active') throw new ConvexError('This villa is not available');
 			if (property.rangedPrice) throw new ConvexError('Create a stay booking to review the nightly range and collect its deposit.');
 			assertBaht(property.currency, property.name);
+			await assertNoPackages(ctx, order._id);
 			line = { kind: 'room', propertyId: property._id, name: property.name, detail: 'per night', unitPrice: property.pricePerNight, currency: CURRENCY, qty: 1 };
 		} else if (item.kind === 'stay_addon') {
 			const addOn = await ctx.db.get(item.stayAddOnId);
@@ -215,6 +229,7 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 		if (line.fee && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(FEE_FIXED);
 		if (line.kind === 'voucher' && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(valueFixed(line));
 		if (line.membershipPlanId && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(MEMBERSHIP_FIXED);
+		if (line.coverage && args.discount) throw new ConvexError(SESSION_FIXED);
 		const patch: Partial<Line> = {};
 		if (args.staffId !== undefined) {
 			if (line.kind !== 'service') throw new ConvexError('Only service rows take a therapist here');
@@ -270,6 +285,7 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 			if (line.kind === 'booking' && args.discount) throw new ConvexError(ATTACHED_PRICE);
 			if (args.discount) assertDiscount(args.discount);
 			patch.discount = args.discount && args.discount.value > 0 ? args.discount : undefined;
+			await assertPackagePrice(ctx, { ...line, ...patch });
 		}
 		if (args.discount !== undefined || args.qtyChange !== undefined) await assertCashierDiscount(ctx, admin, { ...line, ...patch });
 		await ctx.db.patch(line._id, patch);
@@ -286,6 +302,7 @@ export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typ
     assertRetailRangeAdjustment(line, 'price');
 		if (line.kind === 'voucher') throw new ConvexError(valueFixed(line));
 		if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
+		if (line.coverage) throw new ConvexError(SESSION_FIXED);
 		await assertHandoverEditable(ctx, order, line);
 		if (line.kind === 'booking' && args.price !== null) throw new ConvexError(ATTACHED_PRICE);
 		if (line.fee && args.price !== null) throw new ConvexError(FEE_FIXED);
@@ -298,6 +315,7 @@ export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typ
 			await ctx.db.patch(line._id, { priceOverride: undefined });
 		} else {
 			note = assertPriceOverride(args.price, args.note);
+			await assertPackagePrice(ctx, { ...line, priceOverride: { ...line.priceOverride!, price: roundMoney(args.price) } });
 			await ctx.db.patch(line._id, { priceOverride: { price: roundMoney(args.price), note, by: admin.email, at: Date.now() } });
 		}
 		await ctx.db.insert('orderAudit', {
@@ -334,10 +352,11 @@ export async function executeUpdateSourceLine(ctx: MutationCtx, args: Infer<type
 			assertBaht(appointment.currency, 'This appointment');
 			fresh = await appointmentLine(ctx, appointment);
 		}
+		// The visit changed, so whether the package covers it is asked again: the row costs its price until then.
 		if (fresh.unitPrice !== line.unitPrice) await requireCashierAction(ctx, admin, 'customPrice');
 		await assertCashierDiscount(ctx, admin, { ...line, ...fresh });
 		// A deposit that is gone (e.g. a refunded online payment) is cleared, not kept from the old row.
-		await ctx.db.patch(line._id, { ...fresh, deposit: fresh.deposit });
+		await ctx.db.patch(line._id, { ...fresh, deposit: fresh.deposit, coverage: undefined });
 		await ctx.db.insert('orderAudit', { orderId: order._id, lineId: line._id, at, actor: admin.email, kind: 'source_updated', fromPrice: line.unitPrice, toPrice: fresh.unitPrice, note: fresh.detail });
 		await refreshOrder(ctx, order._id);
 		return { result: 'updated' as const };
@@ -352,6 +371,7 @@ export async function executeVoidOrder(ctx: MutationCtx, args: Infer<typeof void
 		if (!order || !canReadCheckoutOrder(admin, order)) throw new ConvexError('Order not found');
 		assertNoActivePayment(order);
 		if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order can be voided');
+		assertNoSessionPaid(await readOrderProjection(ctx, () => orderLines(ctx, order._id)));
 		await assertExistingMoneyFlow(ctx, order);
 		await assertNoPosRefunds(ctx, order._id);
 		const now = Date.now();

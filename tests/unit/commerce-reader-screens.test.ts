@@ -139,6 +139,21 @@ describe("commerce receipt", () => {
     expect(text()).toContain("เงินมัดจำส่วนเกินในใบเสร็จมัดจำเดิม · ฿100");
   });
 
+  it("says each part's own last day where a package's sessions end before the voucher in it", async () => {
+    const line = commerceReceipt.lines.find((row) => row.kind === "package")!;
+    const voucher = commerceReceipt.commerce!.issuedBenefits.find((benefit) => benefit.lineId === line._id && "codeMask" in benefit)!;
+    const later: typeof commerceReceipt = {
+      ...commerceReceipt,
+      commerce: { ...commerceReceipt.commerce!, issuedBenefits: commerceReceipt.commerce!.issuedBenefits.map((benefit) => benefit === voucher ? { ...benefit, issuedExpiresAt: benefit.issuedExpiresAt + 10 * 86_400_000 } : benefit) },
+    };
+    await receipt(darkReading(() => later));
+    const gold = rowOf("Gold Wellness")!;
+    const part = (name: string) => [...gold.querySelectorAll("li")].find((li) => li.textContent?.includes(name))!.textContent;
+    expect(part("5 × Thai massage 60")).toContain("Valid through 28 Apr 2027");
+    expect(part("voucher value")).toContain("Valid through 8 May 2027");
+    expect(gold.textContent!.match(/Valid through/g)).toHaveLength(2);
+  });
+
   // Astra and Sol r3: getOrder puts a voucher that never expires in `unlimitedIssuedBenefits` (D20).
   it("reads a voucher with no expiry like any other: its mask on paper and in shared text, and its own History", async () => {
     const line = commerceReceipt.lines.find((row) => row.kind === "voucher")!;
@@ -656,7 +671,7 @@ describe("Edit · History", () => {
     return backend;
   }
 
-  it("opens from a receipt row with Edit switched off, and Show guest hides staff", async () => {
+  it("opens from a receipt row, and Show guest hides staff", async () => {
     await receipt(dark());
     const trigger = document.querySelector<HTMLElement>('button[aria-label="Edit · History: Gold Wellness · 5 × Thai massage 60 or Hot stone 60"]')!;
     await act(async () => trigger.click());
@@ -667,8 +682,8 @@ describe("Edit · History", () => {
     expect(sheet.textContent).toContain("3 → 4 sessions · 3 paid + 1 goodwill");
     expect(sheet.querySelectorAll('[data-testid="history-staff"]').length).toBe(4);
     expect(sheet.textContent).toContain("By Ploy · Health pause or extension");
-    const edit = [...sheet.querySelectorAll("button")].find((el) => el.textContent === "Edit")!;
-    expect(edit.disabled).toBe(true);
+    // A package's changes stand above its history, so there is no switched-off Edit.
+    expect([...sheet.querySelectorAll("button")].some((el) => el.textContent === "Edit")).toBe(false);
     const guest = [...sheet.querySelectorAll("button")].find((el) => el.textContent === "Show guest")!;
     await act(async () => guest.click());
     await settle();

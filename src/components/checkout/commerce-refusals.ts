@@ -40,6 +40,12 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   SESSION_PAUSED: "sessionPaused",
   NO_SESSIONS_LEFT: "noSessionsLeft",
   ATTENDEE_MISMATCH: "attendeeMismatch",
+  SESSION_WRONG_BRANCH: "sessionWrongBranch",
+  SESSION_CONFIRM_GUEST: "sessionConfirmGuest",
+  PACKAGE_NEEDS_GUEST: "packageNeedsGuest",
+  PACKAGE_NOT_ALLOWED: "packageNotAllowed",
+  PACKAGE_CHOICE: "packageChoice",
+  PACKAGE_DISCOUNT: "packageDiscount",
   PAYMENT_IN_PROGRESS: "paymentInProgress",
   PAYMENT_HANDED_OVER: "paymentHandedOver",
   CHECK_PREVIOUS_PAYMENT: "checkPreviousPayment",
@@ -123,6 +129,9 @@ export function refusalText(refusal: CommerceRefusal, { t, money, date }: Commer
     case "SESSION_PAUSED":
     case "NO_SESSIONS_LEFT":
       return t(key, { name: refusal.packageName });
+    case "SESSION_WRONG_BRANCH":
+      return t(key, { name: refusal.packageName, branch: refusal.branchName });
+    case "SESSION_CONFIRM_GUEST":
     case "ATTENDEE_MISMATCH":
       return t(key, { name: refusal.ownerName });
     case "PAYMENT_IN_PROGRESS":

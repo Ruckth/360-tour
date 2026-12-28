@@ -27,6 +27,10 @@ export const paperLine = v.object({
 	vatProfile,
 	/** The part of `amount` this paper covers that VAT is worked out from (included in it). */
 	vatBase: v.number(),
+	/** Money paid earlier inside a package for this visit, VAT included, whose VAT counts now. No part of what is paid here. */
+	prepaid: v.optional(v.number()),
+	/** A package sold with sessions whose VAT counts with each visit. */
+	vatLater: v.optional(v.literal(true)),
 });
 /** `total` = vatBase + exempt, both with VAT included; `vat` is the VAT inside vatBase. */
 export const paperTotals = v.object({ total: v.number(), vatBase: v.number(), exempt: v.number(), vat: v.number() });

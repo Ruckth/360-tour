@@ -176,6 +176,8 @@ export const commerceTables = {
     paidUnits: v.number(),
     goodwillUnits: v.number(),
     returnedUnits: v.number(),
+    /** The sessions used now, by their number in the package (1 to `total`). Goodwill has none. */
+    usedUnits: v.optional(v.array(v.number())),
     paidShare: v.number(),
     expiresAt: v.number(),
     pause: v.optional(benefitPause),
@@ -184,6 +186,8 @@ export const commerceTables = {
     terms: commerceTerms,
     grantServiceIds: v.array(v.id('grantServices')),
     pendingReturnId: v.optional(v.id('orderReturns')),
+    /** When its sessions last went to another guest. From then on the sale can't be voided, and a refund needs the holder's yes. */
+    passedOnAt: v.optional(v.number()),
     revision: v.number(),
   })
     // A customer's packages, latest expiry first (the profile's Packages & vouchers and timeline).
@@ -202,6 +206,8 @@ export const commerceTables = {
     lineId: v.optional(v.id('orderLines')),
     serviceId: v.optional(v.id('services')),
     bucket: v.optional(benefitBucket),
+    /** A paid use: which session of the package it was, for what it is worth (shared/commerce/returns nextSessionUnit). */
+    unit: v.optional(v.number()),
     beneficiaryId: v.optional(v.id('customers')),
     activeAppointmentId: v.optional(v.id('appointments')),
     restoresUseId: v.optional(v.id('sessionUses')),

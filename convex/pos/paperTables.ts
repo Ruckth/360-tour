@@ -58,7 +58,7 @@ export const paperJob = v.union(
   /** `rows` not set: read from what the return (`returnId`) recorded for each row. `refundId`: the record this event is, so it isn't counted twice. */
   v.object({
     kind: v.literal('orderRefund'), orderId: v.id('orders'), key: v.string(), refundId: v.optional(v.id('orderRefunds')), returnId: v.optional(v.id('orderReturns')), returned: v.boolean(),
-    rows: v.optional(v.array(v.object({ key: v.string(), amount: v.number() }))), tenders: v.array(paperTender), at: v.number(), ...fix,
+    rows: v.optional(v.array(v.object({ key: v.string(), amount: v.number(), vatBase: v.optional(v.number()) }))), tenders: v.array(paperTender), at: v.number(), ...fix,
   }),
   v.object({ kind: v.literal('visitPayment'), paymentId: v.id('appointmentPayments') }), v.object({ kind: v.literal('visitRefund'), refundId: v.id('appointmentRefunds') }),
   v.object({ kind: v.literal('stayPayment'), paymentId: v.id('bookingPayments') }), v.object({ kind: v.literal('stayRefund'), refundId: v.id('bookingRefunds') }),

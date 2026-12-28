@@ -15,7 +15,7 @@ import { reportsOn } from './reports.test-support';
  * Random ledgers written straight into the tables, in every shape the schema allows and code can write: both VAT
  * versions, ranged products and their pick-ups, voucher tenders and refunds, returns paid out on other days, corrected
  * tenders and days, pending refunds, stay money on bills, money in another currency, voided bills; delivered visits paid
- * before, on or after the day, by a package, taken off it and paid again, with every kind of cost; fees; merged customers. Then one watched
+ * before, on or after the day, by a package, taken off it and paid again, with every kind of cost; bills with a visit a package pays for; fees; merged customers. Then one watched
  * field of one row is changed or a row deleted, again and again: the stored rows must follow every one of them.
  */
 const FIRST = '2026-10-05', LAST = 80;
@@ -38,7 +38,7 @@ async function names(ctx: MutationCtx, stubs: Map<string, string>) {
   return {
     services, schedules, customers, campaigns, coupons, links, properties: [await add('properties', { slug: 'a', name: 'A' }), await add('properties', { slug: 'b', name: 'B' })],
     staff: [await add('staff', { name: 'One' }), await add('staff', { name: 'Two' })],
-    voucher: await add('vouchers', {}), plan: await add('membershipPlans', { name: 'Gold' }), chat: await add('conversations', {}), returned: await add('orderReturns', {}), service: services[0]!,
+    voucher: await add('vouchers', {}), plan: await add('membershipPlans', { name: 'Gold' }), chat: await add('conversations', {}), returned: await add('orderReturns', {}), session: await add('sessionGrants', { ownerId: customers[0] }), service: services[0]!,
   };
 }
 type Names = Awaited<ReturnType<typeof names>> & { stubs: Map<string, string>; /** Visits that led to a stay; one can lead to two. */ shared: { id: Id<'marketingSessions'>; startedAt: number }[]; /** What a package visit is made from, which nothing changes once it is sold or used. */ fixed: Set<string> };
@@ -73,10 +73,10 @@ async function delivery(ctx: MutationCtx, r: Random, n: Names) {
     const orderId = await add('orders', { status: 'paid', currency, total: share + water, orderNumber: 1, paidAt: bought, createdAt: bought, updatedAt: bought });
     await add('orderPayments', { orderId, method: 'cash', amount: share + water, createdAt: bought });
     const line = async (kind: string, amount: number, more: Record<string, unknown> = {}) => { const id = await add('orderLines', { orderId, kind, name: kind, unitPrice: amount, qty: 1, currency, sellerId: n.staff[0], saleSnapshot: snapshotOf({ ...shares(amount), ...more }) }); n.fixed.add(id); return id; };
-    const lineId = await line('package', share, { contents }), grantId = await add('sessionGrants', { orderId, lineId, contentKey: 'sessions', ownerId: person ?? n.customers[0] });
+    const lineId = await line('package', share, { contents, vatBase: contents.reduce((sum, part) => sum + part.vatBase, 0) }), grantId = await add('sessionGrants', { orderId, lineId, contentKey: 'sessions', ownerId: person ?? n.customers[0] });
     await line('extra', water);
     const id = await visit({ attendeeId: person ?? n.customers[0], reportCustomerId: undefined });
-    const redeem = (at: number) => { const before = int(1, units), goodwill = chance(0.15); return add('sessionUses', { grantId, kind: 'use', bucket: goodwill ? 'goodwill' : 'paid', createdAt: at, before: { paid: before, goodwill: 1 }, after: { paid: goodwill ? before : before - 1, goodwill: goodwill ? 0 : 1 } }); };
+    const redeem = (at: number) => { const before = int(1, units), goodwill = chance(0.15); return add('sessionUses', { grantId, kind: 'use', ...(goodwill ? { bucket: 'goodwill' } : { bucket: 'paid', unit: units - before + 1 }), createdAt: at, before: { paid: before, goodwill: 1 }, after: { paid: goodwill ? before : before - 1, goodwill: goodwill ? 0 : 1 } }); };
     let at = time(int(Math.max(0, day - 3), LAST)), useId = await redeem(at), taken = 0;
     for (; taken < 2 && chance(0.4); taken++) {
       const visitOrder = await add('orders', { status: 'paid', currency, total: 0, paidAt: at, createdAt: at, updatedAt: at }), visitLine = await add('orderLines', { orderId: visitOrder, kind: 'appointment', appointmentId: id, unitPrice: 0, qty: 1, currency });
@@ -176,6 +176,8 @@ async function sale(ctx: MutationCtx, r: Random, n: Names) {
     const lineId = await add('orderLines', { orderId, kind: type, name: `Item ${int(1, 99)}`, unitPrice: price, catalogUnitPrice: price, qty, currency, createdAt: at,
       ...(vatVersion || chance(0.5) ? { saleSnapshot: snapshot } : {}), ...(chance(0.3) ? { discount: { type: 'percent', value: int(1, 5000) } } : {}), ...(chance(0.2) ? { couponDiscount: int(1, 100) } : {}), ...(chance(0.1) ? { 'priceOverride.price': int(1, price) } : {}), ...(type === 'extra' && chance(0.4) ? { membershipPlanId: n.plan } : {}), ...(chance(0.05) ? { appointmentId: n.stubs.get('appointments') } : {}), ...(chance(0.2) ? { 'memberDiscount.percent': int(1, 100) } : {}),
       ...(ranged ? { 'retailRange.quantity': qty, ...(sourceLineId ? { 'retailRange.sourceLineId': sourceLineId } : {}) } : {}), ...(chance(0.2) ? { deposit: int(0, price) } : {}),
+      // Now and then a package paid earlier for the visit on the row: its VAT is then worked out by itself.
+      ...(type === 'service' && price % 3 === 0 ? { coverage: { grantId: n.session, attendeeId: n.customers[0], priceBefore: price } } : {}),
       ...(type === 'service' && chance(0.4) ? { staffId: n.staff[0] } : {}), ...(type !== 'service' && chance(0.4) ? { sellerId: n.staff[1] } : {}) });
     lines.push((await ctx.db.get(lineId))!);
   }

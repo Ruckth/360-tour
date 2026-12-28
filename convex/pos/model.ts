@@ -1,9 +1,9 @@
 // POS model interface. Implementations stay private; endpoints are never re-exported.
 export { orderLineLinks, sourceLineLinks, activeSourceLink } from './private/lineLinks';
-export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, openOrderCharging } from './private/orderLinks';
+export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, isOpenOrder, openOrderCharging } from './private/orderLinks';
 export { assertDeskStayReleased } from './private/deskStays';
 export { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
-export { receiptPaidBy } from './private/orderLifecycle';
+export { draftExemptVariants, readOrderProjection, receiptPaidBy, type DraftVat, type PackageVat } from './private/orderLifecycle';
 // W1b-1: one payment claim per bill (a leaf). Admission and finishPaidOrder stay POS-private: exporting
 // them here would make import cycles through bookings and services; POS endpoints import them directly.
 export { assertExistingMoneyFlow } from './private/returnGuards';
@@ -25,7 +25,7 @@ export { issueReferralCredit, revokeReferralCredit } from './private/referralCre
 export { guestOwnerIds, linkedGuest } from './private/guestSession';
 export { activeMemberships } from './private/membershipStanding';
 // One customer with every profile merged into them, for records that keep the id they were written with.
-export { CUSTOMER_ID_LIMIT, customerIdSet, customerProfiles } from './private/customerIds';
+export { CUSTOMER_ID_LIMIT, customerIdSet, customerProfiles, samePerson } from './private/customerIds';
 export { billsOwedBy } from './private/billOwners';
 export { unlinkTag } from './private/customerTagModel';
 export { usableGrants, usableSessions } from './private/usableSessions';

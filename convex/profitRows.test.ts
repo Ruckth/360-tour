@@ -32,7 +32,7 @@ const paidInstead = (t: Test, customerId: Id<'customers'>, { end, givenBack, pai
   const part = Object.fromEntries(Object.entries({ contentKey: 'massage', units: 1, paidShare: 10_700, vatBase: 10_700, vatProfile: 'standard' }).map(([key, value]) => [`saleSnapshot.contents[].${key}`, value]));
   const lineId = await insertRow(ctx, 'orderLines', { orderId: sold, kind: 'package', currency: 'THB', unitPrice: 10_700, qty: 1, 'saleSnapshot.paidShare': 10_700, 'saleSnapshot.vatBase': 10_700, ...part });
   const grantId = await insertRow(ctx, 'sessionGrants', { orderId: sold, lineId, contentKey: 'massage', ownerId: customerId });
-  const useId = await insertRow(ctx, 'sessionUses', { kind: 'use', bucket: 'paid', grantId, before: { paid: 1, goodwill: 0 }, after: { paid: 0, goodwill: 0 }, createdAt: Math.min(end, givenBack) - 7_200_000 });
+  const useId = await insertRow(ctx, 'sessionUses', { kind: 'use', bucket: 'paid', unit: 1, grantId, before: { paid: 1, goodwill: 0 }, after: { paid: 0, goodwill: 0 }, createdAt: Math.min(end, givenBack) - 7_200_000 });
   const appointmentId = await visit(ctx, end, { attendeeId: customerId, restoredCoverageAt: givenBack, paidAt });
   await insertRow(ctx, 'orderLines', { orderId: used, kind: 'appointment', appointmentId, currency: 'THB', unitPrice: 0, qty: 1 });
   await insertRow(ctx, 'orderReturns', { orderId: used, status: 'completed', completedAt: givenBack, 'visitReturns[].appointmentId': appointmentId, 'visitReturns[].restore.useId': useId });

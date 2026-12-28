@@ -3,6 +3,7 @@ import type { QueryCtx } from '../../_generated/server';
 import { readRangeWithinBudget, readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { lineNet, lineVatBase } from '../../shared/orderMath';
 import type { ReportDoc } from '../../shared/reportSources';
+import { prepaidVatBase } from '../../shared/tenderProjection';
 import { serviceReceiptShares } from '../../shared/serviceVat';
 
 export function profitReceiptReader(ctx: QueryCtx) {
@@ -21,7 +22,7 @@ export function profitReceiptReader(ctx: QueryCtx) {
         ctx,
         ctx.db.query('orderLines').withIndex('by_orderId', (q) => q.eq('orderId', line.orderId)),
       );
-      const shares = serviceReceiptShares(rows.map((row) => row.saleSnapshot?.vatBase ?? lineVatBase(row)));
+      const shares = serviceReceiptShares(rows.map((row) => prepaidVatBase(row) ? 0 : row.saleSnapshot?.vatBase ?? lineVatBase(row)));
       table = new Map(rows.map((row, index) => [row._id, shares[index]]));
       cache.set(line.orderId, table);
     }

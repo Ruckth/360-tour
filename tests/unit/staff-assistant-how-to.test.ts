@@ -21,7 +21,7 @@ describe("the tool", () => {
     const description = JSON.stringify(howToFor(owner)!.def.function.parameters);
     expect(description).toContain("stock.write_off (balances): broken, lost or expired items");
     for (const { use } of guides) expect(description).toContain(JSON.stringify(`): ${use}`).slice(1, -1));
-    expect(values(person("cashier"))).toEqual(["checkout.sell_voucher", "none"]);
+    expect(values(person("cashier"))).toEqual(["checkout.sell_voucher", "checkout.sell_package", "none"]);
     expect(values(person("cashier"), "page")).toEqual(["checkout", "guest-transfers"]);
     expect(values(person("manager"), "page")).not.toContain("team");
     expect(values(person(null), "page")).toBeUndefined();

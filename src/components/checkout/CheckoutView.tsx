@@ -31,7 +31,7 @@ import { useWaitingTaps, waitingBill } from "./waiting-items";
 import { useCommerceCopy } from "./commerce-copy";
 import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
 
-const CheckoutVouchers = lazy(() => import("./CheckoutVouchers"));
+const CheckoutGifts = lazy(() => import("./CheckoutGifts"));
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
 
 /**
@@ -311,7 +311,7 @@ function CheckoutContent({
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
         {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts branches={commerceAccess.branches} onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined}
-          gifts={retailLabels && commerceAccess?.canSell.vouchers ? { label: retailLabels.gifts, content: <Suspense fallback={<Spinner label={retailLabels.gifts} />}><CheckoutVouchers branchId={preferredRetailBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+          gifts={retailLabels && commerceAccess && (commerceAccess.canSell.vouchers || commerceAccess.canSell.sessionPackages || commerceAccess.canSell.mixedPackages) ? { label: retailLabels.gifts, content: <Suspense fallback={<Spinner label={retailLabels.gifts} />}><CheckoutGifts canSell={commerceAccess.canSell} branchId={preferredRetailBranchId} guest={orderId ? view?.customer?.name ?? null : payerPreview?.name ?? null} order={view?.order ?? null} busy={busy || paymentSubmitting || payerLoading || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside

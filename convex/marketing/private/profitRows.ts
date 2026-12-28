@@ -3,6 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { ReadBudgetExceeded, readBudget, readRangeWithinBudget } from '../../lib/readBudget';
 import { lineNet, lineVatBase } from '../../shared/orderMath';
+import { prepaidVatBase } from '../../shared/tenderProjection';
 import type { StoredProfitLine } from '../../shared/profitability';
 import { refuse } from '../../shared/refuse';
 import type { ReportDoc } from '../../shared/reportSources';
@@ -114,7 +115,7 @@ export const isPaidDelivery = ({ kind, visit }: StoredProfitLine) => kind === 'S
 /** Cancellation and no-show fees on a bill, and what was given back of them. Separate from delivered visits, also when both are on one bill. */
 export function feeLines(bill: ReportDoc<'orders'>, paidOn: string, lines: readonly ReportDoc<'orderLines'>[], refunds: readonly ReportDoc<'orderRefunds'>[]): ProfitRow[] {
   if (bill.currency !== 'THB' || !lines.some(line => line.fee)) return [];
-  const taxes = serviceReceiptShares(lines.map(line => line.saleSnapshot?.vatBase ?? lineVatBase(line)));
+  const taxes = serviceReceiptShares(lines.map(line => prepaidVatBase(line) ? 0 : line.saleSnapshot?.vatBase ?? lineVatBase(line)));
   return lines.flatMap((line, index) => {
     if (!line.fee) return [];
     const gross = line.saleSnapshot?.paidShare ?? lineNet(line), tax = taxes[index]!, net = (value: number) => revenueRemaining(value, gross, tax);

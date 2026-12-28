@@ -62,7 +62,8 @@
       "sessionPackages": "회차 패키지",
       "mixedPackages": "혼합 패키지",
       "credit": "선불 크레딧",
-      "memberships": "멤버십"
+      "memberships": "멤버십",
+      "packages": "패키지"
     },
     "switches": {
       "off": "끄기",
@@ -210,7 +211,26 @@
       "contentsVoucher": "상품권 금액 {amount}",
       "passOnWarning": "잘못된 방문 기록을 먼저 수정하세요. 양도 후에는 사용한 방문을 되돌릴 수 없습니다.",
       "upcomingVisits": "이 회차를 사용하는 예약 방문",
-      "goodwillFirst": "무료 회차가 먼저 사용되며 환불되지 않습니다."
+      "goodwillFirst": "무료 회차가 먼저 사용되며 환불되지 않습니다.",
+      "loading": "패키지를 불러오는 중…",
+      "loadFailed": "패키지를 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+      "unavailable": "이 패키지는 여기서 열 수 없습니다.",
+      "noneOnSale": "아직 판매 중인 패키지가 없습니다.",
+      "left": "{count}회 남음",
+      "minutes": "{count}분",
+      "passedOn": "{date} 양도됨",
+      "endedKept": "미사용 회차의 금액은 남아 있습니다. 매니저가 환불하거나 기간을 연장할 수 있습니다.",
+      "endedLost": "미사용 회차는 패키지와 함께 종료되었습니다. 매니저가 무료 회차로 되돌릴 수 있습니다.",
+      "backAsGoodwill": "미사용 {count}회는 무료 회차로 돌아옵니다. 현금으로 환불할 수 없습니다.",
+      "sessions": "회차",
+      "passOnMoves": "미사용 {count}회를 모두 옮깁니다. 마지막 날은 그대로입니다.",
+      "passOnAlso": "같은 패키지의 {service} {count}회도 함께 옮깁니다.",
+      "voucherStays": "이 패키지의 상품권은 코드를 가진 분에게 남습니다.",
+      "passOnTo": "새 고객",
+      "whoFor": "누가 회차를 사용하나요?",
+      "guestHint": "이름, 전화번호 또는 이메일을 입력한 뒤 고객을 선택하세요.",
+      "servicesKept": "계속 사용할 수 있는 서비스",
+      "paysVisit": "{name}(으)로 결제"
     },
     "pay": {
       "cash": "현금",
@@ -499,7 +519,10 @@
       "givenAt": "실제로 돌려준 시각",
       "approveRestore": "승인 · 회차 복원",
       "sessionsStopped": "{count, plural, other {#회 중지됨}}",
-      "completedNotice": "반품 완료 · 환불이 기록되었습니다."
+      "completedNotice": "반품 완료 · 환불이 기록되었습니다.",
+      "consentFrom": "회차는 이제 {name} 님의 것입니다. 어떻게 동의했나요?",
+      "consentFromUnnamed": "회차는 이제 다른 고객의 것입니다. 어떻게 동의했나요?",
+      "agreed": "{name} 님 동의: {how}"
     },
     "roomBill": {
       "postToRoomPrice": "{room}호 객실로 청구 · {price}",
@@ -572,7 +595,8 @@
       "goodwillAmount": "무료분 금액",
       "agreement": "고객 동의 방법",
       "back": "뒤로",
-      "failed": "저장되지 않았습니다. 다시 시도하세요."
+      "failed": "저장되지 않았습니다. 다시 시도하세요.",
+      "goodwillSessions": "무료 회차 추가"
     },
     "history": {
       "title": "내역",
@@ -728,13 +752,21 @@
       "keyConflict": "이미 다른 내용으로 전송되었습니다. 처음부터 다시 시작하세요.",
       "receiptTooOld": "이전 날짜의 영수증은 매니저만 열 수 있습니다.",
       "voucherReplaced": "상품권 {code}에 새 코드가 발급되었습니다. 고객에게 최신 전표를 요청하세요.",
-      "voucherTries": "잘못된 코드를 너무 많이 입력했습니다. 1분 후 다시 시도하세요."
+      "voucherTries": "잘못된 코드를 너무 많이 입력했습니다. 1분 후 다시 시도하세요.",
+      "sessionWrongBranch": "{name}은(는) {branch}에서만 사용할 수 있습니다.",
+      "sessionConfirmGuest": "이 방문에는 고객이 지정되지 않았습니다. {name} 님의 방문인가요?",
+      "packageNeedsGuest": "먼저 계산서에 고객을 추가하세요. 회차는 그 고객의 것이 됩니다.",
+      "packageNotAllowed": "숙박은 별도 계산서로 결제하세요. 패키지나 회차와 한 계산서에 넣을 수 없습니다.",
+      "packageChoice": "패키지의 각 선택 항목마다 상품을 고르세요.",
+      "packageDiscount": "패키지의 상품권은 전액이 유지됩니다. 할인을 줄이고 바트로 입력하세요."
     },
     "receipt": {
       "voucherTender": "상품권 {code}",
       "goodwill": "무료 크레딧",
       "sessionUsed": "1회 사용 · 정가 {price}",
       "notTaxInvoice": "상품권 판매 · 세금계산서 아님",
+      "vatWithVisits": "회차의 VAT는 방문할 때마다 계산됩니다",
+      "vatNotKnown": "아직 알 수 없음",
       "payment": "결제",
       "attempt": {
         "collecting": "진행 중",
@@ -790,7 +822,8 @@
         "updateSettings": "결제 규칙 변경"
       },
       "newLastDay": "새 마지막 날: {date}",
-      "goodwill": "무료분: {amount}"
+      "goodwill": "무료분: {amount}",
+      "goodwillSessions": "무료: {count}회"
     },
     "rules": {
       "ownerOnly": "오너 전용",
@@ -881,7 +914,8 @@
         "label": "패키지 부가세",
         "sale": "판매 시",
         "use": "사용할 때마다",
-        "hint": "패키지의 회차와 상품에 대한 부가세가 언제 발생하는지 정합니다. 상품권 가치는 사용할 때 과세됩니다.",
+        "hint": "패키지 회차에 대한 부가세가 언제 발생하는지 정합니다. 상품은 판매 시, 상품권 가치는 사용할 때 과세됩니다.",
+        "useNote": "선택하기 전에 회계사에게 확인하세요.",
         "affects": "세금계산서와 부가세 신고"
       },
       "points": {

@@ -9,6 +9,7 @@ import { stayDates } from '../../shared/dates';
 import { orderTotals } from '../../shared/orderMath';
 import { ReadBudgetExceeded, readBudget } from '../../lib/readBudget';
 import { assertCatalogueCollection } from './catalogueCollection';
+import { keptProfile } from './customerIds';
 import { assertCustomerReviewed } from './customerModel';
 import { ATTACHED_PRICE, assertOrderStayAddOnsAllowed, isSourceRow, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { assertNoPendingApprovals } from './staffApprovalState';
@@ -110,7 +111,8 @@ export async function checkPaymentCart(
     if (line.bookingId) stays.push((await booking(line.bookingId))!);
     if (line.appointmentId && line.coverage) {
       const attendeeId = (await appointment(line.appointmentId))?.attendeeId;
-      if (attendeeId) attendees.add(attendeeId);
+      // A visit keeps the profile it was booked with; after a merge the kept one is reviewed.
+      if (attendeeId) attendees.add((await keptProfile(ctx, attendeeId))?._id ?? attendeeId);
     }
   }
   const revisions = new Map(expected.customers.map(review => [review.customerId, review.revision]));

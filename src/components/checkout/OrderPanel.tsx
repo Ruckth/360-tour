@@ -8,6 +8,7 @@ import { PayPanel } from "./PayPanel";
 import { COMMERCE_LIMITS } from "convex/shared/commerce/caps";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { CreditOff, UseVoucher, useOrderVouchers } from "./OrderVoucher";
+import { useOrderSessions } from "./order-sessions";
 import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -20,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { roundMoney, type OrderTotals, type TenderMethod } from "convex/shared/orderMath";
+import { VatNotKnown, VatWithVisits } from "./VatNotes";
 import { ApprovalInline } from "./ApprovalRequest";
 import { OrderLifecycle } from "./OrderLifecycle";
 import type { Catalog, OrderId, OrderMembership, OrderLine, OrderView } from "./types";
@@ -143,6 +145,7 @@ export function OrderPanel({
   const sellsOnlyVouchers = lines.length > 0 && lines.every((line) => line.kind === "voucher");
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, waitingBill.count);
+  const sessionFor = useOrderSessions(view, branchId);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
   // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
   // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
@@ -380,6 +383,8 @@ export function OrderPanel({
                     catalog={catalog}
                     sellers={view?.sellers}
                     commission={commission?.lines.find((row) => row.lineId === line._id)}
+                    session={sessionFor(line._id)}
+                    sessionLocked={busy || waiting || rowsLocked || offline}
                     open={expanded === line._id}
                     onToggle={() => { void confirmDiscard().then((discard) => { if (discard) setExpanded(expanded === line._id ? null : line._id); }); }}
                     run={run}
@@ -424,10 +429,11 @@ export function OrderPanel({
                     <dd className="text-right font-medium font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd>
                   </div>
                 ) : null}
-                {(!totals.vatExempt && !sellsOnlyVouchers) || totals.vat > 0 ? <TotalRow label="VAT 7% included" value={formatMoney(totals.vat)} muted /> : null}
+                {totals.vatUnknown || (!totals.vatExempt && !sellsOnlyVouchers) || totals.vat > 0 ? <TotalRow label="VAT 7% included" value={totals.vatUnknown ? <VatNotKnown /> : formatMoney(totals.vat)} muted /> : null}
                 {totals.vatExempt ? <TotalRow label="VAT exempt" value={formatMoney(totals.vatExempt)} muted /> : null}
                 {totals.deposit ? <TotalRow label="Paid in advance" value={formatMoney(-totals.deposit)} /> : null}
               </dl>
+              {totals.vatLater ? <VatWithVisits className="mt-1 text-xs text-muted-foreground" /> : null}
               <div className="mt-2 mb-3 flex flex-wrap items-baseline justify-between gap-x-2 border-t border-border/70 pt-2 [@media(max-height:32rem)]:mb-2 [@media(max-height:32rem)]:pt-1">
                 <span className="text-xs text-muted-foreground whitespace-nowrap">Balance due{busy ? " · updating…" : ""}</span>
                 {/* Never wider than the panel: shrinks with it, and wraps under "Balance due" if it must. */}
@@ -500,7 +506,7 @@ function AddingItem({ row }: { row: AddingRow }) {
  * with a stay offers the guest's booking confirmation email right beside it (off, as on the pay step).
  */
 /** A typed amount that is a number: "" and a lone "." are not. */
-function TotalRow({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+function TotalRow({ label, value, muted }: { label: string; value: ReactNode; muted?: boolean }) {
   return (
     <div className={cn("flex justify-between gap-3", muted ? "text-xs text-muted-foreground" : "text-muted-foreground")}>
       <dt>{label}</dt>

@@ -3,11 +3,13 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { isVoucherAmount, isVoucherDays, VOUCHER_SALE } from "convex/shared/commerce/vouchers";
 import { PlusIcon, Search } from "lucide-react";
-import { lazy, Suspense, useId, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
+import { PackagesCard } from "@/components/admin/packages/PackagesCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { useCatchFocus } from "@/components/ui/hold-button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InfoTip, escapeClosesInfoTipFirst } from "@/components/ui/info-tip";
@@ -30,8 +32,8 @@ const DAYS = [90, 180, 365] as const;
 const LIMITS = `${formatMoney(VOUCHER_SALE.min)} to ${formatMoney(VOUCHER_SALE.max)}`;
 
 /**
- * Staff bookings › Packages & vouchers: the gift vouchers Checkout offers, a voucher looked up by its code, and what
- * guests paid for and never used. Making vouchers works while selling is off.
+ * Staff bookings › Packages & vouchers: the packages and gift vouchers Checkout offers, a voucher looked up by its code, and what
+ * guests paid for and never used. Making them works while selling is off.
  */
 export function AdminVouchersView() {
   const branchId = useAdminBranch().current?.id;
@@ -39,6 +41,9 @@ export function AdminVouchersView() {
   const [editing, setEditing] = useState<Product | "new" | null>(null);
   const [finding, setFinding] = useState(false);
   const [notice, setNotice] = useState("");
+  const saved = useRef<HTMLParagraphElement>(null);
+  useCatchFocus(saved, notice);
+  const packages = useQueryStatus(api.commerce.packages.packages);
 
   if (list.status === "pending") return <Spinner label="Loading vouchers" />;
   if (list.status === "error") return <p role="alert" className="text-sm text-destructive">Vouchers didn&apos;t load. Check the connection and try again.</p>;
@@ -46,6 +51,8 @@ export function AdminVouchersView() {
   const add = <Button className="h-11" onClick={() => { setEditing("new"); setNotice(""); }}><PlusIcon aria-hidden className="size-4" />Add voucher</Button>;
   return (
     <div className="grid gap-4" data-testid="vouchers-page">
+      {packages.status === "success" ? <PackagesCard list={packages.data} /> : packages.status === "pending" ? <Spinner label="Loading packages" />
+        : <p role="alert" className="text-sm text-destructive">Packages didn&apos;t load. Check the connection and try again.</p>}
       {selling === "everyone" ? null : (
         <p data-testid="vouchers-selling" className="rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm">
           {selling === "off" ? "Selling is off: Checkout shows no gift vouchers yet." : "Only managers and the owner can sell gift vouchers now."}{" "}
@@ -62,7 +69,7 @@ export function AdminVouchersView() {
           <Button variant="outline" className="h-11" onClick={() => setFinding(true)}><Search aria-hidden className="size-4" />Find a voucher</Button>
           {products.length ? add : null}
         </div>
-        {notice ? <p role="status" className="border-b border-border px-4 py-2 text-sm font-medium">{notice}</p> : null}
+        {notice ? <p ref={saved} tabIndex={-1} role="status" className="border-b border-border px-4 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">{notice}</p> : null}
         {products.length ? (
           <ul className="divide-y divide-border">
             {products.map((product) => (
@@ -86,7 +93,7 @@ export function AdminVouchersView() {
           </div>
         )}
       </Card>
-      <ExpiredUnused />
+      <ExpiredUnused keepsPackages={packages.status === "success" ? packages.data.keepsExpiredValue : null} />
       {editing ? <ProductDialog product={editing === "new" ? null : editing} defaultDays={defaultDays} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); }} /> : null}
       {finding ? <Suspense fallback={null}><VoucherLookup branchId={branchId} onClose={() => setFinding(false)} /></Suspense> : null}
     </div>
@@ -94,7 +101,7 @@ export function AdminVouchersView() {
 }
 
 /** What guests paid for vouchers and never used, by the month the voucher ended. */
-function ExpiredUnused() {
+function ExpiredUnused({ keepsPackages }: { keepsPackages: boolean | null }) {
   const read = useQueryStatus(api.pos.vouchers.expiredUnused);
   if (read.status !== "success") return null;
   const { thisMonth, lastMonth } = read.data;
@@ -108,6 +115,10 @@ function ExpiredUnused() {
         <div><dt className="text-muted-foreground">This month</dt><dd className="text-base font-medium tabular-nums">{month(thisMonth)}</dd></div>
         <div><dt className="text-muted-foreground">Last month</dt><dd className="text-base font-medium tabular-nums">{month(lastMonth)}</dd></div>
       </dl>
+      {/* A package's money isn't lost at its last day, so it has no place in the figures above (docs/commerce/packages.md). */}
+      {keepsPackages === null ? null : <p className="text-sm text-muted-foreground" data-testid="packages-expired">{keepsPackages
+        ? "Packages aren't counted here. Unused sessions keep their money after the last day: open the guest's page to refund or extend them."
+        : "Packages aren't counted here. Under the rules you sell with now, unused sessions end with the package and can't be refunded."}</p>}
     </Card>
   );
 }

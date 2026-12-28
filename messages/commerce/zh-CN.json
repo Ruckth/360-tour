@@ -62,7 +62,8 @@
       "sessionPackages": "次卡套餐",
       "mixedPackages": "组合套餐",
       "credit": "预付余额",
-      "memberships": "会员"
+      "memberships": "会员",
+      "packages": "套餐"
     },
     "switches": {
       "off": "关闭",
@@ -210,7 +211,26 @@
       "contentsVoucher": "{amount} 礼券金额",
       "passOnWarning": "请先更正错误的到店记录；转让后，已使用的到店记录无法撤销。",
       "upcomingVisits": "使用这些次数的已预约到店",
-      "goodwillFirst": "赠送次数优先使用，且不予退款。"
+      "goodwillFirst": "赠送次数优先使用，且不予退款。",
+      "loading": "正在加载套餐…",
+      "loadFailed": "套餐未能加载。请检查网络后重试。",
+      "unavailable": "无法在此打开这个套餐。",
+      "noneOnSale": "暂无在售套餐。",
+      "left": "剩 {count} 次",
+      "minutes": "{count} 分钟",
+      "passedOn": "{date} 转让",
+      "endedKept": "未使用次数的金额仍保留：经理可以退款或延长套餐。",
+      "endedLost": "未使用次数已随套餐到期。经理可以将其作为赠送恢复。",
+      "backAsGoodwill": "未使用的 {count} 次将作为赠送恢复，不能退现金。",
+      "sessions": "次数",
+      "passOnMoves": "转让全部未使用的 {count} 次。最后一天不变。",
+      "passOnAlso": "同一套餐中的 {service} {count} 次也一并转让。",
+      "voucherStays": "套餐中的礼券仍归持有券码的人。",
+      "passOnTo": "新客人",
+      "whoFor": "由谁使用这些次数？",
+      "guestHint": "输入姓名、电话或邮箱，然后选择客人。",
+      "servicesKept": "仍可使用的服务",
+      "paysVisit": "本次由{name}支付"
     },
     "pay": {
       "cash": "现金",
@@ -499,7 +519,10 @@
       "givenAt": "实际退款时间",
       "approveRestore": "批准 · 恢复次数",
       "sessionsStopped": "{count, plural, other {已停止 # 次疗程}}",
-      "completedNotice": "退货完成 · 退款已记录。"
+      "completedNotice": "退货完成 · 退款已记录。",
+      "consentFrom": "这些次数现在归 {name} 所有。对方如何同意？",
+      "consentFromUnnamed": "这些次数现在归另一位客人所有。对方如何同意？",
+      "agreed": "{name} 已同意：{how}"
     },
     "roomBill": {
       "postToRoomPrice": "挂账至 {room} 号房 · {price}",
@@ -572,7 +595,8 @@
       "goodwillAmount": "赠送金额",
       "agreement": "客人如何同意",
       "back": "返回",
-      "failed": "未保存。请重试。"
+      "failed": "未保存。请重试。",
+      "goodwillSessions": "添加赠送次数"
     },
     "history": {
       "title": "记录",
@@ -728,13 +752,21 @@
       "keyConflict": "此请求已以不同内容提交。请重新开始。",
       "receiptTooOld": "仅经理可以打开以前日期的收据。",
       "voucherReplaced": "礼券 {code} 已换新券码。请向客人索取最新凭条。",
-      "voucherTries": "错误券码次数过多。请等一分钟后重试。"
+      "voucherTries": "错误券码次数过多。请等一分钟后重试。",
+      "sessionWrongBranch": "{name}仅限在{branch}使用。",
+      "sessionConfirmGuest": "此次到店未指定客人。是给 {name} 的吗？",
+      "packageNeedsGuest": "请先在账单上添加客人，次数归该客人所有。",
+      "packageNotAllowed": "住宿请单独结账，不能与套餐或次数在同一账单。",
+      "packageChoice": "请为套餐中的每个选项选择商品。",
+      "packageDiscount": "套餐中的礼券保持全额。请减少优惠，并以泰铢输入。"
     },
     "receipt": {
       "voucherTender": "礼券 {code}",
       "goodwill": "赠送额度",
       "sessionUsed": "已用 1 次 · 原价 {price}",
       "notTaxInvoice": "礼券销售 · 非税务发票",
+      "vatWithVisits": "疗程的增值税在每次到店时计算",
+      "vatNotKnown": "尚未确定",
       "payment": "付款",
       "attempt": {
         "collecting": "处理中",
@@ -790,7 +822,8 @@
         "updateSettings": "更改结账规则"
       },
       "newLastDay": "新的最后有效日：{date}",
-      "goodwill": "赠送：{amount}"
+      "goodwill": "赠送：{amount}",
+      "goodwillSessions": "赠送：{count} 次"
     },
     "rules": {
       "ownerOnly": "仅限店主",
@@ -881,7 +914,8 @@
         "label": "套餐增值税",
         "sale": "销售时",
         "use": "每次使用时",
-        "hint": "套餐中次数和商品的增值税何时产生纳税义务。礼券价值在使用时计税。",
+        "hint": "套餐中次数的增值税何时产生纳税义务。商品在销售时计税，礼券价值在使用时计税。",
+        "useNote": "选择此项前请先咨询您的会计师。",
         "affects": "税务发票和增值税报表"
       },
       "points": {

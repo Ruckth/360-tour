@@ -22,6 +22,7 @@ import { refuse } from '../shared/refuse';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 import { appendRecordHistory } from '../audit/model';
 import { executeApprovedAdjustment } from '../commerce/model';
+import { grantWriter, soldGrant } from './private/grantEdits';
 import { giftVoucher, voucherWriter } from './private/voucherEdits';
 
 function cleanReason(reason: string) {
@@ -55,14 +56,16 @@ async function resolve(ctx: MutationCtx, request: CheckoutApprovalRequest, statu
     after: { requestId: request._id, kind: request.kind, requesterEmail: request.requesterEmail, payload: request.payload } });
 }
 
-type VoucherRequest = Extract<ApprovalRequest, { kind: 'adjustment' }>;
-/** An asked-for change to a sold voucher, decided here. Other edits to an item aren't decided from this queue yet. */
-const isVoucherRequest = (request: ApprovalRequest): request is VoucherRequest => request.kind === 'adjustment' && request.payload.target.targetType === 'voucher';
+type BenefitRequest = Extract<ApprovalRequest, { kind: 'adjustment' }>;
+/** An asked-for change to a sold voucher or package, decided here. Other edits to an item aren't decided from this queue yet. */
+const isBenefitRequest = (request: ApprovalRequest): request is BenefitRequest =>
+  request.kind === 'adjustment' && (request.payload.target.targetType === 'voucher' || request.payload.target.targetType === 'grant');
 
-/** Closes a voucher request without the change. The voucher's own history holds changes only, so nothing is written there. */
-async function closeVoucherRequest(ctx: MutationCtx, actor: StaffActor, request: VoucherRequest, closed: 'rejected' | 'cancelled', reason?: string) {
+/** Closes a voucher or package request without the change. Its own history holds changes only, so nothing is written there. */
+async function closeBenefitRequest(ctx: MutationCtx, actor: StaffActor, request: BenefitRequest, closed: 'rejected' | 'cancelled', reason?: string) {
   const { target } = request.payload;
   if (target.targetType === 'voucher') await giftVoucher(ctx, actor, target.targetId);
+  if (target.targetType === 'grant') await soldGrant(ctx, actor, target.targetId);
   if (request.status !== 'pending') return { status: request.status };
   const status = Date.now() >= request.expiresAt ? 'expired' as const : closed;
   reserveWrites(ctx, 1);
@@ -109,9 +112,9 @@ export const approve = staffMutation({
   const request = await ctx.db.get(args.requestId);
   if (!request) throw new ConvexError('Request not found');
   if (isOwnApproval(actor, request)) throw new ConvexError('You cannot approve your own request.');
-  if (canReviewApproval(actor, request) && isVoucherRequest(request)) {
+  if (canReviewApproval(actor, request) && isBenefitRequest(request)) {
     const replayed = request.status !== 'pending';
-    const { status } = await executeApprovedAdjustment(ctx, actor, request._id, voucherWriter);
+    const { status } = await executeApprovedAdjustment(ctx, actor, request._id, request.payload.target.targetType === 'grant' ? grantWriter : voucherWriter);
     return { status, replayed };
   }
   if (!canReviewApproval(actor, request) || !isCheckoutApproval(request) || !canAccessApprovalBranch(actor, request)) {
@@ -148,7 +151,7 @@ export const approve = staffMutation({
 export const cancel = staffMutation({ capability: 'checkout', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, args) => {
   const actor = ctx.staff;
   const request = await ctx.db.get(args.requestId);
-  if (request && isVoucherRequest(request) && request.requesterTokenIdentifier === actor.tokenIdentifier) return await closeVoucherRequest(ctx, actor, request, 'cancelled');
+  if (request && isBenefitRequest(request) && request.requesterTokenIdentifier === actor.tokenIdentifier) return await closeBenefitRequest(ctx, actor, request, 'cancelled');
   if (!request || !isCheckoutApproval(request) || request.requesterTokenIdentifier !== actor.tokenIdentifier ||
       !canAccessApprovalBranch(actor, request)) refuse('not_authorized', 'Not authorized');
   if (request.status !== 'pending') return { status: request.status };
@@ -162,8 +165,8 @@ export const reject = staffMutation({
   capability: 'approve', args: { requestId: v.id('staffApprovalRequests'), reason: v.optional(v.string()) }, handler: async (ctx, args) => {
   const actor = ctx.staff;
   const request = await ctx.db.get(args.requestId);
-  if (request && canReviewApproval(actor, request) && isVoucherRequest(request)) {
-    return await closeVoucherRequest(ctx, actor, request, 'rejected', args.reason === undefined ? undefined : cleanReason(args.reason));
+  if (request && canReviewApproval(actor, request) && isBenefitRequest(request)) {
+    return await closeBenefitRequest(ctx, actor, request, 'rejected', args.reason === undefined ? undefined : cleanReason(args.reason));
   }
   if (!request || !canReviewApproval(actor, request) || !isCheckoutApproval(request) ||
       !canAccessApprovalBranch(actor, request)) throw new ConvexError('Request not found');
@@ -300,6 +303,8 @@ export const detail = staffQuery({
         request: { _id: request._id, requesterEmail: request.requesterEmail, createdAt: request.createdAt, expiresAt: request.expiresAt,
           resolvedAt: request.resolvedAt, approverEmail: request.approverEmail, reason: request.reason, parts: request.payload.parts.slice(0, 20),
           orderId: request.orderId, amount: request.amount, totalBefore: request.totalBefore, totalAfter: request.totalAfter,
+          // What the guest who holds the sessions now said to a refund that goes to the buyer.
+          ...(request.payload.consent ? { consent: request.payload.consent } : {}),
         },
       };
     }

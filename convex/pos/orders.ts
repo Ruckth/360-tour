@@ -1,8 +1,9 @@
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { seenOnArg } from '../shared/customerToday';
+import { keptProfile } from './private/customerIds';
 import { requireBranchAccess } from '../branches/model';
-import { readStockAvailability } from '../commerce/model';
+import { draftVat, readStockAvailability } from '../commerce/model';
 import { packedPart } from './validators';
 import { defaultPaymentBranch } from './private/paymentAttempt';
 import { assertHandoverEditable } from './private/handoverCustody';
@@ -15,8 +16,9 @@ import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, draftExemptVariants, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
+import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
+import { packageContentVariant } from '../shared/commerce';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
 import { MAX_ORDER_REFUNDS, lineDepositSurplus, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
@@ -218,7 +220,7 @@ export const getOrder = staffQuery({
 		const returnCredits = activeReturn ? splitReturnCredits(activeReturn.voucherCredits, credit) : null;
 		const returnVoucherCredits = returnCredits ? await readReturnVoucherCredits(ctx, returnCredits.vouchers, giftTenders) : [];
 		const unlimitedIssuedBenefits = issuedBenefits.filter(benefit => benefit.issuedExpiresAt === null);
-		const totals = receiptTotals(order, lines, open ? await draftExemptVariants(ctx, lines) : undefined);
+		const totals = receiptTotals(order, lines, open ? await draftVat(ctx, lines) : undefined);
 		const commerce = isCommerceReceipt(order, lines, voucherPayments.length > 0);
 		const correctionBlocker = settled ? correctionPreviewBlocker(commerce, activeReturn) : null;
 		const posRefunds = await readReceiptRefunds(ctx, order, settled, commerce);
@@ -329,6 +331,10 @@ export const getOrder = staffQuery({
 			terms: promotionVersion.terms ?? null,
 			...(usesExpandedTargets(promotionVersion) ? { expandedScope: true } : {}),
 		} : null;
+		// The guests of visits a package pays for: payment reviews their profile with the payer's (paymentReview).
+		const covered = open ? new Set(lines.flatMap(line => line.coverage ? [line.coverage.attendeeId] : [])) : [];
+		const sessionGuests = (await Promise.all([...covered].map(id => read(() => keptProfile(ctx, id)))))
+			.flatMap(guest => guest ? [{ customerId: guest._id, revision: guest.revision ?? 0 }] : []);
 		const paymentRecord = maskedPaymentRecord(orderPaymentRecord(order, payments), credit);
 		return {
 			order: {
@@ -349,6 +355,7 @@ export const getOrder = staffQuery({
 			tripStay,
 			/** Stay add-on quantities already on other active/paid orders for `tripStay` (while this order is open). */
 			...(open && tripStay ? { tripStayAddOnUsed } : {}),
+			...(sessionGuests.length ? { sessionGuests } : {}),
 			parentOrder: parent ? { _id: parent._id, title: orderTitle(parent.orderNumber) } : null,
 			lines: rows,
 			/** Staff pay (switch on only): sold rows take a seller (`sellerId`); `sellers` names everyone referenced. */
@@ -666,8 +673,7 @@ async function packingParts(ctx: QueryCtx, line: Doc<'orderLines'>) {
     ? await readOrderProjection(ctx, () => ctx.db.get(packageVersionId)) : null;
   return (version?.contents ?? []).flatMap(part => {
     if (part.kind !== 'product' && part.kind !== 'chooseProduct') return [];
-    const variantId = part.kind === 'product' ? part.variantId :
-      line.saleSnapshot?.chosenVariants.find(choice => choice.contentKey === part.contentKey)?.variantId;
+    const variantId = packageContentVariant(line, part);
     return variantId ? [{ contentKey: part.contentKey, variantId, units: part.units }] : [];
   });
 }

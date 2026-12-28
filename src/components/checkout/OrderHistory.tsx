@@ -16,6 +16,8 @@ const labels: Record<string, string> = {
   line_added: "Item added",
   line_updated: "Item changed",
   line_removed: "Item removed",
+  session_added: "Package session used",
+  session_removed: "Package session taken off",
   cleared: "Order cleared",
   source_attached: "Booking attached",
   customer_merged: "Customer references merged",
@@ -66,6 +68,7 @@ const fields: Record<string, string> = {
   couponVersion: "Coupon version",
   couponDiscount: "Coupon share",
   voucher: "Gift voucher",
+  package: "Package",
 };
 
 /** Business fields only. Unknown metadata is never dumped into the UI. Empty strings are explicit. */

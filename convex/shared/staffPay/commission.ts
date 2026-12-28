@@ -38,13 +38,21 @@ export function appointmentTarget(visit: Visit, use?: Pick<Doc<'sessionUses'>, '
     originalBase: visitNet({ ...visit, amountRefunded: 0 }), units: 1, qty: 1 };
 }
 
+type SoldRow = { paidShare: number; vatBase?: number; contents?: readonly { vatProfile: 'standard' | 'exempt'; paidShare: number; vatBase: number }[] };
+/**
+ * What of a sold package has its VAT counted at each use. Commission is worked out without VAT, so the seller earns the
+ * same as on a package that counts it at the sale.
+ */
+const laterVatBase = (sold: SoldRow | undefined) =>
+  (sold?.contents ?? []).reduce((sum, part) => sum + (part.vatProfile === 'standard' && !part.vatBase ? part.paidShare : 0), 0);
+
 export function lineTarget(
-  line: Parameters<typeof lineNet>[0] & { kind?: LineKind; saleSnapshot?: { paidShare: number; vatBase?: number } },
+  line: Parameters<typeof lineNet>[0] & { kind?: LineKind; saleSnapshot?: SoldRow },
   refunded: number,
-  options?: { exempt?: boolean },
+  options?: { exempt?: boolean; packageVatBase?: number },
 ) {
   const collected = line.saleSnapshot?.paidShare ?? (line.retailRange?.sourceLineId !== undefined ? lineBalance(line) : lineNet(line));
-  const vatBase = line.saleSnapshot?.vatBase ?? (options?.exempt || line.kind === 'voucher' ? 0 : lineVatBase(line));
+  const vatBase = (line.saleSnapshot?.vatBase ?? options?.packageVatBase ?? (options?.exempt || line.kind === 'voucher' ? 0 : lineVatBase(line))) + laterVatBase(line.saleSnapshot);
   const originalBase = Math.max(0, collected - includedVat(vatBase));
   const kept = Math.max(0, collected - refunded);
   return { originalBase, qty: line.qty, base: collected ? roundRatio(BigInt(originalBase) * BigInt(kept), collected) : 0,

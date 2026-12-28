@@ -35,6 +35,7 @@ async function get<T extends TableNames>(ctx: QueryCtx, id: Id<T>) {
  * and someone's voucher or package, for staff with their own list, only for a customer they reach.
  */
 async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: AdjustmentTarget) {
+  const covers = (branchId: Id<'branches'>) => actor.companyScope || actor.branchIds.includes(branchId);
   switch (target.targetType) {
     case 'settings': return actor.capabilities.operations;
     case 'order': return canReadCheckoutOrder(actor, await get(ctx, target.targetId));
@@ -45,15 +46,15 @@ async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: Adjustme
     // Prepaid credit's history is the company-scoped Customers timeline only (Phase 4c), never Checkout's.
     case 'voucher': {
       const voucher = await get(ctx, target.targetId);
-      return !voucher || !isCredit(voucher) && (!voucher.customerId || await reachReader(ctx, actor).customer(voucher.customerId));
+      return !voucher || !isCredit(voucher) && covers(voucher.branchId) && (!voucher.customerId || await reachReader(ctx, actor).customer(voucher.customerId));
     }
     case 'grant': {
       const grant = await get(ctx, target.targetId);
-      return !grant || await reachReader(ctx, actor).customer(grant.ownerId);
+      return !grant || covers(grant.branchId) && await reachReader(ctx, actor).customer(grant.ownerId);
     }
     case 'stock': {
       const stock = await get(ctx, target.targetId);
-      if (!stock || (!actor.companyScope && !actor.branchIds.includes(stock.branchId))) return false;
+      if (!stock || !covers(stock.branchId)) return false;
       const branch = await get(ctx, stock.branchId);
       return branch !== null && branch.state !== 'archived';
     }

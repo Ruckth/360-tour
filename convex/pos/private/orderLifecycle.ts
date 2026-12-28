@@ -110,6 +110,21 @@ export function lineGoodwillDiscount(line: Doc<'orderLines'>) {
 	return line.saleSnapshot?.goodwillDiscounts.reduce((sum, discount) => sum + discount.amount, 0) ?? 0;
 }
 
+/** What of an open package's price has VAT now, what is exempt, and what has its VAT counted at each visit. */
+export type PackageVat = { base: number; exempt: number; later: number };
+/** VAT facts of an open bill's rows (pos/private/draftVat). A package without a figure yet is null. */
+export type DraftVat = { exemptVariants: ReadonlySet<Id<'productVariants'>>; packages: ReadonlyMap<Id<'orderLines'>, PackageVat | null> };
+
+/** A package sold with sessions whose VAT counts when each is used: paid for, taxed, and nothing counted yet. */
+export const vatComesLater = (sold: Doc<'orderLines'>['saleSnapshot']) => !!sold?.contents.some(part => part.vatProfile === 'standard' && part.paidShare > 0 && part.vatBase === 0);
+
+const isExemptDraft = (line: Doc<'orderLines'>, draft?: DraftVat) => line.kind === 'product' && !line.retailRange && !line.saleSnapshot && !!line.variantId && !!draft?.exemptVariants.has(line.variantId);
+/** What a row not paid yet has VAT on, with what the bill's own look-up found. */
+export function draftVatBase(line: Doc<'orderLines'>, draft?: DraftVat) {
+	const sold = draft?.packages.get(line._id);
+	return sold !== undefined ? sold?.base ?? 0 : isExemptDraft(line, draft) ? 0 : lineVatBase(line, lineGoodwillDiscount(line));
+}
+
 /** Draft fixed products use the same current catalog VAT profile as payment review. */
 export async function draftExemptVariants(ctx: ReadCtx, lines: readonly Doc<'orderLines'>[]) {
 	const variantIds = new Set(lines.flatMap(line =>
@@ -121,7 +136,7 @@ export async function draftExemptVariants(ctx: ReadCtx, lines: readonly Doc<'ord
 	return new Set(variants.flatMap(variant => variant && exempt.has(variant.productId) ? [variant._id] : []));
 }
 
-function lineExemptTotal(line: Doc<'orderLines'>, exemptVariants?: ReadonlySet<Id<'productVariants'>>) {
+function lineExemptTotal(line: Doc<'orderLines'>, draft?: DraftVat) {
 	const goodwill = lineGoodwillDiscount(line);
 	if (isLineVatExempt(line)) {
 		return lineExemptAmount(line, goodwill);
@@ -132,30 +147,30 @@ function lineExemptTotal(line: Doc<'orderLines'>, exemptVariants?: ReadonlySet<I
 			0,
 		);
 	}
-	if (line.kind === 'product' && !line.retailRange && !line.saleSnapshot && line.variantId && exemptVariants?.has(line.variantId)) {
-		return Math.max(0, lineNet(line) - goodwill);
-	}
-	return 0;
+	if (isExemptDraft(line, draft)) return Math.max(0, lineNet(line) - goodwill);
+	return draft?.packages.get(line._id)?.exempt ?? 0;
 }
 
-export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], exemptVariants?: ReadonlySet<Id<'productVariants'>>) {
+export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], draft?: DraftVat) {
 	const totals = orderTotals(lines);
 	const goodwillDiscount = lines.reduce((sum, line) => sum + lineGoodwillDiscount(line), 0);
 	const total = totals.total - goodwillDiscount;
 	// Goodwill only discounts what a row still owed, so each deposit stays on its own row.
 	const deposit = lines.reduce((sum, line) => sum + lineAppliedDeposit(line, lineGoodwillDiscount(line)), 0);
 	const surplus = lines.reduce((sum, line) => sum + lineDepositSurplus(line, lineGoodwillDiscount(line)), 0);
-	const vatExempt = lines.reduce((sum, line) => sum + lineExemptTotal(line, exemptVariants), 0);
+	const vatExempt = lines.reduce((sum, line) => sum + lineExemptTotal(line, draft), 0);
+	// The VAT of a package session used here is on money paid earlier: it is no part of this total (its paper and the reports say it).
 	const vat = order.vatVersion === 2
-		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.saleSnapshot?.vatBase ?? lineVatBase(line, lineGoodwillDiscount(line)) })) })
-		: exemptVariants?.size
-			? { vat: includedVat(lines.reduce((base, line) => base + (line.kind === 'product' && !line.retailRange && !line.saleSnapshot &&
-				line.variantId && exemptVariants.has(line.variantId) ? 0 : lineVatBase(line, lineGoodwillDiscount(line))), 0)) }
-			: null;
+		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.coverage ? 0 : line.saleSnapshot?.vatBase ?? draftVatBase(line, draft) })) })
+		: draft ? { vat: includedVat(lines.reduce((base, line) => base + draftVatBase(line, draft), 0)) } : null;
+	const vatUnknown = lines.some(line => draft?.packages.get(line._id) === null);
+	const vatLater = lines.some(line => vatComesLater(line.saleSnapshot) || !!draft?.packages.get(line._id)?.later);
 	return {
 		...totals,
 		...(goodwillDiscount ? { goodwillDiscount, discount: totals.discount + goodwillDiscount, total, deposit, due: total - deposit, ...(surplus ? { surplus } : {}) } : {}),
 		...(vatExempt ? { vatExempt } : {}),
+		...(vatUnknown ? { vatUnknown: true as const } : {}),
+		...(vatLater ? { vatLater: true as const } : {}),
 		...vat,
 	};
 }

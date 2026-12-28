@@ -2,10 +2,10 @@ import type { WithoutSystemFields } from 'convex/server';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { ReportSale, ReportTouch, StoredSale } from '../../shared/marketingReport';
-import { lineAppliedDeposit, lineNet, orderTitle } from '../../shared/orderMath';
+import { includedVat, lineAppliedDeposit, lineNet, orderTitle } from '../../shared/orderMath';
 import type { ReportDoc } from '../../shared/reportSources';
 import { saleTypeOfLine } from '../../shared/staffPay/lines';
-import { isExternalRefund, isSettledOrder, orderPaymentRecord, projectOrderSale, projectTender, tenderDay as dayOf } from '../../shared/tenderProjection';
+import { isExternalRefund, isSettledOrder, orderPaymentRecord, prepaidVatBase, projectOrderSale, projectTender, tenderDay as dayOf } from '../../shared/tenderProjection';
 import { feeLines, type ProfitRow } from './profitRows';
 
 /**
@@ -130,10 +130,15 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
   const discount = bill.promotion?.discount ?? 0;
   if (collected === 0 && refunded === 0 && discount === 0 && !amounts?.saleValue && !amounts?.vatBase) return { ...none, gaps, fees, visits };
 
-  // VAT given back on ranged products: the refund rows keep the line and the day each part was credited.
+  // VAT given back on ranged products: the refund rows keep the line and the day each part was credited. VAT counted
+  // when a package session was used goes back with the session, on the day its row names.
   const taxed = new Set(itemised ? lines.filter(line => line.retailRange && (line.saleSnapshot?.vatBase ?? 0) > 0).map(line => line._id) : []);
   const back = new Map<string, number>();
   for (const refund of refunds) if (taxed.has(refund.lineId)) back.set(refund.businessDate, (back.get(refund.businessDate) ?? 0) + refund.amount);
+  const sessionsBack = lines.flatMap(line => {
+    const day = line.saleSnapshot?.vatBackOn, amount = prepaidVatBase(line);
+    return day ? [{ day, amount, vat: includedVat(amount) }] : [];
+  });
   // The bill's own stay, or the stay it charged when that stay already had another open bill.
   const bookingId = bill.bookingId ?? stayPayments[0]?.bookingId;
   const booking: ReportDoc<'bookings'> | null = bookingId ? await ctx.db.get(bookingId) : null;
@@ -143,7 +148,7 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
     channel: 'pos', bucket: 'staff', viaLinkId: bill.promotion?.viaLinkId, ...couponOf(bill.promotion),
     ...(!depositOnly && (collected > 0 || pickupSettled) ? { paidDay: day } : {}), ...(!depositOnly ? { settlementDay: day } : {}),
     paid: !depositOnly, collected, refunded, discount, ...amounts,
-    ...(back.size ? { returnedVat: { base: lines.reduce((sum, line) => sum + (line.saleSnapshot?.vatBase ?? 0), 0), days: [...back].map(([on, amount]) => ({ day: on, amount })) } } : {}),
+    ...(back.size || sessionsBack.length ? { returnedVat: { base: lines.reduce((sum, line) => sum + (line.saleSnapshot?.vatBase ?? 0) - prepaidVatBase(line), 0), days: [...[...back].map(([on, amount]) => ({ day: on, amount })), ...sessionsBack] } } : {}),
   }, projection);
   return { sales: bill.currency === 'THB' ? sales : leftOut(sales), gaps, fees, visits };
 }

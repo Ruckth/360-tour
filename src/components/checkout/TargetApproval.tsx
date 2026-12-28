@@ -42,7 +42,7 @@ const isStale = (request: Pick<TargetApproval, "status" | "revisions">) =>
 /**
  * One target-scoped request in the Approvals panel. Closed (`onSelect` given), it is a compact row
  * from the queue alone; open, it reads its one detail for the reason, title and revisions. A change to a
- * gift voucher is decided here; other edits aren't yet.
+ * gift voucher or a sold package is decided here; other edits aren't yet.
  */
 export default function TargetApprovalItem({ row, detail, onSelect, onResult }: {
   row: TargetQueueRow; detail: ApprovalDetail | null | undefined; onSelect?: () => void; onResult?: (text: string) => void;
@@ -72,6 +72,7 @@ export default function TargetApprovalItem({ row, detail, onSelect, onResult }: 
   const { asked } = request;
   const change = typeof asked?.lastDay === "string" ? copy.t("approvals.newLastDay", { date: resortDateLabel(asked.lastDay) })
     : typeof asked?.amount === "number" ? copy.t("approvals.goodwill", { amount: copy.money(asked.amount) })
+    : typeof asked?.sessions === "number" ? copy.t("approvals.goodwillSessions", { count: asked.sessions })
     : typeof asked?.name === "string" ? `${copy.t("edits.name")}: ${asked.name || "—"}` : null;
   const what = [request.targetLabel ?? targetName, copy.t(`approvals.what.${request.adjustmentKind ?? "editCatalogue"}`)].filter(Boolean).join(" · ");
   const orderNumber = detail && detail.kind === "returnItems" ? detail.target?.orderNumber : undefined;
@@ -92,7 +93,7 @@ export default function TargetApprovalItem({ row, detail, onSelect, onResult }: 
           </div>
         ) : null}
         <p className={soon ? "text-xs text-amber-800 dark:text-amber-300" : "text-xs text-muted-foreground"}>{expiry}</p>
-        {request.target?.targetType !== "voucher" || !onResult ? <p className="text-xs text-muted-foreground">{copy.t("approvals.notYet")}</p>
+        {(request.target?.targetType !== "voucher" && request.target?.targetType !== "grant") || !onResult ? <p className="text-xs text-muted-foreground">{copy.t("approvals.notYet")}</p>
           : detail && !stale && now < request.expiresAt ? <Decide requestId={request._id} what={what} stale={copy.t("approvals.staleHelp")} onResult={onResult} /> : null}
       </Card>
     </li>

@@ -7,6 +7,7 @@ import { prepareServicePriceEdit } from '../../services/model';
 import { editReasons } from '../../shared/commerce/reasons';
 import { amendedCustomerValidator } from '../../shared/staffTypes';
 import { correctedTender } from '../../shared/financeValidators';
+import { grantWriter, newOwnerInput, servicesInput, sessionsInput } from '../private/grantEdits';
 import { prepareRecollectionTakeBack, readRecollectionTarget, readTakeBackLots } from '../private/handoverCustody';
 import { readOrderProjection } from '../private/orderLifecycle';
 import { prepareAmendOrderPayment } from '../private/paymentCorrections';
@@ -38,6 +39,7 @@ function refuse(code: string, message: string): never {
 const writer: AdjustmentWriter = {
   assertScope: async (ctx, actor, command) => {
     if (command.target.targetType === 'voucher') return await voucherWriter.assertScope(ctx, actor, command);
+    if (command.target.targetType === 'grant') return await grantWriter.assertScope(ctx, actor, command);
     const { target, kind, input, reasonCode } = command;
     if (reasonCode && !editReasons.some(reason => reason === reasonCode)) {
       refuse('INVALID_ADJUSTMENT_REASON', 'Choose an edit reason from the list.');
@@ -69,6 +71,7 @@ const writer: AdjustmentWriter = {
   },
   prepare: async (ctx, actor, command) => {
     if (command.target.targetType === 'voucher') return await voucherWriter.prepare(ctx, actor, command);
+    if (command.target.targetType === 'grant') return await grantWriter.prepare(ctx, actor, command);
     const { target, kind, input, reasonCode, reasonText } = command;
     if (target.targetType === 'order' && validate(paymentInput, input)) {
       const order = await readOrderProjection(ctx, () => ctx.db.get(target.targetId));
@@ -130,7 +133,7 @@ export const takeBackLots = staffQuery({
 export const adjust = staffMutation({
   capability: 'checkout',
   args: {
-    target: adjustmentTarget, kind: adjustmentKind, input: v.union(paymentInput, takeBackInput, serviceInput, propertyInput, nameInput, lastDayInput, amountInput),
+    target: adjustmentTarget, kind: adjustmentKind, input: v.union(paymentInput, takeBackInput, serviceInput, propertyInput, nameInput, lastDayInput, amountInput, sessionsInput, servicesInput, newOwnerInput),
     expectedRevision: v.number(), clientKey: v.string(), reasonCode: v.optional(v.string()), reasonText: v.optional(v.string()),
   },
   returns: v.union(applied, v.object({

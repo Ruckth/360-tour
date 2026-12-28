@@ -62,7 +62,8 @@
       "sessionPackages": "回数パッケージ",
       "mixedPackages": "組み合わせパッケージ",
       "credit": "前払いクレジット",
-      "memberships": "会員プラン"
+      "memberships": "会員プラン",
+      "packages": "パッケージ"
     },
     "switches": {
       "off": "オフ",
@@ -210,7 +211,26 @@
       "contentsVoucher": "ギフト券 {amount}分",
       "passOnWarning": "誤った来店記録を先に修正してください。譲渡後は使用済みの来店を取り消せません。",
       "upcomingVisits": "この回数を使う予約済みの来店",
-      "goodwillFirst": "無償分が先に使われ、返金の対象にはなりません。"
+      "goodwillFirst": "無償分が先に使われ、返金の対象にはなりません。",
+      "loading": "パッケージを読み込み中…",
+      "loadFailed": "パッケージを読み込めませんでした。接続を確認してもう一度お試しください。",
+      "unavailable": "このパッケージはここでは開けません。",
+      "noneOnSale": "販売中のパッケージはまだありません。",
+      "left": "残り{count}回",
+      "minutes": "{count}分",
+      "passedOn": "{date}に譲渡",
+      "endedKept": "未使用分の金額は残っています。マネージャーが返金または期限の延長をできます。",
+      "endedLost": "未使用分はパッケージとともに失効しました。マネージャーが無償分として戻せます。",
+      "backAsGoodwill": "未使用の{count}回は無償分として戻ります。現金での返金はできません。",
+      "sessions": "回数",
+      "passOnMoves": "未使用の{count}回をすべて移します。最終日は変わりません。",
+      "passOnAlso": "同じパッケージの{service} {count}回も移します。",
+      "voucherStays": "このパッケージのギフト券は、コードを持っている方のものです。",
+      "passOnTo": "新しいゲスト",
+      "whoFor": "ご利用になるゲスト",
+      "guestHint": "名前・電話・メールを入力し、ゲストを選んでください。",
+      "servicesKept": "引き続き使えるサービス",
+      "paysVisit": "{name}を使用"
     },
     "pay": {
       "cash": "現金",
@@ -499,7 +519,10 @@
       "givenAt": "実際に返金した日時",
       "approveRestore": "承認 · 回数を戻す",
       "sessionsStopped": "{count, plural, other {#回分を停止}}",
-      "completedNotice": "返品完了・返金を記録しました。"
+      "completedNotice": "返品完了・返金を記録しました。",
+      "consentFrom": "この回数は現在{name}様のものです。どのように同意を得ましたか？",
+      "consentFromUnnamed": "この回数は現在別のゲストのものです。どのように同意を得ましたか？",
+      "agreed": "{name}様の同意：{how}"
     },
     "roomBill": {
       "postToRoomPrice": "{room}号室にルームチャージ · {price}",
@@ -572,7 +595,8 @@
       "goodwillAmount": "無償分の金額",
       "agreement": "ゲストの同意方法",
       "back": "戻る",
-      "failed": "保存できませんでした。もう一度お試しください。"
+      "failed": "保存できませんでした。もう一度お試しください。",
+      "goodwillSessions": "無償の回数を追加"
     },
     "history": {
       "title": "履歴",
@@ -728,13 +752,21 @@
       "keyConflict": "異なる内容ですでに送信されています。最初からやり直してください。",
       "receiptTooOld": "前日以前のレシートを開けるのはマネージャーのみです。",
       "voucherReplaced": "ギフト券 {code} には新しいコードがあります。最新のスリップをご提示いただいてください。",
-      "voucherTries": "コードの間違いが続きました。1分待ってからお試しください。"
+      "voucherTries": "コードの間違いが続きました。1分待ってからお試しください。",
+      "sessionWrongBranch": "{name}は{branch}でのみ使えます。",
+      "sessionConfirmGuest": "この来店にはゲスト名がありません。{name}様の分ですか？",
+      "packageNeedsGuest": "先に伝票へゲストを追加してください。回数はそのゲストのものになります。",
+      "packageNotAllowed": "宿泊は別の伝票でお支払いください。パッケージや回数とは同じ伝票にできません。",
+      "packageChoice": "パッケージの選択項目ごとに商品を選んでください。",
+      "packageDiscount": "パッケージ内のギフト券は満額のままです。値引きを減らし、バーツで入力してください。"
     },
     "receipt": {
       "voucherTender": "ギフト券 {code}",
       "goodwill": "無償クレジット",
       "sessionUsed": "1回利用 · 通常 {price}",
       "notTaxInvoice": "ギフト券の販売 · 税務インボイスではありません",
+      "vatWithVisits": "各回分のVATは来店ごとに計上します",
+      "vatNotKnown": "まだ未定",
       "payment": "支払い",
       "attempt": {
         "collecting": "処理中",
@@ -790,7 +822,8 @@
         "updateSettings": "会計ルールの変更"
       },
       "newLastDay": "新しい最終日：{date}",
-      "goodwill": "無償分：{amount}"
+      "goodwill": "無償分：{amount}",
+      "goodwillSessions": "無償：{count}回"
     },
     "rules": {
       "ownerOnly": "オーナーのみ",
@@ -881,7 +914,8 @@
         "label": "パッケージの付加価値税",
         "sale": "販売時",
         "use": "利用ごと",
-        "hint": "パッケージの回数と商品について付加価値税がいつ発生するか。ギフト券の価値は使用時に課税されます。",
+        "hint": "パッケージの回数について付加価値税がいつ発生するか。商品は販売時に、ギフト券の価値は使用時に課税されます。",
+        "useNote": "これを選ぶ前に、会計士に確認してください。",
         "affects": "税務インボイスと付加価値税の報告"
       },
       "points": {
