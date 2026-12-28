@@ -14,6 +14,8 @@ import { checkoutSeed } from "./checkout-seed";
 import { CATALOG } from "./checkout-data";
 import { track } from "./checkout-act";
 import { createTestConvex } from "./convex-client";
+// A sale's first write loads this in real time, which act() can't wait for: on a busy machine the write was still to come.
+import "@/components/checkout/pay-desk-tab";
 
 export type FixtureStaff = {
   role: "owner" | "manager" | "cashier";

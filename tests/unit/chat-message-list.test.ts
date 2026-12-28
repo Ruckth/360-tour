@@ -101,3 +101,35 @@ it("leaves them alone too when a card had grown after its answer", async () => {
   await say("staff", "assistant", 60);
   expect(list.scrollTop).toBe(0);
 });
+
+it("follows again when a guest who had left is back at the end in one move", async () => {
+  await say("q1", "user", 50); await say("a1", "assistant", 900); await say("q2", "user", 50); await say("a2", "assistant", 200);
+  const end = list.scrollTop;
+  await readAt(0); await readAt(end);
+  await say("staff", "assistant", 200);
+  expect(seen("staff")).toBe(true);
+});
+
+it("leaves a guest alone who scrolled back to exactly where the answer starts", async () => {
+  await say("q1", "user", 50); await say("a1", "assistant", 900);
+  const start = list.scrollTop;
+  await readAt(9999); await readAt(start);
+  await say("staff", "assistant", 60);
+  expect(list.scrollTop).toBe(start);
+});
+
+it("keeps a guest at the end of a tall answer when its card grows or staff write, however often", async () => {
+  await say("q1", "user", 50); await say("a1", "assistant", 900);
+  await readAt(9999);
+  const at = list.scrollTop;
+  await show(items.map((item) => (item.id === "a1" ? { ...item, height: 930 } : item)));
+  expect(list.scrollTop).toBe(at + 30);
+  for (const id of ["s1", "s2", "s3", "s4", "s5", "s6"]) { await say(id, "assistant", 60); expect(seen(id)).toBe(true); }
+  // A tall message would push what they are reading away: it waits below.
+  const before = list.scrollTop;
+  await say("tall", "assistant", 400);
+  expect(list.scrollTop).toBe(before);
+  // Their next question and its answer come into view as ever.
+  await say("q2", "user", 50); await say("a2", "assistant", 900);
+  expect([seen("q2"), seen("a2")]).toEqual([true, true]);
+});
