@@ -163,10 +163,10 @@ describe("pay desk rules", () => {
     const goodwill = { paid: 0, goodwill: 100 };
     const mixed = { paid: 50, goodwill: 50 };
 
-    expect(externalTenderSlots(null, true)).toBe(2);
-    expect(externalTenderSlots(null, false)).toBe(3);
-    expect(externalTenderSlots({ vouchers: [], credit: goodwill }, true)).toBe(3);
-    expect(externalTenderSlots({ vouchers: [voucher], credit: mixed }, false)).toBe(1);
+    expect(externalTenderSlots({ vouchers: [], credit: { paid: 1 } })).toBe(2);
+    expect(externalTenderSlots({ vouchers: [] })).toBe(3);
+    expect(externalTenderSlots({ vouchers: [], credit: goodwill })).toBe(3);
+    expect(externalTenderSlots({ vouchers: [voucher], credit: mixed })).toBe(1);
 
     const kept = [{ method: "cash" as const }, { method: "card" as const }];
     const all = ["cash", "card", "transfer"] as const;

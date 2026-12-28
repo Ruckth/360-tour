@@ -20,6 +20,13 @@ export async function keptProfile(ctx: Pick<QueryCtx, 'db'>, customerId: Id<'cus
 	return customer;
 }
 
+/** Whether two ids are one person's: the same profile, or profiles merged into the same one. */
+export async function samePerson(ctx: QueryCtx, one: Id<'customers'>, other: Id<'customers'>) {
+	if (one === other) return true;
+	const [a, b] = await Promise.all([keptProfile(ctx, one), keptProfile(ctx, other)]);
+	return a !== null && a._id === b?._id;
+}
+
 /**
  * The kept profile first, then every profile merged into it; empty when the profile doesn't exist.
  */

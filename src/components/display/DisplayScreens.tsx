@@ -671,7 +671,7 @@ function OrderTotals({ order, coupon, money, reduced }: { order: OrderState; cou
         <TotalRow label={t("subtotal")} value={money(order.subtotal)} />
         {staffDiscount > 0 ? <TotalRow label={t("discounts")} value={`−${money(staffDiscount)}`} /> : null}
         {coupon ? <TotalRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} highlight /> : null}
-        <TotalRow label={t("vatIncluded")} value={money(order.vat)} />
+        <TotalRow label={t("vatIncluded")} value={order.vatUnknown ? t("vatNotKnown") : money(order.vat)} />
         {order.deposit > 0 ? <TotalRow label={t(advanceKey(order.lines))} value={`−${money(order.deposit)}`} /> : null}
       </dl>
       <div className="my-6 h-px bg-border" />

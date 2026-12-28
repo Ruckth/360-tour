@@ -154,6 +154,7 @@ export default function ReturnApprovalItem({ request, onResult }: { request: Ret
           <p role="status" className={`${quoteBox} bg-amber-50 text-amber-900 dark:bg-amber-400/10 dark:text-amber-200`}>{quote.error}</p>
         ) : <div className={`${quoteBox} grid place-items-center bg-muted/50`}><Spinner label="Loading request" /></div>}
         {asked ? <blockquote data-sentence-budget="ignore" className="border-l-2 border-gold/60 pl-3 text-sm text-muted-foreground italic [overflow-wrap:anywhere]">“{asked.reason}”</blockquote> : null}
+        {asked?.consent ? <p className="text-sm [overflow-wrap:anywhere]" data-return-consent="">{t("returns.agreed", { name: preview?.consentFrom.filter(Boolean).join(", ") || t("packages.owner"), how: asked.consent })}</p> : null}
         <p className="text-xs text-muted-foreground">{now >= request.expiresAt ? "Expiring now" : `Expires in ${minutesLeft(request.expiresAt, now)} min`}</p>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <div className="flex flex-wrap justify-end gap-2">

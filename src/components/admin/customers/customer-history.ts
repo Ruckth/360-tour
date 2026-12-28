@@ -111,7 +111,9 @@ const STATE_LABELS: Record<LedgerItem["state"], string> = { active: "Active", pa
  */
 export function ledgerText(item: LedgerItem, creditUsable = false) {
   const credit = item.kind === "credit";
-  const left = credit ? `${formatMoney(item.balance)} ${creditUsable ? "available" : "recorded"}` : item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left` : `${item.balance} of ${sessions(item.total)} left`;
+  const left = credit ? `${formatMoney(item.balance)} ${creditUsable ? "available" : "recorded"}` : item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left`
+    // Goodwill sessions come on top of the ones sold.
+    : item.balance > item.total ? `${sessions(item.balance)} left` : `${item.balance} of ${sessions(item.total)} left`;
   const ends = item.validThrough === null ? "No end date" : `${item.state === "expired" ? "Ended" : "Valid through"} ${staffDate(item.validThrough)}`;
   const used = item.lastUsedAt === null ? "Not used yet" : `Last used ${staffDate(item.lastUsedAt)}`;
   const state = credit && item.state === "active" ? (creditUsable ? "Available" : "Recorded") : STATE_LABELS[item.state];

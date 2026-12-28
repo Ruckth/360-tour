@@ -160,8 +160,9 @@ function filesTogether(guides: Built): Plugin {
       const everyText = [...new Set(guides.flatMap((guide) => guide.texts))];
       const needs = Object.fromEntries([
         ["frame", number(frame)], ["shared", number(shared)], ["way", number(all("/stage/way.tsx", frame))],
-        // Come after the first screen (LATER): the checks know them from this.
-        ["late", number(new Set(["/components/ui/more-menu.tsx", "/components/ui/calendar.tsx", "/components/ui/motion-features.ts"].flatMap((end) => (chunks.some(({ moduleIds }) => moduleIds.some((id) => id.endsWith(end))) ? [...all(end, frame)] : []))))],
+        // Come after the first screen (LATER, and what Checkout itself fetches ahead): the checks know them from this.
+        ["late", number(new Set(["/components/ui/more-menu.tsx", "/components/ui/calendar.tsx", "/components/ui/motion-features.ts", "/components/admin/CustomerDisplayDialog.tsx",
+          "/components/checkout/PayDeskPanel.tsx", "/components/checkout/PayDeskNotices.tsx", "/components/checkout/pay-desk-attempts.ts"].flatMap((end) => (chunks.some(({ moduleIds }) => moduleIds.some((id) => id.endsWith(end))) ? [...all(end, frame)] : []))))],
         ...["en", "th"].map((language) => [`shared/${language}`, number(texts(everyText, language))]),
         ...scenes.flatMap(({ id, code, texts: files }) => [[id, number(code)], ...["en", "th"].map((language) => [`${id}/${language}`, number(texts(files, language))])]),
       ]);
@@ -185,13 +186,16 @@ export async function buildOutsideApp(root: string, base: string, outDir: string
 const LATER: Record<string, string> = {
   [here("src/components/ui/calendar.tsx")]: here("src/guides/stage/calendar-shim.tsx"),
   [here("src/components/ui/more-menu.tsx")]: here("src/guides/stage/more-menu-shim.tsx"),
+  [here("src/components/admin/CustomerDisplayDialog.tsx")]: here("src/guides/stage/checkout-shim.tsx"),
+  [here("src/components/admin/CashierAccountMenu.tsx")]: here("src/guides/stage/checkout-shim.tsx"),
+  [here("convex/shared/phone.ts")]: here("src/guides/stage/phone-shim.ts"),
   // No guide inside a guide: with this one the frame would carry the whole player and every step picture.
   [here("src/components/admin/how-to/HowTo.tsx")]: here("src/guides/stage/how-to-shim.ts"),
 };
 const standIns: Plugin = {
   name: "guide-stage-stand-ins",
   enforce: "pre",
-  resolveId: { filter: { id: /\/(calendar|more-menu|HowTo)$/ }, async handler(id, importer, options) {
+  resolveId: { filter: { id: /\/(calendar|more-menu|CustomerDisplayDialog|CashierAccountMenu|phone|HowTo)$/ }, async handler(id, importer, options) {
     const real = await this.resolve(id, importer, { ...options, skipSelf: true }), shim = real && LATER[real.id];
     return shim && importer !== shim ? shim : real;
   } },

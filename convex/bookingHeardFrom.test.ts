@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-09T10:00:00Z');
@@ -16,7 +17,7 @@ afterEach(() => { vi.useRealTimers(); });
 const stay = { propertySlug: 'pool-villa', guestName: 'Somchai', guestPhone: '+66812345678', checkIn: '2026-12-10', checkOut: '2026-12-12', guests: 2 };
 
 async function setup() {
-	const t = convexTest(schema, modules);
+	const t = await reportsOn(convexTest(schema, modules));
 	const propertyId = await t.run(ctx => ctx.db.insert('properties', { slug: 'pool-villa', name: 'Pool Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB', maxGuests: 4, bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' }));
 	const admin = await asTestOwner(t, { emailVerified: true, email, tokenIdentifier: 'desk' });
 	const history = (bookingId: Id<'bookings'>) => t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'booking').eq('entityId', bookingId)).collect());

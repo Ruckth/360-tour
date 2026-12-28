@@ -110,5 +110,5 @@ export async function readBalances(ctx: QueryCtx, customer: Doc<'customers'> | n
 		if (await ledgerRows(ctx, owned, read, now, rows)) partial = true;
 	}
 	// `creditUsable`: Checkout takes credit now (the credit switch is on), so the profile can say it is available.
-	return { items: ledgerList(rows), summary: { ...ledgerSummary(rows), incomplete: balanceIncomplete, creditUsable: await creditUsable(ctx, actor) }, partial };
+	return { items: ledgerList(rows, actor.role !== 'cashier'), summary: { ...ledgerSummary(rows), incomplete: balanceIncomplete, creditUsable: await creditUsable(ctx, actor) }, partial };
 }

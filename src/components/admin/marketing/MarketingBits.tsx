@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleCheck, Copy, Info, MoreHorizontal, TicketPercent, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Copy, Info, MoreHorizontal, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { TONES } from "../status-tones";
 import { errorText } from "@/shared/format/errors";
 
 // Small building blocks shared by the marketing screens.
+export { CouponChip } from "./CouponChip";
 
 let keySeq = 0;
 /** A fresh key for remounting an editor with new starting values. */
@@ -28,21 +29,6 @@ export function SlugChip({ path, large = false }: { path: string; large?: boolea
       )}
     >
       {path}
-    </span>
-  );
-}
-
-/** Coupon code chip: gold while the offer is live, grey when it isn't. */
-export function CouponChip({ code, dim = false }: { code: string; dim?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-xs font-semibold",
-        dim ? "border-border bg-muted text-muted-foreground" : "border-gold/40 bg-gold/10 text-gold-text",
-      )}
-    >
-      <TicketPercent aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{code}</span>
     </span>
   );
 }

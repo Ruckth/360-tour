@@ -6,10 +6,11 @@ import {
   apportionMoney, COMMERCE_LIMITS, incrementalShare, isProtectedUnusedRefund, quotePackageVoucherReturn,
   isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
 } from '../../shared/commerce';
+import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { resortTodayIso } from '../../shared/time';
 import { handoverForLine } from './handoverCustody';
 import { activeLineLink } from './lineLinks';
-import { isCommerceReceipt, orderPaymentRecord, readOrderProjection, voucherOrderPayments } from './orderLifecycle';
+import { isCommerceReceipt, readOrderProjection, voucherOrderPayments } from './orderLifecycle';
 import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
@@ -30,7 +31,7 @@ type Handover = Doc<'handovers'>;
 type Stock = Doc<'stockLevels'>;
 type Review = Parameters<typeof encodeReturnApprovalReview>[0];
 
-type ReturnPartAmount = {
+export type ReturnPartAmount = {
   /** `visit` is an attached appointment's money; `restore` puts a used session back (no money). */
   kind: 'line' | 'session' | 'product' | 'voucher' | 'visit' | 'restore';
   label: string;

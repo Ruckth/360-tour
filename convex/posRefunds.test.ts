@@ -11,6 +11,7 @@ import { resolveCommerceSettings } from './commerce/model';
 import { creditMoney } from './marketing/affiliateCredits';
 import { APPROVAL_TTL_MS, type CashierRules } from './shared/staffTypes';
 import { takePayment } from './testing/takePayment.test-support';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-12T03:00:00Z');
@@ -22,7 +23,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 const error = (code: string) => ({ data: expect.objectContaining({ code }) });
 
 async function setup() {
-  const t = convexTest(schema, modules);
+  const t = await reportsOn(convexTest(schema, modules));
   const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'issuer|owner' });
   const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'issuer|manager' });
   const cashier = t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'issuer|cashier' });

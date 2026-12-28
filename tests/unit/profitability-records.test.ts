@@ -28,7 +28,7 @@ const detail = {
   categories: ['Service'], rows: [row],
 };
 const report: Props['report'] = {
-  asOf: 1,
+  asOf: 1, health: { ready: true, updating: 0, late: [], fixes: [] },
   summary: {
     ...profitTotals([]), revenue: 100, net: null, ltv: null, cac: null,
     customerCount: 0, newCount: 0, lifetime: 0, spend: 0, unmappedSpend: 0, anonymous: 0,

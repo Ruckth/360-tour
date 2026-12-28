@@ -44,7 +44,7 @@ export function readRow<T extends object>(row: T | undefined, truncated: boolean
 export function figuresFor(results: ListResultsState, kind: ResultsKind, id: string): RowFigures | "unknown" | null | undefined {
   if (!results) return results;
   const row = (kind === "campaign" ? results.campaigns : results.links).find((item) => item.id === id);
-  const read = readRow(row && { bookings: row.bookings, net: row.net }, results.truncated);
+  const read = readRow(row && { bookings: row.bookings, net: row.net }, results.truncated || !results.ready);
   return read === "none" ? { bookings: 0, net: 0, atLeast: false } : read;
 }
 
@@ -63,16 +63,22 @@ export function ResultsHeading({ results, className }: { results?: ListResultsSt
   );
 }
 
-/** "Partial" and why, when the read stopped before it covered every sale. Nothing otherwise. */
-export function PartialResults({ results, className }: { results?: { truncated: boolean } | null; className?: string }) {
-  if (!results?.truncated) return null;
+const NOTES = {
+  ready: { label: "Getting ready", why: "About these figures", text: "Every past sale has to be added up once after an update, at the latest until tomorrow morning; — means not counted yet." },
+  partial: { label: "Partial", why: "Why the figures are partial", text: "These 30 days have more sales than one read can cover, so some are missing. ≥ means at least this much; — means not counted. The Dashboard with fewer days has exact figures." },
+  behind: { label: "Not up to date", why: "Why the figures are not up to date", text: "The last change on some sales isn’t counted here yet." },
+} as const;
+
+/** What the figures lack, and why: not made yet, a read that stopped before it covered every sale, or a change still to be counted. Nothing otherwise. */
+export function PartialResults({ results, className }: { results?: Pick<ListResults, "truncated" | "ready" | "behind"> | null; className?: string }) {
+  const note = !results ? null : !results.ready ? NOTES.ready : results.truncated ? NOTES.partial : results.behind ? NOTES.behind : null;
+  if (!note) return null;
   return (
     <span className={cn("inline-flex items-center gap-1 normal-case tracking-normal text-amber-800 dark:text-amber-300", className)}>
       <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-      <span className="text-xs font-medium">Partial</span>
-      <InfoTip label="Why the figures are partial" className="text-amber-800 hover:text-amber-950 dark:text-amber-300 dark:hover:text-amber-100">
-        These 30 days have more sales than one read can cover, so some are missing. ≥ means at least this much; — means not counted. The Dashboard
-        with fewer days has exact figures.
+      <span className="text-xs font-medium">{note.label}</span>
+      <InfoTip label={note.why} className="text-amber-800 hover:text-amber-950 dark:text-amber-300 dark:hover:text-amber-100">
+        {note.text}
       </InfoTip>
     </span>
   );
@@ -121,7 +127,7 @@ export function ResultsCell({
         <>
           <span className="sr-only">Results for {name}: </span>
           <span aria-hidden>—</span>
-          <span className="sr-only">not counted, the read stopped early</span>
+          <span className="sr-only">{results?.ready ? "not counted, the read stopped early" : "not counted yet"}</span>
         </>
       ) : counted === null ? (
         <span>

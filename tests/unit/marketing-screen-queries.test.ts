@@ -126,6 +126,8 @@ describe("Marketing screen listLinks arguments and coupon net adapter", () => {
       from: "2026-11-21",
       to: "2026-12-20",
       truncated: true,
+      ready: true,
+      behind: 0,
       campaigns: [],
       links: [],
       coupons: [{ id: coupon._id, bookings: 3, net: 450000 }],
@@ -135,6 +137,8 @@ describe("Marketing screen listLinks arguments and coupon net adapter", () => {
       from: "2026-11-21",
       to: "2026-12-20",
       truncated: true,
+      ready: true,
+      behind: 0,
       rows: [{ couponId: coupon._id, paidStays: 3, net: 450000 }],
     });
 

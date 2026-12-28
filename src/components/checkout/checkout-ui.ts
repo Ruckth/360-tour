@@ -226,6 +226,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       ? [copy.t("receipt.notTaxInvoice")]
       : [
           ...(!totals.vatExempt || totals.vat > 0 ? [row("VAT 7% included", formatMoney(totals.vat))] : []),
+          ...(totals.vatLater && copy ? [copy.t("receipt.vatWithVisits")] : []),
           ...(totals.vatExempt ? [row("VAT exempt", formatMoney(totals.vatExempt))] : []),
         ]),
     ...(totals.deposit ? [row("Paid in advance", formatMoney(-totals.deposit))] : []),
@@ -258,7 +259,7 @@ export function voucherMasks(view: { voucherPayments?: VoucherTender[] }, known?
   return masks;
 }
 /** A session grant or voucher issued by a row, with its own Edit · History target. null: it never expires (D20). */
-export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; editHistory: AdjustTarget };
+export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; /** A voucher with nothing left: it has no slip. */ usedUp?: true; editHistory: AdjustTarget };
 export type ReceiptCommerceFields = {
   voucherPayments?: VoucherTender[];
   /** The payer's prepaid credit that paid (Customers Phase 4c), by amount only. */

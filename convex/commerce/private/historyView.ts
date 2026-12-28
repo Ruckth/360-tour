@@ -23,7 +23,8 @@ export type HistoryEntryView = {
   balance: HistoryBalance | null;
   before?: Doc<'commerceAdjustments'>['before'];
   after?: Doc<'commerceAdjustments'>['after'];
-  staff?: { actorName: string; reason: string | null; reasonText: string | null };
+  /** `agreed`: how the guest agreed to it, for a manager or the owner only. */
+  staff?: { actorName: string; reason: string | null; reasonText: string | null; agreed?: string };
   /** Settings › Checkout rules rows only: what changed. */
   changes?: SettingsChange[];
 };

@@ -28,6 +28,8 @@ const PAGES = [
   { href: '/admin/staff/services', label: 'Services', right: 'operations', ai: 'services' },
   // Spa add-ons such as Hot stones; never "Extras" on screen.
   { href: '/admin/staff/addons', label: 'Add-ons', right: 'operations', ai: 'spa-addons' },
+  // Gift vouchers now; session packages come here too.
+  { href: '/admin/staff/packages', label: 'Packages & vouchers', right: 'operations', ai: 'vouchers' },
   // Owner only, while staff pay is switched on. Staff profiles go with it.
   { href: '/admin/staff/pay', label: 'Pay', right: 'staffPay', ai: 'pay', under: '/admin/staff/profile' },
   // Receipts belong to checkout.

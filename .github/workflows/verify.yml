@@ -118,10 +118,9 @@ jobs:
   guides:
     if: github.event_name != 'push'
     # Plays the how-to guides on the app's real screens over sample data: no backend, no credentials. A changed button
-    # stops here instead of in front of staff. Nightly runs add Firefox and WebKit.
+    # stops here instead of in front of staff. Firefox and WebKit: guides-browsers below.
     runs-on: ubuntu-24.04
-    # The nightly run plays three browsers, two of them with half the workers.
-    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
+    timeout-minutes: 15
     env:
       # On a pull request: the guides its files can break, and one of each part of the app (tests/guides/changed.ts).
       # Empty on the nightly and manual runs, which play them all.
@@ -132,15 +131,42 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/chromium
-      - if: github.event_name == 'schedule'
-        run: bun run playwright install --with-deps firefox webkit
       - name: Play the guides
         run: bun run test:guides
-      - name: Play them in Firefox and Safari's engine
-        if: github.event_name == 'schedule' && !cancelled()
-        env:
-          GUIDES_BROWSERS: all
-        run: bun run test:guides --project=firefox --project=webkit --workers=2
+
+  guides-browsers:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Every guide in Firefox and in Safari's engine, nightly and on manual runs. Playwright's own image has the browsers
+    # and their system packages: installing those from Ubuntu's mirror once took the whole job's time.
+    name: guides (${{ matrix.browser }} ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Safari's engine takes more than twice as long: it draws without a graphics chip here (tests/guides/frame.ts).
+        include:
+          - { browser: firefox, shard: 1/1 }
+          - { browser: webkit, shard: 1/2 }
+          - { browser: webkit, shard: 2/2 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Get the browser image of the locked Playwright version
+        run: |
+          image="mcr.microsoft.com/playwright:v$(node -p 'require("@playwright/test/package.json").version')-noble"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          # A stalled download is stopped and tried again.
+          for wait in 10 30 0; do
+            timeout 240 docker pull --quiet "$image" && exit 0
+            sleep "$wait"
+          done
+          exit 1
+      - name: Play the guides in ${{ matrix.browser }}
+        run: |
+          docker run --rm --init --ipc=host --env CI --env HOME=/root --env GUIDES_BROWSERS=all \
+            --volume "$PWD:$PWD" --workdir "$PWD" "$IMAGE" \
+            node_modules/.bin/playwright test -c playwright.guides.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }} --workers=2
 
   e2e:
     if: github.event_name != 'push'
@@ -211,7 +237,7 @@ jobs:
 
   verify:
     name: verify
-    needs: [static, lint, unit, components, guides, e2e]
+    needs: [static, lint, unit, components, guides, guides-browsers, e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -219,17 +245,18 @@ jobs:
       - name: Require every job that should run to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          # PRs and nightly runs need every lane; pushes to main run only static and lint.
-          FULL_RUN: ${{ github.event_name != 'push' }}
+          # Nightly and manual runs need every lane, PRs all but guides-browsers; pushes to main run only static and lint.
+          EVENT: ${{ github.event_name }}
         run: |
           node --input-type=module <<'JS'
           const jobs = JSON.parse(process.env.NEEDS_JSON);
-          const full = process.env.FULL_RUN === 'true';
+          const event = process.env.EVENT;
+          const mayBeSkipped = name => event === 'push' ? !['static', 'lint'].includes(name)
+            : event === 'pull_request' && name === 'guides-browsers';
           let ok = true;
           for (const [name, job] of Object.entries(jobs)) {
             console.log(`${name}: ${job.result}`);
-            const skippedOnPurpose = !full && !['static', 'lint'].includes(name) && job.result === 'skipped';
-            if (job.result !== 'success' && !skippedOnPurpose) ok = false;
+            if (job.result !== 'success' && !(job.result === 'skipped' && mayBeSkipped(name))) ok = false;
           }
           if (!ok) process.exit(1);
           JS

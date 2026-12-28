@@ -9,6 +9,7 @@ import { readRangeWithinBudget } from '../lib/readBudget';
 import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
+import { reportHealth } from './private/reportHealth';
 import { readMarketingReport, reportSpend } from './reportRead';
 import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
@@ -19,8 +20,9 @@ export const getReport = marketingQuery({
 	args: { from: v.string(), to: v.string(), basis: reportBasisValidator },
 	handler: async (ctx, args) => {
 		const access = ctx.marketing;
-		const report = await readMarketingReport(ctx, args);
-    if (!canReadMarketingPersonalData(access)) {
+		const personal = canReadMarketingPersonalData(access);
+		const report = await readMarketingReport(ctx, args), health = await reportHealth(ctx, 'marketing', personal);
+    if (!personal) {
       const ids = new Map<string, string>();
       for (const [index, sale] of report.sales.entries()) {
         const anonymousId = `sale-${index + 1}`;
@@ -35,7 +37,7 @@ export const getReport = marketingQuery({
       });
       for (const entry of report.spend) delete entry.note;
     }
-		return report;
+		return { ...report, health };
 	}
 });
 
