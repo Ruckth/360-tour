@@ -1,9 +1,8 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
-import { maintenancePaused } from '../../../lib/maintenance';
-import { finishTry, isAppointmentNews, jobRefusal, listsRight, noteAttempt } from '../../model';
+import { finishTry, noteAttempt } from '../../model';
 import { guestNumber } from '../apps/whatsapp';
-import { settingsRow } from '../settingsRow';
+import { handOverRefusal } from '../handOver';
 import { recordStop } from '../stops';
 import { textApproved } from './approved';
 import { whatsappSetup } from './setup';
@@ -15,14 +14,8 @@ type Job = Doc<'notificationJobs'>;
 
 /** Why this message must not go after all, asked in the transaction that hands it over; null when it may. */
 async function sendRefusal(ctx: QueryCtx, send: Send, job: Job, now: number): Promise<string | null> {
-	const row = maintenancePaused() ? null : await settingsRow(ctx);
-	if (!row?.on || !row.config.allowed.whatsapp) return 'off';
-	if (row.paused) return 'paused';
-	const refusal = await jobRefusal(ctx, job, now);
-	// What happened to an appointment is never given up here: the job looks at it again and says what is true now.
-	if (refusal) return isAppointmentNews(job.message) ? 'rewrite' : refusal;
-	// One of several listed has changed: the message is written again without it, or with its new time.
-	if (!await listsRight(ctx, job, now)) return 'rewrite';
+	const refusal = await handOverRefusal(ctx, job, 'whatsapp', now);
+	if (refusal) return refusal;
 	const number = await guestNumber(ctx, job, now);
 	if (!number.ok) return number.code;
 	return number.to === send.to ? null : 'recipient_changed';

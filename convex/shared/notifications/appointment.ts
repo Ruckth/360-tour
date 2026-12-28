@@ -75,6 +75,9 @@ const phone = (guest: Guest) => canonicalPhone(guest.guestPhone) ?? guest.guestP
 /** Whether two appointments are written to the same place about the same person, so one message can list both. */
 export const sameGuest = (a: Guest, b: Guest) => email(a) === email(b) && (a.attendeeId !== undefined && a.attendeeId === b.attendeeId || phone(a) === phone(b) && (phone(a) !== '' || email(a) !== ''));
 
+/** A stay's own guest, to set against who an appointment is for. */
+export const stayGuest = (stay: Pick<Doc<'bookings'>, 'guestPhone' | 'guestEmail' | 'customerId'>): Guest => ({ guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, attendeeId: stay.customerId });
+
 const CUSTOMER = 'customer:';
 /** Who an appointment is for: its customer, phone and email, as a message keeps them. Empty when there is nobody to write to or call. */
 export function guestMarks(guest: Guest): string[] {

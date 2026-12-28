@@ -1,4 +1,5 @@
 /** The first transaction of a look, of an erasing, and of looking again afterwards. */
+import { forgetLine } from '../../../notifications/model';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
 import { sha256 } from '../../../shared/displayTokens';
@@ -50,6 +51,8 @@ async function closeForms(ctx: MutationCtx, customerId: Id<'customers'>) {
 async function closeChats(ctx: MutationCtx, customerId: Id<'customers'>, chats: Set<string>) {
   for (const chat of await ctx.db.query('conversations').withIndex('by_customerId_and_createdAt', q => q.eq('customerId', customerId)).order('desc').take(RECENT)) {
     rememberChat(chats, chat as unknown as Row);
+    // Read before it is cleared: the LINE id is not kept among the stops either.
+    if (chat.channel === 'line' && chat.channelRecipientId) await forgetLine(ctx, chat.channelRecipientId);
     await ctx.db.patch(chat._id, { ...closedChat(chat._id), guestTokenHash: undefined, channelRecipientId: undefined });
   }
 }

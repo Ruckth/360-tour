@@ -95,7 +95,9 @@ export function resultWords(plan: Plan<App>, config: Pick<NotificationConfig, "a
       parts.push(`${every.length ? "Also " : ""}${named(first)} first. ${condition}, ${next}.`);
       // Only an app a booking can come from: not email.
       const from = turn.filter((app) => app !== "email");
-      if (config.ownFirst && from.length) parts.push(`A guest who booked from ${from.map((app) => APP_NAMES[app]).join(" or ")} gets it there first.`);
+      // A LINE linked to the booking counts as their own app too.
+      const linked = from.includes("line") ? ", or linked LINE to their booking," : "";
+      if (config.ownFirst && from.length) parts.push(`A guest who booked from ${from.map((app) => APP_NAMES[app]).join(" or ")}${linked} gets it there first.`);
     }
   }
   return parts.join(" ");
@@ -202,6 +204,8 @@ const REASONS: Record<string, string> = {
   not_linked: "no LINE is linked",
   quota_low: "few free LINE messages were left",
   quota: "no free LINE messages were left",
+  guest_changed: "their contact changed",
+  email_only: "only the email can say this",
   already_told: "the shared staff chat was told",
   person_gone: "they no longer work here",
   not_chosen: "they are no longer chosen for it",
@@ -250,7 +254,7 @@ export type TryView = { app: App; at: number; state: keyof typeof TRY_WORDS; cod
 export function tryWords({ app, at, state, code }: TryView) {
   if (state === "skipped") return `${APP_NAMES[app]} not used: ${reasonWords(code)}`;
   // "Refused" alone says no more than "did not arrive".
-  const why = state === "failed" && code && code !== "refused" && REASONS[code];
+  const why = state === "failed" && code && code !== "refused" && (app === "line" && code === "recipient_changed" ? "their LINE chat changed" : REASONS[code]);
   return `${APP_NAMES[app]} ${TRY_WORDS[state]} ${staffDateTime(at)}${why ? `: ${why}` : ""}`;
 }
 

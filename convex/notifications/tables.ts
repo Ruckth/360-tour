@@ -69,6 +69,8 @@ export const notificationsTables = {
 		told: v.optional(v.array(v.object({
 			id: v.id('appointments'), on: v.boolean(), at: v.number(), who: v.optional(v.array(v.string())), told: v.number(), by: v.optional(v.number()), heard: v.optional(v.boolean()),
 		}))),
+		/** Its LINE message asked for their flight; `repliedAt`: when they first wrote after it. */
+		lineAsked: v.optional(v.object({ repliedAt: v.optional(v.number()) })),
 		/** Staff messages: who and what about. */
 		staff: v.optional(staffAbout),
 		/** On a job ended as `together`: the job whose message lists its appointment instead. */

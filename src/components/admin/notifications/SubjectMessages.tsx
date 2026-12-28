@@ -24,7 +24,7 @@ export function SubjectMessages({ subjectType, subjectId }: { subjectType: "stay
   const view = useQuery(api.notifications.admin.forSubject, useForReach({ subjectType, subjectId }));
   if (view === undefined) return <Card role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground shadow-none"><Spinner label="Loading" />Loading messages…</Card>;
   if (view === null) return null;
-  const { messages, emails, coming, on, paused, messagesOff } = view;
+  const { messages, emails, coming, on, paused, messagesOff, lineEnded } = view;
   // Before sending starts there is nothing to tell but today's emails.
   if (!on && !messages.length && !emails.length) return null;
   const next = [...coming ?? []].sort((a, b) => (a.at ?? a.planned ?? 0) - (b.at ?? b.planned ?? 0));
@@ -32,6 +32,7 @@ export function SubjectMessages({ subjectType, subjectId }: { subjectType: "stay
     <Card role="region" aria-label="Messages" className="grid min-w-0 gap-2 p-4 text-sm shadow-none">
       <h3 className="text-[15px] font-semibold">Messages</h3>
       {messagesOff ? <p className="text-muted-foreground">Messages are off for this booking.</p> : null}
+      {lineEnded === "contact_changed" ? <p className="text-muted-foreground">LINE updates ended: the contact changed.</p> : null}
       {coming === null ? <p className="text-muted-foreground">What comes next can&apos;t be worked out. Check this booking.</p> : null}
       {on && coming && !messages.length && !emails.length && !next.length ? <p className="text-muted-foreground">No messages yet.</p> : null}
       {messages.length || emails.length ? (

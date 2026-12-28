@@ -36,6 +36,21 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: `${SCREENS}/${name}.png`, fullPage: false });
 }
 
+test("LINE linked but turned off goes by email, until it is switched on", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await open(page);
+  await staffTab(page);
+  await messageRow(page, "New booking").click();
+  const ben = page.getByRole("list", { name: "Who gets New booking" }).getByRole("listitem").filter({ hasText: "Ben Sample" });
+  await expect(ben).toContainText("Email, while LINE is off");
+  await expect(messageRow(page, "New booking")).not.toContainText("LINE");
+  await page.locator("summary", { hasText: "General rules" }).click();
+  await page.getByRole("switch", { name: "Use LINE" }).click();
+  await expect(ben).toContainText("LINE linked");
+  await expect(ben).not.toContainText("LINE is off");
+  await expect(messageRow(page, "New booking")).toContainText("LINE");
+});
+
 test("four messages, who gets each, and one Save bar", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await open(page);

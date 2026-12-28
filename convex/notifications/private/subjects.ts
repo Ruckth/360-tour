@@ -9,7 +9,7 @@ import { hasFreePickup, stayOwes } from '../../shared/notifications/stay';
 import { messageRules, timingRules, type NotificationConfig, type StayMessage } from '../../shared/notifications/types';
 import { DAY_MS, resortDateTime, resortMidnight } from '../../shared/time';
 import { stayRideRows } from '../../visits/model';
-import { stayPerson, type Person } from './people';
+import { linkedApp, stayPerson, type Person } from './people';
 
 type Stay = Doc<'bookings'>;
 type Times = Pick<GuestPolicy, 'checkInLocal' | 'checkOutLocal'>;
@@ -45,7 +45,8 @@ export const stayHappening = async (ctx: QueryCtx, stay: Stay) => happeningOf(st
 
 export async function staySubject(ctx: QueryCtx, stay: Stay): Promise<StaySubject> {
 	const times = stayTimes(stay, await getGuestPolicy(ctx));
-	return { stay, person: stayPerson(stay), times, happening: happeningOf(stay, times, stay.createdAt), flight: await flightQuestion(ctx, stay) };
+	const person = stayPerson(stay);
+	return { stay, person: { ...person, own: await linkedApp(ctx, stay) ?? person.own }, times, happening: happeningOf(stay, times, stay.createdAt), flight: await flightQuestion(ctx, stay) };
 }
 
 /** A message with nothing to say to this guest doesn't go. `flight` undefined: not looked up yet, so it may. */

@@ -1,4 +1,5 @@
 import { MESSAGE_LANGUAGES } from '../guestProfileOptions';
+import { DAY_MS } from '../time';
 
 /**
  * Whether a guest's line looks like the answer to "What is your flight number, and when do you land?": a flight
@@ -88,3 +89,6 @@ export function flightAnswer(text: string | undefined): 'sure' | 'maybe' | null 
 	}
 	return answer;
 }
+
+/** For this long a message of ours tells what a guest may be writing about: longer when it asked them something. */
+export const freshFor = (asked: unknown) => (asked ? 3 : 2) * DAY_MS;

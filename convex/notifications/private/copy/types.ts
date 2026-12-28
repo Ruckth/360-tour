@@ -19,6 +19,8 @@ export type StayCopy = {
 	card: { text: string; button: string };
 	/** `ride`: a ride is booked, without a flight. `pickup`: they may have one for free. Only the first promises a driver. */
 	flight: { ride: string; pickup: string };
+	/** The same questions on LINE, answered in the chat; `ask`: an appointment's ride without a flight. */
+	chatFlight: { ride: string; pickup: string; ask: string };
 };
 
 type Lines = { subject: string; title: string; lead: string };

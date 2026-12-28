@@ -6,7 +6,7 @@ import { internalAction, internalMutation, internalQuery, maintenancePaused, typ
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import { runtimeEnv } from '../lib/env';
-import { whatsappReply, whatsappStop, whatsappStopSignal } from '../notifications/model';
+import { lineReply, whatsappReply, whatsappStop, whatsappStopSignal } from '../notifications/model';
 import { whatsappAddressFields, whatsappText } from '../shared/richMessages';
 import { resolveWhatsAppAccount } from '../shared/socialAccounts';
 import { patchSessionAfterMessages } from './adminChatMetadata';
@@ -31,12 +31,15 @@ function awaitsYesNow(session: Doc<'conversations'>, now: number) {
 }
 
 /**
- * The booking message a guest's WhatsApp message comes after, and whether it answers what that asked, which only staff
+ * The booking message a guest's WhatsApp or LINE message comes after, and whether it answers what that asked, which only staff
  * can use. Not while staff have the chat, who read it anyway; nor a time said to the AI's own "Shall I book it?".
  */
 export async function replyFromGuest(ctx: MutationCtx, event: InboundEvent, session: Doc<'conversations'>, now: number) {
-  const reply = event.eventType !== 'message' || event.standby || !event.recipient ? null
-    : await whatsappReply(ctx, { ...senderOf(event), text: event.messageText }, event.eventTimestamp ?? now);
+  if (event.eventType !== 'message' || event.standby || !event.recipient) return null;
+  const at = event.eventTimestamp ?? now;
+  const reply = session.channel === 'line'
+    ? await lineReply(ctx, { lineUserId: event.recipient, sessionId: session._id, text: event.messageText }, at)
+    : await whatsappReply(ctx, { ...senderOf(event), text: event.messageText }, at);
   return reply && { about: reply.about, forStaff: !session.aiPaused && (reply.answer === 'sure' || (reply.answer === 'maybe' && !awaitsYesNow(session, now))) };
 }
 

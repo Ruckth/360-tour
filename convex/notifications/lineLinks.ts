@@ -8,6 +8,7 @@ import { getEffectiveSettings } from '../settings/model';
 import { resolveLineAccount } from '../shared/socialAccounts';
 import { lineCodeUrl, staffOwnerType } from '../shared/notifications/staff';
 import { refuse } from '../shared/refuse';
+import { replyText } from './private/line/replyText';
 import { createLinkCode, newestLink, samePerson, unlinkOwner } from './private/staff/links';
 
 const owner = { ownerType: staffOwnerType, ownerId: v.string() };
@@ -70,7 +71,7 @@ export const linkedChat = internalMutation({
 
 const ANSWERS = {
 	linked: 'Done. Work messages will come to this chat.\nเรียบร้อยแล้ว ข้อความเรื่องงานจะส่งมาที่แชตนี้',
-	refused: 'This code doesn’t work. Ask for a new one.\nโค้ดนี้ใช้ไม่ได้ กรุณาขอโค้ดใหม่',
+	refused: 'This code doesn’t work. Check it, or get a new one where you got this one.\nโค้ดนี้ใช้ไม่ได้ กรุณาตรวจสอบ หรือขอโค้ดใหม่จากที่เดิม',
 };
 
 /**
@@ -83,16 +84,12 @@ export const answer = internalAction({
 	handler: async (ctx, { replyToken, accountId, linkId }) => {
 		const account = resolveLineAccount(accountId, runtimeEnv());
 		if (!account.ok) return null;
-		const headers = { authorization: `Bearer ${account.token}`, 'content-type': 'application/json' };
 		try {
-			const response = await fetch('https://api.line.me/v2/bot/message/reply', {
-				method: 'POST', headers, signal: AbortSignal.timeout(15_000),
-				body: JSON.stringify({ replyToken, messages: [{ type: 'text', text: linkId ? ANSWERS.linked : ANSWERS.refused }] }),
-			});
+			const response = await replyText(account.token, replyToken, linkId ? ANSWERS.linked : ANSWERS.refused);
 			if (!response.ok) console.warn('LINE did not take the answer to a link code:', response.status);
 			const lineUserId = linkId ? await ctx.runMutation(internal.notifications.lineLinks.linkedChat, { linkId }) : null;
 			if (!linkId || !lineUserId) return null;
-			const profile = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`, { headers, signal: AbortSignal.timeout(8_000) });
+			const profile = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`, { headers: { authorization: `Bearer ${account.token}` }, signal: AbortSignal.timeout(8_000) });
 			// LINE gives the language only of people who agreed to share it.
 			const language = profile.ok ? (await profile.json() as { language?: unknown }).language : undefined;
 			if (typeof language === 'string') await ctx.runMutation(internal.notifications.lineLinks.setLanguage, { linkId, language: language.startsWith('th') ? 'th' : 'en' });

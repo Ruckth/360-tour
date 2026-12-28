@@ -2,25 +2,22 @@
 import { internal } from '../../../_generated/api';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
-import { finishTry, jobRefusal } from '../../model';
+import { finishTry, jobRefusal, noteAttempt } from '../../model';
 import type { Content } from '../content';
 import { LINE_TEXT_MAX } from '../../../shared/lineQuota';
 import { normalizeEmail } from '../../../shared/validation';
+import { queue, type StaffSend } from './queue';
 import { jobRecipient } from './refusal';
+import { guestSendRefusal } from '../line/guest';
 
 type Job = Doc<'notificationJobs'>;
-export type StaffSend = Doc<'staffSends'>;
+export type { StaffSend };
 
 export const SEND_ATTEMPTS = 4;
 /** Waits before attempts 2, 3 and 4: one, two, then four minutes. All within LINE's 24 hours for a retry key. */
 const RETRY_MS = 60_000;
 /** An attempt with no outcome by then stopped on the way. */
 export const LEASE_MS = 5 * 60_000;
-
-async function queue(ctx: MutationCtx, send: Pick<StaffSend, 'jobId' | 'tryIndex' | 'app' | 'to' | 'text'> & Partial<Pick<StaffSend, 'accountId' | 'subject' | 'html'>>) {
-	const sendId = await ctx.db.insert('staffSends', { ...send, retryKey: crypto.randomUUID(), state: 'queued', attempts: 0, createdAt: Date.now() });
-	await ctx.scheduler.runAfter(0, internal.notifications.staffSend.run, { sendId, attempt: 0 });
-}
 
 export async function startStaffLine(ctx: MutationCtx, job: Job, to: string, content: Content) {
 	const one = await jobRecipient(ctx, job);
@@ -47,6 +44,7 @@ async function end(ctx: MutationCtx, send: StaffSend, result: { state: 'sent' | 
 /** Why this send must not go out now; the job and the person are read again before every attempt. */
 async function sendRefusal(ctx: MutationCtx, send: StaffSend, now: number) {
 	const job = await ctx.db.get(send.jobId);
+	if (job?.audience === 'guest') return await guestSendRefusal(ctx, send, job, now);
 	// `off`: the step that follows reads the reason and ends the message with it.
 	if (!job || job.state !== 'trying' || await jobRefusal(ctx, job, now)) return 'off';
 	const one = await jobRecipient(ctx, job);
@@ -64,9 +62,11 @@ export async function claimStaffSend(ctx: MutationCtx, sendId: Id<'staffSends'>,
 		await end(ctx, send, attempt ? { state: 'unsure', code: 'no_answer' } : { state: 'failed', code: refusal ?? 'off' });
 		return null;
 	}
+	// What a guest hears by it, as whoever has the appointment now; an earlier attempt with no answer may have arrived.
+	if (job.audience === 'guest') await noteAttempt(ctx, job._id, send.tryIndex, { lost: attempt > 0, again: true }, now);
 	await ctx.db.patch(sendId, { state: 'sending', attempts: attempt + 1 });
 	await ctx.scheduler.runAfter(LEASE_MS, internal.notifications.staffSend.recover, { sendId, attempt: attempt + 1 });
-	return { send: { ...send, attempts: attempt + 1 }, message: job.message };
+	return { send: { ...send, attempts: attempt + 1 }, message: job.message, audience: job.audience };
 }
 
 export type SendOutcome = { state: 'sent' } | { state: 'failed'; code: string } | { state: 'retry' };

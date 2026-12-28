@@ -1,8 +1,10 @@
 import type { Doc, Id } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { App } from '../../shared/notifications/types';
 import { phoneZone } from '../../shared/notifications/zones';
 import { guestLanguage } from '../model';
+import { bookingLink } from './line/links';
 
 /** Who a message is for, as the booking says now. */
 export type Person = {
@@ -11,9 +13,14 @@ export type Person = {
 	locale: MessageLanguage;
 	/** IANA time zone at home: what they told us, else the biggest city of their phone's country. */
 	zone?: string;
-	/** The app they booked from. */
+	/** Their own app: one they linked to the booking, else the one they booked from. */
 	own?: App;
 };
+
+/** The app a guest of this stay uses with us: a LINE they linked to the booking, for as long as it is linked. */
+export async function linkedApp(ctx: Pick<QueryCtx, 'db'>, stay: Doc<'bookings'>): Promise<App | undefined> {
+	return await bookingLink(ctx, stay._id) ? 'line' : undefined;
+}
 
 export function stayPerson(stay: Doc<'bookings'>): Person {
 	return {

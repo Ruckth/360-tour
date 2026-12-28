@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { GeneralRules } from "./GeneralRules";
+import { LineCard } from "./LineCard";
 import { MessagesCard, type Change } from "./MessagesCard";
 import type { NotificationState } from "./StateCard";
 import { touched, useUpcoming } from "./useUpcoming";
@@ -76,7 +77,7 @@ export function useMessagesEdit(state: NotificationState | undefined) {
   };
 }
 
-/** Each message, the general rules, and how WhatsApp is set up. */
+/** Each message, the general rules, and how WhatsApp and LINE are set up. */
 export function MessagesSection({ state, edit, readOnly }: { state: NotificationState; edit: ReturnType<typeof useMessagesEdit>; readOnly: boolean }) {
   const config = edit.config ?? state.config;
   const ready = Object.fromEntries(state.apps.map((app) => [app.id, app.ready])) as Ready;
@@ -94,6 +95,7 @@ export function MessagesSection({ state, edit, readOnly }: { state: Notification
       <MessagesCard config={config} saved={state.config} ready={ready} tells={tells} readOnly={readOnly} off={!state.on} desk={state.desk} onChange={edit.change} />
       <GeneralRules config={config} ready={ready} tells={tells} readOnly={readOnly} onChange={edit.change} />
       <WhatsappCard state={state} />
+      <LineCard state={state} />
     </>
   );
 }

@@ -141,6 +141,7 @@ Set these in the Convex production deployment:
 | `INSTAGRAM_ACCOUNT_ID` | Optional (default off) | Pinned/default Instagram professional account ID. |
 | `INSTAGRAM_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<instagram account id>":"<access token>"}` for Instagram AI replies, profile lookups and HUMAN_AGENT follow-ups. |
 | `WHATSAPP_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<phone_number_id>":"<access token>"}` for WhatsApp AI replies and follow-ups. |
+| `WHATSAPP_BUSINESS_ACCOUNT_ID` | For WhatsApp booking messages | The WhatsApp Business account that holds our approved texts. See [Guest and staff messages](#guest-and-staff-messages-settings--notifications). |
 | `META_APP_ID` | Optional (default off) | The Meta app ID that sends our replies. While unset, echoes are ignored. Once set, a reply staff write in Business Suite, Page Inbox, the Instagram app or the WhatsApp Business app is saved in the chat and pauses the AI. Echoes from this app are dropped. See [Native staff replies](#native-staff-replies-meta_app_id) before setting it. |
 | `QUIET_MS` | Optional (default `2000`) | How long a social text line waits in case the guest is still typing, so lines sent close together get one answer. `0` turns the wait off (and with it `EARLY_DRAFT` and `LATE_REGENERATE`); the longest is 10 s. |
 | `EARLY_DRAFT` | Optional (default on) | The AI writes its reply during that wait instead of after it, so the wait costs the guest nothing. The reply is sent only when the wait ends with no new line, no staff takeover and no yes owed. A draft only looks things up: a booking, hold, cancel or staff alert always comes from the real turn. A new line drops the draft and starts another. Cost: at most one extra AI generation per line, from a separate allowance as large as the reply limits, so AI calls can at most double. `0`, `off` or `false` turns it off. Logged as `concierge_turn` with outcome `draft` or `draft_dropped`, then `ai_drafted` when used. |
@@ -310,7 +311,7 @@ Email and SMS conversations are answered only by staff. Inbound messages go to t
 | Name (Convex) | Stage | Notes |
 | --- | --- | --- |
 | `EMAIL_CHANNEL_INBOUND_ENABLED` | 1 · receive | `1` accepts signed `email.received` webhooks. With any other value they are acknowledged and dropped; signed events about our own emails that came back are still read. |
-| `RESEND_INBOUND_WEBHOOK_SECRET` | 1 · receive | Signing secret of the Resend webhook, format `whsec_…`. Example only: `whsec_ZHVtbXktZHVtbXktZHVtbXk=`. |
+| `RESEND_INBOUND_WEBHOOK_SECRET` | 1 · receive | Signing secret of the Resend webhook, format `whsec_…`. Also needed to notice our own emails that come back ([Guest and staff messages](#guest-and-staff-messages-settings--notifications)). Example only: `whsec_ZHVtbXktZHVtbXktZHVtbXk=`. |
 | `EMAIL_CHANNEL_ADDRESSES` | 1 · receive | Comma-separated resort receiving addresses, for example `hello@inbound.example.com`. Mail to other addresses is acknowledged and dropped. Replies use `local+<token>@domain` of the same address as Reply-To. |
 | `RESEND_API_KEY` | 1 · receive, 2 · reply | Existing key. It must be able to read received emails (`GET /emails/receiving/{id}`), read sent emails (`GET /emails/{id}`) and send (a full-access key; a sending-only key cannot read). |
 | `EMAIL_CHANNEL_REPLY_ENABLED` | 2 · reply | `1` lets staff reply from the desk. Otherwise the reply claim is refused and the inbox stays untouched. |
@@ -337,6 +338,22 @@ Threading: a reply joins an existing conversation only when it comes from the sa
 | `SMS_HELP_CONTACT` | 1 · receive, 2 · reply | Staffed contact route returned in `HELP` TwiML and **required** for one-way routes; outbound messages on one-way routes must visibly include this opt-out route for the guest. |
 
 Twilio and Thailand pilot prerequisites: register the sender ID / phone number with Twilio for Thailand routes, register any full HTTPS landing domains in Twilio's Thailand URL whitelist and list the exact domains in `SMS_ALLOWED_URL_DOMAINS`, configure Twilio's inbound webhook to `POST https://<convex-site>/sms/webhook` with `application/x-www-form-urlencoded` only on numbers verified and explicitly allowlisted in `SMS_TWO_WAY_NUMBERS`, and test `STOP`, `START`, `HELP` (both with Twilio `OptOutType` returning empty TwiML and without `OptOutType` returning deterministic TwiML), and one-way desk opt-out before enabling `SMS_CHANNEL_REPLY_ENABLED=1`. Outbound sends never auto-retry after a network timeout or 5xx (`SmsUncertainError`); staff check the Twilio message log before resending.
+
+## Guest and staff messages (Settings > Notifications)
+
+Nothing new is sent until the owner presses **Start** there. Until then guests get the emails they always got. Start is refused until email or WhatsApp is set up and allowed: LINE alone only reaches guests who linked it. Every app but email is also off until the owner turns it on under **General rules**. All keys belong in **Convex**. Settings names the missing keys of email and WhatsApp, and of returned emails, never a value; for LINE it only says that our account or the LINE ID is missing.
+
+| App | Convex keys | Outside the app |
+| --- | --- | --- |
+| Email | `RESEND_API_KEY` (full access: it also reads sent emails), `EMAIL_FROM`, `SITE_URL` (https) | The sending domain is verified in Resend. |
+| Emails that come back | `RESEND_INBOUND_WEBHOOK_SECRET` | The Resend webhook to `/email/webhook` with `email.sent`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. It works without `EMAIL_CHANNEL_INBOUND_ENABLED`. Without it a wrong address goes unnoticed and no other app follows. |
+| WhatsApp | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` (or `META_APP_SECRET`), `SITE_URL` (https) | A system user token with `whatsapp_business_messaging`, `whatsapp_business_management` and `business_management`; the webhook to `/whatsapp/webhook` with `messages` and `user_preferences`. The owner then sends our texts to Meta from Settings and waits for its answer. |
+| LINE, for guests and staff | `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` (several accounts: the maps `LINE_CHANNEL_ACCESS_TOKENS` and `LINE_CHANNEL_SECRETS`, and `LINE_CHANNEL_DESTINATION`), `SITE_URL` (https) for links in staff messages | The webhook to `/line/webhook`; the **LINE ID** under Settings > Business profile is the one of that same Messaging API account, because the link codes are sent to it. |
+
+- WhatsApp goes only to a guest who said yes on that booking. LINE goes only to a chat the guest booked in or linked with a code. Staff link theirs with a code under Settings > Team.
+- `GUEST_TRIP_VIEW_ENABLED=true` puts the My trip link into the messages. Without it they go out with no link.
+- The German and French WhatsApp texts should be read by a native speaker before they are sent to Meta: a changed text is a new one there, and needs a new answer.
+- To stop at once, press **Pause** (messages wait) or **Stop** (back to the old emails). `ARCH_RESET_PAUSED` holds these messages too.
 
 ## Deployment
 

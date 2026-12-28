@@ -19,6 +19,7 @@ export { recordStayStatusChange } from './private/stayStatus';
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
 export { TRIP_RECEIPT_DAYS, confirmTripLink, isForContact, issueTripLink, withdrawTripLink } from './private/tripAccess';
+export { stayByCapability, type GuestCapability } from './private/guestCapability';
 export { applyGuestRule, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
 export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,

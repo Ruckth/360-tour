@@ -1,4 +1,5 @@
 import type { Doc, Id } from '../../_generated/dataModel';
+import { customerIdSet } from '../../pos/model';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { randomSecret, SECRET_SHAPE, sha256 } from '../../shared/displayTokens';
 import { canonicalPhone } from '../../shared/phone';
@@ -53,9 +54,18 @@ export function tripTokenHash(token: string): Promise<string> {
 const contactMark = (tokenHash: string, { guestEmail, guestPhone, customerId }: Doc<'bookings'>) =>
 	sha256(`my-trip-contact:v1:${JSON.stringify([tokenHash, normalizeEmail(guestEmail ?? ''), canonicalPhone(guestPhone) ?? guestPhone.trim(), customerId ?? null])}`);
 
-/** Whether this link was made for exactly the contact its stay has now. False when that can't be shown. */
-export const isForContact = async (grant: Pick<Doc<'tripLinkGrants'>, 'tokenHash' | 'sentTo'>, stay: Doc<'bookings'>) =>
-	grant.sentTo !== undefined && grant.sentTo === await contactMark(grant.tokenHash, stay);
+/**
+ * Whether this link was made for exactly the contact its stay has now; a customer profile since merged into the
+ * stay's is the same person. False when that can't be shown.
+ */
+export async function isForContact(ctx: Pick<QueryCtx, 'db'>, grant: Pick<Doc<'tripLinkGrants'>, 'tokenHash' | 'sentTo'>, stay: Doc<'bookings'>): Promise<boolean> {
+	if (grant.sentTo === undefined) return false;
+	if (grant.sentTo === await contactMark(grant.tokenHash, stay)) return true;
+	for (const customerId of stay.customerId ? await customerIdSet(ctx, stay.customerId) : []) {
+		if (grant.sentTo === await contactMark(grant.tokenHash, { ...stay, customerId })) return true;
+	}
+	return false;
+}
 
 /** When the stay's trip view, then its receipts, close: the end of the resort day N days after check-out. */
 export function tripWindows(booking: Pick<Doc<'bookings'>, 'checkOut'>) {
@@ -74,6 +84,8 @@ export type TripAccess = {
 	viewClosed: boolean;
 	viewUntil: number;
 	receiptsUntil: number;
+	/** The link itself: who it was made for and when. */
+	grant: Doc<'tripLinkGrants'>;
 };
 
 /**
@@ -97,7 +109,7 @@ export async function readTripLink(ctx: QueryCtx, token: string, now: number): P
 	if (now >= receiptsUntil) return null;
 	const viewClosed = grant.scope === 'trip_view' && now >= viewUntil;
 	const access = grant.scope === 'trip_view' && !viewClosed ? 'trip' : 'receipts';
-	return { booking, access, viewClosed, viewUntil, receiptsUntil };
+	return { booking, access, viewClosed, viewUntil, receiptsUntil, grant };
 }
 
 export type IssuedTripLink = { token: string; grantId: Id<'tripLinkGrants'>; version: number; expiresAt: number };
@@ -165,7 +177,7 @@ export async function withdrawTripLink(ctx: MutationCtx, grantId: Id<'tripLinkGr
 	const closed = (await stayGrants(ctx, grant.bookingId, grant.scope, grant.version).take(REPLACE_SCAN)).filter((older) => older.replacedBy === grantId);
 	const stay = closed.length ? await ctx.db.get(grant.bookingId) : null;
 	const live = grant.revokedAt === undefined && stay !== null && stay.status !== 'cancelled' && now < tripWindows(stay).receiptsUntil;
-	for (const older of closed) await ctx.db.patch(older._id, live && await isForContact(older, stay) ? { revokedAt: undefined, revokedReason: undefined, replacedBy: undefined } : { replacedBy: grant.replacedBy });
+	for (const older of closed) await ctx.db.patch(older._id, live && await isForContact(ctx, older, stay) ? { revokedAt: undefined, revokedReason: undefined, replacedBy: undefined } : { replacedBy: grant.replacedBy });
 }
 
 /** One stay's grants of one scope, newest first; with `belowVersion`, only those older than it. */

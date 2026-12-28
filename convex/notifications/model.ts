@@ -20,6 +20,7 @@ import { canonicalPhone } from '../shared/phone';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { normalizeEmail } from '../shared/validation';
 import { isErased } from './private/erased';
+import { bookingLink, forgetLine, removeGuestLine } from './private/line/links';
 import { settingsRow } from './private/settingsRow';
 import { staffRefusal } from './private/staff/refusal';
 import { endEmailStop, recordStop, stoppedSince, whatsappAnswer } from './private/stops';
@@ -28,6 +29,14 @@ import { whatsappReady } from './private/whatsappReady';
 
 export { notifyStaff, staffTold } from './private/staff/events';
 export { answerLinkCode } from './private/staff/webhook';
+export { forgetLine, lineStop } from './private/line/links';
+/** An erased guest's stay: its LINE link and codes go, and a stop noted for that LINE alone. */
+export async function eraseGuestLine(ctx: MutationCtx, bookingId: string) {
+	const link = await bookingLink(ctx, bookingId);
+	if (link) await forgetLine(ctx, link.lineUserId, link._id);
+	await removeGuestLine(ctx, bookingId);
+}
+export { lineReply } from './private/line/reply';
 export { whatsappAnswer, whatsappReady, whatsappReply, whatsappStop, whatsappStopSignal, withFreshAbout };
 
 type Job = Doc<'notificationJobs'>;
@@ -103,6 +112,7 @@ export async function stayConfirmation(ctx: Read, bookingId: Id<'bookings'>): Pr
 
 /** Deletes a deleted booking's messages; a step already on its way finds nothing. */
 export async function removeNotifications(ctx: MutationCtx, subjectType: SubjectType, subjectId: string) {
+	if (subjectType === 'stay') await removeGuestLine(ctx, subjectId);
 	// Staff messages about it are `day` subjects under the same id.
 	for (const job of [...await subjectJobs(ctx, subjectType, subjectId), ...await subjectJobs(ctx, 'day', subjectId)]) {
 		for (const send of await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(10)) await ctx.db.delete(send._id);

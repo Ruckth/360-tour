@@ -92,8 +92,14 @@ export function StateCard({ state, unsaved, own }: {
     if (yes) await run(resume);
   }
 
-  // With no app to send through, Start would only fill the contact list. The server refuses it too.
-  const canStart = state.apps.some((app) => app.ready && state.config.allowed[app.id]);
+  // With no app to send through, Start would only fill the contact list. The server refuses it too. LINE
+  // doesn't count: it only reaches guests who linked it.
+  const usable = state.apps.filter((app) => app.ready && state.config.allowed[app.id]);
+  const canStart = usable.some((app) => app.id !== "line");
+  const lineOnly = !canStart && usable.length > 0;
+  const email = state.apps.find((app) => app.id === "email");
+  // Wanted and not set up: whoever has no other app gets nothing. Said before Start and after it.
+  const noEmail = state.config.allowed.email && email && !email.ready && (state.on || canStart) ? email : null;
   const heading = !state.on ? "Guest messages are off" : paused ? "Guest messages are paused" : "Guest messages are on";
   const line = !state.on ? "Guests get these emails now."
     : paused ? `Paused ${staffDateTime(state.paused!.at)}. Messages due now wait here.`
@@ -136,9 +142,18 @@ export function StateCard({ state, unsaved, own }: {
       {!state.on && !canStart ? (
         <Alert variant="warning" id="cannot-start">
           <AlertDescription className="grid gap-1">
-            <p className="font-medium">Guest messages can&apos;t start yet: no app is ready, so nothing would reach your guests.</p>
+            <p className="font-medium">Guest messages can&apos;t start yet: {lineOnly ? "set up email or WhatsApp first." : "no app is ready, so nothing would reach your guests."}</p>
+            {lineOnly ? <p>LINE only reaches guests who linked it.</p> : null}
             {state.apps.map((app) => app.keys.length ? <p key={app.id} className="break-words">{missingWords(app.id, app.keys)}</p>
               : app.ready ? <p key={app.id}>{APP_NAMES[app.id]} is set up but turned off under General rules.</p> : null)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {noEmail ? (
+        <Alert variant="warning" data-testid="email-missing">
+          <AlertDescription className="grid gap-1">
+            <p className="break-words font-medium">{noEmail.keys.length ? missingWords("email", noEmail.keys) : "Email is not set up."}</p>
+            <p>Guests who can&apos;t be reached on another app are only put on the contact list.</p>
           </AlertDescription>
         </Alert>
       ) : null}

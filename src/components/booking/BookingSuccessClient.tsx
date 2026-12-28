@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { StayPass } from "@/components/booking/StayPass";
+import { LineUpdates } from "@/components/booking/LineUpdates";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -215,6 +216,7 @@ export function BookingSuccessClient({
             <ProcessingWatch bookingId={bookingId} accessToken={accessToken} onDone={checkAgain} />
           </InlineErrorBoundary>
         ) : null}
+        {booking && confirmed ? <LineUpdates page={{ bookingId, accessToken }} className="mt-4" /> : null}
         {error ? (
           <Alert variant="destructive" className="mt-4 text-left">
             <AlertDescription>{error}</AlertDescription>

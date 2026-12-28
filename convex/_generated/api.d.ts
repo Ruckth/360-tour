@@ -83,6 +83,7 @@ import type * as bookings_private_chatLinkedStay from "../bookings/private/chatL
 import type * as bookings_private_confirmationDelivery from "../bookings/private/confirmationDelivery.js";
 import type * as bookings_private_dateBlockWrites from "../bookings/private/dateBlockWrites.js";
 import type * as bookings_private_deliveryJobs from "../bookings/private/deliveryJobs.js";
+import type * as bookings_private_guestCapability from "../bookings/private/guestCapability.js";
 import type * as bookings_private_guestEmailCopy from "../bookings/private/guestEmailCopy.js";
 import type * as bookings_private_guestEmailLayout from "../bookings/private/guestEmailLayout.js";
 import type * as bookings_private_guestLinks from "../bookings/private/guestLinks.js";
@@ -408,6 +409,7 @@ import type * as messaging_inboxState from "../messaging/inboxState.js";
 import type * as messaging_ingress from "../messaging/ingress.js";
 import type * as messaging_leadWriter from "../messaging/leadWriter.js";
 import type * as messaging_leads from "../messaging/leads.js";
+import type * as messaging_lineGuest from "../messaging/lineGuest.js";
 import type * as messaging_maintenance from "../messaging/maintenance.js";
 import type * as messaging_model from "../messaging/model.js";
 import type * as messaging_pipeline from "../messaging/pipeline.js";
@@ -429,6 +431,7 @@ import type * as messaging_worker from "../messaging/worker.js";
 import type * as messaging_writeGuard from "../messaging/writeGuard.js";
 import type * as notifications_admin from "../notifications/admin.js";
 import type * as notifications_booking from "../notifications/booking.js";
+import type * as notifications_lineGuest from "../notifications/lineGuest.js";
 import type * as notifications_lineLinks from "../notifications/lineLinks.js";
 import type * as notifications_model from "../notifications/model.js";
 import type * as notifications_private_about from "../notifications/private/about.js";
@@ -456,6 +459,11 @@ import type * as notifications_private_copy_types from "../notifications/private
 import type * as notifications_private_copy_zhCN from "../notifications/private/copy/zhCN.js";
 import type * as notifications_private_engine from "../notifications/private/engine.js";
 import type * as notifications_private_erased from "../notifications/private/erased.js";
+import type * as notifications_private_handOver from "../notifications/private/handOver.js";
+import type * as notifications_private_line_guest from "../notifications/private/line/guest.js";
+import type * as notifications_private_line_links from "../notifications/private/line/links.js";
+import type * as notifications_private_line_reply from "../notifications/private/line/reply.js";
+import type * as notifications_private_line_replyText from "../notifications/private/line/replyText.js";
 import type * as notifications_private_people from "../notifications/private/people.js";
 import type * as notifications_private_safely from "../notifications/private/safely.js";
 import type * as notifications_private_sample from "../notifications/private/sample.js";
@@ -467,6 +475,7 @@ import type * as notifications_private_staff_fallback from "../notifications/pri
 import type * as notifications_private_staff_linePush from "../notifications/private/staff/linePush.js";
 import type * as notifications_private_staff_links from "../notifications/private/staff/links.js";
 import type * as notifications_private_staff_people from "../notifications/private/staff/people.js";
+import type * as notifications_private_staff_queue from "../notifications/private/staff/queue.js";
 import type * as notifications_private_staff_refusal from "../notifications/private/staff/refusal.js";
 import type * as notifications_private_staff_send from "../notifications/private/staff/send.js";
 import type * as notifications_private_staff_tomorrow from "../notifications/private/staff/tomorrow.js";
@@ -891,6 +900,7 @@ import type * as shared_notifications_appointment from "../shared/notifications/
 import type * as shared_notifications_clock from "../shared/notifications/clock.js";
 import type * as shared_notifications_details from "../shared/notifications/details.js";
 import type * as shared_notifications_flightAnswer from "../shared/notifications/flightAnswer.js";
+import type * as shared_notifications_lineGuest from "../shared/notifications/lineGuest.js";
 import type * as shared_notifications_names from "../shared/notifications/names.js";
 import type * as shared_notifications_rules from "../shared/notifications/rules.js";
 import type * as shared_notifications_staff from "../shared/notifications/staff.js";
@@ -1112,6 +1122,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/confirmationDelivery": typeof bookings_private_confirmationDelivery;
   "bookings/private/dateBlockWrites": typeof bookings_private_dateBlockWrites;
   "bookings/private/deliveryJobs": typeof bookings_private_deliveryJobs;
+  "bookings/private/guestCapability": typeof bookings_private_guestCapability;
   "bookings/private/guestEmailCopy": typeof bookings_private_guestEmailCopy;
   "bookings/private/guestEmailLayout": typeof bookings_private_guestEmailLayout;
   "bookings/private/guestLinks": typeof bookings_private_guestLinks;
@@ -1437,6 +1448,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/ingress": typeof messaging_ingress;
   "messaging/leadWriter": typeof messaging_leadWriter;
   "messaging/leads": typeof messaging_leads;
+  "messaging/lineGuest": typeof messaging_lineGuest;
   "messaging/maintenance": typeof messaging_maintenance;
   "messaging/model": typeof messaging_model;
   "messaging/pipeline": typeof messaging_pipeline;
@@ -1458,6 +1470,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/writeGuard": typeof messaging_writeGuard;
   "notifications/admin": typeof notifications_admin;
   "notifications/booking": typeof notifications_booking;
+  "notifications/lineGuest": typeof notifications_lineGuest;
   "notifications/lineLinks": typeof notifications_lineLinks;
   "notifications/model": typeof notifications_model;
   "notifications/private/about": typeof notifications_private_about;
@@ -1485,6 +1498,11 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/copy/zhCN": typeof notifications_private_copy_zhCN;
   "notifications/private/engine": typeof notifications_private_engine;
   "notifications/private/erased": typeof notifications_private_erased;
+  "notifications/private/handOver": typeof notifications_private_handOver;
+  "notifications/private/line/guest": typeof notifications_private_line_guest;
+  "notifications/private/line/links": typeof notifications_private_line_links;
+  "notifications/private/line/reply": typeof notifications_private_line_reply;
+  "notifications/private/line/replyText": typeof notifications_private_line_replyText;
   "notifications/private/people": typeof notifications_private_people;
   "notifications/private/safely": typeof notifications_private_safely;
   "notifications/private/sample": typeof notifications_private_sample;
@@ -1496,6 +1514,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/staff/linePush": typeof notifications_private_staff_linePush;
   "notifications/private/staff/links": typeof notifications_private_staff_links;
   "notifications/private/staff/people": typeof notifications_private_staff_people;
+  "notifications/private/staff/queue": typeof notifications_private_staff_queue;
   "notifications/private/staff/refusal": typeof notifications_private_staff_refusal;
   "notifications/private/staff/send": typeof notifications_private_staff_send;
   "notifications/private/staff/tomorrow": typeof notifications_private_staff_tomorrow;
@@ -1920,6 +1939,7 @@ declare const fullApi: ApiFromModules<{
   "shared/notifications/clock": typeof shared_notifications_clock;
   "shared/notifications/details": typeof shared_notifications_details;
   "shared/notifications/flightAnswer": typeof shared_notifications_flightAnswer;
+  "shared/notifications/lineGuest": typeof shared_notifications_lineGuest;
   "shared/notifications/names": typeof shared_notifications_names;
   "shared/notifications/rules": typeof shared_notifications_rules;
   "shared/notifications/staff": typeof shared_notifications_staff;
