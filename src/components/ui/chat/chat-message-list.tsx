@@ -85,7 +85,7 @@ export const ChatMessageList = React.forwardRef<
           type="button"
           size="icon"
           variant="outline"
-          className="absolute bottom-2 left-1/2 h-9 w-9 -translate-x-1/2 rounded-full shadow-md"
+          className="absolute bottom-2 left-1/2 z-10 h-9 w-9 -translate-x-1/2 rounded-full shadow-md"
           aria-label="Scroll to bottom"
           onClick={scrollToBottom}
         >
