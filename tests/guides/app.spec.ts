@@ -98,9 +98,12 @@ test("the screen waits for its picture only when its files have yet to come to a
   expect(await together(), "on a phone: the first time, and again").toEqual([false, true]);
 });
 
-test("the list fetches a guide's files before one is picked, once", async ({ browser, baseURL }, { testId, repeatEachIndex, retry }) => {
+test("the list fetches a guide's files before one is picked, once", async ({ browser, browserName, baseURL }, info) => {
   // The server counts by visitor: each browser and each run is its own.
-  const context = await browser.newContext({ userAgent: `guides-list-${testId}-${repeatEachIndex}-${retry}`, baseURL }), page = await context.newPage();
+  const visitor = { userAgent: `guides-list-${info.testId}-${info.repeatEachIndex}-${info.retry}`, baseURL };
+  // A private Safari window keeps files in memory only and drops some of them again. Staff use a normal one.
+  const context = browserName === "webkit" ? await browser.browserType().launchPersistentContext(info.outputPath("profile"), visitor) : await browser.newContext(visitor);
+  const page = await context.newPage();
   const sent = async () => ((await (await context.request.get("/sent")).json()) as string[]).filter((path) => /^\/guide-stage\/.+\.js$/.test(path));
   await page.goto("/admin/how-to");
   await expect.poll(async () => (await sent()).length).toBeGreaterThan(40);
