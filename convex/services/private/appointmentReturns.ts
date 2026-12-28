@@ -3,6 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
+import { samePerson } from '../../pos/model';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { COMMERCE_LIMITS } from '../../shared/commerce/caps';
 import { assertMoney } from '../../shared/money';
@@ -44,7 +45,8 @@ async function quoteRestore(ctx: ReadCtx, visit: Visit, line: Line, useId: Id<'s
     readOne(ctx, () => ctx.db.get(coverage.grantId)),
   ]);
   if (!use || use.kind !== 'use' || !use.bucket || use.lineId !== line._id ||
-      use.activeAppointmentId !== visit._id || use.serviceId !== visit.serviceId || use.beneficiaryId !== visit.attendeeId ||
+      use.activeAppointmentId !== visit._id || use.serviceId !== visit.serviceId ||
+      !use.beneficiaryId || !visit.attendeeId || !await samePerson(ctx, use.beneficiaryId, visit.attendeeId) ||
       !grant || grant._id !== use.grantId || grant.pendingReturnId || grant.used < 1 ||
       grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant) {
     fail('RETURN_SESSION_CHANGED', 'This session can no longer be restored.');
@@ -196,7 +198,8 @@ async function restoreVisit(
   const reopen = !expired && !grant.pause && before.paid + before.goodwill === 0;
   reserveWrites(ctx, 5 + (reopen ? grant.grantServiceIds.length : 0));
   await ctx.db.patch(grant._id, {
-    paidUnits: after.paid, goodwillUnits: after.goodwill, used: grant.used - 1, revision: grant.revision + 1, pendingReturnId: undefined,
+    paidUnits: after.paid, goodwillUnits: after.goodwill, used: grant.used - 1,
+    ...(use.unit ? { usedUnits: (grant.usedUnits ?? []).filter(unit => unit !== use.unit) } : {}), revision: grant.revision + 1, pendingReturnId: undefined,
   });
   if (reopen) await Promise.all(grant.grantServiceIds.map(id => ctx.db.patch(id, { usable: true })));
   await ctx.db.patch(use._id, { activeAppointmentId: undefined });

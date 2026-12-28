@@ -238,8 +238,11 @@ export class Driver {
     const can = (look: () => unknown) => { try { look(); return true; } catch { return false; } };
     const finished = () => can(() => this.met(step.expect)), already = finished();
     const ahead = (index: number) => step.moves.slice(index + 1).some((later) => can(() => { if (isCovered(this.ready(later.on))) throw new Lost(""); })) || finished();
-    let presses: Node[] = [];
+    let presses: Node[] = [], held = false;
     const press_ = (event: Event) => { if (event.isTrusted) presses.push(event.target as Node); };
+    const hold_ = (event: Event) => { if (event.isTrusted) held = event.type === "pointerdown"; };
+    const HOLDS = ["pointerdown", "pointerup", "pointercancel"];
+    for (const name of HOLDS) addEventListener(name, hold_, true);
     addEventListener("click", press_, true);
     addEventListener("pointerdown", press_, true);
     try { for (const [index, move] of step.moves.entries()) {
@@ -247,6 +250,8 @@ export class Driver {
       let element = await this.until(turn, now, 8000), hidden = 0;
       if (!element) continue;
       await this.still(turn, element);
+      // Never scroll under a finger: let go over something else, the press would count for nothing.
+      for (const since = performance.now(); held && performance.now() - since < 1500;) await this.clock.wait(turn, 24);
       await this.reach(turn, element);
       this.overlay.good(false);
       this.hooks.aim(boxOf(element), partOf(element), index);
@@ -270,7 +275,7 @@ export class Driver {
       // Presses made before the frame got here count for the controls they were on, once.
       presses = presses.slice(presses.findLastIndex((target) => element?.contains(target)) + 1);
       this.overlay.ask(false);
-    } } finally { removeEventListener("click", press_, true); removeEventListener("pointerdown", press_, true); }
+    } } finally { removeEventListener("click", press_, true); removeEventListener("pointerdown", press_, true); for (const name of HOLDS) removeEventListener(name, hold_, true); }
     const proof = await this.until(turn, () => this.met(step.expect), 15_000);
     await this.still(turn, proof);
     this.hooks.aim(boxOf(proof), partOf(proof), step.moves.length);

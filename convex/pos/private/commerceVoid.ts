@@ -25,7 +25,7 @@ function requireReconciliation(message: string): never {
   throw new ConvexError({ code: 'COMMERCE_VOID_RECONCILIATION_REQUIRED', message });
 }
 
-async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) {
+async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[], now: number) {
   const grants: Doc<'sessionGrants'>[] = [];
   const vouchers: Voucher[] = [];
   /** Prepaid credit top-ups (Customers Phase 4c): each credit account and how much this receipt added to it. */
@@ -47,6 +47,13 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
             grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant) {
           requireReconciliation('Reconcile any used or reserved package sessions before voiding this sale.');
         }
+        // The guest on this receipt no longer holds it. A return asks the guest who does.
+        if (grant.passedOnAt !== undefined) requireReconciliation('This package was passed on, so the sale can no longer be voided. Return its unused sessions instead.');
+        // Sold under terms that end the money with the last day: past it, the value is gone and stays gone.
+        if (grant.paidUnits + grant.returnedUnits !== grant.total ||
+            !grant.terms.preserveExpiredPackageValue && !grant.pause && now >= grant.expiresAt) {
+          requireReconciliation('This package has expired, so the sale can no longer be voided.');
+        }
         grants.push(grant);
       }
       if (content.voucherId) {
@@ -57,6 +64,10 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
               .withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).first())) {
           requireReconciliation('Reconcile any used or reserved issued voucher before voiding this sale.');
         }
+        // What a guest lost at the last day is counted for that month (pos/vouchers expiredUnused) and stays so.
+        const ended = await readOrderProjection(ctx, () => ctx.db.query('voucherEntries')
+          .withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'expire')).first());
+        if (ended?.lostPaid) requireReconciliation('A voucher from this sale has expired, so the sale can no longer be voided.');
         vouchers.push(voucher);
       }
     }
@@ -175,7 +186,7 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
     requireReconciliation('The deposit is linked to a pickup balance. Resolve that balance before reversing the deposit receipt.');
   }
   const [benefits, funding, goods] = await Promise.all([
-    loadOwnedBenefits(ctx, order, lines), loadFunding(ctx, order, lines), recollectionRows(ctx, order, lines, now),
+    loadOwnedBenefits(ctx, order, lines, now), loadFunding(ctx, order, lines), recollectionRows(ctx, order, lines, now),
   ]);
   const credits = funding.map(item => {
     const status = voucherStatus(item.voucher, now);

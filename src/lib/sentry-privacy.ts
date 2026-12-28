@@ -1,4 +1,5 @@
 import type { init } from "@sentry/tanstackstart-react";
+import { maskVoucherCodes } from "convex/shared/voucherCode";
 import { redactSecretText } from "@/start-app/guest/secret-route";
 
 type DataCollection = NonNullable<NonNullable<Parameters<typeof init>[0]>["dataCollection"]>;
@@ -25,11 +26,12 @@ export const SENTRY_DATA_COLLECTION: DataCollection = {
  * Every URL or path in a report's text, with its secrets removed (see secret-route.ts): a guest
  * secret-link page keeps only its route template, with no query or fragment, and on any other URL the
  * values of `token`, `proposal`, the display's `pair` and the like, or a value pointing at a secret page,
- * become `[redacted]`. Encoded and localized forms count too.
+ * become `[redacted]`. Encoded and localized forms count too. A gift voucher's code, which spends its money,
+ * keeps its last four characters only.
  */
 /** A private file's address names its row (/api/customer-file/<id>); reports keep the route only. */
 const FILE_ADDRESS = /(\/api\/customer-file\/)(?!upload(?![\w-]))[^/?#\s"']+/g;
-export const redactSecrets = (text: string): string => redactSecretText(text).replace(FILE_ADDRESS, "$1[redacted]");
+export const redactSecrets = (text: string): string => maskVoucherCodes(redactSecretText(text).replace(FILE_ADDRESS, "$1[redacted]"));
 
 /** A field named like a secret (`token`, `accessToken`, `proposal`, the display's `pair`): its value never goes. */
 const SECRET_FIELD = /token|secret|^proposal$|^pair$/i;

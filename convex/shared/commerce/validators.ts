@@ -38,7 +38,7 @@ const changeLeaf = v.union(changeScalar, v.array(changeScalar));
 const changeRecord = v.record(v.string(), changeLeaf);
 const changeObject = v.record(v.string(), v.union(changeLeaf, changeRecord, v.array(changeRecord)));
 export const adjustmentFields = v.record(v.string(), v.union(changeLeaf, changeObject, v.array(changeObject)));
-export const adjustmentConsent = v.object({ recordedAt: v.number(), evidence: v.string() });
+export const adjustmentConsent = v.object({ recordedAt: v.number(), evidence: v.string(), /** Who agreed: a package can be passed on. */ customerId: v.optional(v.id('customers')) });
 
 export const commerceTermsFields = {
   preserveExpiredPackageValue: v.boolean(),

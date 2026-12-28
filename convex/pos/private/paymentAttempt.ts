@@ -16,7 +16,7 @@ import { tenderMethod } from '../../shared/financeValidators';
 import { isCalendarDate } from '../../shared/dates';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { reviewedVoucher, type stockShortRow } from '../validators';
-import { voucherSpendable } from './benefitUse';
+import { voucherEntered, voucherSpendable } from './benefitUse';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { canReadCheckoutOrder } from './checkoutAccess';
 import { orderAllows } from './orderStates';
@@ -175,7 +175,7 @@ export async function checkFundingVouchers(
   return await Promise.all(vouchers.map(async funding => {
     const voucher = await paymentGet(ctx, funding.voucherId);
     // Prepaid credit is never spent by id: an id alone (a leaked one too) must not authorize spending it.
-    if (!voucher || isCredit(voucher) || voucher.branchId !== branch._id || !voucherSpendable(voucher, now) ||
+    if (!voucher || isCredit(voucher) || !voucherEntered(order, voucher) || voucher.branchId !== branch._id || !voucherSpendable(voucher, now) ||
         funding.paid > voucher.paidBalance || funding.goodwill > voucher.goodwillBalance) {
       paymentError('voucher_changed', 'A funding voucher is no longer available for the reviewed amount.');
     }

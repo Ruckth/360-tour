@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import { assertMoney } from '../money';
-import { orderTotals, type PricedLine } from '../orderMath';
-import type { PackageContentShare } from './pricing';
+import { orderTotals, type LineDiscount, type PricedLine } from '../orderMath';
+import { splitPackagePrice, type PackageContent, type PackageContentShare } from './pricing';
 import type { CommerceSettings } from './settings';
 
 export type FrozenVatBase = {
@@ -45,6 +45,23 @@ export function freezePackageVatBases(
     deferredVatBase: contents.reduce((sum, part) => sum + part.deferredVatBase, 0),
     contents,
   };
+}
+
+/** Which way a sale's terms split a package and when they count its VAT, in the names the rules use. */
+export const packageRules = (terms: { packageSplit: 'normalPrice' | 'voucherFaceValue'; packageVatTiming: 'atSale' | 'atUse' }): Pick<CommerceSettings, 'packageSplit' | 'packageVatTiming'> => ({
+  packageSplit: terms.packageSplit === 'normalPrice' ? 'relative_standalone' : 'voucher_face_value',
+  packageVatTiming: terms.packageVatTiming === 'atUse' ? 'at_use' : 'at_sale',
+});
+
+/** A package's price over its parts, and what of each has VAT now. The one sum for payment and for the bill before it. */
+export function packageShares(
+  input: { price: number; staffDiscount?: LineDiscount; parts: readonly { content: PackageContent; vatExempt: boolean }[] },
+  rules: Pick<CommerceSettings, 'packageSplit' | 'packageVatTiming'>,
+) {
+  const { price, staffDiscount, parts } = input;
+  const { shares, net } = splitPackagePrice({ price, contents: parts.map(part => part.content), staffDiscount }, rules);
+  const { contents } = freezePackageVatBases(shares.map((share, index) => ({ ...share, vatExempt: parts[index].vatExempt })), rules);
+  return { net, shares: shares.map(({ paidShare }, index) => ({ paidShare, ...contents[index] })) };
 }
 
 export type ReceiptVatInput =

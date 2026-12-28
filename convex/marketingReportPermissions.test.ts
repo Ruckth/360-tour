@@ -4,10 +4,11 @@ import { convexTest } from 'convex-test';
 import { expect, it } from 'vitest';
 import { api } from './_generated/api';
 import schema from './schema';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 it.each(['manager', 'marketer', 'finance', 'viewer'] as const)('allows %s report reads, limits spend writes, and keeps operational data admin-only', async role => {
-  const t = convexTest(schema, modules);
+  const t = await reportsOn(convexTest(schema, modules));
   const admin = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
   const member = t.withIdentity({ emailVerified: true, email: 'member@example.com', tokenIdentifier: 'member' });
   const campaignId = await admin.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'Campaign', source: 'print', medium: 'qr' });

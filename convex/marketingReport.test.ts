@@ -1,3 +1,4 @@
+import { omit } from 'convex-helpers';
 import { asTestOwner } from './testing/staff.test-support';
 import { markBookingPaid } from './bookings/model';
 import { insertFixture } from './testing/completeFixture.test-support';
@@ -11,6 +12,7 @@ import { stayMoney } from './shared/stayMoney';
 import { readMarketingReport, readReportSales } from './marketing/reportRead';
 import { ReadBudget } from './lib/readBudget';
 import { takePayment } from './testing/takePayment.test-support';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-09T10:00:00Z');
@@ -20,7 +22,7 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
 afterEach(() => { vi.useRealTimers(); });
 
 async function setup(couponAmount = 10000) {
-	const t = convexTest(schema, modules);
+	const t = await reportsOn(convexTest(schema, modules));
 	const admin = await asTestOwner(t, { emailVerified: true, email, tokenIdentifier: 'admin' });
 	const propertyId = await t.run(ctx => ctx.db.insert('properties', { slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB', maxGuests: 4, bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' }));
 	const campaignId = await admin.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'November', source: 'print', medium: 'qr' });
@@ -308,7 +310,7 @@ describe('report attribution and limits', () => {
 		for (const basis of ['cash', 'cohort'] as const) expect(await s.report(basis)).toMatchObject({ sales: [], events: [], excluded: { nonThb: 2 } });
 	});
 
-	it('keeps names, spend and completed sales when a later candidate exhausts the budget', async () => {
+	it('keeps names, spend and the sales read so far when the budget runs out', async () => {
 		const s = await setup();
 		await s.admin.mutation(api.marketing.report.saveSpend, { campaignId: s.campaignId, amount: 90000, from: '2026-11-01', to: '2026-11-09' });
 		const first = await s.booking({ paymentStatus: 'paid', paidAt: now });
@@ -316,18 +318,18 @@ describe('report attribution and limits', () => {
 		const args = { from: '2026-11-09', to: '2026-11-09', basis: 'cohort' as const };
 		const probe = new ReadBudget();
 		expect((await s.t.run(ctx => readMarketingReport(ctx, args, probe))).truncated).toBe(false);
-		// Stop on the second stay's refunds, before the order, appointment and conversion scans.
-		const result = await s.t.run(ctx => readMarketingReport(ctx, args, new ReadBudget(16_000, probe.ranges - 8)));
+		// The last document read is the second stay's row.
+		const result = await s.t.run(ctx => readMarketingReport(ctx, args, new ReadBudget(probe.documents - 1)));
 		expect(result.truncated).toBe(true);
 		expect(result.sales.map(sale => sale.id)).toEqual([first]);
 		expect(result).toMatchObject({ campaigns: [{ id: s.campaignId }], links: [{ id: s.linkId }], spend: [{ amount: 90000 }], properties: [{ id: s.propertyId }] });
 	});
 
-	it('keeps the same range-budget truncation point with batched POS refunds', async () => {
+	it('reads the sales in one range however many refunds they have', async () => {
 		const s = await setup();
 		const orders = await s.t.run(async ctx => {
 			const ids = [];
-			for (let i = 0; i < 1050; i++) {
+			for (let i = 0; i < 40; i++) {
 				const orderId = await insertFixture(ctx, 'orders', { status: 'paid', currency: 'THB', itemCount: 1, total: 50000, due: 0, hasItems: true, revision: 1, paidAt: now, createdBy: email, createdAt: now, updatedAt: now });
 				await ctx.db.insert('orderPayments', { orderId: orderId, method: 'cash', amount: 50000, idempotencyKey: `budget-${i}`, createdBy: email, createdAt: now });
 				const lineId = await insertFixture(ctx, 'orderLines', { orderId: orderId, kind: 'extra', name: 'Water', unitPrice: 50000, qty: 1, currency: 'THB', createdAt: now });
@@ -349,7 +351,7 @@ describe('report attribution and limits', () => {
 		const after = await s.t.run(ctx => readMarketingReport(ctx, args, afterBudget));
 		expect(before.truncated).toBe(false);
 		expect(after.truncated).toBe(false);
-		expect(after.sales).toHaveLength(1050);
+		expect(after.sales).toHaveLength(40);
 		expect(after.sales.every(sale => sale.refunded === 10000)).toBe(true);
 		expect(afterBudget.ranges).toBe(beforeBudget.ranges);
 		for (const maxRanges of [beforeBudget.ranges - 1, beforeBudget.ranges]) {
@@ -359,27 +361,27 @@ describe('report attribution and limits', () => {
 		}
 	});
 
-	it('answers a busy month (3 stays and 20 walk-in orders a day) inside the budget', async () => {
+	it('answers 2,000 sales with one read each and a handful of ranges', async () => {
 		const s = await setup();
-		await s.t.run(async ctx => {
-			for (let d = 0; d < 30; d++) {
-				const at = now - d * day;
-				for (let i = 0; i < 3; i++) {
-					const bookingId = await insertFixture(ctx, 'bookings', { propertyId: s.propertyId, guestName: 'Guest', guestPhone: '+66811112222', checkIn: '2026-12-01', checkOut: '2026-12-02', guests: 2, nights: 1, subtotal: 100000, discountAmount: 0, total: 100000, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', amountPaid: 100000, paidAt: at, createdAt: at });
-					await ctx.db.insert('bookingPayments', { bookingId, origin: 'manual', method: 'cash', currency: 'THB', amount: 100000, effectiveAt: at, recordedAt: at, recordedBy: email, status: 'recorded', refunded: 0 });
-				}
-				for (let i = 0; i < 20; i++) {
-					const orderId = await insertFixture(ctx, 'orders', { status: 'paid', currency: 'THB', itemCount: 1, total: 50000, due: 0, hasItems: true, revision: 1, paidAt: at, paymentEffectiveAt: at, createdBy: email, createdAt: at, updatedAt: at });
-					await ctx.db.insert('orderPayments', { orderId, method: 'cash', amount: 50000, idempotencyKey: `busy-${d}-${i}`, createdBy: email, createdAt: at, effectiveAt: at });
-				}
+		const { orderId } = await s.admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Water', price: 50000 } });
+		await s.payOrder(orderId);
+		// Copies of a real row: `admin.run` writes past the wrapper, which would make every one of them from its bill.
+		await s.admin.run(async ctx => {
+			const row = omit((await ctx.db.query('reportSales').first())!, ['_id', '_creationTime']);
+			for (let i = 1; i < 2000; i++) {
+				const copy = await insertFixture(ctx, 'orders', { status: 'paid', currency: 'THB', itemCount: 1, total: 50000, due: 0, hasItems: true, revision: 1, createdBy: email, createdAt: now, updatedAt: now });
+				const on = `2026-11-${String(1 + i % 9).padStart(2, '0')}`;
+				await ctx.db.insert('reportSales', { ...row, sourceId: copy, day: on, createdDay: on });
 			}
 		});
 		for (const basis of ['cohort', 'cash'] as const) {
-			const report = await s.report(basis, '2026-10-11', '2026-11-09');
+			const budget = new ReadBudget();
+			const report = await s.admin.run(ctx => readMarketingReport(ctx, { from: '2026-10-11', to: '2026-11-09', basis }, budget));
 			expect(report.truncated).toBe(false);
-			expect(report.sales).toHaveLength(690);
-			expect(report.sales.reduce((sum, sale) => sum + sale.collected, 0)).toBe(90 * 100000 + 600 * 50000);
-			expect(report.campaigns).toHaveLength(1);
+			expect(report.sales).toHaveLength(2000);
+			expect(report.sales.reduce((sum, sale) => sum + sale.collected, 0)).toBe(2000 * 50000);
+			expect(budget.ranges).toBeLessThan(25);
+			expect(budget.documents).toBeLessThan(2100);
 		}
 	});
 
@@ -719,7 +721,7 @@ it('exposes only the verified session cohort needed for conversion, without visi
 		return ctx.db.insert('marketingSessions', { visitorKey: 'private-visitor-key', linkId: s.linkId, campaignId: s.campaignId, startedAt: now, landingPath: '/' });
 	});
 	const last = { linkId: s.linkId, campaignId: s.campaignId, slug: 'spa', campaignName: 'November', source: 'print', medium: 'qr', entry: 'qr' as const };
-	for (let i = 0; i < 2; i++) await s.booking({ paymentStatus: 'paid', paidAt: now, marketingAttribution: { model: 'last_touch_30d@1', evidence: 'tracked', sessionId, last, first: last, capturedAt: now } });
+	for (let i = 0; i < 2; i++) await s.booking({ paymentStatus: 'paid', paidAt: now, marketingAttribution: { model: 'last_touch_30d@1', evidence: 'tracked', sessionId, session: { startedAt: now, linkId: s.linkId, campaignId: s.campaignId }, last, first: last, capturedAt: now } });
 	const report = await s.report();
 	expect(report.sales).toHaveLength(2);
 	for (const sale of report.sales) expect(sale.session).toEqual({ id: sessionId, day: '2026-11-09', linkId: s.linkId, campaignId: s.campaignId });
@@ -766,15 +768,15 @@ it.each(['cohort', 'cash'] as const)('skips financial reads for checkout payment
 	expect(after.documents - before.documents).toBe(0);
 });
 
-it.each([false, true])('exposes a direct-only web session, frozen=%s', async frozen => {
+it('exposes a direct-only web session', async () => {
 	const s = await setup();
 	const sessionId = await s.t.run(async ctx => {
 		await ctx.db.insert('marketingSessionDays', { day: '2026-11-09', count: 1 });
 		return ctx.db.insert('marketingSessions', { visitorKey: 'private-direct-visitor', startedAt: now, landingPath: '/' });
 	});
 	const chatSessionId = await s.t.run(ctx => ctx.db.insert('conversations', { channel: 'web', createdAt: now }));
-	for (const chat of [false, true]) await s.booking({ paymentStatus: 'paid', paidAt: now, ...(chat ? { chatSessionId } : {}), marketingAttribution: { model: 'last_touch_30d@1', evidence: 'tracked', sessionId, ...(frozen ? { session: { startedAt: now } } : {}), capturedAt: now } });
-	if (frozen) await s.t.run(ctx => ctx.db.delete(sessionId));
+	for (const chat of [false, true]) await s.booking({ paymentStatus: 'paid', paidAt: now, ...(chat ? { chatSessionId } : {}), marketingAttribution: { model: 'last_touch_30d@1', evidence: 'tracked', sessionId, session: { startedAt: now }, capturedAt: now } });
+	await s.t.run(ctx => ctx.db.delete(sessionId));
 	const report = await s.report();
 	expect(report.sales).toHaveLength(2);
 	for (const sale of report.sales) expect(sale).toMatchObject({ bucket: 'unknown', session: { id: sessionId, day: '2026-11-09' } });
@@ -783,15 +785,15 @@ it.each([false, true])('exposes a direct-only web session, frozen=%s', async fro
 
 it.each(['cohort', 'cash'] as const)('reports prior-day converted sessions independently of %s money dates', async basis => {
 	const s = await setup();
-	for (const frozen of [false, true]) for (const direct of [false, true]) {
+	for (const direct of [false, true]) {
 		const campaign = direct ? {} : { linkId: s.linkId, campaignId: s.campaignId };
-		const sessionId = await s.t.run(ctx => ctx.db.insert('marketingSessions', { visitorKey: `private-${frozen}-${direct}`, startedAt: now - day, landingPath: '/', ...campaign }));
-		const attribution = { model: 'last_touch_30d@1' as const, evidence: 'tracked' as const, sessionId, ...(frozen ? { session: { startedAt: now - day, ...campaign } } : {}), capturedAt: now };
+		const sessionId = await s.t.run(ctx => ctx.db.insert('marketingSessions', { visitorKey: `private-${direct}`, startedAt: now - day, landingPath: '/', ...campaign }));
+		const attribution = { model: 'last_touch_30d@1' as const, evidence: 'tracked' as const, sessionId, session: { startedAt: now - day, ...campaign }, capturedAt: now };
 		for (let i = 0; i < 2; i++) {
 			const bookingId = await s.booking({ source: 'web', paymentStatus: 'paid', amountPaid: 100000, paidAt: now, marketingAttribution: attribution });
 			await s.payment(bookingId, 100000);
 		}
-		if (frozen) await s.t.run(ctx => ctx.db.delete(sessionId));
+		await s.t.run(ctx => ctx.db.delete(sessionId));
 		const report = await s.report(basis, '2026-11-08');
 		expect(report.convertedSessions).toContainEqual({ id: sessionId, day: '2026-11-08', ...campaign });
 		expect(report.sales).toEqual([]);
@@ -799,7 +801,7 @@ it.each(['cohort', 'cash'] as const)('reports prior-day converted sessions indep
 		expect(JSON.stringify(report)).not.toContain('private-');
 	}
 	const report = await s.report(basis, '2026-11-08');
-	expect(report.convertedSessions).toHaveLength(4);
+	expect(report.convertedSessions).toHaveLength(2);
 	expect((await s.report(basis)).convertedSessions).toEqual([]);
 });
 
@@ -832,16 +834,15 @@ it('does not spend a booking lookup on every non-converting raw visit', async ()
 	expect(report).toMatchObject({ convertedSessions: [], sales: [], truncated: false });
 });
 
-it('readReportSales returns the same cohort sales without session, skips unused scans, and fits a tighter budget', async () => {
+it('readReportSales returns the same cohort sales, skips unused scans, and fits a tighter budget', async () => {
 	const s = await setup();
 	const last = await s.t.run(async ctx => {
 		const campaignId = await ctx.db.insert('marketingCampaigns', { name: 'IG', source: 'instagram', medium: 'social', status: 'active', createdAt: now, updatedAt: now, updatedByEmail: email });
 		const linkId = await ctx.db.insert('marketingLinks', { slug: 'ig-sale', name: 'IG sale', campaignId, destination: { kind: 'home' }, entry: 'link', status: 'active', opens: 0, createdAt: now, updatedAt: now, updatedByEmail: email });
 		return { linkId, campaignId, slug: 'ig-sale', campaignName: 'IG', source: 'instagram', medium: 'social', entry: 'link' as const };
 	});
-	// Include a legacy booking with a sessionId and no session snapshot.
 	const sessionId = await s.t.run(ctx => ctx.db.insert('marketingSessions', { visitorKey: 'legacy-visit', linkId: last.linkId, campaignId: last.campaignId, startedAt: now, landingPath: '/' }));
-	const bookingId = await s.booking({ marketingAttribution: { model: 'last_touch_30d@1', evidence: 'tracked', sessionId, last, capturedAt: now } });
+	const bookingId = await s.booking({ marketingAttribution: { model: 'last_touch_30d@1', evidence: 'tracked', sessionId, session: { startedAt: now }, last, capturedAt: now } });
 	await s.payment(bookingId, 100000, now);
 	const args = { from: '2026-11-09', to: '2026-11-09' };
 	const fullBudget = new ReadBudget();
@@ -850,11 +851,7 @@ it('readReportSales returns the same cohort sales without session, skips unused 
 	const lean = await s.t.run(ctx => readReportSales(ctx, args, leanBudget));
 
 	expect(lean.truncated).toBe(false);
-	expect(lean.sales).toEqual(full.sales.map(sale => {
-		const copy = { ...sale };
-		delete copy.session;
-		return copy;
-	}));
+	expect(lean.sales).toEqual(full.sales);
 	expect(leanBudget.ranges).toBeLessThan(fullBudget.ranges);
 	// At a budget that cuts short the full read, the lean sales read still finishes cleanly.
 	const tightFull = await s.t.run(ctx => readMarketingReport(ctx, { ...args, basis: 'cohort' }, new ReadBudget(16_000, leanBudget.ranges)));

@@ -127,6 +127,10 @@ export function staffFilterLabel(visible: number, total: number, hiddenAppointme
 const AdminServiceAddOnsView = lazy(() =>
   import("@/components/admin/AdminServiceAddOnsView").then((module) => ({ default: module.AdminServiceAddOnsView })));
 
+// Packages & vouchers is its own chunk.
+const AdminVouchersView = lazy(() =>
+  import("@/components/admin/AdminVouchersView").then((module) => ({ default: module.AdminVouchersView })));
+
 // Pay is its own chunk too, and opens only for the owner while staff pay is switched on.
 const PayScreen = lazy(() =>
   import("@/components/admin/staff-pay/PayScreen").then((module) => ({ default: module.PayScreen })));
@@ -150,6 +154,13 @@ export function AdminStaffBookingsView({ tab }: { tab: AdminStaffTab }) {
     );
   }
   if (tab === "calendar") return <StaffCalendar />;
+  if (tab === "packages") {
+    return (
+      <Suspense fallback={<Spinner label="Loading vouchers" />}>
+        <AdminVouchersView />
+      </Suspense>
+    );
+  }
   return (
     <>
       <div className="flex justify-end empty:hidden"><HowTo page={adminStaffTabPath(tab)} /></div>

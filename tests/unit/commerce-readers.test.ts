@@ -9,6 +9,10 @@ const balance = { unit: "money" as const, before: { paid: 600, goodwill: 0 }, af
 describe("History rows from the live backend", () => {
   it("keeps a fact whose arguments are all there", () => {
     expect(historyEntry({ entryId: "a", at: 1, fact: { key: "spent", args: { amount: 200 } }, balance }).fact).toEqual({ key: "spent", amount: 200 });
+    // Passed on: the new guest reads "to you", staff read "to someone else".
+    const moved = { entryId: "a", at: 1, fact: { key: "transferredIn" as const }, balance: null };
+    expect(historyEntry(moved).fact).toEqual({ key: "transferredIn" });
+    expect(historyEntry({ ...moved, before: null, after: null, staff: { actorName: "Mali", reason: null, reasonText: null } } as unknown as Parameters<typeof historyEntry>[0]).fact).toEqual({ key: "transferredOut" });
     expect(historyEntry({ entryId: "a", at: 1, fact: { key: "renamed", args: { name: "Mia" } }, balance: null }).fact).toEqual({ key: "renamed", name: "Mia" });
   });
 
@@ -48,11 +52,11 @@ describe("Returns and edits waiting for a manager", () => {
     const detail = {
       kind: "adjustment" as const, status: "stale" as const, target: { label: "Massage 5" },
       revisions: [{ targetType: "grant" as const, targetId: "fxgrant" as Id<"sessionGrants">, expected: 6, current: 7, blockedByReturn: false }],
-      request: { ...request, payload: { target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend" as const, input: {}, reasonCode: "healthPause" } },
+      request: { ...request, payload: { target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend" as const, input: { lastDay: "2027-01-31" }, reasonCode: "healthPause" } },
     };
     expect(targetApproval(edit, detail as never)).toEqual({
       _id: edit._id, kind: "adjustment", requesterEmail: "nok@example.com", reason: "Maya was ill", createdAt: 1, expiresAt: 2, status: "stale",
-      target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend", targetLabel: "Massage 5", orderId: null, amount: null,
+      target: { targetType: "grant", targetId: "fxgrant" }, adjustmentKind: "extend", targetLabel: "Massage 5", asked: { lastDay: "2027-01-31" }, orderId: null, amount: null,
       revisions: [{ expected: 6, current: 7 }],
     });
   });

@@ -1,11 +1,10 @@
 import { scheduleOrderCommission } from '../../services/model';
-import { profitReceiptReader } from './profitReceipt';
 import type { Infer } from 'convex/values';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { recordStayPayment } from '../../bookings/model';
-import { syncAffiliateCredit } from '../../marketing/model';
+import { profitReceiptReader, syncAffiliateCredit } from '../../marketing/model';
 import { STALE_APPOINTMENT, recordAppointmentChange } from '../../services/model';
 import { STALE_BOOKING, bookingRevision, cleanReason } from '../../shared/bookingMoney';
 import { assertReceiptCorrectionSupported } from './orderLifecycle';

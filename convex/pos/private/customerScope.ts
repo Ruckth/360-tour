@@ -238,6 +238,11 @@ export function reachReader(ctx: QueryCtx, staff: Staff) {
 		guestContact: async (row: Stay | Visit) => book && await visit(row),
 	};
 }
+
+/** The customer's own profile, for a name on another record: nobody when the list doesn't reach them, or once they are being erased. */
+export async function reachedProfile(ctx: QueryCtx, reach: Pick<ReturnType<typeof reachReader>, 'customer'>, id: Id<'customers'>) {
+	return await reach.customer(id) && !(await erasingProfiles(ctx, [id])).size ? await keptProfile(ctx, id) : null;
+}
 export type ReachReader = ReturnType<typeof reachReader>;
 
 type Payer = { phone?: string; email?: string } | null;

@@ -7,6 +7,7 @@ import { api } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import schema from './schema';
 import { listResultsRange } from './shared/marketingResults';
+import { reportsOn } from './testing/reports.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-09T10:00:00Z');
@@ -17,7 +18,7 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
 afterEach(() => { vi.useRealTimers(); });
 
 async function setup() {
-	const t = convexTest(schema, modules);
+	const t = await reportsOn(convexTest(schema, modules));
 	const admin = await asTestOwner(t, { emailVerified: true, email: owner, tokenIdentifier: 'owner' });
 	const as = async (role: 'manager' | 'marketer' | 'viewer') => {
 		await t.run(ctx => ctx.db.insert('marketingGrants', { email: `${role}@example.com`, tokenIdentifier: role, role, createdAt: 1, updatedAt: 1, updatedByEmail: owner }));
@@ -290,7 +291,7 @@ describe('listResults: Bookings · Net · 30 d', () => {
 		expect(range).toEqual({ from: '2026-10-10', to: '2026-11-08' });
 		const viewer = await s.as('viewer');
 		const results = await viewer.query(api.marketing.listResults.listResults, range);
-		expect(results).toEqual({ ...range, truncated: false, campaigns: [{ id: s.campaignId, bookings: 2, net: 1800000 }], links: [{ id: linkId, bookings: 2, net: 1800000 }], coupons: [] });
+		expect(results).toEqual({ ...range, truncated: false, ready: true, behind: 0, campaigns: [{ id: s.campaignId, bookings: 2, net: 1800000 }], links: [{ id: linkId, bookings: 2, net: 1800000 }], coupons: [] });
 		expect(JSON.stringify(results)).not.toContain('Private Guest');
 	});
 

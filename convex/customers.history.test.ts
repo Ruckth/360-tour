@@ -421,7 +421,7 @@ describe('packages & vouchers', () => {
 		expect(item('Open gift')).toMatchObject({ validThrough: null, expiringSoon: false });
 		expect(item('Paused gift')).toMatchObject({ state: 'paused', balance: 40000 });
 		expect(item('Held gift')).toMatchObject({ state: 'held', balance: 30000, expiringSoon: false });
-		// No voucher or package id reaches the screen: not in the ledger, the timeline, or any page's cursor.
+		// A package's id only opens its sheet, for a manager; no other voucher or package id reaches the screen: not in the ledger, the timeline, or any page's cursor.
 		const pages: unknown[] = [];
 		let cursor: string | null = null;
 		do {
@@ -429,8 +429,9 @@ describe('packages & vouchers', () => {
 			pages.push(page);
 			cursor = page.next;
 		} while (cursor !== null && pages.length < 20);
-		const shown = JSON.stringify([ledger, pages]);
+		const shown = JSON.stringify([{ ...ledger, items: ledger.items.map(({ grantId, ...row }) => ({ ...row, grantId: grantId !== null })) }, pages]);
 		for (const id of Object.values(ids)) expect(shown).not.toContain(id);
+		expect(ledger.items.flatMap(row => row.grantId ?? [])).toEqual([ids.soon, ids.paused, ids.used]);
 		expect(pages.length).toBeGreaterThan(1);
 		// Balances add up only what Checkout could spend now.
 		expect(ledger.summary).toEqual({ voucherBalance: 170000, creditBalance: 0, creditUsable: false, sessions: 3, instruments: 3, expiringSoon: 1, incomplete: false });

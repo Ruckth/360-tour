@@ -10,6 +10,15 @@ export function voucherSpendable(voucher: Doc<'vouchers'>, now: number) {
     (voucher.effectiveExpiresAt === null || now < voucher.effectiveExpiresAt);
 }
 
+/**
+ * Whether this bill may spend the voucher: staff entered its code here, and that is still its code. Its id
+ * alone never spends it (receipts show ids), and a new code takes the old one off every open bill. An invite
+ * reward has no code to enter.
+ */
+export function voucherEntered(order: Pick<Doc<'orders'>, 'enteredVouchers'>, voucher: Doc<'vouchers'>) {
+  return !voucher.activeCodeId || !!order.enteredVouchers?.some(entry => entry.voucherId === voucher._id && entry.codeId === voucher.activeCodeId);
+}
+
 /** Whether a package's sessions can be used now (branch, service and attendee aside): not paused, not held by a return, not ended. */
 export function grantUsable(grant: Doc<'sessionGrants'>, now: number) {
   return !grant.pause && !grant.pendingReturnId && now < grant.expiresAt;

@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 /*
  * Marketing › Profitability's frequent finance tasks (profitability-fixture.tsx): a month's accounts
  * copied from the month before, unclassified spend that opens that month, and a visit's customer
- * identified inside its row. Set MARKETING_EVIDENCE to a folder to keep screenshots.
+ * identified inside its row; and what stands beside the figures while they are not complete. Set MARKETING_EVIDENCE to a folder to keep screenshots.
  */
 
 const EVIDENCE = process.env.MARKETING_EVIDENCE;
@@ -105,3 +105,40 @@ test("with no matching profile, the editor points to where profiles are made", a
   await expectFits(page, 1440, "identify-new");
   await shot(page, "identify-new-1440");
 });
+
+for (const width of [390, 1440]) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`no figures are shown before every past visit is added up (${width}px, ${theme})`, async ({ page }) => {
+      await open(page, "filling", width, theme);
+      await expect(page.getByText("Getting your figures ready.")).toBeVisible();
+      await expect(page.getByText("฿", { exact: false })).toHaveCount(0);
+      await expect(page.getByText("Updating report…")).toHaveCount(0);
+      await expectFits(page, width, `filling ${width} ${theme}`);
+      await shot(page, `filling-${width}-${theme}`);
+      await page.getByRole("button", { name: "Check again" }).click();
+      await expect(page.getByText("Getting your figures ready.")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Service profitability" }).or(page.getByText("Gross profit").first()).first()).toBeVisible();
+      await shot(page, `ready-${width}-${theme}`);
+    });
+
+    test(`names what is not counted and what was corrected (${width}px, ${theme})`, async ({ page }) => {
+      await open(page, "notes", width, theme);
+      const late = page.getByRole("status").filter({ hasText: "2 visits and fees are not up to date" });
+      await expect(late).toContainText("Traditional Thai massage · 90 min, Order #142");
+      const fixes = page.getByRole("status").filter({ hasText: "2 figures were corrected" });
+      await expect(fixes.getByRole("listitem")).toHaveCount(2);
+      await expect(fixes).toContainText("Order #97, ฿500 → ฿0");
+      await expectFits(page, width, `notes ${width} ${theme}`);
+      await shot(page, `notes-${width}-${theme}`);
+    });
+  }
+
+  test(`says that visits are being added, and the note goes by itself (${width}px)`, async ({ page }) => {
+    await open(page, "updating", width);
+    const note = page.getByRole("status").filter({ hasText: "Figures are being updated" });
+    await expect(note).toContainText("3 visits and fees changed a moment ago and are being added now.");
+    await expectFits(page, width, `updating ${width}`);
+    await shot(page, `updating-${width}`);
+    await expect(note).toHaveCount(0, { timeout: 10_000 });
+  });
+}

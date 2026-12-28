@@ -293,13 +293,13 @@ function parseCut(cursor: string | null): { cursor: string | null; after: string
 const PAGE_FRAMING_BYTES = 4 * 1024;
 
 /**
- * Call after authorizing the target. One item's History for staff, ≤ 20 rows, ≤ 41 documents and
- * ≤ 160 KiB. A page ends early, with a cursor to the next row, before a row whose names no longer
+ * Call after authorizing the target. One item's History for staff, ≤ 20 rows, ≤ 41 documents (and what
+ * `entryOf` reads) and ≤ 160 KiB. A page ends early, with a cursor to the next row, before a row whose names no longer
  * fit the page's reads or whose bytes no longer fit the page; its first row always shows.
  */
 export async function listStaffCommerceHistory(
   ctx: QueryCtx, target: AdjustmentTarget, pagination: PaginationOptions,
-  entryOf: (row: CommerceHistoryRow) => HistoryEntryView,
+  entryOf: (row: CommerceHistoryRow) => HistoryEntryView | Promise<HistoryEntryView>,
 ): Promise<PaginationResult<HistoryEntryView>> {
   const start = parseCut(pagination.cursor);
   if (pagination.endCursor?.startsWith(CUT_PREFIX)) staleCursor();
@@ -314,7 +314,7 @@ export async function listStaffCommerceHistory(
   const page: HistoryEntryView[] = [];
   let used = PAGE_FRAMING_BYTES;
   for (const row of rows) {
-    const entry = entryOf(row);
+    const entry = await entryOf(row);
     if (page.length && namer.cost(entry) > namer.left) break;
     await namer.read(entry);
     let shown = namer.name(entry);

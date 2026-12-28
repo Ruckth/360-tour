@@ -267,7 +267,9 @@ export async function finishReturnEffects(
       const newUnits = item.snapshot.returnedUnits - (item.line.saleSnapshot?.returnedUnits ?? 0);
       await ctx.db.patch(depositLineId, { rangeReturnedUnits: (source.rangeReturnedUnits ?? 0) + newUnits });
     }
-    await ctx.db.patch(item.line._id, { saleSnapshot: item.snapshot });
+    // A session given back takes the VAT counted with it along, on the day it went back.
+    const vatBack = item.visit?.restore && item.snapshot.vatBase > 0 ? { vatBackOn: resortTodayIso(now) } : {};
+    await ctx.db.patch(item.line._id, { saleSnapshot: { ...item.snapshot, ...vatBack } });
   }
   const stockGroups = new Map<Id<'stockLevels'>, number>();
   for (const { stock: level } of stock) stockGroups.set(level._id, (stockGroups.get(level._id) ?? 0) + 1);

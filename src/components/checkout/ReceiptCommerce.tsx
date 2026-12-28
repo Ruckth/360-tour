@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { History, Ticket } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type RefObject } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
@@ -33,9 +33,12 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
   const copy = useCommerceCopy();
   const share = line.couponDiscount ? lineCouponDiscount(line) : 0;
   const refunded = truncated ? 0 : line.refundedAmountSatang || extras.returned;
-  // The latest end date of what the row issued; a benefit that never expires outlasts any date (D20).
-  const ends = extras.benefits.map((benefit) => benefit.issuedExpiresAt);
-  const validity = !ends.length ? null : ends.includes(null) ? copy.t("vouchers.noExpiry") : copy.t("vouchers.validUntil", { date: copy.date(lastUsableAt(Math.max(...ends as number[]))) });
+  // One last day for the whole row; each part says its own where they differ (sessions and the voucher beside them).
+  const endText = (expiresAt: number | null) => expiresAt === null ? copy.t("vouchers.noExpiry") : copy.t("vouchers.validUntil", { date: copy.date(lastUsableAt(expiresAt)) });
+  const endOf = (contentKey: string) => extras.benefits.find((benefit) => benefit.contentKey === contentKey)?.issuedExpiresAt;
+  const ends = extras.benefits.map((benefit) => benefit.issuedExpiresAt === null ? null : lastUsableAt(benefit.issuedExpiresAt));
+  const mixedEnds = extras.contents.length > 0 && new Set(ends.map((end) => end === null ? null : copy.date(end))).size > 1;
+  const validity = !ends.length || mixedEnds ? null : endText(extras.benefits[0].issuedExpiresAt);
   const exempt = isLineVatExempt(line);
   const taxMeta = receiptLineTaxMeta(line);
   return (
@@ -65,6 +68,7 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
                 <span className="shrink-0 font-sans tabular-nums">{formatMoney(content.amount)}</span>
               </div>
               {content.codeMask ? <p data-voucher-mask="">{content.codeMask}</p> : null}
+              {mixedEnds && endOf(content.contentKey) !== undefined ? <p>{endText(endOf(content.contentKey) ?? null)}</p> : null}
             </li>
           ))}
         </ul>
@@ -127,26 +131,31 @@ export function ShareCopyBridge({ copyRef }: { copyRef: RefObject<CommerceCopy |
   return null;
 }
 
-type HistoryTarget = { target: AdjustTarget; title: string };
+type HistoryTarget = { target: AdjustTarget; title: string; usedUp?: boolean };
 
-/** Edit · History on a commerce row: one per issued package part or voucher, else one for the row. */
-export function RowHistory({ line, extras, receipt }: { line: OrderLine; extras: ReceiptRowExtras; receipt: ReceiptCommerce }) {
+/** Edit · History on a commerce row, and a voucher's gift slip: one per issued package part or voucher, else one for the row. */
+export function RowHistory({ line, extras, receipt, slips = false }: { line: OrderLine; extras: ReceiptRowExtras; receipt: ReceiptCommerce; slips?: boolean }) {
   const copy = useCommerceCopy();
-  const [open, setOpen] = useState<HistoryTarget | null>(null);
+  const [open, setOpen] = useState<(HistoryTarget & { showSlip?: boolean }) | null>(null);
   const label = copy.t("buttons.editHistory");
   const targets: HistoryTarget[] = extras.benefits.length > 1
     ? extras.benefits.map((benefit) => {
       const content = extras.contents.find((item) => item.contentKey === benefit.contentKey);
-      return { target: benefit.editHistory, title: content ? `${line.name} · ${contentLabel(content, copy)}` : line.name };
+      return { target: benefit.editHistory, usedUp: benefit.usedUp, title: content ? `${line.name} · ${contentLabel(content, copy)}` : line.name };
     })
-    : (extras.history ?? receipt.history) ? [{ target: (extras.history ?? receipt.history)!, title: line.name }] : [];
+    : (extras.history ?? receipt.history) ? [{ target: (extras.history ?? receipt.history)!, title: line.name, usedUp: extras.benefits[0]?.usedUp }] : [];
   if (!targets.length) return null;
   return (
     <>
       <ul className="mt-1 grid gap-1 font-sans">
         {targets.map((item) => (
-          <li key={`${item.target.targetType}:${item.target.targetId}`} className="flex items-center gap-3">
+          <li key={`${item.target.targetType}:${item.target.targetId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {targets.length > 1 ? <span className="min-w-0 flex-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.title.slice(line.name.length + 3)}</span> : null}
+            {item.target.targetType === "voucher" && slips && !extras.returned && !item.usedUp ? (
+              <Button type="button" variant="outline" size="sm" className="h-11 shrink-0 px-3 text-sm" aria-label={`${copy.t("buttons.giftSlip")}: ${item.title}`} onClick={() => setOpen({ ...item, showSlip: true })}>
+                <Ticket aria-hidden className="size-4" />{copy.t("buttons.giftSlip")}
+              </Button>
+            ) : null}
             <Button type="button" variant="ghost" size="sm" className="h-11 shrink-0 px-3 text-sm" aria-label={`${label}: ${item.title}`} onClick={() => setOpen(item)}>
               <History aria-hidden className="size-4" />{label}
             </Button>
@@ -155,7 +164,7 @@ export function RowHistory({ line, extras, receipt }: { line: OrderLine; extras:
       </ul>
       {open ? (
         <Suspense fallback={null}>
-          <EditHistory target={open.target} title={open.title} onClose={() => setOpen(null)} />
+          <EditHistory target={open.target} title={open.title} showSlip={open.showSlip} onClose={() => setOpen(null)} />
         </Suspense>
       ) : null}
     </>

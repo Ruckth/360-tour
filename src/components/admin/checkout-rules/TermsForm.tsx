@@ -14,7 +14,9 @@ import { t } from "./checkout-rules-copy";
 import { ReasonDialog } from "./ReasonDialog";
 import type { Terms } from "./use-checkout-rules";
 
-type Choice = { id: string; kind: "choice"; copy: string; options: readonly (readonly [string, string])[]; read: (terms: Terms) => string; write: (value: string) => Partial<Terms>; loyalty?: boolean };
+type Choice = { id: string; kind: "choice"; copy: string; options: readonly (readonly [string, string])[]; read: (terms: Terms) => string; write: (value: string) => Partial<Terms>; loyalty?: boolean;
+  /** Said at one of the options, before it is chosen. */
+  note?: { option: string; copy: string } };
 type Count = { id: string; kind: "count"; copy: string; unit: "days" | "months"; min: number; read: (terms: Terms) => number | null; write: (value: number, terms: Terms) => Partial<Terms>; loyalty?: boolean };
 type Rule = Choice | Count;
 
@@ -28,7 +30,7 @@ const RULES: readonly Rule[] = [
   { id: "voucherDays", kind: "count", copy: "terms.voucherDays", unit: "days", min: 1, read: (x) => x.voucherValidityDays, write: (v) => ({ voucherValidityDays: v }) },
   { id: "passOn", kind: "choice", copy: "terms.passOn", options: [["allow", "terms.passOn.allow"], ["no", "terms.passOn.no"]], read: (x) => (x.allowSessionTransfer ? "allow" : "no"), write: (v) => ({ allowSessionTransfer: v === "allow" }) },
   { id: "split", kind: "choice", copy: "terms.split", options: [["voucherFaceValue", "terms.split.face"], ["normalPrice", "terms.split.normal"]], read: (x) => x.packageSplit, write: (v) => ({ packageSplit: v as Terms["packageSplit"] }) },
-  { id: "vat", kind: "choice", copy: "terms.vat", options: [["atSale", "terms.vat.sale"], ["atUse", "terms.vat.use"]], read: (x) => x.packageVatTiming, write: (v) => ({ packageVatTiming: v as Terms["packageVatTiming"] }) },
+  { id: "vat", kind: "choice", copy: "terms.vat", options: [["atSale", "terms.vat.sale"], ["atUse", "terms.vat.use"]], note: { option: "atUse", copy: "terms.vat.useNote" }, read: (x) => x.packageVatTiming, write: (v) => ({ packageVatTiming: v as Terms["packageVatTiming"] }) },
   { id: "points", kind: "choice", copy: "terms.points", loyalty: true, options: [["discount", "terms.points.discount"], ["payment", "terms.points.payment"]], read: (x) => x.pointsVatTreatment, write: (v) => ({ pointsVatTreatment: v as Terms["pointsVatTreatment"] }) },
   { id: "pointsExpiry", kind: "count", copy: "terms.pointsExpiry", unit: "months", min: 1, read: (x) => x.pointsExpiryMonths, write: (v) => ({ pointsExpiryMonths: v }) },
 ];
@@ -151,10 +153,10 @@ export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyC
                 </p>
               </div>
               <div className="min-w-0">
-                {rule.kind === "choice" ? (
+                {rule.kind === "choice" ? <>
                   <ToggleGroup
                     aria-labelledby={`${id}-label`}
-                    aria-describedby={`${id}-hint`}
+                    aria-describedby={rule.note ? `${id}-hint ${id}-note` : `${id}-hint`}
                     value={draft[rule.id]}
                     disabled={readOnly}
                     onValueChange={(value) => { if (!readOnly) setDraft((current) => ({ ...current, [rule.id]: value })); }}
@@ -164,7 +166,8 @@ export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyC
                       <ToggleGroupItem key={value} value={value} className="min-h-11 flex-1 text-balance text-center text-sm leading-tight">{t(copy)}</ToggleGroupItem>
                     ))}
                   </ToggleGroup>
-                ) : (
+                  {rule.note ? <p id={`${id}-note`} className="mt-1 text-pretty text-xs leading-5 text-muted-foreground">{valueText(rule, rule.note.option)}: {t(rule.note.copy)}</p> : null}
+                </> : (
                   <div className="md:max-w-56">
                     <NumberField
                       id={id}

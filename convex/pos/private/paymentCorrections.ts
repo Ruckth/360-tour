@@ -16,7 +16,7 @@ import { stayMoney } from '../../shared/stayMoney';
 import { syncOrderCouponRedemption } from '../../marketing/model';
 import { resortTodayIso } from '../../shared/time';
 import { assertReceiptCorrectionSupported, readCommerceReceiptStatus } from './orderLifecycle';
-import { assertNoOpenReturn } from './returnGuards';
+import { assertNoOpenReturn, assertNoSessionPaid } from './returnGuards';
 import { orderLines } from './orderLines';
 import { prepareCommerceVoid } from './commerceVoid';
 import { activeSourceLink, orderLineLinks } from './lineLinks';
@@ -235,6 +235,7 @@ export async function executeVoidUnreceivedOrder(
 		const reason = cleanReason(args.reason, 'Reason')!;
     const now = Date.now();
     const lines = await readOrderProjection(ctx, () => orderLines(ctx, order._id));
+    assertNoSessionPaid(lines);
     const commerce = await readCommerceReceiptStatus(ctx, order, lines);
     const reverseCommerce = commerce ? await prepareCommerceVoid(ctx, order, lines, now) : null;
 
@@ -257,7 +258,7 @@ export async function executeVoidUnreceivedOrder(
 				if (roundMoney(money.gross - payment.amount) < money.refunded) throw new ConvexError(`Refunds on ${row.name} would exceed what is left paid.`);
 				stays.push({ booking, payment });
 			}
-			if (row.appointmentId && !row.coverage?.useId) {
+			if (row.appointmentId) {
 				const appointment = await ctx.db.get(row.appointmentId);
 				if (!appointment) throw new ConvexError(`${row.name} was deleted, so its payment can't be reversed.`);
 				if (appointmentMoney(appointment).refunded > 0 || await ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).first())
@@ -273,7 +274,6 @@ export async function executeVoidUnreceivedOrder(
 		const linked: Array<{ link: Doc<'orderLineLinks'>; reverse: Awaited<ReturnType<typeof linkReversal>> }> = [];
 		for (const link of await readOrderProjection(ctx, () => orderLineLinks(ctx, order._id, 'active'))) {
 			const line = lines.find(line => line._id === link.lineId);
-      if (line?.coverage?.useId) continue;
 			linked.push({ link, reverse: await linkReversal(ctx, link, line?.name ?? 'A linked row') });
 		}
 

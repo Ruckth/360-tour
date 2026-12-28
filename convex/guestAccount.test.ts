@@ -308,6 +308,9 @@ describe('guest data', () => {
 		vi.spyOn(Date, 'now').mockReturnValue(noon);
 		await t.run(ctx => ctx.db.patch(voucherId, { effectiveExpiresAt: noon - 1 }));
 		expect(await nicha.query(api.pos.guestAccount.wallet, { today: today() })).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ label: 'Spa gift', state: 'expired' })]) });
+		// A pause stops the clock: past its old last day it still waits for the guest, with the day it ends if it goes on today.
+		await t.run(ctx => ctx.db.patch(voucherId, { pause: { startedAt: noon - 3 * 86_400_000 } }));
+		expect(await nicha.query(api.pos.guestAccount.wallet, { today: today() })).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ label: 'Spa gift', state: 'paused', expiresAt: noon - 1 + 3 * 86_400_000 })]) });
 	});
 
 	it('changes the phone to the Clerk-verified number only, and refuses an unlinked start', async () => {

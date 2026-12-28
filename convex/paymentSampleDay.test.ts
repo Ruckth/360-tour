@@ -337,6 +337,8 @@ async function playDay() {
   await s.keep('package', gold.orderId);
   const voucher = (await t.run(ctx => ctx.db.query('vouchers').collect())).find(row => row.source.kind === 'package')!;
   const gift = (await s.extra('Dinner', 80_080)).orderId;
+  const code = (await t.run(ctx => ctx.db.get(voucher.activeCodeId!)))!.code;
+  expect(await owner.mutation(api.pos.vouchers.enterCode, { orderId: gift, code })).toMatchObject({ status: 'entered' });
   await s.pay(gift, [{ method: 'cash', amount: 30_080, received: 40_000 }], { vouchers: [{ voucherId: voucher._id, paid: 50_000, goodwill: 0 }] });
   await s.keep('gift voucher and cash', gift);
 

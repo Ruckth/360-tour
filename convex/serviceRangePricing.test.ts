@@ -6,7 +6,7 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { presentMutationToolResult } from './concierge/tools/presentation';
 import { proposalReply } from './shared/conciergeCopy';
-import { visitRecognizedRevenue } from './services/model';
+import { visitRecognizedRevenue } from './marketing/model';
 import { DEFAULT_RANGE_CANCELLATION, type RangedPrice } from './shared/rangedPrice';
 import { localDateTimeUtc } from './shared/schedule';
 import { includedServiceVat } from './shared/serviceVat';

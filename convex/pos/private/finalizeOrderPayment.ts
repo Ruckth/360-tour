@@ -88,11 +88,11 @@ export async function fillDefaultSellers(ctx: MutationCtx, lines: Doc<'orderLine
  */
 export async function writeOrderPayment(
   ctx: MutationCtx, order: Doc<'orders'>, cart: Pick<Awaited<ReturnType<typeof checkPaymentCart>>, 'lines' | 'totals' | 'customer' | 'appointment'>,
-  tenders: SaleTender[], admin: Pick<StaffActor, 'email'>, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; settledRevision?: number; guestSale?: boolean; defaultSeller?: DefaultSeller },
+  tenders: SaleTender[], admin: Pick<StaffActor, 'email'>, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; vatLater?: boolean[]; settledRevision?: number; guestSale?: boolean; defaultSeller?: DefaultSeller },
 ) {
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
     const { lines, totals, customer } = cart;
-    const receiptTax = serviceReceiptShares(options.vatBases ?? lines.map((line) => lineVatBase(line)));
+    const receiptTax = serviceReceiptShares(lines.map((line, index) => line.coverage ? 0 : options.vatBases?.[index] ?? lineVatBase(line)));
 		if (order.promotion) await consumeOrderCoupon(ctx, order._id, order.promotion);
 		for (const [index, line] of lines.entries()) {
 			if (!paidShares && isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
@@ -143,7 +143,7 @@ export async function writeOrderPayment(
 		// A membership sold here starts now, for the payer (Customers Phase 4d).
 		await issueMemberships(ctx, order, lines, admin, now);
 		await ctx.db.patch(order._id, {
-			status: 'paid', affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
+			status: 'paid', enteredVouchers: undefined, affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
 			paymentEffectiveAt: effectiveAt, ...(tripBookingCode ? { tripBookingCode } : {}), ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
@@ -160,7 +160,7 @@ export async function writeOrderPayment(
 				after: { feeKind: line.fee.kind, amount: lineNet(line), currency: line.currency, orderId: order._id, receiptNumber }
 			});
 		}
-		await keepOrderPayment(ctx, order, { lines, tenders, receiptNumber, key, at: effectiveAt, by: admin.email, customer: customerSnapshot ?? null, paidShares, vatBases: options.vatBases });
+		await keepOrderPayment(ctx, order, { lines, tenders, receiptNumber, key, at: effectiveAt, by: admin.email, customer: customerSnapshot ?? null, paidShares, vatBases: options.vatBases, vatLater: options.vatLater });
 		return { receiptNumber, replayed: false };
 }
 

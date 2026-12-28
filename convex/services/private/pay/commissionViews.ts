@@ -1,6 +1,8 @@
 import { includedServiceVat } from '../../../shared/serviceVat';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { QueryCtx } from '../../../_generated/server';
+import { draftVat } from '../../../commerce/model';
+import { reportHealth } from '../../../marketing/model';
 import { lineNet, lineVatBase } from '../../../shared/orderMath';
 import { saleTypeOfLine } from '../../../shared/staffPay/lines';
 import { monthWindow } from '../../../shared/staffPay/metrics';
@@ -18,7 +20,9 @@ export async function billCommission(ctx: QueryCtx, order: Doc<'orders'>, tokenI
   const lines: BillLine[] = [];
   const totals = new Map<Id<'staff'>, Person>();
   const draft = order.status === 'draft' ? { now: Date.now(), sellerId: (await staffForLogin(ctx, { tokenIdentifier }))?._id } : undefined;
-  for (const line of await orderRows(ctx, order._id)) {
+  const rows = await orderRows(ctx, order._id);
+  const packages = draft && (await draftVat(ctx, rows)).packages;
+  for (const line of rows) {
     const appointmentId = await linkedVisit(ctx, line);
     const type = appointmentId ? (line.coverage ? 'session' : 'service') : saleTypeOfLine(line);
     if (!type) continue;
@@ -26,7 +30,8 @@ export async function billCommission(ctx: QueryCtx, order: Doc<'orders'>, tokenI
     const rule = await sourceRule(ctx, sourceKey);
     const rows = [];
     if (draft) {
-      let source = await lineSource(ctx, order, line, draft);
+      const sold = packages?.get(line._id);
+      let source = await lineSource(ctx, order, line, { ...draft, ...(sold ? { packageVatBase: sold.base + sold.later } : {}) });
       if (appointmentId) {
         const visit = await ctx.db.get(appointmentId);
         if (visit) {
@@ -73,43 +78,22 @@ export async function visitBill(ctx: QueryCtx, appointmentId: Id<'appointments'>
   return voided;
 }
 
-type Missing = { orderId: Id<'orders'>; lineId: Id<'orderLines'>; name: string; amount: number; receiptNumber?: number };
+/** Lines listed for each kind; with more, the page says so. */
+const LISTED = 50;
+/** Paid lines of the month nobody earns on, oldest first, from their stored rows (./commissionGaps). */
+async function missing(ctx: QueryCtx, kind: Doc<'commissionGaps'>['kind'], from: number, to: number) {
+  const { rows, cut } = await readCapped(ctx, ctx.db.query('commissionGaps').withIndex('by_kind_and_paidAt', q => q.eq('kind', kind).gte('paidAt', from).lt('paidAt', to)), LISTED);
+  return { lines: rows.map(({ orderId, lineId, name, amount, receiptNumber }) => ({ orderId, lineId, name, amount, receiptNumber })), more: cut };
+}
+
 export async function commissionAlerts(ctx: QueryCtx, month: string) {
   const { from, to } = monthWindow(month);
-  const summary = await monthCommission(ctx, month);
-  const missingSeller: Missing[] = [], missingTherapist: Missing[] = [];
-  const orders = await readCapped(ctx, ctx.db.query('orders').withIndex('by_paymentEffectiveAt',
-    q => q.gte('paymentEffectiveAt', from).lt('paymentEffectiveAt', to)), 1000);
-  let partial = orders.cut || summary.partial;
-  for (const order of orders.rows) {
-    if (order.status !== 'paid') continue;
-    const lines = await readCapped(ctx, ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)), 300);
-    if (lines.cut) partial = true;
-    for (const line of lines.rows) {
-      const type = saleTypeOfLine(line);
-      if (!type || (type === 'service' ? line.staffId : line.sellerId)) continue;
-      const list = type === 'service' ? missingTherapist : missingSeller;
-      if (list.length === 50) { partial = true; continue; }
-      if (type === 'service') {
-        const links = await readCapped(ctx, ctx.db.query('orderLineLinks')
-          .withIndex('by_lineId_and_status', q => q.eq('lineId', line._id).eq('status', 'active')), 1);
-        if (links.cut) partial = true;
-        if (links.cut || links.rows[0]?.appointmentId) continue;
-        const rule = await sourceRule(ctx, 'line:' + line._id);
-        if (rule?.shares?.length) continue;
-      }
-      const refunds = await readCapped(ctx, ctx.db.query('orderRefunds').withIndex('by_lineId', q => q.eq('lineId', line._id)), 50);
-      if (refunds.cut) partial = true;
-      const refunded = refunds.rows.reduce((sum, r) => sum + r.amount, 0);
-      const remaining = Math.max(0, (line.saleSnapshot?.paidShare ?? lineNet(line)) - refunded);
-      if (remaining <= 0) continue;
-      list.push({ orderId: order._id, receiptNumber: order.receiptNumber, lineId: line._id,
-        name: line.name, amount: remaining });
-    }
-  }
+  const [summary, health] = await Promise.all([monthCommission(ctx, month), reportHealth(ctx, 'missingSeller', true)]);
+  const none = { lines: [], more: false };
+  const [sellers, therapists] = health.ready ? await Promise.all([missing(ctx, 'seller', from, to), missing(ctx, 'therapist', from, to)]) : [none, none];
   const unassigned = summary.noCommission.filter(([, base]) => base > 0);
   const noCommission = await Promise.all(unassigned.slice(0, 50).map(async ([staffId, base]) =>
     ({ staffId, name: (await ctx.db.get(staffId))?.name ?? 'Former staff', base })));
-  return { enabled: true as const, missingSeller, missingTherapist, noCommission, rateNone: summary.rateNone,
-    partial: partial || unassigned.length > 50 };
+  return { enabled: true as const, missingSeller: sellers.lines, moreSellers: sellers.more, missingTherapist: therapists.lines, moreTherapists: therapists.more, health,
+    noCommission, rateNone: summary.rateNone, partial: summary.partial || unassigned.length > 50 };
 }

@@ -54,6 +54,15 @@ export async function eraseLeftAnswers(ctx: MutationCtx, subject: Subject, table
   return keepQuestions(ctx, subject, table, row);
 }
 
+/** How they agreed to a change of a package, or to its return, when that package or bill is somebody else's: only those words go. */
+export async function eraseAgreement(ctx: MutationCtx, subject: Subject, table: TableNames, row: Row): Promise<boolean> {
+  const { agreed } = ruleOf(table);
+  if (!agreed || !valuesAt(row, parts(agreed.by)).some(id => subject.ids.has(id as string))) return false;
+  const next = structuredClone(row);
+  clear(table, next, agreed.text);
+  return save(ctx, subject, table, row, next);
+}
+
 /** The table's whole rule on a row of theirs. `decided`: the owner said a contact under another name is theirs too. */
 export async function eraseOwn(ctx: MutationCtx, subject: Subject, table: TableNames, row: Row, decided: () => Promise<boolean>): Promise<boolean> {
   const rule = ruleOf(table), { find } = subject;

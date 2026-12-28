@@ -1,4 +1,5 @@
 import { WALK_IN, type PaperLine, type PaperSeller } from "convex/shared/papers";
+import { includedVat } from "convex/shared/orderMath";
 import { resortLocalParts } from "convex/shared/time";
 
 /**
@@ -46,9 +47,11 @@ export const PAPER_WORDS = {
   stillToPay: ["Still to pay", "ยอดคงเหลือ"],
   received: ["Received", "รับเงินมา"],
   change: ["Change", "เงินทอน"],
-  noVat: ["No VAT", "ยกเว้น VAT"],
-  noVatTotal: ["Value without VAT", "มูลค่าที่ยกเว้น VAT"],
+  noVat: ["No VAT", "ไม่มี VAT"],
+  noVatTotal: ["Value without VAT", "มูลค่าที่ไม่มี VAT"],
   beforeVat: ["Before VAT", "มูลค่าก่อน VAT"],
+  sessionVat: ["VAT 7% on this visit, paid before in a package", "VAT 7% ของครั้งนี้ ชำระไว้แล้วในแพ็กเกจ"],
+  vatWithVisit: ["VAT on the sessions counts with each visit", "VAT ของบริการในแพ็กเกจคิดทุกครั้งที่ใช้"],
   vatIncluded: ["VAT 7% included", "รวม VAT 7% แล้ว"],
   total: ["Total", "รวมทั้งสิ้น"],
   totalReturned: ["Total returned", "รวมเงินคืน"],
@@ -111,6 +114,8 @@ export function lineNotes(line: PaperLine): LineNote[] {
   if (line.part === "balance" && covered !== line.amount) notes.push({ word: "fullPrice", value: paperMoney(line.amount) });
   if (before > 0) notes.push({ word: "paidBefore", value: `−${paperMoney(before)}` });
   if (rest > 0) notes.push({ word: "stillToPay", value: paperMoney(rest) });
+  if (line.prepaid) notes.push({ word: "sessionVat", value: paperMoney(includedVat(line.prepaid)) });
+  if (line.vatLater) notes.push({ word: "vatWithVisit", value: "" });
   return notes;
 }
 /** The line in the paper's language. The Thai words say what kind of thing it is before a name that isn't Thai; other words get the name behind them. */
