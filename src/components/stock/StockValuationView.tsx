@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import { Lock } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useState } from "react";
 import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -17,7 +17,7 @@ import { StatStrip } from "@/components/ui/stat";
 import { shiftMonth } from "convex/shared/calendar";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { formatNumber } from "@/shared/format";
-import { useResortBusinessDate } from "@/shared/format/dates";
+import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { CostQualityFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
@@ -25,7 +25,9 @@ import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useFullDate, useStockWords, type StockWords } from "./stock-words";
 import { LOSS_MONTHS_SHOWN, StockLossesView } from "./StockLossesView";
 import { PERIODS, StockMarginsView, type Period } from "./StockMarginsView";
-import { isWholeValue, ValuationFigures } from "./ValuationFigures";
+import { ValuationFigures } from "./ValuationFigures";
+import { ValuationMonthEnd } from "./ValuationMonthEnd";
+import { useMonthEnd, useValuationTotals } from "./valuation-totals";
 import { ValuationNeedsCost, type ValuationScope } from "./ValuationNeedsCost";
 import { ValuationNotStarted } from "./ValuationStart";
 
@@ -36,8 +38,10 @@ type View = "items" | "needsCost";
 type Section = "value" | "margins" | "losses";
 
 const SEARCH_MAX = 100;
+const VALUATION_PATH = "/admin/stock/valuation";
 
-type Place = { section: Section; view: View; allBranches: boolean; period: Period; lossMonth: string | null };
+/** `month`: the past month the figures show (null: this month). `search` and `flag` filter the item list. */
+type Place = { section: Section; view: View; allBranches: boolean; period: Period; month: string | null; search: string; flag: Flag };
 
 /**
  * The tab, scope and period live in the URL, so a link or Back opens the same report. Defaults stay out of it, and a
@@ -49,25 +53,29 @@ function useValuationPlace(): [Place, (next: Partial<Place>) => void] {
   const thisMonth = useResortBusinessDate().slice(0, 7);
   const section = params.get("section");
   const month = params.get("month");
+  const flag = params.get("show");
   const place: Place = {
     section: section === "margins" || section === "losses" ? section : "value",
     view: params.get("view") === "needs-cost" ? "needsCost" : "items",
     allBranches: params.get("scope") === "all",
     period: PERIODS.find((value) => value === params.get("period")) ?? "thisMonth",
-    lossMonth: month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month < thisMonth && month > shiftMonth(thisMonth, -LOSS_MONTHS_SHOWN) ? month : null,
+    month: month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month < thisMonth && month > shiftMonth(thisMonth, -LOSS_MONTHS_SHOWN) ? month : null,
+    search: (params.get("q") ?? "").slice(0, SEARCH_MAX),
+    flag: flag === "needsCost" || flag === "belowZero" ? flag : "all",
   };
   return [place, (next) => {
     const to = { ...place, ...next };
     const written = new URLSearchParams(params);
     const values = {
       section: to.section === "value" ? null : to.section, view: to.view === "needsCost" ? "needs-cost" : null, scope: to.allBranches ? "all" : null,
-      period: to.period === "thisMonth" ? null : to.period, month: to.lossMonth === thisMonth ? null : to.lossMonth,
+      period: to.period === "thisMonth" ? null : to.period, month: to.month === thisMonth ? null : to.month,
+      q: to.search || null, show: to.flag === "all" ? null : to.flag,
     };
     for (const [name, value] of Object.entries(values)) {
       if (value === null) written.delete(name);
       else written.set(name, value);
     }
-    router.replace(written.size ? `/admin/stock/valuation?${written}` : "/admin/stock/valuation", { scroll: false });
+    router.replace(written.size ? `${VALUATION_PATH}?${written}` : VALUATION_PATH, { scroll: false, onlyWhileOn: VALUATION_PATH });
   }];
 }
 
@@ -131,13 +139,18 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
   const t = useTranslations("Commerce.stock.valuation");
   const flags = useTranslations("Commerce.stock.costQuality");
   // The reports' period and month stay put across tab and branch switches.
-  const [{ section, view, allBranches, period, lossMonth }, go] = useValuationPlace();
+  const [place, go] = useValuationPlace();
+  const { section, view, allBranches, period, month } = place;
   const showNeedsCost = () => go({ section: "value", view: "needsCost" });
   const scope: ValuationScope = { branchId, ...(allBranches && overview.isOwner ? { allBranches: true } : {}) };
   const everywhere = Boolean(scope.allBranches);
-  const totals = useQuery(api.commerce.stockValuation.totals, section === "value" ? scope : "skip");
   const backfill = overview.backfill;
   const valued = backfill?.state === "done";
+  const totals = useValuationTotals(scope);
+  const end = useMonthEnd(scope, valued ? month : null);
+  const thisMonth = useResortBusinessDate().slice(0, 7);
+  const locale = useLocale();
+  const losses = useTranslations("Commerce.stock.losses");
 
   return (
     <div className="grid gap-4">
@@ -174,7 +187,17 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
       ) : null}
 
       <div id="valuation-scope-content" className="grid gap-4">
-        <ValuationFigures scope={scope} valued={valued} />
+        <div className="flex">
+          <Select value={month ?? thisMonth} onValueChange={(value) => go({ month: value })}>
+            <SelectTrigger aria-label={losses("month")} className="max-sm:h-11"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {Array.from({ length: LOSS_MONTHS_SHOWN }, (_, back) => shiftMonth(thisMonth, -back)).map((value) => (
+                <SelectItem key={value} value={value}>{formatMonthSpan(value, value, locale)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <ValuationFigures scope={scope} valued={valued} stopped={Boolean(backfill?.stopped)} month={month} totals={totals} end={end} />
         <SegmentedTabs
           id="valuation-section"
           label={t("sections.label")}
@@ -185,28 +208,27 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
         {section === "margins" ? (
           <StockMarginsView scope={scope} period={period} onPeriodChange={(value) => go({ period: value })} onShowNeedsCost={showNeedsCost} isOwner={overview.isOwner} notify={notify} />
         ) : null}
-        {section === "losses" ? <StockLossesView scope={scope} month={lossMonth} onMonthChange={(value) => go({ lossMonth: value })} onShowNeedsCost={showNeedsCost} /> : null}
+        {section === "losses" ? <StockLossesView scope={scope} month={month} onShowNeedsCost={showNeedsCost} /> : null}
         {section === "value" ? (
           <div {...tabPanelProps("valuation-section", "value")} className="grid gap-4">
-            <StatStrip
-              items={[
-                // The figures above show the value once it is whole; until then this one counts what is valued so far.
-                ...(totals && !isWholeValue(totals, valued) ? [{ label: t("stats.valueSoFar"), value: formatStockCost(totals.value) }] : []),
-                { label: t("stats.items"), value: totals ? formatNumber(totals.items) : "…" },
-                ...(everywhere ? [{ label: t("stats.inTransit"), value: totals ? formatStockCost(totals.inTransit?.value ?? 0) : "…" }] : []),
-                {
-                  label: t("stats.needsCost"), value: <span className={cn(totals?.needsCost && "text-amber-700 dark:text-amber-300")}>{totals ? formatNumber(totals.needsCost) : "…"}</span>,
-                  info: t("stats.needsCostInfo"), infoLabel: t("stats.aboutNeedsCost"),
-                },
-                {
-                  label: t("stats.belowZero"), value: <span className={cn(totals?.belowZero && "text-red-700 dark:text-red-300")}>{totals ? formatNumber(totals.belowZero) : "…"}</span>,
-                  info: t("stats.belowZeroInfo"), infoLabel: t("stats.aboutBelowZero"),
-                },
-              ]}
-            />
-            {totals?.partial ? (
-              <Callout tone="warning" title={t("partial.title")}>{t(everywhere ? "partial.all" : "partial.branch", { max: totals.limit })}</Callout>
-            ) : null}
+            {month ? null : (
+              <StatStrip
+                items={[
+                  // While existing stock is still being valued, what is counted so far; the figure above waits for the rest.
+                  ...(totals.done && !valued ? [{ label: t("stats.valueSoFar"), value: formatStockCost(totals.value) }] : []),
+                  { label: t("stats.items"), value: totals.done ? formatNumber(totals.items) : "…" },
+                  ...(everywhere ? [{ label: t("stats.inTransit"), value: totals.done ? formatStockCost(totals.inTransit) : "…" }] : []),
+                  {
+                    label: t("stats.needsCost"), value: <span className={cn(totals.done && totals.needsCost && "text-amber-700 dark:text-amber-300")}>{totals.done ? formatNumber(totals.needsCost) : "…"}</span>,
+                    info: t("stats.needsCostInfo"), infoLabel: t("stats.aboutNeedsCost"),
+                  },
+                  {
+                    label: t("stats.belowZero"), value: <span className={cn(totals.done && totals.belowZero && "text-red-700 dark:text-red-300")}>{totals.done ? formatNumber(totals.belowZero) : "…"}</span>,
+                    info: t("stats.belowZeroInfo"), infoLabel: t("stats.aboutBelowZero"),
+                  },
+                ]}
+              />
+            )}
 
             <SegmentedTabs
               id="valuation-view"
@@ -217,7 +239,11 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
               tabs={[{ value: "items" as const, label: t("views.items") }, { value: "needsCost" as const, label: t("views.needsCost") }]}
             />
             {view === "items"
-              ? <ItemList key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} />
+              ? month
+                ? valued
+                  ? <ValuationMonthEnd key={JSON.stringify([scope, month])} end={end} month={month} showBranch={everywhere} oversized={backfill?.oversized ?? 0} doneAt={backfill?.doneAt ?? null} />
+                  : <Callout tone="info" title={t("backfill.title")}>{t("monthEnd.valuing")}</Callout>
+                : <ItemList key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} search={place.search} flag={place.flag} onFilter={go} />
               : <ValuationNeedsCost key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} onSaved={(message) => notify(message, "success")} />}
           </div>
         ) : null}
@@ -260,11 +286,18 @@ function BackfillStopped({ variantsDone, isOwner, notify }: { variantsDone: numb
   );
 }
 
-function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: boolean }) {
+function ItemList({ scope, showBranch, search: kept, flag, onFilter }: {
+  scope: ValuationScope; showBranch: boolean; search: string; flag: Flag; onFilter: (next: { search?: string; flag?: Flag }) => void;
+}) {
   const t = useTranslations("Commerce.stock.valuation");
   const words = useStockWords();
-  const [search, setSearch] = useState("");
-  const [flag, setFlag] = useState<Flag>("all");
+  // What is typed shows at once; the URL keeps it for a reload or Back.
+  const [search, setTyped] = useState(kept);
+  const setSearch = (value: string) => {
+    setTyped(value);
+    onFilter({ search: value });
+  };
+  const setFlag = (value: Flag) => onFilter({ flag: value });
   const term = useDebounced(search.trim(), 200);
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stockValuation.listItems,
@@ -273,8 +306,8 @@ function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: bo
   );
   const filtered = Boolean(term || flag !== "all");
   const clearFilters = () => {
-    setSearch("");
-    setFlag("all");
+    setTyped("");
+    onFilter({ search: "", flag: "all" });
   };
 
   return (

@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useLocale, useTranslations } from "use-intl";
 import type { ReactNode } from "react";
@@ -8,26 +7,29 @@ import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { formatStockCost } from "./purchase-pack";
 import type { ValuationScope } from "./ValuationNeedsCost";
-
-/** Whether the stock value covers every item: existing stock is valued, and the items fit one report. */
-export const isWholeValue = (totals: { partial: boolean } | undefined, valued: boolean) => Boolean(totals && valued && !totals.partial);
+import { useMonthEndDate } from "./ValuationMonthEnd";
+import type { MonthEnd, ValuationTotals } from "./valuation-totals";
 
 /**
- * Stock value now, and this month's margin and net loss: the same queries, with the same arguments, as the tabs below,
- * so they can't say anything else. A figure that is still filling in or covers only part of its items shows "—" until
- * it is whole; its tab says why. One that rests on an estimated or missing cost says it isn't final.
+ * Stock value, margin and net loss for one month (this one: the value now). The margin and loss use the same queries,
+ * with the same arguments, as the tabs below, so they can't say anything else. The value shows only once every page of
+ * it is counted; until then it says it is still counting. A figure that rests on an estimated or missing cost says it
+ * isn't final.
  *
- * The month's two reports are asked once the value is in. Queries asked together arrive together, and the value is
- * asked with the open tab's own, so the reports the tab doesn't show wouldn't otherwise let its first rows through.
+ * The month's two reports are asked once the value's first page is in. Queries asked together arrive together, and the
+ * value is asked with the open tab's own, so the reports the tab doesn't show wouldn't otherwise let its first rows through.
  */
-export function ValuationFigures({ scope, valued }: { scope: ValuationScope; valued: boolean }) {
+export function ValuationFigures({ scope, valued, stopped, month: past, totals, end }: {
+  scope: ValuationScope; valued: boolean; stopped: boolean; month: string | null; totals: ValuationTotals; end: MonthEnd;
+}) {
   const t = useTranslations("Commerce.stock.valuation");
   const margins = useTranslations("Commerce.stock.margins");
   const losses = useTranslations("Commerce.stock.losses");
   const locale = useLocale();
-  const month = useResortBusinessDate().slice(0, 7);
-  const totals = useQuery(api.commerce.stockValuation.totals, scope);
-  const reports = totals !== undefined;
+  const thisMonth = useResortBusinessDate().slice(0, 7);
+  const month = past ?? thisMonth;
+  const endDate = useMonthEndDate();
+  const reports = totals.done || totals.rows > 0;
   // Handed back, not thrown: a report that fails leaves its figure empty, and its tab says why.
   const { data: margin, error: marginError } = useQueryStatus(api.commerce.stockMargins.margins, reports ? { ...scope, from: month, to: month } : "skip");
   const { data: loss, error: lossError } = useQueryStatus(api.commerce.stockMargins.losses, reports ? { ...scope, month } : "skip");
@@ -39,6 +41,19 @@ export function ValuationFigures({ scope, valued }: { scope: ValuationScope; val
     if (!whole) return { label, value: "—", hint: [when, t("figures.incomplete")].filter(Boolean).join(" · ") };
     return { label, value: value(), hint: [when, final ? null : t("figures.notFinal")].filter(Boolean).join(" · ") || undefined };
   }
+  /** The stock value, now or at the month's end: a whole number, or what it is waiting for. Never part of a sum. */
+  function valueFigure() {
+    const label = past ? t("figures.valueAt", { date: endDate(past) }) : t("stats.value");
+    const waiting = (text: string, hint?: string) => ({ label, value: <span className="text-base">{text}</span>, hint });
+    if (!valued) return waiting(stopped ? t("figures.incomplete") : t("figures.counting"));
+    if (past) {
+      if (!end.result) return waiting(t("figures.counting"), t("figures.countedSoFar", { count: end.lines }));
+      const { value, unknown, unconfirmed } = end.result;
+      return { label, value: money(value), hint: unknown || unconfirmed ? t("figures.notFinal") : undefined };
+    }
+    if (!totals.done) return waiting(t("figures.counting"), t("figures.countedSoFar", { count: totals.rows }));
+    return { label, value: money(totals.value), hint: totals.needsCost ? t("figures.notFinal") : undefined };
+  }
   const money = (amount: number, tone?: string) => <span className={cn("font-mono tabular-nums", tone)}>{formatStockCost(amount)}</span>;
   const net = loss?.started ? loss.totals.net : 0;
   const red = "text-red-700 dark:text-red-300";
@@ -46,10 +61,7 @@ export function ValuationFigures({ scope, valued }: { scope: ValuationScope; val
   return (
     <StatStrip
       items={[
-        {
-          ...figure(t("stats.value"), totals, isWholeValue(totals, valued), !totals?.needsCost, () => money(totals?.value ?? 0)),
-          info: t("stats.valueInfo"), infoLabel: t("stats.aboutValue"),
-        },
+        { ...valueFigure(), info: t("stats.valueInfo"), infoLabel: t("stats.aboutValue") },
         figure(margins("margin"), margin, Boolean(margin?.started && !margin.valuing && !margin.filling && !margin.stalled && !margin.partial),
           !(margin?.started && margin.totals.incomplete), () => money(margin?.started ? margin.totals.margin : 0, margin?.started && margin.totals.margin < 0 ? red : undefined), monthName, marginError),
         // More found than lost is a gain, not a negative loss, as on the Losses tab.

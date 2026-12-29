@@ -1730,7 +1730,14 @@
           "back": "Retour",
           "confirm": "Approuver et ajuster le stock",
           "confirmSelf": "Approuver en auto-approbation",
-          "confirmPartial": "Approuver en partiel"
+          "confirmPartial": "Approuver en partiel",
+          "dateTitle": "Le compter en",
+          "dateCounted": "{month}, daté du jour du comptage",
+          "dateToday": "{month}, daté d’aujourd’hui ({date})",
+          "dateSomeToday": "{count, plural, one {# article a changé depuis son comptage et est daté d’aujourd’hui.} other {# articles ont changé depuis leur comptage et sont datés d’aujourd’hui.}}",
+          "dateAnyChanged": "Tout article modifié depuis son comptage est daté d’aujourd’hui.",
+          "dateClosed": "{month} est clôturé : ce comptage est daté d’aujourd’hui, {date}.",
+          "dateAllToday": "Le stock a changé depuis ce comptage : il est daté d’aujourd’hui, {date}."
         },
         "sales": {
           "title": "Ventes pendant l'inventaire",
@@ -1941,11 +1948,6 @@
           "aboutBelowZero": "À propos des articles sous zéro",
           "valueSoFar": "Valeur du stock à ce stade"
         },
-        "partial": {
-          "title": "Les totaux sont incomplets",
-          "all": "Il y a plus de {max, number} articles sur l'ensemble des succursales : ces totaux comptent les {max, number} premiers. Choisissez une succursale pour son total exact.",
-          "branch": "Cette succursale compte plus de {max, number} articles : ces totaux comptent les {max, number} premiers."
-        },
         "views": {
           "label": "Vues de la valorisation",
           "items": "Articles",
@@ -2050,7 +2052,28 @@
           "incomplete": "Pas encore complet",
           "notFinal": "Non définitif, des coûts manquent ou sont estimés",
           "loadFailed": "Chargement impossible",
-          "reload": "Rechargez la page pour réessayer."
+          "reload": "Rechargez la page pour réessayer.",
+          "counting": "Comptage en cours…",
+          "countedSoFar": "{count, plural, one {# ligne comptée} other {# lignes comptées}} pour l'instant",
+          "valueAt": "Valeur au {date}"
+        },
+        "monthEnd": {
+          "counting": "Comptage en cours. {count, plural, one {# ligne lue} other {# lignes lues}} pour l'instant.",
+          "valuing": "Le stock existant est encore en cours de valorisation. La valeur en fin de mois s'affichera ensuite.",
+          "laterTitle": "Coûts ajoutés plus tard",
+          "later": "{amount} de coût pour des marchandises d'avant le {date} ont été saisis après. Ils ne sont pas dans ce chiffre : ils comptent dans le mois de la saisie.",
+          "unknownTitle": "Certains articles sont inconnus",
+          "unknown": "{count, plural, one {# article n'a pas pu être reconstitué} other {# articles n'ont pas pu être reconstitués}} depuis l'historique : leur valeur au {date} est inconnue et absente du total.",
+          "unconfirmedTitle": "Certains coûts ne sont pas confirmés",
+          "unconfirmed": "{count, plural, one {# article a un coût qui n'est pas définitif.} other {# articles ont des coûts qui ne sont pas définitifs.}} Un coût saisi maintenant compte dans ce mois et ne change pas le {date}.",
+          "lines": "{count, plural, one {# article} other {# articles}}",
+          "inTransit": "En transit : {amount}",
+          "download": "Télécharger le CSV",
+          "none": "Aucune valeur de stock au {date}.",
+          "notKnown": "Inconnu",
+          "total": "Valeur totale",
+          "notFinal": "Non définitif",
+          "note": "Remarque"
         }
       },
       "costQuality": {
@@ -2282,7 +2305,8 @@
           "value": "Reçu au coût de la réception, reste attendu au prix du jour.",
           "valueMore": "Une correction retire la valeur au coût de sa réception. Un retour au fournisseur ne change pas la valeur reçue.",
           "valueAbout": "À propos de la valeur de la commande",
-          "priceTbc": "Prix à confirmer"
+          "priceTbc": "Prix à confirmer",
+          "tbcAll": "Les {count} : prix à confirmer"
         },
         "receipt": {
           "correctOrReturn": "Corriger la quantité : erreur de saisie (de nouveau attendue). Retour : renvoyé."
@@ -2345,7 +2369,8 @@
           "lots": "Corrigez ceci dans les lots de l’article.",
           "correction": "Ceci est une correction. Pour modifier encore le stock, ajustez ou comptez l’article dans les stocks.",
           "corrected": "Déjà entièrement corrigé."
-        }
+        },
+        "posted": "enregistré le {date}"
       },
       "products": {
         "more": "Plus",
@@ -2420,7 +2445,11 @@
           "request": "En demander plus",
           "activity": "Activité",
           "order": "Créer une commande",
-          "bins": "Emplacements"
+          "bins": "Emplacements",
+          "reorderAt": "Recommander à {quantity}",
+          "orderNow": "Commander",
+          "requestNow": "Demander",
+          "requested": "Demandé"
         },
         "movements": {
           "title": "En stock · {quantity}",
@@ -2545,7 +2574,26 @@
           "reorderSet": "Point de commande de {item} fixé à {quantity}",
           "reorderCleared": "Point de commande de {item} retiré",
           "requestNext": "Demander {count} de plus",
-          "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}"
+          "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}",
+          "orderLow": "{count, plural, one {Commander # article bas} other {Commander # articles bas}}",
+          "orderThese": "{count, plural, one {Commander cet article bas} other {Commander ces # articles bas}}",
+          "held": "{count, plural, one {# article est déjà dans un brouillon de commande ou demandé.} other {# articles sont déjà dans un brouillon de commande ou demandés.}}"
+        },
+        "lowOrder": {
+          "title": "Commander les articles bas",
+          "description": "Enregistre un brouillon de commande par fournisseur. Rien n’est envoyé.",
+          "loading": "Recherche des fournisseurs…",
+          "noSupplier": "{count, plural, one {# article sans fournisseur connu} other {# articles sans fournisseur connu}}",
+          "leftOut": "Ignorés tant que vous ne choisissez pas de fournisseur.",
+          "alreadyDrafted": "Déjà dans un brouillon de commande",
+          "saved": "{count, plural, one {# brouillon enregistré. Rien n’a été envoyé.} other {# brouillons enregistrés. Rien n’a été envoyé.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# article} other {# articles}}",
+          "close": "Fermer",
+          "saving": "Enregistrement des brouillons",
+          "save": "{count, plural, one {Enregistrer # brouillon} other {Enregistrer # brouillons}}",
+          "failed": "Le brouillon n’a pas pu être enregistré.",
+          "requested": "Demandé",
+          "onOrder": "Déjà commandé"
         }
       },
       "scan": {

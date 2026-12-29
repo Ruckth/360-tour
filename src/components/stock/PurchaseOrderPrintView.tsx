@@ -2,10 +2,16 @@ import { purchaseValue } from "convex/shared/commerce/stock";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { printOnlyCss } from "@/lib/print-only-css";
 import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 import { formatPackQuantity, formatTotalUnits, formatUnitCost, formatUnits } from "./purchase-pack";
 import type { StockItemSnapshot, StockSupplierSnapshot } from "./stock-types";
+
+/** Paper carries the order alone: not the page behind the window, nor the window's own words and buttons. */
+const PRINT_CSS = printOnlyCss(".purchase-order", {
+  page: "size: A4; margin: 12mm;", box: "border: 0 !important; padding: 0 !important;", extra: ".purchase-order * { background: transparent !important; }",
+});
 
 export type PrintableOrderRevision = {
   reference: string;
@@ -64,8 +70,9 @@ export function PurchaseOrderPrintDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl print:static print:max-w-none print:translate-x-0 print:translate-y-0 print:border-0 print:shadow-none">
-        <DialogHeader className="print:hidden">
+      <DialogContent className="max-w-3xl">
+        <style>{PRINT_CSS}</style>
+        <DialogHeader>
           <DialogTitle>
             Purchase order {order.reference} · Rev {order.revision}
           </DialogTitle>
@@ -74,7 +81,7 @@ export function PurchaseOrderPrintDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <article className="grid gap-5 rounded-lg border border-border bg-background p-5 text-sm print:border-0 print:p-0">
+        <article className="purchase-order grid gap-5 rounded-lg border border-border bg-background p-5 text-sm">
           <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
             <div className="grid gap-1">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -185,7 +192,7 @@ export function PurchaseOrderPrintDialog({
           ) : null}
         </article>
 
-        <DialogFooter className="print:hidden">
+        <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>

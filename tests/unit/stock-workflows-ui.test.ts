@@ -513,9 +513,9 @@ describe("Stock UI components and workflow regressions", () => {
     await act(async () => button("Add 3 items")?.click());
     expect(document.body.textContent).toContain(`Items (3/${STOCK_MAX_LINES})`);
     const quantities = [...document.querySelectorAll<HTMLInputElement>('input[id^="pr-line-qty-"]')];
-    expect(quantities.map((input) => input.value)).toEqual(["7", "1", "1"]);
+    expect(quantities.map((input) => input.value)).toEqual(["8", "1", "1"]);
     const hint = document.getElementById(quantities[0].getAttribute("aria-describedby")!);
-    expect(hint?.textContent).toContain("Par 12 − on hand 2 − on order 3");
+    expect(hint?.textContent).toContain("Suggested 8, to get above the reorder point of 12 (on hand 2, on order 3).");
 
     const onSelect = vi.fn();
     const onOpenChange = vi.fn();
@@ -565,6 +565,10 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.body.textContent).toContain("3 × Bottle (1,500 ml)");
     expect(document.body.textContent).toContain("฿450 per Bottle");
     expect(document.body.textContent).toContain("฿1,350");
+    // Paper carries the order alone: everything that isn't it, or around it, leaves the print layout.
+    const paper = document.querySelector("article.purchase-order")!;
+    expect(paper.textContent).toContain("3 × Bottle (1,500 ml)");
+    expect([...document.querySelectorAll("style")].map((style) => style.textContent).join()).toContain("body *:not(:has(.purchase-order)):not(.purchase-order):not(.purchase-order *) { display: none !important; }");
   });
 
   it("combines accepted packs and loose units before checking due and posting a receipt", async () => {
@@ -1777,9 +1781,9 @@ describe("Stock UI components and workflow regressions", () => {
     }));
     expect(document.body.textContent).toContain(`Items (1/${STOCK_MAX_LINES})`);
     const quantity = document.querySelector<HTMLInputElement>("#pr-line-qty-var_1");
-    expect(quantity?.value).toBe("4");
+    expect(quantity?.value).toBe("5");
     expect(document.getElementById(quantity!.getAttribute("aria-describedby")!)?.textContent)
-      .toContain("Par 12 − on hand 6 − on order 2");
+      .toContain("Suggested 5, to get above the reorder point of 12 (on hand 6, on order 2).");
 
     const setPoint = getMutationSpy(api.commerce.stock.setReorderPoint).mockResolvedValue(null);
     const button = (label: string) => [...document.querySelectorAll("button")].find((item) => item.textContent === label);
@@ -1791,9 +1795,9 @@ describe("Stock UI components and workflow regressions", () => {
     expect(setPoint).toHaveBeenCalledWith({
       branchId: "branch_1", variantId: "var_1", quantity: 15, expectedRevision: 3,
     });
-    expect(quantity?.value).toBe("4");
+    expect(quantity?.value).toBe("5");
     expect(document.getElementById(quantity!.getAttribute("aria-describedby")!)?.textContent)
-      .toContain("Par 15 − on hand 6 − on order 2");
+      .toContain("Suggested 8, to get above the reorder point of 15 (on hand 6, on order 2).");
   });
 
   describe("a purchase request link opened without Requester access", () => {

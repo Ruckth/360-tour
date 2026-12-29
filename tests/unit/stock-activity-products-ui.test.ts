@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { ProductEditorSheet } from "@/components/stock/ProductEditorSheet";
+import { StockKeyGuard } from "@/components/stock/scan/StockKeyGuard";
 import { StaffAccessProvider, type useStaffAccess } from "@/components/admin/staff-access";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockProductsView } from "@/components/stock/StockProductsView";
@@ -29,6 +30,8 @@ const mock = vi.hoisted(() => ({
   asking: false,
   waiting: { waiting: false, heldDelivery: false, requested: false, counting: false, unchecked: false },
   drafts: { unissued: false, unchecked: false },
+  params: new URLSearchParams(),
+  replace: vi.fn(),
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
@@ -59,10 +62,9 @@ vi.mock("convex/react", () => ({
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ current: { id: "branch_1", key: "beach", name: "Beach shop", slug: "beach", state: "active" }, branches: [] }),
 }));
-vi.mock("@/platform/navigation", () => {
-  const params = new URLSearchParams();
-  return { useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => params, usePageSearchParams: () => params, usePathname: () => "/admin/stock/activity" };
-});
+vi.mock("@/platform/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: mock.replace }), useSearchParams: () => mock.params, usePageSearchParams: () => mock.params, usePathname: () => "/admin/stock/activity",
+}));
 
 function mutation(ref: FunctionReference<"mutation">) {
   const name = getFunctionName(ref);
@@ -92,6 +94,8 @@ beforeEach(() => {
   mock.paginated.clear();
   mock.mutations.clear();
   mock.pageArgs = [];
+  mock.params = new URLSearchParams();
+  mock.replace.mockReset();
   mock.loadMore.mockReset();
   mock.read.mockReset();
   mock.preview = undefined;
@@ -275,7 +279,9 @@ describe("Activity", () => {
 
   it("says it is looking, not that nothing was found, while a typed name has yet to be searched", async () => {
     await show([], true);
-    expect(text()).toContain("No movements match these filters.");
+    // Nothing is filtered yet, so it doesn't blame filters.
+    expect(text()).toContain("No stock movements yet.");
+    expect(text()).not.toContain("these filters");
     await click(button("Staff")!);
     await type(document.querySelector<HTMLInputElement>('input[aria-label="Staff name or email"]')!, "des");
     expect(text()).not.toContain("No movements match these filters.");
@@ -310,6 +316,19 @@ describe("Products", () => {
     mock.paginated.set(nameOf(stock.listProducts), { results: [product], status: "Exhausted" });
     await render(createElement(StockProductsView));
   };
+
+  it("keeps the search and the tab in the URL, and reads them back after leaving", async () => {
+    mock.params = new URLSearchParams("q=post&tab=draft");
+    await show();
+    const box = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    expect(box.value).toBe("post");
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Draft");
+    await type(box, "card");
+    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card&tab=draft", { scroll: false, onlyWhileOn: "/admin/stock/products" });
+    const active = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Active")!;
+    await act(async () => { active.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); active.click(); });
+    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card", { scroll: false, onlyWhileOn: "/admin/stock/products" });
+  });
 
   it("archives an unused product without a question, and Undo restores it", async () => {
     mock.read.mockReturnValue(unused);
@@ -418,6 +437,54 @@ describe("Products", () => {
     expect(mutation(stock.saveProduct)).toHaveBeenCalledWith(expect.objectContaining({
       name: "Bamboo fan", categoryId: "general", vatProfile: "standard", variants: [expect.objectContaining({ label: "Standard", sku: "FAN-1", price: 12_000 })],
     }));
+  });
+
+  const enter = (input: Element) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => { input.dispatchEvent(event); });
+    return !event.defaultPrevented;
+  };
+
+  it("lets a typed Enter save the product, not a scanner's", async () => {
+    mock.queries.set(nameOf(stock.listCategories), []);
+    await render(createElement(StockKeyGuard, null, createElement(ProductEditorSheet, { branchId, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn() })));
+    const name = document.querySelector<HTMLInputElement>("#prod-name")!;
+    expect(enter(name)).toBe(true);
+    // A scanner: characters a few milliseconds apart, then Enter.
+    for (const key of "88512345") act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    expect(enter(name)).toBe(false);
+  });
+
+  it("creates and stays open for the next product, keeping category and VAT", async () => {
+    mock.queries.set(nameOf(stock.listCategories), [{ _id: "general", name: "General" }]);
+    mutation(stock.saveProduct).mockResolvedValue("product_1");
+    const onSaved = vi.fn(), onAdded = vi.fn(), onClose = vi.fn();
+    await render(createElement(ProductEditorSheet, { branchId, onClose, onCloseAutoFocus: vi.fn(), onSaved, onAdded }));
+    const field = (id: string) => document.querySelector<HTMLInputElement>(id)!;
+    for (const [index, product] of ["Bamboo fan", "Palm fan"].entries()) {
+      await type(field("#prod-name"), product);
+      await type(field('[id^="var-sku-"]'), `FAN-${index + 1}`);
+      await type(field('[id^="var-price-"]'), "120");
+      await click(button("Create and add another")!);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(mutation(stock.saveProduct)).toHaveBeenLastCalledWith(expect.objectContaining({ name: product, categoryId: "general", vatProfile: "standard" }));
+      expect([field("#prod-name").value, field('[id^="var-sku-"]').value, field('[id^="var-price-"]').value]).toEqual(["", "", ""]);
+      expect(document.activeElement?.id).toBe("prod-name");
+      expect(text()).toContain(`Created “${product}”. Add the next one.`);
+    }
+    expect(onAdded).toHaveBeenCalledTimes(2);
+    expect(onSaved).not.toHaveBeenCalled();
+    // Nothing is left unsaved, so Cancel closes without asking.
+    await click(button("Cancel")!);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("offers no add-another when editing a product", async () => {
+    mock.queries.set(nameOf(stock.listCategories), []);
+    mock.queries.set(nameOf(stock.getProduct), { product: { _id: "tote", name: "Tote bag", vatProfile: "standard", revision: 1 }, variants: [] });
+    await render(createElement(ProductEditorSheet, { branchId, productId: "tote" as Id<"products">, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn() }));
+    expect(button("Save product")).toBeDefined();
+    expect(button("Create and add another")).toBeUndefined();
   });
 
   it("names the category the server makes when there is none yet", async () => {

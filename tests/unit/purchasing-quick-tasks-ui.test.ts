@@ -525,6 +525,17 @@ describe("the order sheet", () => {
     expect(mutation(api.commerce.purchasing.issuePurchaseOrder)).not.toHaveBeenCalled();
   });
 
+  it("marks every unpriced line Price to be confirmed with one switch", async () => {
+    signIn({ buyer: true, directOrder: true });
+    const save = mutation(api.commerce.purchasing.saveOrder).mockResolvedValue({ id: "po_1", revision: 1, reference: "PO-1" });
+    mutation(api.commerce.purchasing.issuePurchaseOrder).mockResolvedValue({ id: "po_1" });
+    await render(sheet({ initialLines: [line("v1", ""), line("v2", ""), line("v3")] }));
+    const all = [...document.querySelectorAll("label")].find((label) => label.textContent === "All 2: price to be confirmed")!;
+    await act(async () => all.querySelector("input")!.click());
+    await click("Issue order");
+    expect(save.mock.calls[0][0].lines.map((row: { priceTbc?: boolean }) => Boolean(row.priceTbc))).toEqual([true, true, false]);
+  });
+
   it("says Send for approval above the branch's limit before the tap", async () => {
     signIn({ buyer: true, directOrder: true }, { directOrderLimit: 50_000 });
     mutation(api.commerce.purchasing.saveOrder).mockResolvedValue({ id: "po_1", revision: 1 });

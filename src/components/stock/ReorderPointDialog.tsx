@@ -78,7 +78,8 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{item.productName} · {item.label}</DialogDescription>
         </DialogHeader>
-        <form noValidate onSubmit={submit} className="grid gap-4">
+        {/* No stock is posted here, so a typed Enter saves; a scanner's still doesn't. */}
+        <form noValidate onSubmit={submit} className="grid gap-4" data-enter-submits>
           <SheetScanCheck branchId={branchId} />
           {stale ? (
             <StockStaleBanner title={t("stale")} description={live.reorderPoint === undefined ? t("staleNone") : t("staleNow", { quantity: formatNumber(live.reorderPoint) })}

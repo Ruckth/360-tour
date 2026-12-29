@@ -96,7 +96,9 @@ export const stockExpansionTables = {
     createdBy: v.string(), note: v.optional(v.string()), createdAt: v.number(),
     sentAt: v.optional(v.number()), sentBy: v.optional(v.string()),
     closedAt: v.optional(v.number()), closedBy: v.optional(v.string()), shortageReason: v.optional(v.string()),
-  }).index('by_sourceKey', ['sourceKey'])
+    /** The delivery this was started from ("Send to another branch"), so a second one holds only what is left. */
+    fromReceiptId: v.optional(v.id('supplierReceipts')),
+  }).index('by_sourceKey', ['sourceKey']).index('by_fromReceiptId', ['fromReceiptId'])
     .index('by_originId', ['originId']).index('by_destinationId', ['destinationId'])
     .index('by_originId_and_state', ['originId', 'state'])
     .index('by_destinationId_and_state', ['destinationId', 'state']),

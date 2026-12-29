@@ -4,6 +4,7 @@ import type { StaffActor } from '../../auth/model';
 import { readBranch } from '../../branches/model';
 import { MAX_TRANSFER_LINES } from '../../shared/commerce/caps';
 import { sha256 } from '../../shared/displayTokens';
+import { PURCHASING_MAX_LINES } from '../purchasingTables';
 import { requireStockAccess } from './stockAccess';
 import { allocationCounts, expansionError, readsTracking, stockAvailability, stockText, stockUnits, type Allocation } from './stockAvailability';
 import { readLotMovement } from './stockExpansionLedger';
@@ -46,6 +47,31 @@ async function validateDraft(ctx: QueryCtx, args: DraftContent, originActive: bo
   return { lines, note };
 }
 
+/** Transfers from one delivery that are looked at: more than a delivery is ever split into. */
+const FROM_ONE_DELIVERY = 50;
+
+/**
+ * For each of a delivery's items: the units already on a transfer started from it, drafts included, and whether the
+ * item can still be on one.
+ */
+export async function readOnwardFromReceipt(ctx: QueryCtx, actor: StaffActor,
+  { branchId, receiptId, variantIds }: { branchId: Id<'branches'>; receiptId: Id<'supplierReceipts'>; variantIds: Id<'productVariants'>[] }) {
+  await requireStockAccess(ctx, actor, branchId, 'requester');
+  if (variantIds.length > PURCHASING_MAX_LINES) expansionError('INVALID_TRANSFER_LINES', 'Too many items.');
+  const transfers = (await ctx.db.query('stockTransfers').withIndex('by_fromReceiptId', q => q.eq('fromReceiptId', receiptId))
+    .order('desc').take(FROM_ONE_DELIVERY)).filter(row => row.originId === branchId && row.state !== 'cancelled');
+  const sent = new Map<Id<'productVariants'>, number>();
+  for (const transfer of transfers) {
+    for (const line of await transferLines(ctx, transfer._id)) sent.set(line.variantId, (sent.get(line.variantId) ?? 0) + line.quantity);
+  }
+  return Promise.all(variantIds.map(async variantId => {
+    const variant = await ctx.db.get(variantId);
+    const product = variant && !variant.productStatus ? await ctx.db.get(variant.productId) : null;
+    const active = variant?.status === 'active' && (variant.productStatus ?? product?.status) === 'active';
+    return { variantId, sent: sent.get(variantId) ?? 0, active };
+  }));
+}
+
 async function validateVariants(ctx: QueryCtx, lines: TransferDraftLine[]) {
   const variants = await Promise.all(lines.map(line => ctx.db.get(line.variantId)));
   if (variants.some(variant => !variant || variant.status !== 'active')) {
@@ -65,7 +91,8 @@ export async function checkTransferDraft(ctx: QueryCtx, actor: StaffActor, args:
   return { ...content, originName: access.branch.name };
 }
 
-export async function createTransferDraft(ctx: MutationCtx, actor: StaffActor, args: DraftContent & { requestId: string }) {
+export async function createTransferDraft(ctx: MutationCtx, actor: StaffActor,
+  args: DraftContent & { requestId: string; fromReceiptId?: Id<'supplierReceipts'> }) {
   const access = await requireStockAccess(ctx, actor, args.originId, 'requester');
   const { lines, note } = await validateDraft(ctx, args, access.branch.state === 'active');
   const creationFingerprint = await draftFingerprint(args.destinationId, note, lines);
@@ -80,7 +107,12 @@ export async function createTransferDraft(ctx: MutationCtx, actor: StaffActor, a
     return previous._id;
   }
   await validateVariants(ctx, lines);
+  const { fromReceiptId } = args;
+  if (fromReceiptId && (await ctx.db.get(fromReceiptId))?.branchId !== args.originId) {
+    expansionError('INVALID_TRANSFER_SOURCE', 'This delivery was not received at this branch.');
+  }
   const transferId = await ctx.db.insert('stockTransfers', {
+    ...(fromReceiptId ? { fromReceiptId } : {}),
     originId: args.originId, destinationId: args.destinationId, sourceKey, state: 'draft',
     createdBy: actor.tokenIdentifier, createdAt: Date.now(), note, creationFingerprint, revision: 0,
   });

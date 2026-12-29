@@ -64,6 +64,21 @@ describe("a form that asks for Enter", () => {
     scans("8850000000017", "binName");
     expect(key("Enter", "binName", { gap: 10 })).toBe(false);
   });
+
+  it("doesn't submit on a slow scanner's Enter, and still takes a person's", () => {
+    const run = (text: string, gap: number, endGap = gap) => {
+      [...text].forEach((char, index) => key(char, "binName", { gap: index ? gap : 1000 }));
+      return key("Enter", "binName", { gap: endGap });
+    };
+    // A code of digits at 65 ms each: too slow to know it for a scan, far too long a number for a hand that fast.
+    expect(run("8850000000017", 65)).toBe(false);
+    expect(run("885123", 100)).toBe(false);
+    // Words typed that fast, a short number, a long one typed one key at a time, and a stop before Enter.
+    expect(run("Bamboo fan", 65)).toBe(true);
+    expect(run("Fan 1200", 65)).toBe(true);
+    expect(run("8850000000017", 130)).toBe(true);
+    expect(run("8850000000017", 65, 600)).toBe(true);
+  });
 });
 
 /** A scanner: characters as fast as it sends them, the first after `gap`. */

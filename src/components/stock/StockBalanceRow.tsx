@@ -23,6 +23,8 @@ export function StockBalanceRow({
   returnTo,
   access,
   canTransfer,
+  lowView = false,
+  requestedHref,
   onToggleSelect,
   onOpenOpening,
   onOpenCount,
@@ -40,6 +42,10 @@ export function StockBalanceRow({
   access: { receiver: boolean; lead: boolean; requester: boolean; directOrder: boolean };
   /** Another branch could take these units. */
   canTransfer: boolean;
+  /** On Low stock the row shows its reorder point and offers to order; writing off moves into the menu. */
+  lowView?: boolean;
+  /** The open request for this item, which takes the place of Order. */
+  requestedHref?: AppHref;
   onToggleSelect: () => void;
   onOpenOpening: () => void;
   onOpenCount: () => void;
@@ -54,6 +60,8 @@ export function StockBalanceRow({
   const lotsLabel = access.lead ? t("openLots") : t("viewLots");
   const statusBadges = balanceStatusBadges(row);
   const onHandPacks = packBreakdown(row.onHand, row);
+  // Ordering where the branch lets this person order, else a request.
+  const restock = !lowView ? null : access.directOrder ? "order" as const : access.requester ? "request" as const : null;
   const showCheckbox = mobileSelectMode || checked;
   const showOpenLotsPrimary = row.hasBalance && row.lotTracked && (access.receiver || access.lead);
   // The phone card's "Record opening stock" button already says the item was never stocked.
@@ -104,6 +112,9 @@ export function StockBalanceRow({
           {row.label}
           {row.sku ? <span className="font-mono"> · {row.sku}</span> : null}
         </span>
+        {lowView && row.reorderPoint !== undefined ? (
+          <span className="mt-0.5 block text-xs font-medium leading-tight text-foreground">{t("reorderAt", { quantity: formatUnits(row.reorderPoint, row) })}</span>
+        ) : null}
         <div className="mt-1 hidden @2xl/balances:block @3xl/balances:hidden">{statuses}</div>
       </td>
       <td
@@ -173,6 +184,17 @@ export function StockBalanceRow({
       </td>
       <td className="col-span-full pt-1 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-1.5 @2xl/balances:text-right @2xl/balances:align-middle">
         <div className="flex flex-wrap items-center gap-1.5 @2xl/balances:flex-nowrap @2xl/balances:justify-end">
+          {restock === "order" && requestedHref ? (
+            <ButtonLink href={requestedHref} size="sm" variant="outline"
+              className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11">
+              {t("requested")}
+            </ButtonLink>
+          ) : restock && row.hasBalance ? (
+            <Button type="button" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
+              {...nearby(restock === "order" ? OrderEditorSheet : RequestEditorSheet)} onClick={() => onPurchasingAction(restock)}>
+              {t(restock === "order" ? "orderNow" : "requestNow")}
+            </Button>
+          ) : null}
           {!row.hasBalance ? (
             access.receiver ? (
               <Button
@@ -201,7 +223,7 @@ export function StockBalanceRow({
                   {t("count")}
                 </Button>
               ) : null}
-              {access.lead && row.onHand > 0 ? (
+              {access.lead && row.onHand > 0 && !lowView ? (
                 <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" {...nearby(StockAdjustSheet)} onClick={() => onOpenAdjust("remove")}>
                   {t("writeOff")}
                 </Button>
@@ -217,6 +239,11 @@ export function StockBalanceRow({
               !row.hasBalance && access.receiver && !row.lotTracked && StockCountSheet,
             )}
             items={[
+              {
+                label: t("writeOff"),
+                hidden: !lowView || !access.lead || row.onHand <= 0 || !row.hasBalance || showOpenLotsPrimary,
+                onSelect: () => onOpenAdjust("remove"),
+              },
               {
                 label: t("transfer"),
                 hidden: !access.requester || !canTransfer || row.onHand <= 0,
@@ -239,7 +266,7 @@ export function StockBalanceRow({
               },
               {
                 label: t("request"),
-                hidden: !access.requester,
+                hidden: !access.requester || restock === "request",
                 onSelect: () => onPurchasingAction("request"),
               },
               {
@@ -248,7 +275,7 @@ export function StockBalanceRow({
               },
               {
                 label: t("order"),
-                hidden: !access.directOrder,
+                hidden: !access.directOrder || restock === "order",
                 onSelect: () => onPurchasingAction("order"),
               },
               {

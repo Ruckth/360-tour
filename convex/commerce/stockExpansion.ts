@@ -20,7 +20,7 @@ import { movementFingerprint, readStockLevel, writeStockMovement } from './priva
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
 import { expireStockReservation, reserveCheckoutHolds } from './private/stockReservations';
 import {
-  closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, receiveStockTransferShort, sendStockTransfer, transferLines,
+  closeStockTransfer, createTransferDraft, readOnwardFromReceipt, editTransferDraft, loadTransfer, receiveStockTransfer, receiveStockTransferShort, sendStockTransfer, transferLines,
   transferReference,
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
@@ -61,8 +61,18 @@ export const createTransfer = staffMutation({
   args: {
     originId: v.id('branches'), destinationId: v.id('branches'), requestId: v.string(),
     note: v.optional(v.string()), lines: v.array(v.object({ variantId: v.id('productVariants'), quantity: v.number() })),
+    fromReceiptId: v.optional(v.id('supplierReceipts')),
   },
   handler: (ctx, args) => createTransferDraft(ctx, ctx.staff, args),
+});
+
+/** What of a delivery is already on a transfer, and which of its items can still be sent on. */
+export const onwardFromReceipt = staffQuery({
+  capability: 'checkout',
+  scope: 'selectedBranch',
+  args: { branchId: scope.branchId, receiptId: v.id('supplierReceipts'), variantIds: v.array(scope.variantId) },
+  returns: v.array(v.object({ variantId: scope.variantId, sent: v.number(), active: v.boolean() })),
+  handler: (ctx, args) => readOnwardFromReceipt(ctx, ctx.staff, args),
 });
 
 export const editTransfer = staffMutation({

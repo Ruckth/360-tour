@@ -39,6 +39,11 @@ const nextDraftKey = () => `v-${++draftKeySeq}`;
 /** The category the server gives a product saved without one (it makes it when there is none yet). */
 const DEFAULT_CATEGORY = "General";
 
+/** An unsaved product: its one variant has everything blank but the label it starts with. */
+function blankDraft(categoryId: string, vatProfile: VatProfile): ProductDraft {
+  return { name: "", categoryId, vatProfile, variants: [{ key: nextDraftKey(), label: "Standard", sku: "", barcode: "", priceBaht: "", status: "active" }] };
+}
+
 function productDraft(detail: NonNullable<ProductDetail>): ProductDraft {
   return {
     name: detail.product.name,
@@ -66,12 +71,15 @@ export function ProductEditorSheet({
   onClose,
   onCloseAutoFocus,
   onSaved,
+  onAdded,
 }: {
   branchId: Id<"branches">;
   productId?: Id<"products">;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
   onSaved: (productId: Id<"products">) => void;
+  /** A product was created and the sheet stays open for the next one. */
+  onAdded?: (productId: Id<"products">) => void;
 }) {
   const detail = useQuery(api.commerce.stock.getProduct, productId ? { branchId, productId } : "skip");
   const categories = useQuery(api.commerce.stock.listCategories, { branchId });
@@ -96,6 +104,7 @@ export function ProductEditorSheet({
       onCloseAutoFocus={onCloseAutoFocus}
       onClose={onClose}
       onSaved={onSaved}
+      onAdded={onAdded}
     />
   );
 }
@@ -107,6 +116,7 @@ function ProductEditorForm({
   onClose,
   onCloseAutoFocus,
   onSaved,
+  onAdded,
 }: {
   branchId: Id<"branches">;
   detail: ProductDetail;
@@ -114,6 +124,7 @@ function ProductEditorForm({
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
   onSaved: (productId: Id<"products">) => void;
+  onAdded?: (productId: Id<"products">) => void;
 }) {
   const t = useTranslations("Commerce.range");
   const productsT = useTranslations("Commerce.stock.products");
@@ -123,12 +134,7 @@ function ProductEditorForm({
   const saveProduct = useMutation(api.commerce.stock.saveProduct);
   const [reviewed, setReviewed] = useState(() => ({
     revision: detail?.product.revision,
-    draft: detail ? productDraft(detail) : {
-      name: "",
-      categoryId: categories.find(category => category.name === DEFAULT_CATEGORY)?._id ?? "",
-      vatProfile: "standard" as VatProfile,
-      variants: [{ key: nextDraftKey(), label: "Standard", sku: "", barcode: "", priceBaht: "", status: "active" as const }],
-    },
+    draft: detail ? productDraft(detail) : blankDraft(categories.find(category => category.name === DEFAULT_CATEGORY)?._id ?? "", "standard"),
   }));
   const [name, setName] = useState(reviewed.draft.name);
   const [categoryId, setCategoryId] = useState<string>(reviewed.draft.categoryId);
@@ -149,6 +155,8 @@ function ProductEditorForm({
   const [variants, setVariants] = useState<VariantDraft[]>(reviewed.draft.variants);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  /** The name of the product just created, while the sheet waits for the next one. */
+  const [added, setAdded] = useState("");
   const [variantErrors, setVariantErrors] = useState<Record<string, string>>({});
   const [latestChoices, setLatestChoices] = useState<{ revision: number; keys: Set<string> }>();
 
@@ -197,8 +205,24 @@ function ProductEditorForm({
     setVariants((current) => current.filter((_, i) => i !== index));
   }
 
-  async function handleSubmit(event: FormEvent) {
+  function startNext() {
+    const fresh = blankDraft(categoryId, vatProfile);
+    setReviewed({ revision: undefined, draft: fresh });
+    setName("");
+    setVariants(fresh.variants);
+    setVariantErrors({});
+    setExpandedVariants(new Set());
+    setAdded(name.trim());
+    setSaving(false);
+    requestAnimationFrame(() => document.getElementById("prod-name")?.focus());
+  }
+
+  function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    void save(false);
+  }
+
+  async function save(another: boolean) {
     if (submitting.current) return;
     setError("");
     const nextVariantErrors: Record<string, string> = {};
@@ -311,7 +335,10 @@ function ProductEditorForm({
         vatProfile,
         variants: payloadVariants,
       });
-      onSaved(id);
+      if (another) {
+        onAdded?.(id);
+        startNext();
+      } else onSaved(id);
     } catch (cause) {
       const holder = barcodeHolder(cause);
       setError(holder ? scanT("add.duplicate", { item: holder })
@@ -370,14 +397,22 @@ function ProductEditorForm({
         </>
       }
     >
+      {/* No stock is posted here, so a typed Enter saves; a scanner's still doesn't. */}
+      <div className="contents" data-enter-submits>
       <SheetForm
         onSubmit={handleSubmit}
         onCancel={requestClose}
         saving={saving}
         error={error}
         submitLabel={detail ? "Save product" : "Create product"}
+        footerSummary={detail ? undefined : (
+          <Button type="button" variant="outline" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save(true)}>
+            Create and add another
+          </Button>
+        )}
       >
         {scanGuard.marker}
+        {added ? <p role="status" className="text-sm font-medium">Created “{added}”. Add the next one.</p> : null}
         {review && liveDraft && liveRevision !== undefined ? (
           <Callout tone="warning" title="Review changed fields">
             <p>Revision {reviewed.revision} → {liveRevision}. The review includes new saved values and keeps your draft edits.</p>
@@ -508,6 +543,7 @@ function ProductEditorForm({
           </table>
         </section>}
       </SheetForm>
+      </div>
     </EditorSheet>
   );
 }

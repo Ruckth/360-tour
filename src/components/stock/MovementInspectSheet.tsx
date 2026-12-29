@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import {
   CORRECTION_REASON_CHIPS,
@@ -370,7 +370,7 @@ export function MovementInspectSheet({
         <>
           <SheetTitle>{mode === "report" ? "Report a problem" : "Movement details"}</SheetTitle>
           <SheetDescription>
-            {detail ? `${detail.itemLabel} · ${staffDateTime(detail.createdAt)}` : "Loading movement…"}
+            {detail ? `${detail.itemLabel} · ${staffDateTime(detail.createdAt)}${detail.postedAt ? ` · ${t("posted", { date: staffDate(detail.postedAt) })}` : ""}` : "Loading movement…"}
           </SheetDescription>
         </>
       }

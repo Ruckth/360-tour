@@ -114,6 +114,8 @@ export const commerceTables = {
     branchId: v.id('branches'), variantId: v.id('productVariants'),
     delta: v.number(), before: v.number(), after: v.number(), kind: stockMovementKind,
     sourceKey: v.string(), reason: v.optional(v.string()), actor: v.string(), createdAt: v.number(),
+    /** Set when `createdAt` is earlier than the writing: a count dated the day it was counted. */
+    postedAt: v.optional(v.number()),
     adjustmentId: v.optional(v.id('commerceAdjustments')),
     actorLabel: v.optional(v.string()), actorSearch: v.optional(v.string()), reasonCode: v.optional(v.string()),
     itemLabel: v.optional(v.string()), sku: v.optional(v.string()),

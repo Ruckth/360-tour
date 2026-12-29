@@ -109,13 +109,17 @@ async function validateLink(
   }
 }
 
-export async function saveOrderDraft(ctx: MutationCtx, staff: StaffActor, args: SaveOrderArgs) {
+export async function saveOrderDraft(ctx: MutationCtx, staff: StaffActor, args: SaveOrderArgs,
+  /** A last check before anything is written. A retry of a save that went through returns its answer without it. */
+  refuse?: () => Promise<void>,
+) {
   const access = await purchasingAccess(ctx, staff, args.branchId, 'buyer');
   const actor = actorOf(staff);
   const { operationKey, ...payload } = args;
   return runOnce(ctx, actor, args.branchId, 'order.save', operationKey, payload, async (): Promise<PurchasingResult> => {
     if (!args.requestId) requireDirect(access);
     lineCount(args.lines, 'order lines');
+    await refuse?.();
     uniqueBy(args.lines, line => line.variantId, 'Each item can appear once per order.');
     for (const line of args.lines) {
       quantity(line.quantity, 'Order quantity'); unitCost(line.unitCost);

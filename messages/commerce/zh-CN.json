@@ -1730,7 +1730,14 @@
           "back": "返回",
           "confirm": "批准并调整库存",
           "confirmSelf": "自行批准",
-          "confirmPartial": "按部分盘点批准"
+          "confirmPartial": "按部分盘点批准",
+          "dateTitle": "计入哪个月",
+          "dateCounted": "{month}，按清点日期记",
+          "dateToday": "{month}，按今天（{date}）记",
+          "dateSomeToday": "{count, plural, other {有 # 个品项在清点后有变动，按今天记。}}",
+          "dateAnyChanged": "清点后有变动的品项按今天记。",
+          "dateClosed": "{month}已结账，本次盘点按今天（{date}）记。",
+          "dateAllToday": "本次盘点后库存有变动，按今天（{date}）记。"
         },
         "sales": {
           "title": "盘点期间的销售",
@@ -1941,11 +1948,6 @@
           "aboutBelowZero": "关于库存为负的商品",
           "valueSoFar": "目前已计算的库存价值"
         },
-        "partial": {
-          "title": "合计不完整",
-          "all": "各门店合计超过 {max, number} 件商品，因此这些合计仅统计前 {max, number} 件。请选择单个门店查看准确合计。",
-          "branch": "该门店超过 {max, number} 件商品，因此这些合计仅统计前 {max, number} 件。"
-        },
         "views": {
           "label": "计价视图",
           "items": "商品",
@@ -2050,7 +2052,28 @@
           "incomplete": "尚未完整",
           "notFinal": "非最终值，部分成本缺失或为估算",
           "loadFailed": "无法加载",
-          "reload": "请刷新页面后重试。"
+          "reload": "请刷新页面后重试。",
+          "counting": "正在统计…",
+          "countedSoFar": "目前已统计 {count, plural, other {# 行}}",
+          "valueAt": "{date} 的价值"
+        },
+        "monthEnd": {
+          "counting": "仍在统计，目前已读取 {count, plural, other {# 行}}。",
+          "valuing": "现有库存仍在估值中，完成后会显示月末价值。",
+          "laterTitle": "事后补记的成本",
+          "later": "{date} 之前商品的 {amount} 成本是在之后记录的，不计入此数字，而计入记录当月。",
+          "unknownTitle": "部分物品无法得知",
+          "unknown": "{count, plural, other {# 件物品}}无法根据历史记录还原，因此 {date} 的价值未知，未计入合计。",
+          "unconfirmedTitle": "部分成本尚未确认",
+          "unconfirmed": "{count, plural, other {有 # 项商品的成本尚未确定。}}现在录入的成本计入本月，不会改变 {date} 的数值。",
+          "lines": "{count, plural, other {# 件物品}}",
+          "inTransit": "在途：{amount}",
+          "download": "下载 CSV",
+          "none": "{date} 没有库存价值。",
+          "notKnown": "未知",
+          "total": "总价值",
+          "notFinal": "未确定",
+          "note": "备注"
         }
       },
       "costQuality": {
@@ -2282,7 +2305,8 @@
           "value": "已收部分按收货成本计算，待收部分按今天的价格计算。",
           "valueMore": "更正会按该次收货的成本扣减金额。退货给供应商不会改变已收金额。",
           "valueAbout": "关于订单金额",
-          "priceTbc": "价格待确认"
+          "priceTbc": "价格待确认",
+          "tbcAll": "全部 {count} 项：价格待确认"
         },
         "receipt": {
           "correctOrReturn": "更正数量：登记有误（重新变为待收）。退货：货物已退回。"
@@ -2345,7 +2369,8 @@
           "lots": "请在该商品的批次中更正。",
           "correction": "这是一笔更正。如需再次更改库存，请在库存页调整或盘点该商品。",
           "corrected": "已全部更正。"
-        }
+        },
+        "posted": "记账于 {date}"
       },
       "products": {
         "more": "更多",
@@ -2420,7 +2445,11 @@
           "request": "申请补货",
           "activity": "活动",
           "order": "创建订单",
-          "bins": "库位"
+          "bins": "库位",
+          "reorderAt": "补货点 {quantity}",
+          "orderNow": "下单",
+          "requestNow": "申请",
+          "requested": "已申请"
         },
         "movements": {
           "title": "现有 · {quantity}",
@@ -2545,7 +2574,26 @@
           "reorderSet": "{item} 的再订货点已设为 {quantity}",
           "reorderCleared": "{item} 的再订货点已清除",
           "requestNext": "再申请 {count} 项",
-          "requestedAll": "已申请 {count} 项，这里没有可申请的了。"
+          "requestedAll": "已申请 {count} 项，这里没有可申请的了。",
+          "orderLow": "{count, plural, other {订购 # 个低库存品项}}",
+          "orderThese": "{count, plural, other {订购这 # 个低库存品项}}",
+          "held": "{count, plural, other {# 项商品已在订单草稿中或已申请。}}"
+        },
+        "lowOrder": {
+          "title": "订购低库存品项",
+          "description": "按供应商各保存一张订单草稿，不会发送任何内容。",
+          "loading": "正在查找供应商…",
+          "noSupplier": "{count, plural, other {# 个品项没有供应商记录}}",
+          "leftOut": "不选择供应商则不会包含。",
+          "alreadyDrafted": "已在订单草稿中",
+          "saved": "{count, plural, other {已保存 # 张草稿，尚未发送任何内容。}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, other {# 个品项}}",
+          "close": "关闭",
+          "saving": "正在保存草稿",
+          "save": "{count, plural, other {保存 # 张草稿}}",
+          "failed": "无法保存草稿。",
+          "requested": "已申请",
+          "onOrder": "已在订购中"
         }
       },
       "scan": {

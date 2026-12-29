@@ -23,7 +23,9 @@ const counter = params.get("as") === "counter";
 const calls: [string, unknown][] = [];
 Object.assign(window, { countCalls: calls });
 
-const start = Date.UTC(2026, 11, 15, 2);
+// `?dating=1`: the count was made in an earlier month, so approving asks which month it counts in.
+const dating = params.has("dating");
+const start = Date.UTC(2026, dating ? 10 : 11, 15, 2);
 const sent = start + 3_600_000;
 const header = () => ({
   _id: "fxsession", state: counter ? "recount" : "review", scope: { kind: "branch" }, scopeLabel: "Whole branch", blind: true, salesMode: "keep",
@@ -39,7 +41,7 @@ const review = {
   recountUnits: 4, createdByLabel: "Ploy", startedAt: start, submittedAt: sent,
   totals: {
     lines: 148, counted: 148, changed: 3, overRule: 2, match: 145, short: { lines: 2, units: 6 }, over: { lines: 1, units: 20 },
-    missingReasons: 2, newStock: 0, lotCodeTaken: 0, tooManyFoundLots: false,
+    missingReasons: dating ? 0 : 2, newStock: 0, lotCodeTaken: 0, tooManyFoundLots: false,
     belowZero: { lines: 0, atLeast: false }, recountLines: { lines: 0, atLeast: false },
   },
   approval: { status: "ready", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 },
@@ -78,6 +80,7 @@ registerFixtureFunctions({
     "commerce/stockCount:countItemLines": () => [],
     "commerce/stockCount:countStartOptions": () => ({ bins: [], counters: [{ staffGrantId: "fxgrant-ben", label: "Ben" }, { staffGrantId: "fxgrant-nok", label: "Nok" }] }),
     "commerce/stockCount:countSalesWindow": () => [],
+    "commerce/stockCount:countDating": () => (dating ? { month: "2026-11", closed: false, checked: 3, today: 1, more: false } : null),
     "commerce/stock:access": () => ({ read: true, lead: !counter, blockUnlocked: false, countRecountUnits: 4, lastFullCountAt: null, canStartCount: !counter, canCount: true }),
   },
   mutations: {

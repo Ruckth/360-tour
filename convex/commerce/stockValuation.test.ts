@@ -134,6 +134,14 @@ async function setup() {
 }
 type Fixture = Awaited<ReturnType<typeof setup>>;
 
+/** One small shop's totals: the first page holds every row. */
+const onePage = { paginationOpts: { numItems: 500, cursor: null } };
+async function totalsOf(who: Pick<Fixture['owner'], 'query'>, args: { branchId: Id<'branches'>; allBranches?: boolean }) {
+  const [totals] = (await who.query(sv.totalsPage, { ...args, ...onePage })).page;
+  const inTransit = args.allBranches ? (await who.query(sv.transitPage, { branchId: args.branchId, ...onePage })).page[0] : null;
+  return { value: totals.value, items: totals.items, needsCost: totals.needsCost, belowZero: totals.belowZero, inTransit };
+}
+
 /** T1's two oil receipts at Beach: 2000 ml at ฿450.00 a bottle, then 1000 ml at ฿520.00 a bottle. */
 async function twoOilReceipts(fx: Fixture) {
   const r1 = await fx.receive(fx.beach, fx.oil, 2000, { unitCost: 45_000, pack: BOTTLE });
@@ -917,11 +925,11 @@ it('T12: only the owner starts valuation, the method locks, and only cost reader
   // Cashiers and receivers see no costs; a stock lead only at their own branch; All branches is the owner's.
   for (const name of ['cashier', 'receiver']) {
     expect(await fx.as(name).query(sv.overview, { branchId: fx.beach })).toEqual({ canRead: false, isOwner: false });
-    expect(await code(fx.as(name).query(sv.totals, { branchId: fx.beach }))).toBe('STOCK_FORBIDDEN');
+    expect(await code(totalsOf(fx.as(name), { branchId: fx.beach }))).toBe('STOCK_FORBIDDEN');
   }
   const lead = fx.as('lead');
-  await expect(lead.query(sv.totals, { branchId: fx.town })).resolves.toMatchObject({ value: 0, items: 0, inTransit: null });
-  expect(await code(lead.query(sv.totals, { branchId: fx.beach }))).toBe('STOCK_FORBIDDEN');
+  await expect(totalsOf(lead, { branchId: fx.town })).resolves.toMatchObject({ value: 0, items: 0, inTransit: null });
+  expect(await code(totalsOf(lead, { branchId: fx.beach }))).toBe('STOCK_FORBIDDEN');
   expect(await code(lead.query(sv.listItems, { branchId: fx.town, allBranches: true, paginationOpts: { numItems: 5, cursor: null } }))).toBe('STOCK_FORBIDDEN');
   expect(await code(lead.query(sv.listNeedsCost, { branchId: fx.beach, paginationOpts: { numItems: 5, cursor: null } }))).toBe('STOCK_FORBIDDEN');
 
@@ -1032,9 +1040,9 @@ it('lists items with their flags and totals for the branch, and every branch for
   await fx.opening(fx.town, fx.mask, 6);
   await fx.move(fx.town, fx.shampoo, -2, 'sale');
   const page = { paginationOpts: { numItems: 10, cursor: null } };
-  expect(await fx.owner.query(sv.totals, { branchId: fx.town })).toEqual({ value: 0, items: 1, needsCost: 1, belowZero: 1, inTransit: null, partial: false, limit: 4000 });
-  expect(await fx.owner.query(sv.totals, { branchId: fx.beach, allBranches: true })).toEqual({
-    value: 142_000, items: 2, needsCost: 1, belowZero: 1, inTransit: { value: 0 }, partial: false, limit: 4000,
+  expect(await totalsOf(fx.owner, { branchId: fx.town })).toEqual({ value: 0, items: 1, needsCost: 1, belowZero: 1, inTransit: null });
+  expect(await totalsOf(fx.owner, { branchId: fx.beach, allBranches: true })).toEqual({
+    value: 142_000, items: 2, needsCost: 1, belowZero: 1, inTransit: { value: 0 },
   });
   const town = await fx.owner.query(sv.listItems, { branchId: fx.town, ...page });
   expect(town.page.map(row => [row.sku, row.quantity, row.value, row.missingQty]).sort()).toEqual([['MASK-1', 6, 0, 6], ['SHA-1', -2, 0, 0]]);
