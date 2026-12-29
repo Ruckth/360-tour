@@ -421,7 +421,7 @@ describe("Today's balances", () => {
   });
 });
 
-it("groups recorded and legacy attendance independently of payments at today's boundaries", () => {
+it("groups recorded and missing attendance independently of payments at today's boundaries", () => {
   const today = "2026-11-21";
   const base: Move["booking"] = {
     _id: "b1" as Move["booking"]["_id"], propertyId: villa._id, guestName: "", guestPhone: "",
@@ -440,7 +440,9 @@ it("groups recorded and legacy attendance independently of payments at today's b
   ], today);
   expect(groups.arriving.map((row) => row.guestName)).toEqual(["Arrival"]);
   expect(groups.leaving.map((row) => row.guestName)).toEqual(["Departed", "Due", "Overdue"]);
-  expect(groups.inHouse.map((row) => row.guestName)).toEqual(["Due", "Early", "Legacy", "Overdue"]);
+  expect(groups.inHouse.map((row) => row.guestName)).toEqual(["Due", "Early", "Overdue"]);
+  // Nobody checked this guest in and their first night is over: somebody has to say what happened.
+  expect(groups.notArrived.map((row) => row.guestName)).toEqual(["Legacy"]);
   // Villa paid, spa not: still a balance due.
   const spaOnly = todayGroups([{ ...base, guestName: "Spa", paymentStatus: "paid", spaDue: 1200 }, { ...base, guestName: "Paid" }], today);
   expect(spaOnly.balanceDue.map((row) => row.guestName)).toEqual(["Spa"]);

@@ -15,6 +15,9 @@ import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 
+/** On a touch screen every button and field here is a finger tall; a switch keeps its own shape. */
+const TOUCH = "pointer-coarse:[&_button:not([role=switch])]:min-h-11 pointer-coarse:[&_input:not([type=checkbox])]:min-h-11";
+
 /**
  * The one before → after confirmation for schedule changes. Nothing is saved until Confirm;
  * closing, Escape or the keep button guards a dirty draft before discarding the proposal.
@@ -78,7 +81,7 @@ export function ChangeConfirmDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && void dismiss()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-lg", TOUCH)}>
         <DialogHeader>
           <DialogTitle className="pe-8">{title}</DialogTitle>
           <DialogDescription className={description ? undefined : "sr-only"}>

@@ -339,7 +339,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   );
 }
 
-/** What is left on the receipt by the way it was paid, and how much of each goes back: a split staff change moves the words, not the payments. */
+/** What is left on the receipt by the way it was paid, and how much of each goes back: a split staff change moves the list under it, not the payments. */
 function returnBar({ paid, external }: ReturnPreview) {
   const back = spreadRefund(paid.map(({ method, amount }) => ({ key: method, left: amount })), external?.amount ?? 0);
   return paid.map(({ method, amount }) => ({ key: method, label: methodName(method), amount, back: back.get(method) ?? 0 }));
@@ -493,7 +493,7 @@ function ReturnQuote({ view, selected, preview, error, loading, children }: { ch
         </p>
       ) : null}
       <p className="border-t border-border pt-2 text-xs font-medium text-muted-foreground">{t("returns.whereItGoes")}</p>
-      {back > 0 ? <PaidBar currency="THB" parts={returnBar(preview)} goesTo={payouts(preview).map(({ method, amount }) => ({ label: methodName(method), amount }))} /> : null}
+      {back > 0 ? <PaidBar currency="THB" parts={returnBar(preview)} listed /> : null}
       <ul className="grid gap-1" data-return-destinations="">
         {list.map((item, index) => (
           <li key={index} className={item.kind === "external" ? "font-semibold" : undefined}>{destinationText(item)}</li>

@@ -209,7 +209,7 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
           </div>
         ) : null}
       </Disclosure>
-      <ReceivedAtField id="cancel-when" verb="Cancelled" label={refunding ? "Cancelled and refunded on" : "Cancelled on"} value={when} />
+      <ReceivedAtField id="cancel-when" verb={noShow ? "Marked" : "Cancelled"} label={noShow ? "Marked as a no-show on" : refunding ? "Cancelled and refunded on" : "Cancelled on"} value={when} />
       <NotifyGuestField id="cancel-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the cancellation" />
       </fieldset>
     </ChangeConfirmDialog>
