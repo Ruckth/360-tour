@@ -1,13 +1,16 @@
 /** A staff job as the engine reads it: who it is for, and what it says as things are now. */
-import type { Doc } from '../../../_generated/dataModel';
+import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { stayDate, type EmailBlock } from '../../../bookings/model';
 import { ownerNotificationEmail } from '../../../lib/email';
 import { staffLink } from '../../../messaging/model';
 import { getEffectiveSettings } from '../../../settings/model';
+import { clipText } from '../../../shared/clipText';
 import { resortDayOf } from '../../../shared/notifications/appointment';
 import { fromResortClock, resortClock } from '../../../shared/notifications/clock';
 import { LINE_EXTERNAL_BROWSER_PARAM } from '../../../shared/lineQuota';
+import { bookingBalance } from '../../../shared/orderMath';
+import { checkoutBalance } from '../../../shared/stayMoney';
 import { resortDateTime } from '../../../shared/time';
 import { normalizeEmail } from '../../../shared/validation';
 import type { About } from '../about';
@@ -25,19 +28,42 @@ function firstName(name: string, copy: Copy) {
 	return !first || first.includes('@') || /\d.*\d.*\d/.test(name) ? copy.guest : first;
 }
 
+/** The guest's question for an alert: one line, short, and without the phone numbers or emails in it. */
+function quote(content: string) {
+	const plain = content.replace(/\s+/g, ' ').trim()
+		.replace(/\S+@\S+\.\S+/g, '…')
+		// Eight digits or more, however they are spaced, is a number to call; a date is not.
+		.replace(/\+?\d[\d ().-]*\d/g, (run) => (run.replace(/\D/g, '').length < 8 || /^\d{4}-\d{2}-\d{2}$/.test(run) ? run : '…'));
+	return plain.length > 120 ? `${clipText(plain, 119)}…` : plain;
+}
+
+async function helpWords(ctx: QueryCtx, conversationId: Id<'conversations'>, copy: Copy) {
+	const chat = await ctx.db.get(conversationId);
+	const asked = chat?.latestGuestMessageId ? await ctx.db.get(chat.latestGuestMessageId) : null;
+	const name = firstName(chat?.visitorName ?? '', copy);
+	return copy.help({ guest: name === copy.guest ? undefined : name, question: asked ? quote(asked.content) : undefined });
+}
+
+/** Said in words: staff alerts carry no amount. */
+function paidState(stay: Doc<'bookings'>) {
+	const open = stay.rangeOffer && !stay.rangeFinal;
+	if (!open && checkoutBalance(stay) === 0) return 'paid' as const;
+	return bookingBalance(stay).paid > 0 ? 'part' as const : 'none' as const;
+}
+
 const clockTime = (instant: number) => new Date(resortClock(instant)).toISOString().slice(11, 16);
 const moment = (instant: number, locale: 'en' | 'th') => `${stayDate(resortDayOf(instant), locale)} ${clockTime(instant)}`;
 
 async function words(ctx: QueryCtx, job: Job, locale: 'en' | 'th'): Promise<{ text: string; path: string }> {
 	const about = job.staff!, copy = STAFF_COPY[locale];
-	if (job.message === 'help') return { text: copy.help, path: `/admin/chats?session=${about.conversationId}` };
+	if (job.message === 'help') return { text: await helpWords(ctx, about.conversationId!, copy), path: `/admin/chats?session=${about.conversationId}` };
 	if (job.message === 'tomorrow') {
 		const rows = await workOn(ctx, about.staffId!, about.day!);
 		return { text: copy.tomorrow(rows.map((row) => `${clockTime(row.start)} ${row.serviceNameSnapshot}, ${firstName(row.guestName, copy)}`)), path: `/admin/staff/calendar?date=${about.day}` };
 	}
 	if (about.bookingId) {
 		const stay = (await ctx.db.get(about.bookingId))!, villa = await ctx.db.get(stay.propertyId);
-		return { text: copy.newStay({ guest: firstName(stay.guestName, copy), villa: villa?.name ?? '', from: stayDate(stay.checkIn, locale), to: stayDate(stay.checkOut, locale) }), path: `/admin/hotel?booking=${stay._id}` };
+		return { text: copy.newStay({ guest: firstName(stay.guestName, copy), villa: villa?.name ?? '', from: stayDate(stay.checkIn, locale), to: stayDate(stay.checkOut, locale), guests: stay.guests, paid: paidState(stay) }), path: `/admin/hotel?booking=${stay._id}` };
 	}
 	const appointment = about.appointmentId ? await ctx.db.get(about.appointmentId) : null;
 	const path = appointment ? `/admin/staff/calendar?appointment=${appointment._id}&date=${resortDayOf(appointment.start)}` : '/admin/staff/calendar';
