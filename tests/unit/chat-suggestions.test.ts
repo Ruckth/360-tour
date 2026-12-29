@@ -14,6 +14,9 @@ const candidates: ChatSuggestionCandidate[] = [
   { id: "airport", text: "Can you help with airport pickup?" },
   { id: "amenitiesIncluded", text: "What is included with the villa?" },
   { id: "location", text: "How close is it to the beach and restaurants?" },
+  { id: "spa", text: "Massage menu and prices" },
+  { id: "times", text: "Check-in and check-out times" },
+  { id: "directions", text: "How do I get here?" },
 ];
 
 describe("selectChatSuggestions", () => {
@@ -21,10 +24,21 @@ describe("selectChatSuggestions", () => {
     expect(selectChatSuggestions({ candidates }).map((item) => item.id)).toEqual([
       "availability",
       "totalPrice",
-      "direct",
       "tour",
-      "guests",
-      "contact",
+      "spa",
+      "times",
+      "directions",
+    ]);
+  });
+
+  it("starts with the massage menu for a guest coming from the services page", () => {
+    expect(selectChatSuggestions({ candidates, fromServices: true }).map((item) => item.id)).toEqual([
+      "spa",
+      "availability",
+      "totalPrice",
+      "tour",
+      "times",
+      "directions",
     ]);
   });
 
@@ -33,7 +47,7 @@ describe("selectChatSuggestions", () => {
       selectChatSuggestions({ candidates, activePropertySlug: "garden-suite" }).map(
         (item) => item.id,
       ),
-    ).toEqual(["tour", "availability", "totalPrice", "direct", "guests", "contact"]);
+    ).toEqual(["tour", "availability", "totalPrice", "spa", "times", "directions"]);
   });
 
   it("does not repeat a clicked couple suggestion", () => {

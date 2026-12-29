@@ -1,7 +1,7 @@
 /** The finite set of question chips shared by browser selection and tracking. */
 export const STATIC_SUGGESTION_KEYS = [
 	'availability', 'totalPrice', 'direct', 'tour', 'guests', 'contact',
-	'couple', 'family', 'cancellation', 'airport', 'amenitiesIncluded', 'location'
+	'couple', 'family', 'cancellation', 'airport', 'amenitiesIncluded', 'location', 'spa', 'times', 'directions'
 ] as const;
 
 export type StaticSuggestionKey = (typeof STATIC_SUGGESTION_KEYS)[number];

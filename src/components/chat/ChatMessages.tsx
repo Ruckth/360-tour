@@ -61,13 +61,16 @@ export function SuggestionChips({
   );
 }
 
+/** The "How do I get here?" answer's map, the one address off this site that is made tappable. */
+const MAP_SEARCH = "https://www.google.com/maps/search/?api=1&";
+
 /** This site's own addresses become links; any other address stays as text. */
 function linked(text: string) {
   return text.split(/(https?:\/\/[^\s<>"'()]+)/g).map((part, index) => {
     if (index % 2 === 0) return part;
     // A full stop or comma after an address belongs to the sentence.
     const address = part.replace(/[.,!?;:。、]+$/, "");
-    if (URL.parse(address)?.origin !== window.location.origin) return part;
+    if (URL.parse(address)?.origin !== window.location.origin && !address.startsWith(MAP_SEARCH)) return part;
     return (
       <Fragment key={index}>
         <a href={address} className="underline underline-offset-2 [overflow-wrap:anywhere]">{address}</a>

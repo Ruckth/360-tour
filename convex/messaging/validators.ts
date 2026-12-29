@@ -180,7 +180,7 @@ export const chatGetMessagesResult = v.array(v.object({ ...guestMessageFields, _
 
 export const chatSuggestionsNextForSessionResult = v.array(v.object({
 "source": v.literal("static"),
-"suggestionId": v.union(v.literal("guests"), v.literal("cancellation"), v.literal("direct"), v.literal("tour"), v.literal("availability"), v.literal("totalPrice"), v.literal("contact"), v.literal("couple"), v.literal("family"), v.literal("airport"), v.literal("amenitiesIncluded"), v.literal("location")),
+"suggestionId": v.union(v.literal("guests"), v.literal("cancellation"), v.literal("direct"), v.literal("tour"), v.literal("availability"), v.literal("totalPrice"), v.literal("contact"), v.literal("couple"), v.literal("family"), v.literal("airport"), v.literal("amenitiesIncluded"), v.literal("location"), v.literal("spa"), v.literal("times"), v.literal("directions")),
 }));
 
 export const chatSuggestionsMarkShownResult = v.object({

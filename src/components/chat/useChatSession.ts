@@ -15,6 +15,7 @@ import type { ChatSuggestion } from './chat-types';
 import { getChatActionCard, resolveChatActionHint } from '@/lib/chat/action-card';
 import { localizeHref } from '@/i18n/routing';
 import { type ChatVillaRef } from '@/lib/chat/booking-intent';
+import { stripLocalePrefix } from '@/i18n/routing';
 import { buildChatHref, CHAT_RETURN_TO_PARAM, getPathWithSearch, getSafeChatReturnTo, usesFloatingChatOnMobile } from '@/lib/chat/navigation';
 import { CHAT_HANDOFF_PARAM, stripChatHandoffParam } from '@/lib/chat/external-browser';
 import { invalidGuest, useGuestSession, type GuestCredentials } from './session/useGuestSession';
@@ -87,7 +88,10 @@ export function useChatSession(props: ChatExperienceProps) {
   const isTyping = sending || transcript.isTyping;
   const holdingText = useHoldingReply(transcript.handoffAccepted ? undefined : transcript.pendingReplyMessageId, locale);
   const latestExchange = useMemo(() => latestExchangeFromMessages(messages), [messages]);
-  const { suggestions, visibleSuggestions } = useChatSuggestions(guest.credentials?.sessionId ?? null, activePropertySlug, latestExchange);
+  // The chat over a services page, or opened from one.
+  const fromServices = Boolean(searchParams.get('service'))
+    || stripLocalePrefix(getSafeChatReturnTo(searchParams.get(CHAT_RETURN_TO_PARAM)) ?? pathname).startsWith('/services');
+  const { suggestions, visibleSuggestions } = useChatSuggestions(guest.credentials?.sessionId ?? null, activePropertySlug, latestExchange, fromServices);
   const handoff = useChatHandoff(mode, hydrated, guest.ensureSession);
   const viewport = useChatViewport(mode, open, mounted);
   const sessionKey = guest.credentials?.sessionId;
