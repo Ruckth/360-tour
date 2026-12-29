@@ -51,7 +51,8 @@ import {
   stayRefusal,
   type BookingProperty,
 } from "@/lib/booking/booking";
-import { dropDraft, keepDraft, readDraft } from "@/lib/booking/booking-draft";
+import { keepDraft, readDraft } from "@/lib/booking/booking-draft";
+import { dropDraft } from "@/lib/booking/drop-draft";
 import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import { addDaysIso, dateToIso, isDateInIsoList, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
@@ -199,7 +200,9 @@ function LiveBookingFunnel({
   const [submitting, setSubmitting] = useState(false);
   const { step, visit, goTo, setStep, keepVisit } = useBookingSteps(submitting);
   // A refresh, or Back from another page: what was chosen on this visit goes before the link's own stay.
-  const [{ stay: keptStay, guest: keptGuest }] = useState(() => readDraft(visit));
+  const [{ stay: keptStay, contact: keptContact }] = useState(() => readDraft(visit));
+  // Typed next to an account: it waits for that account (useAccountDetails).
+  const keptGuest = keptContact?.account ? undefined : keptContact?.guest;
   const linkCheckIn = keptStay?.checkIn ?? initialCheckIn;
   const todayIso = todayIsoResort();
   const maxCheckIn = addDaysIso(todayIso, bookingRules.maxAdvanceDays);
@@ -243,17 +246,17 @@ function LiveBookingFunnel({
   const guestPhoneValue = guestPhoneE164(guestPhone);
   const [whatsappUpdates, setWhatsappUpdates] = useState(false);
   const contact = { name: guestName, email: guestEmail, phone: guestPhone, setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone };
-  const readingAccount = useAccountDetails(contact);
+  const { reading: readingAccount, keep: contactToKeep } = useAccountDetails(contact, keptContact);
   const rememberMe = useRememberMe(contact, readingAccount);
   const opened = useRef(false);
   useEffect(() => {
     // Nothing is kept until something changes, nor once the booking is written.
-    if (opened.current && !savedHref) {
+    if (opened.current && !savedHref && contactToKeep) {
       keepVisit();
-      keepDraft(visit, { property: selectedId, checkIn, checkOut, adults, children }, { name: guestName, email: guestEmail, phone: guestPhone });
+      keepDraft(visit, { property: selectedId, checkIn, checkOut, adults, children }, contactToKeep);
     }
     opened.current = true;
-  }, [visit, keepVisit, savedHref, selectedId, checkIn, checkOut, adults, children, guestName, guestEmail, guestPhone]);
+  }, [visit, keepVisit, savedHref, selectedId, checkIn, checkOut, adults, children, contactToKeep]);
   const [visibleMonth, setVisibleMonth] = useState(() =>
     monthOf(startingCheckOut || startingCheckIn || todayIso),
   );

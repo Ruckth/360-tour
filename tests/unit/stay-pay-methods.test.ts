@@ -215,6 +215,30 @@ describe("ways to pay a stay (W1a)", () => {
     expect(button("pay")).toBeDefined();
   });
 
+  it("offers the ways to pay without naming money when the payment was cancelled since", async () => {
+    offer(check({ state: "confirmed", receivedMinor: 0, leftMinor: 2_167_500 }));
+    await render();
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect(button("transfer")).toBeDefined();
+  });
+
+  it("tells a guest with another transfer waiting to wait for our answer or contact us", async () => {
+    const refused = new ConvexError({ code: "another_waiting", message: "Server words" });
+    state.startTransfer.mockRejectedValue(refused);
+    offer(null);
+    await render();
+    await click(button("transfer"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("anotherWaiting");
+    // The details were already open when the other one was sent.
+    state.markSent.mockRejectedValue(refused);
+    offer(check());
+    await render();
+    await click(button("transfer"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    await click(button("sent"));
+    expect([...host.querySelectorAll('[role="alert"]')].map(item => item.textContent)).toContain("anotherWaiting");
+  });
+
   it("explains a closed transfer up front unless the guest chose card, while it still concerns what the stay owes", () => {
     const due = 2_167_500;
     const sent = { submittedAt: Date.parse("2026-11-14T04:00:00Z") };

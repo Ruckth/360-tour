@@ -42,6 +42,8 @@ export const transferTables = {
     accountKey: v.string(),
     /** Hash of the stay's verified contact: one guest has one transfer waiting. */
     subjectHash: v.string(),
+    /** Hash of the same guest's phone number, cleaned: another email with it is still that guest. */
+    phoneHash: v.optional(v.string()),
     state: transferCheckState,
     createdAt: v.number(),
     /** When the clock comes: an unsent check closes with the date hold, a bill's sent one at its deadline. A stay's sent one never closes by itself: staff are told again. */
@@ -65,6 +67,7 @@ export const transferTables = {
     .index('by_orderId_and_attemptKey', ['orderId', 'attemptKey'])
     .index('by_state_and_dueAt', ['state', 'dueAt'])
     .index('by_subjectHash_and_state', ['subjectHash', 'state'])
+    .index('by_phoneHash_and_state', ['phoneHash', 'state'])
     .index('by_accountKey_and_creditKey', ['accountKey', 'creditKey'])
     .index('by_state_and_closedAt', ['state', 'closedAt']),
   /**

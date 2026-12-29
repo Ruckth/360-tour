@@ -24,6 +24,13 @@ const villas = [
   images: ['data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="3"%3E%3Crect width="4" height="3" fill="teal"/%3E%3C/svg%3E'],
 }));
 let catalog = villas;
+const ACCOUNTS: Record<string, { name: string; email: string; phone: string }> = {
+  nok: { name: "Nok Dee", email: "nok@example.com", phone: "+66812345678" }, ada: { name: "Ada Lind", email: "ada@example.com", phone: "+66899999999" },
+};
+window.addEventListener("fixture-sign-in", ((event: CustomEvent<string>) => {
+  sessionStorage.setItem("fixture-account", event.detail);
+  notifyFixtureStore();
+}) as EventListener);
 // Live catalog changes a spec can dispatch: `fixture-archive` removes the villa in `detail` (or every
 // villa with "*"); `fixture-reprice` changes Tideglass's nightly rate.
 const setCatalog = (next: typeof villas) => { catalog = next; notifyFixtureStore(); };
@@ -42,8 +49,8 @@ registerFixtureFunctions({
     "catalog/properties:getOtaComparison": () => null,
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS }),
     "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
-    // `?signedIn`: a guest with an account.
-    "pos/guestAccount:profile": () => params.has("signedIn") ? { name: "Nok Dee", email: "nok@example.com", phone: "+66812345678" } : null,
+    // `?signedIn`: a guest with an account; a spec changes who is signed in with `fixture-sign-in`, also over a refresh.
+    "pos/guestAccount:profile": () => ACCOUNTS[sessionStorage.getItem("fixture-account") ?? (params.has("signedIn") ? "nok" : "")] ?? null,
   },
   mutations: {
     "bookings/bookings:resumeGuestBooking": ({ credential }: { credential: string }) =>

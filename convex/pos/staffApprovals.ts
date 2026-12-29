@@ -17,7 +17,7 @@ import { executeStaffApproval, previewStaffApproval } from './private/approvalMo
 import { requireNewPayerReach } from './private/paymentCorrections';
 import { assertReceiptCorrectionSupported, openOrderReturn, readOrderProjection } from './private/orderLifecycle';
 import { orderTitle } from '../shared/orderMath';
-import { resortTodayIso } from '../shared/time';
+import { DAY_MS, resortTodayIso } from '../shared/time';
 import { refuse } from '../shared/refuse';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 import { appendRecordHistory } from '../audit/model';
@@ -278,13 +278,13 @@ async function askedAgain(ctx: QueryCtx, request: ApprovalRequest) {
   const budget = readBudget(ctx);
   budget.range();
   const later = await ctx.db.query('staffApprovalRequests')
-    .withIndex('by_orderId_and_createdAt', q => q.eq('orderId', request.orderId).gt('createdAt', request.createdAt)).take(5);
+    .withIndex('by_orderId_and_createdAt', q => q.eq('orderId', request.orderId).gt('createdAt', request.createdAt)).take(20);
   for (const row of later) budget.document(row);
   budget.assert();
-  return later.some(row => row.kind === request.kind);
+  return later.some(row => row.kind === request.kind && row.lineId === request.lineId);
 }
 
-/** Newest requests that ran out before anyone decided. Includes records whose scheduled expiry has not committed yet. */
+/** Requests of the last day that ran out before anyone decided, newest first. Includes records whose scheduled expiry has not committed yet. */
 export const recentExpired = staffQuery({
   capability: 'approve', args: {}, handler: async (ctx) => {
     const now = Date.now();
@@ -292,7 +292,7 @@ export const recentExpired = staffQuery({
     const candidates = await Promise.all((['expired', 'pending'] as const).map(async status => {
       budget.range();
       const rows = await ctx.db.query('staffApprovalRequests')
-        .withIndex('by_status_and_expiresAt', q => q.eq('status', status).lte('expiresAt', now))
+        .withIndex('by_status_and_expiresAt', q => q.eq('status', status).gt('expiresAt', now - DAY_MS).lte('expiresAt', now))
         .order('desc').take(APPROVAL_PAGE_SIZE);
       for (const row of rows) budget.document(row);
       budget.assert();

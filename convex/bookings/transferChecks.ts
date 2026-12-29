@@ -10,9 +10,9 @@ import { formatReceiptNumber } from '../shared/orderMath';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from './private/bookingTerms';
 import { checkoutBalance, isPayable } from './private/stays';
 import {
-  accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, canUseCheck, canUseTransferCheck, clockTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS,
+  accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, assertNoOtherWaiting, canUseCheck, canUseTransferCheck, checkPayments, clockTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS, correctStayTransferCheck,
   creditUse, guestCheckView, logCheck, MAX_CHECKS_PER_STAY, newTransferReference, normalizeCreditKey, scheduleClose, stayChecks,
-  stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferSetup, transferSubject, type TransferCheck,
+  stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferPhone, transferSetup, transferSubject, type TransferCheck,
 } from './private/transferCheck';
 import { transferCheckState, transferCloseReason } from './transferTables';
 import { promptPayBlocker } from './private/stripeHostedEvents';
@@ -58,14 +58,6 @@ function guestBooking(booking: Doc<'bookings'> | null, accessToken: string): Doc
 async function latestGuestCheck(ctx: QueryCtx, booking: Doc<'bookings'>) {
   return await activeCheck(ctx, booking) ?? (await stayChecks(ctx, booking._id))[0] ?? null;
 }
-
-/** Another stay of the same guest already has a transfer waiting for staff. */
-async function otherWaiting(ctx: QueryCtx, subjectHash: string, bookingId: Id<'bookings'>) {
-  const rows = await ctx.db.query('guestTransferChecks').withIndex('by_subjectHash_and_state', q => q.eq('subjectHash', subjectHash).eq('state', 'submitted')).take(2);
-  return rows.some(row => row.bookingId !== bookingId);
-}
-
-const ANOTHER_WAITING = 'We are still checking another bank transfer from you. Pay this stay by card, or wait until that check finishes.';
 
 const promptPayBlockerValidator = v.union(
   v.literal('off'), v.literal('currency'), v.literal('ranged'), v.literal('not_payable'), v.literal('amount'), v.literal('hold_short'), v.literal('processing'),
@@ -124,7 +116,8 @@ export const startTransfer = publicMutation({
     const checks = await stayChecks(ctx, booking._id);
     if (checks.length >= MAX_CHECKS_PER_STAY) transferError('too_many', 'Contact the resort to pay this stay by bank transfer.');
     const subjectHash = await transferSubject(booking);
-    if (await otherWaiting(ctx, subjectHash, booking._id)) transferError('another_waiting', ANOTHER_WAITING);
+    const phoneHash = await transferPhone(booking.guestPhone);
+    await assertNoOtherWaiting(ctx, { subjectHash, phoneHash }, { bookingId: booking._id });
     if (args.acceptedTerms && !booking.termsAcceptance) {
       await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', stayPolicyText(booking)));
       booking = (await ctx.db.get(booking._id))!;
@@ -143,6 +136,7 @@ export const startTransfer = publicMutation({
       account: setup.account,
       accountKey: accountKeyOf(setup.account.accountNumber),
       subjectHash,
+      phoneHash,
       state: 'reserved',
       createdAt: now,
       dueAt,
@@ -173,7 +167,7 @@ export const markTransferSent = publicMutation({
       await closeTransferCheck(ctx, check, 'stay_changed', 'system:guest');
       return await guestCheckView(ctx, (await ctx.db.get(check._id))!);
     }
-    if (await otherWaiting(ctx, check.subjectHash, booking._id)) transferError('another_waiting', ANOTHER_WAITING);
+    await assertNoOtherWaiting(ctx, check, { bookingId: booking._id });
     // Turning the switch off stops new transfers only; a guest who already paid still gets checked.
     const deadlineAt = now + (await readGuestPayments(ctx)).transferCheckHours * 3_600_000;
     await ctx.db.patch(check._id, { state: 'submitted', submittedAt: now, deadlineAt, dueAt: deadlineAt });
@@ -229,6 +223,8 @@ async function staffRow(ctx: QueryCtx, check: TransferCheck) {
     closedAt: check.closedAt ?? null,
     closeReason: check.closeReason ?? null,
     credit: check.credit ?? null,
+    /** What this check's payment carries on a stay now, read from the payments: 0 once it was cancelled. */
+    postedMinor: check.state === 'confirmed' && check.bookingId ? (await checkPayments(ctx, check)).find(row => row.status === 'recorded')?.amount ?? 0 : null,
     /** Read from the settled till order, never from the booking. */
     receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : null,
   };
@@ -302,6 +298,13 @@ export const waiting = staffQuery({
     }));
     return { count: mine.length, more: open.length > QUEUE_LIMIT, rows };
   },
+});
+
+/** A wrong amount was typed for a stay's confirmed transfer: the payment is replaced by the right one, once (private/transferCheck). */
+export const correctAmount = staffMutation({
+  capability: 'checkout',
+  args: { checkId: v.id('guestTransferChecks'), expectedBookingRevision: v.number(), amountMinor: v.number(), reason: v.string() },
+  handler: async (ctx, args) => await correctStayTransferCheck(ctx, ctx.staff, args),
 });
 
 /** "Not found": staff could not find the money, or end an unsent check. Closes once; repeats do nothing. */

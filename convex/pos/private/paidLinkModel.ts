@@ -87,10 +87,10 @@ export async function linkReversal(ctx: MutationCtx, link: Doc<'orderLineLinks'>
 	if (gross < money.refunded) throw new ConvexError(`${name}: refunds on the stay would exceed what is left paid.`);
 	const reversal = await stayPaymentReversalPatch(ctx, booking, gross);
 	// A stay that was pending before the link (a deposit, say) goes back to pending, not "paid",
-	// unless it was paid again since (then it is a paid stay owing this amount again).
+	// with the date it had before, unless it was paid again since (then what is owed now decides).
 	const paidSince = (await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id).gt('recordedAt', payment.recordedAt)).take(MAX_STAY_ROWS))
 		.some((row) => row.status === 'recorded');
-	const patch = link.bookingPaymentStatusBefore === 'pending' && reversal.paymentStatus === 'paid' && !paidSince
+	const patch = link.bookingPaymentStatusBefore === 'pending' && gross > money.refunded && !paidSince
 		? { ...reversal, paymentStatus: 'pending' as const, paidAt: link.bookingPaidAtBefore }
 		: reversal;
 	return async (actor: string, reason: string) => {

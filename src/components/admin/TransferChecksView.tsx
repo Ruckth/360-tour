@@ -74,7 +74,7 @@ export function TransferChecksView({ linked }: { linked?: string }) {
         {queue.exceptions.map(credit => <CreditRow key={credit.creditId} credit={credit} canResolve={canRecord} />)}
       </Section>
       <Section title="Recent" empty="No recent outcomes." count={queue.recent.length}>
-        {queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} />)}
+        {queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} report={toast.show} />)}
       </Section>
       <Toast {...toast} />
     </div>
@@ -328,22 +328,79 @@ function UnmatchedMoney() {
   );
 }
 
-function RecentRow({ row, canRecord }: { row: Row; canRecord: boolean }) {
-  const [open, setOpen] = useState(false);
+/** A wrong amount was typed on "Money found": everyone who may confirm may put it right, with a reason. */
+function CorrectForm({ row, posted, onDone }: { row: Row; posted: number; onDone: (said: string) => void }) {
+  const correct = useMutation(api.bookings.transferChecks.correctAmount);
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const received = parseMoneyInput(amount);
+  const same = posted > 0 && received === row.credit?.amountMinor;
+  const ready = Number.isSafeInteger(received) && received > 0 && !same;
+  // What the stay owes once the wrong payment is off it.
+  const left = (row.owedMinor ?? 0) + posted - received;
+  const outcome = left > 0 ? `${baht(left)} is left to pay.` : left < 0 ? `The stay is paid; the extra ${baht(-left)} goes to Money to resolve.` : "The stay is paid.";
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (row.bookingRevision === null) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await correct({ checkId: row.checkId, expectedBookingRevision: row.bookingRevision, amountMinor: received, reason });
+      onDone(`Corrected to ${baht(received)}. ${outcome}`);
+    } catch (error) {
+      setMessage(errorText(error, "Could not correct this amount."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+      <div className="space-y-1"><Label htmlFor={`correct-${row.checkId}`}>Amount that really arrived (THB)</Label>
+        <Input id={`correct-${row.checkId}`} value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" required autoComplete="off" /></div>
+      <div className="space-y-1"><Label htmlFor={`why-${row.checkId}`}>What was wrong</Label>
+        <Input id={`why-${row.checkId}`} value={reason} onChange={e => setReason(e.target.value)} required maxLength={500} /></div>
+      <p className="text-sm text-muted-foreground sm:col-span-2">
+        {same ? "This is the amount already recorded." : <>
+          {ready ? `${outcome} ` : ""}{posted ? `The payment of ${baht(posted)} is cancelled and stays in the history. ` : ""}
+          The bank reference {row.credit?.reference} stays the same. The guest sees the new amount.
+        </>}
+      </p>
+      <Button type="submit" disabled={busy || !ready || !reason.trim()} className="h-auto min-h-9 whitespace-normal sm:col-span-2">
+        {ready ? `Correct to ${baht(received)}` : "Correct amount"}
+      </Button>
+      {message && <p role="status" className="text-sm sm:col-span-2">{message}</p>}
+    </form>
+  );
+}
+
+/** What a confirmed transfer's own payment says now; a bill's has the receipt. */
+function paidWords(row: Row) {
+  if (row.postedMinor === 0) return "Payment cancelled";
+  if (row.postedMinor !== null && row.postedMinor < row.amountMinor) return `Part paid ${baht(row.postedMinor)}${row.owedMinor ? ` · ${baht(row.owedMinor)} left` : ""}`;
+  return `Paid${row.receiptNumber ? ` · ${row.receiptNumber}` : ""}`;
+}
+
+function RecentRow({ row, canRecord, report }: { row: Row; canRecord: boolean; report: (text: string) => void }) {
+  const [open, setOpen] = useState<"more" | "correct" | null>(null);
+  const toggle = (panel: "more" | "correct") => setOpen(open === panel ? null : panel);
   return (
     <li className="space-y-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
         <div className="flex flex-wrap items-center gap-2">
           {row.state === "confirmed"
-            ? <Badge variant="secondary">{row.credit && row.credit.amountMinor < row.amountMinor
-              ? `Part paid ${baht(row.credit.amountMinor)}${row.owedMinor ? ` · ${baht(row.owedMinor)} left` : ""}`
-              : `Paid${row.receiptNumber ? ` · ${row.receiptNumber}` : ""}`}</Badge>
+            ? <Badge variant={row.postedMinor === 0 ? "outline" : "secondary"}>{paidWords(row)}</Badge>
             : <Badge variant="outline">{row.closeReason ? CLOSED[row.closeReason] : "Closed"}</Badge>}
-          {canRecord && <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
+          {row.postedMinor !== null && <Button size="sm" variant="outline" onClick={() => toggle("correct")}>Correct amount</Button>}
+          {canRecord && <Button size="sm" variant="outline" onClick={() => toggle("more")}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
         </div>
       </div>
-      {open && <CreditForm idPrefix={`x-${row.checkId}`} checkId={row.checkId} onDone={() => setOpen(false)} />}
+      {open === "correct" && row.postedMinor !== null && <CorrectForm row={row} posted={row.postedMinor} onDone={said => { setOpen(null); report(said); }} />}
+      {open === "more" && <CreditForm idPrefix={`x-${row.checkId}`} checkId={row.checkId} onDone={() => setOpen(null)} />}
     </li>
   );
 }

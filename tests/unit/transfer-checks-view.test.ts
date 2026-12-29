@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   settle: vi.fn(),
   record: vi.fn(),
   resolve: vi.fn(),
+  correct: vi.fn(),
 }));
 
 vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => state.confirm }));
@@ -23,6 +24,7 @@ vi.mock("convex/react", () => ({
     if (name === "pos/commands/settleOrder:settleTransferCheck") return state.settle;
     if (name === "bookings/transferChecks:recordException") return state.record;
     if (name === "bookings/transferChecks:resolveException") return state.resolve;
+    if (name === "bookings/transferChecks:correctAmount") return state.correct;
     throw new Error(`Unexpected mutation ${name}`);
   },
 }));
@@ -36,7 +38,7 @@ const row = (patch: Record<string, unknown> = {}) => ({
   bank: "Kasikornbank · 123-4-56789-0", guestName: "Mia", propertyName: "Villa", checkIn: "2026-12-01", checkOut: "2026-12-03",
   bookingRevision: 4, stayChanged: false, stayStillHeld: true, releasesStayAt: null, owedMinor: 2_167_500, createdAt: NOW - 3_600_000,
   submittedAt: NOW - 1_800_000, deadlineAt: NOW + 7_200_000, dueAt: NOW + 7_200_000, closedAt: null, closeReason: null, credit: null,
-  receiptNumber: null, ...patch,
+  receiptNumber: null, postedMinor: null, ...patch,
 });
 const credit = {
   creditId: "credit1", checkId: "check2", checkReference: "ANN-2611", checkState: "closed", checkAmountMinor: 500_000, guestName: "Ann",
@@ -63,7 +65,7 @@ beforeEach(() => {
   zone = process.env.TZ;
   process.env.TZ = "America/New_York";
   vi.spyOn(Date, "now").mockReturnValue(NOW);
-  for (const fn of [state.confirm, state.release, state.settle, state.record, state.resolve]) fn.mockReset();
+  for (const fn of [state.confirm, state.release, state.settle, state.record, state.resolve, state.correct]) fn.mockReset();
   state.confirm.mockResolvedValue(true);
   state.release.mockResolvedValue({ released: true, stayCancelled: false });
   state.settle.mockResolvedValue({ status: "confirmed", orderId: null, receiptNumber: null, replayed: false });
@@ -223,9 +225,41 @@ describe("staff guest transfers (W1a)", () => {
   });
 
   it("shows a part paid stay with what is left now", async () => {
-    state.queue = queue({ recent: [row({ state: "confirmed", closedAt: NOW, owedMinor: 67_500, credit: { reference: "FT 1", amountMinor: 2_100_000, receivedAt: NOW, recordedAt: NOW, recordedBy: "desk@example.com" } })] });
+    state.queue = queue({ recent: [row({ state: "confirmed", closedAt: NOW, owedMinor: 67_500, postedMinor: 2_100_000, credit: { reference: "FT 1", amountMinor: 2_100_000, receivedAt: NOW, recordedAt: NOW, recordedBy: "desk@example.com" } })] });
     await render();
     expect(host.textContent).toContain("Part paid ฿21,000.00 · ฿675.00 left");
+  });
+
+  it("puts a wrong amount right for everyone who may confirm, saying first what will happen", async () => {
+    const wrong = { state: "confirmed", closedAt: NOW, postedMinor: 2_000_000, owedMinor: 167_500, credit: { reference: "FT 2611-0001", amountMinor: 2_000_000, receivedAt: NOW, recordedAt: NOW, recordedBy: "desk@example.com" } };
+    state.queue = queue({ recent: [row(wrong)] });
+    state.correct.mockResolvedValue({ replayed: false });
+    await render("cashier");
+    await click(button("Correct amount"));
+    const amount = host.querySelector<HTMLInputElement>("#correct-check1")!;
+    await setInput(amount, "20000");
+    expect(host.textContent).toContain("already recorded");
+    await setInput(amount, "30000");
+    expect(host.textContent).toContain("the extra ฿8,325.00 goes to Money to resolve");
+    await setInput(amount, "2000");
+    expect(host.textContent).toContain("฿19,675.00 is left to pay.");
+    expect(host.textContent).toContain("The payment of ฿20,000.00 is cancelled and stays in the history.");
+    await setInput(host.querySelector<HTMLInputElement>("#why-check1")!, "One zero too many");
+    expect(button("Correct to ฿2,000.00")?.disabled).toBe(false);
+    await submit(amount.form!);
+    expect(state.correct).toHaveBeenCalledWith({ checkId: "check1", expectedBookingRevision: 4, amountMinor: 200_000, reason: "One zero too many" });
+    expect(host.textContent).toContain("Corrected to ฿2,000.00. ฿19,675.00 is left to pay.");
+  });
+
+  it("says when a transfer's payment was cancelled, and offers no correction for a bill or a closed one", async () => {
+    state.queue = queue({ recent: [
+      row({ state: "confirmed", closedAt: NOW, postedMinor: 0, owedMinor: 2_167_500 }),
+      row({ checkId: "bill", obligation: "order", state: "confirmed", closedAt: NOW, receiptNumber: "R-000042" }), row({ checkId: "shut", state: "closed", closeReason: "not_found", closedAt: NOW }),
+    ] });
+    await render("cashier");
+    expect(host.textContent).toContain("Payment cancelled");
+    expect(host.textContent).not.toContain("Part paid");
+    expect([...host.querySelectorAll("button")].map(item => item.textContent)).toEqual(["Correct amount"]);
   });
 
   it("shows the till receipt when a bill's transfer is confirmed", async () => {

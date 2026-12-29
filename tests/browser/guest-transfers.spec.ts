@@ -42,6 +42,16 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await check.getByRole("button", { name: "Record ฿10,000.00 as part paid" }).click();
     await expect(page.getByText("Part paid ฿10,000.00 · ฿2,000.00 left")).toBeVisible();
     await look(page, "part-paid");
+    // One zero too many: the amount is put right on the same row.
+    await page.getByRole("button", { name: "Correct amount" }).click();
+    await page.getByLabel("Amount that really arrived (THB)").fill("1000");
+    await page.getByLabel("What was wrong").fill("One zero too many");
+    await expect(page.getByText(/฿11,000.00 is left to pay.*FT 2611-0001 stays the same/)).toBeVisible();
+    await page.getByLabel("Amount that really arrived (THB)").evaluate((field) => field.scrollIntoView({ block: "start", behavior: "instant" }));
+    await look(page, "correct", "main", false);
+    await page.getByRole("button", { name: "Correct to ฿1,000.00" }).click();
+    await expect(page.getByText("Part paid ฿1,000.00 · ฿11,000.00 left")).toBeVisible();
+    await look(page, "corrected");
   });
 
   test("an approval that ran out stays with who asked and for what", async ({ page }) => {

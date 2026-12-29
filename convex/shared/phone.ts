@@ -66,11 +66,12 @@ export function canonicalPhone(value: string | undefined): string | undefined {
 
 /**
  * Unicode dashes (U+2010–2015, minus U+2212) and spaces (no-break, U+2000–200B, narrow no-break,
- * ideographic) as ASCII, so "081‑234‑5678" typed with non-breaking hyphens reads as a phone. Every
- * character keeps its place.
+ * ideographic) as ASCII, and Thai digits (๐-๙) as 0-9, so "081‑234‑5678" typed with non-breaking hyphens
+ * or on a Thai keyboard reads as a phone. Every character keeps its place.
  */
 export function asciiPhoneText(value: string): string {
-  return value.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u00A0\u2000-\u200B\u202F\u3000]/g, " ");
+  return value.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u00A0\u2000-\u200B\u202F\u3000]/g, " ")
+    .replace(/[\u0E50-\u0E59]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50));
 }
 
 /**

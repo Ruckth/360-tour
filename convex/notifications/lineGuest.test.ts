@@ -228,6 +228,14 @@ describe('Get updates on LINE', () => {
 });
 
 describe('booking messages on LINE', () => {
+	it('says what came and what is left when a stay is part paid, with the page to pay it', async () => {
+		const world = await setup(), { stay, link, confirm, pushes } = world;
+		const mine = await stay({ amountPaid: 500_000 });
+		await link(mine.page, 'Ua');
+		await confirm(mine.id);
+		expect(pushes[0].text.split('\n').slice(2, 5)).toEqual(['Paid so far: ฿5,000', 'Balance due: ฿25,000', expect.stringMatching(/^https:\/\/resort\.example\/booking\/pay\?.+openExternalBrowser=1$/)]);
+	});
+
 	it('sends a short message in the guest’s language with the My trip link, once; what LINE accepted is sent, with no email', async () => {
 		const world = await setup(), { stay, link, confirm, pushes, mails } = world;
 		const mine = await stay({ guestLocale: 'de' });

@@ -1233,6 +1233,7 @@
     "tryAgain": "Try again",
     "error": "That didn't work. Try again, or pay by card.",
     "sentError": "We couldn't record that you've sent it. Try again. If you've already sent the money, don't pay again: tap Contact below and give us your reference.",
+    "anotherWaiting": "We're still checking another bank transfer from you. Please wait for our answer before you send more, or contact us, for example if you've already sent this one too.",
     "loadError": "We couldn't load the bank transfer details. Reload the page to try again.",
     "reload": "Reload page",
     "copy": "Copy",

@@ -40,7 +40,7 @@ const row = (patch: Partial<Record<keyof Row, unknown>>) => ({
   checkId: "check1", obligation: "stay", bookingId: "booking1", reference: "MIN-2611", state: "submitted", amountMinor: 1_200_000, currency: "THB",
   bank: "Sample Bank · 000-0-00000-0", guestName: "Mina", propertyName: "Sea Fern Villa", checkIn: day(20), checkOut: day(23),
   bookingRevision: 4, stayChanged: false, stayStillHeld: true, releasesStayAt: null, owedMinor: 1_200_000, createdAt: now - 26 * HOUR,
-  submittedAt: now - 25 * HOUR, deadlineAt: now - HOUR, dueAt: now + HOUR, closedAt: null, closeReason: null, credit: null, receiptNumber: null, ...patch,
+  submittedAt: now - 25 * HOUR, deadlineAt: now - HOUR, dueAt: now + HOUR, closedAt: null, closeReason: null, credit: null, receiptNumber: null, postedMinor: null, ...patch,
 }) as unknown as Row;
 let waiting = [
   row({}),
@@ -107,8 +107,13 @@ registerFixtureFunctions({
       const { checkId, amountMinor } = args as { checkId: string; amountMinor: number };
       const done = waiting.find((one) => one.checkId === checkId)!;
       waiting = waiting.filter((one) => one !== done);
-      recent = [{ ...done, state: "confirmed", closedAt: now, owedMinor: done.amountMinor - amountMinor, credit: { reference: "FT 2611-0001", amountMinor, receivedAt: now, recordedAt: now, recordedBy: "ploy@example.com" } } as Row];
+      recent = [{ ...done, state: "confirmed", closedAt: now, owedMinor: done.amountMinor - amountMinor, postedMinor: amountMinor, credit: { reference: "FT 2611-0001", amountMinor, receivedAt: now, recordedAt: now, recordedBy: "ploy@example.com" } } as Row];
       return { status: "confirmed", orderId: null, receiptNumber: null, replayed: false };
+    },
+    "bookings/transferChecks:correctAmount": (args) => {
+      const { amountMinor } = args as { amountMinor: number };
+      recent = recent.map((one) => ({ ...one, postedMinor: amountMinor, owedMinor: one.amountMinor - amountMinor, credit: { ...one.credit!, amountMinor } }));
+      return { replayed: false };
     },
     "bookings/transferChecks:startTransfer": () => (check = guestCheck({})),
     "bookings/transferChecks:markTransferSent": () => (check = guestCheck(sent)),

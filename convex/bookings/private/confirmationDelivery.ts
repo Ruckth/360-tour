@@ -1,3 +1,4 @@
+import { internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
@@ -114,6 +115,13 @@ export async function queueOwnerNotice(ctx: MutationCtx, bookingId: Doc<'booking
     const booking = await ctx.db.get(bookingId);
     const to = booking && await currentAddress(ctx, booking, 'owner');
     if (booking && to) await queueGuestEmail(ctx, { key: `owner_confirmed:${bookingId}:${event}`, kind: 'owner_confirmed', booking, recipient: to, locale: 'en' });
+}
+
+/** A part payment, or a corrected one, changed what a confirmed guest was told: the stay's details and money as they are now. */
+export async function tellPaymentChanged(ctx: MutationCtx, bookingId: Doc<'bookings'>['_id']) {
+    const booking = await ctx.db.get(bookingId);
+    if (!booking || booking.guestEmailsOff || await notifyStay(ctx, bookingId, 'changed') || !booking.guestEmail) return;
+    await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId });
 }
 
 /** Emails the guest an event the notifications engine had not told them about when the owner stopped it. */

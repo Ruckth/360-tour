@@ -1233,6 +1233,7 @@
     "tryAgain": "Riprova",
     "error": "Non è andato a buon fine. Riprova oppure paga con carta.",
     "sentError": "Non siamo riusciti a registrare che hai inviato il bonifico. Riprova. Se hai già inviato il denaro, non pagare di nuovo: tocca «Contatti» qui sotto e comunicaci il tuo riferimento.",
+    "anotherWaiting": "Stiamo ancora verificando un altro tuo bonifico. Attendi la nostra risposta prima di inviare altro denaro, oppure contattaci, per esempio se hai già inviato anche questo.",
     "loadError": "Non siamo riusciti a caricare i dati del bonifico. Ricarica la pagina per riprovare.",
     "reload": "Ricarica la pagina",
     "copy": "Copia",

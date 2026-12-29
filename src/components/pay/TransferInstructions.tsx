@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatMoney } from "@/shared/format";
+import { refusalData } from "@/shared/format/errors";
 import { useLocale, useTranslations } from "use-intl";
 import { promptPayPayload, qrAmount } from "@/lib/booking/thai-qr";
 import { buildQrMatrix } from "@/lib/qr-matrix";
@@ -154,7 +155,7 @@ export function TransferInstructionsView({
   const t = useTranslations("Pay");
   const locale = useLocale();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"sentError" | "anotherWaiting" | null>(null);
   const [liveNotice, setLiveNotice] = useState("");
   const time = (ms: number) => formatDateTime(ms, { locale, timeZone: "local" });
   const amount = formatMoney(check.amountMinor, check.currency, { locale, decimals: "always", currencyDisplay: "code" });
@@ -233,11 +234,11 @@ export function TransferInstructionsView({
             aria-busy={busy}
             onClick={async () => {
               setBusy(true);
-              setError(false);
+              setError(null);
               try {
                 await onMarkSent();
-              } catch {
-                setError(true);
+              } catch (err) {
+                setError(refusalData(err)?.code === "another_waiting" ? "anotherWaiting" : "sentError");
               } finally {
                 setBusy(false);
               }
@@ -251,7 +252,7 @@ export function TransferInstructionsView({
             </Button>
           )}
           {/* They have usually sent the money already: never steer them to card here. */}
-          {error && <p role="alert" className="text-sm text-destructive">{t("sentError")}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
         </div>
       ) : (
         <Alert role="status" aria-live="polite">

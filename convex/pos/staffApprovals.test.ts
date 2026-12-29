@@ -1,4 +1,5 @@
 // @vitest-environment edge-runtime
+import { DAY_MS } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { omit } from 'convex-helpers';
@@ -555,6 +556,16 @@ it('says who is looking once somebody who may decide opens it, and a missed one 
   // Running out approves nothing.
   await s.t.mutation(internal.pos.staffApprovals.expirePending, {});
   expect((await s.t.run(ctx => ctx.db.get(orderId)))?.total).toBe(30000);
+  // The same discount for another treatment on the bill is another question.
+  const second = await s.cashier.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'service', serviceId } });
+  await s.cashier.mutation(approvals.create, { orderId, payload: { kind: 'discount', lineId: second.lineId, discount: { type: 'percent', value: 3000 } }, reason: 'The second one' });
+  const again = async () => (await missed()).find(row => row._id === requestId)?.askedAgain;
+  expect(await again()).toBe(false);
+  vi.mocked(Date.now).mockReturnValue(later + APPROVAL_TTL_MS + 1);
+  await s.t.mutation(internal.pos.staffApprovals.expirePending, {});
   await ask();
-  expect(await missed()).toMatchObject([{ _id: requestId, askedAgain: true }]);
+  expect(await again()).toBe(true);
+  // Missed is about the last day, like its badge.
+  vi.mocked(Date.now).mockReturnValue(now + APPROVAL_TTL_MS + DAY_MS + 1);
+  expect((await missed()).map(row => row._id)).not.toContain(requestId);
 });

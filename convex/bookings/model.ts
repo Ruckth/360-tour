@@ -25,7 +25,7 @@ export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,
   // W1b-2: a guest's bill paid by transfer (the order obligation on the same staff-confirmed rail).
   cancelUnsentOrderTransferCheck, completeOrderTransferSettlement, guestCheckView, MAX_ORDER_TRANSFER_MINOR, prepareOrderTransferSettlement, reserveOrderTransferCheck, submitOrderTransferCheck,
-  transferSubjectOf, type PreparedOrderTransfer,
+  transferPhone, transferSubjectOf, type PreparedOrderTransfer,
 } from './private/transferCheck';
 // W1b-2: the gateway contract, its registry (Stripe now) and the shared webhook step.
 export {

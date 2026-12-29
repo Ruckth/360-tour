@@ -1233,6 +1233,7 @@
     "tryAgain": "Réessayer",
     "error": "Cela n'a pas fonctionné. Réessayez ou payez par carte.",
     "sentError": "Nous n'avons pas pu enregistrer votre envoi. Réessayez. Si vous avez déjà envoyé l'argent, ne payez pas une deuxième fois : touchez « Contact » ci-dessous et donnez-nous votre référence.",
+    "anotherWaiting": "Nous vérifions encore un autre virement de votre part. Attendez notre réponse avant d'envoyer plus d'argent, ou contactez-nous, par exemple si vous avez déjà envoyé celui-ci aussi.",
     "loadError": "Impossible de charger les coordonnées du virement. Rechargez la page pour réessayer.",
     "reload": "Recharger la page",
     "copy": "Copier",

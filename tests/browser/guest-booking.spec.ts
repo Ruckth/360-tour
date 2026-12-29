@@ -173,6 +173,42 @@ for (const viewport of viewports) {
       await expect(page.getByLabel(en.Booking.email)).toHaveValue("nok@example.com");
       await expect(page.getByLabel(en.Booking.phone)).toHaveValue("+66 81 234 5678");
     });
+
+    test("on a shared browser the next guest starts empty", async ({ page }) => {
+      const kept = () => page.evaluate(() => sessionStorage.getItem("booking-draft:v1") ?? "");
+      const contact = async (name: string, email: string, phone: string) => {
+        await expect(page.getByLabel(en.Booking.fullName)).toHaveValue(name);
+        await expect(page.getByLabel(en.Booking.email)).toHaveValue(email);
+        await expect(page.getByLabel(en.Booking.phone)).toHaveValue(phone);
+      };
+      const signIn = (who: string) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("fixture-sign-in", { detail })), who);
+      await open(page, "?signedIn");
+      await toDetails(page);
+      await contact("Nok Dee", "nok@example.com", "+66 81 234 5678");
+      // Their own refresh keeps what they changed next to their account's details, which are never stored.
+      await page.getByLabel(en.Booking.fullName).fill("Nok D. Dee");
+      await expect.poll(kept).toContain("Nok D. Dee");
+      expect(await kept()).not.toMatch(/nok@|234/i);
+      await page.reload();
+      await contact("Nok D. Dee", "nok@example.com", "+66 81 234 5678");
+      // Another account on the same page, before and after a refresh; then nobody.
+      await signIn("ada");
+      await contact("Ada Lind", "ada@example.com", "+66 89 999 9999");
+      await page.getByLabel(en.Booking.fullName).fill("Ada L.");
+      await expect.poll(kept).toContain("Ada L.");
+      await page.evaluate(() => sessionStorage.setItem("fixture-account", "nok"));
+      await page.reload();
+      await contact("Nok Dee", "nok@example.com", "+66 81 234 5678");
+      expect(await kept()).not.toContain("Ada");
+      await signIn("none");
+      await contact("", "", "");
+      // What a guest typed signed out belongs to that visit of the form, not to the tab.
+      await fillContact(page);
+      await expect.poll(kept).toContain("Mali Somchai");
+      await open(page);
+      await toDetails(page);
+      await contact("", "", "");
+    });
   });
 }
 

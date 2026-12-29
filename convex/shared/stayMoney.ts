@@ -24,6 +24,13 @@ export function stayMoney(booking: Booking) {
 	};
 }
 
+/** What a live stay with a fixed price holds and still owes, when it has some of both; null otherwise. */
+export function partPaid(booking: Booking): { received: number; left: number } | null {
+	const { net: received, owed: left } = stayMoney(booking);
+	const live = booking.status !== 'cancelled' && booking.paymentStatus !== 'refunded' && booking.paymentStatus !== 'failed';
+	return live && !booking.rangeOffer && received > 0 && left > 0 ? { received, left } : null;
+}
+
 /** What online checkout may collect now. Returned provider money is waived, never silently presented for collection again. */
 export function checkoutBalance(booking: Booking) {
 	if (booking.rangeOffer && !booking.rangeFinal) {

@@ -6,7 +6,10 @@ import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { getEffectiveSettings } from '../settings/model';
 import { guestLocaleOf } from './private/bookingWrites';
+import { bookingEmail } from './private/guestEmailLayout';
+import { stayEmailFacts } from './private/stayEmailFacts';
 import { resolveCommerceSettings } from '../commerce/model';
 import { writeBooking } from './private/money';
 import { blockBookingDates } from './private/availabilityWrites';
@@ -291,6 +294,23 @@ describe('guest bank transfer', () => {
     await turnOn();
     await sentCheck(await stay());
     await expect(begin(await stay())).rejects.toThrow('another bank transfer from you');
+  });
+
+  it('counts one phone number as one guest, however it was typed and whatever the email', async () => {
+    const { stay, get, turnOn, begin, sent, sentCheck, confirm } = await setup();
+    await turnOn();
+    const contact = (email: string, phone: string) => ({ guestEmail: email, guestEmailNormalized: email, guestPhone: phone, guestPhoneDigits: phone.replace(/\D/g, '') });
+    const other = await stay(contact('b@example.com', '081 234 5678'));
+    const open = await begin(other);
+    const first = await sentCheck(await stay(contact('a@example.com', '+66812345678')));
+    // Opened before the first one was sent: it cannot be sent as a second one.
+    await expect(sent(other, open.checkId)).rejects.toThrow('contact the resort');
+    await expect(begin(await stay(contact('c@example.com', '0812345678')))).rejects.toThrow('wait for our answer');
+    // Another guest, and the same guest once we answered, go on.
+    await expect(sentCheck(await stay(contact('d@example.com', '0899999999')))).resolves.toBeTruthy();
+    await confirm(first);
+    await expect(sent(other, open.checkId)).resolves.toMatchObject({ state: 'submitted' });
+    expect((await get(open.checkId)).state).toBe('submitted');
   });
 });
 
@@ -678,6 +698,226 @@ describe('a transfer of another amount', () => {
     await expect(confirm(checkId, { ...other, creditReference: '#1' })).rejects.toThrow('4–64 letters or digits');
     await expect(confirm(checkId, { ...other, receivedAt: start - HOUR })).rejects.toThrow('before the guest saw');
     expect(await get(bookingId)).toMatchObject({ status: 'pending', amountPaid: 0, activeTransferCheckId: checkId });
+  });
+});
+
+describe('correcting the amount of a confirmed transfer', () => {
+  type World = Awaited<ReturnType<typeof setup>>;
+  const correct = async (w: World, checkId: Id<'guestTransferChecks'>, amountMinor: number, extra: Record<string, unknown> = {}, as = w.owner) => {
+    const booking = await w.get((await w.get(checkId)).bookingId!);
+    return as.mutation(api.bookings.transferChecks.correctAmount, { checkId, expectedBookingRevision: booking.revision ?? 0, amountMinor, reason: 'Typed one zero too many', ...extra });
+  };
+  const payments = (w: World, bookingId: Id<'bookings'>) => w.t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).collect());
+  const credits = (w: World) => w.t.run(ctx => ctx.db.query('guestTransferCredits').collect());
+  const guestSees = async (w: World, bookingId: Id<'bookings'>) => (await w.t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).transfer.check;
+  const recent = async (w: World) => (await w.owner.query(api.bookings.transferChecks.queue, {})).recent[0];
+  async function confirmed(amountMinor: number, extra: Record<string, unknown> = {}) {
+    const w = await setup();
+    await w.turnOn();
+    const bookingId = await w.stay();
+    const checkId = await w.sentCheck(bookingId);
+    await w.confirm(checkId, { amountMinor, otherAmount: true, ...extra });
+    return { w, bookingId, checkId };
+  }
+
+  it('puts an amount that was too large right in one save, with both payments in the history', async () => {
+    const { w, bookingId, checkId } = await confirmed(2_000_000);
+    now += HOUR;
+    expect(await correct(w, checkId, 200_000)).toEqual({ replayed: false });
+    expect(await w.get(bookingId)).toMatchObject({ status: 'confirmed', paymentStatus: 'pending', amountPaid: 200_000 });
+    expect(await w.ledgerTotal(bookingId)).toBe(200_000);
+    const evidence = { checkId, creditKey: 'FT261114030001', receivedAt: start };
+    expect(await payments(w, bookingId)).toMatchObject([
+      { amount: 2_000_000, status: 'cancelled', cancelledBy: 'owner@example.com', cancelReason: 'Typed one zero too many', bankEvidence: evidence },
+      { amount: 200_000, status: 'recorded', method: 'transfer', effectiveAt: start, bankEvidence: evidence },
+    ]);
+    expect(await w.get(checkId)).toMatchObject({ state: 'confirmed', creditKey: 'FT261114030001', credit: { reference: 'FT 2611-1403-0001', amountMinor: 200_000 } });
+    expect(await guestSees(w, bookingId)).toMatchObject({ receivedMinor: 200_000, leftMinor: 1_967_500 });
+    expect(await recent(w)).toMatchObject({ postedMinor: 200_000, owedMinor: 1_967_500 });
+    const history = await w.t.run(ctx => ctx.db.query('recordChanges').collect());
+    expect(history.filter(row => row.entityId === checkId).slice(-1)[0]).toMatchObject({ kind: 'corrected', reason: 'Typed one zero too many', actor: 'owner@example.com' });
+    expect(history.filter(row => row.entityId === bookingId).map(row => row.kind).slice(-2)).toEqual(['payment_cancelled', 'payment_recorded']);
+  });
+
+  it('puts an amount that was too small right, up to paid in full', async () => {
+    const { w, bookingId, checkId } = await confirmed(216_750);
+    await correct(w, checkId, 2_167_500);
+    expect(await w.get(bookingId)).toMatchObject({ paymentStatus: 'paid', amountPaid: 2_167_500 });
+    expect(await guestSees(w, bookingId)).toMatchObject({ receivedMinor: 2_167_500, leftMinor: 0 });
+  });
+
+  it('takes back the money to resolve that a wrong amount left, and lists what is really extra', async () => {
+    const { w, bookingId, checkId } = await confirmed(21_675_000);
+    expect(await credits(w)).toMatchObject([{ amountMinor: 19_507_500, status: 'open' }]);
+    await correct(w, checkId, 2_267_500);
+    expect(await w.get(bookingId)).toMatchObject({ paymentStatus: 'paid', amountPaid: 2_167_500 });
+    expect(await credits(w)).toMatchObject([
+      { amountMinor: 19_507_500, status: 'resolved', resolution: { by: 'owner@example.com' } }, { amountMinor: 100_000, status: 'open', checkId, bookingId },
+    ]);
+    await correct(w, checkId, 2_167_500, { reason: 'Read the wrong line' });
+    expect((await credits(w)).map(row => row.status)).toEqual(['resolved', 'resolved']);
+    expect(await w.ledgerTotal(bookingId)).toBe(2_167_500);
+  });
+
+  it('applies a correction that is sent twice once', async () => {
+    const { w, bookingId, checkId } = await confirmed(2_000_000);
+    const expectedBookingRevision = (await w.get(bookingId)).revision ?? 0;
+    const both = await Promise.all([correct(w, checkId, 200_000, { expectedBookingRevision }), correct(w, checkId, 200_000, { expectedBookingRevision })]);
+    expect(both.map(row => row.replayed).sort()).toEqual([false, true]);
+    expect(await payments(w, bookingId)).toHaveLength(2);
+    // Another amount from the same old page is not applied on top.
+    await expect(correct(w, checkId, 300_000, { expectedBookingRevision })).rejects.toThrow('changed since you opened it');
+    // Once more later: the same reference can be put right again.
+    await correct(w, checkId, 210_000);
+    expect((await payments(w, bookingId)).map(row => [row.amount, row.status])).toEqual([[2_000_000, 'cancelled'], [200_000, 'cancelled'], [210_000, 'recorded']]);
+  });
+
+  it('records the right amount after somebody already cancelled the wrong payment', async () => {
+    const { w, bookingId, checkId } = await confirmed(2_000_000);
+    const [wrong] = await payments(w, bookingId);
+    await w.owner.mutation(api.bookings.commands.cancelPayment.cancelPayment, { bookingId, expectedRevision: (await w.get(bookingId)).revision ?? 0, paymentId: wrong._id, reason: 'Typed wrong' });
+    // The guest is not told we received money that is no longer on the stay.
+    expect(await guestSees(w, bookingId)).toMatchObject({ receivedMinor: 0, leftMinor: 2_167_500 });
+    expect(await recent(w)).toMatchObject({ postedMinor: 0 });
+    // The same amount again is a real entry here: no live payment carries it.
+    expect(await correct(w, checkId, 2_000_000)).toEqual({ replayed: false });
+    await correct(w, checkId, 200_000);
+    expect(await w.get(bookingId)).toMatchObject({ amountPaid: 200_000 });
+    expect(await w.ledgerTotal(bookingId)).toBe(200_000);
+  });
+
+  it('keeps every other payment, and never says paid while money is owed', async () => {
+    const { w, bookingId, checkId } = await confirmed(500_000);
+    const second = await w.sentCheck(bookingId);
+    await w.confirm(second, { creditReference: 'FT-SECOND-1' });
+    expect((await w.get(bookingId)).paymentStatus).toBe('paid');
+    await correct(w, checkId, 50_000);
+    expect(await w.get(bookingId)).toMatchObject({ paymentStatus: 'pending', amountPaid: 1_717_500 });
+    // What was received is everything on the stay, so received and left make the price.
+    expect(await guestSees(w, bookingId)).toMatchObject({ receivedMinor: 1_717_500, leftMinor: 450_000 });
+  });
+
+  it('refuses what is not a correction, in plain words, and changes nothing', async () => {
+    const { w, bookingId, checkId } = await confirmed(2_000_000);
+    const before = await w.get(bookingId);
+    await expect(correct(w, checkId, 0)).rejects.toThrow('amount that arrived');
+    await expect(correct(w, checkId, 10.5)).rejects.toThrow('amount that arrived');
+    await expect(correct(w, checkId, 200_000, { reason: '  ' })).rejects.toThrow('Reason');
+    await expect(correct(w, checkId, 200_000, { expectedBookingRevision: 99 })).rejects.toThrow('changed since you opened it');
+    const rest = await w.begin(bookingId);
+    await expect(correct(w, checkId, 200_000)).rejects.toThrow('waiting for staff to check');
+    await w.owner.mutation(api.bookings.transferChecks.release, { checkId: rest.checkId });
+    await expect(correct(w, rest.checkId, 200_000)).rejects.toThrow('confirmed');
+    expect(await payments(w, bookingId)).toHaveLength(1);
+    // Money was already given back from it: the refund is the record.
+    await w.t.run(async ctx => { await ctx.db.patch((await ctx.db.query('bookingPayments').first())!._id, { refunded: 100 }); });
+    await expect(correct(w, checkId, 200_000)).rejects.toThrow('refunded');
+    await w.t.run(ctx => ctx.db.patch(bookingId, { status: 'cancelled' }));
+    await expect(correct(w, checkId, 200_000)).rejects.toThrow('cancelled');
+    expect((await w.get(bookingId)).amountPaid).toBe(before.amountPaid);
+  });
+
+  it('is for staff who may confirm a transfer, on their own branch', async () => {
+    const { w, checkId } = await confirmed(2_000_000);
+    const signIn = async (email: string, role: 'cashier', branchId: Id<'branches'>) => {
+      await w.owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email, role, branchIds: [branchId] });
+      const person = w.t.withIdentity({ emailVerified: true, email, tokenIdentifier: email });
+      await person.mutation(api.auth.staffAccess.claimInvite, {});
+      return person;
+    };
+    const otherBranch = await w.t.run(ctx => seedTestBranch(ctx, 'other'));
+    await expect(correct(w, checkId, 200_000, {}, w.t as never)).rejects.toThrow();
+    await expect(correct(w, checkId, 200_000, {}, await signIn('away@example.com', 'cashier', otherBranch))).rejects.toThrow('not found');
+    await expect(correct(w, checkId, 200_000, {}, await signIn('cashier@example.com', 'cashier', w.branchId))).resolves.toEqual({ replayed: false });
+  });
+});
+
+describe('what the guest is told after a part payment', () => {
+  const EMAIL = { guestEmail: 'mia@example.com', guestEmailNormalized: 'mia@example.com' };
+  type World = Awaited<ReturnType<typeof setup>>;
+  const mail = (w: World, bookingId: Id<'bookings'>, kind: 'stay_confirmed' | 'booking_update', locale: 'en' | 'th' = 'en') => w.t.run(async ctx => {
+    const settings = await getEffectiveSettings(ctx);
+    return bookingEmail(kind, locale, await stayEmailFacts(ctx, (await ctx.db.get(bookingId))!, settings, { kind, locale, tripLink: null }), settings);
+  });
+  const queued = (w: World) => w.t.run(async ctx => [
+    ...(await ctx.db.query('guestEmailDeliveries').collect()).map(row => row.kind),
+    ...(await ctx.db.system.query('_scheduled_functions').collect()).filter(row => row.name.includes('sendBookingUpdated')).map(() => 'update asked'),
+  ].filter(kind => kind !== 'owner_confirmed'));
+  beforeEach(() => { vi.stubEnv('SITE_URL', 'https://resort.example'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('says the stay is confirmed, what came, what is left and where to pay it', async () => {
+    const w = await setup();
+    await w.turnOn();
+    const bookingId = await w.stay(EMAIL);
+    await w.confirm(await w.sentCheck(bookingId), { amountMinor: 500_000, otherAmount: true });
+    const { subject, text } = await mail(w, bookingId, 'stay_confirmed');
+    expect(subject).toContain('is confirmed');
+    expect(text).not.toContain("You're booked");
+    expect(text).toContain('We received ฿5,000 and your stay at Villa is confirmed. ฿16,675 is still to pay.');
+    expect(text).toMatch(new RegExp(`Pay the rest: https://resort\\.example/booking/pay\\?bookingId=${bookingId}&token=${TOKEN}`));
+    expect((await mail(w, bookingId, 'stay_confirmed', 'th')).text).toContain('https://resort.example/th/booking/pay');
+    expect(await queued(w)).toEqual(['stay_confirmed']);
+  });
+
+  it('keeps the usual words when all is paid, or nothing yet', async () => {
+    const w = await setup();
+    await w.turnOn();
+    const bookingId = await w.stay({ ...EMAIL, status: 'confirmed' });
+    expect((await mail(w, bookingId, 'stay_confirmed')).text).toContain("You're booked");
+    await w.confirm(await w.sentCheck(bookingId));
+    const { text } = await mail(w, bookingId, 'stay_confirmed');
+    expect(text).toContain("You're booked");
+    expect(text).not.toContain('still to pay');
+  });
+
+  it('sends the new numbers after a second part payment and after a correction, but nothing to a guest without emails', async () => {
+    const w = await setup();
+    await w.turnOn();
+    const bookingId = await w.stay(EMAIL);
+    const checkId = await w.sentCheck(bookingId);
+    await w.confirm(checkId, { amountMinor: 500_000, otherAmount: true });
+    await w.confirm(await w.sentCheck(bookingId), { amountMinor: 700_000, otherAmount: true, creditReference: 'FT-SECOND-1' });
+    expect(await queued(w)).toEqual(['stay_confirmed', 'update asked']);
+    const right = async (amountMinor: number) => w.owner.mutation(api.bookings.transferChecks.correctAmount, { checkId, expectedBookingRevision: (await w.get(bookingId)).revision ?? 0, amountMinor, reason: 'Typed wrong' });
+    await right(50_000);
+    expect(await queued(w)).toEqual(['stay_confirmed', 'update asked', 'update asked']);
+    const { text } = await mail(w, bookingId, 'booking_update');
+    expect(text).toContain('Paid so far: ฿7,500');
+    expect(text).toContain('Balance due: ฿14,175');
+    expect(text).toContain('Pay the rest: https://resort.example/booking/pay');
+    await w.t.run(ctx => ctx.db.patch(bookingId, { guestEmailsOff: true }));
+    await right(60_000);
+    expect(await queued(w)).toHaveLength(3);
+  });
+});
+
+describe('part payments and corrections elsewhere', () => {
+  async function twoParts() {
+    const w = await setup();
+    await w.turnOn();
+    const bookingId = await w.stay();
+    await w.confirm(await w.sentCheck(bookingId), { amountMinor: 500_000, otherAmount: true });
+    await w.confirm(await w.sentCheck(bookingId), { amountMinor: 700_000, otherAmount: true, creditReference: 'FT-SECOND-1' });
+    const revision = async () => (await w.get(bookingId)).revision ?? 0;
+    return { w, bookingId, revision };
+  }
+
+  it('cancelling one of two part payments leaves the stay part paid, never paid', async () => {
+    const { w, bookingId, revision } = await twoParts();
+    const [, second] = await w.t.run(ctx => ctx.db.query('bookingPayments').collect());
+    await w.owner.mutation(api.bookings.commands.cancelPayment.cancelPayment, { bookingId, expectedRevision: await revision(), paymentId: second._id, reason: 'Wrong stay' });
+    const booking = await w.get(bookingId);
+    expect(booking).toMatchObject({ status: 'confirmed', paymentStatus: 'pending', amountPaid: 500_000 });
+    expect(booking.paidAt).toBeUndefined();
+    expect(await w.t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN })).toMatchObject({ payState: 'payable', amountDue: 1_667_500 });
+  });
+
+  it('reopening a cancelled part-paid stay leaves it part paid', async () => {
+    const { w, bookingId, revision } = await twoParts();
+    await w.t.run(ctx => ctx.db.patch(bookingId, { status: 'cancelled', cancelledAt: now }));
+    await w.owner.mutation(api.bookings.commands.reopenBooking.reopenBooking, { bookingId, expectedRevision: await revision(), confirmed: true, reason: 'Cancelled by mistake' });
+    expect(await w.get(bookingId)).toMatchObject({ status: 'confirmed', paymentStatus: 'pending', amountPaid: 1_200_000 });
   });
 });
 

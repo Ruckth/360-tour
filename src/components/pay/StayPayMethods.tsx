@@ -7,6 +7,7 @@ import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/shared/format";
+import { refusalData } from "@/shared/format/errors";
 import { useTranslations } from "use-intl";
 import { HostedPayChoice, isTermsChangedError } from "./HostedPayChoice";
 import { releasedTransfer, ReleasedTransferNotice } from "./ReleasedTransfer";
@@ -76,7 +77,7 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, acce
   const startTransfer = useMutation(api.bookings.transferChecks.startTransfer);
   const [rail, setRail] = useState<PayRail | null>(null);
   const [starting, setStarting] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"error" | "anotherWaiting" | null>(null);
   // A payment we were waiting on is decided (Stripe for Thai QR, staff for a sent transfer), or open
   // bank details closed (the clock ends an unsent one with the date hold): the stay may be paid, due
   // again with a new hold, or ended, so the page must not keep its old amount or Pay.
@@ -95,8 +96,10 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, acce
   const { offered, check } = options.transfer;
   // A sent or settled transfer is the stay's payment now; card returns only if staff release it.
   // A confirmed one the stay still owes after (too little was sent) says so above the ways to pay the rest.
-  const partPaid = check?.state === "confirmed" && check.leftMinor > 0 ? check : null;
-  if (check && !partPaid && (check.state === "submitted" || check.state === "confirmed")) {
+  // Nothing received any more (staff cancelled that payment): only the ways to pay, as for a new stay.
+  const owing = check?.state === "confirmed" && check.leftMinor > 0;
+  const partPaid = owing && check.receivedMinor ? { received: check.receivedMinor, left: check.leftMinor } : null;
+  if (check && !owing && (check.state === "submitted" || check.state === "confirmed")) {
     return <TransferScreen bookingId={bookingId} accessToken={accessToken} check={check} />;
   }
   // Stripe is still confirming a payment: nothing new starts until it succeeds or fails.
@@ -108,7 +111,7 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, acce
   const releasedCheck = releasedTransfer(check, amountDue);
   const money = (minor: number) => formatMoney(minor, check?.currency ?? "THB", { locale });
   const released = releasedCheck ? <ReleasedTransferNotice check={releasedCheck} />
-    : partPaid ? <Alert role="status"><AlertDescription>{t("partPaid", { received: money(partPaid.receivedMinor ?? partPaid.amountMinor), left: money(partPaid.leftMinor) })}</AlertDescription></Alert> : null;
+    : partPaid ? <Alert role="status"><AlertDescription>{t("partPaid", { received: money(partPaid.received), left: money(partPaid.left) })}</AlertDescription></Alert> : null;
   if (rails.length === 1) return <>{released}{payButton(false)}<TrustRow methods={rails} /></>;
   const openCheck = check?.state === "reserved" ? check : null;
   const cardClosedCheck = check?.state === "closed" && check.closeReason === "card_chosen" && offered ? check : null;
@@ -116,14 +119,14 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, acce
   async function beginTransfer() {
     setRail("transfer");
     setStarting(true);
-    setError(false);
+    setError(null);
     try {
       await startTransfer({ bookingId, accessToken, ...(acceptedTerms ? { acceptedTerms } : {}) });
     } catch (err) {
       if (isTermsChangedError(err) && onTermsChanged) {
         onTermsChanged();
       } else {
-        setError(true);
+        setError(refusalData(err)?.code === "another_waiting" ? "anotherWaiting" : "error");
       }
     } finally {
       setStarting(false);
@@ -154,7 +157,7 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, acce
           </Button>
         ))}
       </div>
-      {error && <p role="alert" className="text-sm text-destructive">{t("error")}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
       <TrustRow methods={rails} />
       {rail === "transfer" && openCheck && (
         <TransferScreen bookingId={bookingId} accessToken={accessToken} check={openCheck} onPayByCard={onPayByCard} />
