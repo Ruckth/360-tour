@@ -37,7 +37,12 @@ function wordFor(path: string, person: Person) {
   if (/name/i.test(field) && !/filename/i.test(field)) return person.name;
   return `${person.words} ${path}`;
 }
-const marks = (paths: readonly string[], person: Person) => Object.fromEntries(paths.map(path => [path, wordFor(path, person)]));
+// A reply's pay card is a list, so its words are planted inside one card.
+const planted = (path: string, person: Person) => {
+  const word = wordFor(path, person);
+  return path.endsWith('payCard') ? [{ title: word, lines: [word], label: word, url: word }] : word;
+};
+const marks = (paths: readonly string[], person: Person) => Object.fromEntries(paths.map(path => [path, planted(path, person)]));
 const said = (person: Person) => `${person.name}, ${person.phone}, ${person.email}`;
 
 /** One row in every table a rule names, all about `person`; answers what was written. */
