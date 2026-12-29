@@ -4,7 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { quoteReturn, type VisitReturn } from '../../services/model';
 import {
   apportionMoney, COMMERCE_LIMITS, incrementalShare, isProtectedUnusedRefund, quotePackageVoucherReturn,
-  isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
+  isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, splitExternalRefund, type VoucherRefundStatus,
 } from '../../shared/commerce';
 import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { resortTodayIso } from '../../shared/time';
@@ -572,6 +572,9 @@ export async function planReturnStock(ctx: ReadCtx, products: ReturnProduct[]) {
   return { stock: [...groups.values()], allocationsByPart };
 }
 
+/** Earlier payouts of one receipt looked at; the rest only counts as money returned. */
+const RETURNED_PAYOUTS = 20;
+
 export async function planReturnMoney(
   ctx: ReadCtx, order: Doc<'orders'>, previouslyReturned: number, parts: Awaited<ReturnType<typeof planReturnParts>>, now: number,
 ) {
@@ -592,6 +595,10 @@ export async function planReturnMoney(
   if (credited < 0 || credited > vouchers.reduce((sum, voucher) => sum + voucher.amount, 0)) {
     returnError('RETURN_TOTAL_CHANGED', 'The receipt return balances do not reconcile.');
   }
+  const { tenders } = orderPaymentRecord(order, payments);
+  // Only a bill paid in more than one way, and partly returned already, has to look up which way that went.
+  const externalReturned = externalRefunded > 0 && new Set(tenders.map(tender => tender.method)).size > 1
+    ? await readOrderProjection(ctx, () => ctx.db.query('returnPayouts').withIndex('by_orderId_and_businessDate', q => q.eq('orderId', order._id)).take(RETURNED_PAYOUTS)) : [];
   const { external, voucherCredits, goodwillCredits } = routeReceiptRefund({
     amount: parts.rows.reduce((sum, row) => sum + row.amount, 0),
     vouchers: vouchers.map(voucher => {
@@ -599,7 +606,7 @@ export async function planReturnMoney(
       credited -= prior;
       return { voucherId: voucher.voucherId, paid: voucher.amount, credited: prior, status: voucherStatus(funding.get(voucher.voucherId)!, now) };
     }),
-    externalTenders: orderPaymentRecord(order, payments).tenders,
+    externalTenders: tenders,
     externalRefunded,
     goodwill: [...parts.goodwill].map(([voucherId, amount]) => ({ voucherId, amount, status: voucherStatus(funding.get(voucherId)!, now) })),
   });
@@ -613,7 +620,8 @@ export async function planReturnMoney(
       : { kind: 'existingVoucher' as const, voucherId: voucher._id, codeMask: null };
     return [{ voucherId: voucher._id, paid, goodwill, destination }];
   });
-  return { external, credits, funding, payments };
+  const externals = splitExternalRefund(external?.amount ?? 0, tenders, externalReturned, externalRefunded);
+  return { external, externals, paid: tenders.map(({ method, amount }) => ({ method, amount })), credits, funding, payments };
 }
 
 export function approvalReturnReview(
