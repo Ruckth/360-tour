@@ -1940,11 +1940,6 @@
           "aboutBelowZero": "Informazioni sugli articoli sotto zero",
           "valueSoFar": "Valore del magazzino finora"
         },
-        "partial": {
-          "title": "I totali sono incompleti",
-          "all": "Tra tutte le filiali ci sono più di {max, number} articoli, quindi questi totali contano i primi {max, number}. Scegli una filiale per il suo totale esatto.",
-          "branch": "Questa filiale ha più di {max, number} articoli, quindi questi totali contano i primi {max, number}."
-        },
         "views": {
           "label": "Viste della valorizzazione",
           "items": "Articoli",
@@ -2049,7 +2044,26 @@
           "incomplete": "Non ancora completo",
           "notFinal": "Non definitivo, alcuni costi mancano o sono stimati",
           "loadFailed": "Caricamento non riuscito",
-          "reload": "Ricarica la pagina per riprovare."
+          "reload": "Ricarica la pagina per riprovare.",
+          "counting": "Conteggio in corso…",
+          "countedSoFar": "{count, plural, one {# riga contata} other {# righe contate}} finora",
+          "valueAt": "Valore al {date}"
+        },
+        "monthEnd": {
+          "counting": "Conteggio ancora in corso. {count, plural, one {# riga letta} other {# righe lette}} finora.",
+          "valuing": "Le scorte esistenti sono ancora in fase di valorizzazione. Il valore di fine mese comparirà al termine.",
+          "laterTitle": "Costi aggiunti dopo",
+          "later": "{amount} di costo per merce precedente al {date} è stato registrato dopo. Non è in questa cifra: conta nel mese in cui è stato registrato.",
+          "unknownTitle": "Alcuni articoli non sono noti",
+          "unknown": "{count, plural, one {# articolo non è ricostruibile} other {# articoli non sono ricostruibili}} dallo storico: il valore al {date} non è noto e non è nel totale.",
+          "unconfirmedTitle": "Alcuni costi non sono confermati",
+          "unconfirmed": "{count, plural, one {# articolo ha ancora} other {# articoli hanno ancora}} un costo da confermare. Un costo inserito ora conta in questo mese e non cambia il {date}.",
+          "lines": "{count, plural, one {# articolo} other {# articoli}}",
+          "inTransit": "In transito: {amount}",
+          "download": "Scarica CSV",
+          "none": "Nessun valore di magazzino al {date}.",
+          "notKnown": "Non noto",
+          "total": "Valore totale"
         }
       },
       "costQuality": {

@@ -1940,11 +1940,6 @@
           "aboutBelowZero": "About items below zero",
           "valueSoFar": "Stock value so far"
         },
-        "partial": {
-          "title": "Totals are incomplete",
-          "all": "There are more than {max, number} items across branches, so these totals count the first {max, number}. Choose one branch for its exact total.",
-          "branch": "This branch has more than {max, number} items, so these totals count the first {max, number}."
-        },
         "views": {
           "label": "Valuation views",
           "items": "Items",
@@ -2049,7 +2044,26 @@
           "incomplete": "Not complete yet",
           "notFinal": "Not final, some costs are missing or estimated",
           "loadFailed": "Couldn’t load",
-          "reload": "Reload the page to try again."
+          "reload": "Reload the page to try again.",
+          "counting": "Counting…",
+          "countedSoFar": "{count, plural, one {# line} other {# lines}} counted so far",
+          "valueAt": "Value on {date}"
+        },
+        "monthEnd": {
+          "counting": "Still counting. {count, plural, one {# line} other {# lines}} read so far.",
+          "valuing": "Existing stock is still being valued. The value at the end of a month shows once that is done.",
+          "laterTitle": "Costs added later",
+          "later": "{amount} of cost for goods from before {date} was recorded after it. It is not in this figure: it counts in the month it was recorded.",
+          "unknownTitle": "Some items aren't known",
+          "unknown": "{count, plural, one {# item} other {# items}} couldn't be rebuilt from history, so the value on {date} isn't known and isn't in the total.",
+          "unconfirmedTitle": "Some costs are not confirmed",
+          "unconfirmed": "{count, plural, one {# item here still has} other {# items here still have}} a cost to confirm. A cost entered now counts in this month and doesn't change {date}.",
+          "lines": "{count, plural, one {# item} other {# items}}",
+          "inTransit": "In transit: {amount}",
+          "download": "Download CSV",
+          "none": "No stock value on {date}.",
+          "notKnown": "Not known",
+          "total": "Total value"
         }
       },
       "costQuality": {

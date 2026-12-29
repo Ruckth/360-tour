@@ -1940,11 +1940,6 @@
           "aboutBelowZero": "À propos des articles sous zéro",
           "valueSoFar": "Valeur du stock à ce stade"
         },
-        "partial": {
-          "title": "Les totaux sont incomplets",
-          "all": "Il y a plus de {max, number} articles sur l'ensemble des succursales : ces totaux comptent les {max, number} premiers. Choisissez une succursale pour son total exact.",
-          "branch": "Cette succursale compte plus de {max, number} articles : ces totaux comptent les {max, number} premiers."
-        },
         "views": {
           "label": "Vues de la valorisation",
           "items": "Articles",
@@ -2049,7 +2044,26 @@
           "incomplete": "Pas encore complet",
           "notFinal": "Non définitif, des coûts manquent ou sont estimés",
           "loadFailed": "Chargement impossible",
-          "reload": "Rechargez la page pour réessayer."
+          "reload": "Rechargez la page pour réessayer.",
+          "counting": "Comptage en cours…",
+          "countedSoFar": "{count, plural, one {# ligne comptée} other {# lignes comptées}} pour l'instant",
+          "valueAt": "Valeur au {date}"
+        },
+        "monthEnd": {
+          "counting": "Comptage en cours. {count, plural, one {# ligne lue} other {# lignes lues}} pour l'instant.",
+          "valuing": "Le stock existant est encore en cours de valorisation. La valeur en fin de mois s'affichera ensuite.",
+          "laterTitle": "Coûts ajoutés plus tard",
+          "later": "{amount} de coût pour des marchandises d'avant le {date} ont été saisis après. Ils ne sont pas dans ce chiffre : ils comptent dans le mois de la saisie.",
+          "unknownTitle": "Certains articles sont inconnus",
+          "unknown": "{count, plural, one {# article n'a pas pu être reconstitué} other {# articles n'ont pas pu être reconstitués}} depuis l'historique : leur valeur au {date} est inconnue et absente du total.",
+          "unconfirmedTitle": "Certains coûts ne sont pas confirmés",
+          "unconfirmed": "{count, plural, one {# article a encore} other {# articles ont encore}} un coût à confirmer. Un coût saisi maintenant compte ce mois-ci et ne change pas le {date}.",
+          "lines": "{count, plural, one {# article} other {# articles}}",
+          "inTransit": "En transit : {amount}",
+          "download": "Télécharger le CSV",
+          "none": "Aucune valeur de stock au {date}.",
+          "notKnown": "Inconnu",
+          "total": "Valeur totale"
         }
       },
       "costQuality": {

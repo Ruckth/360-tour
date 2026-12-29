@@ -61,10 +61,9 @@ registerFixtureFunctions({
 
 function Report() {
   const [period, setPeriod] = useState<Period>("last12");
-  const [month, setMonth] = useState<string | null>(null);
   return view === "margins"
     ? <StockMarginsView scope={scope} period={period} onPeriodChange={setPeriod} onShowNeedsCost={() => {}} isOwner notify={() => {}} />
-    : <StockLossesView scope={scope} month={month} onMonthChange={setMonth} onShowNeedsCost={() => {}} />;
+    : <StockLossesView scope={scope} month={null} onShowNeedsCost={() => {}} />;
 }
 
 createRoot(document.getElementById("root")!).render(

@@ -1,4 +1,4 @@
-import { paginationOptsValidator, type PaginationResult } from 'convex/server';
+import { paginationOptsValidator, type PaginationOptions, type PaginationResult } from 'convex/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -7,6 +7,7 @@ import { findStaffGrantByEmail, internalMutation, staffCapabilities, staffMutati
 import { closeUndo } from '../concierge/model';
 import { budgetPage } from '../lib/readBudget';
 import { type PurchasePack } from '../shared/commerce/stock';
+import { isMonth, resortMonthWindow } from '../shared/commerce/stockMargins';
 import { methodAt, movementValue, stockCostMethod, type CostMethod } from '../shared/commerce/stockCost';
 import { PURCHASING_MAX_UNIT_COST } from './purchasingTables';
 import { readCommerceSettings } from './private/readSettings';
@@ -32,9 +33,16 @@ import { backfillStopped, backfillValuationPage, resumeBackfill, startBackfill }
 const selected = 'selectedBranch' as const;
 const branchIdArg = { branchId: v.id('branches') };
 const scopeArgs = { ...branchIdArg, allBranches: v.optional(v.boolean()) };
-/** Running totals one summary reads; past this it reports a partial total. */
-const TOTALS_LIMIT = 4000;
-const SEARCH_LIMIT = 20;
+/** Rows one page of a sum or of a month-end list reads. The screen asks for every page before it shows a total. */
+const SUM_PAGE = 500;
+const MONTH_END_PAGE = 200;
+
+/** A page of a whole-table sum: bigger than a list's page, and a page that grew too big splits (`usePaginatedQuery`). */
+function sumPage(options: PaginationOptions, max = SUM_PAGE) {
+  stockQuantity(options.numItems, 'Page size', 1, max);
+  return { numItems: options.numItems, cursor: options.cursor, endCursor: options.endCursor,
+    maximumRowsRead: max * 4, maximumBytesRead: 2 * 1024 * 1024 };
+}
 
 /** What the Valuation view needs before any cost: who may do what, the method and the backfill's progress. */
 export const overview = staffQuery({
@@ -58,32 +66,104 @@ export const overview = staffQuery({
       pendingChange: pending ? { to: pending.to, effectiveAt: pending.effectiveAt } : null,
       backfill: progress ? {
         state: progress.state, variantsDone: progress.variantsDone, oversized: progress.oversizedCount, stopped: await backfillStopped(ctx, progress),
+        /** When existing stock was valued: an item that couldn't be rebuilt has no history from before then. */
+        doneAt: progress.doneAt ?? null,
       } : null,
     };
   },
 });
 
-/** Stock value, items in stock, value in transit (all branches), and how many items need a cost or are below zero. */
-export const totals = staffQuery({
+/**
+ * Stock value, items in stock, and how many items need a cost or are below zero: one page of the running totals
+ * (one row per item and branch), already added up. The screen loads every page and adds them, so the totals are
+ * exact at any size and need nothing stored beside the rows themselves.
+ */
+export const totalsPage = staffQuery({
   capability: 'checkout', scope: selected,
-  args: scopeArgs,
-  handler: async (ctx, { branchId, allBranches }) => {
+  args: { ...scopeArgs, paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { branchId, allBranches, paginationOpts }) => {
     await requireCostReader(ctx, ctx.staff, branchId, allBranches);
-    const rows = await stockRead(ctx, () => allBranches
-      ? ctx.db.query('stockValues').take(TOTALS_LIMIT + 1)
-      : ctx.db.query('stockValues').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).take(TOTALS_LIMIT + 1));
-    const counted = rows.slice(0, TOTALS_LIMIT);
-    const transit = allBranches ? await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_scope_and_open', q =>
-      q.eq('scope', 'transit').eq('open', true)).take(TOTALS_LIMIT + 1)) : null;
-    return {
-      value: counted.reduce((sum, row) => sum + row.value, 0),
-      items: counted.filter(row => row.quantity > 0).length,
-      needsCost: counted.filter(row => row.needsCost).length,
-      belowZero: counted.filter(row => row.quantity < 0).length,
-      inTransit: transit && { value: transit.slice(0, TOTALS_LIMIT).reduce((sum, row) => sum + row.remainingValue, 0) },
-      partial: rows.length > TOTALS_LIMIT || (transit?.length ?? 0) > TOTALS_LIMIT,
-      limit: TOTALS_LIMIT,
+    const options = sumPage(paginationOpts);
+    const result = budgetPage(ctx, allBranches
+      ? await ctx.db.query('stockValues').paginate(options)
+      : await ctx.db.query('stockValues').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).paginate(options));
+    const sum = { rows: result.page.length, value: 0, items: 0, needsCost: 0, belowZero: 0 };
+    for (const row of result.page) {
+      sum.value += row.value;
+      if (row.quantity > 0) sum.items++;
+      if (row.needsCost) sum.needsCost++;
+      if (row.quantity < 0) sum.belowZero++;
+    }
+    return { ...result, page: [sum] };
+  },
+});
+
+/** Value on the way between branches (the owner's all-branches view): one page of open transit rows, added up. */
+export const transitPage = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...branchIdArg, paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { branchId, paginationOpts }) => {
+    await requireCostReader(ctx, ctx.staff, branchId, true);
+    const result = budgetPage(ctx, await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_open', q =>
+      q.eq('scope', 'transit').eq('open', true)).paginate(sumPage(paginationOpts)));
+    return { ...result, page: [{ value: result.page.reduce((sum, row) => sum + row.remainingValue, 0) }] };
+  },
+});
+
+/** What each item's running total holds now, for the value at the end of a month (`sinceMonthPage` takes off the rest). */
+export const monthEndItemsPage = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...scopeArgs, paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { branchId, allBranches, paginationOpts }) => {
+    const branchNames = await requireCostReader(ctx, ctx.staff, branchId, allBranches);
+    const options = sumPage(paginationOpts, MONTH_END_PAGE);
+    const result = budgetPage(ctx, allBranches
+      ? await ctx.db.query('stockValues').paginate(options)
+      : await ctx.db.query('stockValues').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).paginate(options));
+    const variantOf = stockItemReader(ctx);
+    return { ...result, page: await Promise.all(result.page.map(async row => itemRow(row, await variantOf(row.variantId), branchNames))) };
+  },
+});
+
+/**
+ * One page of the value rows written since a month ended, added up per item and branch: the value at the month's end is
+ * what an item holds now less these. `transit` is what moved in goods between branches (the all-branches view only).
+ * `later` is the part that restates something from before the month ended: a cost entered or worked out afterwards.
+ * `rebuilt` marks an item whose history starts at a balance written after then, so its value at the time isn't known.
+ */
+export const sinceMonthPage = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...scopeArgs, month: v.string(), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { branchId, allBranches, month, paginationOpts }) => {
+    await requireCostReader(ctx, ctx.staff, branchId, allBranches);
+    if (!isMonth(month)) stockError('INVALID_PERIOD', 'Choose a month.');
+    const end = resortMonthWindow(month).to;
+    const result = budgetPage(ctx, await ctx.db.query('stockValuationLayers').withIndex('by_createdAt', q => q.gte('createdAt', end))
+      .paginate(sumPage(paginationOpts)));
+    type Since = {
+      branchId: Id<'branches'>; variantId: Id<'productVariants'>;
+      quantity: number; value: number; transit: number; later: number; rebuilt: boolean;
     };
+    const items = new Map<string, Since>();
+    for (const row of result.page) {
+      if (!allBranches && (row.branchId !== branchId || row.scope === 'transit')) continue;
+      const key = `${row.branchId}:${row.variantId}`;
+      const item = items.get(key) ?? { branchId: row.branchId, variantId: row.variantId, quantity: 0, value: 0, transit: 0, later: 0, rebuilt: false };
+      items.set(key, item);
+      if (row.scope === 'transit') {
+        item.transit += row.value;
+        continue;
+      }
+      item.quantity += row.quantity;
+      item.value += row.value;
+      if (row.source === 'seed') item.rebuilt = true;
+      const { linkedLayerId } = row;
+      if ((row.source === 'revaluation' || row.source === 'correction') && linkedLayerId) {
+        const fixed = await stockRead(ctx, () => ctx.db.get('stockValuationLayers', linkedLayerId));
+        if (fixed && fixed.createdAt < end) item.later += row.value;
+      }
+    }
+    return { ...result, page: [...items.values()] };
   },
 });
 
@@ -110,12 +190,12 @@ export const listItems = staffQuery({
     const term = stockSearchTerm(search);
     let result: PaginationResult<Doc<'stockValues'>>;
     if (term) {
-      // Search names and SKUs (any status: archived stock still has value); one page of matches.
-      const variants = options.cursor ? [] : await stockRead(ctx, () => ctx.db.query('productVariants')
-        .withSearchIndex('search_stock', q => q.search('searchText', term)).take(SEARCH_LIMIT));
+      // Search names and SKUs (any status: archived stock still has value), a page of matching items at a time.
+      const variants = budgetPage(ctx, await ctx.db.query('productVariants')
+        .withSearchIndex('search_stock', q => q.search('searchText', term)).paginate(options));
       const branchIds = allBranches ? [...branchNames.keys()] : [branchId];
-      const rows = await Promise.all(variants.flatMap(variant => branchIds.map(id => readStockValues(ctx, id, variant._id))));
-      result = { page: rows.filter(row => row !== null), isDone: true, continueCursor: '' };
+      const rows = await Promise.all(variants.page.flatMap(variant => branchIds.map(id => readStockValues(ctx, id, variant._id))));
+      result = { ...variants, page: rows.filter(row => row !== null) };
     } else if (flag === 'needsCost' && !allBranches) {
       result = budgetPage(ctx, await ctx.db.query('stockValues').withIndex('by_branchId_and_needsCost', q =>
         q.eq('branchId', branchId).eq('needsCost', true)).paginate(options));

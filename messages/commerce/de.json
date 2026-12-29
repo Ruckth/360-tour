@@ -1940,11 +1940,6 @@
           "aboutBelowZero": "Zu Artikeln unter null",
           "valueSoFar": "Bestandswert bisher"
         },
-        "partial": {
-          "title": "Die Summen sind unvollständig",
-          "all": "Über alle Filialen gibt es mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}. Wählen Sie eine Filiale für ihre genaue Summe.",
-          "branch": "Diese Filiale hat mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}."
-        },
         "views": {
           "label": "Ansichten der Bewertung",
           "items": "Artikel",
@@ -2049,7 +2044,26 @@
           "incomplete": "Noch nicht vollständig",
           "notFinal": "Nicht endgültig, einige Kosten fehlen oder sind geschätzt",
           "loadFailed": "Laden fehlgeschlagen",
-          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut."
+          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut.",
+          "counting": "Wird gezählt …",
+          "countedSoFar": "Bisher {count, plural, one {# Zeile} other {# Zeilen}} gezählt",
+          "valueAt": "Wert am {date}"
+        },
+        "monthEnd": {
+          "counting": "Wird noch gezählt. Bisher {count, plural, one {# Zeile} other {# Zeilen}} gelesen.",
+          "valuing": "Der vorhandene Bestand wird noch bewertet. Der Wert zum Monatsende erscheint, sobald das fertig ist.",
+          "laterTitle": "Später erfasste Kosten",
+          "later": "{amount} an Kosten für Waren von vor dem {date} wurden erst danach erfasst. Sie sind nicht in diesem Wert enthalten, sondern zählen im Monat der Erfassung.",
+          "unknownTitle": "Bei einigen Artikeln unbekannt",
+          "unknown": "{count, plural, one {# Artikel ließ} other {# Artikel ließen}} sich nicht aus der Historie rekonstruieren. Der Wert am {date} ist unbekannt und nicht in der Summe.",
+          "unconfirmedTitle": "Einige Kosten sind unbestätigt",
+          "unconfirmed": "Bei {count, plural, one {# Artikel} other {# Artikeln}} ist noch ein Preis zu bestätigen. Jetzt erfasste Kosten zählen im laufenden Monat und ändern den {date} nicht.",
+          "lines": "{count, plural, one {# Artikel} other {# Artikel}}",
+          "inTransit": "Unterwegs: {amount}",
+          "download": "CSV herunterladen",
+          "none": "Kein Bestandswert am {date}.",
+          "notKnown": "Unbekannt",
+          "total": "Gesamtwert"
         }
       },
       "costQuality": {

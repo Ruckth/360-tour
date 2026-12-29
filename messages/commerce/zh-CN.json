@@ -1940,11 +1940,6 @@
           "aboutBelowZero": "关于库存为负的商品",
           "valueSoFar": "目前已计算的库存价值"
         },
-        "partial": {
-          "title": "合计不完整",
-          "all": "各门店合计超过 {max, number} 件商品，因此这些合计仅统计前 {max, number} 件。请选择单个门店查看准确合计。",
-          "branch": "该门店超过 {max, number} 件商品，因此这些合计仅统计前 {max, number} 件。"
-        },
         "views": {
           "label": "计价视图",
           "items": "商品",
@@ -2049,7 +2044,26 @@
           "incomplete": "尚未完整",
           "notFinal": "非最终值，部分成本缺失或为估算",
           "loadFailed": "无法加载",
-          "reload": "请刷新页面后重试。"
+          "reload": "请刷新页面后重试。",
+          "counting": "正在统计…",
+          "countedSoFar": "目前已统计 {count, plural, other {# 行}}",
+          "valueAt": "{date} 的价值"
+        },
+        "monthEnd": {
+          "counting": "仍在统计，目前已读取 {count, plural, other {# 行}}。",
+          "valuing": "现有库存仍在估值中，完成后会显示月末价值。",
+          "laterTitle": "事后补记的成本",
+          "later": "{date} 之前商品的 {amount} 成本是在之后记录的，不计入此数字，而计入记录当月。",
+          "unknownTitle": "部分物品无法得知",
+          "unknown": "{count, plural, other {# 件物品}}无法根据历史记录还原，因此 {date} 的价值未知，未计入合计。",
+          "unconfirmedTitle": "部分成本尚未确认",
+          "unconfirmed": "{count, plural, other {# 件物品}}的成本仍待确认。现在录入的成本计入本月，不会改变 {date}。",
+          "lines": "{count, plural, other {# 件物品}}",
+          "inTransit": "在途：{amount}",
+          "download": "下载 CSV",
+          "none": "{date} 没有库存价值。",
+          "notKnown": "未知",
+          "total": "总价值"
         }
       },
       "costQuality": {

@@ -1,6 +1,5 @@
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
-import { shiftMonth } from "convex/shared/calendar";
 import { COUNT_OVER_REASONS, COUNT_SHORT_REASONS } from "convex/shared/commerce/stockCount";
 import { useLocale, useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
@@ -9,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";
 import { tabPanelProps } from "@/components/ui/segmented-tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
@@ -45,29 +43,23 @@ const netTone = (value: number) => cn("font-mono tabular-nums", value > 0 && "te
 
 /**
  * Stock › Valuation › Losses: stock lost and found in one Bangkok month, by reason, valued as the movement log values
- * it. The month lives in the Valuation page (null: this month), so it stays put across tabs.
+ * it. The month is the one picked at the top of the Valuation page (null: this month).
  */
-export function StockLossesView({ scope, month: picked, onMonthChange, onShowNeedsCost }: {
-  scope: ValuationScope; month: string | null; onMonthChange: (month: string) => void; onShowNeedsCost: () => void;
+export function StockLossesView({ scope, month: picked, onShowNeedsCost }: {
+  scope: ValuationScope; month: string | null; onShowNeedsCost: () => void;
 }) {
   const t = useTranslations("Commerce.stock.losses");
   const locale = useLocale();
   const monthLabel = (value: string) => formatMonthSpan(value, value, locale);
   const current = useResortBusinessDate().slice(0, 7);
   const month = picked ?? current;
-  const months = Array.from({ length: LOSS_MONTHS_SHOWN }, (_, back) => shiftMonth(current, -back));
   const { data, error } = useQueryStatus(api.commerce.stockMargins.losses, { ...scope, month });
   const failure = useTranslations("Commerce.stock.valuation.figures");
 
   return (
     <div {...tabPanelProps("valuation-section", "losses")} className="grid gap-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Select value={month} onValueChange={onMonthChange}>
-          <SelectTrigger aria-label={t("month")} className="max-sm:h-11"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {months.map((value) => <SelectItem key={value} value={value}>{monthLabel(value)}</SelectItem>)}
-          </SelectContent>
-        </Select>
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span>{monthLabel(month)}</span>
         <InfoTip label={t("aboutReport")}>{t("intro")}</InfoTip>
       </div>
       {error ? (

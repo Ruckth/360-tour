@@ -1940,11 +1940,6 @@
           "aboutBelowZero": "マイナス在庫の品目について",
           "valueSoFar": "現時点の在庫評価額"
         },
-        "partial": {
-          "title": "合計が不完全です",
-          "all": "全店舗で{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。正確な合計を見るには店舗を1つ選んでください。",
-          "branch": "この店舗は{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。"
-        },
         "views": {
           "label": "評価の表示",
           "items": "品目",
@@ -2049,7 +2044,26 @@
           "incomplete": "集計中",
           "notFinal": "未確定（原価なし・見積りあり）",
           "loadFailed": "読み込めませんでした",
-          "reload": "ページを再読み込みしてもう一度お試しください。"
+          "reload": "ページを再読み込みしてもう一度お試しください。",
+          "counting": "集計中…",
+          "countedSoFar": "これまでに{count, plural, other {#行}}を集計",
+          "valueAt": "{date}時点の評価額"
+        },
+        "monthEnd": {
+          "counting": "まだ集計中です。これまでに{count, plural, other {#行}}を読み込みました。",
+          "valuing": "既存在庫をまだ評価しています。月末の評価額は完了後に表示されます。",
+          "laterTitle": "後から登録された原価",
+          "later": "{date}より前の商品の原価{amount}が、その後に登録されました。この金額には含まれず、登録した月に計上されます。",
+          "unknownTitle": "一部の品目は不明です",
+          "unknown": "{count, plural, other {#件の品目}}は履歴から再現できないため、{date}の評価額は不明で合計に含まれません。",
+          "unconfirmedTitle": "未確定の原価があります",
+          "unconfirmed": "{count, plural, other {#件の品目}}に未確定の原価があります。今入力した原価は今月に計上され、{date}は変わりません。",
+          "lines": "{count, plural, other {#品目}}",
+          "inTransit": "輸送中: {amount}",
+          "download": "CSVをダウンロード",
+          "none": "{date}時点の在庫評価額はありません。",
+          "notKnown": "不明",
+          "total": "合計評価額"
         }
       },
       "costQuality": {
