@@ -89,9 +89,9 @@ export function newTransferReference() {
   return `T-${[...bytes].map(byte => REFERENCE_ALPHABET[byte % REFERENCE_ALPHABET.length]).join('')}`;
 }
 
-/** The stay's verified contact as a one-way key: email when present, else the phone digits. */
+/** The stay's verified contact as a one-way key: email when present, else the phone digits; a guest who left neither is only this stay. */
 export async function transferSubject(booking: Doc<'bookings'>) {
-  return await transferSubjectOf({ email: booking.guestEmailNormalized, phoneDigits: booking.guestPhoneDigits });
+  return await transferSubjectOf({ email: booking.guestEmailNormalized, phoneDigits: booking.guestPhoneDigits || booking._id });
 }
 
 /** W1b-2: the same one-way key for any payer contact (an order's customer), so one guest has one transfer waiting across stays and bills. */

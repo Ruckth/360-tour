@@ -62,7 +62,7 @@ export const createBooking = adminMutation({
 		const { bookingId } = await createBookingRecord(
 			ctx,
 			{ ...args, source: 'admin', actor: admin.email, guestEmailsOff: !notify, archivedVillaReason: archived ? cleanReason(archived, 'Reason') : undefined },
-			{ allowPastCheckIn: true, allowArchivedProperty: Boolean(archived), staffCapacity: true, exactGuestLink: onlyToday(ctx.operationsAccess) }
+			{ allowPastCheckIn: true, allowArchivedProperty: Boolean(archived), staffCapacity: true, phoneOptional: true, exactGuestLink: onlyToday(ctx.operationsAccess) }
 		);
 		await ctx.db.patch(bookingId, { confirmationCode: demoCode('CONF', bookingId as string) });
 		let booking = (await ctx.db.get(bookingId))!;

@@ -128,6 +128,19 @@ describe("new booking", () => {
     expect(mutations.createBooking).toHaveBeenLastCalledWith(expect.objectContaining({ notifyGuest: true }));
   });
 
+  it("saves a guest who left no phone, and refuses half a number", async () => {
+    await render(createElement(NewBookingDialog, props({ propertyId: "p1", checkIn: "2026-11-20", checkOut: "2026-11-22" })));
+    await type("nb-name", "Walk-in");
+    expect(button("Create booking")?.disabled).toBe(false);
+    await submit();
+    expect(mutations.createBooking).toHaveBeenLastCalledWith(expect.objectContaining({ guestName: "Walk-in", guestPhone: "" }));
+    mutations.createBooking.mockClear();
+    await type("nb-phone", "+668");
+    await submit();
+    expect(mutations.createBooking).not.toHaveBeenCalled();
+    expect(alertText()).toContain("complete phone number");
+  });
+
   it("emails the guest about a future stay by default, and says so", async () => {
     await render(createElement(NewBookingDialog, props({ propertyId: "p1", checkIn: "2026-11-20", checkOut: "2026-11-22" })));
     await fillGuest();
