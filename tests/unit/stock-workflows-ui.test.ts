@@ -565,6 +565,10 @@ describe("Stock UI components and workflow regressions", () => {
     expect(document.body.textContent).toContain("3 × Bottle (1,500 ml)");
     expect(document.body.textContent).toContain("฿450 per Bottle");
     expect(document.body.textContent).toContain("฿1,350");
+    // Paper carries the order alone: everything that isn't it, or around it, leaves the print layout.
+    const paper = document.querySelector("article.purchase-order")!;
+    expect(paper.textContent).toContain("3 × Bottle (1,500 ml)");
+    expect([...document.querySelectorAll("style")].map((style) => style.textContent).join()).toContain("body *:not(:has(.purchase-order)):not(.purchase-order):not(.purchase-order *) { display: none !important; }");
   });
 
   it("combines accepted packs and loose units before checking due and posting a receipt", async () => {
