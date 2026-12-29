@@ -683,6 +683,12 @@
       "none": "您预订时未设定取消条款。付款前请咨询我们的团队。",
       "unavailable": "此预订保存的取消条款无法在此显示。请咨询我们的团队。",
       "noPolicySet": "此预订未设定取消政策。"
+    },
+    "payBy": "支持{methods}支付",
+    "payWith": {
+      "card": "银行卡",
+      "promptpay": "泰国二维码（PromptPay）",
+      "transfer": "银行转账"
     }
   },
   "ServiceCatalog": {

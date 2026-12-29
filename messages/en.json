@@ -683,6 +683,12 @@
       "none": "No cancellation terms were set when you booked. Please ask our team before you pay.",
       "unavailable": "The cancellation terms saved with this booking can’t be shown here. Please ask our team.",
       "noPolicySet": "No cancellation policy was set for this booking."
+    },
+    "payBy": "Pay by {methods}",
+    "payWith": {
+      "card": "card",
+      "promptpay": "Thai QR (PromptPay)",
+      "transfer": "bank transfer"
     }
   },
   "ServiceCatalog": {

@@ -382,6 +382,7 @@ export const setupChecklist = adminQuery({
 			channelsReplied[channel] = await replied(channel);
 		}
 		const { guest, planning } = aiOverview();
+		const row = await getSiteSettingsRow(ctx);
 		return {
 			/** Why the AI cannot answer guests, or their planning questions; null when it can. */
 			aiProblem: guest.problem ?? planning?.problem ?? null,
@@ -390,7 +391,9 @@ export const setupChecklist = adminQuery({
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),
 			villaReady: active.some((p) => p.images.length > 0 && p.pricePerNight > 0),
 			icalSynced: sources.some((s) => s.lastSyncedAt !== undefined && !s.lastSyncError),
-			profileSaved: (await getSiteSettingsRow(ctx)) !== null,
+			profileSaved: row !== null,
+			ownCancellationPolicy: hasOwnCancellationPolicy(mergeSiteSettings(row).cancellationPolicy),
+			reviewsLink: Boolean(row?.googleReviews?.readUrl),
 			channelsReplied,
       channelConfig: Object.fromEntries((['line','facebook','instagram','whatsapp'] as const).map(channel => {
         const prefix = channel.toUpperCase();

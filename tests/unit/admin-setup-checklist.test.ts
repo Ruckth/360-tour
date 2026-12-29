@@ -15,6 +15,7 @@ import { hotelPanel } from "@/components/admin/admin-routes";
 const allDone = {
   profileSaved: true, villaReady: true, aiProblem: null, email: true, stripe: true, messagingImageSecret: true, icalSynced: true,
   channelsReplied: { line: true, facebook: true, instagram: true, whatsapp: true },
+  ownCancellationPolicy: true, reviewsLink: true, paymentMethods: ["card"],
 };
 
 let root: Root;
@@ -42,9 +43,17 @@ describe("setup checklist", () => {
     expect(rows[0]).toContain("An OTA calendar synced");
     const completed = host.querySelector<HTMLDetailsElement>('[data-testid="setup-checklist-completed"]')!;
     expect(completed.open).toBe(false);
-    expect(completed.querySelector("summary")?.textContent).toBe("Completed (11)");
+    expect(completed.querySelector("summary")?.textContent).toBe("Completed (14)");
     // Diagnostics in completed rows stay reachable inside the fold-out.
     expect(completed.textContent).toContain("Send test email");
+  });
+
+  it("lists the guest facts that are still to fill in, each with where to fill it (314)", async () => {
+    facts.value = { ...allDone, ownCancellationPolicy: false, reviewsLink: false, paymentMethods: [] };
+    await render();
+    expect(visibleRows()).toHaveLength(3);
+    expect(host.querySelector('a[href="/admin/settings?tab=guestPayments"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/admin/settings?tab=website"]')).not.toBeNull();
   });
 
   it("links the OTA calendar step straight to the hotel's OTA calendars panel (N04)", async () => {
@@ -59,7 +68,7 @@ describe("setup checklist", () => {
   it("lists every step once setup is complete, with no Completed fold-out", async () => {
     facts.value = allDone;
     await render();
-    expect(visibleRows()).toHaveLength(12);
+    expect(visibleRows()).toHaveLength(15);
     expect(host.querySelector('[data-testid="setup-checklist-completed"]')).toBeNull();
   });
 });

@@ -683,6 +683,12 @@
       "none": "Bei deiner Buchung waren keine Stornierungsbedingungen festgelegt. Bitte frag vor der Zahlung unser Team.",
       "unavailable": "Die mit dieser Buchung gespeicherten Stornierungsbedingungen können hier nicht angezeigt werden. Bitte frag unser Team.",
       "noPolicySet": "Für diese Buchung wurden keine Stornierungsbedingungen festgelegt."
+    },
+    "payBy": "Bezahlen per {methods}",
+    "payWith": {
+      "card": "Karte",
+      "promptpay": "Thai-QR (PromptPay)",
+      "transfer": "Banküberweisung"
     }
   },
   "ServiceCatalog": {

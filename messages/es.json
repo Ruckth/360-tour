@@ -683,6 +683,12 @@
       "none": "No había condiciones de cancelación cuando reservaste. Consulta a nuestro equipo antes de pagar.",
       "unavailable": "Las condiciones de cancelación guardadas con esta reserva no se pueden mostrar aquí. Consulta a nuestro equipo.",
       "noPolicySet": "No se estableció ninguna política de cancelación para esta reserva."
+    },
+    "payBy": "Paga con {methods}",
+    "payWith": {
+      "card": "tarjeta",
+      "promptpay": "QR tailandés (PromptPay)",
+      "transfer": "transferencia bancaria"
     }
   },
   "ServiceCatalog": {

@@ -5,7 +5,7 @@ import { ChatContextProvider, useChatPageContext } from "@/components/chat/ChatC
 import { SiteFooter } from "@/components/global/SiteFooter";
 import { SiteHeader } from "@/components/global/SiteHeader";
 import { ResortContactProvider, useResortContact } from "@/components/global/ResortContact";
-import type { ContactSettings } from "@/lib/contact/resort-contact";
+import type { ContactFacts } from "@/lib/server/contact-facts";
 import { stripLocalePrefix } from "@/i18n/routing";
 import { usesFloatingChatOnMobile } from "@/lib/chat/navigation";
 import { loadAIChatWidget, preloadAIChatWidget } from "@/lib/chat/preload";
@@ -153,7 +153,7 @@ function IntentionalChatWidget() {
  * Header, footer and chat launcher for public guest and auth pages.
  * Lazy-loaded from `__root.tsx` so admin and display routes never pull guest chrome into their entry chunk.
  */
-export function PublicSiteShell({ children, contact }: { children: ReactNode; contact?: ContactSettings | null }) {
+export function PublicSiteShell({ children, contact }: { children: ReactNode; contact?: ContactFacts | null }) {
   const pathname = usePathname();
   const normalizedPath = stripLocalePrefix(pathname);
   useEffect(() => rememberPageLocale(pathname), [pathname]);

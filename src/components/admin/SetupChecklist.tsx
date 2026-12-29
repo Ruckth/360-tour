@@ -32,6 +32,7 @@ const CONVEX_SITE =
 /** Setup items computed from existing data: Convex env and records, plus the website's channel env vars. */
 function useSetupChecklist(): { items: Item[]; loading: boolean } {
   const facts = useQuery(api.settings.settings.setupChecklist, {});
+  const switches = useQuery(api.settings.guestPayments.publicSwitches, {});
   const config = useChannelConfig();
   if (!facts) return { items: [], loading: true };
 
@@ -74,6 +75,31 @@ function useSetupChecklist(): { items: Item[]; loading: boolean } {
       detail: "Save your business name, contact details and check-in times.",
       href: "/admin/settings",
       linkLabel: "Business",
+    },
+    // The facts guests read under Book and on villa pages.
+    {
+      id: "cancellation",
+      label: "Your own cancellation policy",
+      done: facts.ownCancellationPolicy,
+      detail: "Guests see no cancellation rule under Book until you write yours.",
+      href: "/admin/settings",
+      linkLabel: "Business",
+    },
+    {
+      id: "pay",
+      label: "A way to pay switched on",
+      done: Boolean(switches?.paymentMethods?.length),
+      detail: "Guests see no way to pay under Book until card, Thai QR or bank transfer is on.",
+      href: "/admin/settings?tab=guestPayments",
+      linkLabel: "Guest payments",
+    },
+    {
+      id: "reviews",
+      label: "Google reviews link saved",
+      done: facts.reviewsLink,
+      detail: "Paste your listing’s link. Guests see it once you switch it on.",
+      href: "/admin/settings?tab=website",
+      linkLabel: "Website",
     },
     {
       id: "villa",

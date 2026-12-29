@@ -683,6 +683,12 @@
       "none": "Al momento della prenotazione non erano previste condizioni di cancellazione. Chiedi al nostro team prima di pagare.",
       "unavailable": "Le condizioni di cancellazione salvate con questa prenotazione non possono essere mostrate qui. Chiedi al nostro team.",
       "noPolicySet": "Per questa prenotazione non sono state stabilite condizioni di cancellazione."
+    },
+    "payBy": "Paga con {methods}",
+    "payWith": {
+      "card": "carta",
+      "promptpay": "QR thailandese (PromptPay)",
+      "transfer": "bonifico bancario"
     }
   },
   "ServiceCatalog": {

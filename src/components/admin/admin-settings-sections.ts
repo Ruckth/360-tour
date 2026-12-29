@@ -55,7 +55,7 @@ export const SECTIONS: Record<
   },
   business: {
     title: "Business profile",
-    description: "Resort profile used by the AI concierge, guest emails and the admin.",
+    description: "Resort profile used by the website, the AI concierge, guest emails and the admin.",
     fields: () => [
       { name: "businessName", label: "Business name", required: true },
       { name: "tagline", label: "Tagline" },
@@ -73,7 +73,7 @@ export const SECTIONS: Record<
         name: "cancellationPolicy",
         label: "Cancellation policy",
         type: "textarea",
-        hint: "The AI concierge quotes this to guests. Leave blank to not mention a policy.",
+        hint: "Guests read this on the website and hear it from the AI concierge. Leave blank to not mention a policy.",
         wide: true,
       },
     ],
