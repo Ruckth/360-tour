@@ -169,7 +169,13 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       const pop = popover(page, "Anna Schmidt");
       await expect(pop.getByRole("button")).toHaveText(["Take payment ฿27,500", "Book spa", "Details", ""]);
       await pop.getByRole("button", { name: "More stay actions" }).click();
-      await expect(page.getByRole("menu", { name: "More stay actions" }).getByRole("menuitem")).toHaveText(["Record payment…", "Copy reference", "Cancel stay"]);
+      await expect(page.getByRole("menu", { name: "More stay actions" }).getByRole("menuitem")).toHaveText(["Record payment…", "Copy reference"]);
+      // Anna is in the villa: she can leave early, never be cancelled. A guest still to come can.
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await chip(page, "Maya Lin").click();
+      await popover(page, "Maya Lin").getByRole("button", { name: "More stay actions" }).click();
+      await expect(page.getByRole("menuitem", { name: "Cancel stay" })).toBeVisible();
     });
 
     test("already paid from the calendar: 4 taps, its own dialog, same revision and one attempt key", async ({ page }) => {
@@ -206,7 +212,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(dialog).toBeVisible();
       const keepPayment = dialog.getByRole("radio", { name: "Keep the payment" });
       await expect(keepPayment).toBeChecked();
-      await expect(dialog.locator('[aria-labelledby="cancel-money"]')).toHaveAttribute("data-tone", "strong");
+      await expect(dialog.getByRole("radiogroup", { name: "What happens to the payment" })).toHaveAttribute("data-tone", "strong");
       await expect(dialog.getByRole("button", { name: "Keep stay" })).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel stay" }).click();
       await expect(dialog).toHaveCount(0);
@@ -219,7 +225,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       const today = page.getByRole("region", { name: "Today" });
       await expect(today.getByRole("button", { name: /Arriving/ })).toContainText("2");
       await expect(today.getByRole("button", { name: /Leaving/ })).toContainText("1");
-      await expect(today.getByRole("button", { name: /In house/ })).toContainText("1");
+      await expect(today.getByRole("button", { name: /In house/ })).toContainText("2");
       await expect(today.getByRole("button", { name: /Balance due/ })).toContainText("฿47,000");
       await t.tap(today.getByRole("button", { name: /Arriving/ }), "Arriving");
       const list = today.getByRole("list", { name: "Arriving" });

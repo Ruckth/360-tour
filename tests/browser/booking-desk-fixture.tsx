@@ -50,6 +50,7 @@ import "@/app.css";
  *   new-booking-heard-from  New booking with a guest typed and "Phone" picked
  *   stay-heard-from         Ken Tanaka's phone booking: Source with the Heard from chips, nothing picked
  *   stay-heard-from-set     Maya Lin's desk booking: Source reads "Heard from LINE" with Change
+ *   cancel                  Maya paid part cash, part card and has two massages; Noah Weber never came; Ken's massage is paid with a package
  *   stay-tracked-link       Lena Fischer's web booking from a tracked link: the link and Campaign results, no chips
  */
 const params = new URLSearchParams(location.search);
@@ -95,7 +96,7 @@ type Stay = {
   _id: Id<"bookings">; propertyId: Id<"properties">; guestName: string; guestPhone: string; guestEmail?: string;
   checkIn: string; checkOut: string; guests: number; total: number; status: "pending" | "confirmed" | "cancelled" | "completed";
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
-  heardFrom?: HeardFrom; attribution?: MarketingAttribution; heldUntil?: number;
+  heardFrom?: HeardFrom; attribution?: MarketingAttribution; heldUntil?: number; stayStatus?: "checked_in"; stillComingOn?: string;
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
   _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
@@ -106,10 +107,10 @@ const desk = {
   stays: [
     // Same ids as the checkout fixture backend: Anna's stay and its Hot stone appointment.
     // ?layout: a long guest name beside the stay's balance in the hotel list (agenda).
-    stay(1, { propertyId: properties[0]._id, guestName: layoutMode ? LONG.name : "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com", checkIn: day(-3), checkOut: today, guests: 2, total: 3600000, status: "confirmed", confirmationCode: "CONF-2026-A1B2C3", paid: [deposit("pay-anna", 10000, "stripe", 20)] }),
+    stay(1, { propertyId: properties[0]._id, guestName: layoutMode ? LONG.name : "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com", checkIn: day(-3), checkOut: today, guests: 2, total: 3600000, status: "confirmed", stayStatus: "checked_in", confirmationCode: "CONF-2026-A1B2C3", paid: [deposit("pay-anna", 10000, "stripe", 20)] }),
     stay(3, { propertyId: properties[1]._id, guestName: "Maya Lin", guestPhone: "+66 81 234 5678", guestEmail: "maya@example.com", checkIn: today, checkOut: day(3), guests: 2, total: 2550000, status: "confirmed", confirmationCode: "CONF-2026-MAYA", paid: [deposit("pay-maya", 17000, "card", 10)] }),
     stay(4, { propertyId: properties[2]._id, guestName: "Ken Tanaka", guestPhone: "+81 90 1111 2222", checkIn: today, checkOut: day(2), guests: 1, total: 980000, status: "confirmed", confirmationCode: "CONF-2026-KEN" }),
-    stay(5, { propertyId: properties[3]._id, guestName: "Lena Fischer", guestPhone: "+49 170 555 0101", guestEmail: "lena@example.com", checkIn: day(-1), checkOut: day(2), guests: 3, total: 2550000, status: "confirmed", confirmationCode: "CONF-2026-LENA", paid: [deposit("pay-lena", 25500, "transfer", 5)] }),
+    stay(5, { propertyId: properties[3]._id, guestName: "Lena Fischer", guestPhone: "+49 170 555 0101", guestEmail: "lena@example.com", checkIn: day(-1), checkOut: day(2), guests: 3, total: 2550000, status: "confirmed", stayStatus: "checked_in", confirmationCode: "CONF-2026-LENA", paid: [deposit("pay-lena", 25500, "transfer", 5)] }),
     stay(6, { propertyId: properties[2]._id, guestName: "Somchai Prasert", guestPhone: "+66 81 555 0101", checkIn: day(4), checkOut: day(6), guests: 2, total: 980000, status: "pending", confirmationCode: "CONF-2026-SOM" }),
   ],
   appointments: [] as Doc<"appointments">[],
@@ -125,6 +126,11 @@ if (scenario) {
   Object.assign(maya, { source: "admin", heardFrom: "line" });
   const link = { linkId: "fxlinkigbio" as Id<"marketingLinks">, campaignId: "fxcampsongkran" as Id<"marketingCampaigns">, slug: "ig-bio", campaignName: "Songkran 2027", source: "instagram", medium: "social", entry: "link" as const, placement: "Instagram bio", touchedAt: now - 6 * DAY_MS };
   lena.attribution = { model: "last_touch_30d@1", evidence: "tracked", last: link, first: link, capturedAt: now - 5 * DAY_MS };
+}
+
+if (scenario === "cancel") {
+  desk.stays[1].payments = [deposit("pay-maya-cash", 10000, "cash", 10), deposit("pay-maya-card", 7000, "card", 3)];
+  desk.stays.push(stay(7, { propertyId: properties[0]._id, guestName: "Noah Weber", guestPhone: "+49 160 555 0102", checkIn: day(-1), checkOut: day(3), guests: 2, total: 4800000, status: "confirmed", confirmationCode: "CONF-2026-NOAH", paid: [deposit("pay-noah", 12000, "transfer", 8)] }));
 }
 
 const paidOf = (s: Stay) => s.payments.reduce((sum, p) => sum + p.amount, 0);
@@ -147,6 +153,7 @@ const toAdmin = (s: Stay): AdminBooking => ({
   promotion: undefined, currency: "THB", status: s.status, paymentStatus: paymentStatus(s), paymentMethod: undefined,
   amountPaid: paidOf(s), amountRefunded: 0, source: s.source, chatSessionId: undefined,
   confirmationCode: s.confirmationCode, createdAt: now - 30 * DAY_MS, revision: s.revision,
+  stayStatus: s.stayStatus, stillComingOn: s.stillComingOn,
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
@@ -164,7 +171,7 @@ const financials = (s: Stay) => ({
   legacyManual: { cancellable: false, reason: "No legacy payment." },
   payments: s.payments.map((p) => ({
     _id: p._id, amount: p.amount, currency: "THB", origin: p.origin, method: p.method, status: "recorded", effectiveAt: p.effectiveAt,
-    recordedAt: p.effectiveAt, recordedBy: EMAIL, refunded: 0, refundable: 0, order: null,
+    recordedAt: p.effectiveAt, recordedBy: EMAIL, refunded: 0, refundable: p.amount, order: null,
     amendBlocker: p.origin === "online" ? "Online payments stay as the provider recorded them." : null, cancelBlocker: p.origin === "online" ? "Online" : null,
   })),
 });
@@ -201,6 +208,11 @@ function addAppointment(fields: { _id?: Id<"appointments">; serviceId: Id<"servi
 }
 addAppointment({ _id: fid("appt", 1) as Id<"appointments">, serviceId: services[2]._id, staffId: staff[2]._id, start: at(today, "16:00"), guestName: "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com", bookingId: desk.stays[0]._id, code: "SVC-0001" });
 addAppointment({ serviceId: services[0]._id, staffId: staff[0]._id, start: now - 10 * 60_000, guestName: layoutMode ? LONG.name : "Ken Tanaka", guestPhone: "+81 90 1111 2222", bookingId: desk.stays[2]._id, code: "SVC-0007" });
+
+if (scenario === "cancel") {
+  addAppointment({ serviceId: services[1]._id, staffId: staff[1]._id, start: at(day(1), "15:00"), guestName: "Maya Lin", guestPhone: "+66 81 234 5678", bookingId: desk.stays[1]._id, code: "SVC-0021" });
+  addAppointment({ serviceId: services[0]._id, staffId: staff[2]._id, start: at(day(2), "11:00"), guestName: "Maya Lin", guestPhone: "+66 81 234 5678", bookingId: desk.stays[1]._id, code: "SVC-0022" });
+}
 
 const appointmentMoney = (a: Doc<"appointments">) => {
   const net = a.paymentStatus === "paid" ? a.price : 0;
@@ -267,6 +279,7 @@ registerFixtureFunctions({
       appointments: desk.appointments.filter((a) => a.bookingId === bookingId).sort((a, b) => a.start - b.start).map((a) => ({
         _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, price: a.price,
         currency: a.currency, status: a.status, paymentStatus: a.paymentStatus, due: visitOwed(a, todayRange) ? a.price : 0, onOrder: null,
+        therapist: a.staffNameSnapshot ?? "", revision: a.revision ?? 0, stays: a.status === "booked" || a.status === "arrived" ? null : "over",
       })),
       spaDue: spaDue(find(bookingId)!), complete: true,
     }),
@@ -277,6 +290,11 @@ registerFixtureFunctions({
     },
     "bookings/admin:datesHeldUntil": () => null,
     "bookings/admin:quoteStayFinal": () => null,
+    "bookings/admin:quoteBookingEdit": ({ bookingId, checkIn, checkOut }: { bookingId: string; checkIn: string; checkOut: string }) => {
+      const s = find(bookingId)!;
+      const total = Math.round(s.total / nightsBetweenIso(s.checkIn, s.checkOut)) * nightsBetweenIso(checkIn, checkOut);
+      return { subtotal: total, discountAmount: 0, total, currency: "THB", promotion: null, couponRemoved: false, repriced: true };
+    },
     "bookings/admin:bookingFinancials": ({ bookingId }: { bookingId: string }) => {
       const s = find(bookingId);
       return s ? financials(s) : null;
@@ -329,7 +347,8 @@ registerFixtureFunctions({
     "services/admin:getAppointmentReference": () => null,
     "services/admin:getAppointmentFinancials": ({ appointmentId }: { appointmentId: string }) => {
       const a = desk.appointments.find((row) => row._id === appointmentId)!;
-      return { orders: [], payments: [], refunds: [], money: appointmentMoney(a), revision: a.revision ?? 0, legacyManualPayment: null, unitemised: 0 };
+      return { orders: [], payments: [], refunds: [], money: appointmentMoney(a), revision: a.revision ?? 0, legacyManualPayment: null, unitemised: 0,
+        session: scenario === "cancel" && a.guestName === "Ken Tanaka" ? { packageName: "Thai 5", total: 5, left: 3, orderId: "fxbill000002" } : null };
     },
     "pos/orders:appointmentFees": () => [],
   },
@@ -372,6 +391,13 @@ registerFixtureFunctions({
       const s = find(args.bookingId)!;
       fresh(s, args.expectedRevision);
       s.status = "cancelled";
+      return null;
+    },
+    "bookings/commands/updateBooking:stillComing": (args: { bookingId: string; expectedRevision: number }) => {
+      write("stillComing", args);
+      const s = find(args.bookingId)!;
+      fresh(s, args.expectedRevision);
+      s.stillComingOn = today;
       return null;
     },
     "bookings/commands/updateBooking:updateBooking": (args: { bookingId: string; action: "confirm" | "cancel"; expectedRevision: number }) => {

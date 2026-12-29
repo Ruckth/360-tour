@@ -13,7 +13,7 @@ const CAPTURE_SHOTS = process.env.CAPTURE_SCREENSHOTS === "1";
 const IPAD_LANDSCAPE = { width: 1180, height: 820 };
 
 async function captureShot(page: Page, name: string) {
-  if (CAPTURE_SHOTS) await page.screenshot({ path: `${SHOTS}/${name}` });
+  if (CAPTURE_SHOTS) await page.screenshot({ path: `${SHOTS}/${name}`, animations: "disabled" });
 }
 
 async function open(page: Page, query = "") {
@@ -70,6 +70,44 @@ test.describe("Return items", () => {
     expect(payouts).toMatchObject([{ amount: 479300, method: "card", reference: "APPR 81723" }]);
     expect(await page.evaluate(() => window.returnsFixture.stock())).toBe(2);
     await captureShot(page, "manager-completed-1180.png");
+  });
+
+  test("a bill paid cash and card goes back both ways, and the part not given yet is in Refunds to pay", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "?variant=split");
+    await page.getByRole("button", { name: "Return items · Gold Wellness" }).click();
+    const panel = sheet(page);
+    await panel.getByRole("button", { name: "Sellable · back to stock" }).click();
+    await panel.getByRole("button", { name: "Package cancelled" }).click();
+    await expect(panel.getByTestId("paid-bar")).toContainText("Goes back ฿4,793");
+    await expect(panel.locator("[data-return-destinations]")).toHaveText("฿3,900 to Card฿893 to Cash");
+    await panel.getByRole("button", { name: "Change how it goes back" }).click();
+    await panel.getByRole("textbox", { name: "Amount 1 (THB)" }).fill("3000");
+    await expect(panel.getByText("฿900 is still to place.")).toBeVisible();
+    await expect(panel.locator("[data-return-submit]")).toBeDisabled();
+    await panel.getByRole("textbox", { name: "Amount 2 (THB)" }).fill("1793");
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await captureShot(page, "split-changed-390.png");
+    await panel.getByRole("button", { name: "As it was paid" }).click();
+    await captureShot(page, "split-as-paid-390.png");
+    await panel.getByRole("button", { name: "Authorize ฿3,900 to Card · ฿893 to Cash" }).click();
+    await expect(panel.locator("[data-return-instruction]")).toContainText("Refund ฿3,900 on the card terminal");
+    await panel.getByRole("button", { name: "Money given back · Record" }).click();
+    // The cash part: nobody was told to give it yet, so it can still go another way.
+    await panel.getByRole("button", { name: "Use another method" }).click();
+    await panel.getByRole("button", { name: "Transfer", exact: true }).click();
+    await captureShot(page, "owed-other-method-390.png");
+    await panel.getByRole("button", { name: "Give ฿893 back by Transfer instead" }).click();
+    await expect(panel.getByRole("button", { name: "Refund ฿893 to Transfer" })).toBeVisible();
+
+    await page.goto("/tests/browser/returns-desk.html?page=refunds");
+    await page.getByRole("button", { name: "Refunds to pay: 1 · ฿893" }).click();
+    const list = page.getByRole("dialog", { name: "Refunds to pay" });
+    await expect(list.getByRole("button", { name: /฿893 Transfer/ })).toBeVisible();
+    await captureShot(page, "refunds-to-pay-390.png");
+    await list.getByRole("button", { name: /฿893 Transfer/ }).click();
+    await expect(sheet(page).getByRole("button", { name: "Refund ฿893 to Transfer" })).toBeVisible();
+    await captureShot(page, "refunds-to-pay-open-390.png");
   });
 
   test("a cashier asks a manager, the manager approves in Approvals, and the cashier gives the money back", async ({ page, browser }, info) => {

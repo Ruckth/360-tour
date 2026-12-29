@@ -9,6 +9,7 @@ import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
 import type { OrderId } from "@/components/checkout/types";
+import { RefundsToPay } from "@/components/checkout/RefundsToPay";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { deviceKey, rememberTill } from "@/components/checkout/pay-desk";
 import "@/app.css";
@@ -89,6 +90,8 @@ async function write<T>(name: string, args: unknown): Promise<T> {
 
 // This device opened Checkout before, so it is a till already.
 const settingsPage = params.get("page") === "settings";
+// page=refunds: what Checkout shows above a new sale.
+const refundsPage = params.get("page") === "refunds";
 rememberTill((await call<{ tillId: Id<"tills"> }>("mutation", [role, "commerce/tills:acknowledge", { deviceKey: deviceKey() }])).tillId);
 // Checkout's reads (the receipt, approvals, returns, this till) come from the same database; the business is named here.
 registerFixtureBackend({ handles: (name) => name.startsWith("pos/") || /^commerce\/(settings|tills):/.test(name), read, write });
@@ -123,7 +126,7 @@ function Harness() {
             <CheckoutStaffControls />
           </header>
           <div className="flex min-h-0 flex-1 overflow-y-auto">
-            {settingsPage ? null : <ReceiptView orderId={orderId} onNewSale={() => {}} onOpenOrder={setOpen} />}
+            {refundsPage ? <div><RefundsToPay onClose={() => {}} /></div> : settingsPage ? null : <ReceiptView orderId={orderId} onNewSale={() => {}} onOpenOrder={setOpen} />}
           </div>
         </div>
       </>

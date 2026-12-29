@@ -134,7 +134,7 @@ for (const width of [390, 768, 1280]) {
       await shot(page, "refund");
       await refund.getByLabel(/Refund amount/).fill("500");
       // What is given back and what stays; never "No change" beside a price.
-      await expect(refund).toContainText("Given back");
+      await expect(refund).toContainText("Goes back ฿500");
       await expect(refund).not.toContainText("No change");
       await refund.getByRole("button", { name: "Not happy" }).click();
       await refund.getByRole("button", { name: /^Record refund/ }).click();
