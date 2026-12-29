@@ -1176,7 +1176,7 @@
           "shelfHint": "请把 {code} 放在货架最前面。收银台接下来会先卖这一批。"
         },
         "receiving": {
-          "expiresSoon": "此批次将在 {count, plural, other {# 天}}后过期。请核对包装盒上的日期。如果无误，仍可收货。",
+          "expiresSoon": "此批次{count, plural, =0 {今天过期} other {将在 # 天后过期}}。请核对包装盒上的日期。如果无误，仍可收货。",
           "alreadyExpired": "此批次已经过期。请核对包装盒上的日期。"
         },
         "off": {

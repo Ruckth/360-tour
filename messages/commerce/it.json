@@ -1176,7 +1176,7 @@
           "shelfHint": "Metti {code} davanti sullo scaffale. La cassa lo venderà per primo."
         },
         "receiving": {
-          "expiresSoon": "Questo lotto scade tra {count, plural, one {# giorno} other {# giorni}}. Controlla la data sulla confezione. Se è corretta, puoi riceverlo comunque.",
+          "expiresSoon": "Questo lotto scade {count, plural, =0 {oggi} one {tra # giorno} other {tra # giorni}}. Controlla la data sulla confezione. Se è corretta, puoi riceverlo comunque.",
           "alreadyExpired": "Questo lotto è già scaduto. Controlla la data sulla confezione."
         },
         "off": {

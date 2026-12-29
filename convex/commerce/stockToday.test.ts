@@ -89,9 +89,9 @@ it.each([0, 1, 9, 12])('counts %i expired lots as the review does', async count 
     const lotId = await ctx.db.insert('stockLots', { variantId: f.robe, code: `L-${expiresAt}-${index}`, expiresAt, receivedAt: 1 });
     await ctx.db.insert('stockLotBalances', { branchId: f.branchId, variantId: f.robe, lotId, expiresAt, onHand: inStock ? 1 : 0, inStock, revision: 1 });
   };
-  await f.times(count, lot(Date.now() - 1000));
+  await f.times(count, lot(Date.now() - DAY));
   await f.times(2, lot(Date.now() + DAY));
-  await f.times(2, lot(Date.now() - 2000, false));
+  await f.times(2, lot(Date.now() - DAY - 1000, false));
   expect((await f.boss.query(api.commerce.stockLots.expiredLotsReview, { branchId: f.branchId })).lots).toHaveLength(count);
   expect((await f.see()).expiredLots).toEqual(shown(count));
 });

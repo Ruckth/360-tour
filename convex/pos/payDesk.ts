@@ -7,7 +7,7 @@ import { allocateStockLots, readDefaultBranch, readSellMode, readStockAvailabili
 import { readBudget } from '../lib/readBudget';
 import { COMMERCE_LIMITS } from '../shared/commerce';
 import { CHECKOUT_STOCK_HOLD_MS } from '../shared/commerce/caps';
-import { stockSellMode } from '../shared/commerce/stock';
+import { lotExpired, lotExpiredFrom, stockSellMode } from '../shared/commerce/stock';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { paymentCreditBranch } from './private/creditSpend';
 import { orderLines } from './private/orderLines';
@@ -85,7 +85,10 @@ function reasonFor(reason: StockRefusalReason, quantity: number, stock: Availabi
 /** The first moment after `now` when this item's answer can change: a lot or hold expiring, or a lot crossing the hold's edge. */
 function nextChange(stock: Availability, now: number, charge: boolean) {
   const times = [
-    ...stock.lots.flatMap(lot => charge ? [lot.expiresAt, lot.expiresAt - CHECKOUT_STOCK_HOLD_MS] : [lot.expiresAt]),
+    ...stock.lots.flatMap(lot => {
+      const from = lotExpiredFrom(lot.expiresAt);
+      return charge ? [from, from - CHECKOUT_STOCK_HOLD_MS] : [from];
+    }),
     ...stock.holds.map(hold => hold.expiresAt),
     ...(stock.reservationExpiresAt !== undefined ? [stock.reservationExpiresAt] : []),
   ].filter(time => time > now);
@@ -155,7 +158,7 @@ export const stockLines = staffQuery({
       const badPacking = from.some(line => packing.invalid.includes(line.lineId));
       const reason = badPacking ? 'packing' as const : decided.refusal && reasonFor(decided.refusal.reason, quantity, stock);
       const survivesHold = stockHoldUntil !== undefined && tracking && !reservationId
-        ? stock.lots.filter(lot => lot.expiresAt > stockHoldUntil).reduce((sum, lot) => sum + lot.available, 0)
+        ? stock.lots.filter(lot => !lotExpired(lot.expiresAt, stockHoldUntil)).reduce((sum, lot) => sum + lot.available, 0)
         : Infinity;
       const limit = Math.max(0, Math.min(sellable, unassigned === null ? Infinity : unassigned - held, survivesHold));
       const heldUntil = reason === 'till' ? Math.min(...stock.holds.map(hold => hold.expiresAt)) : undefined;

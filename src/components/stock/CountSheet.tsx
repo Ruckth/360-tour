@@ -41,6 +41,7 @@ import { useScanParticipant } from "./scan/scan-run";
 import { useScanTarget, type ScanDoubt, type ScanRead } from "./scan/use-scan-target";
 import { nearby, SendForReviewSheet, useWarmOnTouch } from "./lazy-sheets";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
+import { lotExpired } from "convex/shared/commerce/stock";
 
 type Filter = "all" | "pending" | "counted" | "different" | "recount";
 type Variant = Id<"productVariants">;
@@ -514,7 +515,7 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, onNext }:
   const tags = fresh ? <StatusBadge tone="warning" label={t("sheet.newStockTag")} /> : null;
   if (item.lots) {
     const done = item.lines.filter((row) => autosave.hasCount(row)).length;
-    const expired = item.lines.filter((row) => (row.lotExpiresAt ?? Infinity) <= now).length;
+    const expired = item.lines.filter((row) => row.lotExpiresAt !== undefined && lotExpired(row.lotExpiresAt, now)).length;
     return (
       <li data-variant={item.variantId}>
         <button

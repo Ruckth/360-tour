@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { maxActiveReservations, readCountPause, readStockAvailability, type CountPause } from '../../commerce/model';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { paymentError, paymentGet, paymentRange, type PaymentCtx } from './paymentAttempt';
+import { lotExpired } from '../../shared/commerce/stock';
 
 /*
  * Payment's stock decision for one item, shared by payment (prepareCommercePayment) and the pay
@@ -113,14 +114,14 @@ export async function decideStock(ctx: PaymentCtx, input: {
     const valid = held
       ? held.length === lotAllocations.length && held.every(lot => packed?.get(lot.lotId) === lot.quantity)
       : lotAllocations.every(lot => availability.lots.some(position =>
-        position.lotId === lot.lotId && position.available >= lot.quantity && position.expiresAt > now));
+        position.lotId === lot.lotId && position.available >= lot.quantity && !lotExpired(position.expiresAt, now)));
     if (!valid) return refuse('packing_changed', 'packing', 'A selected packed lot is no longer available or differs from the order hold.');
   }
   if (protectedStock && (quantity > availability.sellable || availability.reservationQuantity !== undefined && availability.reservationQuantity !== quantity)) {
     return refuse('stock_unavailable', 'protected', `${variant.label} has insufficient sellable stock or its reserved quantity changed. Review the order.`);
   }
   if (stockHoldUntil !== undefined && availability.tracking && !availability.reservationId) {
-    const survivesHold = new Map(availability.lots.filter(lot => lot.expiresAt > stockHoldUntil).map(lot => [lot.lotId, lot.available]));
+    const survivesHold = new Map(availability.lots.filter(lot => !lotExpired(lot.expiresAt, stockHoldUntil)).map(lot => [lot.lotId, lot.available]));
     const covered = lotAllocations
       ? lotAllocations.every(lot => (survivesHold.get(lot.lotId) ?? 0) >= lot.quantity)
       : [...survivesHold.values()].reduce((sum, units) => sum + units, 0) >= quantity;

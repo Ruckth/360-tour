@@ -1176,7 +1176,7 @@
           "shelfHint": "Pon {code} al frente del estante. La caja lo venderá a continuación."
         },
         "receiving": {
-          "expiresSoon": "Este lote caduca en {count, plural, one {# día} other {# días}}. Revisa la fecha en la caja. Si es correcta, puedes recibirlo igualmente.",
+          "expiresSoon": "Este lote caduca {count, plural, =0 {hoy} one {en # día} other {en # días}}. Revisa la fecha en la caja. Si es correcta, puedes recibirlo igualmente.",
           "alreadyExpired": "Este lote ya ha caducado. Revisa la fecha en la caja."
         },
         "off": {

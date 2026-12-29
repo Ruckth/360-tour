@@ -7,6 +7,7 @@ import {
   type Allocation, type StockScope,
 } from './stockAvailability';
 import type { StockMovementInput } from './stockLedger';
+import { lotExpired, lotExpiredFrom } from '../../shared/commerce/stock';
 
 export function readLotMovement(ctx: QueryCtx, movementId: Id<'stockMovements'>) {
   return expansionRead(ctx, () => ctx.db.query('stockLotMovements').withIndex('by_movementId', q => q.eq('movementId', movementId)).unique());
@@ -50,8 +51,8 @@ async function receiptLot(ctx: MutationCtx, args: StockMovementInput, legacy = f
     // A lot first seen in a count or found on the shelf has no known arrival, so it never looks typed wrong.
     ...(lotArrivalKinds.has(args.kind) ? { receivedAt: args.createdAt ?? Date.now() } : {}),
   });
-  if (expiresAt > Date.now()) {
-    await ctx.scheduler.runAt(expiresAt, internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
+  if (!lotExpired(expiresAt, Date.now())) {
+    await ctx.scheduler.runAt(lotExpiredFrom(expiresAt), internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
   }
   return lotId;
 }
@@ -189,7 +190,7 @@ async function applyLots(
     if (args.delta < 0 && (!current || current.available < quantity && !args.reservationId)) {
       expansionError('INSUFFICIENT_STOCK', 'There are insufficient unheld units in the selected lot.');
     }
-    if (args.delta < 0 && !nonSellableMovement(args.kind) && (!current || current.expiresAt <= Date.now())) {
+    if (args.delta < 0 && !nonSellableMovement(args.kind) && (!current || lotExpired(current.expiresAt, Date.now()))) {
       expansionError('EXPIRED_STOCK', 'The selected lot has expired.');
     }
     const onHand = (current?.onHand ?? 0) + Math.sign(args.delta) * quantity;
@@ -309,7 +310,7 @@ export async function prepareStockExpansionMovement(ctx: MutationCtx, args: Stoc
 
 export async function invalidateLotExpiry(ctx: MutationCtx, lotId: Id<'stockLots'>) {
   const lot = await ctx.db.get(lotId);
-  if (!lot || lot.expiresAt > Date.now()) return;
+  if (!lot || !lotExpired(lot.expiresAt, Date.now())) return;
   const config = await readsTracking(ctx, lot.variantId);
   // Availability also checks current time. This write updates existing subscriptions at the deadline.
   if (config && (config.lastExpiryAt ?? 0) < lot.expiresAt) {

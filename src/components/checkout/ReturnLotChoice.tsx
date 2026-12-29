@@ -4,6 +4,7 @@ import { useNow } from "@/lib/staff-bookings";
 import type { ReturnLotOptions } from "./types";
 import { returnsCopy } from "./returns-desk-copy";
 import { automaticReturnLots, selectedReturnLots, type Choice } from "./returns-desk";
+import { lotExpired } from "convex/shared/commerce/stock";
 
 const { t, date } = returnsCopy;
 
@@ -17,7 +18,7 @@ export function ReturnLotChoice({ options, choice, disabled, onChange }: {
   const automatic = automaticReturnLots(options, choice.units);
   const selected = selectedReturnLots(options, choice);
   const total = selected.reduce((sum, lot) => sum + lot.quantity, 0);
-  const includesExpired = options.some(lot => lot.expiresAt <= now && selected.some(item => item.lotId === lot.lotId));
+  const includesExpired = options.some(lot => lotExpired(lot.expiresAt, now) && selected.some(item => item.lotId === lot.lotId));
   return (
     <fieldset className="grid gap-2 rounded-lg bg-muted/50 p-2" disabled={disabled}>
       <legend className="px-1 text-sm font-medium">{t("returns.returnLots")}</legend>

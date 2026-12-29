@@ -42,6 +42,7 @@ import { paymentLocked } from './private/orderPaymentClaim';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 import { flags } from '../lib/env';
 import { isSellerLine } from '../shared/staffPay/lines';
+import { lotExpired } from '../shared/commerce/stock';
 
 const RECEIPT_REFUNDS = 50;
 
@@ -695,7 +696,7 @@ async function packingOptions(ctx: QueryCtx, line: Doc<'orderLines'>, branchId: 
     if (!availability.tracking) return [variantId, null] as const;
     const [variant, lots] = await Promise.all([
       display ? readOrderProjection(ctx, () => ctx.db.get(variantId)) : null,
-      Promise.all(availability.lots.filter(lot => lot.available > 0 && lot.expiresAt > now).map(async lot => ({
+      Promise.all(availability.lots.filter(lot => lot.available > 0 && !lotExpired(lot.expiresAt, now)).map(async lot => ({
         lotId: lot.lotId, quantity: lot.available, code: display ? (await readOrderProjection(ctx, () => ctx.db.get(lot.lotId)))?.code ?? '' : '',
       }))),
     ]);

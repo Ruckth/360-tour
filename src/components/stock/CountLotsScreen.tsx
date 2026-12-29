@@ -20,6 +20,7 @@ import { CountNextBar } from "./CountNextBar";
 import { CountEntry } from "./CountSheetParts";
 import type { CountAutosave } from "./use-count-autosave";
 import { useOpeningGuard } from "./use-opening-guard";
+import { lotExpired } from "convex/shared/commerce/stock";
 
 /** A found lot shown at once, until the sheet's lines catch up with the new line. */
 function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants">, label: string, code: string, expiresAt: number): CountLine {
@@ -121,7 +122,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
           : all.length === 0 ? <p className="text-sm text-muted-foreground">{t("lots.none")}</p> : null}
         <ul className="divide-y divide-border rounded-lg border border-border">
           {all.map((line) => {
-            const expired = (line.lotExpiresAt ?? Infinity) <= now;
+            const expired = line.lotExpiresAt !== undefined && lotExpired(line.lotExpiresAt, now);
             const isFound = Boolean(line.foundLot && !line.lotId);
             const system = sheetSystemNumber(line, blind);
             // Units returned before lot tracking: no lot code and no date (the server sends none).
