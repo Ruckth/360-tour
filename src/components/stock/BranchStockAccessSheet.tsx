@@ -335,7 +335,7 @@ export function BranchStockAccessSheet({
         <>
           <SheetTitle>Branch stock access · {branchName}</SheetTitle>
           <SheetDescription>
-            Manage explicit stock grants and direct ordering/receiving policies for this branch.
+            Choose who can do which stock jobs here, and which checks orders and deliveries need.
           </SheetDescription>
         </>
       }

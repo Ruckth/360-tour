@@ -331,7 +331,7 @@ export function StockActivityView() {
                   ) : null
                 }
               >
-                {stalled ? t("notYet") : "No movements match these filters."}
+                {stalled ? t("notYet") : hasFilters ? "No movements match these filters." : "No stock movements yet."}
               </EmptyState>
             ) : (
               <>

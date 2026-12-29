@@ -157,9 +157,8 @@ describe("stock valuation view", () => {
     mock.queries.set(name(sv.overview), overview({ isOwner: false }));
     await render(createElement(StockValuationView));
     expect(text()).toContain("Ask your accountant which one your books use.");
-    expect(text()).toContain("Each sale or service uses the cost of the oldest stock on the shelf");
-    // Each help text names its method itself: no "FIFO." or "Weighted average." before it.
-    expect([...document.querySelectorAll("li")].map((item) => item.textContent?.split(".")[0])).toEqual(["First in, first out", "Weighted average"]);
+    // What each method means is said once, where it is chosen.
+    expect(text()).not.toContain("Each sale or service uses the cost of the oldest stock on the shelf");
     expect(text()).toContain("The owner starts it.");
     expect(button("Start valuation…")).toBeUndefined();
 
@@ -169,6 +168,7 @@ describe("stock valuation view", () => {
     expect(text()).toContain("You can't undo this");
     expect(text()).toContain("The method locks for the whole company. Changing it later needs Revenue Department approval.");
     expect(text()).toContain("Suggested if your company has never reported stock in its accounts.");
+    expect(text()).toContain("Each sale or service uses the cost of the oldest stock on the shelf");
     expect(button("FIFO (suggested)")!.getAttribute("data-state")).toBe("on");
     expect(button("FIFO (suggested)")!.className).toContain("min-h-11");
     const start = mutation(sv.start).mockResolvedValue({ method: "average", startedAt: started });

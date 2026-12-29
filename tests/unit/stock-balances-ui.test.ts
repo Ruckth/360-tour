@@ -548,6 +548,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       ),
     );
 
+    expect(document.body.textContent).toContain("Choose who can do which stock jobs here");
     const s1Req = document.querySelector<HTMLInputElement>('input[aria-label="Requester for one@example.com"]')!;
     const s1Buyer = document.querySelector<HTMLInputElement>('input[aria-label="Buyer for one@example.com"]')!;
     const s2Req = document.querySelector<HTMLInputElement>('input[aria-label="Requester for two@example.com"]')!;

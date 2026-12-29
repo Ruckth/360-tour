@@ -276,7 +276,9 @@ describe("Activity", () => {
 
   it("says it is looking, not that nothing was found, while a typed name has yet to be searched", async () => {
     await show([], true);
-    expect(text()).toContain("No movements match these filters.");
+    // Nothing is filtered yet, so it doesn't blame filters.
+    expect(text()).toContain("No stock movements yet.");
+    expect(text()).not.toContain("these filters");
     await click(button("Staff")!);
     await type(document.querySelector<HTMLInputElement>('input[aria-label="Staff name or email"]')!, "des");
     expect(text()).not.toContain("No movements match these filters.");

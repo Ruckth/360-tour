@@ -1,6 +1,6 @@
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
-import { costMethods, type CostMethod } from "convex/shared/commerce/stockCost";
+import type { CostMethod } from "convex/shared/commerce/stockCost";
 import { useTranslations } from "use-intl";
 import { useState, type FormEvent } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -26,10 +26,6 @@ export function ValuationNotStarted({ isOwner, settingsRevision, onStarted }: {
       <div className="grid gap-2 text-sm">
         <p>{t("intro")}</p>
         <p>{t("oneMethod")}</p>
-        <ul className="grid gap-1 text-muted-foreground">
-          {/* Each help text opens with its method's name, in the reader's language. */}
-          {costMethods.map((method) => <li key={method}>{t(`methodHelp.${method}`)}</li>)}
-        </ul>
       </div>
       {isOwner ? (
         <div>
@@ -101,6 +97,7 @@ function StartSheet({ settingsRevision, onClose, onStarted }: { settingsRevision
             <ToggleGroupItem value="fifo" className="min-h-11 text-sm">{t("start.fifoOption")}</ToggleGroupItem>
             <ToggleGroupItem value="average" className="min-h-11 text-sm">{t("methods.average")}</ToggleGroupItem>
           </ToggleGroup>
+          {/* Each help text opens with its method's name, in the reader's language. */}
           <p className="text-sm text-muted-foreground">{t(`methodHelp.${method}`)}</p>
           {method === "fifo" ? <p className="text-sm text-muted-foreground">{t("start.fifoSuggested")}</p> : null}
         </div>
