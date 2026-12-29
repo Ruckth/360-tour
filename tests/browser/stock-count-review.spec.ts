@@ -186,6 +186,24 @@ test.describe("a sent count on the real functions", () => {
   });
 });
 
+test.describe("approving a count made last month", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("asks which month it counts in, the counted one chosen, with 44 px rows", async ({ page }) => {
+    await open(page, "&dating=1");
+    await page.getByTestId("count-review-bar").getByRole("button", { name: "Approve and adjust stock" }).tap();
+    const sheet = page.getByRole("dialog");
+    const counted = sheet.getByRole("radio", { name: "November 2026, dated the day it was counted" });
+    await expect(counted).toBeChecked();
+    await expect(sheet).toContainText("1 item changed since it was counted and is dated today.");
+    for (const row of await sheet.locator("fieldset label").all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    expect(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
+    await readingTheSheet(sheet.getByRole("button", { name: "Approve and adjust stock" }));
+    await sheet.getByRole("button", { name: "Approve and adjust stock" }).tap();
+    await expect.poll(() => calls(page, "approveCount")).toEqual([expect.objectContaining({ dateAsCounted: true })]);
+  });
+});
+
 /* 100 changed lines on the app's own server functions, paged 25 at a time (stock-fixture.tsx), on a 390 px phone. */
 test.describe("a long review on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
