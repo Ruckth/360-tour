@@ -126,28 +126,21 @@ const MONTH_DAY_RANGE = new RegExp(
   String.raw`\b(${MONTH_PATTERN})\s+(\d{1,2})(?:,?\s+(\d{2,4}))?\s*${RANGE_SEPARATOR}\s*(${MONTH_PATTERN})\s+(\d{1,2})(?:,?\s+(\d{2,4}))?`,
   "iu",
 );
-const BOOKING_KEYWORDS = [
-  "book",
-  "booking",
-  "reserve",
-  "reservation",
-  "available",
-  "availability",
-  "check in",
-  "check-in",
-  "checkout",
-  "check out",
-  "dates",
-  "nights",
-  "จอง",
-  "ว่าง",
-  "เช็คอิน",
-  "เช็กอิน",
-  "เช็คเอาท์",
-  "เช็กเอาต์",
-  "วันที่",
-  "คืน",
-];
+/**
+ * Words that ask for a stay. English ones count only as whole words ("Facebook" is not one). "คืน" counts
+ * only as a number of nights: on its own it is also "refund" and "tonight". Check-in and check-out are
+ * not here: they are asked about far more often than booked by (CHECK_IN_ON below takes them with a date).
+ */
+const BOOKING_WORDS = /\b(?:book(?:ing|ed)?s?|reserv(?:e|ed|ation)s?|availab(?:le|ility)|dates|nights)\b|จอง|ว่าง|วันที่|\d\s*คืน(?!เงิน)/i;
+/** "Check in 30 October": the words name a stay only together with a date. */
+const CHECK_IN_ON = new RegExp(
+  String.raw`(?:check[ -]?(?:in|out)|เช็[คก](?:อิน|เอา))[^?？]{0,20}?(?:\b\d{1,2}\s*(?:${MONTH_PATTERN})|\b(?:${MONTH_PATTERN})\s*\d{1,2}|\d{4}-\d{2}-\d{2})`,
+  "iu",
+);
+/** Money back, cancelling and "what time": each has its own answer, in every language we speak. */
+const ASKS_ABOUT_RULES = /what time|กี่โมง|refund|money back|cancel|คืนเงิน|เงินคืน|ยกเลิก|rückerstatt|erstattet|storn|reembols|devuelv|devol|rembours|annul|rimbors|disdi|возврат|вернут|верните|отмен|返金|払い戻|キャンセル|退款|退钱|取消|환불|취소|वापस|रिफंड|रद्द/i;
+/** Something else that is booked: a treatment, a car, a table. */
+const BOOKS_SOMETHING_ELSE = /massage|\bspa\b|\btreatment|\bfacial\b|\byoga\b|\btransfer\b|\btaxi\b|\btable\b|masaje|massaggio|массаж|マッサージ|スパ|按摩|水疗|마사지|스파|मसाज|स्पा|นวด|สปา|โยคะ|รถรับส่ง|จองโต๊ะ/i;
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -331,8 +324,7 @@ export function inferChatGuestCount(text: string) {
 }
 
 export function hasChatBookingIntent(text: string) {
-  const normalized = text.toLocaleLowerCase();
-  return BOOKING_KEYWORDS.some((keyword) => normalized.includes(keyword));
+  return (BOOKING_WORDS.test(text) || CHECK_IN_ON.test(text)) && !ASKS_ABOUT_RULES.test(text) && !BOOKS_SOMETHING_ELSE.test(text);
 }
 
 export function extractChatBookingContext({
@@ -346,7 +338,9 @@ export function extractChatBookingContext({
   const combined = `${latestUserMessage}\n${latestAssistantMessage}`;
   const range = parseChatDateRange(combined, now);
   const hasDates = Boolean(range.checkIn && range.checkOut);
-  const hasBookingIntent = hasDates || hasChatBookingIntent(combined);
+  // What the guest asked decides: an answer that mentions booking must not bring up the form.
+  const asked = latestUserMessage || latestAssistantMessage;
+  const hasBookingIntent = hasDates || (hasChatBookingIntent(combined) && !ASKS_ABOUT_RULES.test(asked) && !BOOKS_SOMETHING_ELSE.test(asked));
 
   return {
     hasBookingIntent,
