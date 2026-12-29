@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { NOON, TODAY, visitWorld } from './testing/customerVisit.test-support';
+import { takePayment } from './testing/takePayment.test-support';
 
 /** Cancelling, no-shows and refunds: what they do to the bill, the visits of a stay and the money. */
 const modules = import.meta.glob('./**/*.ts');
@@ -177,6 +178,27 @@ describe('a guest who never came', () => {
   });
 });
 
+describe('a guest expected later than booked', () => {
+  const stillComing = api.bookings.commands.updateBooking.stillComing;
+  it('is off the did-not-arrive list for the day, in the history, and can still be a no-show', async () => {
+    const s = await setup();
+    const stay = await s.stay();
+    await s.owner.mutation(stillComing, { bookingId: stay, expectedRevision: await s.revision(stay) });
+    expect(await s.get(stay)).toMatchObject({ status: 'confirmed', stillComingOn: TODAY });
+    expect((await s.owner.query(api.bookings.admin.getForAdmin, { bookingId: stay }))).toMatchObject({ stillComingOn: TODAY });
+    expect((await s.owner.query(api.bookings.admin.bookingHistory, { bookingId: stay, paginationOpts: { numItems: 5, cursor: null } })).page[0]).toMatchObject({ kind: 'still_coming', actor: 'owner@example.com' });
+    await expect(s.owner.mutation(stillComing, { bookingId: stay, expectedRevision: 0 })).rejects.toThrow('changed');
+    await s.owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId: stay, expectedRevision: await s.revision(stay), noShow: true, notifyGuest: false });
+    expect(await s.get(stay)).toMatchObject({ status: 'cancelled', noShow: true });
+  });
+
+  it('is only said of a guest who should have been here', async () => {
+    const s = await setup();
+    const stay = await s.stay({}, [TODAY, '2026-11-14']);
+    await expect(s.owner.mutation(stillComing, { bookingId: stay, expectedRevision: await s.revision(stay) })).rejects.toThrow('should have arrived on an earlier day');
+  });
+});
+
 describe('cancelling a massage', () => {
   const cancel = api.services.commands.cancelAppointment.cancelAppointment;
 
@@ -205,6 +227,42 @@ describe('cancelling a massage', () => {
     const s = await paidVisit();
     await expect(s.owner.mutation(cancel, { appointmentId: s.visit, expectedRevision: await s.revision(s.visit), refunds: [s.refund(1100)] })).rejects.toThrow('left to refund');
     expect(await s.get(s.visit)).toMatchObject({ status: 'booked', amountRefunded: 0 });
+  });
+});
+
+describe('money paid on a bill', () => {
+  /** The bill paid with ฿60 cash and the rest by card. */
+  async function paidTwoWays(s: Awaited<ReturnType<typeof setup>>, orderId: Id<'orders'>) {
+    const { order, totals } = await s.order(orderId);
+    await takePayment(s.owner, { orderId, idempotencyKey: 'paid-two-ways', expectedRevision: order.revision!, expectedDue: totals.due, tenders: [{ method: 'cash', amount: 600 }, { method: 'card', amount: totals.due - 600 }] });
+  }
+
+  it('names each way it was paid, less what went back that way, for a visit', async () => {
+    const s = await setup();
+    const visit = await s.visit();
+    const orderId = await s.bill({ appointmentId: visit });
+    await paidTwoWays(s, orderId);
+    const ways = async () => (await s.owner.query(api.services.admin.getAppointmentFinancials, { appointmentId: visit })).orders[0];
+    expect(await ways()).toMatchObject({ refundable: 1000, returnItems: false, ways: [{ method: 'card', amount: 900 }, { method: 'cash', amount: 100 }] });
+    await s.owner.mutation(api.services.commands.cancelAppointment.cancelAppointment, {
+      appointmentId: visit, expectedRevision: await s.revision(visit),
+      refunds: [{ amount: 400, currency: 'THB', method: 'card', reason: 'Guest is unwell', idempotencyKey: 'back-card-0001', orderId }],
+    });
+    expect(await ways()).toMatchObject({ refundable: 600, ways: [{ method: 'cash', amount: 600 }] });
+  });
+
+  it('names each way it was paid for a stay, and takes a refund for each', async () => {
+    const s = await setup();
+    const stay = await s.stay({}, ['2026-11-12', '2026-11-14']);
+    const orderId = await s.bill({ bookingId: stay });
+    await paidTwoWays(s, orderId);
+    const paid = (await s.owner.query(api.bookings.admin.bookingFinancials, { bookingId: stay }))!.payments[0];
+    expect(paid).toMatchObject({ refundable: 10000, ways: [{ method: 'card', amount: 9900 }, { method: 'cash', amount: 100 }] });
+    await s.owner.mutation(api.bookings.commands.cancelStay.cancelStay, {
+      bookingId: stay, expectedRevision: await s.revision(stay), notifyGuest: false,
+      refunds: paid.ways.map(({ method, amount }, index) => ({ method, amount, currency: 'THB', reason: 'Changed plans', idempotencyKey: `back-stay-${index}`, paymentId: paid._id })),
+    });
+    expect(await s.get(stay)).toMatchObject({ status: 'cancelled', paymentStatus: 'refunded', amountRefunded: 10000 });
   });
 });
 

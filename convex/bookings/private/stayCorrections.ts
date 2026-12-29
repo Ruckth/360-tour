@@ -3,7 +3,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
-import { activeSourceLink, orderLineLinks } from '../../pos/model';
+import { activeSourceLink, orderLineLinks, receiptWaysBack } from '../../pos/model';
 import { dropSourceRow, keepStayRefund, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
@@ -277,6 +277,10 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 		const order = await orderOf(id);
 		return order ? { _id: order._id, title: orderTitle(order.orderNumber), receiptNumber: order.receiptNumber, state: order.status, corrected: (order.correctionRevision ?? 0) > 0 } : null;
 	};
+	const waysBack = async (payment: Doc<'bookingPayments'>) => {
+		const order = payment.orderId && payment.status === 'recorded' && payment.amount > payment.refunded ? await orderOf(payment.orderId) : null;
+		return order ? await receiptWaysBack(ctx, order, roundMoney(payment.amount - payment.refunded), refunds.filter(refund => refund.paymentId === payment._id)) : [];
+	};
 	const paymentRows = [];
 	for (const payment of payments) {
 		paymentRows.push({
@@ -289,6 +293,8 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 			status: payment.status, cancelReason: payment.cancelReason, cancelledAt: payment.cancelledAt, cancelledBy: payment.cancelledBy,
 			amendedAt: payment.amendedAt, amendedBy: payment.amendedBy,
 			order: await orderRef(payment.orderId),
+			/** Paid on a bill: what is left of it, by the way it was paid there. */
+			ways: await waysBack(payment),
 			amendBlocker: paymentAmendBlocker(payment),
 			cancelBlocker: paymentCancelBlocker(booking, payment)
 		});

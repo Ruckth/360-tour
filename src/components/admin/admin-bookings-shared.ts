@@ -8,7 +8,6 @@ import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import type { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import { addDaysIso, isoToDate } from "@/lib/booking/dates";
-import type { ConfirmOptions } from "./ConfirmDialog";
 import { paymentLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
 import { CALENDAR_TONE_COLORS, STATUS_TONES, TONES, statusMeta } from "./status-tones";
@@ -56,6 +55,9 @@ export function canEditBooking(booking: Pick<AdminBooking, "status" | "paymentSt
   return booking.status !== "cancelled";
 }
 
+/** Only a stay whose guest is not in the villa: one that began ends earlier (Leaving early), it is not cancelled. */
+export const canCancelStay = (booking: { status: string; stayStatus?: string }) => booking.status !== "cancelled" && !booking.stayStatus;
+
 export function canBookStaySpa(booking: Pick<AdminBooking, "status" | "paymentStatus" | "checkOut">) {
   return canEditBooking(booking) && booking.checkOut >= serverTodayIso();
 }
@@ -91,25 +93,6 @@ export function balanceText(total: number, booking: Parameters<typeof bookingBal
   if (balance > 0) return { text: `Balance due ${formatMoney(balance, currency)}`, tone: TONES.warning.text };
   if (balance < 0) return { text: `Credit ${formatMoney(-balance, currency)}`, tone: TONES.success.text };
   return null;
-}
-
-/**
- * Confirm-dialog copy for cancelling an unpaid booking from the calendar. Paid bookings are
- * cancelled from the booking sheet, which asks whether to keep the payment or record a refund.
- */
-export function cancelConfirmOptions(booking: { guestEmail?: string; notifyByDefault: boolean; contactHidden?: true }): ConfirmOptions {
-  const email = booking.guestEmail || booking.contactHidden
-    ? booking.notifyByDefault
-      ? booking.contactHidden ? " The guest is emailed about the cancellation if an email is on file." : " The guest is emailed about the cancellation."
-      : " The guest is not emailed (past stay)."
-    : "";
-  return {
-    title: "Cancel this stay?",
-    description: `Its dates are released.${email}`,
-    confirmLabel: "Cancel stay",
-    cancelLabel: "Keep stay",
-    destructive: true,
-  };
 }
 
 /** How money was received or given back, as staff read it. */

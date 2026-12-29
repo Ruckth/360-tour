@@ -216,6 +216,7 @@ function bookingRow(booking: Doc<'bookings'>) {
 		...(booking.stayStatus ? { stayStatus: booking.stayStatus } : {}),
 		/** Cancelled because the guest never came. */
 		...(booking.noShow ? { noShow: true } : {}),
+		...(booking.stillComingOn ? { stillComingOn: booking.stillComingOn } : {}),
 		/** An unpaid online booking keeps its nights until then. `payingUntil`: the guest really started a payment, open until then. */
 		heldUntil: unpaidHoldUntil(booking),
 		payingUntil: checkoutExpiresAt(booking) || null,

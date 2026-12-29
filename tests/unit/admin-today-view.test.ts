@@ -7,13 +7,13 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], stillComing: vi.fn(async () => null) }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
   mocks.calls.push([name, args]);
   if (args === "skip") return undefined;
-  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), stay("c", addDaysIso(today, -2), today)] };
+  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
@@ -24,6 +24,7 @@ function readMock(name: string, args: unknown) {
   return undefined;
 }
 vi.mock("convex/react", () => ({
+  useMutation: () => mocks.stillComing,
   useQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => readMock(getFunctionName(reference), args),
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>) => {
     // Convex's subscription hook refreshes synchronously when the request identity changes.
@@ -50,6 +51,8 @@ beforeEach(() => {
   mocks.failHotel = false;
   mocks.failSpa = false;
   mocks.spaAddOns = undefined;
+  mocks.late = [];
+  mocks.stillComing.mockClear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -212,6 +215,36 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
     expect(mocks.calls.some(([name]) => name === "pos/customerFollowUps:chaseDueCount")).toBe(false);
     expect(host.querySelector('a[href="/admin/customers?view=chase&filter=dueNow"]')).toBeNull();
+  });
+
+  it("asks about a guest who never came from the next morning, apart from those in house (197)", async () => {
+    const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
+    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
+    const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
+
+    mocks.late = [missed];
+    mocks.search = "today=notArrived";
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    expect(linkCount("/admin/hotel?today=notArrived")).toBe("Did not arrive1");
+    expect(linkCount("/admin/hotel?today=inHouse")).toBe("In house1");
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Did not arrive1", "Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
+    const pressed = [...host.querySelectorAll("#today-list button")].filter((button) => /Still coming|Cancel as no-show/.test(button.textContent ?? ""));
+    expect(pressed.map((button) => button.textContent)).toEqual(["Still coming", "Cancel as no-show"]);
+    await act(async () => (pressed[0] as HTMLElement).click());
+    expect(mocks.stillComing).toHaveBeenCalledWith({ bookingId: "d", expectedRevision: 4 });
+
+    // Said to be coming today: they are expected with today's arrivals.
+    mocks.late = [{ ...missed, stillComingOn: today }];
+    mocks.search = "";
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Arriving3", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
   });
 
   it("opens Hotel's Today strip on the linked group", async () => {

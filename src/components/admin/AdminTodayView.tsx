@@ -112,6 +112,7 @@ export function AdminTodayView() {
           <Tile title="Hotel" icon={BedDouble} className="col-span-2">
             {stays?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {groups?.notArrived.length ? <div className="col-span-2 grid sm:col-span-4"><CountLink href={hotelTodayHref("notArrived")} label="Did not arrive" count={hotelCount("notArrived")} /></div> : null}
               <CountLink href={hotelTodayHref("arriving")} label="Arriving" count={hotelCount("arriving")} />
               <CountLink href={hotelTodayHref("leaving")} label="Leaving" count={hotelCount("leaving")} />
               <CountLink href={hotelTodayHref("inHouse")} label="In house" count={hotelCount("inHouse")} />

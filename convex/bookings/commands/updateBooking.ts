@@ -6,6 +6,9 @@ import { cancelStayRecord } from '../private/stayCorrections';
 import { confirmStay, loadBooking, markBookingPaid } from '../private/stays';
 import { recordStayStatusChange } from '../private/stayStatus';
 import { refuse } from '../../shared/refuse';
+import { writeBooking } from '../private/money';
+import { didNotArrive } from '../../shared/stayCancel';
+import { resortTodayIso } from '../../shared/time';
 
 export const updateBooking = adminMutation({
 	args: {
@@ -56,5 +59,19 @@ export const recordStayStatus = adminMutation({
 		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadBooking(ctx, args.bookingId), { stayStatus: args.status });
 		const { tokenIdentifier } = (await ctx.auth.getUserIdentity())!;
 		await recordStayStatusChange(ctx, args, { tokenIdentifier, email: ctx.admin.email });
+	}
+});
+
+/** A guest who should have arrived already is on the way: Today asks about them again the next morning. */
+export const stillComing = adminMutation({
+	args: { bookingId: v.id('bookings'), expectedRevision: v.number() },
+	handler: async (ctx, args) => {
+		requireListed(ctx.operationsAccess, 'book');
+		const booking = await loadBooking(ctx, args.bookingId);
+		assertBookingRevision(booking, args.expectedRevision);
+		await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, {});
+		const today = resortTodayIso();
+		if (!didNotArrive(booking, today)) refuse('refused', 'Only for a guest who should have arrived on an earlier day and is not checked in.');
+		await writeBooking(ctx, booking, { stillComingOn: today }, { actor: ctx.admin.email, kind: 'still_coming' });
 	}
 });

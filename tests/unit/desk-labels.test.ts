@@ -1,15 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { isPastEntry } from "@/components/admin/appointment-entry";
-import { MONEY_METHOD_LABELS, cancelConfirmOptions, staffLabel } from "@/components/admin/admin-bookings-shared";
+import { MONEY_METHOD_LABELS, staffLabel } from "@/components/admin/admin-bookings-shared";
 
 describe("desk naming glossary", () => {
   it("names methods PromptPay and Transfer", () => {
     expect(MONEY_METHOD_LABELS.promptpay).toBe("PromptPay");
     expect(MONEY_METHOD_LABELS.transfer).toBe("Transfer");
-  });
-
-  it("cancels a stay with Keep stay as the safe button", () => {
-    expect(cancelConfirmOptions({ notifyByDefault: false })).toMatchObject({ title: "Cancel this stay?", confirmLabel: "Cancel stay", cancelLabel: "Keep stay" });
   });
 
   it("shows who did something without their full email", () => {

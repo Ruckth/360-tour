@@ -25,7 +25,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { usualRefundMethod } from "./BookingRefundSource";
-import { givenBackRows, REFUND_REASONS } from "./refund-summary";
+import { REFUND_REASONS } from "./refund-summary";
+import { PaidBar } from "./PaidBar";
+import { spreadRefund } from "./RefundRows";
+import { visitRefundSources } from "./visit-refund";
 import { ReasonField } from "@/components/ui/reason-field";
 
 type Appointment = Doc<"appointments">;
@@ -208,10 +211,18 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
   </Card>;
 }
 
+/** The visit's payments as the bar draws them, with `back` taken from the payment or receipt being refunded. */
+function refundParts(data: Finance, from: { paymentId?: Id<"appointmentPayments">; orderId?: Id<"orders"> }, back: number, to: string) {
+  const { sources } = visitRefundSources(data);
+  const chosen = sources.filter(({ reference }) => "orderId" in reference ? reference.orderId === from.orderId : reference.paymentId === from.paymentId);
+  const spread = spreadRefund(chosen, back);
+  return sources.map((source) => ({ key: source.key, label: source.paidBy, amount: source.left, back: spread.get(source.key) ?? 0, to }));
+}
+
 /** Captures the reviewed revision, attempt key and draft once, including ambiguous network retries. */
 export function AppointmentMoneyDialog({ appointment, revision, data, dialog, onClose, quickReasons = false }: {
   appointment: Appointment; revision: number; data?: Finance; dialog: Dialog; onClose: () => void;
-  /** The customer page: a refund offers the usual reasons and says what is given back and what stays. */
+  /** The customer page: a refund offers the usual reasons. */
   quickReasons?: boolean;
 }) {
   const [original] = useState({ appointment, revision });
@@ -400,7 +411,7 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
     dirty={dirty}
     title={title}
     description={description}
-    rows={quickReasons && isRefund && data ? givenBackRows(data.money, parsedAmount, appointment.currency) : isFinalize
+    rows={isRefund ? [] : isFinalize
       ? [
         { label: "Final total", before: format(appointment.price), after: format(finalizeTotal) },
         { label: "Deposit credit", before: format(finalizeNetPaid), after: format(finalizeNetPaid) },
@@ -410,7 +421,7 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
         ? [{ label: "Deposit", before: "Unpaid", after: format(offer.dueNow) }]
         : isLinkStripe
           ? [{ label: "Refund", before: format(dialog.refund.amount), after: `${chargeId.trim() || "ch_…"} / ${providerRefundId.trim() || "re_…"}` }]
-          : [{ label: "Amount", before: format(payableAmount), after: isRefund ? format(parsedAmount || 0) : isCancel ? "No money received" : format(payableAmount) }]}
+          : [{ label: "Amount", before: format(payableAmount), after: isCancel ? "No money received" : format(payableAmount) }]}
     confirmLabel={confirmLabel}
     keepLabel={isCancel ? "Keep payment" : null}
     destructive={isCancel}
@@ -418,6 +429,7 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
     onConfirm={save}
     onClose={onClose}
   >
+    {isRefund && data ? <PaidBar parts={refundParts(data, dialog, validAmount ? parsedAmount : 0, MONEY_METHOD_LABELS[method] ?? method)} currency={appointment.currency} /> : null}
     <fieldset disabled={submitted} className="grid gap-4">
       {isRefund && offer ? (
         <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">

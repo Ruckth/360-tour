@@ -7,7 +7,7 @@ import { includedServiceVat } from '../../shared/serviceVat';
 import { attemptKey, cleanReason, effectiveTime } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
 import { MANUAL_PAYMENT_METHODS } from '../../shared/financeValidators';
-import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, keepEntryCorrection, keepVisitPayment, keepVisitRefund, markOrderValueStale, openOrderCharging, receiptPaidBy } from '../../pos/model';
+import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, keepEntryCorrection, keepVisitPayment, keepVisitRefund, markOrderValueStale, openOrderCharging, receiptPaidBy, receiptWaysBack, usesReturnItems, visitSession } from '../../pos/model';
 import { appointmentMoney } from '../../shared/appointmentMoney';
 import { lineNet, roundMoney } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
@@ -68,7 +68,11 @@ export async function guestDepositDue(ctx: QueryCtx, a: Appointment, now: number
 
 export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
   const { receipts, orders, ...data } = await rows(ctx, a);
-  const paidBy = await Promise.all(receipts.map(order => receiptPaidBy(ctx, order)));
+  const paidBy = await Promise.all(receipts.map(async (order, index) => ({
+    method: await receiptPaidBy(ctx, order),
+    ways: await receiptWaysBack(ctx, order, orders[index].refundable, data.refunds.filter(refund => refund.orderId === order._id)),
+    returnItems: await usesReturnItems(ctx, order),
+  })));
   const money = appointmentMoney(a);
   const now = Date.now();
   const depositPending = money.depositDue > 0 && a.paymentStatus === 'unpaid' && !a.pendingReturn;
@@ -78,8 +82,10 @@ export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
     : undefined;
   return {
     ...data,
-    /** `method`: how the receipt was paid, for its refund to start on. */
-    orders: orders.map((order, index) => ({ ...order, method: paidBy[index] })),
+    /** `method`: how the receipt was paid, for its refund to start on; `ways`: what is left of it, by the way it was paid. `returnItems`: it goes back only there. */
+    orders: orders.map((order, index) => ({ ...order, ...paidBy[index] })),
+    /** The package session that paid for it. */
+    session: await visitSession(ctx, a),
     money: { ...money, depositDue: payableDepositOffer?.dueNow ?? 0 },
     depositCheckoutActive,
     ...(payableDepositOffer ? { payableDepositOffer } : {}),

@@ -5,6 +5,7 @@ import { includedVat, isExemptSaleContent, isLineVatExempt, lineAppliedDeposit, 
 import { assertMoney, satangToBaht } from '../../shared/money';
 import { feeCap } from '../../shared/appointmentMoney';
 import { receiptVat } from '../../shared/commerce/vat';
+import { splitExternalRefund } from '../../shared/commerce/returns';
 import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { readBudget } from '../../lib/readBudget';
 import { isOpenOrder } from './orderLinks';
@@ -110,6 +111,18 @@ export async function receiptPaidBy(ctx: ReadCtx, order: Doc<'orders'>) {
 	if (payments.some(payment => payment.provider)) return null;
 	const tenders = [...orderPaymentRecord(order, payments).tenders].sort((a, b) => b.amount - a.amount);
 	return tenders[0]?.method ?? null;
+}
+
+/**
+ * How `amount` of a receipt goes back: the way it was paid, the biggest first, after what `returned` says went back.
+ * Less than `amount`, or nothing, when part was paid online or with a voucher, or isn't recorded.
+ */
+export async function receiptWaysBack(ctx: ReadCtx, order: Doc<'orders'>, amount: number, returned: readonly { method: string; amount: number }[]) {
+	const payments = await ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(10);
+	if (payments.some(payment => payment.provider)) return [];
+	const { tenders } = orderPaymentRecord(order, payments);
+	const known = returned.flatMap(({ method, amount }) => tenders.flatMap(tender => tender.method === method ? [{ method: tender.method, amount }] : []).slice(0, 1));
+	return splitExternalRefund(amount, tenders, known, returned.reduce((sum, row) => sum + row.amount, 0));
 }
 
 export function lineGoodwillDiscount(line: Doc<'orderLines'>) {

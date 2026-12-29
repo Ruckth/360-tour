@@ -27,6 +27,7 @@ const KIND_LABELS: Record<string, string> = {
   order_payment_amended: "Checkout receipt corrected",
   order_voided: "Checkout order voided, payment kept",
   refund_recorded: "Refund recorded",
+  still_coming: "Still coming",
   cancelled: "Cancelled",
   reopened: "Reopened",
   terms_accepted: "Guest agreed to the booking terms",
@@ -50,7 +51,7 @@ const FIELD_LABELS: Record<string, string> = {
 const MONEY_FIELDS = new Set(["subtotal", "discountAmount", "total", "amountPaid", "amountRefunded", "amount", "keptPaid", "providerRefundWaived"]);
 const TIME_FIELDS = new Set(["paidAt", "refundedAt", "cancelledAt", "effectiveAt"]);
 /** Shown elsewhere (snapshots) or ids that mean nothing to staff. */
-const HIDDEN = new Set(["paymentId", "refundId", "orderId", "sequence", "before", "after", "tendersChanged", "customerChanged", "revision", "unlinkedAppointments", "createdAt", "createdBy", "source", "hasStripePayment", "villaStatus"]);
+const HIDDEN = new Set(["noShow", "paymentId", "refundId", "orderId", "sequence", "before", "after", "tendersChanged", "customerChanged", "revision", "unlinkedAppointments", "createdAt", "createdBy", "source", "hasStripePayment", "villaStatus"]);
 const hotelLabels: Record<string, string> = STATUS_LABELS.hotelBooking;
 const paymentLabels: Record<string, string> = STATUS_LABELS.payment;
 
@@ -146,7 +147,7 @@ export function BookingHistory({
             return (
               <li key={entry._id} className="grid gap-1 border-s-2 border-border ps-3 text-sm">
                 <p className="font-medium">
-                  {KIND_LABELS[entry.kind] ?? entry.kind}
+                  {entry.kind === "cancelled" && entry.after?.noShow ? "No-show" : KIND_LABELS[entry.kind] ?? entry.kind}
                   <span className="font-normal text-muted-foreground">
                     {" "}· {staffDateTime(entry.recordedAt)} · {staffLabel(entry.actor)}
                   </span>

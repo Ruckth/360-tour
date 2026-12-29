@@ -38,7 +38,7 @@ export function ChangeConfirmDialog({
   title: string;
   description?: ReactNode;
   rows: ChangeRow[];
-  /** Form fields that shape the proposal, shown above the comparison. */
+  /** Form fields that shape the proposal, shown above the comparison. Empty `rows`: they show it themselves. */
   children?: ReactNode;
   footnote?: ReactNode;
   confirmLabel: string;
@@ -86,7 +86,7 @@ export function ChangeConfirmDialog({
           </DialogDescription>
         </DialogHeader>
         {children ? <fieldset disabled={pending} className="grid gap-4">{children}</fieldset> : null}
-        <table className="w-full border-collapse text-sm">
+        {rows.length ? <table className="w-full border-collapse text-sm">
           <caption className="sr-only">Before and after</caption>
           <thead>
             <tr className="border-b border-border text-start text-xs text-muted-foreground">
@@ -111,9 +111,9 @@ export function ChangeConfirmDialog({
               );
             })}
           </tbody>
-        </table>
+        </table> : null}
         <div className="grid gap-1 text-xs text-muted-foreground">
-          <p className="font-medium">{RESORT_ZONE_LABEL}.</p>
+          {rows.length ? <p className="font-medium">{RESORT_ZONE_LABEL}.</p> : null}
           {footnote}
         </div>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

@@ -1,4 +1,4 @@
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import { ChevronDown } from "lucide-react";
@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "@/platform/navigation";
 import { formatMoney } from "@/shared/format";
-import { balanceTotals, bookedAhead, canEditBooking, checkoutDue, paymentText, stayBalance } from "./admin-bookings-shared";
+import { balanceTotals, bookedAhead, canEditBooking, checkoutDue, displayDate, paymentText, stayBalance } from "./admin-bookings-shared";
 
 import { Button } from "@/components/ui/button";
 import { useKeptQuery } from "@/shared/convex/kept-queries";
@@ -18,17 +18,20 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { useStayCheckout } from "./stay-spa";
 import { BookedOnBill } from "./BookedOnBill";
+import { lazySheet } from "./lazy-sheet";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useStaffAccess } from "./staff-access";
 import { PageLink } from "./customers/PageLink";
 import { visitKey } from "convex/shared/visitKey";
+import { didNotArrive } from "convex/shared/stayCancel";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
 
-export type TodayGroup = "arriving" | "leaving" | "inHouse" | "balanceDue";
+export type TodayGroup = "notArrived" | "arriving" | "leaving" | "inHouse" | "balanceDue";
 const GROUPS: { key: TodayGroup; label: string }[] = [
+  { key: "notArrived", label: "Did not arrive" },
   { key: "arriving", label: "Arriving" },
   { key: "leaving", label: "Leaving" },
   { key: "inHouse", label: "In house" },
@@ -37,18 +40,21 @@ const GROUPS: { key: TodayGroup; label: string }[] = [
 
 export function todayGroups(bookings: readonly AdminBooking[], today: string): Record<TodayGroup, AdminBooking[]> {
   const live = bookings.filter((b) => b.status !== "cancelled").sort((a, b) => a.guestName.localeCompare(b.guestName));
-  const arriving = live.filter((b) => !b.stayStatus && b.checkIn === today);
+  // Said to be still coming today: they arrive today. Otherwise somebody has to decide.
+  const late = live.filter((b) => didNotArrive(b, today) && b.checkOut >= today);
+  const notArrived = late.filter((b) => b.stillComingOn !== today);
+  const arriving = live.filter((b) => (!b.stayStatus && b.checkIn === today) || (b.stillComingOn === today && late.includes(b)));
   const leaving = live.filter((b) => b.checkOut === today || (b.stayStatus === "checked_in" && b.checkOut < today));
-  const inHouse = live.filter((b) => b.stayStatus === "checked_in" || (!b.stayStatus && b.checkIn < today && b.checkOut > today));
+  const inHouse = live.filter((b) => b.stayStatus === "checked_in");
   const balanceDue = live.filter((b) => stayBalance(b) > 0 && (b.stayStatus === "checked_in" || (b.checkIn <= today && b.checkOut >= today)));
-  return { arriving, leaving, inHouse, balanceDue };
+  return { notArrived, arriving, leaving, inHouse, balanceDue };
 }
 
 export function todayBookingArgs(today: string) {
   return { from: addDaysIso(today, -1), to: addDaysIso(today, 1), bookingsOnly: true, includeRecordedStays: true };
 }
 
-/** Arriving · Leaving · In house · Balance due. A tile lists its guests; a guest opens their stay's actions. */
+/** Arriving · Leaving · In house · Balance due, and Did not arrive when there is anyone. A tile lists its guests; a guest opens their stay's actions. */
 export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => string; onOpen: (booking: AdminBooking, element: Element) => void }) {
   const today = useResortBusinessDate();
   const visitOn = useStaffAccess().customerSwitches?.visit === true;
@@ -59,6 +65,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
   const bookings = data?.bookings;
   const groups = useMemo(() => bookings ? todayGroups(bookings, today) : null, [bookings, today]);
   const list = open && groups ? groups[open] : [];
+  const missing = Boolean(groups?.notArrived.length) || open === "notArrived";
   // Company-wide staff also get each linked guest's profile (Customers Phase 2).
   const profiles = useGuestProfiles(list.map((booking) => booking._id));
   const amounts = balanceTotals(groups?.balanceDue ?? []).map(({ text, currency }) => `${text} ${currency}`);
@@ -68,8 +75,8 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
     <section aria-label="Today" className="grid shrink-0 gap-2">
       {data?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
       <ChaseDueLink className="justify-self-end text-xs" />
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        {GROUPS.map(({ key, label }) => (
+      <div className={cn("grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3", missing && "sm:grid-cols-5")}>
+        {GROUPS.filter(({ key }) => key !== "notArrived" || missing).map(({ key, label }) => (
           <button
             key={key}
             type="button"
@@ -79,6 +86,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
             disabled={!groups}
             onClick={() => setOpen((current) => (current === key ? null : key))}
             className={cn(
+              key === "notArrived" && "max-sm:col-span-2",
               "grid min-h-14 min-w-0 content-start gap-1 rounded-xl border border-border bg-card px-3 py-2.5 text-start transition-colors hover:border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-20 sm:gap-2 sm:px-4 sm:py-4",
               open === key && "border-foreground/40 bg-muted",
             )}
@@ -100,7 +108,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
               // With the visit link beside it a long name wraps rather than being cut off.
               title={<span className={cn("block", visitOn ? "wrap-anywhere" : "truncate")}>{booking.guestName}</span>}
               subtitle={<span className={cn("block", !visitOn && "truncate")}>
-                {villaName(booking.propertyId)} · {stayBalance(booking) > 0 ? <span className="font-medium text-foreground tabular-nums">{formatMoney(stayBalance(booking), booking.currency)} due</span> : paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
+                {villaName(booking.propertyId)} · {stayBalance(booking) > 0 ? <span className="font-medium text-foreground tabular-nums">{formatMoney(stayBalance(booking), booking.currency)} due</span> : paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : open === "notArrived" ? `Booked from ${displayDate(booking.checkIn)}` : "Scheduled"}
               </span>}
               trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: booking.checkOut < today ? booking.checkOut : today }) }} off={null}>
                 {(href, customerId) => <span className="flex items-center gap-2">
@@ -113,13 +121,46 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
                   <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
                   <TierBadge tier={profiles.get(booking._id)!.tier} />
                 </span> : null}
-                {open === "balanceDue" ? <StayPayment booking={booking} /> : null}
+                {open === "balanceDue" ? <StayPayment booking={booking} /> : open === "notArrived" ? <NotArrived booking={booking} /> : null}
               </>}
             />
           ))}
         </ul>
       ) : null}
     </section>
+  );
+}
+
+const LazyCancelStayDialog = lazySheet(() => import("./BookingCorrectionDialogs").then((module) => module.CancelStayDialog));
+
+/** A guest who should have been here yesterday: on the way after all, or a no-show. Nothing is charged by itself. */
+function NotArrived({ booking }: { booking: AdminBooking }) {
+  const stillComing = useMutation(api.bookings.commands.updateBooking.stillComing);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const detail = useQuery(api.bookings.admin.getForAdmin, useForReach(asking ? { bookingId: booking._id } : "skip"));
+  async function coming() {
+    setBusy(true);
+    setError("");
+    try {
+      await stillComing({ bookingId: booking._id, expectedRevision: booking.revision });
+    } catch (err) {
+      setError(errorText(err, "Could not update the booking."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="grid gap-1">
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button>
+        <Button size="sm" variant="outline" className="min-h-11" disabled={busy || asking} onClick={() => setAsking(true)}>Cancel as no-show</Button>
+      </div>
+      {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
+      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+      {asking && detail && !detail.checkoutLive ? <LazyCancelStayDialog booking={detail} noShow onClose={() => setAsking(false)} /> : null}
+    </div>
   );
 }
 

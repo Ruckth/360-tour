@@ -16,6 +16,7 @@ import { PICK_REFUND_METHOD, THAI_QR_REFUND_NOTE } from "@/components/admin/Book
 import { BookingTermsAccepted, governingPolicy } from "@/components/admin/BookingTermsAccepted";
 import { BookingHistory } from "@/components/admin/BookingHistory";
 import { BookingSheet, EditBookingDialog } from "@/components/admin/BookingSheet";
+import { LeavingEarlyDialog } from "@/components/admin/LeavingEarlyDialog";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { staffAccessFor } from "./admin-shell-convex";
@@ -39,8 +40,10 @@ const mutations = vi.hoisted(() => ({
   unlinkGuestCustomer: vi.fn(),
   undoGuestLinkChange: vi.fn(),
   setHeardFrom: vi.fn(),
+  addItem: vi.fn(),
 }));
 const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(), quoteStayFinal: vi.fn(), datesHeldUntil: vi.fn(),
+  stayAppointments: vi.fn(() => ({ appointments: [] as object[], spaDue: 0, complete: true })),
   bookingCustomer: vi.fn(() => ({ customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [] })) }));
 const pages = vi.hoisted(() => ({ read: vi.fn(), loadMore: vi.fn() }));
 // The edit dialog's availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
@@ -77,6 +80,8 @@ const booking = {
   priceOverride: null, hasStripePayment: false, checkoutLive: false, money, historical: true, guestEmailsOff: false, notifyByDefault: false,
   confirmationEmailed: true, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [], stillBooked: [], spaComplete: true, heldUntil: null, payingUntil: null,
 } as unknown as BookingDetail;
+
+const villa: import("@/components/admin/admin-bookings-shared").AdminProperty = { _id: "p1" as import("convex/_generated/dataModel").Id<"properties">, slug: "pool-villa", name: "Pool Villa", maxGuests: 4, status: "active", pricePerNight: 1000000, directDiscountPercent: 1500, currency: "THB" };
 
 const cashPayment = {
   _id: "pay1", origin: "manual", amount: 2550000, currency: "THB", method: "cash", effectiveAt: at("2026-10-20", "15:00"), recordedAt: at("2026-10-21", "09:00"),
@@ -251,6 +256,19 @@ describe("booking payments and refunds", () => {
     expect(document.body.textContent).toContain("Refund recorded");
   });
 
+  it("starts on the chosen payment's own amount and method, also after switching (196)", async () => {
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...cashPayment, method: "transfer", refundable: 300000 }, onlinePayment] });
+    await render(createElement(BookingFinancials, { booking }));
+    await click(button("Record refund"));
+    const now = () => [(document.getElementById("refund-amount") as HTMLInputElement).value, document.querySelector('[role="dialog"] button[data-state="on"]')?.textContent];
+    expect(now()).toEqual(["3000", "Transfer"]);
+    await act(async () => { document.getElementById("refund-from")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(async () => { [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes("Paid online"))!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(now()).toEqual(["1000", "Stripe"]);
+    expect(document.querySelector('[role="dialog"] .text-destructive')).toBeNull();
+    expect(document.querySelector('[data-testid="paid-bar"]')?.textContent).toContain("Goes back ฿1,000 · Stripe ฿1,000Kept ฿3,000");
+  });
+
   it("never offers or preselects a method on a Thai QR stay, whose refunds Stripe records (W1a-2 r5 NIT 1)", async () => {
     const pressed = (label: string) => button(label)?.getAttribute("data-state");
     const confirm = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim().startsWith("Record refund"));
@@ -343,10 +361,25 @@ describe("cancel and reopen", () => {
     expect(governingPolicy({ ...saved, savedCancellationPolicy: null })).toEqual({ label: "Current cancellation policy (booked before policies were saved; the guest's agreement isn't recorded)", text: "No refunds." });
   });
 
+  /** Fills a refund row; `way` picks how it goes back from the row's list. */
+  const giveBack = async (row: number, amount?: string, way?: string) => {
+    if (amount !== undefined) await type(`cancel-refund-amount-${row}`, amount);
+    if (way) await pick(`cancel-refund-method-${row}`, way);
+  };
+  const pick = async (id: string, label: string) => {
+    await act(async () => { document.getElementById(id)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    const option = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent === label)!;
+    await act(async () => { option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  };
+  const way = (row: number) => document.getElementById(`cancel-refund-method-${row}`)?.textContent;
+  const confirm = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((el) => el.textContent?.startsWith("Cancel & record refund"));
+  const cashOnly = (more: object = {}) => ({ ...financials, payments: [{ ...cashPayment, ...more }] });
+
   it("cancels keeping the payment by default, with the guest email choice explicit", async () => {
     const onClose = vi.fn();
+    queries.bookingFinancials.mockReturnValue(cashOnly());
     await render(createElement(CancelStayDialog, { booking: paidFuture, onClose }));
-    expect(document.body.textContent).toContain("Cancelling refunds nothing");
+    expect(document.querySelector('[data-testid="paid-bar"]')?.textContent).toContain("Goes back ฿0Kept ฿25,500");
     expect(button("Keep stay")).toBeDefined();
     expect((document.getElementById("cancel-notify") as HTMLInputElement).checked).toBe(true);
     await click(document.getElementById("cancel-notify"));
@@ -356,61 +389,78 @@ describe("cancel and reopen", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("cancels and records part of the payment as a refund in one save", async () => {
+  it("starts on what was paid, the way it was paid, with nothing marked wrong (196, 201)", async () => {
+    queries.bookingFinancials.mockReturnValue(cashOnly({ method: "card" }));
     await render(createElement(CancelStayDialog, { booking: paidFuture, onClose: vi.fn() }));
     await click(button("Record a refund"));
-    await type("cancel-refund-amount", "20000");
-    expect(document.body.textContent).toContain("฿5,500 stays kept");
-    expect(button("Cancel & record refund")?.disabled).toBe(true);
-    await type("cancel-refund-reason", "Cancellation fee kept");
-    await click(button("Cancel & record refund"));
+    expect((document.getElementById("cancel-refund-amount-0") as HTMLInputElement).value).toBe("25500");
+    expect(way(0)).toBe("Card");
+    expect(document.querySelector('[role="dialog"] .text-destructive')).toBeNull();
+    expect(document.querySelector('[role="dialog"] [aria-invalid="true"]')).toBeNull();
+  });
+
+  it("gives back a bill paid two ways in two rows, and draws what goes back and what is kept (191, 199)", async () => {
+    queries.bookingFinancials.mockReturnValue(cashOnly({ origin: "pos", method: "order", ways: [{ method: "cash", amount: 1500000 }, { method: "card", amount: 1050000 }] }));
+    await render(createElement(CancelStayDialog, { booking: paidFuture, onClose: vi.fn() }));
+    const bar = () => document.querySelector('[data-testid="paid-bar"]')?.textContent;
+    expect(bar()).toBe("Paid ฿25,500Cash ฿15,000 · Card ฿10,500Goes back ฿0Kept ฿25,500");
+    await click(button("Record a refund"));
+    expect([way(0), way(1)]).toEqual(["Cash", "Card"]);
+    await giveBack(1, "4000");
+    expect(bar()).toBe("Paid ฿25,500Cash ฿15,000 · Card ฿10,500Goes back ฿19,000 · Cash ฿15,000 · Card ฿4,000Kept ฿6,500");
+    expect(confirm()?.disabled).toBe(true);
+    await type("cancel-reason", "Cancellation fee kept");
+    expect(confirm()?.textContent).toBe("Cancel & record refund ฿19,000");
+    await click(confirm());
     expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({
-      expectedRevision: 7, notifyGuest: true,
-      refund: expect.objectContaining({ amount: 2000000, currency: "THB", method: "cash", reason: "Cancellation fee kept", effectiveAt: NOW, paymentId: cashPayment._id }),
+      expectedRevision: 7, notifyGuest: true, reason: "Cancellation fee kept",
+      refunds: [
+        expect.objectContaining({ amount: 1500000, currency: "THB", method: "cash", reason: "Cancellation fee kept", effectiveAt: NOW, paymentId: cashPayment._id }),
+        expect.objectContaining({ amount: 400000, method: "card", paymentId: cashPayment._id }),
+      ],
     }));
+    const [first, second] = mutations.cancelStay.mock.calls[0][0].refunds;
+    expect(first.idempotencyKey).not.toBe(second.idempotencyKey);
   });
 
-  it("prefills the cancellation refund in baht and refuses more than was paid", async () => {
+  it("refuses more than was paid with one payment, and more than the stay holds", async () => {
     await render(createElement(CancelStayDialog, { booking: paidFuture, onClose: vi.fn() }));
     await click(button("Record a refund"));
-    expect((document.getElementById("cancel-refund-amount") as HTMLInputElement).value).toBe("25500");
-    await type("cancel-refund-reason", "Full refund");
-    await type("cancel-refund-amount", "25501");
-    expect(button("Cancel & record refund")?.disabled).toBe(true);
-    await type("cancel-refund-amount", "25500");
-    await click(button("Cancel & record refund"));
-    expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ refund: expect.objectContaining({ amount: 2550000 }) }));
+    await type("cancel-reason", "Full refund");
+    expect(confirm()?.disabled).toBe(false);
+    await giveBack(0, "25501");
+    expect(document.body.textContent).toContain("At most ฿25,500 is left of this payment.");
+    expect(confirm()?.disabled).toBe(true);
+    await giveBack(0, "25500");
+    await giveBack(1, "1000");
+    expect(document.body.textContent).toContain("At most ฿25,500 together.");
+    expect(confirm()?.disabled).toBe(true);
   });
 
-  it("selects a cancellation refund source and freezes it after a lost response", async () => {
+  it("freezes the refund after a lost response", async () => {
     mutations.cancelStay.mockRejectedValueOnce(new Error("Response lost")).mockResolvedValue(null);
     await render(createElement(CancelStayDialog, { booking: paidFuture, onClose: vi.fn() }));
     await click(button("Record a refund"));
-    const trigger = document.getElementById("cancel-refund-source")!;
-    await act(async () => { trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    const option = [...document.querySelectorAll('[role="option"]')].find(el => el.textContent?.includes("Paid online"))!;
-    expect(option).toBeDefined();
-    await act(async () => { option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    await type("cancel-refund-amount", "500");
-    await type("cancel-refund-reason", "Returned from selected payment");
-    await click(button("Cancel & record refund"));
+    await giveBack(0, "0");
+    await giveBack(1, "500");
+    await type("cancel-reason", "Returned online");
+    await click(confirm());
     expect(alertText()).toContain("Response lost");
-    expect(document.getElementById("cancel-refund-reason")?.closest("fieldset")?.disabled).toBe(true);
-    await type("cancel-refund-reason", "Changed after response loss");
-    await click(button("Cancel & record refund"));
+    expect(document.getElementById("cancel-reason")?.closest("fieldset")?.disabled).toBe(true);
+    await type("cancel-reason", "Changed after response loss");
+    await click(confirm());
     const [first, retry] = mutations.cancelStay.mock.calls.map(([args]) => args);
     expect(retry).toEqual(first);
-    expect(first.refund).toMatchObject({ paymentId: onlinePayment._id, amount: 50000, reason: "Returned from selected payment" });
+    expect(first.refunds).toEqual([expect.objectContaining({ paymentId: onlinePayment._id, method: "stripe", amount: 50000, reason: "Returned online" })]);
   });
 
   it("cancels a Thai QR stay only with a refund method staff chose, never Stripe; a card stay keeps Stripe (W1a-2 r5 NIT 1)", async () => {
     const online = { ...paidFuture, hasStripePayment: true } as BookingDetail;
-    const pressed = (label: string) => button(label)?.getAttribute("data-state");
     queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "card", refundable: 2550000, amount: 2550000 }] });
     await render(createElement(CancelStayDialog, { booking: online, onClose: vi.fn() }));
     await click(button("Record a refund"));
-    expect(pressed("Stripe")).toBe("on");
-    expect(document.body.textContent).toContain("For Stripe payments, refund in the Stripe dashboard first.");
+    expect(way(0)).toBe("Stripe");
+    expect(document.body.textContent).toContain("Refund online payments in Stripe first.");
     expect(document.body.textContent).not.toContain(THAI_QR_REFUND_NOTE);
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -418,16 +468,115 @@ describe("cancel and reopen", () => {
     queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "promptpay", refundable: 2550000, amount: 2550000 }] });
     await render(createElement(CancelStayDialog, { booking: online, onClose: vi.fn() }));
     await click(button("Record a refund"));
-    expect(button("Stripe")).toBeUndefined();
-    expect(["Cash", "PromptPay", "Card", "Transfer", "Other"].map(pressed)).toEqual(["off", "off", "off", "off", "off"]);
+    expect(way(0)).toBe("Given back by");
     expect(document.body.textContent).toContain(THAI_QR_REFUND_NOTE);
-    expect(document.body.textContent).not.toContain("Stripe dashboard");
+    expect(document.body.textContent).not.toContain("in Stripe first");
     expect(document.body.textContent).toContain(PICK_REFUND_METHOD);
-    await type("cancel-refund-reason", "Cash back at the desk");
-    expect(button("Cancel & record refund")?.disabled).toBe(true);
-    await click(button("Cash"));
-    await click(button("Cancel & record refund"));
-    expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ refund: expect.objectContaining({ method: "cash", paymentId: onlinePayment._id }) }));
+    await type("cancel-reason", "Cash back at the desk");
+    expect(confirm()?.disabled).toBe(true);
+    await act(async () => { document.getElementById("cancel-refund-method-0")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect([...document.querySelectorAll('[role="option"]')].map((el) => el.textContent)).toEqual(["Cash", "PromptPay", "Card", "Transfer", "Other"]);
+    await act(async () => { document.querySelector('[role="option"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await click(confirm());
+    expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ refunds: [expect.objectContaining({ method: "cash", paymentId: onlinePayment._id })] }));
+  });
+
+  it("cancels the stay's booked massages too, and leaves the ones staff untick and those done or paid (192)", async () => {
+    const visit = (id: string, more: object) => ({ _id: id, serviceName: `Massage ${id}`, therapist: "Mali", start: at("2026-11-21", "16:00"), status: "booked", paymentStatus: "unpaid", revision: 2, stays: null, price: 100000, currency: "THB", due: 0, onOrder: null, ...more });
+    queries.stayAppointments.mockReturnValue({ appointments: [visit("a1", {}), visit("a2", {}), visit("a3", { status: "arrived" }), visit("a4", { status: "completed", stays: "done" }), visit("a5", { paymentStatus: "paid", stays: "paid" }), visit("a6", { status: "cancelled", stays: "over" })], spaDue: 0, complete: true });
+    await render(createElement(CancelStayDialog, { booking: paidFuture, onClose: vi.fn() }));
+    const boxes = () => [...document.querySelectorAll<HTMLInputElement>('fieldset ul input[type="checkbox"]')];
+    expect(boxes().map(({ checked, disabled }) => [checked, disabled])).toEqual([[true, false], [true, false], [false, false], [false, true], [false, true]]);
+    expect(document.body.textContent).toContain("Massage a1Sat 21 Nov, 16:00 · Mali");
+    expect(document.body.textContent).toContain("Already paid");
+    await click(boxes()[1]);
+    await click(button("Cancel stay"));
+    expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ visits: [{ appointmentId: "a1", expectedRevision: 2 }] }));
+    queries.stayAppointments.mockReturnValue({ appointments: [], spaDue: 0, complete: true });
+  });
+
+  it("marks a guest who never came as a no-show, and charges only a fee staff ask for (197)", async () => {
+    const missed = { ...booking, status: "confirmed", checkIn: "2026-10-27", checkOut: "2026-10-30", money: { ...money, gross: 0, net: 0, credit: 0, refundable: 0, owed: 1700000 } } as BookingDetail;
+    const manager = (node: ReactNode) => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, node);
+    await render(manager(createElement(CancelStayDialog, { booking: missed, noShow: true, onClose: vi.fn() })));
+    expect(button("Still coming")).toBeDefined();
+    expect(button("Charge nothing")?.getAttribute("data-state")).toBe("on");
+    await click(button("Mark as no-show"));
+    expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ noShow: true }));
+    expect(mutations.addItem).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    mutations.cancelStay.mockClear();
+    mutations.addItem.mockRejectedValueOnce(new Error("Response lost")).mockResolvedValue({ orderId: "order123" });
+    await render(manager(createElement(CancelStayDialog, { booking: missed, noShow: true, onClose: vi.fn() })));
+    await click(button("Charge a fee"));
+    expect(document.querySelector('[role="dialog"] .text-destructive')).toBeNull();
+    await type("no-show-fee", "17001");
+    expect(button("Mark no-show & open the fee")?.disabled).toBe(true);
+    await type("no-show-fee", "5000");
+    await click(button("Mark no-show & open the fee"));
+    // The stay is a no-show already: only the fee is tried again.
+    await click(button("Add the fee again"));
+    expect(mutations.cancelStay).toHaveBeenCalledTimes(1);
+    expect(mutations.addItem).toHaveBeenLastCalledWith({ item: { kind: "extra", name: "No-show fee · Pool Villa · Tue 27 Oct", price: 500000 } });
+    expect(navigation.push).toHaveBeenCalledWith("/admin/checkout?order=order123");
+  });
+
+  it("offers a checked-in stay Leaving early instead of a cancel (198)", async () => {
+    const items = async (more: object) => {
+      queries.getForAdmin.mockReturnValue({ ...paidFuture, checkIn: "2026-10-26", checkOut: "2026-10-30", nights: 4, ...more });
+      await render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(BookingSheet, { bookingId: booking._id, properties: [villa], onClose: vi.fn() })));
+      const found = [Boolean(await menuItem("Leaving early")), Boolean(await menuItem("Cancel stay"))];
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      return found;
+    };
+    expect(await items({})).toEqual([false, true]);
+    expect(await items({ stayStatus: "checked_in" })).toEqual([true, false]);
+    // On the last day there is nothing to give up: the guest just checks out.
+    expect(await items({ stayStatus: "checked_in", checkOut: "2026-10-28" })).toEqual([false, false]);
+  });
+
+  describe("leaving early", () => {
+    const inHouse = { ...booking, status: "confirmed", stayStatus: "checked_in", checkIn: "2026-10-26", checkOut: "2026-10-30", nights: 4, total: 2000000, money: { ...money, total: 2000000, gross: 2000000, net: 2000000, credit: 0, refundable: 0 } } as unknown as BookingDetail;
+    const paid = () => queries.bookingFinancials.mockReturnValue({ ...cashOnly({ amount: 2000000, refundable: 2000000, method: "card" }) });
+    const slept = () => queries.quoteBookingEdit.mockReturnValue({ subtotal: 1000000, discountAmount: 0, total: 1000000, currency: "THB", promotion: null, couponRemoved: false, repriced: true });
+    const save = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((el) => el.textContent?.startsWith("Save"))!;
+
+    it("ends the stay today and gives back the nights not slept the way they were paid", async () => {
+      paid(); slept();
+      await render(createElement(LeavingEarlyDialog, { booking: inHouse, properties: [villa], onClose: vi.fn() }));
+      expect(document.body.textContent).toContain("2 nights cost ฿10,000 instead of ฿20,000.");
+      expect(document.querySelector('[data-testid="paid-bar"]')?.textContent).toBe("Paid ฿20,000Card ฿20,000Goes back ฿10,000 · Card ฿10,000Kept ฿10,000");
+      expect(save().disabled).toBe(true);
+      await click(button("Unwell"));
+      expect(save().textContent).toBe("Save & record refund ฿10,000");
+      await click(save());
+      expect(mutations.editBooking).toHaveBeenCalledWith(expect.objectContaining({
+        checkIn: "2026-10-26", checkOut: "2026-10-28", expectedRevision: 7, expectedPrice: { total: 1000000, currency: "THB" },
+        refunds: [expect.objectContaining({ amount: 1000000, method: "card", paymentId: "pay1", reason: "Left early: Unwell" })],
+      }));
+      expect(mutations.editBooking.mock.calls[0][0]).not.toHaveProperty("priceOverride");
+    });
+
+    it("makes what is kept the price of the stay, so no debt or credit is left behind", async () => {
+      paid(); slept();
+      await render(createElement(LeavingEarlyDialog, { booking: inHouse, properties: [villa], onClose: vi.fn() }));
+      await click(button("Unwell"));
+      await type("leaving-refund-amount-0", "4000");
+      await click(save());
+      expect(mutations.editBooking.mock.calls[0][0]).toMatchObject({ expectedPrice: { total: 1600000 }, priceOverride: { total: 1600000, reason: "Left early: Unwell" }, refunds: [{ amount: 400000 }] });
+      mutations.editBooking.mockClear();
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      await render(createElement(LeavingEarlyDialog, { booking: inHouse, properties: [villa], onClose: vi.fn() }));
+      await click(button("Keep the payment"));
+      await click(button("Unwell"));
+      await click(save());
+      expect(mutations.editBooking.mock.calls[0][0]).toMatchObject({ checkOut: "2026-10-28", priceOverride: { total: 2000000 } });
+      expect(mutations.editBooking.mock.calls[0][0]).not.toHaveProperty("refunds");
+    });
   });
 
   it("waits for recorded payment history before allowing a cancellation refund", async () => {
@@ -435,17 +584,15 @@ describe("cancel and reopen", () => {
     await render(createElement(CancelStayDialog, { booking: paidFuture, onClose: vi.fn() }));
     await click(button("Record a refund"));
     expect(document.body.textContent).toContain("Loading refundable payments");
-    expect(button("Cancel & record refund")?.disabled).toBe(true);
-
+    expect(confirm()?.disabled).toBe(true);
   });
 
   it("F05: the cancellation confirmation names the villa, stay range and nights released", async () => {
     await render(createElement(CancelStayDialog, { booking, onClose: vi.fn() }));
-    const summary = document.querySelector("dl")!.textContent!;
+    const summary = document.querySelector('[role="dialog"] p')!.textContent!;
     expect(summary).toContain("Pool Villa");
     expect(summary).toMatch(/20.*→.*22/);
-    expect(summary).toContain("Nights released");
-    expect(summary).toContain("2 nights");
+    expect(summary).toContain("Its 2 nights are free to sell again");
   });
 
   it("F06: a future stay on an archived villa shows the blocker and a villa link instead of reason fields", async () => {
@@ -516,7 +663,6 @@ describe("booking history", () => {
 });
 
 describe("editing the stay price", () => {
-  const villa: import("@/components/admin/admin-bookings-shared").AdminProperty = { _id: "p1" as import("convex/_generated/dataModel").Id<"properties">, slug: "pool-villa", name: "Pool Villa", maxGuests: 4, status: "active", pricePerNight: 1000000, directDiscountPercent: 1500, currency: "THB" };
 
   it("sets a custom price with a reason against the reviewed revision, silent for a past stay unless chosen", async () => {
     mutations.editBooking.mockRejectedValueOnce(new Error("Uncaught Error: These dates are no longer available.\n"));
