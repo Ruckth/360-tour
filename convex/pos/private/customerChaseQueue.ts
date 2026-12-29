@@ -1,6 +1,7 @@
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { orderLines } from './orderLines';
 
 /**
  * Queueing To chase recomputes (customerChase.ts computes them), as 3a queues value rows: a change
@@ -51,4 +52,20 @@ export async function markChaseStale(ctx: MutationCtx, ids: readonly (Id<'custom
 /** An open bill changed (rows, payer, payment or its status, approval): its payer's balance may have. Takes the order the caller already read. */
 export async function markOrderChaseStale(ctx: MutationCtx, order: Pick<Doc<'orders'>, 'customerId'> | null) {
 	if (order?.customerId) await markChaseStale(ctx, [order.customerId]);
+}
+
+/**
+ * The bill's rows, its payer or whether it is open change: besides the payer, everyone whose stay or visit is on it.
+ * What a friend's bill takes over isn't theirs to pay; once it goes, it is again. Call it while the rows are still there.
+ */
+export async function markBillChaseStale(ctx: MutationCtx, order: Pick<Doc<'orders'>, '_id' | 'customerId'>) {
+	const guests = await Promise.all((await orderLines(ctx, order._id)).map(line => line.bookingId || line.appointmentId ? sourceGuest(ctx, line) : undefined));
+	await markChaseStale(ctx, [order.customerId, ...guests]);
+}
+
+/** Whose a row's stay or visit is. */
+export async function sourceGuest(ctx: QueryCtx, { bookingId, appointmentId }: Pick<Doc<'orderLines'>, 'bookingId' | 'appointmentId'>) {
+	if (bookingId) return (await ctx.db.get(bookingId))?.customerId;
+	const visit = appointmentId && await ctx.db.get(appointmentId);
+	return visit ? visit.attendeeId ?? visit.reportCustomerId : undefined;
 }

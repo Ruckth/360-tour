@@ -44,11 +44,15 @@ export function dueText(item: Pick<ChaseItem, "due" | "dueState">) {
   return item.dueState === "overdue" ? `Overdue · ${resortDateLabel(item.due)}` : resortDateLabel(item.due);
 }
 
+const BILLS_ONLY = "Checkout balance";
+
 /**
- * The reason with its amount or date: "Checkout balance · ฿8,500 across 2 bills", "Spa gift ends · last day 5 Dec".
+ * The reason with its amount or date: "Checkout balance · ฿8,500 across 2 bills", "Stay at Pool Villa · ฿29,400", "Spa gift ends · last day 5 Dec".
  * `amount: false`: the visit page, where "To pay" is the one figure owed (this one counts open bills only).
  */
 export function reasonText(item: Pick<ChaseItem, "kind" | "reason" | "amount" | "date" | "count">, { amount = true } = {}) {
+  // Named after the stay or visit owed first, when it is on no bill; the rest are "more unpaid".
+  if (item.kind === "balance" && item.reason !== BILLS_ONLY) return `${item.reason}${amount ? ` · ${formatMoney(item.amount ?? 0)}` : ""}${item.count > 1 ? `, with ${item.count - 1} more unpaid` : ""}`;
   if (item.kind === "balance" && !amount) return item.count > 1 ? `${item.reason}, ${pluralize(item.count, "bill")}` : item.reason;
   if (item.kind === "balance") return `${item.reason} · ${formatMoney(item.amount ?? 0)}${item.count > 1 ? ` across ${pluralize(item.count, "bill")}` : ""}`;
   if (item.kind === "expiring") return `${item.reason} · last day ${item.date ? resortDateLabel(item.date) : "soon"}${item.count > 1 ? ` (${item.count - 1} more ending soon)` : ""}`;
@@ -65,9 +69,10 @@ export function outreachNote(item: Pick<ChaseItem, "kind" | "channels">) {
   return channels ? `Agreed to: ${channels}` : "No channel agreed now. Record consent first.";
 }
 
-/** The one next action a row offers: open the bill, view the ledger, or log what happened. */
+/** The one next action a row offers: open the bill or what is unpaid, view the ledger, or log what happened. */
 export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, profileHref?: AppHref): { label: string; href: Href } | { label: string; href: null } {
-  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : profileHref ?? "#" };
+  // Nothing on a bill yet: the customer's Unpaid list opens the stay or visit it is paid from.
+  if (item.kind === "balance") return item.billId ? { label: "Open checkout", href: orderPath(item.billId) } : { label: "See unpaid", href: profileHref ? `${profileHref}#unpaid` : "#unpaid" };
   if (item.kind === "expiring") return { label: "View ledger", href: profileHref ? `${profileHref}#packages` : "#packages" };
   return { label: "Log outcome", href: null };
 }

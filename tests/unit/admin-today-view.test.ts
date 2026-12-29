@@ -9,7 +9,7 @@ import { addDaysIso } from "@/lib/booking/dates";
 
 const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown }));
 const today = serverTodayIso();
-const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", owed, currency: "THB" });
+const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
   mocks.calls.push([name, args]);
   if (args === "skip") return undefined;
@@ -67,7 +67,7 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
     expect(linkCount("/admin/hotel?today=leaving")).toBe("Leaving1");
-    expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due1");
+    expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due1฿5");
     expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
     expect(linkCount("/admin/chats")).toBe("Needs you3");
     expect(linkCount("/admin/hotel?booking=b")).toContain("due");

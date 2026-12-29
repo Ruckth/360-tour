@@ -13,7 +13,9 @@ import { errorText } from "@/shared/format/errors";
 import { StatusBadge } from "./StatusBadge";
 import { DisabledReason } from "./DisabledReason";
 import { formatMoney } from "@/shared/format";
-import { useStayCheckout, useStaySpa } from "./stay-spa";
+import { useStayCheckout } from "./stay-spa";
+import { HeldForGuest } from "./HeldForGuest";
+import { BookedOnBill } from "./BookedOnBill";
 import {
   canBookStaySpa,
   canEditBooking,
@@ -21,6 +23,8 @@ import {
   displayDate,
   hotelStatus,
   payLink,
+  bookedAhead,
+  checkoutDue,
   statusKey,
 } from "./admin-bookings-shared";
 
@@ -61,7 +65,6 @@ export function BookingQuickActions({
   const updateBooking = useMutation(api.bookings.commands.updateBooking.updateBooking);
   const confirm = useConfirm();
   const editable = canEditBooking(booking);
-  const spa = useStaySpa(editable ? booking : null);
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
@@ -69,7 +72,7 @@ export function BookingQuickActions({
   const checkoutLive = Boolean(detail?.checkoutLive);
   const owed = detail && editable && detail.paymentStatus !== "failed" ? detail.money.owed : 0;
   const canPay = owed > 0;
-  const due = owed + (spa?.total ?? 0);
+  const due = detail ? checkoutDue(detail) : 0;
   const canBookSpa = canBookStaySpa(booking);
 
   async function run(work: () => Promise<unknown>, done: string) {
@@ -83,7 +86,7 @@ export function BookingQuickActions({
   }
 
   async function checkout() {
-    if (!spa || opening) return;
+    if (opening) return;
     setOpening(true);
     setProblems([]);
     try {
@@ -127,6 +130,7 @@ export function BookingQuickActions({
             {booking.nights === 1 ? "night" : "nights"}
           </p>
         </div>
+        <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
         <div className="flex flex-wrap items-center gap-1.5">
           {editable && booking.status === "pending" ? (
             <Button
@@ -139,11 +143,11 @@ export function BookingQuickActions({
               Confirm
             </Button>
           ) : null}
-          {editable && (due > 0 || detail === undefined || spa === undefined) ? (
+          {editable && (due > 0 || detail === undefined) ? (
             <DisabledReason reason={checkoutLive && CHECKOUT_LIVE}>
-              <Button size="sm" disabled={!detail || !spa || checkoutLive || opening} onClick={() => void checkout()}>
-                {opening || !detail || !spa ? <Spinner className="text-current" /> : null}
-                {detail && spa ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}
+              <Button size="sm" disabled={!detail || checkoutLive || opening} onClick={() => void checkout()}>
+                {opening || !detail ? <Spinner className="text-current" /> : null}
+                {detail ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}
               </Button>
             </DisabledReason>
           ) : null}
@@ -197,6 +201,7 @@ export function BookingQuickActions({
             ]}
           />
         </div>
+        {editable && detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
         {checkoutLive ? <p className="text-xs text-muted-foreground">{CHECKOUT_LIVE}</p> : null}
         {problems.length ? (
           <div role="alert" className="grid gap-1 text-sm text-destructive">

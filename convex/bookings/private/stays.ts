@@ -15,7 +15,8 @@ import { resortTodayIso } from '../../shared/time';
 import { refundMethod } from '../../shared/financeValidators';
 import { deletePlaceholderOrders, keepStayPayment, orderDeleteBlocker, schedulePointsSource } from '../../pos/model';
 import { roundMoney } from '../../shared/orderMath';
-import { calculateDirectQuote } from '../../shared/pricing';
+import { calculateDirectQuote, keepBookedNights, spreadDiscount, type NightPrice } from '../../shared/pricing';
+import { unpaidHoldUntil } from '../../shared/siteSettings';
 import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { quoteCouponBooking } from '../../marketing/model';
 import { assertMoney, satangToBaht } from '../../shared/money';
@@ -213,6 +214,9 @@ function bookingRow(booking: Doc<'bookings'>) {
 		/** Send it back with a correction so a change made meanwhile is not overwritten. */
 		revision: bookingRevision(booking),
 		...(booking.stayStatus ? { stayStatus: booking.stayStatus } : {}),
+		/** An unpaid online booking keeps its nights until then. `payingUntil`: the guest really started a payment, open until then. */
+		heldUntil: unpaidHoldUntil(booking),
+		payingUntil: checkoutExpiresAt(booking) || null,
 		/** "Book spa" from a stay starts in its language. */
 		...(booking.guestLocale ? { guestLocale: booking.guestLocale } : {})
 	};
@@ -325,21 +329,28 @@ export async function planBookingEditPricing(
 			rangeOffer, rangeReview: undefined, rangeFinal: undefined, paymentStatus: 'pending',
 			subtotal: 0, discountAmount: 0, total: 0, paidAt: undefined, receiptNumber: undefined, providerRefundWaived: undefined,
 		};
-		return { pricing, priceReason: 'Revised stay dates require a new guest review', couponQuote: null };
+		return { pricing, priceReason: 'Revised stay dates require a new guest review', couponQuote: null, nightGroups: undefined, addedNights: 0 };
 	}
 	if (property.rangedPrice && priceOverride === null && booking.priceOverride) {
 		throw new ConvexError('This villa now has ranged pricing. Create a new booking to use the villa rate.');
 	}
 	if (stayChanged && property.rangedPrice) throw new ConvexError('Create a new booking to move a fixed stay to a villa with ranged pricing.');
-	// Price: villa rate on a stay change, a custom price, or back to the villa rate.
+	// Price: on a stay change the nights already booked keep theirs (another villa has its own), a custom price, or back to the villa rate.
 	let pricing: BookingPatch = {};
+	let nightGroups: NightPrice[] | undefined;
+	let addedNights = 0;
 	let priceReason: string | undefined;
 	const existing = booking.priceOverride;
 	if (priceOverride === undefined || (priceOverride === null && !existing)) {
 		if (stayChanged && existing) {
 			refuse('refused', 'This booking has a custom price. Enter the price for the new stay, or go back to the villa rate.');
 		}
-		if (stayChanged) {
+		if (stayChanged && property._id === booking.propertyId && property.currency === booking.currency) {
+			const kept = keepBookedNights(booking, property, nights);
+			nightGroups = kept.groups;
+			addedNights = kept.added;
+			pricing = { subtotal: kept.subtotal, discountAmount: kept.discount, total: kept.subtotal - kept.discount, currency: booking.currency };
+		} else if (stayChanged) {
 			const quote = calculateDirectQuote(property, nights);
 			pricing = { subtotal: quote.subtotal, discountAmount: quote.discountAmount, total: quote.directTotal, currency: quote.currency };
 		}
@@ -362,13 +373,16 @@ export async function planBookingEditPricing(
 
 	const resetPrice = priceOverride === null && existing !== undefined;
 	const couponQuote = booking.promotion && !pricing.priceOverride && (!existing || resetPrice) && (stayChanged || resetPrice)
-		? await quoteCouponBooking(ctx, booking, property, stay) : null;
+		? await quoteCouponBooking(ctx, booking, property, stay, nightGroups && { subtotal: pricing.subtotal!, added: addedNights }) : null;
 	if (couponQuote) pricing = { ...pricing, ...couponQuote.pricing };
+	if (nightGroups && couponQuote) nightGroups = spreadDiscount(nightGroups, couponQuote.pricing.discountAmount!);
+	// Kept only while the nights have different prices; every other new price is one price for all nights.
+	if (pricing.total !== undefined) pricing = { ...pricing, nightPrices: nightGroups && nightGroups.length > 1 ? nightGroups : undefined };
 	// Guard the currency actually being written, including custom prices and override resets.
 	if (pricing.currency !== undefined && pricing.currency !== booking.currency && (booking.paymentStatus === 'paid' || stayMoney(booking).gross > 0)) {
 		refuse('refused', 'Paid bookings cannot move to a villa with a different currency.');
 	}
-	return { pricing, priceReason, couponQuote };
+	return { pricing, priceReason, couponQuote, nightGroups, addedNights };
 }
 
 /** Refuses a save whose price isn't the one staff reviewed (rates, coupon or currency moved meanwhile). */

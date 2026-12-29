@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { addDays } from '../shared/dates';
-import { unpaidStaySpa } from '../shared/stayMoney';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 import { insertFixture } from '../testing/completeFixture.test-support';
 
@@ -274,7 +273,7 @@ describe('balance', () => {
       world.owner.query(api.bookings.admin.stayAppointments, { bookingId }),
     ]);
     const money = financials!.money;
-    return { money, spa: unpaidStaySpa(spa.appointments, money.currency).total };
+    return { money, spa: spa.spaDue };
   }
 
   it.each([

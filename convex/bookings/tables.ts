@@ -193,6 +193,8 @@ export const bookingsTables = {
 		subtotal: v.number(),
 		discountAmount: v.number(),
 		total: v.number(),
+		/** Nights priced on different days (an extra night takes that day's price): see shared/pricing bookedNights. Absent: all at one price. */
+		nightPrices: v.optional(v.array(v.object({ nights: v.number(), subtotal: v.number(), discount: v.number() }))),
 		currency: v.string(),
 		paidAt: v.optional(v.number()),
 		// What the guest actually paid; the total can change later if an admin edits the stay.

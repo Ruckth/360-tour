@@ -18,7 +18,8 @@ import { phoneChanged } from '../../shared/notifications/details';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
- * The price is recomputed only when the stay (villa or dates) changes, unless a custom price is
+ * The price changes only when the stay does: nights already booked keep their price when it moves or
+ * gets longer and only new nights take today's (another villa has its own price), unless a custom price is
  * set (`priceOverride`, with a reason) or removed (`null`, back to the villa rate). A stay with a
  * custom price must say which when its villa or dates change. Paid bookings keep what was paid,
  * so any difference shows as a balance due or a credit. The guest is emailed about stay, guest

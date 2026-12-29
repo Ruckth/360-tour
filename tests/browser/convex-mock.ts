@@ -242,7 +242,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "settings/intakeProfiles:getAppointmentDefaults") return { ...appointmentIntakeProfile, services: [], moreServices: false };
   if (name === "settings/intakeProfiles:getServiceProfile") return { ...appointmentIntakeProfile, preset: {} };
   if (name === "settings/intakeProfiles:getPropertyProfile") return propertyIntakeProfile;
-  if (name === "bookings/admin:stayAppointments") return { appointments: [], complete: true };
+  if (name === "bookings/admin:stayAppointments") return { appointments: [], spaDue: 0, complete: true };
   // Customers Phase 2: a booking with no linked guest profile.
   if (name === "bookings/guestLinks:bookingCustomer") return { customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [], guestPhoneHint: null };
   // The signed-in person's saved calendar layout: ?calendarView= picks a saved view, else none saved.
@@ -266,6 +266,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     revision: 0, money, payments: [], refunds: [],
     hasStripePayment: false, complete: true,
   };
+  if (name === "bookings/admin:quoteStayFinal" || name === "bookings/admin:datesHeldUntil") return null;
   if (name === "bookings/admin:findGuests" && params.has("returning")) return [{
     guestName: "Returning Guest", guestPhone: params.get("phone") ?? "0812345678",
     guestEmail: "returning@example.com", stays: 2, lastCheckIn: "2025-01-30",
@@ -280,7 +281,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "bookings/admin:getForAdmin") return {
     _id: "booking-id", createdAt: 1738231200000, propertyId: "pool-id", guestName: "Historical Guest", guestPhone: "0812345678",
     checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4,
-    subtotal: 34000, discountAmount: 5100, total: 28900, owed: 0, currency: "THB",
+    subtotal: 34000, discountAmount: 5100, total: 28900, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [], stillBooked: [], spaComplete: true, heldUntil: null, payingUntil: null, currency: "THB",
     status: "completed", paymentStatus: "paid", amountPaid: 28900, source: "admin",
     propertyName: "Tideglass Pool Residence", hasStripePayment: false, checkoutLive: false,
     revision: 0, propertyStatus: "active", priceOverride: null, money, historical: true,

@@ -5,6 +5,7 @@ import { Check, Plus, Printer, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
+import { canOpenResortDesk } from "@/components/admin/admin-access";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,7 +23,7 @@ import { safeStayAddOnReceiptDetail } from "convex/shared/stayAddOns";
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
 import { ReservationActions } from "./RangePickups";
-import type { CommerceCopy, OrderId } from "./types";
+import type { CommerceCopy, OrderId, OrderView } from "./types";
 import { RefundForm } from "./RefundForm";
 import { ReplacementVouchers, ReturnInProgressNotice, ReturnItemsAction } from "./ReturnItemsEntry";
 import { sessionPaid } from "convex/shared/commerce/returns";
@@ -45,6 +46,8 @@ import { StockCheckNotice } from "./PayStockBox";
 
 // Only managers and the owner, with staff pay on, ever need it.
 const ReceiptCommission = lazy(() => import("./ReceiptCommission").then((module) => ({ default: module.ReceiptCommission })));
+// Only the hotel desk, on the bill of a stay.
+const ReceiptCheckOut = lazy(() => import("./ReceiptCheckOut").then((module) => ({ default: module.ReceiptCheckOut })));
 
 type Paper = "58" | "80";
 /** Paper width is a per-device setting: each till has one printer. */
@@ -74,6 +77,10 @@ function printCss(paper: Paper, lengthMm: number) {
     .pos-receipt[data-print-measure] .text-xs { ${smallPrint} }
   `;
 }
+
+/** The stays this bill is for. */
+const billStays = (view: Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources">>) =>
+  (view.sources?.length ? view.sources : view.source ? [view.source] : []).flatMap((ref) => ref.kind === "booking" ? [ref.id as Id<"bookings">] : []);
 
 /** Cash handed over, from the tenders that record what was received (the ones that give change). */
 export const cashReceived = (tenders: readonly { amount: number; received?: number }[]) =>
@@ -306,6 +313,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
     }
   }
 
+  const stays = canOpenResortDesk(access, "bookings") ? billStays(view) : [];
   const receiptNumber = formatReceiptNumber(order.receiptNumber ?? 0);
   const paidWith = [...new Set([...payments.map((payment) => payment.method === "promptpay" ? "PromptPay" : TENDER_LABELS[payment.method].short.toLowerCase()), ...(commerce?.voucherTenders.length ? ["voucher"] : []), ...(view.creditPayments?.length ? ["credit"] : [])])].join(" + ");
 
@@ -377,6 +385,13 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           )}
         </div>
       </header>
+      {paid && !shownTask && stays.length ? (
+        <div className="grid gap-2 lg:col-span-2 print:hidden">
+          <InlineErrorBoundary resetKey={orderId} message="Couldn’t load the stay on this bill.">
+            <Suspense fallback={null}>{stays.map((id) => <ReceiptCheckOut key={id} bookingId={id} />)}</Suspense>
+          </InlineErrorBoundary>
+        </div>
+      ) : null}
       {manualShare?.orderId === orderId ? <Textarea aria-label="Receipt text" className="col-span-full min-h-40 p-3 print:hidden" readOnly value={manualShare.text} onFocus={(event) => event.currentTarget.select()} /> : null}
 
       <div className={cn("grid w-full min-w-0 content-start justify-items-center gap-3 lg:sticky lg:top-6 lg:justify-items-start lg:self-start", shownTask && "max-sm:hidden")}>

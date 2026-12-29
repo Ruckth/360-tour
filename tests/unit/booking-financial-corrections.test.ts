@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { ReceiptCheckOut } from "@/components/checkout/ReceiptCheckOut";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName, type FunctionReference, type FunctionReturnType } from "convex/server";
@@ -33,13 +34,13 @@ const mutations = vi.hoisted(() => ({
   reopenBooking: vi.fn(),
   editBooking: vi.fn(),
   openStayCheckout: vi.fn(),
-  recordStayStatus: vi.fn(),
+  recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), finalizeStayRange: vi.fn(),
   linkGuestCustomer: vi.fn(),
   unlinkGuestCustomer: vi.fn(),
   undoGuestLinkChange: vi.fn(),
   setHeardFrom: vi.fn(),
 }));
-const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(), stayAppointments: vi.fn(),
+const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(), quoteStayFinal: vi.fn(), datesHeldUntil: vi.fn(),
   bookingCustomer: vi.fn(() => ({ customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [] })) }));
 const pages = vi.hoisted(() => ({ read: vi.fn(), loadMore: vi.fn() }));
 // The edit dialog's availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
@@ -74,7 +75,7 @@ const booking = {
   guests: 2, nights: 2, total: 1700000, currency: "THB", status: "completed", paymentStatus: "paid", paymentMethod: "admin", amountPaid: 2550000,
   source: "admin", createdAt: 0, revision: 7, propertyName: "Pool Villa", propertyStatus: "active", reopenVillaBlocker: null, canOpenVilla: true, subtotal: 2000000, discountAmount: 300000,
   priceOverride: null, hasStripePayment: false, checkoutLive: false, money, historical: true, guestEmailsOff: false, notifyByDefault: false,
-  confirmationEmailed: true,
+  confirmationEmailed: true, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [], stillBooked: [], spaComplete: true, heldUntil: null, payingUntil: null,
 } as unknown as BookingDetail;
 
 const cashPayment = {
@@ -137,7 +138,8 @@ beforeEach(() => {
   for (const mutation of Object.values(mutations)) mutation.mockReset().mockResolvedValue(null);
   queries.bookingFinancials.mockReset().mockReturnValue(financials);
   queries.getForAdmin.mockReset().mockReturnValue(booking);
-  queries.stayAppointments.mockReset();
+  queries.quoteStayFinal.mockReset();
+  queries.datesHeldUntil.mockReset().mockReturnValue(null);
   navigation.push.mockReset();
   queries.quoteBookingEdit.mockReset().mockReturnValue({ subtotal: 2000000, discountAmount: 300000, total: 1700000, currency: "THB", promotion: null, couponRemoved: false, repriced: false });
   pages.read.mockReset().mockReturnValue({ results: [], status: "Exhausted", loadMore: pages.loadMore });
@@ -184,7 +186,7 @@ describe("booking customer card", () => {
 describe("booking payments and refunds", () => {
   it("states the past-stay confirmation email outcome before the direct action without changing its payload", async () => {
     const pending = { ...booking, status: "pending", paymentStatus: "pending", amountPaid: 0,
-      money: { ...money, gross: 0, net: 0, owed: 17000, credit: 0, refundable: 0 } } as BookingDetail;
+      villaDue: 17000, money: { ...money, gross: 0, net: 0, owed: 17000, credit: 0, refundable: 0 } } as BookingDetail;
     queries.getForAdmin.mockReturnValue(pending);
     await render(createElement(BookingSheet, { bookingId: pending._id, properties: [], onClose: vi.fn() }));
     expect(document.body.textContent).toContain("Confirming this past stay won’t email the guest.");
@@ -278,7 +280,7 @@ describe("booking payments and refunds", () => {
   });
 
   it("records a desk payment with its method and the date it was received, without emailing for a past stay", async () => {
-    const owing = { ...booking, money: { ...money, credit: 0, refundable: 0, owed: 400000, net: 1300000 }, confirmationEmailed: false } as BookingDetail;
+    const owing = { ...booking, villaDue: 400000, money: { ...money, credit: 0, refundable: 0, owed: 400000, net: 1300000 }, confirmationEmailed: false } as BookingDetail;
     queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money, payments: [] });
     let finish!: () => void;
     mutations.recordPayment.mockImplementation(() => new Promise((resolve) => { finish = () => resolve({ paymentId: "p", replayed: false }); }));
@@ -641,12 +643,11 @@ describe("editing the stay price", () => {
 
 describe("calendar booking action intent", () => {
   const owing: BookingDetail = { ...booking, status: "confirmed", paymentStatus: "pending", amountPaid: 0,
-    money: { ...money, gross: 0, net: 0, credit: 0, refundable: 0, owed: 1700000 } };
+    villaDue: 1700000, money: { ...money, gross: 0, net: 0, credit: 0, refundable: 0, owed: 1700000 } };
 
   it("Take payment puts a discarded note back first, so checkout asks about a note typed while it opens", async () => {
     queries.getForAdmin.mockReturnValue(owing);
     queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money, payments: [] });
-    queries.stayAppointments.mockReturnValue({ appointments: [], complete: true });
     let opened!: (value: unknown) => void;
     mutations.openStayCheckout.mockImplementation(() => new Promise((resolve) => { opened = resolve; }));
     await render(createElement(BookingSheet, { bookingId: owing._id, properties: [], onClose: vi.fn() }));
@@ -668,7 +669,6 @@ describe("calendar booking action intent", () => {
   it("Take payment's Discard puts back the note as saved when staff answer, so checkout doesn't ask again", async () => {
     queries.getForAdmin.mockReturnValue(owing);
     queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money, payments: [] });
-    queries.stayAppointments.mockReturnValue({ appointments: [], complete: true });
     mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
     const props = { bookingId: owing._id, properties: [], onClose: vi.fn() };
     await render(createElement(BookingSheet, props));
@@ -782,7 +782,7 @@ describe("one canonical stay-money summary", () => {
     ["cancelled", { net: 0, owed: 1700000, credit: 0, refunded: 1700000 }, "Settled", "฿0"],
     ["confirmed", { net: 0, owed: 1700000, credit: 0, refunded: 1700000 }, "Balance due", "฿17,000"],
   ] as const)("keeps the %s outcome visible without opening payment history", async (status, amounts, outcome, value) => {
-    const current = { ...booking, status, money: { ...money, ...amounts } } as BookingDetail;
+    const current = { ...booking, status, villaDue: status === "cancelled" ? 0 : amounts.owed, money: { ...money, ...amounts } } as BookingDetail;
     queries.getForAdmin.mockReturnValue(current);
     queries.bookingFinancials.mockReturnValue({ ...financials, money: current.money });
     await render(createElement(BookingSheet, { bookingId: current._id, properties: [], onClose: vi.fn() }));
@@ -812,7 +812,7 @@ describe("one canonical stay-money summary", () => {
 
 for (const kind of ["pay", "refund", "amend", "cancelEntry", "cancelUnrecorded", "linkStripe"] as const) {
   it(`guards the stay ${kind} draft and closes a successful record without prompting`, async () => {
-    const owing = { ...booking, money: { ...money, credit: 0, refundable: 0, owed: 400000, net: 1300000 }, confirmationEmailed: false } as BookingDetail;
+    const owing = { ...booking, villaDue: 400000, money: { ...money, credit: 0, refundable: 0, owed: 400000, net: 1300000 }, confirmationEmailed: false } as BookingDetail;
     if (kind === "pay") queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money });
     if (kind === "cancelUnrecorded") queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...cashPayment, method: "unrecorded" }] });
     if (kind === "linkStripe") queries.bookingFinancials.mockReturnValue({ ...financials, refunds: [{ _id: "refund1", amount: 50000, currency: "THB", method: "stripe", reason: "Returned online", effectiveAt: NOW, recordedBy: "desk@example.com", order: null }] });
@@ -877,4 +877,191 @@ it("renders attendance controls on a confirmed booking", async () => {
   expect(document.body.textContent).toContain("attendance unrecorded");
   expect(button("Record check-in")).toBeDefined();
   expect(button("Record check-out")).toBeDefined();
+});
+
+describe("a stay that changes or leaves", () => {
+  const today = "2026-10-28";
+  const villa = { _id: "p1" as BookingDetail["propertyId"], slug: "pool-villa", name: "Pool Villa", status: "active" as const, maxGuests: 6, pricePerNight: 1500000, currency: "THB", directDiscountPercent: 0 };
+  const paidMoney = { ...money, gross: 1700000, net: 1700000, credit: 0, refundable: 0 };
+  const staying = { ...booking, status: "confirmed", stayStatus: "checked_in", checkIn: "2026-10-26", checkOut: today, money: paidMoney } as BookingDetail;
+  const open = (stay: BookingDetail) => {
+    queries.getForAdmin.mockReturnValue(stay);
+    queries.bookingFinancials.mockReturnValue({ ...financials, money: stay.money, payments: [] });
+    return render(createElement(BookingSheet, { bookingId: stay._id, properties: [villa], onClose: vi.fn() }));
+  };
+  const totalBox = () => document.querySelector('[data-testid="edit-booking-fields"]')?.textContent ?? "";
+
+  it("records an on-time, paid check-out in one press, and asks why only when the server would", async () => {
+    await open(staying);
+    expect(document.body.textContent).not.toContain("Reason for early");
+    await click(button("Record check-out"));
+    expect(mutations.recordStayStatus).toHaveBeenCalledExactlyOnceWith({ bookingId: "b1", expectedRevision: 7, status: "checked_out" });
+
+    await open({ ...staying, checkOut: "2026-10-30" } as BookingDetail);
+    await click(button("Record check-out"));
+    expect(mutations.recordStayStatus).toHaveBeenCalledOnce();
+    await click(button("Leaves early"));
+    const dialog = document.querySelector('[role="dialog"] form')!;
+    await act(async () => (dialog as HTMLFormElement).requestSubmit());
+    expect(mutations.recordStayStatus).toHaveBeenLastCalledWith(expect.objectContaining({ status: "checked_out", reason: "Leaves early" }));
+  });
+
+  it("says what is still due, spa included, before a check-out; payment first, or out with a reason", async () => {
+    mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
+    await open({ ...staying, villaDue: 2700000, spaDue: 240000, money: { ...paidMoney, net: 0, gross: 0, owed: 2700000 } } as BookingDetail);
+    expect(moneyBlock()).toEqual({ label: "Balance due", amount: "฿29,400" });
+    await click(button("Record check-out"));
+    expect(mutations.recordStayStatus).not.toHaveBeenCalled();
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("฿29,400 still due");
+    expect(dialog.textContent).toContain("stay ฿27,000, spa ฿2,400");
+    const inDialog = (text: string) => [...dialog.querySelectorAll("button")].find((el) => el.textContent?.trim() === text)!;
+    expect(inDialog("Check out anyway").disabled).toBe(true);
+    await click(inDialog("Take payment"));
+    expect(mutations.openStayCheckout).toHaveBeenCalledExactlyOnceWith({ bookingId: "b1" });
+    await click(inDialog("Their company pays"));
+    await click(inDialog("Check out anyway"));
+    expect(mutations.recordStayStatus).toHaveBeenCalledExactlyOnceWith({ bookingId: "b1", expectedRevision: 7, status: "checked_out", reason: "Their company pays" });
+  });
+
+  it("asks whether a visit still booked was done before a check-out, never its price, and nothing about a later one", async () => {
+    const visit = { _id: "a1", serviceName: "Thai Massage", start: at("2026-10-27", "15:00"), revision: 3 }, later = { ...visit, _id: "a2", serviceName: "Facial", start: at(today, "16:00") };
+    const asked = { ...staying, spaDue: 90000, spaBooked: 90000, unmarked: [visit, later] } as BookingDetail;
+    await open(asked);
+    await click(button("Record check-out"));
+    expect(mutations.recordStayStatus).not.toHaveBeenCalled();
+    const dialog = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+    expect(dialog().textContent).toContain("Thai Massage 27 Oct: done or no-show?");
+    expect(dialog().textContent).not.toMatch(/Facial|฿/);
+    await click(button("No-show"));
+    expect(mutations.updateAppointmentStatus).toHaveBeenCalledExactlyOnceWith({ appointmentId: "a1", status: "no_show", expectedRevision: 3 });
+    await open({ ...asked, unmarked: [later] } as BookingDetail);
+    await click([...dialog().querySelectorAll("button")].find((el) => el.textContent === "Record check-out"));
+    expect(mutations.recordStayStatus).toHaveBeenCalledExactlyOnceWith({ bookingId: "b1", expectedRevision: 7, status: "checked_out" });
+  });
+
+  it("asks what is due once a visit is marked done, and leaves what is paid on the appointment off Take payment", async () => {
+    await open({ ...staying, spaDue: 70000, spaApart: 70000 } as BookingDetail);
+    expect(moneyBlock()).toEqual({ label: "Balance due", amount: "฿700" });
+    expect(document.body.textContent).toContain("฿700 of it is paid on the appointment");
+    expect(button("Take payment")).toBeUndefined();
+    await click(button("Record check-out"));
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("฿700 still due");
+    expect(dialog.textContent).not.toContain("Take payment");
+  });
+
+  it("names on Take payment, on the stay and at check-out, a visit still booked that the bill asks for", async () => {
+    const later = { serviceName: "Thai Massage", start: at("2026-10-29", "15:00"), due: 90000, counted: false }, now = { ...later, serviceName: "Facial", start: at(today, "16:00"), due: 70000, counted: true };
+    await open({ ...staying, villaDue: 400000, spaDue: 70000, spaBooked: 70000, stillBooked: [now, later], money: { ...paidMoney, owed: 400000 } } as unknown as BookingDetail);
+    expect(moneyBlock()).toEqual({ label: "Balance due", amount: "฿4,700" });
+    expect(button("Take payment ฿5,600")).toBeDefined();
+    expect(document.body.textContent).toContain("฿900 of it: Thai Massage 29 Oct, still booked.");
+    await click(button("Record check-out"));
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("฿4,000 still due");
+    expect(dialog.textContent).toContain("Take payment ฿5,600");
+    expect(dialog.textContent).toContain("฿1,600 of it: Facial 28 Oct, Thai Massage 29 Oct, still booked.");
+  });
+
+  it("offers the check-out on the paid receipt of a guest who is leaving, and nothing for one who isn't", async () => {
+    queries.getForAdmin.mockReturnValue(staying);
+    await render(createElement(ReceiptCheckOut, { bookingId: staying._id }));
+    await click(button("Record check-out"));
+    expect(mutations.recordStayStatus).toHaveBeenCalledExactlyOnceWith({ bookingId: "b1", expectedRevision: 7, status: "checked_out" });
+    expect(document.body.textContent).toContain("Mia: Check-out recorded.");
+    await render(null);
+    queries.getForAdmin.mockReturnValue({ ...staying, stayStatus: undefined, checkOut: "2026-11-02" });
+    await render(createElement(ReceiptCheckOut, { bookingId: staying._id }));
+    expect(button("Record check-out")).toBeUndefined();
+  });
+
+  it("follows a colleague's note until typing starts, then shows both and never saves over theirs", async () => {
+    const notes = () => document.getElementById("booking-notes") as HTMLTextAreaElement;
+    await open({ ...staying, adminNotes: "Late arrival" } as BookingDetail);
+    await open({ ...staying, adminNotes: "Allergic to nuts", revision: 8 } as BookingDetail);
+    expect(notes().value).toBe("Allergic to nuts");
+    await type("booking-notes", "Extra towels");
+    // Another change that leaves the note alone is no clash.
+    await open({ ...staying, adminNotes: "Allergic to nuts", revision: 9 } as BookingDetail);
+    expect(document.body.textContent).not.toContain("Note changed just now");
+    await open({ ...staying, adminNotes: "Allergic to nuts and eggs", revision: 10 } as BookingDetail);
+    expect(alertText()).toContain("Note changed just now");
+    expect(alertText()).toContain("Allergic to nuts and eggs");
+    expect(notes().value).toBe("Extra towels");
+    expect(button("Save notes")).toBeUndefined();
+    await click(button("Keep both"));
+    expect(notes().value).toBe("Allergic to nuts and eggs\nExtra towels");
+    await click(button("Save notes"));
+    expect(mutations.updateNotes).toHaveBeenCalledExactlyOnceWith({ bookingId: "b1", notes: "Allergic to nuts and eggs\nExtra towels", expectedRevision: 10 });
+  });
+
+  it("asks what one more night costs on a custom price, the agreed nightly price filled in", async () => {
+    const agreed = { ...staying, nights: 3, checkIn: "2026-10-25", total: 4200000, priceOverride: { total: 4200000, quotedTotal: 4500000, reason: "Long stay", by: "desk@example.com", at: NOW }, money: { ...paidMoney, total: 4200000 } } as BookingDetail;
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 6000000, discountAmount: 0, total: 6000000, currency: "THB", promotion: null, couponRemoved: false, repriced: true });
+    await open(agreed);
+    await click(button("+1 night"));
+    const amount = () => document.querySelector('input[aria-label="Add 1 night (THB)"]') as HTMLInputElement;
+    expect(document.body.textContent).toContain("What does the extra night cost?");
+    expect(amount().value).toBe("14000");
+    expect(totalBox()).toContain("New total ฿56,000 (was ฿42,000, +฿14,000)");
+    const choices = [...document.querySelectorAll('input[name="custom-nights"]')] as HTMLInputElement[];
+    expect(choices.map((choice) => choice.checked)).toEqual([true, false]);
+    await click(choices[1]);
+    expect(totalBox()).toContain("Price unchanged: ฿42,000");
+    await click(choices[0]);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount(), "10000");
+      amount().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(totalBox()).toContain("New total ฿52,000");
+    await click(button("Save changes"));
+    expect(mutations.editBooking).toHaveBeenCalledWith(expect.objectContaining({ checkOut: "2026-10-29", priceOverride: { total: 5200000, reason: "Long stay" }, expectedPrice: { total: 5200000, currency: "THB" } }));
+  });
+
+  it("starts a custom price at what the new nights cost, never at the old total", async () => {
+    queries.quoteBookingEdit.mockReturnValue(undefined);
+    await open(staying);
+    await click(button("+1 night"));
+    await click(document.getElementById("eb-custom"));
+    await type("eb-custom-reason", "Long stay");
+    expect((button("Save changes") as HTMLButtonElement).disabled).toBe(true);
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 3050000, discountAmount: 0, total: 3050000, currency: "THB", promotion: null, couponRemoved: false, repriced: true });
+    await open(staying);
+    expect((document.getElementById("eb-custom-total") as HTMLInputElement).value).toBe("30500");
+    expect((button("Save changes") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows which nights keep their price and what the rate is now", async () => {
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 3050000, discountAmount: 0, total: 3050000, currency: "THB", promotion: null, couponRemoved: false, repriced: true,
+      nights: { groups: [{ nights: 2, total: 1700000, added: false }, { nights: 1, total: 1350000, added: true }], rateNow: 1350000 } });
+    await open(staying);
+    await click(button("+1 night"));
+    expect(document.body.textContent).not.toContain("What does the extra night cost?");
+    const strip = document.querySelector('[data-testid="stay-night-prices"]')!;
+    expect(strip.firstElementChild?.childElementCount).toBe(3);
+    expect(strip.textContent).toContain("2 booked nights at ฿8,500");
+    expect(strip.textContent).toContain("1 new night at ฿13,500");
+    expect(strip.textContent).toContain("The rate is now ฿13,500 a night.");
+  });
+
+  it("shows the whole sum under the final nightly rate before it is saved", async () => {
+    const offer = { dueNow: 600000, minimum: 900000, maximum: 1200000, minimumTotal: 2430000, maximumTotal: 3240000, nights: 3, currency: "THB", version: "v1", directDiscountPercent: 1000 };
+    queries.quoteStayFinal.mockImplementation(({ rate }: { rate: number }) => rate === 1000000 ? { nights: 3, subtotal: 3000000, discount: 300000, code: null, total: 2700000, currency: "THB", paid: 600000, due: 2100000, credit: 0 } : undefined);
+    await open({ ...staying, rangeOffer: offer, reviewableRange: offer, rangedReviewComplete: true, paymentStatus: "pending", money: { ...paidMoney, net: 600000 } } as unknown as BookingDetail);
+    await type("stay-final-rate", "10000");
+    expect(document.getElementById("stay-final-sum")?.textContent).toBe("฿10,000 × 3 − ฿3,000 discount = ฿27,000 · paid ฿6,000 · due ฿21,000");
+    await type("stay-final-rate", "13000");
+    expect(document.getElementById("stay-final-sum")?.textContent).toBe("Between ฿9,000 and ฿12,000 a night.");
+  });
+
+  it("says until when the nights are held, and that the guest is paying only while a payment they started is open", async () => {
+    await open({ ...staying, status: "pending", stayStatus: undefined, heldUntil: at(today, "10:32") } as BookingDetail);
+    expect(document.body.textContent).toContain("Held for the guest until 10:32 · 32 min left");
+    expect(document.body.textContent).not.toContain("Guest paying");
+    await open({ ...staying, status: "pending", stayStatus: undefined, heldUntil: at(today, "10:32"), payingUntil: at(today, "10:32") } as BookingDetail);
+    expect(document.body.textContent).toContain("Guest paying on the website · free again 10:32 if unpaid · 32 min left");
+    await open({ ...staying, status: "pending", stayStatus: undefined, heldUntil: at(today, "09:59") } as BookingDetail);
+    expect(document.body.textContent).not.toMatch(/Guest paying|Held for/);
+  });
 });

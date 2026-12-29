@@ -1,6 +1,6 @@
 import { releaseDraftRange } from '../private/retailRange';
 import { assertNoActivePayment } from '../private/paymentAttempt';
-import { markOrderChaseStale } from '../private/customerChaseQueue';
+import { markBillChaseStale } from '../private/customerChaseQueue';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { ConvexError, v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
@@ -47,7 +47,7 @@ export const discardOrder = staffMutation({
 		}
 		for (const line of lines) if (line.retailRange) await releaseDraftRange(ctx, line, admin.email);
 		const now = Date.now();
-		await markOrderChaseStale(ctx, order);
+		await markBillChaseStale(ctx, order);
 		await ctx.db.patch(order._id, {
 			status: 'discarded', discardedAt: now, discardedBy: admin.email, discardReason: reason, lifecycleKey: key,
 			revision: order.revision + 1, updatedAt: now
