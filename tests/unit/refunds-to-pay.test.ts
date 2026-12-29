@@ -29,6 +29,7 @@ it("lists what is still to pay and opens that receipt's payout", async () => {
   const line = document.querySelector<HTMLButtonElement>("[data-refunds-to-pay]")!;
   expect(line.textContent).toBe("Refunds to pay: 2 · ฿3,400");
   await act(async () => line.click());
+  await vi.waitFor(() => expect(document.querySelector("[role=dialog]")).not.toBeNull());
   const rows = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] li button')];
   expect(rows.map((item) => item.textContent)).toEqual([expect.stringMatching(/^฿2,400 CardOrder #1Late · /), expect.stringMatching(/^฿1,000 CashOrder #2By /)]);
   await act(async () => rows[0].click());
@@ -38,6 +39,7 @@ it("lists what is still to pay and opens that receipt's payout", async () => {
 it("opens from Today's link, and says so when the last one was just paid", async () => {
   mocks.list = { rows: [], more: false };
   await show(true);
+  await vi.waitFor(() => expect(document.querySelector("[role=dialog]")).not.toBeNull());
   expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Nothing is waiting.");
 });
 
