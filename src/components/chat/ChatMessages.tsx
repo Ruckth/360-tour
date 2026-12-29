@@ -64,13 +64,22 @@ export function SuggestionChips({
 /** The "How do I get here?" answer's map, the one address off this site that is made tappable. */
 const MAP_SEARCH = "https://www.google.com/maps/search/?api=1&";
 
+/** Not URL.parse: the older phones this app is built for don't have it. */
+function originOf(address: string) {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return null;
+  }
+}
+
 /** This site's own addresses become links; any other address stays as text. */
 function linked(text: string) {
   return text.split(/(https?:\/\/[^\s<>"'()]+)/g).map((part, index) => {
     if (index % 2 === 0) return part;
     // A full stop or comma after an address belongs to the sentence.
     const address = part.replace(/[.,!?;:。、]+$/, "");
-    if (URL.parse(address)?.origin !== window.location.origin && !address.startsWith(MAP_SEARCH)) return part;
+    if (originOf(address) !== window.location.origin && !address.startsWith(MAP_SEARCH)) return part;
     return (
       <Fragment key={index}>
         {/* The map's address is the resort's name and street again, coded: its site's name says enough. */}
