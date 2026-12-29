@@ -34,6 +34,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { PhoneInput } from "@/components/reui/phone-input";
 import { isPossiblePhoneNumber } from "libphonenumber-js/min";
 import { normalizeGuestPhone } from "convex/shared/phone";
+import { HeldDates } from "./HeldForGuest";
 import { useAdminBookingDates } from "./useAdminBookingDates";
 import { couponCoversWholeStay, couponUnavailableError } from "@/lib/booking/coupon";
 import { errorText } from "@/shared/format/errors";
@@ -493,6 +494,7 @@ export function NewBookingDialog({
               </Button>
             </div>
             {blockingReason ? <p className={`text-pretty text-xs ${footerError ? "text-destructive" : "text-muted-foreground"}`} role={footerError ? "alert" : (availability.loading && !availability.canSubmit) || couponWaiting ? "status" : undefined} aria-live="polite">{blockingReason}</p> : null}
+            {conflicts && property ? <HeldDates propertyId={property._id} checkIn={dates.checkIn} checkOut={dates.checkOut} /> : null}
             {availability.failed ? <Button type="button" variant="outline" size="sm" className="self-start" disabled={saving} onClick={availability.retry}>Retry availability</Button> : null}
           </DialogFooter>
         </form>

@@ -93,7 +93,7 @@ type Stay = {
   _id: Id<"bookings">; propertyId: Id<"properties">; guestName: string; guestPhone: string; guestEmail?: string;
   checkIn: string; checkOut: string; guests: number; total: number; status: "pending" | "confirmed" | "cancelled" | "completed";
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
-  heardFrom?: HeardFrom; attribution?: MarketingAttribution;
+  heardFrom?: HeardFrom; attribution?: MarketingAttribution; heldUntil?: number;
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
   _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
@@ -135,16 +135,17 @@ const money = (s: Stay) => {
   };
 };
 const paymentStatus = (s: Stay) => (paidOf(s) >= s.total ? "paid" : "pending") as AdminBooking["paymentStatus"];
+const spaDue = (s: Stay) => desk.appointments.filter((a) => a.bookingId === s._id && a.paymentStatus === "unpaid" && a.status !== "cancelled" && a.status !== "no_show").reduce((sum, a) => sum + a.price, 0);
 const toAdmin = (s: Stay): AdminBooking => ({
   _id: s._id, propertyId: s.propertyId, guestName: s.guestName, guestPhone: s.guestPhone, guestEmail: s.guestEmail,
-  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed,
+  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, spaDue: spaDue(s), heldUntil: s.heldUntil ?? null,
   promotion: undefined, currency: "THB", status: s.status, paymentStatus: paymentStatus(s), paymentMethod: undefined,
   amountPaid: paidOf(s), amountRefunded: 0, source: s.source, chatSessionId: undefined,
   confirmationCode: s.confirmationCode, createdAt: now - 30 * DAY_MS, revision: s.revision,
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
-  ...toAdmin(s), redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
+  ...toAdmin(s), spaComplete: true, nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,
   subtotal: s.total, discountAmount: 0, priceOverride: null, paidAt: s.payments[0]?.effectiveAt, refundedAt: undefined,
   hasStripePayment: s.payments.some((p) => p.method === "stripe"), checkoutLive: false, adminNotes: undefined, accessToken: undefined,
@@ -258,15 +259,17 @@ registerFixtureFunctions({
     "bookings/admin:stayAppointments": ({ bookingId }: { bookingId: string }) => ({
       appointments: desk.appointments.filter((a) => a.bookingId === bookingId).sort((a, b) => a.start - b.start).map((a) => ({
         _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, price: a.price,
-        currency: a.currency, status: a.status, paymentStatus: a.paymentStatus, onOrder: null,
+        currency: a.currency, status: a.status, paymentStatus: a.paymentStatus, due: a.paymentStatus === "unpaid" ? a.price : 0, onOrder: null,
       })),
-      complete: true,
+      spaDue: spaDue(find(bookingId)!), complete: true,
     }),
     "bookings/admin:getForAdmin": ({ bookingId }: { bookingId: string }) => {
       desk.stayReads += 1;
       const s = find(bookingId);
       return s ? detail(s) : null;
     },
+    "bookings/admin:datesHeldUntil": () => null,
+    "bookings/admin:quoteStayFinal": () => null,
     "bookings/admin:bookingFinancials": ({ bookingId }: { bookingId: string }) => {
       const s = find(bookingId);
       return s ? financials(s) : null;

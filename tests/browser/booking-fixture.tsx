@@ -1,8 +1,9 @@
 import { AdminBookingsView } from "@/components/admin/AdminBookingsView";
-import { registerFixtureFunctions } from "./convex-mock";
+import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import { BookingSheet } from "@/components/admin/BookingSheet";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useState } from "react";
 import { NewAppointmentDialog } from "@/components/admin/NewAppointmentDialog";
 import { VillaPicker } from "@/components/admin/VillaPicker";
@@ -82,6 +83,58 @@ if (params.has("whatsappUpdates")) registerFixtureFunctions({
   mutations: { "bookings/commands/setWhatsappUpdates:setWhatsappUpdates": ({ on }: { on: boolean }) => { whatsappSaid = { is: on ? "yes" : "no", at: Date.UTC(2025, 0, 9, 5), byGuest: false, ofStay: false }; } },
 });
 
+/*
+ * ?mode=edit&stay=<scenario>: a stay of four nights, 30 Jan to 3 Feb 2025, that is changing or leaving.
+ *   rate    booked at ฿8,500 a night, the villa now costs ฿9,500
+ *   custom  a price of ฿42,000 agreed for the whole stay
+ *   owing   checked in, ฿27,000 of the villa and ฿2,400 of spa still to pay
+ *   paying  a guest is paying on the website, the dates are held until 12:32
+ *   final   a price range with its deposit paid, waiting for the final nightly rate
+ * window.fixtureNote("text") saves a note from another device.
+ */
+const scenario = params.get("mode") === "edit" ? params.get("stay") : null;
+if (scenario) {
+  const base = { total: 3400000, currency: "THB", gross: 3400000, refunded: 0, net: 3400000, owed: 0, credit: 0, refundable: 0, refundContext: "credit" };
+  const range = { version: "v1", propertySlug: "pool-villa", checkIn: "2025-01-30", checkOut: "2025-02-03", nights: 4, currency: "THB", minimum: 900000, maximum: 1200000, deposit: 600000,
+    minimumTotal: 3240000, maximumTotal: 4320000, dueNow: 600000, conditions: "The final rate depends on the season.", termsVersion: "1", cancellationPolicy: "Free cancellation.", directDiscountPercent: 1000 };
+  const fields = {
+    rate: {}, custom: { total: 4200000, subtotal: 4200000, money: { ...base, total: 4200000, gross: 4200000, net: 4200000 }, priceOverride: { total: 4200000, quotedTotal: 3400000, reason: "Long stay", by: "desk@example.com", at: 0 } },
+    owing: { stayStatus: "checked_in", owed: 2700000, spaDue: 240000, paymentStatus: "pending", money: { ...base, gross: 700000, net: 700000, owed: 2700000 } },
+    paying: { status: "pending", paymentStatus: "pending", owed: 3400000, checkoutLive: true, heldUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
+    final: { paymentStatus: "pending", rangeOffer: range, reviewableRange: range, rangedReviewComplete: true, money: { ...base, gross: 600000, net: 600000, owed: 2640000 } },
+  }[scenario]!;
+  let stay = {
+    _id: "booking-id", createdAt: 1737000000000, propertyId: "pool-id", guestName: "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com",
+    checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4, subtotal: 3400000, discountAmount: 0, total: 3400000, owed: 0, spaDue: 0, spaComplete: true, heldUntil: null as number | null,
+    currency: "THB", status: "confirmed", paymentStatus: "paid", amountPaid: base.net, source: "admin", propertyName: "Tideglass Pool Residence", hasStripePayment: false, checkoutLive: false,
+    revision: 1, propertyStatus: "active", priceOverride: null as unknown, money: base, historical: true, guestEmailsOff: false, confirmationEmailed: true, notifyByDefault: false, adminNotes: "Late arrival",
+    ...fields, ...("money" in fields && fields.money ? { amountPaid: fields.money.net } : {}),
+  };
+  const change = (next: Record<string, unknown>) => { stay = { ...stay, ...next, revision: stay.revision + 1 }; notifyFixtureStore(); };
+  Object.assign(window, { fixtureNote: (adminNotes: string) => change({ adminNotes }) });
+  registerFixtureFunctions({
+    queries: {
+      "bookings/admin:getForAdmin": () => stay,
+      "bookings/admin:bookingFinancials": () => ({ revision: stay.revision, money: stay.money, payments: [], refunds: [], hasStripePayment: false, complete: true }),
+      "bookings/admin:quoteBookingEdit": ({ checkIn, checkOut }: { checkIn: string; checkOut: string }) => {
+        const nights = Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000), booked = Math.min(nights, 4), added = nights - booked;
+        const total = booked * 850000 + added * 950000;
+        const same = checkIn === "2025-01-30" && added === 0 && booked === 4;
+        return { subtotal: total, discountAmount: 0, total, currency: "THB", promotion: null, couponRemoved: false, repriced: scenario === "custom" || !same,
+          nights: { groups: [{ nights: booked, total: booked * 850000, added: false }, ...(added ? [{ nights: added, total: added * 950000, added: true }] : [])], rateNow: 950000 } };
+      },
+      "bookings/admin:quoteStayFinal": ({ rate }: { rate: number }) => {
+        const subtotal = rate * 4, total = Math.round(subtotal * 0.9);
+        return { nights: 4, subtotal, discount: subtotal - total, code: null, total, currency: "THB", paid: 600000, due: total - 600000, credit: 0 };
+      },
+    },
+    mutations: {
+      "bookings/commands/updateNotes:updateNotes": ({ notes }: { notes: string }) => change({ adminNotes: notes }),
+      "bookings/commands/updateBooking:recordStayStatus": ({ status }: { status: string }) => change({ stayStatus: status }),
+    },
+  });
+}
+
 // Static server answers; the real hotel calendar owns selection and resort-day policy.
 const hotelData = { properties, bookings: [], dateBlocks: [], blocks: [], complete: true };
 if (params.get("mode") === "hotel-calendar") registerFixtureFunctions({
@@ -136,9 +189,9 @@ function Fixture() {
         onCreated={() => {}}
       />
     );
-  if (params.get("mode") === "edit") return <ConfirmProvider>
+  if (params.get("mode") === "edit") return <TooltipProvider><ConfirmProvider>
     <BookingSheet bookingId={"booking-id" as Id<"bookings">} properties={properties} onClose={() => {}} />
-  </ConfirmProvider>;
+  </ConfirmProvider></TooltipProvider>;
   return (
     <NewBookingDialog
       properties={params.has("empty") ? [] : properties}

@@ -21,7 +21,7 @@ import { receiptPath } from "@/components/checkout/checkout-source";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
-import { useStayCheckout, useStaySpa } from "./stay-spa";
+import { useStayCheckout } from "./stay-spa";
 import { cn } from "@/lib/utils";
 import { BookingPromotionLine } from "./BookingPromotion";
 import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
@@ -32,6 +32,7 @@ import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REF
 import { formatMoney } from "@/shared/format";
 import { givenBackRows, REFUND_REASONS } from "./refund-summary";
 import { ReasonField } from "@/components/ui/reason-field";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import {
   DESK_PAYMENT_METHODS,
   MONEY_METHOD_LABELS,
@@ -127,8 +128,8 @@ function LoadedBookingFinancials({
     if (done) setNotice(done);
   };
   const chargeable = !cancelled && booking.paymentStatus !== "failed";
-  const spa = useStaySpa(chargeable ? booking : null);
-  const spaTotal = spa?.total ?? 0;
+  // Comes with the booking itself, so the balance never shows the stay alone first.
+  const spaTotal = chargeable ? booking.spaDue : 0;
   const due = chargeable ? money.owed + spaTotal : 0;
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
@@ -145,7 +146,7 @@ function LoadedBookingFinancials({
   const recordCount = data.payments.length + data.refunds.length;
 
   async function takePayment() {
-    if (!spa || opening) return;
+    if (opening) return;
     setOpening(true);
     setProblems([]);
     try {
@@ -197,7 +198,9 @@ function LoadedBookingFinancials({
       <div className="grid gap-1 font-sans tabular-nums text-muted-foreground">
         <h4 className="admin-eyebrow pt-2">Price</h4>
         {pendingRange && booking.reviewableRange ? <StayRangeSummary offer={booking.reviewableRange} /> : <>
-        <p>{formatMoney(booking.nights > 0 ? Math.round(booking.subtotal / booking.nights) : 0, booking.currency)} × {booking.nights} {booking.nights === 1 ? "night" : "nights"} = {formatMoney(booking.subtotal, booking.currency)}</p>
+        {booking.nightPrices ? booking.nightPrices.map((group, index) => (
+          <p key={index}>{formatMoney(Math.round(group.subtotal / group.nights), booking.currency)} × {group.nights} {group.nights === 1 ? "night" : "nights"} = {formatMoney(group.subtotal, booking.currency)}</p>
+        )) : <p>{formatMoney(booking.nights > 0 ? Math.round(booking.subtotal / booking.nights) : 0, booking.currency)} × {booking.nights} {booking.nights === 1 ? "night" : "nights"} = {formatMoney(booking.subtotal, booking.currency)}</p>}
         {discountLines(booking.discountAmount, promotion ? { code: promotion.code, amount: promotion.discount } : null).map((line) =>
           line.kind === "coupon" && promotion ? (
             <BookingPromotionLine key="coupon" promotion={promotion} currency={booking.currency} redemption={booking.redemption} />
@@ -229,7 +232,7 @@ function LoadedBookingFinancials({
         <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap max-sm:[&>span]:w-full">
           {due > 0 ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
-              <Button className="w-full sm:w-auto" disabled={booking.checkoutLive || !spa || opening} onClick={() => void takePayment()}>
+              <Button className="w-full sm:w-auto" disabled={booking.checkoutLive || opening} onClick={() => void takePayment()}>
                 {opening ? <Spinner className="text-current" /> : null}
                 Take payment
               </Button>
@@ -385,12 +388,31 @@ function FinalizeStayPrice({ booking }: { booking: BookingDetail }) {
     }}>
       <StayRangeSummary offer={offer} className="text-sm" />
       <Label htmlFor="stay-final-rate">Final nightly rate ({offer.currency})</Label>
-      <Input id="stay-final-rate" inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} required />
+      <Input id="stay-final-rate" inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} aria-describedby="stay-final-sum" required />
+      <FinalPriceLine bookingId={booking._id} rate={parseAmount(rate)} minimum={offer.minimum} maximum={offer.maximum} currency={offer.currency} />
       <Label htmlFor="stay-final-condition">Applicable pricing condition</Label>
       <Textarea id="stay-final-condition" value={condition} onChange={event => setCondition(event.target.value)} required />
       <Button type="submit" disabled={saving || booking.checkoutLive}>{booking.rangeFinal ? "Update final price" : "Set final price"}</Button>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </form>
+  );
+}
+
+/** The whole sum behind the nightly rate being typed, as the server will save it: "฿10,000 × 3 − ฿3,000 off = ฿27,000 · paid ฿6,000 · due ฿21,000". */
+function FinalPriceLine({ bookingId, rate, minimum, maximum, currency }: { bookingId: Id<"bookings">; rate: number | null; minimum: number; maximum: number; currency: string }) {
+  const inRange = rate !== null && rate >= minimum && rate <= maximum;
+  const result = useQueryStatus(api.bookings.admin.quoteStayFinal, inRange ? { bookingId, rate } : "skip");
+  const sum = inRange ? result.data : null;
+  const money = (amount: number) => formatMoney(amount, currency);
+  return (
+    <p id="stay-final-sum" aria-live="polite" className="min-h-5 text-sm tabular-nums">
+      {rate !== null && !inRange ? <span className="text-destructive">Between {money(minimum)} and {money(maximum)} a night.</span>
+        : inRange && result.status === "error" ? <span className="text-destructive">{errorText(result.error, "Couldn’t work out the total.")}</span>
+        : sum ? <>
+          {money(rate!)} × {sum.nights} {sum.discount > 0 ? <>− {money(sum.discount)} {sum.code ?? "discount"} </> : null}= <strong className="font-semibold">{money(sum.total)}</strong>
+          {" · "}paid {money(sum.paid)}{" · "}{sum.credit > 0 ? `${money(sum.credit)} to give back` : `due ${money(sum.due)}`}
+        </> : inRange ? <span className="text-muted-foreground">Working out the total…</span> : null}
+    </p>
   );
 }
 

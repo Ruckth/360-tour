@@ -72,6 +72,7 @@ import {
   balanceText,
   paidForPreview,
   displayDate,
+  stayBalance,
   hotelStatus,
   hotelStatusColor,
   notifyDefault,
@@ -80,6 +81,8 @@ import {
   stayConflicts,
   type AdminProperty,
 } from "./admin-bookings-shared";
+import { HeldShort } from "./HeldForGuest";
+import { StayNightPrices } from "./StayNightPrices";
 import {
   buildHotelCalendarEvents,
   isoDate,
@@ -99,6 +102,7 @@ const DEFAULT_CHECK_OUT = "11:00";
 // event transformation. `EventData` keeps its local name so the rest of the view is unchanged.
 type EventData = HotelEventData;
 
+type FoundBooking = Pick<AdminBooking, "_id" | "propertyId" | "status" | "checkIn">;
 export type Move = { booking: AdminBooking; propertyId: string; checkIn: string; checkOut: string };
 
 function initialRange() {
@@ -237,7 +241,7 @@ function HotelBookings() {
     setSelected({ id, initialAction });
   }
 
-  function openFromSearch(booking: AdminBooking) {
+  function openFromSearch(booking: FoundBooking) {
     if (villa !== "all" && villa !== booking.propertyId) setVilla("all");
     if (booking.status === "cancelled") setShowCancelled(true);
     openDetails(booking._id);
@@ -327,6 +331,7 @@ function HotelBookings() {
               <span className="grid min-w-0 text-xs leading-4">
                 <span className="truncate font-medium">{b.guestName}</span>
                 <span className="truncate font-normal">{villaName(b.propertyId)}</span>
+                {b.heldUntil ? <span className="truncate font-normal"><HeldShort until={b.heldUntil} /></span> : null}
               </span>
               {status === "pending" ? <span aria-hidden className="absolute inset-0 rounded-[inherit] border border-dashed border-current" /> : null}
             </span>;
@@ -343,9 +348,10 @@ function HotelBookings() {
                 <span className="truncate text-[15px] font-medium">{b.guestName}</span>
                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><span className="truncate">{villaName(b.propertyId)}</span><span className="shrink-0">· {phase}</span></span>
                 <span className="text-xs text-muted-foreground">{displayDate(b.checkIn)} → {displayDate(b.checkOut)}</span>
+                {b.heldUntil ? <span className="text-xs font-medium"><HeldShort until={b.heldUntil} /></span> : null}
               </span>
               <span className="grid max-w-[49%] grid-cols-[auto] justify-items-end gap-0.5 text-right sm:max-w-none sm:gap-1">
-                {b.owed > 0 && status !== "cancelled" ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(b.owed, b.currency)} due</span> : null}
+                {stayBalance(b) > 0 ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(stayBalance(b), b.currency)} due</span> : null}
                 <StatusBadge {...hotelStatus(status)} />
               </span>
             </span>;
@@ -770,6 +776,8 @@ export function MoveBookingDialog({
                 </span>
               </p>
               {price.kind === "changed" && price.note ? <p className="text-muted-foreground">{price.note}</p> : null}
+              {quote.status === "ready" ? <StayNightPrices nights={quote.quote.nights} currency={currency} /> : null}
+              {propertyId !== booking.propertyId ? <p className="text-muted-foreground">Every night at {property.name}’s rate now.</p> : null}
               {paid !== undefined && currency === booking.currency ? (
                 <p className="text-muted-foreground">
                   Guest paid {formatMoney(paid, booking.currency)}.{" "}
@@ -818,7 +826,7 @@ export function MoveBookingDialog({
 }
 
 /** Finds a booking by guest name, phone, email or confirmation code and jumps the calendar to it. */
-function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: AdminBooking) => void }) {
+function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: FoundBooking) => void }) {
   const { goTo } = useEventCalendarNavigation();
   const [text, setText] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);

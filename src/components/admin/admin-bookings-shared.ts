@@ -60,6 +60,18 @@ export function canBookStaySpa(booking: Pick<AdminBooking, "status" | "paymentSt
   return canEditBooking(booking) && booking.checkOut >= serverTodayIso();
 }
 
+/** What the guest still has to pay: the villa plus the stay's unpaid spa, at what Checkout asks. Every "due" on these screens. */
+export function stayBalance(booking: { status: string; paymentStatus: string; owed: number; spaDue: number }) {
+  return booking.status === "cancelled" || booking.paymentStatus === "failed" ? 0 : booking.owed + booking.spaDue;
+}
+
+/** What these stays still have to pay together, one amount per currency. */
+export function balanceTotals(bookings: readonly (Parameters<typeof stayBalance>[0] & { currency: string })[]) {
+  const totals = new Map<string, number>();
+  for (const booking of bookings) totals.set(booking.currency, (totals.get(booking.currency) ?? 0) + stayBalance(booking));
+  return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ currency, text: formatMoney(amount, currency) }));
+}
+
 /** Net money the guest has paid, or undefined when nothing was ever received (no balance preview then). Deposits count. */
 export function paidForPreview(booking: Parameters<typeof bookingBalance>[0]) {
   const money = bookingBalance(booking);
