@@ -306,6 +306,15 @@ describe("blockRanges", () => {
       { propertyId: "b", start: "2026-10-05", end: addDaysIso("2026-10-05", 1), source: "airbnb" },
     ]);
   });
+
+  it("keeps two stays that follow each other apart, each with its own name", () => {
+    const data = makeData({ blocks: [
+      { propertyId: "villa-a", date: "2026-10-05", source: "airbnb", stay: "s1", name: "Mina" },
+      { propertyId: "villa-a", date: "2026-10-06", source: "airbnb", stay: "s1", name: "Mina" },
+      { propertyId: "villa-a", date: "2026-10-07", source: "airbnb", stay: "s2" },
+    ] } as unknown as Partial<Data>);
+    expect(buildHotelCalendarEvents({ ...BASE, data }).map((event) => event.title)).toEqual(["Mina · Airbnb · Villa A", "Airbnb · Villa A"]);
+  });
 });
 
 describe("isoDate", () => {

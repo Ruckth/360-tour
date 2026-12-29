@@ -212,6 +212,43 @@ export function readStockValues(ctx: QueryCtx, branchId: Id<'branches'>, variant
     q.eq('branchId', branchId).eq('variantId', variantId)).unique());
 }
 
+/** Cost rows of an item written since a date that are read before giving up; and open rows looked at for the oldest stock. */
+const SINCE_ROWS = 100;
+const OLDEST_ROWS = 20;
+
+/**
+ * Whether a movement posted now but dated `at` would still take its cost from `at` or before: units found (`delta`
+ * above 0) or short (below 0). It is valued from the cost rows as they are now, so when those have changed since, the
+ * earlier month would show the later price. `own` are the movements of the same job, which don't count.
+ */
+export async function costsFromBefore(
+  ctx: QueryCtx, { branchId, variantId }: { branchId: Id<'branches'>; variantId: Id<'productVariants'> }, delta: number, at: number,
+  own: ReadonlySet<Id<'stockMovements'>>,
+) {
+  const costing = (await settingsDocument(ctx))?.stockCosting;
+  if (!costing?.startedAt) return true;
+  const since = (await Promise.all([true, false].map(open => stockRead(ctx, () => ctx.db.query('stockValuationLayers')
+    .withIndex('by_scope_and_branchId_and_variantId_and_open', q =>
+      q.eq('scope', 'branch').eq('branchId', branchId).eq('variantId', variantId).eq('open', open).gt('_creationTime', at))
+    .take(SINCE_ROWS + 1))))).flat();
+  if (since.length > SINCE_ROWS) return false;
+  const later = since.filter(row => row.createdAt > at && !(row.movementId && own.has(row.movementId)));
+  // A cost entered or corrected since, or a method change, reprices stock from before and counts from when it was made.
+  if (later.some(row => row.source === 'revaluation' || row.source === 'correction' || row.source === 'merge')) return false;
+  const cameIn = later.some(row => row.quantity > 0);
+  // Anything that came in, and anything sent back to a supplier at its own cost, changes the average.
+  if (methodAt(costing, Date.now()) === 'average') return !cameIn && !later.some(row => row.kind === 'supplier_return');
+  // FIFO takes a shortage from the oldest rows, which the caller knows were there on the date.
+  if (delta < 0) return true;
+  const values = await readStockValues(ctx, branchId, variantId);
+  if (values?.pending) return false;
+  // Found units take the cost of the oldest open row, or with none left the last price paid.
+  const open = await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_variantId_and_open', q =>
+    q.eq('scope', 'branch').eq('branchId', branchId).eq('variantId', variantId).eq('open', true)).take(OLDEST_ROWS));
+  const oldest = open.find(row => row.remainingQty > 0);
+  return oldest ? oldest.createdAt <= at : !cameIn;
+}
+
 type OpenRowsOptions = {
   /** At most this many rows. */
   limit?: number;

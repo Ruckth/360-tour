@@ -40,6 +40,7 @@ import type * as bookings_calendar_availability from "../bookings/calendar/avail
 import type * as bookings_calendar_ical from "../bookings/calendar/ical.js";
 import type * as bookings_calendar_icalExport from "../bookings/calendar/icalExport.js";
 import type * as bookings_calendar_removeDateBlock from "../bookings/calendar/removeDateBlock.js";
+import type * as bookings_calendar_siteStays from "../bookings/calendar/siteStays.js";
 import type * as bookings_calendar_updateDateBlock from "../bookings/calendar/updateDateBlock.js";
 import type * as bookings_commands_amendPayment from "../bookings/commands/amendPayment.js";
 import type * as bookings_commands_cancelPayment from "../bookings/commands/cancelPayment.js";
@@ -93,6 +94,7 @@ import type * as bookings_private_maintenance from "../bookings/private/maintena
 import type * as bookings_private_money from "../bookings/private/money.js";
 import type * as bookings_private_rangeFinal from "../bookings/private/rangeFinal.js";
 import type * as bookings_private_rangeRefunds from "../bookings/private/rangeRefunds.js";
+import type * as bookings_private_siteStays from "../bookings/private/siteStays.js";
 import type * as bookings_private_stayAppointments from "../bookings/private/stayAppointments.js";
 import type * as bookings_private_stayCorrections from "../bookings/private/stayCorrections.js";
 import type * as bookings_private_stayDue from "../bookings/private/stayDue.js";
@@ -171,6 +173,7 @@ import type * as commerce_private_stockBins from "../commerce/private/stockBins.
 import type * as commerce_private_stockCatalog from "../commerce/private/stockCatalog.js";
 import type * as commerce_private_stockCompareReads from "../commerce/private/stockCompareReads.js";
 import type * as commerce_private_stockCount from "../commerce/private/stockCount.js";
+import type * as commerce_private_stockCountDating from "../commerce/private/stockCountDating.js";
 import type * as commerce_private_stockCountLines from "../commerce/private/stockCountLines.js";
 import type * as commerce_private_stockCountPosting from "../commerce/private/stockCountPosting.js";
 import type * as commerce_private_stockCountPrepare from "../commerce/private/stockCountPrepare.js";
@@ -948,6 +951,7 @@ import type * as shared_serviceSchedule from "../shared/serviceSchedule.js";
 import type * as shared_serviceScheduleTypes from "../shared/serviceScheduleTypes.js";
 import type * as shared_serviceVat from "../shared/serviceVat.js";
 import type * as shared_siteSettings from "../shared/siteSettings.js";
+import type * as shared_siteStays from "../shared/siteStays.js";
 import type * as shared_slug from "../shared/slug.js";
 import type * as shared_sms from "../shared/sms.js";
 import type * as shared_socialAccounts from "../shared/socialAccounts.js";
@@ -1089,6 +1093,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/calendar/ical": typeof bookings_calendar_ical;
   "bookings/calendar/icalExport": typeof bookings_calendar_icalExport;
   "bookings/calendar/removeDateBlock": typeof bookings_calendar_removeDateBlock;
+  "bookings/calendar/siteStays": typeof bookings_calendar_siteStays;
   "bookings/calendar/updateDateBlock": typeof bookings_calendar_updateDateBlock;
   "bookings/commands/amendPayment": typeof bookings_commands_amendPayment;
   "bookings/commands/cancelPayment": typeof bookings_commands_cancelPayment;
@@ -1142,6 +1147,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/money": typeof bookings_private_money;
   "bookings/private/rangeFinal": typeof bookings_private_rangeFinal;
   "bookings/private/rangeRefunds": typeof bookings_private_rangeRefunds;
+  "bookings/private/siteStays": typeof bookings_private_siteStays;
   "bookings/private/stayAppointments": typeof bookings_private_stayAppointments;
   "bookings/private/stayCorrections": typeof bookings_private_stayCorrections;
   "bookings/private/stayDue": typeof bookings_private_stayDue;
@@ -1220,6 +1226,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockCatalog": typeof commerce_private_stockCatalog;
   "commerce/private/stockCompareReads": typeof commerce_private_stockCompareReads;
   "commerce/private/stockCount": typeof commerce_private_stockCount;
+  "commerce/private/stockCountDating": typeof commerce_private_stockCountDating;
   "commerce/private/stockCountLines": typeof commerce_private_stockCountLines;
   "commerce/private/stockCountPosting": typeof commerce_private_stockCountPosting;
   "commerce/private/stockCountPrepare": typeof commerce_private_stockCountPrepare;
@@ -1997,6 +2004,7 @@ declare const fullApi: ApiFromModules<{
   "shared/serviceScheduleTypes": typeof shared_serviceScheduleTypes;
   "shared/serviceVat": typeof shared_serviceVat;
   "shared/siteSettings": typeof shared_siteSettings;
+  "shared/siteStays": typeof shared_siteStays;
   "shared/slug": typeof shared_slug;
   "shared/sms": typeof shared_sms;
   "shared/socialAccounts": typeof shared_socialAccounts;

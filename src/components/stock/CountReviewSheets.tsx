@@ -1,14 +1,16 @@
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { resortMonth } from "convex/shared/commerce/stockMargins";
 import { useRef, useState, type ReactNode } from "react";
+import { useLocale } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
-import { staffDateTime, staffTime } from "@/shared/format/dates";
+import { formatMonthSpan, staffDate, staffDateTime, staffTime } from "@/shared/format/dates";
 import { countScopeText, type CountHeader } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
 import { approvesAsPartial, type CountReview, type CountReviewLine, type CountSaleRow } from "./count-review";
@@ -123,11 +125,19 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
   const partial = approvesAsPartial(review);
   const { totals } = review;
   const shown = rows.slice(0, CONFIRM_SHOWN);
+  // A count made in an earlier month can be dated the day it was counted, so it shows in that month's figures.
+  const locale = useLocale();
+  const [now] = useState(() => Date.now());
+  const early = resortMonth(review.startedAt) < resortMonth(now);
+  const dating = useQuery(api.commerce.stockCount.countDating, early ? { branchId, sessionId: review._id } : "skip");
+  const [asCounted, setAsCounted] = useState(true);
+  const canDate = !!dating && !dating.closed && (dating.more || dating.today < dating.checked);
+  const month = (value: string) => formatMonthSpan(value, value, locale);
 
   async function submit() {
     setBusy(true);
     setFailure(null);
-    const args = { expectedRevision: review.revision, ...(self ? { confirmSelfApproval: true } : {}), ...(partial ? { asPartial: true } : {}) };
+    const args = { expectedRevision: review.revision, ...(self ? { confirmSelfApproval: true } : {}), ...(partial ? { asPartial: true } : {}), ...(canDate && asCounted ? { dateAsCounted: true } : {}) };
     const payload = JSON.stringify(args);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: createOperationKey("count-approve") };
     try {
@@ -167,11 +177,29 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
           : ownerSelf ? <Callout tone="warning" role="status">{t("review.ownerSelfApproval")}</Callout> : null}
         {partial ? <Callout tone="warning" role="status">{t("approve.partialNew", { count: totals.newStock })}</Callout>
           : review.partial && review.scope.kind === "branch" ? <Callout role="status">{t("approve.partial")}</Callout> : null}
+        {canDate ? (
+          <fieldset className="grid gap-1 text-sm">
+            <legend className="mb-1 font-medium">{t("approve.dateTitle")}</legend>
+            {[true, false].map((counted) => (
+              <label key={String(counted)} className="flex min-h-11 items-center gap-3">
+                <input type="radio" name="count-date" className="size-4 shrink-0" checked={asCounted === counted} onChange={() => setAsCounted(counted)} />
+                <span className="min-w-0">{counted ? t("approve.dateCounted", { month: month(dating.month) }) : t("approve.dateToday", { month: month(resortMonth(now)), date: staffDate(now) })}</span>
+              </label>
+            ))}
+            {asCounted && (dating.today || dating.more) ? (
+              <p className="text-muted-foreground">{dating.more ? t("approve.dateAnyChanged") : t("approve.dateSomeToday", { count: dating.today })}</p>
+            ) : null}
+          </fieldset>
+        ) : dating ? (
+          <Callout role="status">
+            {dating.closed ? t("approve.dateClosed", { month: month(dating.month), date: staffDate(now) }) : t("approve.dateAllToday", { date: staffDate(now) })}
+          </Callout>
+        ) : null}
         <p className="text-sm text-muted-foreground">{t("approve.posts")}</p>
       </div>
       <SheetFooter>
         <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("approve.back")}</Button>
-        <Button type="button" className="min-h-11" disabled={busy} onClick={() => { if (!justOpened()) void submit(); }}>
+        <Button type="button" className="min-h-11" disabled={busy || (early && dating === undefined)} onClick={() => { if (!justOpened()) void submit(); }}>
           {busy ? <Spinner label={t("approve.confirm")} className="text-current" /> : null}
           {partial ? t("approve.confirmPartial") : self ? t("approve.confirmSelf") : t("approve.confirm")}
         </Button>

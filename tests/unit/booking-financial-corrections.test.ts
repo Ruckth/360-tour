@@ -542,6 +542,19 @@ describe("editing the stay price", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("shows no call link for a guest without a phone, and saves the stay when the phone is left empty", async () => {
+    const none = { ...booking, guestPhone: "" } as BookingDetail;
+    queries.getForAdmin.mockReturnValue(none);
+    await render(createElement(BookingSheet, { bookingId: none._id, properties: [], onClose: vi.fn() }));
+    expect(document.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(document.querySelector('a[href^="mailto:"]')).not.toBeNull();
+    await render(createElement(EditBookingDialog, { booking, properties: [villa], onClose: vi.fn() }));
+    expect(document.querySelector('label[for="eb-phone"]')?.textContent).toBe("Phone (optional)");
+    await type("eb-phone", "");
+    await click(button("Save changes"));
+    expect(mutations.editBooking).toHaveBeenLastCalledWith(expect.objectContaining({ guestPhone: "" }));
+  });
+
   it("says when the guest's contact isn't shown, and saves the stay without sending an empty one as a change", async () => {
     const hidden = { ...booking, guestPhone: "", guestEmail: undefined, contactHidden: true, notifyByDefault: true } as BookingDetail;
     queries.getForAdmin.mockReturnValue(hidden);

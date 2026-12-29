@@ -50,7 +50,7 @@ test("villa deep links survive hard refresh and the direct pricing shortcut pres
     await expect(page).toHaveURL(/[?]tab=calendar$/);
     await page.reload();
     await expect(tab("Calendar sync")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("heading", { name: "Export to OTAs" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add a site" })).toBeVisible();
 
     await page.goto(`${basePath}?tab=unknown`);
     await expect(tab("Details")).toHaveAttribute("aria-selected", "true");

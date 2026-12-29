@@ -30,10 +30,12 @@ import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
 import { useMayReadStock } from "./use-may-read-stock";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { nearby, ProductEditorSheet } from "./lazy-sheets";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
+const PRODUCTS_PATH = "/admin/stock/products";
 
 export function StockProductsView() {
   const rangeT = useTranslations("Commerce.range");
@@ -52,9 +54,31 @@ export function StockProductsView() {
   const [pending, setPending] = useState(false);
   const { notice, show, clear } = useNotice();
 
-  const [search, setSearch] = useState("");
+  // The search and tab are also kept in the URL, so Back and a refresh find them again.
+  const router = useRouter();
+  const params = usePageSearchParams();
+  const [search, setTyped] = useState(() => params.get("q") ?? "");
   const debounced = useDebounced(search.trim(), 200);
-  const [statusFilter, setStatusFilter] = useState<CatalogueStatus>("active");
+  const [statusFilter, setTab] = useState<CatalogueStatus>(() => {
+    const tab = params.get("tab");
+    return tab === "archived" || tab === "draft" ? tab : "active";
+  });
+  function writePlace(q: string, tab: CatalogueStatus) {
+    const written = new URLSearchParams(params);
+    if (q) written.set("q", q);
+    else written.delete("q");
+    if (tab === "active") written.delete("tab");
+    else written.set("tab", tab);
+    router.replace(written.size ? `${PRODUCTS_PATH}?${written}` : PRODUCTS_PATH, { scroll: false, onlyWhileOn: PRODUCTS_PATH });
+  }
+  function setSearch(q: string) {
+    setTyped(q);
+    writePlace(q, statusFilter);
+  }
+  function setStatusFilter(tab: CatalogueStatus) {
+    setTab(tab);
+    writePlace(search, tab);
+  }
   const [editingProductId, setEditingProductId] = useState<Id<"products"> | "new" | null>(null);
   const [historyProduct, setHistoryProduct] = useState<ProductRow | null>(null);
   const [savedProductId, setSavedProductId] = useState<Id<"products"> | null>(null);
@@ -382,6 +406,7 @@ export function StockProductsView() {
           productId={editingProductId === "new" ? undefined : editingProductId}
           onClose={closeEditor}
           onCloseAutoFocus={restoreSheetFocus}
+          onAdded={setSavedProductId}
           onSaved={(productId) => {
             closeEditor();
             setSavedProductId(productId);

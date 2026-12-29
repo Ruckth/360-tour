@@ -5,7 +5,9 @@
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { purchasePack } from '../shared/commerce/stock';
-import { acceptHeldExtra, readExtraPlan, readLastPurchases } from './private/purchasingShortcuts';
+import {
+  acceptHeldExtra, readExtraPlan, readItemLevels, readLastPurchases, readWaitingItems, saveLowStockDraft,
+} from './private/purchasingShortcuts';
 import { purchasingResult } from './purchasingTables';
 import { lotReceipt } from './stockExpansionTables';
 
@@ -23,6 +25,36 @@ export const lastPurchases = staffQuery({
     supplier: v.union(v.object({ ...supplier, leadTimeDays: v.optional(v.number()) }), v.null()),
   })),
   handler: (ctx, args) => readLastPurchases(ctx, ctx.staff, args),
+});
+
+/** Items on a draft or unapproved order, or on an open request, at the branch: with the one that has each. */
+export const waitingItems = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches') },
+  returns: v.array(v.object({
+    variantId: v.id('productVariants'), reference: v.string(), orderId: v.optional(v.id('purchaseOrders')), requestId: v.optional(v.id('purchaseRequests')),
+  })),
+  handler: (ctx, args) => readWaitingItems(ctx, ctx.staff, args),
+});
+
+/** On hand, On order and the reorder point of up to 50 items now. */
+export const itemLevels = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), variantIds: v.array(v.id('productVariants')) },
+  returns: v.array(v.object({ variantId: v.id('productVariants'), onHand: v.number(), onOrder: v.number(), reorderPoint: v.optional(v.number()) })),
+  handler: (ctx, args) => readItemLevels(ctx, ctx.staff, args),
+});
+
+/** Saves one supplier's low items as a draft, unless something is already coming for one of them. */
+export const saveLowStockOrder = staffMutation({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: {
+    branchId: v.id('branches'), supplierId: v.id('suppliers'), expectedDate: v.optional(v.string()),
+    lines: v.array(v.object({ variantId: v.id('productVariants'), pack: v.optional(purchasePack), quantity: v.number() })),
+    operationKey: v.string(),
+  },
+  returns: purchasingResult,
+  handler: (ctx, args) => saveLowStockDraft(ctx, ctx.staff, args),
 });
 
 /**

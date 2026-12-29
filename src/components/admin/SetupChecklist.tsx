@@ -154,11 +154,11 @@ function useSetupChecklist(): { items: Item[]; loading: boolean } {
     ...channelItems,
     {
       id: "ical",
-      label: "An OTA calendar synced",
+      label: "Another site’s calendar connected",
       done: facts.icalSynced,
-      detail: "Import your Airbnb, Booking.com or Agoda iCal feed so their bookings block dates here.",
+      detail: "Connect Airbnb, Booking.com or another site, so a night sold there closes here.",
       href: "/admin/hotel?panel=ota-calendars",
-      linkLabel: "OTA calendars",
+      linkLabel: "Calendar links",
     },
   ];
   return { items, loading: false };

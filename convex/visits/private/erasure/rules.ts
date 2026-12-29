@@ -160,6 +160,8 @@ export const ERASURE_RULES = {
   serviceStripeCaptureReviews: { text: ['reason', 'resolution'] },
   occupantRegistrationEvents: { ...byBooking, by: ['actor'] },
   dateBlocks: { text: ['reason'] },
+  icalStays: { text: ['title', 'guestName', 'link', 'uid'] },
+  icalSources: { text: ['skipped[].title'] },
 
   branches: { text: ['stateReason'] },
   tills: { text: ['paymentRollout.retired.reason'] },

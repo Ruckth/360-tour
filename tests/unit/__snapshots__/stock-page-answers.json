@@ -190,24 +190,24 @@
   "owner": "254af594e5e66abc"
  },
  "valuationOverview": {
-  "full": "988a6523a69375ca",
-  "lead": "988a6523a69375ca",
+  "full": "ccfb17895b5af320",
+  "lead": "ccfb17895b5af320",
   "receiver": "be5bced7bc092175",
   "requester": "be5bced7bc092175",
   "approver": "be5bced7bc092175",
-  "buyer": "988a6523a69375ca",
+  "buyer": "ccfb17895b5af320",
   "none": "be5bced7bc092175",
-  "owner": "db7cb1067bc697af"
+  "owner": "401cf60ce7236675"
  },
  "valuationTotals": {
-  "full": "b9490fd1788e08bc",
-  "lead": "b9490fd1788e08bc",
+  "full": "20b7be22ae5b41d5 1 rows",
+  "lead": "20b7be22ae5b41d5 1 rows",
   "receiver": "254af594e5e66abc",
   "requester": "254af594e5e66abc",
   "approver": "254af594e5e66abc",
-  "buyer": "b9490fd1788e08bc",
+  "buyer": "20b7be22ae5b41d5 1 rows",
   "none": "254af594e5e66abc",
-  "owner": "b9490fd1788e08bc"
+  "owner": "20b7be22ae5b41d5 1 rows"
  },
  "valuationTotalsAll": {
   "full": "254af594e5e66abc",
@@ -217,7 +217,17 @@
   "approver": "254af594e5e66abc",
   "buyer": "254af594e5e66abc",
   "none": "254af594e5e66abc",
-  "owner": "734918eae75a5eca"
+  "owner": "ae99acc584038c64 1 rows"
+ },
+ "valuationTransit": {
+  "full": "254af594e5e66abc",
+  "lead": "254af594e5e66abc",
+  "receiver": "254af594e5e66abc",
+  "requester": "254af594e5e66abc",
+  "approver": "254af594e5e66abc",
+  "buyer": "254af594e5e66abc",
+  "none": "254af594e5e66abc",
+  "owner": "c4a5fb25443289a6 1 rows"
  },
  "valuationItems": {
   "full": "eb41bfff6aef96d6 25 rows",

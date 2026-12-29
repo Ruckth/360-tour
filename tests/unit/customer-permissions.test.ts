@@ -317,6 +317,8 @@ test('a manager keeps running the branch; a list closes only what its switches s
   expect(closed.sort()).toEqual([
     'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues',
     'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'services/commands/createAppointment:createAppointment', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
+    // Stays from other sites' calendars: `book`, like a stay of our own.
+    ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),
     // What a guest answered: `care` or `treat`.
     'services/intake:saveBeforeServiceAnswers',
     // Booking details: a guest's WhatsApp yes and saved message language.

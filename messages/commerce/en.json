@@ -1730,7 +1730,14 @@
           "back": "Back",
           "confirm": "Approve and adjust stock",
           "confirmSelf": "Approve as self-approved",
-          "confirmPartial": "Approve as partial"
+          "confirmPartial": "Approve as partial",
+          "dateTitle": "Count it in",
+          "dateCounted": "{month}, dated the day it was counted",
+          "dateToday": "{month}, dated today ({date})",
+          "dateSomeToday": "{count, plural, one {# item changed since it was counted and is dated today.} other {# items changed since they were counted and are dated today.}}",
+          "dateAnyChanged": "Any item that changed since it was counted is dated today.",
+          "dateClosed": "{month} is closed, so this count is dated today, {date}.",
+          "dateAllToday": "Stock changed since this count, so it is dated today, {date}."
         },
         "sales": {
           "title": "Sales during the count",
@@ -1941,11 +1948,6 @@
           "aboutBelowZero": "About items below zero",
           "valueSoFar": "Stock value so far"
         },
-        "partial": {
-          "title": "Totals are incomplete",
-          "all": "There are more than {max, number} items across branches, so these totals count the first {max, number}. Choose one branch for its exact total.",
-          "branch": "This branch has more than {max, number} items, so these totals count the first {max, number}."
-        },
         "views": {
           "label": "Valuation views",
           "items": "Items",
@@ -2050,7 +2052,28 @@
           "incomplete": "Not complete yet",
           "notFinal": "Not final, some costs are missing or estimated",
           "loadFailed": "Couldn’t load",
-          "reload": "Reload the page to try again."
+          "reload": "Reload the page to try again.",
+          "counting": "Counting…",
+          "countedSoFar": "{count, plural, one {# line} other {# lines}} counted so far",
+          "valueAt": "Value on {date}"
+        },
+        "monthEnd": {
+          "counting": "Still counting. {count, plural, one {# line} other {# lines}} read so far.",
+          "valuing": "Existing stock is still being valued. The value at the end of a month shows once that is done.",
+          "laterTitle": "Costs added later",
+          "later": "{amount} of cost for goods from before {date} was recorded after it. It is not in this figure: it counts in the month it was recorded.",
+          "unknownTitle": "Some items aren't known",
+          "unknown": "{count, plural, one {# item} other {# items}} couldn't be rebuilt from history, so the value on {date} isn't known and isn't in the total.",
+          "unconfirmedTitle": "Some costs are not confirmed",
+          "unconfirmed": "{count, plural, one {# item here has a cost that isn't final.} other {# items here have costs that aren't final.}} A cost entered now counts in this month and doesn't change {date}.",
+          "lines": "{count, plural, one {# item} other {# items}}",
+          "inTransit": "In transit: {amount}",
+          "download": "Download CSV",
+          "none": "No stock value on {date}.",
+          "notKnown": "Not known",
+          "total": "Total value",
+          "notFinal": "Not final",
+          "note": "Note"
         }
       },
       "costQuality": {
@@ -2282,7 +2305,8 @@
           "value": "Received at receipt cost, open units at today’s price.",
           "valueMore": "A correction takes off value at its receipt’s cost. A supplier return leaves the received value as it is.",
           "valueAbout": "About the order value",
-          "priceTbc": "Price to be confirmed"
+          "priceTbc": "Price to be confirmed",
+          "tbcAll": "All {count}: price to be confirmed"
         },
         "receipt": {
           "correctOrReturn": "Correct qty: posting error (reopens due). Return: sent back."
@@ -2345,7 +2369,8 @@
           "lots": "Correct this from the item’s lots.",
           "correction": "This is a correction. To change stock again, adjust or count the item in Balances.",
           "corrected": "Already corrected in full."
-        }
+        },
+        "posted": "posted {date}"
       },
       "products": {
         "more": "More",
@@ -2420,7 +2445,11 @@
           "request": "Request more",
           "activity": "Activity",
           "order": "Create order",
-          "bins": "Bins"
+          "bins": "Bins",
+          "reorderAt": "Reorder at {quantity}",
+          "orderNow": "Order",
+          "requestNow": "Request",
+          "requested": "Requested"
         },
         "movements": {
           "title": "On hand · {quantity}",
@@ -2545,7 +2574,26 @@
           "reorderSet": "Reorder point for {item} set to {quantity}",
           "reorderCleared": "Reorder point for {item} cleared",
           "requestNext": "{count, plural, one {Request # more} other {Request # more}}",
-          "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}"
+          "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}",
+          "orderLow": "{count, plural, one {Order # low item} other {Order # low items}}",
+          "orderThese": "{count, plural, one {Order this low item} other {Order these # low items}}",
+          "held": "{count, plural, one {# item is already on a draft order or requested.} other {# items are already on a draft order or requested.}}"
+        },
+        "lowOrder": {
+          "title": "Order low items",
+          "description": "Saves one draft order for each supplier. Nothing is sent.",
+          "loading": "Finding suppliers…",
+          "noSupplier": "{count, plural, one {# item with no supplier on record} other {# items with no supplier on record}}",
+          "leftOut": "Left out unless you choose a supplier.",
+          "alreadyDrafted": "Already on a draft order",
+          "saved": "{count, plural, one {Saved # draft. Nothing has been sent.} other {Saved # drafts. Nothing has been sent.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# item} other {# items}}",
+          "close": "Close",
+          "saving": "Saving drafts",
+          "save": "{count, plural, one {Save # draft} other {Save # drafts}}",
+          "failed": "The draft could not be saved.",
+          "requested": "Requested",
+          "onOrder": "Already on order"
         }
       },
       "scan": {

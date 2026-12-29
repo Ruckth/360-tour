@@ -305,6 +305,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     on: false, since: null, paused: null, revision: 0, updatedAt: null, updatedBy: null,
     config: configFrom(undefined, BOOKING_RULE_DEFAULTS), apps: APPS.map((id) => ({ id, ready: id === "email", code: id === "email" ? null : "not_set_up", tells: false })), desk: true,
   };
+  if (name === "bookings/calendar/siteStays:today") return { clashes: [], left: [], silent: [], news: [] };
   if (name === "notifications/admin:problems") return { failed: [], unsure: [], stuck: [], held: [], more: { failed: false, unsure: false, stuck: false, held: false }, paused: false };
   if (name === "notifications/whatsapp:overview") return { code: "not_set_up", keys: false, askedAt: null, readAt: null, checkedAt: null, readCode: null, missing: 0, texts: [] };
   if (name === "notifications/admin:forSubject" || name === "notifications/admin:preview") return null;

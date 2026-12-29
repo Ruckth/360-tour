@@ -98,17 +98,15 @@ export const stockValuation: SceneMaker = () => {
       method: "fifo" as const,
       since: now - 45 * DAY,
       pendingChange: null,
-      backfill: { state: "done" as const, variantsDone: items.length, oversized: 0, stopped: false },
+      backfill: { state: "done" as const, variantsDone: items.length, oversized: 0, stopped: false, doneAt: now - 45 * DAY },
     })),
-    answer(api.commerce.stockValuation.totals)(() => ({
+    answer(api.commerce.stockValuation.totalsPage)(() => [{
+      rows: items.length,
       value: items.reduce((sum, row) => sum + row.value, 0),
       items: items.filter((row) => row.quantity > 0).length,
       needsCost: items.filter((row) => row.missingRows > 0 || row.estimatedRows > 0).length,
       belowZero: items.filter((row) => row.quantity < 0).length,
-      inTransit: null,
-      partial: false,
-      limit: 4000,
-    })),
+    }]),
     answer(api.commerce.stockMargins.margins)(() => ({
       started: true as const,
       method: "fifo" as const,

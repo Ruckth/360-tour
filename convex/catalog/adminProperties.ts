@@ -277,7 +277,9 @@ export const deleteDraft = adminMutation({
 		const children = [
 			ctx.db.query('tourScenes').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
 			ctx.db.query('otaRates').withIndex('by_property_platform', (q) => q.eq('propertyId', propertyId)),
-			ctx.db.query('icalSources').withIndex('by_property', (q) => q.eq('propertyId', propertyId))
+			ctx.db.query('icalSources').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
+			ctx.db.query('icalStays').withIndex('by_propertyId_and_end', (q) => q.eq('propertyId', propertyId)),
+			ctx.db.query('icalLinkReads').withIndex('by_propertyId_and_key', (q) => q.eq('propertyId', propertyId))
 		];
 		const childRows = [];
 		for (const rows of children) {

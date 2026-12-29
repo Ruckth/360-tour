@@ -64,7 +64,7 @@ async function setup(method?: (typeof methods)[number]) {
   const corrections = () => t.run((ctx) => ctx.db.query("stockMovements")
     .withIndex("by_branch_and_kind_and_date", (q) => q.eq("branchId", branchId).eq("kind", "correction")).collect());
   const reports = () => t.run((ctx) => ctx.db.query("stockProblemReports").collect());
-  const value = async () => (await owner.query(api.commerce.stockValuation.totals, { branchId })).value;
+  const value = async () => (await owner.query(api.commerce.stockValuation.totalsPage, { branchId, paginationOpts: { numItems: 500, cursor: null } })).page[0].value;
   const losses = async () => {
     const result = await owner.query(api.commerce.stockMargins.losses, { branchId, month: resortMonth(Date.now()) });
     if (!result.started) throw new Error("Valuation has not started");

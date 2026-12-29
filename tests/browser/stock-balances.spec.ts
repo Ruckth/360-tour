@@ -105,6 +105,8 @@ test("each role's ⋯ menu holds only what it can do", async ({ page }) => {
   const menuOf = async (as: StockPerson) => {
     const item = await find(page, "LIN-TWB-WHI", as);
     await item.getByRole("button", { name: /^More actions/ }).tap();
+    // allInnerTexts doesn't wait: read once the menu is there.
+    await expect(page.getByRole("menuitem").first()).toBeVisible();
     return page.getByRole("menuitem").allInnerTexts();
   };
   expect(await menuOf("lead")).toEqual(["Reorder point · 40", "Add stock back", "Activity", "Bins"]);

@@ -28,7 +28,8 @@ export function newRequestLine(item: {
   stockUnit?: string;
 }): StockLineDraft {
   const { variantId, productName, label, sku, onHand, onOrder, reorderPoint, purchasePack: pack } = item;
-  const quantity = reorderPoint === undefined ? 1 : Math.min(STOCK_MAX_QUANTITY, Math.max(1, reorderPoint - onHand - onOrder));
+  // One above the reorder point: at the point the item still reads as low.
+  const quantity = reorderPoint === undefined ? 1 : Math.min(STOCK_MAX_QUANTITY, Math.max(1, reorderPoint + 1 - onHand - onOrder));
   // Buyers order whole packs, so a shortfall rounds up to the next pack.
   const suggested = pack ? Math.min(STOCK_MAX_QUANTITY, Math.ceil(quantity / pack.size) * pack.size) : quantity;
   return {
@@ -36,6 +37,6 @@ export function newRequestLine(item: {
     ...packDraft(suggested, item),
     quantityHint: reorderPoint === undefined ? undefined
       : pack ? `Suggested ${formatPackQuantity(suggested, item)} to cover a shortfall of ${formatUnits(quantity, item)}.`
-      : `Suggested ${quantity} · Par ${reorderPoint} − on hand ${onHand} − on order ${onOrder} (minimum 1, maximum ${STOCK_MAX_QUANTITY.toLocaleString("en-US")})`,
+      : `Suggested ${quantity}, to get above the reorder point of ${reorderPoint} (on hand ${onHand}, on order ${onOrder}).`,
   };
 }

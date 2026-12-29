@@ -1730,7 +1730,14 @@
           "back": "뒤로",
           "confirm": "승인하고 재고 조정",
           "confirmSelf": "자체 승인",
-          "confirmPartial": "부분 실사로 승인"
+          "confirmPartial": "부분 실사로 승인",
+          "dateTitle": "반영할 달",
+          "dateCounted": "{month}, 센 날짜로 기록",
+          "dateToday": "{month}, 오늘 날짜({date})로 기록",
+          "dateSomeToday": "{count, plural, other {센 뒤에 변동된 품목 #개는 오늘 날짜로 기록됩니다.}}",
+          "dateAnyChanged": "센 뒤에 변동된 품목은 오늘 날짜로 기록됩니다.",
+          "dateClosed": "{month}은 마감되어 이 실사는 오늘({date}) 날짜로 기록됩니다.",
+          "dateAllToday": "이 실사 이후 재고가 변동되어 오늘({date}) 날짜로 기록됩니다."
         },
         "sales": {
           "title": "실사 중 판매",
@@ -1941,11 +1948,6 @@
           "aboutBelowZero": "마이너스 재고 품목에 대해",
           "valueSoFar": "현재까지의 재고 가치"
         },
-        "partial": {
-          "title": "합계가 불완전합니다",
-          "all": "전체 지점의 품목이 {max, number}개를 넘어 이 합계는 처음 {max, number}개만 집계했습니다. 정확한 합계는 지점을 하나 선택하세요.",
-          "branch": "이 지점의 품목이 {max, number}개를 넘어 이 합계는 처음 {max, number}개만 집계했습니다."
-        },
         "views": {
           "label": "평가 보기",
           "items": "품목",
@@ -2050,7 +2052,28 @@
           "incomplete": "아직 집계 중",
           "notFinal": "미확정, 원가가 없거나 추정된 항목이 있음",
           "loadFailed": "불러오지 못했습니다",
-          "reload": "페이지를 새로고침해 다시 시도하세요."
+          "reload": "페이지를 새로고침해 다시 시도하세요.",
+          "counting": "집계 중…",
+          "countedSoFar": "지금까지 {count, plural, other {#줄}} 집계",
+          "valueAt": "{date} 기준 가액"
+        },
+        "monthEnd": {
+          "counting": "아직 집계 중입니다. 지금까지 {count, plural, other {#줄}}을 읽었습니다.",
+          "valuing": "기존 재고를 아직 평가하고 있습니다. 월말 가액은 평가가 끝나면 표시됩니다.",
+          "laterTitle": "나중에 추가된 원가",
+          "later": "{date} 이전 상품의 원가 {amount}이(가) 그 이후에 기록되었습니다. 이 금액에는 포함되지 않으며 기록한 달에 반영됩니다.",
+          "unknownTitle": "일부 품목은 알 수 없습니다",
+          "unknown": "{count, plural, other {#개 품목}}은 이력에서 복원할 수 없어 {date} 가액을 알 수 없으며 합계에 포함되지 않습니다.",
+          "unconfirmedTitle": "확정되지 않은 원가가 있습니다",
+          "unconfirmed": "{count, plural, other {원가가 확정되지 않은 품목이 #개 있습니다.}} 지금 입력한 원가는 이번 달에 반영되며 {date} 금액은 바뀌지 않습니다.",
+          "lines": "{count, plural, other {#개 품목}}",
+          "inTransit": "이동 중: {amount}",
+          "download": "CSV 다운로드",
+          "none": "{date} 기준 재고 가액이 없습니다.",
+          "notKnown": "알 수 없음",
+          "total": "총 가액",
+          "notFinal": "미확정",
+          "note": "비고"
         }
       },
       "costQuality": {
@@ -2282,7 +2305,8 @@
           "value": "입고분은 입고 원가로, 미납분은 오늘 가격으로 계산합니다.",
           "valueMore": "정정하면 해당 입고 원가만큼 금액이 줄어듭니다. 공급업체 반품은 입고 금액을 바꾸지 않습니다.",
           "valueAbout": "발주 금액 안내",
-          "priceTbc": "가격 확인 예정"
+          "priceTbc": "가격 확인 예정",
+          "tbcAll": "{count}개 모두 가격 미정"
         },
         "receipt": {
           "correctOrReturn": "수량 정정: 잘못 기록한 경우(다시 미납이 됩니다). 반품: 돌려보낸 경우."
@@ -2345,7 +2369,8 @@
           "lots": "품목의 로트에서 정정하세요.",
           "correction": "이미 정정한 기록입니다. 재고를 다시 바꾸려면 재고 화면에서 품목을 조정하거나 세세요.",
           "corrected": "이미 전량 정정되었습니다."
-        }
+        },
+        "posted": "전기 {date}"
       },
       "products": {
         "more": "더 보기",
@@ -2420,7 +2445,11 @@
           "request": "추가 요청",
           "activity": "활동",
           "order": "발주서 만들기",
-          "bins": "보관 위치"
+          "bins": "보관 위치",
+          "reorderAt": "재주문점 {quantity}",
+          "orderNow": "발주",
+          "requestNow": "요청",
+          "requested": "요청됨"
         },
         "movements": {
           "title": "재고 · {quantity}",
@@ -2545,7 +2574,26 @@
           "reorderSet": "{item} 재주문점을 {quantity}(으)로 설정했습니다",
           "reorderCleared": "{item} 재주문점을 지웠습니다",
           "requestNext": "{count}개 더 요청",
-          "requestedAll": "{count}개를 요청했습니다. 여기서 더 요청할 항목이 없습니다."
+          "requestedAll": "{count}개를 요청했습니다. 여기서 더 요청할 항목이 없습니다.",
+          "orderLow": "{count, plural, other {부족 품목 #개 발주}}",
+          "orderThese": "{count, plural, other {지금 보이는 부족 품목 #개 발주}}",
+          "held": "{count, plural, other {품목 #개는 이미 주문 초안에 있거나 요청되었습니다.}}"
+        },
+        "lowOrder": {
+          "title": "부족 품목 발주",
+          "description": "공급업체별로 발주 초안을 하나씩 저장합니다. 아무것도 보내지 않습니다.",
+          "loading": "공급업체 확인 중…",
+          "noSupplier": "{count, plural, other {공급업체 기록이 없는 품목 #개}}",
+          "leftOut": "공급업체를 선택하지 않으면 제외됩니다.",
+          "alreadyDrafted": "이미 발주 초안에 있음",
+          "saved": "{count, plural, other {초안 #개를 저장했습니다. 아무것도 보내지 않았습니다.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, other {품목 #개}}",
+          "close": "닫기",
+          "saving": "초안 저장 중",
+          "save": "{count, plural, other {초안 #개 저장}}",
+          "failed": "초안을 저장할 수 없습니다.",
+          "requested": "요청됨",
+          "onOrder": "이미 주문됨"
         }
       },
       "scan": {
