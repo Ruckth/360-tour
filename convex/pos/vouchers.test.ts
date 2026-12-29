@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bangkok, NOON, refusal, voucherDesk } from '../../tests/support/voucher-desk-fixture';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
+import { commerceTermsOf, readCommerceSettings } from '../commerce/model';
 import { CUSTOMER_PERMISSIONS } from '../shared/customerPermissions';
 import { resortTodayIso } from '../shared/time';
+import { issueReferralCredit } from './private/referralCredit';
 import { writeVoucherExpiry } from './private/voucherEdits';
 
 /** Gift vouchers from sale to last day, through the commands staff use (rules: docs/commerce/vouchers.md). */
@@ -124,6 +126,53 @@ describe('paying', () => {
     await s.pay(first, [{ voucherId, paid: 300_00, goodwill: 0 }]);
     expect(await s.start(second, [{ voucherId, paid: 300_00, goodwill: 0 }])).toMatchObject(cannotPay);
     expect(await s.voucher(voucherId)).toMatchObject({ paidBalance: 0, goodwillBalance: 0 });
+  });
+
+  it('shows no second card instruction for a voucher another bill is being paid with now', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell({ item: { amount: 300_00 } });
+    const bills = [await s.bill(500_00), await s.bill(500_00)];
+    for (const orderId of bills) await s.enter(orderId, code);
+    const part = [{ voucherId, paid: 300_00, goodwill: 0 }];
+    // Both payments start while the voucher is still whole.
+    const [first, second] = [await s.start(bills[0], part), await s.start(bills[1], part)];
+    expect(await s.arm(first)).toMatchObject({ status: 'instruct' });
+    const inUse = { status: 'refused', code: 'benefit_in_use', message: expect.stringContaining('another bill') };
+    expect(await s.arm(second)).toMatchObject(inUse);
+    // A bill that asks for the voucher now hears it at once, also when the voucher pays all of it.
+    const third = await s.bill(300_00);
+    await s.enter(third, code);
+    expect(await s.start(third, part)).toMatchObject(inUse);
+    // Not taken on the first bill frees the voucher for the second.
+    await s.record(first, 'declined');
+    expect(await s.arm(second)).toMatchObject({ status: 'instruct' });
+  });
+
+  it('lets two bills share a voucher that covers both, and forgets an instruction after ten minutes', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell({ item: { amount: 600_00 } });
+    const bills = [await s.bill(500_00), await s.bill(500_00), await s.bill(500_00)];
+    for (const orderId of bills) await s.enter(orderId, code);
+    const part = [{ voucherId, paid: 300_00, goodwill: 0 }];
+    const payments = [await s.start(bills[0], part), await s.start(bills[1], part), await s.start(bills[2], part)];
+    expect(await s.arm(payments[0])).toMatchObject({ status: 'instruct' });
+    expect(await s.arm(payments[1])).toMatchObject({ status: 'instruct' });
+    expect(await s.arm(payments[2])).toMatchObject({ status: 'refused', code: 'benefit_in_use' });
+    s.at(NOON + 10 * 60_000);
+    expect(await s.arm(payments[2])).toMatchObject({ status: 'instruct' });
+  });
+
+  it('does not take a voucher from under a card that is being charged', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell({ item: { amount: 300_00 } });
+    const [whole, part] = [await s.bill(300_00), await s.bill(500_00)];
+    for (const orderId of [whole, part]) await s.enter(orderId, code);
+    const funding = [{ voucherId, paid: 300_00, goodwill: 0 }];
+    const [alone, withCard] = [await s.start(whole, funding), await s.start(part, funding)];
+    await s.arm(withCard);
+    expect(await s.settle(alone)).toMatchObject({ status: 'refused', code: 'benefit_in_use' });
+    await s.record(withCard, 'taken');
+    expect(await s.settle(withCard)).toMatchObject({ status: 'settled' });
   });
 
   it('needs the code on this bill: an id seen on a receipt pays nothing', async () => {
@@ -686,4 +735,75 @@ it('shows in the wallet of the guest it was sold for, with what is left and with
 it('tells nothing to someone who is not staff', async () => {
   const s = await voucherDesk();
   await expect(s.t.query(onOrder, { orderId: await s.bill(100_00) })).rejects.toMatchObject(refusal('not_authenticated'));
+});
+
+describe('an invite reward', () => {
+  /** The desk, with rewards issued the way the referral programme issues them. */
+  async function desk() {
+    const s = await voucherDesk();
+    let sources = 0;
+    const reward = (customerId: Id<'customers'>, amount: number, days: number, branchId = s.branches.main) => s.t.run(async ctx => {
+      const settings = await readCommerceSettings(ctx);
+      const creditId = await ctx.db.insert('affiliateCredits', {
+        sourceKey: `order:reward-${++sources}`, snapshot: { capturedAt: NOON, candidates: [], flags: [] }, state: 'approved',
+        eligibleNet: amount, approvedNet: amount, eligible: true, revision: 1, createdAt: NOON, updatedAt: NOON,
+      });
+      return await issueReferralCredit(ctx, {
+        customerId, amount, expiresAt: Date.now() + days * 86_400_000, creditId, actor: 'system:test',
+        commerce: { branchId, settingsRevision: settings.revision, terms: commerceTermsOf(settings) },
+      });
+    });
+    const offered = async (orderId: Id<'orders'>, who?: typeof s.owner) => ((await s.onBill(orderId, who)).rewards ?? []).map(row => [row.voucherId, row.goodwill]);
+    return { ...s, reward, offered };
+  }
+
+  it('is offered on its guest\'s bill, the soonest end first, and pays as a discount', async () => {
+    const s = await desk();
+    const mia = await s.guest('Mia');
+    const later = await s.reward(mia, 500_00, 90), sooner = await s.reward(mia, 200_00, 30);
+    const orderId = await s.bill(600_00, mia);
+    expect(await s.offered(orderId)).toEqual([[sooner, 200_00], [later, 500_00]]);
+    // Offered only: the bill owes the same until staff choose it.
+    expect((await s.view(orderId)).totals.due).toBe(600_00);
+    expect(await s.pay(orderId, [{ voucherId: sooner, paid: 0, goodwill: 200_00 }])).toMatchObject({ status: 'settled' });
+    expect((await s.voucher(sooner)).goodwillBalance).toBe(0);
+    expect((await s.view(orderId)).payments.map(row => row.amount)).toEqual([400_00]);
+    expect(await s.offered(await s.bill(600_00, mia))).toEqual([[later, 500_00]]);
+  });
+
+  it('pays nobody else\'s bill, whoever holds its id, and follows its guest through a merge', async () => {
+    const s = await desk();
+    const mia = await s.guest('Mia'), noi = await s.guest('Noi'), kept = await s.guest('Mia Again');
+    const voucherId = await s.reward(mia, 200_00, 30);
+    const part = [{ voucherId, paid: 0, goodwill: 200_00 }];
+    const [walkIn, others] = [await s.bill(600_00), await s.bill(600_00, noi)];
+    for (const orderId of [walkIn, others]) {
+      expect(await s.offered(orderId)).toEqual([]);
+      expect(await s.start(orderId, part)).toMatchObject({ status: 'refused' });
+    }
+    await s.t.run(ctx => ctx.db.patch(mia, { mergedInto: kept }));
+    const orderId = await s.bill(600_00, kept);
+    expect(await s.offered(orderId)).toEqual([[voucherId, 200_00]]);
+    expect(await s.pay(orderId, part)).toMatchObject({ status: 'settled' });
+  });
+
+  it('is not offered once it ended, at another branch, or to staff who may not open the guest', async () => {
+    const s = await desk();
+    const mia = await s.guest('Mia');
+    // The next day: a guest made today is open to everyone.
+    const today = NOON + 86_400_000;
+    s.at(today);
+    await s.reward(mia, 100_00, 1, s.branches.town);
+    const voucherId = await s.reward(mia, 200_00, 1);
+    const orderId = await s.bill(600_00, mia);
+    expect(await s.offered(orderId, s.cashier)).toEqual([[voucherId, 200_00]]);
+    await s.t.run(async ctx => {
+      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'cashier@example.com')).unique())!;
+      await ctx.db.patch(grant._id, { customerAccess: CUSTOMER_PERMISSIONS.filter(key => key !== 'openAll') });
+    });
+    expect(await s.offered(orderId, s.cashier)).toEqual([]);
+    s.at(today + 86_400_000);
+    expect(await s.offered(orderId)).toEqual([]);
+    expect(await s.start(orderId, [{ voucherId, paid: 0, goodwill: 200_00 }])).toMatchObject(cannotPay);
+  });
 });

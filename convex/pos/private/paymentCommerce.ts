@@ -29,6 +29,8 @@ import { keptProfile, samePerson } from './customerIds';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
 import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
 import { creditAt, openCreditAccount } from './customerCredit';
+import { reachReader } from './customerScope';
+import { assertOwnReward, isOwnReward } from './referralCredit';
 
 type Line = Doc<'orderLines'>;
 type Snapshot = NonNullable<Line['saleSnapshot']>;
@@ -363,7 +365,15 @@ export async function prepareCommercePayment(
     });
   }
 
-  const funding = await Promise.all((await checkFundingVouchers(ctx, order, lines, giftVouchers, issuesValue, now, branch))
+  const gifts = await checkFundingVouchers(ctx, order, lines, giftVouchers, issuesValue, now, branch);
+  const rewards = gifts.filter(entry => isOwnReward(entry.voucher));
+  if (rewards.length) {
+    const payer = await creditPayer(ctx, order);
+    // As for prepaid credit: a payment already reviewed and under way still finishes.
+    if (planning && !await reachReader(ctx, actor).customer(payer._id)) paymentError('customer_unavailable', 'Ask someone who can open any customer.');
+    await Promise.all(rewards.map(entry => assertOwnReward(ctx, entry.voucher, payer)));
+  }
+  const funding = await Promise.all(gifts
     .map(async (entry) => {
       const { voucher, funding: debit } = entry;
       const source = voucher.source;

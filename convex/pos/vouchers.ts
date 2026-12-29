@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { listBranches } from '../branches/model';
 import { adjustmentRoute, bumpOrderCommerceRevision, readCommerceSettings } from '../commerce/model';
@@ -20,6 +21,8 @@ import { reachReader, requireReach } from './private/customerScope';
 import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
+import { orderAllows } from './private/orderStates';
+import { rewardsToSpend } from './private/referralCredit';
 import { giftVoucher, lostValue, stoppedPastEnd, voucherEnded, writeVoucherExpiry } from './private/voucherEdits';
 import { voucherForCode, voucherMask, voucherProblem, voucherReceiver, voucherRefusal } from './private/voucherDesk';
 
@@ -122,6 +125,15 @@ export const removeFromOrder = staffMutation({
   },
 });
 
+/** Invite rewards for the bill's guest: only where payment would take them, and only to staff who may open this guest. */
+async function billRewards(ctx: QueryCtx, actor: StaffActor, order: Doc<'orders'>, now: number) {
+  if (!order.customerId || !orderAllows('pay', order.status)) return [];
+  const branchId = await creditBranchId(ctx, order);
+  if (!branchId || !coversBranch(actor, branchId) || !await reachReader(ctx, actor).customer(order.customerId)) return [];
+  return (await rewardsToSpend(ctx, order.customerId, branchId, now)).slice(0, MAX_ENTERED)
+    .map(voucher => ({ voucherId: voucher._id, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, expiresAt: voucher.effectiveExpiresAt }));
+}
+
 /**
  * The vouchers entered on a bill with what they hold now, and why the bill can't take one (`block`). `offered`:
  * whether Checkout shows the button at all: vouchers are on sale, or one was ever given a code.
@@ -135,6 +147,8 @@ export const onOrder = staffQuery({
       voucherId: v.id('vouchers'), maskedCode: v.string(), paid: v.number(), goodwill: v.number(),
       expiresAt: v.union(v.number(), v.null()), problem: v.union(v.null(), voucherRefusal),
     })),
+    /** The bill's own guest's invite rewards that can pay here now, the soonest end first. Offered, never applied by itself. Absent: none. */
+    rewards: v.optional(v.array(v.object({ voucherId: v.id('vouchers'), paid: v.number(), goodwill: v.number(), expiresAt: v.union(v.number(), v.null()) }))),
   })),
   handler: async (ctx, { orderId }) => {
     const order = await readOrderProjection(ctx, () => ctx.db.get(orderId));
@@ -153,9 +167,11 @@ export const onOrder = staffQuery({
         problem: entry.codeId === voucher.activeCodeId ? voucherProblem(voucher, maskedCode, now) : { code: 'VOUCHER_REPLACED' as const, maskedCode },
       };
     }));
+    const rewards = await billRewards(ctx, ctx.staff, order, now);
     return {
       offered: settings.saleSwitches.vouchers !== 'off' || code !== null, max: MAX_ENTERED, block: voucherBlock(lines, order.bookingId),
       vouchers: vouchers.filter(row => row !== null),
+      ...(rewards.length ? { rewards } : {}),
     };
   },
 });
