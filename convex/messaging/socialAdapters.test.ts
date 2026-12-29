@@ -549,6 +549,9 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(body.messages[0].text).toContain('Guest needs help (Facebook Messenger)');
+    // Who and about what; the guest's own words stay in the app.
+    expect(body.messages[0].text).toContain('Suda needs help in the chat.');
+    expect(body.messages[0].text).not.toContain('Need help');
     expect(body.messages[0].text).not.toContain('(facebook)');
   });
 });

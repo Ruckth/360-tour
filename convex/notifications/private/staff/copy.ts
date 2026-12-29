@@ -1,12 +1,12 @@
 /**
  * Staff texts, in English and Thai (drafts for a native reader). No phone, email, health answer, note or amount
- * of money. A quoted chat question is the guest's own words, with phone numbers and emails taken out.
+ * of money. A chat alert names the guest and the subject, never the guest's own words (helpAlertLine).
  */
+import { helpAlertLine } from '../../../shared/guestIntent';
+
 type Line = { service: string; time: string; guest: string };
 type Stay = { guest: string; villa: string; from: string; to: string; guests: number; paid: 'paid' | 'part' | 'none' };
-type Help = { guest?: string; question?: string };
-
-const quoted = (question?: string) => (question ? `\n“${question}”` : '');
+type Help = { guest?: string; message?: string };
 
 export const STAFF_COPY = {
 	en: {
@@ -17,7 +17,7 @@ export const STAFF_COPY = {
 		cancelled: (s: Line) => `Cancelled: ${s.service} with ${s.guest}, ${s.time}.`,
 		removed: (s: { service: string; time: string }) => `${s.service}, ${s.time}, is no longer yours.`,
 		tomorrow: (lines: string[]) => `Your work tomorrow:\n${lines.join('\n')}`,
-		help: (s: Help) => `${s.guest ?? 'A guest'} needs help in the chat.${quoted(s.question)}`,
+		help: (s: Help) => helpAlertLine(s.guest, s.message, 'en'),
 		guest: 'a guest',
 		subject: { newb: 'New booking', help: 'A guest needs help', smoved: 'Your appointment changed', tomorrow: 'Your work tomorrow' },
 		open: 'Open in admin',
@@ -30,7 +30,7 @@ export const STAFF_COPY = {
 		cancelled: (s: Line) => `ยกเลิกแล้ว: ${s.service} กับ ${s.guest} ${s.time}`,
 		removed: (s: { service: string; time: string }) => `${s.service} ${s.time} ไม่ใช่งานของคุณแล้ว`,
 		tomorrow: (lines: string[]) => `งานของคุณพรุ่งนี้:\n${lines.join('\n')}`,
-		help: (s: Help) => `${s.guest ? `คุณ ${s.guest}` : 'มีแขก'}ต้องการความช่วยเหลือในแชต${quoted(s.question)}`,
+		help: (s: Help) => helpAlertLine(s.guest, s.message, 'th'),
 		guest: 'แขก',
 		subject: { newb: 'การจองใหม่', help: 'แขกต้องการความช่วยเหลือ', smoved: 'นัดหมายของคุณเปลี่ยนแปลง', tomorrow: 'งานของคุณพรุ่งนี้' },
 		open: 'เปิดในระบบ',

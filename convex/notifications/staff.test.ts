@@ -146,15 +146,14 @@ describe('a guest needs help', () => {
 		await world.settle();
 	};
 
-	it('names the guest and quotes the question, without their phone or email', async () => {
+	it('names the guest and the subject, never their words, by every road out', async () => {
 		const world = await staffResort({}), { link, choose, pushes } = world;
 		await link('mali', 'Umali');
 		await choose({ help: ['mali'] });
-		await asks(world, 'Emma Sample', `Can we check in early on 2026-11-13?\nCall +66 81 000 0099 or write emma@example.com ${'x'.repeat(200)}`);
-		const text = pushes.find((push) => push.to === 'Umali')!.text;
-		expect(text).toContain('Emma needs help in the chat.\n“Can we check in early on 2026-11-13? Call … or write … xxx');
-		expect(text).toContain('…”');
-		for (const part of ['+66', '0099', '@', 'Sample', 'x'.repeat(130)]) expect(text).not.toContain(part);
+		await asks(world, 'Emma Sample', 'Can I book a massage? I am pregnant. Call 081/234/4821 or write emma@example.com');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).toContain('Emma asks about a massage.');
+		const out = vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => String(init?.body ?? '')).join('\n');
+		for (const part of ['pregnant', '4821', 'emma@', 'Can I']) expect(out).not.toContain(part);
 	});
 
 	it('says so plainly for a guest with no name', async () => {
@@ -162,7 +161,8 @@ describe('a guest needs help', () => {
 		await link('mali', 'Umali');
 		await choose({ help: ['mali'] });
 		await asks(world, undefined, 'Is the pool heated?');
-		expect(pushes.find((push) => push.to === 'Umali')!.text).toContain('A guest needs help in the chat.\n“Is the pool heated?”');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).toContain('A guest needs help in the chat.');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).not.toContain('pool');
 	});
 });
 

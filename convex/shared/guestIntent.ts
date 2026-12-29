@@ -216,3 +216,45 @@ export function realityQuestionLocale(message: string): RealityLocale | null {
 }
 
 export const isRealityQuestion = (message: string) => realityQuestionLocale(message) !== null;
+
+/** What a guest asks about, most telling first: "Can I cancel my massage?" is about cancelling. */
+const SUBJECTS = [
+	{
+		en: 'cancelling or a refund', th: 'การยกเลิกหรือคืนเงิน',
+		words: /\b(?:cancel|refund|storn|erstatt|reembols|annul|rembours|rimbors)|(?<!\p{L})(?:отмен|возврат)|ยกเลิก|คืนเงิน|เงินคืน|キャンセル|返金|취소|환불|取消|退款|रद्द|रिफ़?ंड/iu,
+	},
+	{
+		en: 'a payment', th: 'การชำระเงิน',
+		words: /\b(?:pay|deposit|invoice|receipt|zahl|bezahl|anzahlung|rechnung|pago|pagar|paiement|payer|acompte|pagare|pagamento|caparra)|(?<!\p{L})(?:оплат|плати|депозит)|ชำระ|จ่าย|โอน|มัดจำ|ใบเสร็จ|支払|領収|결제|영수증|付款|支付|定金|发票|भुगतान|रसीद/iu,
+	},
+	{
+		en: 'a massage', th: 'นวด',
+		words: /\b(?:massag|masaj|spa\b)|(?<!\p{L})(?:массаж|спа(?!\p{L}))|นวด|สปา|マッサージ|スパ|마사지|按摩|水疗|मसाज|मालिश/iu,
+	},
+	{
+		en: 'check-in or check-out', th: 'เช็คอินหรือเช็คเอาท์',
+		words: /\bcheck[\s-]?(?:in|out)\b|(?<!\p{L})(?:заезд|выезд|заселени)|เช็คอิน|เช็คเอา|チェックイン|チェックアウト|체크\s?인|체크\s?아웃|入住|退房|चेक[\s-]?(?:इन|आउट)/iu,
+	},
+	{
+		en: 'getting here', th: 'การเดินทางมาที่นี่',
+		words: /\b(?:airport|how (?:do|can) i get|directions|pick[\s-]?up|taxi|shuttle|flughafen|anfahrt|aeropuerto|cómo llegar|aéroport|comment venir|aeroporto|come arrivare)|(?<!\p{L})(?:аэропорт|трансфер|добраться)|สนามบิน|เดินทาง|รถรับ|空港|送迎|行き方|공항|픽업|机场|接送|怎么去|हवाई अड्ड|एयरपोर्ट/iu,
+	},
+	{
+		en: 'food', th: 'อาหาร',
+		words: /\b(?:breakfast|lunch|dinner|food|restaurant|frühstück|essen\b|desayuno|comida|petit[\s-]déjeuner|repas|colazione|cena\b)|(?<!\p{L})(?:завтрак|ужин|еда|ресторан)|อาหาร|朝食|夕食|食事|조식|아침 식사|음식|早餐|晚餐|餐厅|नाश्ता|खाना/iu,
+	},
+	{
+		en: 'a booking', th: 'การจอง',
+		words: /\b(?:book|reserv|villa|room|night|stay|buch|zimmer|habitaci|réserv|chambre|prenot|camera|alloggi)|брон|(?<!\p{L})(?:номер|вилл)|จอง|ห้อง|วิลล่า|พัก|予約|部屋|宿泊|ヴィラ|예약|객실|숙박|빌라|预订|预定|房|别墅|बुक|कमर|विला/iu,
+	},
+];
+
+/**
+ * What a staff alert that leaves the app (push, email, LINE) may say about a chat: who, and the subject.
+ * Never the guest's own words, which can hold health or identity details; those show after sign-in.
+ */
+export function helpAlertLine(guest: string | undefined, message: string | undefined, locale: 'en' | 'th') {
+	const subject = message ? SUBJECTS.find(({ words }) => words.test(message.normalize('NFKC'))) : undefined;
+	if (locale === 'th') return subject ? `${guest ? `คุณ ${guest} ` : 'แขก'}ถามเรื่อง${subject.th}` : `${guest ? `คุณ ${guest}` : 'มีแขก'}ต้องการความช่วยเหลือในแชต`;
+	return subject ? `${guest ?? 'A guest'} asks about ${subject.en}.` : `${guest ?? 'A guest'} needs help in the chat.`;
+}

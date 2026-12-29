@@ -5,7 +5,6 @@ import { stayDate, type EmailBlock } from '../../../bookings/model';
 import { ownerNotificationEmail } from '../../../lib/email';
 import { staffLink } from '../../../messaging/model';
 import { getEffectiveSettings } from '../../../settings/model';
-import { clipText } from '../../../shared/clipText';
 import { resortDayOf } from '../../../shared/notifications/appointment';
 import { fromResortClock, resortClock } from '../../../shared/notifications/clock';
 import { LINE_EXTERNAL_BROWSER_PARAM } from '../../../shared/lineQuota';
@@ -28,20 +27,11 @@ function firstName(name: string, copy: Copy) {
 	return !first || first.includes('@') || /\d.*\d.*\d/.test(name) ? copy.guest : first;
 }
 
-/** The guest's question for an alert: one line, short, and without the phone numbers or emails in it. */
-function quote(content: string) {
-	const plain = content.replace(/\s+/g, ' ').trim()
-		.replace(/\S+@\S+\.\S+/g, '…')
-		// Eight digits or more, however they are spaced, is a number to call; a date is not.
-		.replace(/\+?\d[\d ().-]*\d/g, (run) => (run.replace(/\D/g, '').length < 8 || /^\d{4}-\d{2}-\d{2}$/.test(run) ? run : '…'));
-	return plain.length > 120 ? `${clipText(plain, 119)}…` : plain;
-}
-
 async function helpWords(ctx: QueryCtx, conversationId: Id<'conversations'>, copy: Copy) {
 	const chat = await ctx.db.get(conversationId);
 	const asked = chat?.latestGuestMessageId ? await ctx.db.get(chat.latestGuestMessageId) : null;
 	const name = firstName(chat?.visitorName ?? '', copy);
-	return copy.help({ guest: name === copy.guest ? undefined : name, question: asked ? quote(asked.content) : undefined });
+	return copy.help({ guest: name === copy.guest ? undefined : name, message: asked?.content });
 }
 
 /** Said in words: staff alerts carry no amount. */
