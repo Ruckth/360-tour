@@ -41,7 +41,7 @@ describe("admin status tones", () => {
 
   it("returns label and tone together", () => {
     expect(statusMeta("appointment", "no_show")).toEqual({ label: "No-show", tone: "danger" });
-    expect(statusMeta("hotelBooking", "otaBlock")).toEqual({ label: "OTA block", tone: "accent" });
+    expect(statusMeta("hotelBooking", "otaBlock")).toEqual({ label: "Other sites", tone: "accent" });
   });
 });
 
