@@ -1,31 +1,30 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { Doc } from "convex/_generated/dataModel";
+import type { Doc, Id } from "convex/_generated/dataModel";
 import { appointmentRevision } from "convex/shared/appointmentWindow";
 import { useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { formatMoney } from "@/shared/format";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Disclosure } from "@/components/ui/disclosure";
+import { ReasonField } from "@/components/ui/reason-field";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { newAttemptKey } from "./admin-bookings-shared";
+import { LazyReturnItems } from "./lazy-return-items";
 import { timeRange } from "@/lib/schedule-changes";
-import { appointmentGuestLabel, PAYMENT_LABELS, appointmentStatus } from "@/lib/staff-bookings";
+import { appointmentGuestLabel } from "@/lib/staff-bookings";
 import { staffDate } from "@/shared/format/dates";
+import { cn } from "@/lib/utils";
+import { PaidBar } from "./PaidBar";
+import { RefundRows, useRefundRows } from "./RefundRows";
+import { useStaffAccess } from "./staff-access";
+import { visitRefundSources } from "./visit-refund";
 
-const REASON_MAX = 500;
+const REASONS = ["Guest changed plans", "Guest unwell", "No therapist free", "Booked twice"];
 
-function paymentConsequence(appointment: Doc<"appointments">) {
-  const net = Math.max(0, (appointment.amountPaid ?? 0) - (appointment.amountRefunded ?? 0));
-  if (appointment.paymentStatus === "paid") {
-    return `${formatMoney(net || appointment.price, appointment.currency)} was paid. Cancelling doesn't refund it: if you return the money, record the refund afterwards.`;
-  }
-  if (appointment.rangeOffer && net > 0) {
-    return `${formatMoney(net, appointment.currency)} net deposit was received. Cancelling releases the slot without moving money—apply the saved cancellation policy below and record any refund afterwards.`;
-  }
-  if (appointment.paymentStatus === "refunded") return "The payment was already refunded.";
-  return "Nothing was paid, so there is nothing to refund.";
-}
-
-/** Cancels with an optional reason. The record, its payment state and its history stay; the time is freed. */
+/**
+ * Cancels, and settles what was paid in the same window: a refund is recorded in the same save, a package
+ * session or a receipt that is refunded through Return items opens there once the time is freed.
+ */
 export function CancelAppointmentDialog({
   appointment,
   serviceName,
@@ -38,51 +37,88 @@ export function CancelAppointmentDialog({
   onClose: () => void;
 }) {
   const cancel = useMutation(api.services.commands.cancelAppointment.cancelAppointment);
+  const { capabilities } = useStaffAccess();
   const [original] = useState(appointment);
+  const [key] = useState(() => newAttemptKey("cancel-visit"));
   const [reason, setReason] = useState("");
-  const same = (label: string, value: string) => ({ label, before: value, after: value });
-  const payment = PAYMENT_LABELS[original.paymentStatus];
+  const [choice, setChoice] = useState<"keep" | "back">("keep");
+  const [attempt, setAttempt] = useState<Parameters<typeof cancel>[0] | null>(null);
+  const [returning, setReturning] = useState<Id<"orders"> | null>(null);
+  const data = useQuery(api.services.admin.getAppointmentFinancials, { appointmentId: original._id });
+  const { currency } = original;
+  const net = data?.money.net ?? 0;
+  const { sources, returnItems } = data ? visitRefundSources(data) : { sources: [], returnItems: null };
+  const refund = useRefundRows(sources, { cap: net, currency, attempt: key });
+  const session = data?.session ?? null;
+  const returnOrder = session?.orderId ?? returnItems;
+  // A session, and money paid with a package or voucher on the bill, go back only through Return items.
+  const viaReturn = Boolean(session || returnItems);
+  const canGiveBack = viaReturn ? Boolean(returnOrder) && capabilities.checkout : sources.length > 0;
+  const back = canGiveBack && choice === "back";
+  const refunding = back && !viaReturn;
+  const listed = refund.parts.reduce((sum, part) => sum + part.amount, 0);
+  const parts = [...refund.parts.map((part) => ({ ...part, back: refunding ? part.back : 0 })),
+    ...(net > listed ? [{ key: "rest", label: returnItems ? "On its receipt" : "Not listed", amount: net - listed, back: 0 }] : [])];
 
+  if (returning) return <LazyReturnItems orderId={returning} appointmentId={original._id} onClose={onClose} />;
   return (
     <ChangeConfirmDialog
       title={`Cancel ${serviceName} for ${appointmentGuestLabel(original)}?`}
-      description={`${staffName}'s time is freed for other bookings. The appointment, its payment state and history are kept. ${paymentConsequence(original)}`}
-      rows={[
-        same("Service", serviceName),
-        same("When", `${staffDate(original.start, { weekday: true })}, ${timeRange(original.start, original.end)}`),
-        same("Staff", staffName),
-        { label: "Status", before: appointmentStatus(original.status).label, after: appointmentStatus("cancelled").label },
-        same("Payment", payment),
-      ]}
-      footnote={<p>The guest isn&apos;t notified automatically.</p>}
-      confirmLabel="Cancel appointment"
+      description={`${staffDate(original.start, { weekday: true })}, ${timeRange(original.start, original.end)}. ${staffName}'s time is free again.`}
+      rows={[]}
+      footnote={<p>{refunding ? refund.stripe ? "Refund online payments in Stripe first. This only records it. " : "Give the money back yourself. This only records it. " : ""}The guest isn&apos;t told automatically.</p>}
+      confirmLabel={refunding ? `Cancel & record refund ${formatMoney(refund.total, currency)}` : back ? session ? "Cancel & give the session back" : "Cancel & open Return items" : "Cancel appointment"}
       keepLabel="Keep appointment"
       destructive
+      confirmDisabled={!attempt && (!data || (refunding && (!reason.trim() || !refund.ready)))}
       onConfirm={async () => {
-        await cancel({ appointmentId: original._id, expectedRevision: appointmentRevision(original), reason: reason.trim() || undefined });
+        const args = attempt ?? {
+          appointmentId: original._id, expectedRevision: appointmentRevision(original), reason: reason.trim() || undefined,
+          ...(refunding ? { refunds: refund.refunds({ reason: reason.trim(), effectiveAt: Date.now() }) } : {}),
+        };
+        if (refunding) setAttempt(args);
+        await cancel(args);
+        if (!back || !viaReturn || !returnOrder) return;
+        setReturning(returnOrder);
+        return false;
       }}
       onClose={onClose}
     >
-      <div className="grid gap-3">
-        {original.rangeOffer ? (
-          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">
-              Saved cancellation terms · Net deposit held: {formatMoney(Math.max(0, (original.amountPaid ?? 0) - (original.amountRefunded ?? 0)), original.currency)}
-            </p>
-            <p className="mt-1 whitespace-pre-wrap">{original.rangeOffer.cancellationPolicy}</p>
-          </div>
+      {attempt ? <p className="text-sm text-muted-foreground">Retry sends the same cancellation and refund. Reopen to change it.</p> : null}
+      <fieldset disabled={Boolean(attempt)} className="grid min-w-0 gap-4 disabled:opacity-70">
+        {!data ? <p role="status" className="text-sm text-muted-foreground">Loading what was paid…</p> : null}
+        {session ? <SessionDots name={session.packageName} total={session.total} left={session.left} back={back} /> : null}
+        {net > 0 ? <PaidBar parts={parts} currency={currency} /> : null}
+        {data && net <= 0 && !session ? <p className="text-sm text-muted-foreground">{original.paymentStatus === "refunded" ? "Already refunded." : "Nothing was paid."}</p> : null}
+        {canGiveBack ? (
+          <ToggleGroup value={choice} onValueChange={setChoice} aria-label={session ? "What happens to the session" : "What happens to the payment"}>
+            <ToggleGroupItem value="keep" className="min-h-11 flex-1">{session ? "Keep it used" : "Keep the payment"}</ToggleGroupItem>
+            <ToggleGroupItem value="back" className="min-h-11 flex-1">{session ? "Give the session back" : viaReturn ? "Return items" : "Record a refund"}</ToggleGroupItem>
+          </ToggleGroup>
         ) : null}
-        <div className="grid gap-2">
-          <Label htmlFor="cancel-reason">Reason (optional)</Label>
-          <Textarea
-            id="cancel-reason"
-            maxLength={REASON_MAX}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Guest unwell, changed plans…"
-          />
-        </div>
-      </div>
+        {refunding ? <RefundRows id="visit-refund" refund={refund} currency={currency} /> : null}
+        <ReasonField id="cancel-reason" label={refunding ? "Reason (required)" : "Reason (optional)"} required={refunding} chips={REASONS} maxLength={500} value={reason} onChange={setReason} />
+        {original.rangeOffer ? <Disclosure label="Cancellation terms"><p className="whitespace-pre-wrap text-sm text-muted-foreground">{original.rangeOffer.cancellationPolicy}</p></Disclosure> : null}
+      </fieldset>
     </ChangeConfirmDialog>
+  );
+}
+
+/** A long package is told in words only. */
+const DOTS = 20;
+
+/** The package that paid: a dot for each session, filled while it is left; the one given back fills in. */
+function SessionDots({ name, total, left, back }: { name: string; total: number; left: number; back: boolean }) {
+  const now = Math.min(total, left + (back ? 1 : 0));
+  return (
+    <div className="grid gap-2 text-sm">
+      <p className="font-medium wrap-anywhere">Paid with 1 session of {name}</p>
+      {total <= DOTS ? <div aria-hidden className="flex flex-wrap gap-1.5">
+        {Array.from({ length: total }, (_, index) => (
+          <span key={index} className={cn("size-4 rounded-full border border-foreground/50 transition-colors duration-200 motion-reduce:transition-none", index < now && "bg-foreground", back && index === left && "ring-2 ring-foreground/40 ring-offset-2 ring-offset-background")} />
+        ))}
+      </div> : null}
+      <p role="status" className="text-muted-foreground tabular-nums">{back ? `${left} left → ${now} left` : `${left} of ${total} left`}</p>
+    </div>
   );
 }

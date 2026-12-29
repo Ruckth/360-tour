@@ -7,7 +7,7 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], stillComing: vi.fn(async () => null) }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], refunds: [] as object[], stillComing: vi.fn(async () => null) }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
@@ -20,6 +20,7 @@ function readMock(name: string, args: unknown) {
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
+  if (name === "pos/commands/returnItems:toPay") return { rows: mocks.refunds, more: false };
   if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
   return undefined;
 }
@@ -52,6 +53,7 @@ beforeEach(() => {
   mocks.failSpa = false;
   mocks.spaAddOns = undefined;
   mocks.late = [];
+  mocks.refunds = [];
   mocks.stillComing.mockClear();
   host = document.createElement("div");
   document.body.append(host);
@@ -146,7 +148,19 @@ describe("Today home (D01)", () => {
     expect(host.querySelectorAll("a")).toHaveLength(1);
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
     expect(host.textContent).toContain("Use the navigation to open a workspace");
-    expect(mocks.calls).toHaveLength(0);
+    // Refunds they still have to pay out are theirs too; nothing else is asked.
+    expect(new Set(mocks.calls.map(([name]) => name))).toEqual(new Set(["pos/commands/returnItems:toPay"]));
+  });
+
+  it("names refunds to pay only when one is late or due within two days", async () => {
+    const refund = (amount: number, days: number) => ({ returnId: `r${amount}`, orderId: "o", title: "Order", receiptNumber: 1, amount, methods: [], dueAt: Date.now() + days * 86_400_000 });
+    mocks.refunds = [refund(50000, 9)];
+    const cashier = () => createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView));
+    await act(async () => root.render(cashier()));
+    expect(linkCount("/admin/checkout?refunds=1")).toBeUndefined();
+    mocks.refunds = [refund(240000, 1), refund(50000, 9)];
+    await act(async () => root.render(cashier()));
+    expect(linkCount("/admin/checkout?refunds=1")).toBe("Refunds to pay: 1 · ฿2,400");
   });
 
   it("refreshes its appointment date and stay range across Bangkok midnight", async () => {

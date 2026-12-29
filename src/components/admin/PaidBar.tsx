@@ -17,12 +17,18 @@ export function sumByLabel(rows: readonly { label: string; amount: number }[], c
  * What was paid, drawn once for every window that gives money back: a block for each payment, solid where
  * it goes back to the guest and hatched where it is kept. It follows the amounts while staff type.
  */
-export function PaidBar({ parts, currency, className }: { parts: readonly PaidPart[]; currency: string; className?: string }) {
+export function PaidBar({ parts, currency, goesTo, className }: {
+  parts: readonly PaidPart[];
+  currency: string;
+  /** The ways it goes back when staff split it otherwise than it was paid. */
+  goesTo?: readonly { label: string; amount: number }[];
+  className?: string;
+}) {
   const paid = parts.reduce((sum, part) => sum + part.amount, 0);
   if (paid <= 0) return null;
   const goes = parts.map((part) => ({ ...part, back: Math.min(Math.max(part.back, 0), part.amount) }));
   const back = goes.reduce((sum, part) => sum + part.back, 0), kept = paid - back;
-  const how = sumByLabel(goes, currency), to = sumByLabel(goes.map((part) => ({ label: part.to ?? part.label, amount: part.back })), currency);
+  const how = sumByLabel(goes, currency), to = sumByLabel(goesTo ?? goes.map((part) => ({ label: part.to ?? part.label, amount: part.back })), currency);
   return (
     <figure className={cn("grid min-w-0 gap-2 text-sm tabular-nums", className)} data-testid="paid-bar">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">

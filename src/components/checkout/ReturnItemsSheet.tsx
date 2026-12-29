@@ -2,13 +2,18 @@ import { Minus, Plus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { PaidBar } from "@/components/admin/PaidBar";
+import { spreadRefund } from "@/components/admin/RefundRows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SelectField } from "@/components/ui/select-field";
 import { Sheet, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { newAttemptKey } from "./pay-desk";
-import type { ApprovalId, OrderView, ReturnLotOptions, ReturnPreview, ReturnRequestStatus, ReturnRequestArgs } from "./types";
+import type { ApprovalId, ExternalMethod, OrderView, ReturnLotOptions, ReturnPreview, ReturnRequestStatus, ReturnRequestArgs } from "./types";
+import { satangToBaht } from "convex/shared/money";
+import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { ConsentField } from "./ConsentField";
 import { CheckoutSheetContent } from "./CheckoutLayers";
@@ -17,10 +22,10 @@ import { ReturnLotChoice } from "./ReturnLotChoice";
 import { ReturnPayout, SheetActions, SheetBody } from "./ReturnPayout";
 import { returnableParts, returnRefusal, type DeskPart } from "./returnable-parts";
 import {
-  chosenParts, coveredByWhole, destinations, freshChoice, freshInstruction, initialChoices, missingCondition, quoteDueAt, rememberRequest, rememberedRequest,
-  returnLotKey, returnsTillId, skippedTopUpRows, type Choice, type Choices, type Condition, type FreshInstruction,
+  chosenParts, coveredByWhole, destinations, freshChoice, freshInstruction, initialChoices, missingCondition, payouts, quoteDueAt, rememberRequest, rememberedRequest,
+  returnLotKey, returnsTillId, skippedTopUpRows, splitProblem, type Choice, type Choices, type Condition, type FreshInstruction, type Payout,
 } from "./returns-desk";
-import { authorizeLabel, destinationText, returnRefusalText, returnsCopy } from "./returns-desk-copy";
+import { authorizeLabel, destinationText, methodName, returnRefusalText, returnsCopy } from "./returns-desk-copy";
 import { useReturn, useReturnActions, useReturnLots, useReturnRequestStatus } from "./commerce";
 
 /*
@@ -145,7 +150,8 @@ function WaitingForManager({ requestId, view, summary, onWithdrawn, onBusyChange
   );
 }
 
-type Sent = { args: ReturnRequestArgs; ask: boolean };
+type Sent = { args: ReturnRequestArgs; destinations?: Payout[]; ask: boolean };
+type SplitRow = { method: ExternalMethod; text: string; amount: number | null };
 
 function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAuthorized, onAsked, onManagerRequired, onBusyChange }: {
   view: OrderView;
@@ -208,10 +214,17 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   const current = preview?.key === previewKey ? preview.value : null;
   // The server's refusal of exactly this choice (another choice checks again).
   const previewError = refused?.key === previewKey ? refused.text : "";
+  // The split a manager changed, for exactly this choice: another choice starts again as it was paid.
+  const [changed, setChanged] = useState<{ key: string; rows: SplitRow[] } | null>(null);
+  const split = changed?.key === previewKey ? changed.rows : null;
+  const splitWrong = split ? splitProblem(split, current?.external?.amount ?? 0) : null;
+  const chosenSplit = split && !splitWrong ? split.flatMap(({ method, amount }) => amount ? [{ method, amount }] : []) : null;
+  const quote = current && chosenSplit ? { ...current, externals: chosenSplit } : current;
+  const canSplit = useStaffAccess().role !== "cashier";
   const missing = missingCondition(parts, choices);
   const consentFrom = current?.consentFrom ?? [];
   const consentMissing = consentFrom.length > 0 && !consent.trim();
-  const ready = Boolean(base && current && reason.trim()) && !consentMissing && !sending;
+  const ready = Boolean(base && current && reason.trim()) && !consentMissing && !splitWrong && !sending;
 
   function choose(part: DeskPart, next: Choice | null) {
     setChoices((all) => {
@@ -224,11 +237,11 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
 
   async function submit() {
     if (lock.current || (!ready && !uncertain)) return;
-    const request = sent.current ?? (base ? { args: { ...base, reason: reason.trim(), ...(consentFrom.length ? { consent: consent.trim() } : {}) }, ask: !manager } : null);
+    const request = sent.current ?? (base ? { args: { ...base, reason: reason.trim(), ...(consentFrom.length ? { consent: consent.trim() } : {}) }, destinations: manager && chosenSplit ? chosenSplit : undefined, ask: !manager } : null);
     if (!request) return;
     lock.current = true;
     sent.current = request;
-    const { args, ask } = request;
+    const { args, destinations: ways, ask } = request;
     setSending(true);
     onBusyChange(true);
     setError("");
@@ -237,7 +250,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
         const result = await actions.askManager(args);
         onAsked(result.requestId);
       } else {
-        onAuthorized(await actions.authorize(args));
+        onAuthorized(await actions.authorize(ways ? { ...args, destinations: ways } : args));
       }
     } catch (err) {
       const refusal = returnRefusal(err);
@@ -263,7 +276,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   const label = uncertain ? t("returns.retrySame") : !base ? t("returns.pickParts") : missing ? t("returns.chooseCondition", { name: missing.label })
     : !reason.trim() ? t("returns.pickReason") : !manager ? t("buttons.askManager")
     // A refused choice says so above; the button asks for another choice, not "Checking amounts".
-    : previewError ? t("returns.pickParts") : !current ? t("returns.checking") : consentMissing ? t("refusals.consentRequired") : authorizeLabel(destinations(current, voucherMasks(view)));
+    : previewError ? t("returns.pickParts") : !current ? t("returns.checking") : consentMissing ? t("refusals.consentRequired") : splitWrong ? "Fix how it goes back" : authorizeLabel(destinations(quote!, voucherMasks(view)));
 
   return (
     <>
@@ -309,7 +322,11 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
         {consentFrom.length ? (
           <ConsentField label={consentFrom.includes(null) ? t("returns.consentFromUnnamed") : t("returns.consentFrom", { name: consentFrom.join(", ") })} value={consent} onChange={setConsent} disabled={frozen} />
         ) : null}
-        <ReturnQuote view={view} selected={base?.parts} preview={current} error={previewError} loading={Boolean(base) && !current && !previewError} />
+        <ReturnQuote view={view} selected={base?.parts} preview={quote} error={previewError} loading={Boolean(base) && !current && !previewError}>
+          {canSplit && current?.external?.amount ? (
+            <SplitEditor id={id} split={split} start={payouts(current)} problem={splitWrong} disabled={frozen} onChange={(rows) => setChanged(rows && { key: previewKey, rows })} />
+          ) : null}
+        </ReturnQuote>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </SheetBody>
       <SheetActions>
@@ -320,6 +337,12 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
       </SheetActions>
     </>
   );
+}
+
+/** What is left on the receipt by the way it was paid, and how much of each goes back: a split staff change moves the words, not the payments. */
+function returnBar({ paid, external }: ReturnPreview) {
+  const back = spreadRefund(paid.map(({ method, amount }) => ({ key: method, left: amount })), external?.amount ?? 0);
+  return paid.map(({ method, amount }) => ({ key: method, label: methodName(method), amount, back: back.get(method) ?? 0 }));
 }
 
 function groupRows(parts: DeskPart[]) {
@@ -393,12 +416,50 @@ function PartChoice({ part, choice, disabled, lots, onChange }: {
 }
 
 /** Each part's amount, the return total and where every baht goes, before anything is recorded. */
-function ReturnQuote({ view, selected, preview, error, loading }: { view: OrderView; selected?: ReturnRequestArgs["parts"]; preview: ReturnPreview | null; error: string; loading: boolean }) {
+const METHODS: ExternalMethod[] = ["cash", "card", "transfer", "promptpay"];
+
+/** A manager's own split: it opens as it was paid, and always adds up to what is owed before anything is authorized. */
+function SplitEditor({ id, split, start, problem, disabled, onChange }: {
+  id: string;
+  split: SplitRow[] | null;
+  start: readonly Payout[];
+  problem: ReturnType<typeof splitProblem>;
+  disabled: boolean;
+  onChange: (rows: SplitRow[] | null) => void;
+}) {
+  if (!split) {
+    return <Button type="button" variant="ghost" size="sm" className="h-11 justify-self-start px-3" disabled={disabled} data-return-split=""
+      onClick={() => onChange(start.map(({ method, amount }) => ({ method, amount, text: String(satangToBaht(amount)) })))}>Change how it goes back</Button>;
+  }
+  const change = (index: number, next: Partial<SplitRow>) => onChange(split.map((row, at) => at === index ? { ...row, ...next } : row));
+  return (
+    <fieldset disabled={disabled} className="grid min-w-0 gap-2 border-t border-border pt-2">
+      <legend className="sr-only">How it goes back</legend>
+      {split.map((row, index) => (
+        <div key={index} className={split.length > 1 ? "grid grid-cols-2 gap-2" : "grid"}>
+          {split.length > 1 ? <Input id={`${id}-split-${index}`} aria-label={`Amount ${index + 1} (THB)`} inputMode="decimal" className="h-11" value={row.text}
+            onChange={(event) => { const text = event.target.value, value = parseMoneyInput(text); change(index, { text, amount: text.trim() ? Number.isFinite(value) ? value : null : 0 }); }} /> : null}
+          <SelectField id={`${id}-split-method-${index}`} aria-label={`Way ${index + 1}`} value={row.method} className="min-h-11"
+            onValueChange={(method) => change(index, { method: method as ExternalMethod })} options={METHODS.map((value) => ({ value, label: methodName(value) }))} />
+        </div>
+      ))}
+      {problem ? <p role="alert" className="text-xs text-destructive">{problem.kind === "amount" ? "Enter each amount, at most 2 decimals." : problem.kind === "same" ? "Choose a different way for each amount."
+        : problem.left > 0 ? `${money(problem.left)} is still to place.` : `${money(-problem.left)} too much.`}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {split.length < 3 ? <Button type="button" variant="ghost" size="sm" className="h-11 px-3" onClick={() => onChange([...split, { method: METHODS.find((value) => !split.some((row) => row.method === value))!, text: "", amount: 0 }])}>Split it more</Button> : null}
+        <Button type="button" variant="ghost" size="sm" className="h-11 px-3" onClick={() => onChange(null)}>As it was paid</Button>
+      </div>
+    </fieldset>
+  );
+}
+
+function ReturnQuote({ view, selected, preview, error, loading, children }: { children?: ReactNode; view: OrderView; selected?: ReturnRequestArgs["parts"]; preview: ReturnPreview | null; error: string; loading: boolean }) {
   if (error) return <p role="alert" data-return-quote-error="" className="rounded-lg bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>;
   if (!preview) return loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label={t("returns.checking")} /> {t("returns.checking")}</p> : null;
   const list = destinations(preview, voucherMasks(view));
   const money_ = list.filter((item) => item.kind !== "restore");
   const due = quoteDueAt(view, preview);
+  const back = preview.external?.amount ?? 0;
   const skipped = skippedTopUpRows(view, selected ?? [], preview.rows);
   return (
     <section aria-label={t("returns.whereItGoes")} data-return-quote="" className="grid gap-2 rounded-xl bg-muted/50 p-3 text-sm">
@@ -432,6 +493,7 @@ function ReturnQuote({ view, selected, preview, error, loading }: { view: OrderV
         </p>
       ) : null}
       <p className="border-t border-border pt-2 text-xs font-medium text-muted-foreground">{t("returns.whereItGoes")}</p>
+      {back > 0 ? <PaidBar currency="THB" parts={returnBar(preview)} goesTo={payouts(preview).map(({ method, amount }) => ({ label: methodName(method), amount }))} /> : null}
       <ul className="grid gap-1" data-return-destinations="">
         {list.map((item, index) => (
           <li key={index} className={item.kind === "external" ? "font-semibold" : undefined}>{destinationText(item)}</li>
@@ -439,6 +501,7 @@ function ReturnQuote({ view, selected, preview, error, loading }: { view: OrderV
         {!money_.length ? <li>{t("returns.noPayout")}</li> : null}
       </ul>
       {due ? <p className="text-xs text-muted-foreground" data-return-due="">{t("returns.refundDueBy", { date: date(due) })}</p> : null}
+      {children}
     </section>
   );
 }

@@ -140,9 +140,23 @@ export type Destination =
   /** Back to the payer's prepaid credit (Customers Phase 4c), by amount only. */
   | { kind: "credit"; amount: number }
   | { kind: "restore" };
-export function destinations(preview: Pick<ReturnPreview, "external" | "voucherCredits"> & { creditReturns?: { paid: number; goodwill: number }[]; rows?: ReturnPreview["rows"] }, codes?: ReadonlyMap<string, string>): Destination[] {
+export type Payout = { method: NonNullable<ReturnPreview["external"]>["method"]; amount: number };
+/** How the money part goes back: as it was paid, one payout for each way (the server's own split). */
+export const payouts = (preview: Pick<ReturnPreview, "external"> & { externals?: readonly Payout[] }): readonly Payout[] =>
+  preview.externals ?? (preview.external?.amount ? [preview.external] : []);
+
+/** What is wrong with a split staff changed, or null: every payout more than ฿0, each way once, together exactly what is owed. */
+export function splitProblem(split: readonly { method: Payout["method"]; amount: number | null }[], owed: number): { kind: "amount" } | { kind: "same" } | { kind: "sum"; left: number } | null {
+  if (split.some(({ amount }) => amount === null || !Number.isSafeInteger(amount) || amount < 0)) return { kind: "amount" };
+  const given = split.filter(({ amount }) => amount! > 0);
+  if (new Set(given.map(({ method }) => method)).size < given.length) return { kind: "same" };
+  const left = owed - given.reduce((sum, { amount }) => sum + amount!, 0);
+  return left ? { kind: "sum", left } : null;
+}
+
+export function destinations(preview: Pick<ReturnPreview, "external" | "voucherCredits"> & { externals?: readonly Payout[] } & { creditReturns?: { paid: number; goodwill: number }[]; rows?: ReturnPreview["rows"] }, codes?: ReadonlyMap<string, string>): Destination[] {
   const out: Destination[] = [];
-  if (preview.external?.amount) out.push({ kind: "external", method: preview.external.method, amount: preview.external.amount });
+  for (const { method, amount } of payouts(preview)) out.push({ kind: "external", method, amount });
   for (const credit of preview.voucherCredits) {
     const code = ("maskedCode" in credit && typeof credit.maskedCode === "string" && credit.maskedCode) || codes?.get(credit.voucherId) || null;
     // An expired or disabled voucher can't take money back: the server issues a new one instead (D8).
@@ -172,15 +186,16 @@ export function skippedTopUpRows(
  * When the card, cash or transfer refund in a quote falls due (D20), by the same rule the server
  * stores on authorize: each returned row's sale-time terms, the shortest wins, counted from today.
  */
-export function quoteDueAt(view: Pick<OrderView, "lines">, preview: Pick<ReturnPreview, "external" | "rows">, now = Date.now()) {
-  if (!preview.external?.amount) return null;
+export function quoteDueAt(view: Pick<OrderView, "lines">, preview: Pick<ReturnPreview, "external" | "rows"> & { externals?: readonly Payout[] }, now = Date.now()) {
+  const ways = payouts(preview);
+  if (!ways.length) return null;
   const terms = preview.rows.filter((row) => row.amount > 0).flatMap((row) => {
     const days = view.lines.find((line) => line._id === row.lineId)?.saleSnapshot?.terms.refundDueDays;
     return days ? [days] : [];
   });
   if (!terms.length) return null;
   const refundDays = { card: Math.min(...terms.map((days) => days.card)), other: Math.min(...terms.map((days) => days.cashOrTransfer)) };
-  return resortMidnight(addDays(refundDueOn(resortTodayIso(now), preview.external.method, { refundDays }), 1)) - 1;
+  return Math.min(...ways.map(({ method }) => resortMidnight(addDays(refundDueOn(resortTodayIso(now), method, { refundDays }), 1)) - 1));
 }
 
 /** Cancel gives everything back; only while nothing was paid and nothing waits on a check. */

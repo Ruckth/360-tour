@@ -67,7 +67,7 @@ export function useRefundRows<Reference>(sources: readonly RefundSource<Referenc
       to: row.method ? MONEY_METHOD_LABELS[row.method] : row.source.paidBy,
     })),
     /** What the server records, one for each payment that goes back. */
-    refunds: (common: { reason: string; effectiveAt: number }) => rows.flatMap(({ source, amount, method }, index) =>
+    refunds: <Common extends { reason: string; effectiveAt?: number }>(common: Common) => rows.flatMap(({ source, amount, method }, index) =>
       amount && method ? [{ ...common, amount, currency, method, idempotencyKey: `${attempt}-${index}`, ...source.reference }] : []),
     set: (key: string, change: { text?: string; method?: RefundMethod }) => setTyped((now) => ({ ...now, [key]: { ...now[key], ...change } })),
   };

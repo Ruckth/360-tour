@@ -621,7 +621,9 @@ export async function planReturnMoney(
     return [{ voucherId: voucher._id, paid, goodwill, destination }];
   });
   const externals = splitExternalRefund(external?.amount ?? 0, tenders, externalReturned, externalRefunded);
-  return { external, externals, paid: tenders.map(({ method, amount }) => ({ method, amount })), credits, funding, payments };
+  // What is still on the receipt, by the way it was paid: earlier returns are out of it.
+  const paid = splitExternalRefund(tenders.reduce((sum, tender) => sum + tender.amount, 0) - externalRefunded, tenders, externalReturned, externalRefunded);
+  return { external, externals, paid, credits, funding, payments };
 }
 
 export function approvalReturnReview(

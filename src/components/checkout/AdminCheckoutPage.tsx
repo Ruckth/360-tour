@@ -8,6 +8,7 @@ import type { OrderId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
+import { RefundsToPay } from "@/components/checkout/RefundsToPay";
 import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { errorText } from "@/shared/format/errors";
@@ -76,6 +77,8 @@ function CheckoutPage() {
   return (
     <>
       <BackToCustomer orderId={orderId} />
+      {/* Between sales only: never above an order somebody is ringing up. */}
+      {source.kind === "new" ? <RefundsToPay open={params.get("refunds") === "1"} onClose={() => { if (params.get("refunds")) router.replace("/admin/checkout"); }} /> : null}
       <CheckoutView
         retail
         ordersFilterScope={ordersFilterScope}
