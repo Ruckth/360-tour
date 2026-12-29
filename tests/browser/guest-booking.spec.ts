@@ -23,7 +23,6 @@ async function fillContact(page: Page) {
   await page.getByLabel(en.Booking.fullName).fill("Mali Somchai");
   await page.getByLabel(en.Booking.email).fill("mali@example.com");
   await page.getByLabel(en.Booking.phone).fill("081 234 5678");
-  await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toBeDisabled();
   await page.locator("#booking-terms-agree").check();
 }
 
@@ -70,7 +69,7 @@ for (const viewport of viewports) {
       await expect(current).toBeFocused();
       const pay = actions(page).getByRole("button", { name: en.Booking.continueToPay });
       const back = actions(page).getByRole("button", { name: en.Booking.back });
-      await expect(pay).toBeDisabled();
+      await expect(pay).toBeEnabled();
       await expect(page.getByTestId("booking-review-property")).toHaveText("Tideglass Pool Residence");
       await expect(page.getByTestId("booking-review-guests")).toHaveText("2 guests");
       await expect(page.getByText(en.Booking.livePaymentNote)).toBeAttached();
@@ -106,6 +105,73 @@ for (const viewport of viewports) {
       await actions(page).getByRole("button", { name: en.Booking.continue, exact: true }).click();
       await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
       await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toBeEnabled();
+    });
+
+    test("Pay with something missing goes to it and says what to do", async ({ page }) => {
+      await open(page);
+      await toDetails(page);
+      const pay = actions(page).getByRole("button", { name: en.Booking.continueToPay });
+      await pay.click();
+      const name = page.getByLabel(en.Booking.fullName);
+      await expect(name).toBeFocused();
+      await expect(name).toHaveAttribute("aria-invalid", "true");
+      await expect(name).toBeInViewport({ ratio: 1 });
+      await name.fill("Mali Somchai");
+      await page.getByLabel(en.Booking.email).fill("mali@example.com");
+      await page.getByLabel(en.Booking.phone).fill("081 234 5678");
+      await pay.click();
+      const box = page.locator("#booking-terms-agree");
+      await expect(box).toBeFocused();
+      const [said, bar] = await Promise.all([page.getByText(en.Booking.agreeFirst).boundingBox(), actions(page).boundingBox()]);
+      expect(said!.y + said!.height).toBeLessThanOrEqual(bar!.y);
+      await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await box.check();
+      await expect(page.getByText(en.Booking.agreeFirst)).toHaveCount(0);
+    });
+
+    test("a refresh keeps the step, the stay and the contact, and Back goes to the stay", async ({ page }) => {
+      await open(page);
+      await page.getByRole("button", { name: en.Booking.addChild }).click();
+      await toDetails(page);
+      await fillContact(page);
+      await page.reload();
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
+      await expect(page.getByLabel(en.Booking.email)).toHaveValue("mali@example.com");
+      await expect(page.getByLabel(en.Booking.phone)).toHaveValue("081 234 5678");
+      await expect(page.getByTestId("booking-review-guests")).toHaveText("3 guests");
+      // Agreeing is never remembered.
+      await expect(page.locator("#booking-terms-agree")).not.toBeChecked();
+      await page.goBack();
+      await expect(page.getByRole("button", { name: en.Booking.villaDates, exact: true })).toHaveAttribute("aria-current", "step");
+      await page.goForward();
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
+      // The page's own Back is the same step: nothing piles up in history.
+      const entries = await page.evaluate(() => history.length);
+      await actions(page).getByRole("button", { name: en.Booking.back }).click();
+      await expect(page.getByRole("button", { name: en.Booking.villaDates, exact: true })).toHaveAttribute("aria-current", "step");
+      await toDetails(page);
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
+      expect(await page.evaluate(() => history.length)).toBe(entries);
+    });
+
+    test("a mistyped mail domain is one tap to put right", async ({ page }) => {
+      await open(page);
+      await toDetails(page);
+      await page.getByLabel(en.Booking.email).fill("mali@gmail.con");
+      const offer = page.getByRole("button", { name: en.Booking.emailSlip.replace("{domain}", "gmail.com") });
+      expect((await offer.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await offer.click();
+      await expect(page.getByLabel(en.Booking.email)).toHaveValue("mali@gmail.com");
+      await expect(offer).toHaveCount(0);
+    });
+
+    test("a signed-in guest finds their own details filled in", async ({ page }) => {
+      await open(page, "?signedIn");
+      await toDetails(page);
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Nok Dee");
+      await expect(page.getByLabel(en.Booking.email)).toHaveValue("nok@example.com");
+      await expect(page.getByLabel(en.Booking.phone)).toHaveValue("+66 81 234 5678");
     });
   });
 }
@@ -179,6 +245,19 @@ test.describe("submit", () => {
     // Still locked until the pay page replaces the funnel.
     await expect(actions(page).getByRole("button", { name: en.Booking.checking })).toBeDisabled();
     await expect(page.getByLabel(en.Booking.email)).toBeDisabled();
+  });
+
+  test("Back while the booking is written stays on the details, and nothing is written twice", async ({ page }) => {
+    await open(page, "?holdAvailability=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    await expect(actions(page).getByRole("button", { name: en.Booking.checking })).toBeDisabled();
+    await page.evaluate(() => history.back());
+    await expect.poll(() => page.evaluate(() => (history.state as { guestBookingStep?: { step: string } }).guestBookingStep?.step)).toBe("info");
+    await expect(page.getByLabel(en.Booking.email)).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-availability")));
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
   });
 });
 

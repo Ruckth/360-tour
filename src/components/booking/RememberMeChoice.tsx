@@ -6,7 +6,7 @@ import { emptyGuestPhone, formatGuestPhone, type GuestPhoneDraft } from "@/lib/b
 import { useRememberMeOffered } from "@/lib/booking/guest-switches";
 import { useTranslations } from "use-intl";
 
-type ContactFields = {
+export type ContactFields = {
   name: string;
   email: string;
   phone: GuestPhoneDraft;
@@ -21,15 +21,15 @@ type ContactFields = {
  * all still empty, details this device kept fill them once (never mixed with what the guest typed).
  * Ticking saves the name, email and phone only after the booking is created (`save`). Forget me
  * removes them from the device and from the form. A switch answered off clears the device
- * (`useRememberMeOffered`).
+ * (`useRememberMeOffered`). `wait`: the guest's own account is still being read, and comes first.
  */
-export function useRememberMe({ name, email, phone, setName, setEmail, setPhone }: ContactFields) {
+export function useRememberMe({ name, email, phone, setName, setEmail, setPhone }: ContactFields, wait: boolean) {
   const offered = useRememberMeOffered();
   const [ticked, setTicked] = useState(false);
   const [recalled, setRecalled] = useState(false);
   const tried = useRef(false);
   useEffect(() => {
-    if (!offered || tried.current) return;
+    if (!offered || wait || tried.current) return;
     tried.current = true;
     // Anything typed already: the form is left alone, so two people's details never mix.
     if (name || email || phone.text) return;
@@ -40,7 +40,7 @@ export function useRememberMe({ name, email, phone, setName, setEmail, setPhone 
     setPhone(guest.phone ? { ...phone, text: formatGuestPhone(guest.phone) } : phone);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- device storage is client-only and is read once, after the switch answers on
     setRecalled(true);
-  }, [offered, name, email, phone, setName, setEmail, setPhone]);
+  }, [offered, wait, name, email, phone, setName, setEmail, setPhone]);
   return {
     offered,
     ticked,

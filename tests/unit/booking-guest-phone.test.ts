@@ -3,7 +3,7 @@ import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntlProvider } from "use-intl";
-import { parseGuestPhoneInput } from "convex/shared/phone";
+import { canonicalPhone, customerPhoneError, normalizeGuestPhone, parseGuestPhoneInput } from "convex/shared/phone";
 import { GuestDetailsPanel, ReviewPanel } from "@/components/booking/BookingPanels";
 import { chooseGuestPhoneCountry, emptyGuestPhone, guestPhoneE164, shownPhoneCountry, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
 import { isValidGuestInfo, type BookingProperty } from "@/lib/booking/booking";
@@ -29,6 +29,30 @@ describe("G26 guest phone parsing", () => {
       expect(parseGuestPhoneInput(text, country).e164).toBeUndefined();
     },
   );
+
+  // What a contact card or a chat app puts round a copied number: direction marks, joiners and non-breaking hyphens.
+  it.each([
+    ["\u202a+66 81 234 5678\u202c", "US", "+66812345678"],
+    ["\u200e081\u2011234\u20115678", "TH", "+66812345678"],
+    ["\u2068+44\u00a07400\u202f123456\u2069", "TH", "+447400123456"],
+    ["\ufeff081\u2060 234 5678", "TH", "+66812345678"],
+  ] as const)("reads the pasted %j", (text, country, e164) => {
+    expect(guestPhoneE164({ country, text })).toBe(e164);
+    expect(customerPhoneError(text)).toBeUndefined();
+    expect(normalizeGuestPhone(text)).toBe(e164);
+    expect(canonicalPhone(text)).toBe(e164);
+  });
+
+  it("knows a pasted + number behind a hidden mark: its country shows, and another pick rewrites it", () => {
+    const pasted = { country: "TH", text: "\u202a+1\u00a0416\u2011555\u20110123\u202c" } as const;
+    expect(shownPhoneCountry(pasted)).toBe("CA");
+    expect(chooseGuestPhoneCountry(pasted, "US")).toEqual({ country: "US", text: "4165550123" });
+  });
+
+  it("still refuses words round a number, with or without marks", () => {
+    expect(customerPhoneError("call \u202a0812345678\u202c")).toBeTruthy();
+    expect(guestPhoneE164({ country: "TH", text: "\u200e" })).toBeUndefined();
+  });
 
   it("never lets an incomplete shared code pick a country, and a country pick follows recognised numbers", () => {
     expect(shownPhoneCountry({ country: "TH", text: "+1 41" })).toBe("TH");
@@ -98,6 +122,32 @@ describe("G26 booking phone field", () => {
     await type("081 234 5678");
     expect(guestPhoneE164(latest)).toBe("+66812345678");
     expect(input.getAttribute("aria-invalid")).toBe("false");
+  });
+});
+
+describe("110 booking email field", () => {
+  it("offers the right domain for a slip and one tap puts it in", async () => {
+    let latest = "";
+    function Harness() {
+      const [email, setEmail] = useState("mali@gmail.con");
+      latest = email;
+      return createElement(GuestDetailsPanel, {
+        guestName: "", guestEmail: email, guestPhone: emptyGuestPhone,
+        onGuestNameChange: () => {}, onGuestEmailChange: setEmail, onGuestPhoneChange: () => {},
+      });
+    }
+    await act(async () => root.render(intl(createElement(Harness))));
+    const offer = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Did you mean gmail.com?");
+    expect(offer()?.className).toContain("min-h-11");
+    // The address may still be right, so it is a question: no error, and no tick that says it is fine.
+    const input = document.querySelector<HTMLInputElement>("#booking-guest-email")!;
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    expect(input.parentElement?.querySelector("svg.text-gold")).toBeNull();
+    await act(async () => offer()!.click());
+    expect(latest).toBe("mali@gmail.com");
+    expect(offer()).toBeUndefined();
+    expect(document.activeElement).toBe(input);
+    expect(input.parentElement?.querySelector("svg.text-gold")).not.toBeNull();
   });
 });
 

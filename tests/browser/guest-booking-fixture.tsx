@@ -42,6 +42,8 @@ registerFixtureFunctions({
     "catalog/properties:getOtaComparison": () => null,
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS }),
     "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
+    // `?signedIn`: a guest with an account.
+    "pos/guestAccount:profile": () => params.has("signedIn") ? { name: "Nok Dee", email: "nok@example.com", phone: "+66812345678" } : null,
   },
   mutations: {
     "bookings/bookings:resumeGuestBooking": ({ credential }: { credential: string }) =>

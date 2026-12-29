@@ -3,9 +3,15 @@ import { looksLikePhone } from "./phoneText";
 
 export { looksLikePhone, maskContact, type MaskedContact } from "./phoneText";
 
+/**
+ * A typed or pasted phone without what can't be seen: the direction marks and joiners a contact card
+ * puts round a copied number go, special dashes and spaces become plain ones (`asciiPhoneText`).
+ */
+export const plainPhoneText = (value: string) => asciiPhoneText(value.replace(/\p{Cf}/gu, "")).trim();
+
 /** E.164 for recognizable contacts; undefined for ambiguous stored text the host must check. */
 export function normalizeGuestPhone(value: string): string | undefined {
-  const trimmed = value.trim();
+  const trimmed = plainPhoneText(value);
   const explicit = trimmed.startsWith("+") || trimmed.startsWith("00");
   const input = trimmed.startsWith("00") ? `+${trimmed.slice(2)}` : trimmed;
   const parsed = parsePhoneNumberFromString(input, explicit ? undefined : "TH");
@@ -21,9 +27,10 @@ export function normalizeGuestPhone(value: string): string | undefined {
 
 /** Optional customer contact, using the same Thai/local and international rules as guest input. */
 export function customerPhoneError(value: string | undefined): string | undefined {
-  if (!value?.trim()) return undefined;
+  const plain = plainPhoneText(value ?? "");
+  if (!plain) return undefined;
   // Historic international digits may also be entered with spaces or punctuation, without '+'.
-  const compact = value.replace(/[\s().-]/g, "");
+  const compact = plain.replace(/[\s().-]/g, "");
   // The phone parser can extract numbers from prose; a contact field must be the whole number.
   if (!/^\+?\d+$/.test(compact)) return "Enter a valid phone number. Include the country code for numbers outside Thailand.";
   const international = /^[1-9]\d{9,14}$/.test(compact) ? parsePhoneNumberFromString(`+${compact}`) : undefined;
@@ -38,7 +45,7 @@ export function customerPhoneError(value: string | undefined): string | undefine
  * code alone (`+1` stays ambiguous until the number names its region).
  */
 export function parseGuestPhoneInput(text: string, country: CountryCode): { e164?: string; country?: CountryCode } {
-  const trimmed = text.trim();
+  const trimmed = plainPhoneText(text);
   if (!trimmed || !/^\+?[\d\s().-]+$/.test(trimmed)) return {};
   const explicit = trimmed.startsWith("+") || trimmed.startsWith("00");
   const parsed = parsePhoneNumberFromString(explicit ? `+${trimmed.replace(/^(\+|00)/, "")}` : trimmed, explicit ? undefined : country);
@@ -52,7 +59,7 @@ export function parseGuestPhoneInput(text: string, country: CountryCode): { e164
  * lookups only find candidates: two phones are the same person's only when these agree.
  */
 export function canonicalPhone(value: string | undefined): string | undefined {
-  const text = asciiPhoneText(value ?? "").trim();
+  const text = plainPhoneText(value ?? "");
   if (!text) return undefined;
   return normalizeGuestPhone(text) ?? normalizeGuestPhone(text.replace(/[\s().-]/g, ""));
 }
@@ -71,7 +78,7 @@ export function asciiPhoneText(value: string): string {
  * that only contains a number ("Do not use 0812345678") is not a phone and confirms nobody.
  */
 export function identityPhone(value: string | undefined): string | undefined {
-  const trimmed = asciiPhoneText(value ?? "").trim();
+  const trimmed = plainPhoneText(value ?? "");
   return looksLikePhone(trimmed) ? canonicalPhone(trimmed) : undefined;
 }
 
