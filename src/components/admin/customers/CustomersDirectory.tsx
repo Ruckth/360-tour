@@ -271,7 +271,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
           </Link>
         ))}
       </nav> : null}
-      {filterable ? <DirectoryFilterBar filters={filters ?? {}} onChange={setFilters} tags={tagList.data} tagsView={tagsView} money={money} consent={consent} /> : null}
+      {filterable ? <DirectoryFilterBar filters={filters ?? {}} onChange={setFilters} today={today} tags={tagList.data} tagsView={tagsView} money={money} consent={consent} /> : null}
       {/* The list's scope in words: the view's own heading already names the other views. */}
       {canSearch || chase || (filters && filterable) ? (
         <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
