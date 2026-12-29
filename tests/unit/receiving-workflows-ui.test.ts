@@ -371,8 +371,11 @@ describe("receiving sheets and queue", () => {
     expect([...document.querySelectorAll<HTMLInputElement>("input")].some((input) => input.value === "2")).toBe(true);
   });
 
-  const delivery = (lines: unknown[], access: Record<string, boolean>) => {
-    mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.receipt) ? {
+  /** `onward`: by item, what of it is already on a transfer from this delivery, or that it is archived. */
+  const delivery = (lines: unknown[], access: Record<string, boolean>, onward: Record<string, { sent?: number; active?: boolean }> = {}) => {
+    mockConvex.query.mockImplementation((name, args) => name === getFunctionName(api.commerce.stockExpansion.onwardFromReceipt)
+      ? (args as { variantIds: string[] }).variantIds.map((variantId) => ({ variantId, sent: 0, active: true, ...onward[variantId] }))
+      : name === getFunctionName(api.commerce.purchasing.receipt) ? {
       receipt: { _id: "receipt_1", _creationTime: 1, branchId: "branch_1", reference: "GR-1", kind: "direct", lineCount: lines.length, acceptedUnits: 5, rejectedUnits: 0, heldUnits: 0, actorLabel: "Dan", createdAt: 1, revision: 1 },
       lines, holds: [], permissions: { requester: false, approver: false, buyer: false, receiver: true, lead: false, directOrder: false, directReceipt: true },
     } : name === getFunctionName(api.commerce.stock.access) ? { read: true, ...access } : undefined);
@@ -400,6 +403,34 @@ describe("receiving sheets and queue", () => {
     await act(async () => button("Send to another branch")!.click());
     expect(document.querySelectorAll('[id^="transfer-line-qty-"]')).toHaveLength(12);
     expect(text()).toContain("One transfer takes 12 items. Not in this one: Item 12 · one.");
+  });
+
+  const items = [
+    { ...line, eligible: 5 },
+    { ...line, _id: "line_2", variantId: "variant_2", eligible: 4, item: { productName: "Body wash", variantLabel: "200 ml" } },
+    { ...line, _id: "line_3", variantId: "variant_3", eligible: 2, item: { productName: "Lip balm", variantLabel: "4 g" } },
+  ];
+  const filled = () => [...document.querySelectorAll<HTMLInputElement>('[id^="transfer-line-qty-"]')].map((input) => [input.id, input.value]);
+
+  it("fills a second transfer with what is left, and names an archived item instead of failing on it", async () => {
+    mockBranch.others = [{ id: "branch_2" as Id<"branches">, name: "Lamai", state: "active" }];
+    delivery(items, { requester: true }, { variant_1: { sent: 3 }, variant_2: { sent: 4 }, variant_3: { active: false } });
+    await render(createElement(SupplierReceiptDetailView, { receiptId: "receipt_1" }));
+    expect(text()).toContain("7 units from this delivery are already on a transfer.");
+    await act(async () => button("Send to another branch")!.click());
+    expect(filled()).toEqual([["transfer-line-qty-variant_1", "2"]]);
+    expect(text()).toContain("Archived, so not in this transfer: Lip balm · 4 g.");
+    const create = mutation(api.commerce.stockExpansion.createTransfer).mockResolvedValue("transfer_1");
+    await act(async () => document.querySelector("form")!.requestSubmit());
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ fromReceiptId: "receipt_1", lines: [{ variantId: "variant_1", quantity: 2 }] }));
+  });
+
+  it("offers no transfer once everything is on one", async () => {
+    mockBranch.others = [{ id: "branch_2" as Id<"branches">, name: "Lamai", state: "active" }];
+    delivery([line], { requester: true }, { [line.variantId]: { sent: line.eligible } });
+    await render(createElement(SupplierReceiptDetailView, { receiptId: "receipt_1" }));
+    expect(button("Send to another branch")).toBeUndefined();
+    expect(text()).toContain("already on a transfer.");
   });
 
   it.each([[{ requester: false }, 1], [{ requester: true }, 0]])("offers no transfer without the role or a second branch (%o, %i)", async (access, others) => {

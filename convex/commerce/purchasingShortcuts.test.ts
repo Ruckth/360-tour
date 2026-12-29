@@ -297,6 +297,34 @@ it('saves a low-stock draft only for items nothing is coming for, once however o
   expect(await code(as('receiver').query(quick.itemLevels, { branchId, variantIds: [cap] }))).toBe('STOCK_FORBIDDEN');
 });
 
+it('counts what of a delivery is already on a transfer, and which items can still go', async () => {
+  const { t, ann, as, branchId, hat, cap, supplierId } = await setup();
+  const otherId = await t.run(ctx => seedTestBranch(ctx, 'beach-shop'));
+  const { id } = await ann.mutation(p.receiveWithoutOrder, {
+    branchId, supplierId, reason: 'Rush delivery', bypassOpenOrders: true, operationKey: key(),
+    lines: [{ variantId: hat, accepted: 5, unitCost: 100 }, { variantId: cap, accepted: 2, unitCost: 100 }],
+  });
+  const receiptId = id as Id<'supplierReceipts'>;
+  const onward = (by: Person = 'ann') => as(by).query(api.commerce.stockExpansion.onwardFromReceipt, { branchId, receiptId, variantIds: [hat, cap] });
+  await t.run(ctx => ctx.db.patch(cap, { status: 'archived' }));
+  await expect(onward()).resolves.toEqual([{ variantId: hat, sent: 0, active: true }, { variantId: cap, sent: 0, active: false }]);
+
+  const send = (quantity: number, requestId: string) => ann.mutation(api.commerce.stockExpansion.createTransfer, {
+    originId: branchId, destinationId: otherId, requestId, fromReceiptId: receiptId, lines: [{ variantId: hat, quantity }],
+  });
+  const first = await send(3, 'onward-1');
+  await send(1, 'onward-2');
+  expect((await onward())[0]).toMatchObject({ sent: 4 });
+  // A cancelled transfer took nothing with it.
+  await t.run(ctx => ctx.db.patch(first, { state: 'cancelled' }));
+  expect((await onward())[0]).toMatchObject({ sent: 1 });
+  expect(await code(onward('buyer'))).toBe('STOCK_FORBIDDEN');
+  // Only the branch that received the delivery can send from it.
+  await expect(ann.mutation(api.commerce.stockExpansion.createTransfer, {
+    originId: otherId, destinationId: branchId, requestId: 'onward-3', fromReceiptId: receiptId, lines: [{ variantId: hat, quantity: 1 }],
+  })).rejects.toThrow();
+});
+
 it('gives last prices to buyers only, 50 items at a time', async () => {
   const { as, branchId, hat } = await setup();
   for (const person of ['receiver', 'approver', 'lead'] as const) {
