@@ -49,6 +49,7 @@ const recentKey = (owner: string) => `admin.search.recent:${owner}`;
 export function readRecent(owner: string, today: string): RecentRecord[] {
   try {
     const saved = JSON.parse(localStorage.getItem(recentKey(owner)) ?? "null") as { day?: string; records?: RecentRecord[] } | null;
+    if (saved && saved.day !== today) localStorage.removeItem(recentKey(owner));
     return saved?.day === today && Array.isArray(saved.records) ? saved.records.slice(0, RECENT) : [];
   } catch {
     return [];
