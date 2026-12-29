@@ -1,13 +1,15 @@
 import { useAuth } from "@clerk/tanstack-react-start";
 import type { Id } from "convex/_generated/dataModel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useShowOrderOnDisplay } from "@/components/admin/useShowOrderOnDisplay";
 import type { OrderId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
+import { ComeBackToBill } from "@/components/checkout/ComeBackToBill";
+import { forgetBill, keepBill, keptBill, subscribeKept } from "@/components/checkout/kept-bill";
 import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { errorText } from "@/shared/format/errors";
@@ -60,19 +62,41 @@ function CheckoutPage() {
   }, [target, openOrderFor, router, retry]);
   useEffect(() => () => { opened.current = null; }, []);
 
-  const onOrderChange = useCallback(
-    (orderId: OrderId | null) => router.replace(orderId ? orderPath(orderId) : "/admin/checkout"),
-    [router],
-  );
+  const onOrderChange = useCallback((orderId: OrderId | null) => {
+    // New order, by hand: Checkout starts clean, and stays so.
+    if (!orderId) forgetBill();
+    router.replace(orderId ? orderPath(orderId) : "/admin/checkout");
+  }, [router]);
   // Paying, or opening an order that is already paid, moves on to the receipt in place: the paid
   // order's checkout URL would only redirect again, so Back from the receipt must not land there.
-  const onPaid = useCallback((orderId: OrderId) => router.replace(receiptPath(orderId)), [router]);
-  const orderId = source.kind === "order" ? (source.id as OrderId) : null;
+  const onPaid = useCallback((orderId: OrderId) => {
+    forgetBill();
+    router.replace(receiptPath(orderId));
+  }, [router]);
+
+  // The bill this tab was on (kept-bill.ts): plain Checkout comes back to it.
+  const opensOrder = source.kind === "order" ? (source.id as OrderId) : null;
+  useEffect(() => (opensOrder && userId && sessionId ? keepBill(opensOrder, { userId, sessionId }) : undefined), [opensOrder, userId, sessionId]);
+  // A new sale for one customer is a new order too.
+  const forCustomer = source.kind === "customer";
+  useEffect(() => { if (forCustomer) forgetBill(); }, [forCustomer]);
+  // Looking up a receipt stays on that, whatever bill was open.
+  const [finding, setFinding] = useState(findReceipt);
+  if (findReceipt ? !finding : finding && source.kind !== "new") setFinding(findReceipt);
+  const plain = source.kind === "new" && !findReceipt && !finding;
+  const kept = useSyncExternalStore(subscribeKept, () => (plain && userId && sessionId ? keptBill({ userId, sessionId }) : null), () => null) as OrderId | null;
+  // The bill still on screen here, after a tap on Checkout itself: it never left, so nothing is asked and nothing is lost.
+  const [last, setLast] = useState(opensOrder);
+  if (source.kind !== "new" && last !== opensOrder) setLast(opensOrder);
+  const stays = kept !== null && kept === last;
+  useEffect(() => { if (stays && kept) router.replace(orderPath(kept), { onlyWhileOn: "/admin/checkout" }); }, [stays, kept, router]);
+  const orderId = opensOrder ?? (stays ? kept : null);
   const linkFailed = openError?.target === target;
   // While a booking link is still opening its order, the display keeps what it shows (no welcome flash).
-  const shownOrder = target && !linkFailed ? undefined : orderId;
+  const shownOrder = (target && !linkFailed) || (kept && !stays) ? undefined : orderId;
   const display = useShowOrderOnDisplay(shownOrder);
 
+  if (kept && !stays) return <ComeBackToBill key={kept} orderId={kept} />;
   return (
     <>
       <BackToCustomer orderId={orderId} />

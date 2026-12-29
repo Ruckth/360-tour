@@ -48,6 +48,24 @@ const at = (tillId: Id<'tills'>, deviceKey = DEVICE_A, tabKey = TAB_A) => ({ til
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+it('lets a tab come back only to an open bill that nobody else is paying', async () => {
+  const { t, owner, request, deskA, deskB } = await fixture();
+  const { orderId } = request;
+  const back = (tillId: Id<'tills'> = deskA, tabKey = TAB_A, id: string = orderId) =>
+    owner.query(api.pos.commands.resumePaymentAttempt.mayReopen, { orderId: id, tillId, tabKey });
+  expect(await back()).toBe(true);
+  expect(await back(deskA, TAB_A, 'no-such-bill')).toBe(false);
+  // Being paid here: this tab may come back, no other tab or till.
+  await owner.mutation(start, request);
+  expect([await back(), await back(deskA, TAB_B), await back(deskB)]).toEqual([true, false, false]);
+  await t.run(ctx => ctx.db.patch(orderId, { activeAttemptId: undefined }));
+  expect(await back(deskB)).toBe(true);
+  await t.run(ctx => ctx.db.patch(orderId, { status: 'discarded' }));
+  expect(await back()).toBe(false);
+  await t.run(ctx => ctx.db.patch(orderId, { status: 'paid' }));
+  expect(await back()).toBe(false);
+}, 30000);
+
 it('atomically claims the order and replays only the same scoped quote', async () => {
   const { t, owner, request, deskB } = await fixture();
   const results = await Promise.all([
@@ -105,6 +123,7 @@ async function guestPays(t: Awaited<ReturnType<typeof fixture>>['t'], orderId: I
 it('keeps one payment claim per bill across a till attempt and a guest paying online', async () => {
   const online = await fixture();
   await guestPays(online.t, online.request.orderId);
+  await expect(online.owner.query(api.pos.commands.resumePaymentAttempt.mayReopen, { orderId: online.request.orderId, tillId: online.deskA, tabKey: TAB_A })).resolves.toBe(false);
   await expect(online.owner.mutation(start, online.request)).resolves.toMatchObject({ status: 'refused', code: 'online_payment_in_progress' });
   expect(await online.t.run(ctx => ctx.db.query('paymentAttempts').first())).toBeNull();
   await online.t.run(ctx => closeOnlineAttemptUnpaid(ctx, 'guest-online-attempt', 'closed_unpaid'));
