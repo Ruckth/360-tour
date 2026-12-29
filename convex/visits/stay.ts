@@ -68,8 +68,11 @@ const balanceResult = v.object({
   state: v.union(v.literal('due'), v.literal('deposit'), v.literal('deposit_paid'), v.literal('credit'), v.literal('paid'), v.literal('cancelled'), v.literal('failed')),
   /** The booking page's headline figure for this state. */
   amount: v.number(), total: v.number(), paid: v.number(), stayOwed: v.number(), spa: v.number(),
-  /** What "Take payment" would charge; null = nothing to collect here. */
-  collect: v.union(v.null(), v.number()), locked: v.union(v.null(), v.literal('transfer'), v.literal('online')),
+  /** What the stay and its spa still cost at Checkout; null = nothing to collect here. */
+  collect: v.union(v.null(), v.number()),
+  /** Visits of another day already on that bill, still booked: it asks for them besides `collect`. */
+  ahead: v.array(v.object({ serviceName: v.string(), start: v.number(), due: v.number() })),
+  locked: v.union(v.null(), v.literal('transfer'), v.literal('online')),
 });
 export const balance = customerQuery({
   permission: 'money',

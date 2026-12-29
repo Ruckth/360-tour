@@ -183,10 +183,12 @@ export const getForAdmin = adminQuery({
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
 		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
-		const due = await stayDue(ctx, booking);
-		const unmarked = await Promise.all(due.unmarked.map(async visit => ({
-			_id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start, revision: visit.revision ?? 0,
-		})));
+		const due = await stayDue(ctx, booking, { ahead: true });
+		const named = async (visit: Doc<'appointments'>) => ({ _id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start });
+		const [unmarked, stillBooked] = await Promise.all([
+			Promise.all(due.unmarked.map(async visit => ({ ...await named(visit), revision: visit.revision ?? 0 }))),
+			Promise.all(due.stillBooked.map(async ({ visit, due: amount, counted }) => ({ ...await named(visit), due: amount, counted }))),
+		]);
 		return {
 			...toAdminBooking(booking, contact),
 			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). spaComplete is false when it has more visits than one read takes. */
@@ -195,6 +197,8 @@ export const getForAdmin = adminQuery({
 			spaApart: due.apart, spaBooked: due.booked,
 			/** Unpaid visits up to today still booked: check-out asks whether they were done or a no-show. */
 			unmarked,
+			/** Visits still booked that the bill Take payment opens asks for; `counted`: in spaDue already. */
+			stillBooked,
 			/** Set when its nights don't all cost the same: each run of nights at one price, first night first. */
 			nightPrices: booking.nightPrices,
 			...(reviewableRange ? { reviewableRange, rangedReviewComplete: Boolean(booking.rangeReview) } : {}),

@@ -99,7 +99,10 @@ async function oracle(s: Shop) {
     const amount = (list: typeof before) => sum(list.totals.map(total => total.amount));
     // A bill that has to be looked at in Checkout first isn't in any total, with what is added to it; adding a row re-prices it.
     const blocked = [before, after].some(list => [...list.bills, ...list.otherBills].some(row => row.state !== 'due' && row.state !== 'paying'));
-    if (tapped && !blocked && !before.mayBeMore && amount(before) !== amount(after)) problems.push(`${customers.get(id)!.name}: tab said ${amount(before)}, after tapping everything ${amount(after)}`);
+    // A coupon keeps a share on a visit that is over until its row is taken off; adding a row spreads it again.
+    const over = new Set(all.appointments.filter(row => row.status === 'no_show' || row.status === 'cancelled' || row.paymentStatus !== 'unpaid').map(row => row._id));
+    const spread = (await Promise.all((await s.openBills()).filter(order => order.promotion).map(order => s.linesOf(order._id)))).flat().some(line => line.couponDiscount && line.appointmentId && over.has(line.appointmentId));
+    if (tapped && !blocked && !spread && !before.mayBeMore && amount(before) !== amount(after)) problems.push(`${customers.get(id)!.name}: tab said ${amount(before)}, after tapping everything ${amount(after)}`);
   }
   return problems;
 }

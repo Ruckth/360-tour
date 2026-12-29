@@ -21,6 +21,7 @@ import { readOrderStockDemand } from './stockDemand';
 import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, lineAfterStaffDiscount, retailRangeDiscountAllowed, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
 import { markOrderValueStale } from './customerValueQueue';
+import { markBillChaseStale } from './customerChaseQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
 import { type StaffActor } from '../../auth/model';
 import { ATTACHED_PRICE, assertNoPackages, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
@@ -378,6 +379,7 @@ export async function executeVoidOrder(ctx: MutationCtx, args: Infer<typeof void
 		await syncOrderCouponRedemption(ctx, order._id, 'reversed');
 		await ctx.db.patch(order._id, { status: 'void', voidedAt: now, voidedBy: admin.email, voidReason: reason, updatedAt: now });
 		await markOrderValueStale(ctx, order);
+		await markBillChaseStale(ctx, order);
 		await scheduleOrderCommission(ctx, order._id, now, 'void', admin.email);
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'void', note: reason });

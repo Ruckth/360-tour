@@ -9,7 +9,7 @@ import { addDays } from '../../shared/dates';
 import { bookingBalance, bookingChargeTotal, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { resortDayRange, resortTodayIso } from '../../shared/time';
 import { stayLeftAt, visitOwed } from '../../shared/visitOwed';
-import { theirRows } from './billOwners';
+import { partDue, theirRows } from './billOwners';
 import { billTarget, ownerReader, pendingRow, quoteBill, readOpenBills, type Mine, type Owners } from './billPayer';
 import { canAccessCheckoutOrderBranch } from './checkoutAccess';
 import { customerIdSet } from './customerIds';
@@ -265,8 +265,11 @@ export async function readToPay(ctx: QueryCtx, customer: Doc<'customers'>, custo
 		// One of their own that Unpaid's latest bills don't reach.
 		if (order.customerId === customer._id) return { order, quoted: null };
 		const quoted = await quoteBill(ctx, { order, lines }, own, payer, false, owners);
-		unowed.set(order._id, await notOwed(quoted.shared ? theirRows(quoted.lines, whose, own) : quoted.lines, reads, today));
-		return { order, quoted, ...await openBillDue(ctx, quoted.order, reads, settings, quoted.lines) };
+		const bill = await openBillDue(ctx, quoted.order, reads, settings, quoted.lines);
+		// Without a visit on it that is over: openBillDue leaves those out of its rows.
+		const part = quoted.shared ? theirRows(bill.lines, whose, own) : bill.lines;
+		unowed.set(order._id, await notOwed(part, reads, today) + (quoted.shared && bill.over ? quoted.part - partDue(quoted.order, part) : bill.over));
+		return { order, quoted, ...bill, due: bill.due + bill.over };
 	}), whileRoom(ctx, AT_ONCE));
 	for (const quote of quotes) {
 		if (!quote.quoted) { mayBeMore = true; continue; }

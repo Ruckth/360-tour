@@ -7,11 +7,12 @@ import { resolveCommerceSettings } from './commerce/model';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { resortDateTime } from './shared/time';
 import { NOON, TODAY, visitWorld } from './testing/customerVisit.test-support';
+import { takePayment } from './testing/takePayment.test-support';
 
 /** One "Balance due" for a stay: the villa and its unpaid spa, the same amount wherever it shows and at the till. */
 const modules = import.meta.glob('./**/*.ts');
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOON }); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 async function setup() {
   const world = await visitWorld(modules);
@@ -48,6 +49,11 @@ async function setup() {
     expect(spa.appointments.reduce((sum, visit) => sum + visit.due, 0)).toBe(detail.spaDue);
     return detail.villaDue + detail.spaDue;
   };
+  /** What Take payment says beside a stay: the balance, less what is paid on the appointment, and what the bill has booked ahead. */
+  const button = async (bookingId: Id<'bookings'>) => {
+    const { villaDue, spaDue, spaApart, stillBooked } = (await owner.query(api.bookings.admin.getForAdmin, { bookingId }))!;
+    return stillBooked.reduce((sum, visit) => visit.counted ? sum : sum + visit.due, villaDue + spaDue - spaApart);
+  };
   const unpaid = () => owner.query(api.pos.customerHistory.customerUnpaid, { customerId, today: TODAY });
   const till = async (bookingId: Id<'bookings'>) => {
     const { orderId } = await owner.mutation(api.pos.commands.openStayCheckout.openStayCheckout, { bookingId });
@@ -57,7 +63,7 @@ async function setup() {
     await t.mutation(internal.pos.customerFollowUps.refreshChaseOne, { customerId });
     return await t.run(ctx => ctx.db.query('customerChase').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique());
   };
-  return { ...world, stay, spa, member, listed, sheet, unpaid, till, chase };
+  return { ...world, stay, spa, member, listed, sheet, button, unpaid, till, chase };
 }
 
 describe('one balance due', () => {
@@ -95,6 +101,8 @@ describe('every screen says what the bill asks', () => {
     guest?: number;
     /** Taken on the appointment, so not on the bill. */
     apart?: number;
+    /** On the bill for another day, so no debt yet: the button names it. */
+    ahead?: number;
   };
   const patch = (s: World, visit: Id<'appointments'>, more: Partial<Doc<'appointments'>>) => s.t.run(ctx => ctx.db.patch(visit, more));
   const at = (date: string) => ({ start: resortDateTime(date, '14:00'), end: resortDateTime(date, '15:00'), blockedUntil: resortDateTime(date, '15:00') });
@@ -123,6 +131,12 @@ describe('every screen says what the bill asks', () => {
     { name: 'both on the stay\'s open bill', given: (s, bookingId) => s.till(bookingId), stay: 50 },
     { name: 'a discount on each row of a bill nobody pays yet', given: async (s, bookingId) => { await s.till(bookingId); await discount(s, 'bookingId'); await discount(s, 'appointmentId'); }, stay: 44 },
     { name: 'a discount on the guest\'s own bill', given: async (s, bookingId, visit) => { await bill(s, [{ bookingId }, { appointmentId: visit }], s.customerId); await discount(s, 'bookingId'); }, stay: 47 },
+    { name: 'tomorrow\'s visit on the stay\'s open bill', given: async (s, bookingId, visit) => { await s.till(bookingId); await patch(s, visit, at('2026-11-11')); await s.t.run(async ctx => { for (const line of await ctx.db.query('orderLines').collect()) if (line.appointmentId) await ctx.db.patch(line._id, { startAt: at('2026-11-11').start }); }); }, stay: 40, ahead: 10 },
+    { name: 'a member with tomorrow\'s visit on the open bill', given: async (s, bookingId, visit) => {
+      const later = await s.spa(bookingId, {}, '2026-11-11');
+      await bill(s, [{ bookingId }, { appointmentId: visit }, { appointmentId: later }]);
+      await s.member();
+    }, stay: 49, ahead: 9 },
     { name: 'the visit on a bill nobody pays yet', given: (s, _, visit) => bill(s, [{ appointmentId: visit }]), stay: 50 },
     { name: 'the visit on a friend\'s bill', given: async (s, _, visit) => bill(s, [{ appointmentId: visit }], await friend(s)), stay: 40 },
     { name: 'the visit on a friend\'s bill, the villa paid', given: async (s, bookingId, visit) => { await s.t.run(ctx => ctx.db.patch(bookingId, { amountPaid: 10000, paymentStatus: 'paid' })); await bill(s, [{ appointmentId: visit }], await friend(s)); }, stay: 0 },
@@ -132,17 +146,107 @@ describe('every screen says what the bill asks', () => {
     { name: 'a member whose friend pays another visit', given: async (s, bookingId) => { await s.member(); await bill(s, [{ appointmentId: await s.spa(bookingId, { attendeeId: undefined }) }], await friend(s)); }, stay: 49 },
   ];
 
-  it.each(cases)('$name', async ({ given, stay, guest = stay, apart = 0 }) => {
+  it.each(cases)('$name', async ({ given, stay, guest = stay, apart = 0, ahead = 0 }) => {
     const s = await setup();
     const bookingId = await s.stay();
     await given(s, bookingId, await s.spa(bookingId));
     const screens = async () => ({ list: await s.listed(bookingId), sheet: await s.sheet(bookingId), unpaid: (await s.unpaid()).owed, chase: (await s.chase())!.balance });
     const say = { list: stay * 100, sheet: stay * 100, unpaid: guest * 100, chase: guest * 100 };
     expect(await screens()).toEqual(say);
+    expect(await s.button(bookingId)).toBe((stay - apart + ahead) * 100);
     const asked = await s.till(bookingId);
-    expect(asked.totals.due).toBe((stay - apart) * 100);
+    expect(asked.totals.due).toBe((stay - apart + ahead) * 100);
+    expect(await s.button(bookingId)).toBe(asked.totals.due);
     // On the bill it is still the same, and nobody counts it twice.
     expect(await screens()).toEqual(say);
+  });
+
+  it('names today\'s visit still booked, which goes on the bill, and one of another day only when it is on it', async () => {
+    const s = await setup();
+    const bookingId = await s.stay();
+    const visit = await s.spa(bookingId);
+    const later = await s.spa(bookingId, {}, '2026-11-11');
+    const still = async () => (await s.owner.query(api.bookings.admin.getForAdmin, { bookingId }))!.stillBooked;
+    const today = { _id: visit, serviceName: 'Thai Massage', due: 1000, counted: true };
+    expect(await still()).toMatchObject([today]);
+    const { order } = await s.till(bookingId);
+    expect(await still()).toMatchObject([today]);
+    await s.owner.mutation(api.pos.commands.attach.attach, { orderId: order._id, appointmentId: later });
+    expect((await still()).find(row => row._id === later)).toMatchObject({ due: 1000, counted: false });
+    expect(await s.button(bookingId)).toBe((await s.till(bookingId)).totals.due);
+  });
+
+  it('asks full price for a member\'s visit that goes on the bill of a friend who pays the villa', async () => {
+    const s = await setup();
+    const bookingId = await s.stay();
+    await s.spa(bookingId);
+    await s.member();
+    await bill(s, [{ bookingId }], await friend(s));
+    expect(await s.button(bookingId)).toBe(5000);
+    expect((await s.till(bookingId)).totals.due).toBe(5000);
+  });
+
+  it.each(['no_show', 'cancelled'] as const)('still counts the villa while a visit marked %s waits on the bill', async status => {
+    const s = await setup();
+    const bookingId = await s.stay();
+    const visit = await s.spa(bookingId);
+    const orderId = await bill(s, [{ bookingId }, { appointmentId: visit }], s.customerId);
+    expect([(await s.unpaid()).owed, (await s.chase())!.balance]).toEqual([5000, 5000]);
+    await patch(s, visit, { status });
+    expect([await s.listed(bookingId), await s.sheet(bookingId), (await s.unpaid()).owed, (await s.chase())!.balance]).toEqual([4000, 4000, 4000, 4000]);
+    // The guest leaves, still owing it.
+    await s.t.run(ctx => ctx.db.patch(bookingId, { stayStatus: 'checked_out', stayStatusTransition: { revision: 1, actor: 'test', at: NOON } }));
+    expect(await s.chase()).toMatchObject({ balance: 4000, bills: 1 });
+    // The same on a bill nobody pays yet, where the Money tab lists it.
+    await s.owner.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId });
+    expect([(await s.unpaid()).owed, (await s.chase())!.balance]).toEqual([4000, 4000]);
+    vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
+    const { totals } = await s.owner.query(api.pos.customerMoney.unpaid, { customerId: s.customerId, today: TODAY });
+    expect(totals).toEqual([{ currency: 'THB', amount: 4000 }]);
+  });
+
+  it('queues To chase of the guests on a friend\'s bill when it is discarded, restored, or their row or payer goes', async () => {
+    const s = await setup();
+    const bookingId = await s.stay();
+    const visit = await s.spa(bookingId);
+    const friendId = await friend(s);
+    const stale = async (customerId = s.customerId) => (await s.t.run(ctx => ctx.db.query('customerChase').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique()))!.stale;
+    /** Settled before, then queued by what happens. */
+    const queues = async (balance: number, change: () => Promise<unknown>) => {
+      await s.chase();
+      expect(await stale()).toBe(false);
+      await change();
+      expect(await stale()).toBe(true);
+      expect((await s.chase())!.balance).toBe(balance);
+    };
+    let orderId!: Id<'orders'>;
+    await queues(4000, async () => { orderId = await bill(s, [{ appointmentId: visit }], friendId); });
+    const revision = async () => (await s.t.run(ctx => ctx.db.get(orderId)))!.revision;
+    await queues(5000, async () => s.owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId, expectedRevision: await revision(), idempotencyKey: 'discard-friend-bill' }));
+    await queues(4000, async () => s.owner.mutation(api.pos.commands.restoreOrder.restoreOrder, { orderId, expectedRevision: await revision(), idempotencyKey: 'restore-friend-bill' }));
+    await queues(5000, () => s.owner.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }));
+    await queues(4000, () => s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: friendId }));
+    await queues(5000, async () => {
+      const line = (await s.t.run(ctx => ctx.db.query('orderLines').collect())).find(row => row.orderId === orderId && row.appointmentId)!;
+      await s.owner.mutation(api.pos.commands.removeLine.removeLine, { lineId: line._id });
+    });
+  });
+
+  it.each(['voidOrder', 'voidUnreceivedOrder'] as const)('queues To chase of the guests on a friend\'s paid bill on %s', async how => {
+    const s = await setup();
+    const bookingId = await s.stay();
+    const visit = await s.spa(bookingId);
+    const friendId = await friend(s);
+    const orderId = await bill(s, [{ appointmentId: visit }], friendId);
+    const order = (await s.t.run(ctx => ctx.db.get(orderId)))!;
+    await takePayment(s.owner, { orderId, idempotencyKey: 'settle-friend-bill', expectedRevision: order.revision!, expectedDue: 1000, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: 1000 }] });
+    expect((await s.t.run(ctx => ctx.db.get(visit)))!.paymentStatus).toBe('paid');
+    expect((await s.chase())!.stale).toBe(false);
+    if (how === 'voidOrder') await s.owner.mutation(api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'Wrong bill' });
+    else await s.owner.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: 'unreceived-friend', reason: 'Nothing received' });
+    expect((await s.t.run(ctx => ctx.db.query('customerChase').withIndex('by_customerId', q => q.eq('customerId', s.customerId)).unique()))!.stale).toBe(true);
+    // A void keeps what was paid; one recorded in error leaves the visit to pay again.
+    expect((await s.chase())!.balance).toBe(how === 'voidOrder' ? 4000 : 5000);
   });
 
   it('leaves out a visit still booked on the bill once its day is over, and Take payment asks about it first', async () => {

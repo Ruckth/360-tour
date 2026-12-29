@@ -2,7 +2,7 @@
 import { holdsCreditBranch, orderSellingBranch } from '../../shared/branchTypes';
 import { quoteMemberShares, writeMemberShares } from './membershipModel';
 import { ConvexError, v, type Infer } from 'convex/values';
-import { markOrderChaseStale } from './customerChaseQueue';
+import { markBillChaseStale, markChaseStale, sourceGuest } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isDocumentedLiveRefund } from '../../bookings/model';
@@ -165,8 +165,8 @@ export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | un
     }
   }
   assertNoOnlinePayment(order);
-	// Every draft edit comes through here: the payer's To chase balance may change (a failed edit rolls this back).
-	await markOrderChaseStale(ctx, order);
+	// Every draft edit comes through here: what its payer and its guests owe may change (a failed edit rolls this back).
+	await markBillChaseStale(ctx, order);
 	return order;
 }
 
@@ -546,6 +546,7 @@ export async function attachTo(ctx: MutationCtx, order: Order, source: OrderSour
   const { line, appointment } = prepared;
 	const lineId = await ctx.db.insert('orderLines', { orderId: order._id, ...line, catalogUnitPrice: line.catalogUnitPrice ?? line.unitPrice, createdAt: Date.now() });
 	await linkFirstSource(ctx, order, source, appointment);
+	await markChaseStale(ctx, [await sourceGuest(ctx, line)]);
 	await refreshOrder(ctx, order._id);
 	await logOrder(ctx, order._id, actor.email, 'source_attached', { after: { ...lineSnapshot(line), lineId } });
 	return null;
