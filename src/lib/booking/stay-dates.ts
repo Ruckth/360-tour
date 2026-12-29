@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { MAX_STAY_NIGHTS } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
+import { nightsBetweenIso } from "@/lib/booking/dates";
 import { withSearch } from "@/platform/href";
 
 /** The stay dates a guest picked on this tab, so villa cards and booking links don't ask for them again. */
@@ -30,7 +32,8 @@ export function readStayDates(): StayDates {
   try {
     const { checkIn, checkOut } = JSON.parse(raw) as StayDates;
     // Dates that have passed are forgotten.
-    if (isDay(checkIn, today)) value = { checkIn, checkOut: isDay(checkOut, checkIn) && checkOut > checkIn ? checkOut : "" };
+    // A check-out past the longest stay is dropped, as booking drops it.
+    if (isDay(checkIn, today)) value = { checkIn, checkOut: isDay(checkOut, checkIn) && checkOut > checkIn && nightsBetweenIso(checkIn, checkOut) <= MAX_STAY_NIGHTS ? checkOut : "" };
   } catch {
     // Nothing kept, or not ours.
   }

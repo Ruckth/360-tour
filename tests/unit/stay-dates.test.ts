@@ -57,8 +57,8 @@ describe("dates picked on the home page (309)", () => {
     expect(rate()).toContain("฿18,000");
     expect(rate()).toContain("2-night total");
     expect(bookLink()).toBe(`/booking?unit=sky-house&checkin=${from}&checkout=${to}`);
-    // No photo: the placeholder, not a stock picture.
-    expect(host.querySelector("img")).toBeNull();
+    // No photo: the calm card with the resort's mark, not a stock picture.
+    expect([...host.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([expect.stringContaining("favicon.svg")]);
   });
 
   it("says Booked instead of a price for a taken villa", async () => {
@@ -72,5 +72,11 @@ describe("dates picked on the home page (309)", () => {
     expect(readStayDates()).toEqual({ checkIn: "", checkOut: "" });
     saveStayDates({ checkIn: from, checkOut: "" });
     expect(villaBookingPath("a b", readStayDates())).toBe("/booking?unit=a+b");
+    // Longer than any stay can be booked: the check-out is dropped here as it is in booking.
+    const after = (nights: number) => new Date(Date.parse(`${from}T00:00:00Z`) + nights * 86_400_000).toISOString().slice(0, 10);
+    saveStayDates({ checkIn: from, checkOut: after(400) });
+    expect(readStayDates()).toEqual({ checkIn: from, checkOut: "" });
+    saveStayDates({ checkIn: from, checkOut: after(365) });
+    expect(readStayDates()).toEqual({ checkIn: from, checkOut: after(365) });
   });
 });
