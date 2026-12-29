@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   otaRates: [] as Doc<"otaRates">[],
-  icalSources: [] as Doc<"icalSources">[],
+  icalSources: [] as unknown[],
+  linkReads: [] as { key: string; readAt: number }[],
   icalToken: "tok_abc123" as string | null,
   google: { placeId: "", readUrl: "", writeUrl: "", showLink: false, revision: 4 },
   mutations: [] as [string, unknown][],
@@ -21,6 +22,7 @@ vi.mock("convex/react", () => ({
     if (name === "catalog/properties:listOtaRates") return state.otaRates;
     if (name === "bookings/calendar/ical:listSources") return state.icalSources;
     if (name === "bookings/calendar/ical:getExportToken") return state.icalToken;
+    if (name === "bookings/calendar/ical:linkReads") return state.linkReads;
     if (name === "settings/googleReviews:get") return state.google;
     return undefined;
   },
@@ -33,10 +35,13 @@ vi.mock("convex/react", () => ({
         const storageId = (args as { storageId: string }).storageId;
         return { url: `https://cdn.example.test/${storageId}` };
       }
-      return "ok";
+      return name === "bookings/calendar/ical:addSource" ? "source-new" : "ok";
     };
   },
-  useAction: () => vi.fn(),
+  useAction: (ref: FunctionReference<"action">) => async (args: unknown) => {
+    state.mutations.push([getFunctionName(ref), args]);
+    return { ok: true, blockedNights: 12, conflicts: 2 };
+  },
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: () => undefined }),
 }));
 
@@ -72,6 +77,7 @@ beforeEach(() => {
   ];
   state.icalSources = [];
   state.icalToken = "tok_abc123";
+  state.linkReads = [];
   state.google = { placeId: "", readUrl: "", writeUrl: "", showLink: false, revision: 4 };
   state.mutations = [];
   state.confirm.mockReset().mockResolvedValue(true);
@@ -131,32 +137,72 @@ describe("OTA row edit focus & form target heading (M37)", () => {
   });
 });
 
-describe("iCal private export copy without rotation (M38)", () => {
-  it("copies the exact private export URL with status feedback and zero rotation mutations, keeping rotation confirmed", async () => {
+describe("calendar links of one villa", () => {
+  const propertyId = "prop-1" as Id<"properties">;
+  const click = (text: string) => act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent?.trim() === text)!.click());
+  const airbnb = { _id: "source-1", propertyId, platform: "airbnb", icalUrl: "https://calendar.example.test/a.ics", linkKey: "airbnb", lastSyncedAt: Date.now() };
+  const clipboard = () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    return writeText;
+  };
 
-    await render(createElement(IcalSourcesPanel, { propertyId: "prop-1" as Id<"properties"> }));
-    const copyBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Copy feed URL")!;
-    expect(copyBtn).not.toBeUndefined();
-
-    await act(async () => copyBtn.click());
-    expect(writeText).toHaveBeenCalledWith("https://resort.convex.site/ical/export?token=tok_abc123");
+  it("copies each site its own link without changing anything", async () => {
+    const writeText = clipboard();
+    state.icalSources = [airbnb];
+    await render(createElement(IcalSourcesPanel, { propertyId }));
+    await click("Copy our link for Airbnb");
+    expect(writeText).toHaveBeenCalledWith("https://resort.convex.site/ical/export?token=tok_abc123&for=airbnb");
     expect(host.textContent).toContain("Copied");
+    expect(host.textContent).toContain("Airbnb has not read our link yet.");
+    expect(host.textContent).not.toContain("Old link, still in use");
     expect(state.mutations).toEqual([]);
+  });
 
-    // Rotation lives behind Manage feed URL and still requires confirmation.
-    const manageDetails = host.querySelector("details")!;
-    expect(manageDetails.open).toBe(false);
-    expect(manageDetails.querySelector("summary")?.textContent?.trim()).toBe("Manage feed URL");
+  it("connects a site in two steps and says at once what the first read closed", async () => {
+    const writeText = clipboard();
+    await render(createElement(IcalSourcesPanel, { propertyId }));
+    await click("Add a site");
+    await click("Copy our link for Airbnb");
+    expect(writeText).toHaveBeenCalledWith("https://resort.convex.site/ical/export?token=tok_abc123&for=airbnb");
+    await setInput(host.querySelector<HTMLInputElement>('input[placeholder="https://"]')!, "https://calendar.example.test/a.ics");
+    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(state.mutations).toEqual([
+      ["bookings/calendar/ical:addSource", { propertyId, platform: "airbnb", icalUrl: "https://calendar.example.test/a.ics", linkKey: "airbnb" }],
+      ["bookings/calendar/ical:syncSource", { sourceId: "source-new" }],
+    ]);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Airbnb is connected. 12 nights closed here. 2 nights overlap another stay: see Today.");
+  });
+
+  it("keeps the first link for sites that still read it, and changes all links only after a question", async () => {
+    const writeText = clipboard();
+    state.linkReads = [{ key: "", readAt: Date.now() }];
+    await render(createElement(IcalSourcesPanel, { propertyId }));
+    expect(host.textContent).toContain("Old link, still in use");
+    await click("Copy old link");
+    expect(writeText).toHaveBeenCalledWith("https://resort.convex.site/ical/export?token=tok_abc123");
 
     state.confirm.mockResolvedValueOnce(false);
-    const rotateBtn = [...manageDetails.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-      b.textContent?.includes("Rotate export URL"),
-    )!;
-    await act(async () => rotateBtn.click());
-    expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Rotate the export URL?" }));
+    await click("Change all links");
+    expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Change all our links?" }));
     expect(state.mutations).toEqual([]);
+  });
+
+  it("says what stays closed after a site is removed, and opens it only after a question", async () => {
+    state.icalSources = [{ ...airbnb, removedAt: 1, closedNights: 3 }];
+    await render(createElement(IcalSourcesPanel, { propertyId }));
+    expect(host.textContent).toContain("Airbnb is removed. 3 nights are still closed, in case guests booked there.");
+    state.confirm.mockResolvedValueOnce(false);
+    await click("Open the nights");
+    expect(state.mutations).toEqual([]);
+    await click("Open the nights");
+    expect(state.mutations).toEqual([["bookings/calendar/siteStays:openRemoved", { sourceId: "source-1" }]]);
+  });
+
+  it("names the entry it could not read, and where to look", async () => {
+    state.icalSources = [{ ...airbnb, skipped: [{ title: "Reserved", date: "2027-02-03", why: "bad_dates" }] }];
+    await render(createElement(IcalSourcesPanel, { propertyId }));
+    expect(host.textContent).toMatch(/Look on Airbnb: “Reserved” \(.*3 Feb.*\) ends before it starts\./);
   });
 });
 

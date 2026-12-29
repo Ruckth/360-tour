@@ -258,7 +258,7 @@ export function adminNavItem(pathname: string): AdminNavItem | undefined {
   return ADMIN_NAV.find((item) => adminSection(item.href) === section);
 }
 
-/** Hotel panels a link may open directly: `/admin/hotel?panel=ota-calendars` opens OTA calendars. */
+/** Hotel panels a link may open directly: `/admin/hotel?panel=ota-calendars` opens Calendar links. */
 const HOTEL_PANELS = ["ota-calendars"] as const;
 export type HotelPanel = (typeof HOTEL_PANELS)[number];
 

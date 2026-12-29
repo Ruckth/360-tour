@@ -71,7 +71,7 @@ vi.mock("@/components/admin/BookingSheet", () => ({
   BookingSheet: ({ bookingId, onClose }: { bookingId: string | null; onClose: () => void }) => (bookingId ? createElement("button", { "data-testid": "booking-sheet", "data-booking": bookingId, onClick: onClose }) : null),
 }));
 vi.mock("@/components/admin/IcalSourcesDialog", () => ({
-  IcalSourcesDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) => (open ? createElement("button", { "data-testid": "ota-calendars", onClick: onClose }, "OTA calendars open") : null),
+  IcalSourcesDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) => (open ? createElement("button", { "data-testid": "ota-calendars", onClick: onClose }, "Calendar links open") : null),
 }));
 vi.mock("@/components/admin/OtaRatesDialog", () => ({ OtaRatesDialog: () => null }));
 vi.mock("@/components/admin/NewBookingDialog", () => ({
@@ -184,7 +184,7 @@ it("D18: activating an off-shift block explains it and links to that person's ro
   expect(document.querySelector<HTMLAnchorElement>('a[href="/admin/staff/roster?date=2026-11-10&staff=staff-2"]')?.textContent).toBe("Open roster week");
 });
 
-it("opens OTA calendars from the setup checklist link and clears the panel on close (N04)", async () => {
+it("opens Calendar links from the setup checklist link and clears the panel on close (N04)", async () => {
   nav.search = "panel=ota-calendars";
   await act(async () => root.render(createElement(AdminBookingsView)));
   const dialog = document.querySelector<HTMLButtonElement>('[data-testid="ota-calendars"]');

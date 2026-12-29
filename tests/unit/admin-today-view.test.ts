@@ -7,7 +7,7 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, sites: undefined as unknown, saved: [] as [string, unknown][] }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", owed, currency: "THB" });
 function readMock(name: string, args: unknown) {
@@ -19,11 +19,14 @@ function readMock(name: string, args: unknown) {
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
+  if (name === "bookings/calendar/siteStays:today") return mocks.sites;
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
   if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
   return undefined;
 }
+vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => async () => true }));
 vi.mock("convex/react", () => ({
+  useMutation: (reference: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => { mocks.saved.push([getFunctionName(reference), args]); },
   useQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => readMock(getFunctionName(reference), args),
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>) => {
     // Convex's subscription hook refreshes synchronously when the request identity changes.
@@ -50,6 +53,8 @@ beforeEach(() => {
   mocks.failHotel = false;
   mocks.failSpa = false;
   mocks.spaAddOns = undefined;
+  mocks.sites = undefined;
+  mocks.saved = [];
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -218,5 +223,55 @@ describe("Today home (D01)", () => {
     mocks.search = "today=arriving";
     await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Arriving");
+  });
+});
+
+describe("other booking sites on Today", () => {
+  const section = () => host.querySelector<HTMLElement>('section[aria-label="Other booking sites"]');
+  const show = async (sites: unknown, access = staffAccessFor("manager")) => {
+    mocks.sites = sites;
+    await act(async () => root.render(createElement(StaffAccessProvider, { access }, createElement(AdminTodayView))));
+  };
+  const none = { clashes: [], left: [], silent: [], news: [] };
+  const press = (text: string) => act(async () => [...section()!.querySelectorAll("button")].find((one) => one.textContent === text)!.click());
+  const airbnb = { id: "stay-1", site: "airbnb", start: addDaysIso(today, 3), end: addDaysIso(today, 6), villa: "Villa Fern", link: "https://www.airbnb.com/hosting/reservations/details/HMTEST" };
+
+  it("shows nothing when there is nothing to say, and asks nothing outside the resort", async () => {
+    await show(none);
+    expect(section()).toBeNull();
+    mocks.calls = [];
+    await show({ ...none, news: [{ ...airbnb, what: "new" }] }, staffAccessFor("manager", undefined, [PHUKET]));
+    expect(section()).toBeNull();
+    expect(mocks.calls.some(([name]) => name === "bookings/calendar/siteStays:today")).toBe(false);
+  });
+
+  it("shows two stays on the same nights with a way to both, until someone says it is fine", async () => {
+    await show({ ...none, clashes: [{ ...airbnb, others: [{ kind: "booking", bookingId: "b", name: "Mina Sol", pending: false, start: addDaysIso(today, 5), end: addDaysIso(today, 8) }] }] });
+    expect(section()!.textContent).toContain("Villa Fern: two stays on the same nights");
+    expect(section()!.querySelector('a[href="/admin/hotel?booking=b"]')?.textContent).toBe("Mina Sol");
+    expect(section()!.querySelector(`a[href="${airbnb.link}"]`)?.textContent).toBe("Open on Airbnb");
+    await press("Not a problem");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:allowOverlap", { stayId: "stay-1" }]]);
+  });
+
+  it("says when a calendar suddenly lists nothing, and that the nights are still closed", async () => {
+    await show({ ...none, left: [{ ...airbnb, sourceId: "source-1", leftAt: 1 }, { ...airbnb, id: "stay-2", sourceId: "source-1", leftAt: 1 }] });
+    expect(section()!.textContent).toContain("Villa Fern: Airbnb suddenly lists nothing for");
+    expect(section()!.textContent).toContain("Still closed here");
+    await press("Open the nights");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:openLeft", { stayIds: ["stay-1", "stay-2"] }]]);
+  });
+
+  it("tells of new and moved bookings three at a time, each done by one tap", async () => {
+    const news = [1, 2, 3, 4].map((n) => ({ ...airbnb, id: `stay-${n}`, what: n === 1 ? "moved" : "new", ...(n === 1 ? { was: { start: addDaysIso(today, 1), end: addDaysIso(today, 4) } } : {}) }));
+    await show({ ...none, news });
+    expect(section()!.querySelectorAll("li")).toHaveLength(3);
+    expect(section()!.textContent).toContain("moved to");
+    await press("Done");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:seen", { stayIds: ["stay-1"] }]]);
+    await press("Show 1 more");
+    expect(section()!.querySelectorAll("li")).toHaveLength(4);
+    await press("Done with all");
+    expect(mocks.saved[1]).toEqual(["bookings/calendar/siteStays:seen", { stayIds: ["stay-1", "stay-2", "stay-3", "stay-4"] }]);
   });
 });
