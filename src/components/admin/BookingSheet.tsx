@@ -512,7 +512,8 @@ function BookingDetails({
           maxLength={2000}
           onChange={(event) => {
             const text = event.target.value;
-            setDraft((now) => ({ text, base: now?.base ?? savedNotes }));
+            // Typed back to the saved note is untouched again, so it follows the next change.
+            setDraft((now) => (text === savedNotes ? null : { text, base: now?.base ?? savedNotes }));
             setNotesNotice("");
           }}
           placeholder="Arrival time, requests…"
