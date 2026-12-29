@@ -39,6 +39,8 @@ export const heldDeliveriesHref = () => link(PURCHASING_HUB_PATH, { tab: "holds"
 export const transfersArrivingHref = (transferId?: Id<"stockTransfers">) => link(EXPANSION, {
   view: "transfers", direction: "destination", status: "inTransit", ...(transferId ? { transferId } : {}),
 });
+/** The transfers list with that transfer open. */
+export const transferHref = (transferId: Id<"stockTransfers">) => link(EXPANSION, { view: "transfers", transferId });
 export const newTransferHref = (variantId: Id<"productVariants">) => link(EXPANSION, { view: "transfers", newTransferVariantId: variantId });
 
 export const itemActivityHref = (variantId: Id<"productVariants">) => link(ACTIVITY, { variantId });

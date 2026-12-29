@@ -32,12 +32,15 @@ export function CreateTransferSheet({
   draft,
   initialLines,
   archivedItem = false,
+  leftOut,
 }: {
   draft?: TransferDetail;
   /** Items the new draft starts with (a shortcut from another view); an edit starts from its own lines. */
   initialLines?: readonly StockLineDraft[];
   /** The item the shortcut named can't be transferred, so the sheet says why it starts without it. */
   archivedItem?: boolean;
+  /** Items the shortcut couldn't fit into one transfer, named so none is dropped unseen. */
+  leftOut?: readonly string[];
   originId: Id<"branches">;
   originName: string;
   destinations: readonly { id: Id<"branches">; name: string }[];
@@ -180,6 +183,7 @@ export function CreateTransferSheet({
       >
         <SheetScanCheck branchId={originId} />
         {archivedItem && !lines.length ? <Callout tone="warning">{t("archivedItem")}</Callout> : null}
+        {leftOut?.length ? <Callout tone="warning">One transfer takes {MAX_TRANSFER_LINES} items. Not in this one: {leftOut.join(", ")}.</Callout> : null}
 
         <div className="grid gap-1.5">
           <Label htmlFor="transfer-dest">Destination branch</Label>

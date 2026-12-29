@@ -1,9 +1,10 @@
+import { MAX_TRANSFER_LINES } from "convex/shared/commerce/caps";
 import { purchaseValue } from "convex/shared/commerce/stock";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { ArrowLeft, ExternalLink, Flag, PackagePlus, Pencil, RotateCcw, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, ExternalLink, Flag, PackagePlus, Pencil, RotateCcw, Undo2 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
@@ -50,7 +51,8 @@ import {
 import { sanitizeStockReturnTo } from "./stock-return";
 import { formatPackQuantity, formatUnitCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
-import { CorrectReceiptLineSheet, nearby, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./lazy-sheets";
+import { transferHref } from "./job-links";
+import { CorrectReceiptLineSheet, CreateTransferSheet, nearby, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./lazy-sheets";
 
 type ReceiptDetailResult = FunctionReturnType<typeof api.commerce.purchasing.receipt>;
 type ReceiptRow = ReceiptDetailResult["receipt"];
@@ -59,6 +61,7 @@ type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAd
 
 export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) {
   const t = useTranslations("Commerce.stock.purchasing.receipt");
+  const transferT = useTranslations("Commerce.stock.transfers");
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -88,6 +91,8 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
   const [reversingAdjustment, setReversingAdjustment] = useState<AdjustmentRow | null>(null);
   const [followUpAdjustment, setFollowUpAdjustment] = useState<AdjustmentRow | null>(null);
   const [receivingMissing, setReceivingMissing] = useState(false);
+  const [sendingOnward, setSendingOnward] = useState(false);
+  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const [replacementReturn, setReplacementReturn] = useState<Pick<AdjustmentRow, "_id" | "variantId" | "item" | "quantity"> | null>(null);
   const actionOpener = useRef<HTMLElement | null>(null);
   const resumeActionFocus = useRef(false);
@@ -144,6 +149,14 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
   // Cost columns and the receipt total are for buyers and stock leads; the server omits them for everyone else.
   const seeCost = permissions.buyer || permissions.lead;
   const variance = invoiceVariance(receipt.invoiceTotal, receipt.acceptedValue);
+  const otherBranches = branches.filter((b) => b.id !== branch.id && b.state === "active");
+  // What this delivery put on the shelf, less corrections and returns, one line per item.
+  const delivered = new Map<Id<"productVariants">, { line: ReceiptLineRow; units: number }>();
+  for (const line of lines) {
+    if (line.eligible > 0) delivered.set(line.variantId, { line, units: line.eligible + (delivered.get(line.variantId)?.units ?? 0) });
+  }
+  const onward = [...delivered.values()];
+  const canSendOnward = access?.requester === true && otherBranches.length > 0 && onward.length > 0;
 
   function openAdjustment(opener: HTMLElement, open: () => void) {
     actionOpener.current = opener;
@@ -222,6 +235,12 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
             <Button type="button" variant="outline" size="sm" {...nearby(ReceiveDeliverySheet)} onClick={() => setReceivingMissing(true)}>
               <PackagePlus aria-hidden className="size-3.5" />
               Receive missing units
+            </Button>
+          ) : null}
+          {canSendOnward ? (
+            <Button type="button" variant="outline" size="sm" {...nearby(CreateTransferSheet)} onClick={() => setSendingOnward(true)}>
+              <ArrowRightLeft aria-hidden className="size-3.5" />
+              Send to another branch
             </Button>
           ) : null}
           {permissions.receiver ? (
@@ -665,6 +684,26 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
           onSaved={(orderId) => {
             flushSync(() => setReplacementReturn(null));
             router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(currentReceiptHref)}`, { onlyWhileOn: receiptPath });
+          }}
+        />
+      ) : null}
+
+      {sendingOnward && canSendOnward ? (
+        <CreateTransferSheet
+          originId={branch.id}
+          originName={branch.name}
+          destinations={otherBranches}
+          initialLines={onward.slice(0, MAX_TRANSFER_LINES).map(({ line, units }) => ({
+            variantId: line.variantId, productName: line.item.productName, variantLabel: line.item.variantLabel, sku: line.item.sku,
+            quantityText: String(units),
+          }))}
+          leftOut={onward.slice(MAX_TRANSFER_LINES).map(({ line }) => `${line.item.productName} · ${line.item.variantLabel}`)}
+          onClose={() => setSendingOnward(false)}
+          onCreated={(transferId, sent) => {
+            flushSync(() => setSendingOnward(false));
+            // Sent: stay on the delivery. A draft opens, as there is more to do.
+            if (sent) show(transferT("sent", sent), "success");
+            else router.push(transferHref(transferId), { onlyWhileOn: receiptPath });
           }}
         />
       ) : null}
