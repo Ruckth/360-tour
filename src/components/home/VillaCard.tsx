@@ -105,7 +105,7 @@ export function VillaCard({
                 <PropertyImage
                   src={src}
                   fallbackImages={images}
-                  alt={`${property.name} photo ${imageIndex + 1}`}
+                  alt={src ? `${property.name} photo ${imageIndex + 1}` : property.name}
                   imgClassName="transition-transform duration-700 group-hover:scale-105"
                   sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
                 />
