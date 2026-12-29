@@ -300,7 +300,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect(host.textContent).toContain("Add the bank account to offer bank transfer.");
     expect(host.textContent).toContain("Card checkout stays on.");
     const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"], input[type="checkbox"]')];
-    expect(switches.length).toBe(6);
+    expect(switches.length).toBe(3);
     expect(host.textContent).toContain("Guests are not offered Thai QR.");
     expect(switches.every((input) => !input.checked)).toBe(true);
     await setInput(field("gp-bank"), "Kasikornbank");
@@ -309,8 +309,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     await setInput(field("gp-hours"), "12");
     await save();
     expect(state.updateGuestPayments).toHaveBeenCalledWith({
-      expectedRevision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferCheckHours: 12, stripeHostedPromptPay: false,
-      guestOrderPay: false, guestPayPages: false, stripeEmbeddedPromptPay: false,
+      expectedRevision: 3, transferCheckHours: 12,
       transferAccount: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0" },
     });
     expect(host.textContent).toContain("Saved.");
@@ -333,7 +332,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     await render(createElement(GuestPaymentsSettings));
     await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Offer bank transfer to guests"]')!.click(); });
     await save();
-    expect(state.updateGuestPayments).toHaveBeenCalledWith(expect.objectContaining({ stayGuestTransfer: true, transferAccount: null }));
+    expect(state.updateGuestPayments).toHaveBeenCalledWith({ expectedRevision: 3, stayGuestTransfer: true });
     expect(host.textContent).toContain("Save the bank account before turning on bank transfer.");
     expect(host.textContent).not.toContain("Saved.");
   });
@@ -358,7 +357,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     const confirm = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.closest("label")?.textContent?.includes("pi_trial"))!;
     await act(async () => { confirm.click(); });
     await save();
-    expect(state.updateGuestPayments).toHaveBeenLastCalledWith(expect.objectContaining({ expectedRevision: 5, stripeHostedPromptPay: true, confirmPromptPayProof: true }));
+    expect(state.updateGuestPayments).toHaveBeenLastCalledWith({ expectedRevision: 5, confirmPromptPayProof: true });
 
     // A later stay event came with another webhook version: back to test, and nothing asks to change the endpoint.
     state.guestPayments = { ...trial, revision: 6, readiness: { ...trial.readiness, promptPayProof: { ...proof, staleVersion: "2026-11-18.endive" } } };
@@ -368,54 +367,59 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect([...host.querySelectorAll("label")].some((label) => label.textContent?.includes("pi_trial"))).toBe(false);
   });
 
-  it("saves the bill payment switches the owner turns on, and names the pay-page gate (WIRE-2b)", async () => {
+  it("169: shows no bill switches while nothing sends a bill link, and leaves what is stored alone", async () => {
+    state.guestPayments = { ...saved, guestOrderPay: true, guestPayPages: true, stripeEmbeddedPromptPay: true, readiness: { ...saved.readiness, embeddedPromptpay: "trial" } };
     await render(createElement(GuestPaymentsSettings));
-    expect(host.textContent).toContain("stops new online bill payments only");
-    expect(host.textContent).toContain("pay-link tokens are hidden from the web host's logs");
-    expect(host.textContent).toContain("Nothing sends pay links yet");
-    expect(host.textContent).toContain("Bills paid online are not offered our own Thai QR screen.");
-    expect(host.querySelector("#gp-embedded-proof")).toBeNull();
-    for (const label of ["Let guests pay bills online", "Private pay pages for bills", "Offer our own Thai QR screen on bills"]) {
-      await act(async () => { host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.click(); });
-    }
+    expect(host.textContent).not.toMatch(/bill|send pay link/i);
+    await setInput(field("gp-hours"), "12");
     await save();
-    expect(state.updateGuestPayments).toHaveBeenCalledWith(expect.objectContaining({
-      expectedRevision: 3, guestOrderPay: true, guestPayPages: true, stripeEmbeddedPromptPay: true, stripeHostedPromptPay: false,
-    }));
+    expect(state.updateGuestPayments).toHaveBeenCalledWith({ expectedRevision: 3, transferCheckHours: 12 });
   });
 
-  it("can't turn on our own Thai QR screen without Stripe", async () => {
-    state.guestPayments = { ...saved, readiness: { ...saved.readiness, embeddedPromptpay: "needs_stripe" } };
-    await render(createElement(GuestPaymentsSettings));
-    expect(host.textContent).toContain("Stripe is not set up on this server, so bills cannot offer our own Thai QR screen.");
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="Offer our own Thai QR screen on bills"]')?.disabled).toBe(true);
-  });
+  describe("225: settings change elsewhere while bank details are typed", () => {
+    const theirs = { bankName: "Bangkok Bank", accountName: "Resort Co., Ltd.", accountNumber: "9999999999" };
+    const typeAccount = async () => {
+      await render(createElement(GuestPaymentsSettings));
+      await setInput(field("gp-bank"), "Kasikornbank");
+      await setInput(field("gp-name"), "Resort Co., Ltd.");
+      await setInput(field("gp-number"), "123-4-56789-0");
+    };
+    const press = (label: string) => act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+    const mine = { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0" };
 
-  it("confirms the embedded Thai QR test payment by its Stripe id, and shows the refusal (WIRE-2b)", async () => {
-    state.confirmEmbeddedProof.mockReset().mockRejectedValueOnce(Object.assign(new Error("refused"), {
-      data: "Pay a bill with our own Thai QR screen on this Stripe key first, then enter its Stripe payment id.",
-    })).mockResolvedValueOnce({ confirmed: true });
-    state.guestPayments = { ...saved, revision: 7, stripeEmbeddedPromptPay: true, stripeEmbeddedPromptPayTrialEmail: "owner@example.com",
-      readiness: { ...saved.readiness, embeddedPromptpay: "trial" } };
-    await render(createElement(GuestPaymentsSettings));
-    expect(host.textContent).toContain("Our own Thai QR screen is in test.");
-    expect(host.querySelector('[data-testid="embedded-trial"]')?.textContent).toContain("owner@example.com");
-    const confirm = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm test payment")!;
-    expect(confirm().disabled).toBe(true);
-    await setInput(field("gp-embedded-proof"), "  pi_embedded ");
-    await act(async () => confirm().click());
-    expect(state.confirmEmbeddedProof).toHaveBeenCalledWith({ paymentIntentId: "pi_embedded" });
-    expect(host.textContent).toContain("Pay a bill with our own Thai QR screen on this Stripe key first");
-    await act(async () => confirm().click());
-    expect(state.confirmEmbeddedProof).toHaveBeenCalledTimes(2);
-    expect(state.updateGuestPayments).not.toHaveBeenCalled();
+    it("keeps them, follows the other settings, and saves only what was changed here", async () => {
+      await typeAccount();
+      state.guestPayments = { ...saved, revision: 4, rememberGuestDetails: true, transferCheckHours: 6 };
+      await render(createElement(GuestPaymentsSettings));
+      expect(field("gp-number").value).toBe("123-4-56789-0");
+      expect(field("gp-hours").value).toBe("6");
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="Let guests remember their details"]')!.checked).toBe(true);
+      await save();
+      expect(state.updateGuestPayments).toHaveBeenCalledWith({ expectedRevision: 4, transferAccount: mine });
+    });
 
-    state.guestPayments = { ...state.guestPayments, revision: 8,
-      stripeEmbeddedPromptPayProof: { configKey: "acct", paymentIntentId: "pi_embedded", amountMinor: 15000, provedAt: 1, confirmedBy: "owner@example.com" },
-      readiness: { ...saved.readiness, embeddedPromptpay: "on" } };
-    await render(createElement(GuestPaymentsSettings));
-    expect(host.querySelector("#gp-embedded-proof")).toBeNull();
-    expect(host.querySelector('[data-testid="embedded-proof"]')?.textContent).toBe("Confirmed with test payment pi_embedded of ฿150.00.");
+    it("never mixes two accounts or saves over a new one unseen", async () => {
+      await typeAccount();
+      state.guestPayments = { ...saved, revision: 4, transferAccount: { ...theirs, version: 1 } };
+      await render(createElement(GuestPaymentsSettings));
+      expect(field("gp-bank").value).toBe("Kasikornbank");
+      expect(host.querySelector('[data-testid="gp-conflict"]')?.textContent).toContain("Bangkok Bank, Resort Co., Ltd., 9999999999");
+      await save();
+      expect(state.updateGuestPayments).not.toHaveBeenCalled();
+      await press("Keep what I typed");
+      expect(host.querySelector('[data-testid="gp-conflict"]')).toBeNull();
+      await save();
+      expect(state.updateGuestPayments).toHaveBeenCalledWith({ expectedRevision: 4, transferAccount: mine });
+    });
+
+    it("takes the saved account whole when asked", async () => {
+      await typeAccount();
+      state.guestPayments = { ...saved, revision: 4, transferAccount: { ...theirs, version: 1 } };
+      await render(createElement(GuestPaymentsSettings));
+      await press("Use the saved one");
+      expect(["gp-bank", "gp-name", "gp-number"].map((id) => field(id).value)).toEqual(Object.values(theirs));
+      expect(host.querySelector('[data-testid="gp-conflict"]')).toBeNull();
+    });
   });
 });
 
