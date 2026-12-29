@@ -8,6 +8,7 @@ import { resortLocalParts } from '../shared/time';
 import { expireHold } from './private/maintenance';
 import { readEnv } from '../lib/env';
 import { engineOn } from '../notifications/model';
+import { phoneLast4 } from '../shared/phone';
 
 export const expireBookingHold = internalMutation({
   args: { bookingId: v.id('bookings'), expectedRevision: v.number() },
@@ -89,5 +90,24 @@ export const queueLifecycleEmails = internalMutation({
     }
     if (!page.isDone) await ctx.scheduler.runAfter(0, internal.bookings.maintenance.queueLifecycleEmails, { kind: args.kind, cursor: page.continueCursor, today });
     return queued;
+  },
+});
+
+const PHONE_FILL_BATCH = 200;
+/**
+ * One-time fill, started by hand: gives stays saved before it the last four digits of the guest's phone,
+ * so "phone ends 4821" finds them at any age and search stops reading the newest stays one by one.
+ * It takes the stays still without them, so it can be run again after any stop.
+ * `npx convex run --prod bookings/maintenance:fillGuestPhoneEndings '{}'`
+ */
+export const fillGuestPhoneEndings = internalMutation({
+  args: {},
+  returns: v.object({ written: v.number(), isDone: v.boolean() }),
+  handler: async (ctx) => {
+    const rows = await ctx.db.query('bookings').withIndex('by_guestPhoneLast4', q => q.eq('guestPhoneLast4', undefined)).take(PHONE_FILL_BATCH);
+    for (const booking of rows) await ctx.db.patch(booking._id, { guestPhoneLast4: phoneLast4(booking.guestPhoneDigits ?? booking.guestPhone.replace(/\D/g, '')) ?? '' });
+    const isDone = rows.length < PHONE_FILL_BATCH;
+    if (!isDone) await ctx.scheduler.runAfter(0, internal.bookings.maintenance.fillGuestPhoneEndings, {});
+    return { written: rows.length, isDone };
   },
 });

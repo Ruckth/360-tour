@@ -381,6 +381,62 @@ describe('booking search and guest lookup', () => {
 	});
 });
 
+describe('booking search by part of a number', () => {
+	async function book(t: Tester, propertyId: Id<'properties'>, fields: Partial<Doc<'bookings'>>) {
+		return await t.run((ctx) => insertFixture(ctx, 'bookings', { ...booking(propertyId, '2030-01-01', '2030-01-02'), ...fields }));
+	}
+	const found = async (admin: Awaited<ReturnType<typeof setup>>['admin'], query: string) =>
+		(await admin.query(api.bookings.admin.searchBookings, { query })).map((row) => row._id);
+
+	it('finds a stay by the last digits or local number behind 1,000 newer ones', { timeout: 30_000 }, async () => {
+		const { t, admin, propertyId } = await setup();
+		const old = await t.mutation(api.bookings.bookings.create, {
+			...guest, guestName: 'Old Guest', guestPhone: '+66 81 234 4821', propertySlug: 'villa', checkIn: '2030-01-03', checkOut: '2030-01-04'
+		});
+		await insertMany(t, 1000, () => [propertyId, '2029-01-01', '2029-01-02', 'cancelled']);
+		await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {});
+		for (const query of ['4821', '44821', '2344821', '0812344821', '081 234 4821', '+66812344821', '66 81 234']) {
+			expect(await found(admin, query), query).toContain(old.bookingId);
+		}
+	});
+
+	it('still finds stays saved before the change the old way, until they are filled', async () => {
+		vi.useFakeTimers();
+		const { t, admin, propertyId } = await setup();
+		// Saved before: no last four.
+		const id = await book(t, propertyId, { guestName: 'Old Guest', guestPhone: '+66812344821' });
+		expect(await found(admin, '4821')).toEqual([id]);
+		expect(await found(admin, 'ues')).toEqual([id]);
+		await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {});
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		expect((await t.run((ctx) => ctx.db.get(id)))?.guestPhoneLast4).toBe('4821');
+		expect(await found(admin, '4821')).toEqual([id]);
+		// Filled stays are no longer read one by one: the middle of a name finds nothing, its start does.
+		expect(await found(admin, 'ues')).toEqual([]);
+		expect(await found(admin, 'Old Gu')).toEqual([id]);
+		expect(await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {})).toMatchObject({ written: 0 });
+	});
+
+	it('finds a stay by the start of its email or code', async () => {
+		const { t, admin, propertyId } = await setup();
+		const id = await book(t, propertyId, { guestEmail: 'somchai.old@example.com', guestPhoneLast4: '0000', confirmationCode: 'CONF-2026-OLD123' });
+		expect(await found(admin, 'somchai.old')).toEqual([id]);
+		expect(await found(admin, 'conf-2026-old')).toEqual([id]);
+	});
+
+	it('returns one row past what is shown when there are more, so the screen can say so', async () => {
+		const { t, admin, propertyId } = await setup();
+		for (let index = 0; index < 25; index++) await book(t, propertyId, { guestPhone: '+66812344821', guestPhoneLast4: '4821' });
+		expect(await found(admin, '4821')).toHaveLength(21);
+	});
+
+	it('keeps the last four of a new or corrected booking', async () => {
+		const { t } = await setup();
+		const made = await t.mutation(api.bookings.bookings.create, { ...guest, guestPhone: '+66 81 234 4821', propertySlug: 'villa', checkIn: '2030-01-03', checkOut: '2030-01-04' });
+		expect((await t.run((ctx) => ctx.db.get(made.bookingId)))?.guestPhoneLast4).toBe('4821');
+	});
+});
+
 describe('lead dedup', () => {
 	it('recognises a repeat sign-up behind more than 50 rows for the same email', async () => {
 		const { t, propertyId } = await setup();

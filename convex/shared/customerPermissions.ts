@@ -63,7 +63,7 @@ export const CONTACT_NOT_SHOWN = 'You can’t see this guest’s phone, email or
 
 /** What a stay, an appointment or its history holds about reaching the guest or about them, beside their name. */
 const GUEST_CONTACT: ReadonlySet<string> = new Set([
-  'guestPhone', 'guestPhoneDigits', 'guestEmail', 'guestEmailNormalized', 'phone', 'phoneE164', 'email', 'visitorPhone', 'visitorEmail',
+  'guestPhone', 'guestPhoneDigits', 'guestPhoneLast4', 'guestEmail', 'guestEmailNormalized', 'phone', 'phoneE164', 'email', 'visitorPhone', 'visitorPhoneDigits', 'visitorPhoneLast4', 'visitorEmail',
   'notes', 'adminNotes', 'accessToken', 'checkoutRequest', 'stripeCheckoutUrl',
 ]);
 export const isGuestContact = (field: string) => GUEST_CONTACT.has(field);

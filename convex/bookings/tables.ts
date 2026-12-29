@@ -157,6 +157,8 @@ export const bookingsTables = {
 		// Exact-lookup forms of the guest's phone (digits only) and email (trimmed, lower case).
 
 		guestPhoneDigits: v.string(),
+		/** The digits' last four ('' below four), for "phone ends 4821" search. Absent: saved before it, until bookings/maintenance:fillGuestPhoneEndings. */
+		guestPhoneLast4: v.optional(v.string()),
 		guestEmailNormalized: v.optional(v.string()),
 		source: v.optional(
 			v.union(
@@ -333,6 +335,7 @@ export const bookingsTables = {
 		.index('by_chatSession', ['chatSessionId'])
 		.index('by_guestPhone', ['guestPhone'])
 		.index('by_guestPhoneDigits', ['guestPhoneDigits'])
+		.index('by_guestPhoneLast4', ['guestPhoneLast4'])
 		.index('by_guestEmailNormalized', ['guestEmailNormalized'])
 		// Find my trip reads each status in its own bounded range, so lapsed holds cannot crowd out a real stay.
 		.index('by_guestEmailNormalized_and_status', ['guestEmailNormalized', 'status'])

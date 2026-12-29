@@ -84,6 +84,8 @@ export type AdminInstagramEvent = {
 
 export type AdminSession = {
   _id: Id<"conversations">;
+  /** A search result: the contact or message line it was found by. */
+  match?: string;
   visitorId?: string;
   channelRecipientId?: string;
   visitorName?: string;
@@ -146,6 +148,8 @@ export type AdminSession = {
 };
 
 export type SessionListResult = {
+  /** A search cut at its read limits: there may be more matches than these. */
+  limited?: boolean;
   sessions: AdminSession[];
   continueCursor: string | null;
   nextCursor?: string | null;

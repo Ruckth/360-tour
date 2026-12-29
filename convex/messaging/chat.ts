@@ -140,12 +140,8 @@ export const createSession = publicMutation({
 				visitorId: args.visitorId,
 				currentPath,
 				referrer,
-				userAgent: args.userAgent,
 				timeZone: args.timeZone,
 				browserLanguage: args.browserLanguage,
-				screenSize: args.screenSize,
-				viewportSize: args.viewportSize,
-				platform: args.platform,
 			}),
 			createdAt: now
 		});
