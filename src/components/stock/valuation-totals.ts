@@ -1,5 +1,5 @@
 import { usePaginatedQuery } from "convex/react";
-import type { PaginatedQueryArgs, PaginatedQueryReference } from "convex/react";
+import type { UsePaginatedQueryReturnType, PaginatedQueryReference } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo } from "react";
@@ -13,8 +13,7 @@ const MONTH_END_PAGE = 200;
  * Every page of a paged read, one after another. `done` once the last is in: nothing may be shown as a total from a
  * part. Convex keeps the loaded pages consistent with each other, and a change only re-reads the page it is in.
  */
-function useEveryPage<Query extends PaginatedQueryReference>(query: Query, args: PaginatedQueryArgs<Query> | "skip", pageSize: number) {
-  const { results, status, loadMore } = usePaginatedQuery(query, args, { initialNumItems: pageSize });
+function useEveryPage<Query extends PaginatedQueryReference>({ results, status, loadMore }: UsePaginatedQueryReturnType<Query>, pageSize: number) {
   useEffect(() => {
     if (status === "CanLoadMore") loadMore(pageSize);
   }, [status, loadMore, pageSize]);
@@ -23,14 +22,14 @@ function useEveryPage<Query extends PaginatedQueryReference>(query: Query, args:
 
 /** Value in transit between branches, for the owner's all-branches view. */
 function useTransit(scope: ValuationScope | null) {
-  const transit = useEveryPage(api.commerce.stockValuation.transitPage, scope?.allBranches ? { branchId: scope.branchId } : "skip", SUM_PAGE);
+  const transit = useEveryPage(usePaginatedQuery(api.commerce.stockValuation.transitPage, scope?.allBranches ? { branchId: scope.branchId } : "skip", { initialNumItems: SUM_PAGE }), SUM_PAGE);
   if (!scope?.allBranches) return { done: true, value: 0 };
   return { done: transit.done, value: transit.results.reduce((sum, page) => sum + page.value, 0) };
 }
 
 /** Stock value now and the item counts, added up over every item and branch. `rows` is how many are counted so far. */
 export function useValuationTotals(scope: ValuationScope) {
-  const pages = useEveryPage(api.commerce.stockValuation.totalsPage, scope, SUM_PAGE);
+  const pages = useEveryPage(usePaginatedQuery(api.commerce.stockValuation.totalsPage, scope, { initialNumItems: SUM_PAGE }), SUM_PAGE);
   const transit = useTransit(scope);
   const sum = pages.results.reduce((total, page) => ({
     rows: total.rows + page.rows, value: total.value + page.value, items: total.items + page.items,
@@ -72,8 +71,8 @@ export function valueAtMonthEnd(now: readonly ItemNow[], since: readonly Since[]
 
 /** The value at the end of `month` (null: the month isn't over, nothing is read). */
 export function useMonthEnd(scope: ValuationScope, month: string | null) {
-  const now = useEveryPage(api.commerce.stockValuation.monthEndItemsPage, month ? scope : "skip", MONTH_END_PAGE);
-  const since = useEveryPage(api.commerce.stockValuation.sinceMonthPage, month ? { ...scope, month } : "skip", SUM_PAGE);
+  const now = useEveryPage(usePaginatedQuery(api.commerce.stockValuation.monthEndItemsPage, month ? scope : "skip", { initialNumItems: MONTH_END_PAGE }), MONTH_END_PAGE);
+  const since = useEveryPage(usePaginatedQuery(api.commerce.stockValuation.sinceMonthPage, month ? { ...scope, month } : "skip", { initialNumItems: SUM_PAGE }), SUM_PAGE);
   const transit = useTransit(month ? scope : null);
   const done = month !== null && now.done && since.done && transit.done;
   const result = useMemo(() => done ? valueAtMonthEnd(now.results, since.results, transit.value) : null, [done, now.results, since.results, transit.value]);
