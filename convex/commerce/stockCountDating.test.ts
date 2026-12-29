@@ -24,8 +24,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-/** Ten robes bought in December for 1 baht each, counted as seven on the 29th and sent for review. */
-async function countedInDecember() {
+/** Ten robes bought in December for 1 baht each, counted as `counted` on the 29th and sent for review. */
+async function countedInDecember({ counted = 7, method = 'fifo' as 'fifo' | 'average', unitCost = UNIT as number | null } = {}) {
   const base = await countBase();
   const { t, owner, lead, receiver, branchId, lines, drain, start } = base;
   const robe = await t.run(async ctx => {
@@ -34,19 +34,20 @@ async function countedInDecember() {
     const categoryId = await ctx.db.insert('productCategories', { name: 'Spa shop', sort: 0 });
     return seedCountItem(ctx, branchId, categoryId, { name: 'Robe', sku: 'ROB-1' });
   });
-  await owner.mutation(sv.start, { method: 'fifo', reason: 'Start valuation', settingsRevision: 0, key: 'start-valuation' });
+  await owner.mutation(sv.start, { method, reason: 'Start valuation', settingsRevision: 0, key: 'start-valuation' });
   await drain();
   let keys = 0;
-  const move = (delta: number, kind: 'sale' | 'purchase_receipt' | 'adjust') => t.run(ctx => writeStockMovement(ctx, {
+  /** A receipt is at `price` satang a robe; null is one that came without a price. */
+  const move = (delta: number, kind: 'sale' | 'purchase_receipt' | 'adjust', price: number | null = UNIT) => t.run(ctx => writeStockMovement(ctx, {
     branchId, variantId: robe, delta, kind, sourceKey: `m${++keys}`, actor: 'till', allowNegative: true,
-    ...(kind === 'purchase_receipt' ? { cost: { value: delta * UNIT } } : {}),
+    ...(kind === 'purchase_receipt' && price !== null ? { cost: { value: delta * price } } : {}),
   }));
-  await move(10, 'purchase_receipt');
+  await move(10, 'purchase_receipt', unitCost);
 
   vi.setSystemTime(at('2026-12-29'));
   const sessionId = await start({ scope: { kind: 'items', variantIds: [robe] } });
   const [line] = await lines(sessionId);
-  await receiver.mutation(count.saveCounts, { branchId, sessionId, entries: [{ lineId: line._id, quantity: 7, mode: 'replace', clientKey: 'c1', expectedRevision: line.revision }] });
+  await receiver.mutation(count.saveCounts, { branchId, sessionId, entries: [{ lineId: line._id, quantity: counted, mode: 'replace', clientKey: 'c1', expectedRevision: line.revision }] });
   const countedAt = Date.now();
   await receiver.mutation(count.sendCountForReview, { branchId, sessionId });
   await lead.mutation(count.setCountReasons, { branchId, sessionId, entries: [{ lineId: line._id, reasonCode: 'entry_error', expectedRevision: line.revision + 1 }] });
@@ -143,4 +144,134 @@ it('asks nothing about a count made this month', async () => {
   const f = await countedInDecember();
   vi.setSystemTime(at('2026-12-30'));
   await expect(f.preview()).resolves.toBeNull();
+});
+
+/*
+ * A line dated back is still valued when it is posted. It may only be dated back while that value comes from before
+ * the count: otherwise December would show January's price.
+ */
+
+it('dates a shortage today when the average has taken a later delivery', async () => {
+  const f = await countedInDecember({ method: 'average', counted: 1 });
+  vi.setSystemTime(at('2027-01-03'));
+  await f.move(100, 'purchase_receipt', 10 * UNIT);
+  await expect(f.preview()).resolves.toMatchObject({ checked: 1, today: 1 });
+  await f.approve(true);
+  await expect(f.posted()).resolves.toMatchObject({ delta: -9, createdAt: APPROVED });
+  expect(await endOfDecember(f)).toEqual({ quantity: 10, value: 10 * UNIT });
+  expect(await lossUnits(f, '2026-12')).toBe(0);
+  expect(await lossUnits(f, '2027-01')).toBe(9);
+});
+
+it('dates it back under the average while nothing has come in since', async () => {
+  const f = await countedInDecember({ method: 'average' });
+  vi.setSystemTime(at('2027-01-03'));
+  await f.move(-2, 'sale');
+  await expect(f.preview()).resolves.toMatchObject({ checked: 1, today: 0 });
+  await f.approve(true);
+  await expect(f.posted()).resolves.toMatchObject({ createdAt: f.countedAt });
+  expect(await endOfDecember(f)).toEqual({ quantity: 7, value: 7 * UNIT });
+});
+
+it('dates units found today once the stock bought before the count has all gone', async () => {
+  const f = await countedInDecember({ counted: 12 });
+  vi.setSystemTime(at('2027-01-03'));
+  await f.move(-10, 'sale');
+  await f.move(10, 'purchase_receipt', 10 * UNIT);
+  await expect(f.preview()).resolves.toMatchObject({ checked: 1, today: 1 });
+  await f.approve(true);
+  await expect(f.posted()).resolves.toMatchObject({ delta: 2, createdAt: APPROVED });
+  expect(await endOfDecember(f)).toEqual({ quantity: 10, value: 10 * UNIT });
+});
+
+it('dates units found back while the oldest stock left is from before the count', async () => {
+  const f = await countedInDecember({ counted: 12 });
+  vi.setSystemTime(at('2027-01-03'));
+  await f.move(-5, 'sale');
+  await f.move(10, 'purchase_receipt', 10 * UNIT);
+  await expect(f.preview()).resolves.toMatchObject({ checked: 1, today: 0 });
+  await f.approve(true);
+  await expect(f.posted()).resolves.toMatchObject({ delta: 2, createdAt: f.countedAt });
+  expect(await endOfDecember(f)).toEqual({ quantity: 12, value: 12 * UNIT });
+});
+
+it.each(['average', 'fifo'] as const)('dates it today when a delivery arrives after the sheet was opened (%s)', async method => {
+  const f = await countedInDecember({ method, counted: 12 });
+  vi.setSystemTime(at('2027-01-03'));
+  await f.move(-10, 'sale');
+  await expect(f.preview()).resolves.toMatchObject({ checked: 1, today: 0 });
+  await f.move(10, 'purchase_receipt', 10 * UNIT);
+  await f.approve(true);
+  await expect(f.posted()).resolves.toMatchObject({ createdAt: APPROVED });
+  expect(await endOfDecember(f)).toEqual({ quantity: 10, value: 10 * UNIT });
+});
+
+it.each(['average', 'fifo'] as const)('dates it today when a cost was entered after the count (%s)', async method => {
+  const f = await countedInDecember({ method, unitCost: null });
+  vi.setSystemTime(at('2027-01-03'));
+  const row = await f.t.run(async ctx => (await ctx.db.query('stockValuationLayers').collect()).find(layer => layer.cost === 'missing' && layer.quantity > 0)!);
+  await f.owner.mutation(sv.enterCost, { branchId: f.branchId, layerId: row._id, unitCost: 10 * UNIT, per: 'unit', reason: 'The bill came' });
+  await expect(f.preview()).resolves.toMatchObject({ checked: 1, today: 1 });
+  await f.approve(true);
+  await expect(f.posted()).resolves.toMatchObject({ createdAt: APPROVED });
+  expect(await endOfDecember(f)).toEqual({ quantity: 10, value: 0 });
+});
+
+/*
+ * The sheet has to say the same as posting will do, including where posting can't take the whole shortage and where
+ * one item has several lines.
+ */
+
+it.each([
+  // Lot A is counted 4 short and 3 of its 5 are sold in January: only 2 can come off, today.
+  ['a lot sold down since', { a: 1, b: 5 }, { a: 3, delivered: 0 }, 1],
+  // A new lot came in and half of it sold, so 5 of the stock counted are left: enough for one line's 3, not for both.
+  ['two lots of one item', { a: 2, b: 2 }, { a: 0, delivered: 10 }, 1],
+] as const)('says before approving how many lines will be dated today: %s', async (_, counted, since, today) => {
+  const base = await countBase();
+  const { t, owner, lead, receiver, branchId, lines, drain, start } = base;
+  const balm = await t.run(async ctx => {
+    await addCountStaff(ctx, { email: 'ploy@example.com', tokenIdentifier: 'lead', role: 'manager', branchIds: [branchId], roles: { lead: true, receiver: true }, grantAt: [branchId] });
+    await addCountStaff(ctx, { email: 'nok@example.com', tokenIdentifier: 'receiver', role: 'cashier', branchIds: [branchId], roles: { receiver: true }, grantAt: [branchId] });
+    const categoryId = await ctx.db.insert('productCategories', { name: 'Spa shop', sort: 0 });
+    return seedCountItem(ctx, branchId, categoryId, { name: 'Balm', sku: 'BALM-1', tracked: [{ code: 'A', quantity: 5 }, { code: 'B', quantity: 5 }] });
+  });
+  await owner.mutation(sv.start, { method: 'fifo', reason: 'Start valuation', settingsRevision: 0, key: 'start-valuation' });
+  await drain();
+  vi.setSystemTime(at('2026-12-29'));
+  const sessionId = await start({ scope: { kind: 'items', variantIds: [balm] } });
+  const listed = await lines(sessionId);
+  const byLot = { a: listed.find(line => line.lotCode === 'A')!, b: listed.find(line => line.lotCode === 'B')! };
+  await receiver.mutation(count.saveCounts, {
+    branchId, sessionId,
+    entries: (['a', 'b'] as const).map(lot => ({ lineId: byLot[lot]._id, quantity: counted[lot], mode: 'replace' as const, clientKey: lot, expectedRevision: byLot[lot].revision })),
+  });
+  await receiver.mutation(count.sendCountForReview, { branchId, sessionId });
+  const counts = new Set((['a', 'b'] as const).filter(lot => counted[lot] !== 5).map(lot => byLot[lot]._id));
+  const changed = (await lines(sessionId)).filter(line => counts.has(line._id));
+  await lead.mutation(count.setCountReasons, { branchId, sessionId, entries: changed.map(line => ({ lineId: line._id, reasonCode: 'entry_error' as const, expectedRevision: line.revision })) });
+
+  vi.setSystemTime(at('2027-01-03'));
+  const sell = (code: string, quantity: number) => t.run(async ctx => {
+    const lot = (await ctx.db.query('stockLots').collect()).find(row => row.code === code)!;
+    await writeStockMovement(ctx, {
+      branchId, variantId: balm, delta: -quantity, kind: 'sale', sourceKey: `sold-${code}`, actor: 'till', lotAllocations: [{ lotId: lot._id, quantity }],
+    });
+  });
+  if (since.a) await sell('A', since.a);
+  if (since.delivered) {
+    await t.run(ctx => writeStockMovement(ctx, {
+      branchId, variantId: balm, delta: since.delivered, kind: 'purchase_receipt', sourceKey: 'delivery-c', actor: 'till',
+      lotReceipt: { code: 'C', expiresAt: at('2027-06-01') }, cost: { value: since.delivered * UNIT },
+    }));
+    await sell('C', since.delivered / 2);
+  }
+  await expect(lead.query(count.countDating, { branchId, sessionId })).resolves.toMatchObject({ checked: changed.length, today });
+
+  vi.setSystemTime(APPROVED);
+  const { revision } = await lead.query(count.countReview, { branchId, sessionId });
+  await lead.mutation(count.approveCount, { branchId, sessionId, operationKey: 'approve', expectedRevision: revision, dateAsCounted: true });
+  await drain();
+  const posted = await t.run(async ctx => (await ctx.db.query('stockMovements').collect()).filter(row => row.kind === 'count'));
+  expect(posted.filter(row => row.createdAt >= APPROVED)).toHaveLength(today);
 });

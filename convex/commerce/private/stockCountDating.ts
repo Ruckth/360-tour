@@ -2,12 +2,14 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { resortMonth } from '../../shared/commerce/stockMargins';
 import { readStockLevel, stockRead } from './stockLedger';
+import { costsFromBefore } from './stockValuation';
 
 /*
  * A count made in one month and approved in a later one can be dated the day each line was counted, so it shows in
  * that month's losses and in the value at its end. A line is dated today instead, as every count used to be, when
  * the month's figures are closed or the earlier date would not be true: the stock was corrected or counted again
- * since, or a shortage is bigger than what has stayed on the shelf since the count.
+ * since, a shortage is bigger than what has stayed on the shelf since the count, or the line would be valued at a
+ * cost from after the count.
  */
 
 /** Whether a month's figures are closed. The caller supplies it: the month is closed outside the shop. */
@@ -31,7 +33,17 @@ async function historyAllows(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>,
   if (others.some(row => row.delta !== 0 && RESTATES.has(row.kind))) return false;
   // What came in since wasn't on the shelf when it was counted, so it can't cover a shortage found then.
   const cameIn = others.reduce((sum, row) => sum + Math.max(0, row.delta), 0);
-  return delta >= 0 || onHand - cameIn + delta >= 0;
+  if (delta < 0 && onHand - cameIn + delta < 0) return false;
+  const own = new Set(later.filter(row => row.sourceId === sessionId).map(row => row._id));
+  return costsFromBefore(ctx, line, delta, line.countedAt, own);
+}
+
+/** What the branch holds of a line's lot, or undefined for a line without one. */
+async function lotHolds(ctx: QueryCtx, { branchId, lotId }: Doc<'stockCountLines'>) {
+  if (!lotId) return undefined;
+  const balance = await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
+    q.eq('branchId', branchId).eq('lotId', lotId)).unique());
+  return balance?.onHand ?? 0;
 }
 
 /**
@@ -65,9 +77,17 @@ export async function countDatingChoice(ctx: QueryCtx, session: Doc<'stockCountS
   const more = changed.length > PREVIEW_LINES;
   if (await monthClosed(month)) return { month, closed: true, checked: 0, today: 0, more };
   let today = 0;
+  /** What earlier lines of the same item will have moved by the time a line posts. */
+  const moved = new Map<Id<'productVariants'>, number>();
   for (const line of lines) {
     const level = await readStockLevel(ctx, line.branchId, line.variantId);
-    if (!await historyAllows(ctx, session._id, line, line.diff, level?.onHand ?? 0)) today++;
+    const takes = line.diff < 0 ? await lotHolds(ctx, line) : undefined;
+    // Posting takes no more than the lot holds, and dates such a line today.
+    const short = takes !== undefined && takes + line.diff < 0;
+    const delta = short ? 0 - takes : line.diff;
+    const before = moved.get(line.variantId) ?? 0;
+    if (short || !await historyAllows(ctx, session._id, line, delta, (level?.onHand ?? 0) + before)) today++;
+    moved.set(line.variantId, before + delta);
   }
   return { month, closed: false, checked: lines.length, today, more };
 }
