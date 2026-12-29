@@ -14,7 +14,7 @@ import { TagList } from "@/components/ui/tag-chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import Link from "@/platform/link";
-import { useRouter } from "@/platform/navigation";
+import { goBack, useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
@@ -246,7 +246,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const closeQuick = () => {
     if (pushedQuickView !== null && pushedQuickView === qv) {
       pushedQuickView = null;
-      window.history.back();
+      goBack();
     } else router.replace(listHref, { scroll: false });
   };
   // Once the panel is closed (even by Back) nothing is left to go back over.

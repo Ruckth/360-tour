@@ -13,7 +13,7 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { SelectField } from "@/components/ui/select-field";
 import { Toast, useToast } from "@/components/ui/toast";
 import { errorText } from "@/shared/format/errors";
-import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
+import { goBack, usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { wantsPackages } from "../page/visit-links";
@@ -128,7 +128,7 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
   const shownKey = shown ? JSON.stringify(shown) : null;
   const beside = shownKey ? entries.find((entry) => entryPapers(entry, byRow).some((paper) => JSON.stringify(paper.ref) === shownKey)) : undefined;
   const close = () => {
-    if (opened.current) window.history.back();
+    if (opened.current) goBack();
     else router.replace(href(null), { scroll: false });
     opened.current = false;
   };

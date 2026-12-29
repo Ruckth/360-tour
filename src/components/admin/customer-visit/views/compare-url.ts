@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { withSearch, type AppHref } from "@/platform/href";
-import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
+import { goBack, usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
 
 // Opened here with a push, so closing goes back over that entry. Opened from a link or a refresh, there is
 // nothing to go back to.
@@ -27,7 +27,7 @@ export function useCompareUrl() {
     close() {
       if (pushed !== null && pushed === param) {
         pushed = null;
-        window.history.back();
+        goBack();
       } else router.replace(href(null), { scroll: false });
     },
   };

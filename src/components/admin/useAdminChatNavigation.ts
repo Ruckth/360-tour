@@ -1,6 +1,6 @@
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef } from "react";
-import { useNavigationStayed, usePageSearchParams, useRouter } from "@/platform/navigation";
+import { goBack, useNavigationStayed, usePageSearchParams, useRouter } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { FILTER_DEFAULTS, type FilterParam } from "./admin-chat-filters";
 
@@ -82,7 +82,7 @@ export function useAdminChatNavigation(compact: boolean) {
     // Going back pops whatever entry is newest: a sidebar navigation the router already took must not be undone.
     if (!isCurrentQuery(current)) return;
     closingQueue.current = true;
-    window.history.back();
+    goBack();
   }
   function restoreQueueFocus(event: Event) {
     if (!queueTrigger.current?.isConnected) return;

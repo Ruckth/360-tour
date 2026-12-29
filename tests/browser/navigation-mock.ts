@@ -122,6 +122,8 @@ export const usePagePathname = usePathname;
 export function useRouter() {
   return fixtureRouter;
 }
+/** Fixture panels take no steps in history, so this is the browser's own Back. */
+export const goBack = () => window.history.back();
 /** Fixtures never load another document, so no link crosses a secret-link page boundary. */
 export const crossesSecretBoundary: (href: string) => boolean = () => false;
 /** The segment of `path` under `parentPath`, as the router's: `path=/admin/marketing/coupons` selects coupons. */
