@@ -154,18 +154,19 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
   ).toHaveCount(0);
 
   const initial = await initialChipTexts(page);
-  await page.getByRole("button", { name: /How many guests can each villa sleep/i }).click();
+  await page.getByRole("button", { name: /How do I get here/i }).click();
   await expectServerReplies(page, 1);
   await expect(
-    messages.getByRole("button", { name: /Which villa is best for a family or group/i }),
+    messages.getByRole("button", { name: /Can you help with airport pickup/i }),
   ).toBeVisible();
   await expectFreshFollowUpChips(page, initial);
   await expect(
-    messages.getByRole("button", { name: /How many guests can each villa sleep/i }),
+    messages.getByRole("button", { name: /How do I get here/i }),
   ).toHaveCount(0);
 
   // A tapped question is answered from current records, without the AI.
-  await expect(messages.getByText("Each villa sleeps:")).toBeVisible();
+  await expect(messages.getByText("We are at:")).toBeVisible();
+  await expect(messages.getByRole("link", { name: "google.com/maps" })).toBeVisible();
   await page.getByRole("button", { name: /Restart chat/i }).click();
   // G22: a non-empty conversation asks before it is discarded.
   await page.getByRole("button", { name: "Start a new chat", exact: true }).click();
@@ -841,10 +842,9 @@ test("thai chat initializes with six question chips before regular chat", async 
   await expect(initialSuggestions).toHaveCSS("justify-content", "center");
   await expect(initialSuggestions.getByRole("button", { name: "เช็กวันที่ที่ต้องการได้ไหม?" })).toBeVisible();
   await expect(initialSuggestions.getByRole("button", { name: "พักทั้งหมดประมาณเท่าไหร่?" })).toBeVisible();
-  await expect(initialSuggestions.getByRole("button", { name: "แต่ละวิลล่าพักได้กี่คน?" })).toBeVisible();
-  await expect(
-    initialSuggestions.getByRole("button", { name: "ติดต่อเจ้าของที่พักได้ทางไหน?" }),
-  ).toBeVisible();
+  await expect(initialSuggestions.getByRole("button", { name: "เมนูนวดและราคา" })).toBeVisible();
+  await expect(initialSuggestions.getByRole("button", { name: "เวลาเช็กอินและเช็กเอาต์" })).toBeVisible();
+  await expect(initialSuggestions.getByRole("button", { name: "เดินทางไปอย่างไร" })).toBeVisible();
   const firstInitialChipBox = await initialSuggestions
     .getByRole("button", { name: "เช็กวันที่ที่ต้องการได้ไหม?" })
     .boundingBox();
@@ -852,15 +852,15 @@ test("thai chat initializes with six question chips before regular chat", async 
   expect(firstInitialChipBox!.height).toBeGreaterThanOrEqual(44);
 
   const initial = await initialChipTexts(page);
-  await initialSuggestions.getByRole("button", { name: "แต่ละวิลล่าพักได้กี่คน?" }).click();
-  await expect(messages.getByText("แต่ละวิลล่าพักได้กี่คน?")).toBeVisible();
+  await initialSuggestions.getByRole("button", { name: "เดินทางไปอย่างไร" }).click();
+  await expect(messages.getByText("เดินทางไปอย่างไร")).toBeVisible();
   await expectServerReplies(page, 1);
   await expect(messages.getByTestId("chat-suggestions").getByRole("button")).toHaveCount(2);
   await expect(
-    messages.getByRole("button", { name: "วิลล่าไหนเหมาะกับครอบครัวหรือกลุ่ม?" }),
+    messages.getByRole("button", { name: "ช่วยจัดรถรับจากสนามบินได้ไหม?" }),
   ).toBeVisible();
   await expectFreshFollowUpChips(page, initial);
-  await expect(chatFooter.getByRole("button", { name: "วิลล่าไหนเหมาะกับครอบครัวหรือกลุ่ม?" })).toHaveCount(0);
+  await expect(chatFooter.getByRole("button", { name: "ช่วยจัดรถรับจากสนามบินได้ไหม?" })).toHaveCount(0);
 });
 
 test("german chat suggestions float under assistant messages and update", async ({ page }) => {
@@ -878,9 +878,8 @@ test("german chat suggestions float under assistant messages and update", async 
   ).toHaveCount(0);
 
   const initial = await initialChipTexts(page);
-  await page.getByRole("button", { name: "Welche Vorteile habe ich bei Direktbuchung?" }).click();
-  // The direct-booking chip surfaces the booking card through its action hint, and its answer lists the perks
-  // from current villa records and Settings.
+  await page.getByRole("button", { name: "Was kostet mein Aufenthalt?" }).click();
+  // The price chip surfaces the booking card through its action hint.
   await expectServerReplies(page, 1);
   await expect(page.getByTestId("chat-booking-card")).toBeVisible();
   await expectFreshFollowUpChips(page, initial);
