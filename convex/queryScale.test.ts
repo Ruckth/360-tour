@@ -372,7 +372,7 @@ describe('booking search and guest lookup', () => {
 		await insertMany(t, 1000, () => [propertyId, '2029-01-01', '2029-01-02', 'cancelled']);
 
 		for (const query of ['66812345678', 'old.guest@example.com', 'conf-2026-old123', 'Old']) {
-			const results = await admin.query(api.bookings.admin.searchBookings, { query });
+			const { stays: results } = await admin.query(api.bookings.admin.searchBookings, { query });
 			expect(results.map((b) => b._id), query).toContain(old.bookingId);
 		}
 		// Typed differently from how it was stored: only the digits index can match it.
@@ -386,7 +386,7 @@ describe('booking search by part of a number', () => {
 		return await t.run((ctx) => insertFixture(ctx, 'bookings', { ...booking(propertyId, '2030-01-01', '2030-01-02'), ...fields }));
 	}
 	const found = async (admin: Awaited<ReturnType<typeof setup>>['admin'], query: string) =>
-		(await admin.query(api.bookings.admin.searchBookings, { query })).map((row) => row._id);
+		(await admin.query(api.bookings.admin.searchBookings, { query })).stays.map((row) => row._id);
 
 	it('finds a stay by the last digits or local number behind 1,000 newer ones', { timeout: 30_000 }, async () => {
 		const { t, admin, propertyId } = await setup();

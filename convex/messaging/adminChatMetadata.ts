@@ -92,7 +92,8 @@ export function contactSearchText(session: SearchableSession) {
 
 /** A search that is a phone number or part of one. Null when it holds anything else. */
 export function numberSearch(query: string) {
-	const text = asciiPhoneText(query).trim();
+	// A number copied from a phone's contacts can carry hidden marks.
+	const text = asciiPhoneText(query.replace(/\p{Cf}/gu, '')).trim();
 	const digits = text.replace(/\D/g, '');
 	if (!looksLikePhone(text) || digits.length < 2) return null;
 	// Every shape the same number is written in: 081…, 66 81…, +66 (0)81….
@@ -100,7 +101,8 @@ export function numberSearch(query: string) {
 }
 export type NumberSearch = NonNullable<ReturnType<typeof numberSearch>>;
 
-function holdsNumber(value: string | undefined, { digits, forms }: NumberSearch) {
+function holdsNumber(raw: string | undefined, { digits, forms }: NumberSearch) {
+	const value = raw?.replace(/\p{Cf}/gu, '');
 	if (!value) return false;
 	if (!looksLikePhone(value)) return value.includes(digits);
 	const stored = value.replace(/\D/g, '');
@@ -115,7 +117,7 @@ export function numberContactLine(session: SearchableSession, search: NumberSear
 
 export function messageHoldsNumber(content: string, { digits, forms }: NumberSearch) {
 	// Digits written apart ("081-234 4821") read as one number.
-	const joined = asciiPhoneText(content).replace(/(?<=\d)[\s().-]+(?=\d)/g, '');
+	const joined = asciiPhoneText(content.replace(/\p{Cf}/gu, '')).replace(/(?<=\d)[\s()./-]+(?=\d)/g, '');
 	return [digits, ...forms].some(form => joined.includes(form));
 }
 

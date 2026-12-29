@@ -70,6 +70,7 @@ import { sourceLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
 import {
   HOTEL_STATUSES,
+  OLDER_STAYS,
   balanceText,
   paidForPreview,
   displayDate,
@@ -820,8 +821,6 @@ export function MoveBookingDialog({
 }
 
 /** Finds a booking by guest name, phone, email or confirmation code and jumps the calendar to it. */
-/** Rows a search lists; the server sends one more when there are others. */
-const SEARCH_SHOWN = 20;
 
 export function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: AdminBooking) => void }) {
   const { goTo } = useEventCalendarNavigation();
@@ -835,7 +834,7 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
   const active = query.length >= 2 && text.trim() === query;
   const results = useQuery(api.bookings.admin.searchBookings, useForReach(active ? { query } : "skip"));
   const today = resortTodayIso();
-  const shown = results?.slice(0, SEARCH_SHOWN);
+  const shown = results?.stays;
   const upcoming = shown?.filter((row) => row.checkOut >= today).sort((a, b) => {
     if (a.checkIn <= today && b.checkIn <= today) return b.checkIn.localeCompare(a.checkIn);
     return a.checkIn.localeCompare(b.checkIn);
@@ -848,7 +847,7 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
         <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 min-w-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
           {results === undefined ? (
             <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Searching…</p>
-          ) : results.length === 0 ? (
+          ) : results.stays.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">No bookings found.</p>
           ) : (
             ([["Current or upcoming", upcoming], ["Past", past]] as const).map(([label, rows]) => rows?.length ? (
@@ -884,7 +883,8 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
               </section>
             ) : null)
           )}
-          {results && results.length > SEARCH_SHOWN ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Showing the first {SEARCH_SHOWN}. Type more to narrow it.</p> : null}
+          {results?.more ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Showing the first {results.stays.length}. Type more to narrow it.</p> : null}
+          {results?.older ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{OLDER_STAYS}</p> : null}
         </div>
       ) : null}
     </AdminCalendarSearch>

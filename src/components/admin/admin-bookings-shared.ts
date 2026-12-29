@@ -113,6 +113,9 @@ export const PAYMENT_ORIGIN_LABELS: Record<string, string> = {
 };
 
 /** Methods staff choose for a desk payment, and for a refund (Stripe = refunded in the Stripe dashboard). */
+/** Said under a stay search that could not read every old stay for a middle part. */
+export const OLDER_STAYS = "Older stays are found only by the start of a name or email, a code or a phone number.";
+
 export const DESK_PAYMENT_METHODS = ["cash", "promptpay", "card", "transfer", "other"] as const;
 export const REFUND_METHODS = ["cash", "promptpay", "card", "transfer", "stripe", "other"] as const;
 export type DeskPaymentMethod = (typeof DESK_PAYMENT_METHODS)[number];

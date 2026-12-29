@@ -152,6 +152,8 @@ export type AdminSession = {
 export type SessionListResult = {
   /** A search cut at its read limits: there may be more matches than these. */
   limited?: boolean;
+  /** Chats older than the newest ones were only searched by their words and numbers. */
+  older?: boolean;
   sessions: AdminSession[];
   continueCursor: string | null;
   nextCursor?: string | null;

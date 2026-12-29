@@ -229,8 +229,13 @@ export const searchCustomers = deskCustomerQuery({
 		const card: (customer: Doc<'customers'>) => ReturnType<typeof customerCard> & { contact?: ReturnType<typeof maskContact> } = masked ? maskedCustomerCard : customerCard;
 		const read = SEARCH_LIMIT + 1;
 		if (onlyToday(ctx.staff)) return (await findToday(ctx, ctx.staff, raw)).customers.slice(0, read).map(card);
-		const hits = await findCustomers(ctx, raw, false, { numItems: read, cursor: null });
-		return (await withoutErasing(ctx, hits.page, c => c._id)).filter(c => !c.mergedInto).slice(0, read).map(card);
+		const [hits, named] = await Promise.all([
+			findCustomers(ctx, raw, false, { numItems: read, cursor: null }),
+			// The name is always asked as well: a half-typed email or "Lee 2024" still finds the guest by name.
+			ctx.db.query('customers').withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).take(read)
+		]);
+		const found = [...new Map([...hits.page, ...named].map(c => [c._id, c])).values()];
+		return (await withoutErasing(ctx, found, c => c._id)).filter(c => !c.mergedInto).slice(0, read).map(card);
 	}
 });
 

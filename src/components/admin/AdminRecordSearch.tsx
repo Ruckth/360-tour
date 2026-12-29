@@ -15,6 +15,7 @@ import { canOpenResortDesk } from "./admin-access";
 import { useAdminNav, useStaffAccess } from "./staff-access";
 import { contactLabel, customerPath } from "./customers/customer-ui";
 import { TIER_LABEL } from "./customers/TierBadge";
+import { OLDER_STAYS } from "./admin-bookings-shared";
 import { matchingActions, readRecent, rememberRecord, useSearchActions, type RecentRecord } from "./search-shortcuts";
 import { canDraftMarketing, MarketingSearchActions, MarketingSearchResults } from "./share/MarketingSearchResults";
 import { StockSearchResults } from "./StockSearchResults";
@@ -178,7 +179,7 @@ function CustomerResults({ text, onOpen }: ResultProps) {
 function StayResults({ text, onOpen }: ResultProps) {
   const result = useQuery(api.bookings.admin.searchBookings, useForReach({ query: text }));
   if (result === undefined) return <SearchLoading label="stays" />;
-  const stayRows = result.slice(0, SHOWN);
+  const stayRows = result.stays.slice(0, SHOWN);
   return stayRows.length ? (
     <section aria-label="Stays" className="grid">
       <h3 className={headingClass}>Stays</h3>
@@ -189,7 +190,8 @@ function StayResults({ text, onOpen }: ResultProps) {
           <span className="shrink-0 text-xs text-sidebar-foreground/70">{staffDate(resortMidnight(stay.checkIn))}</span>
         </RecordLink>
       ))}
-      {result.length > SHOWN ? <p role="status" className="px-2 text-xs text-sidebar-foreground/70">More stays match. Type more to narrow them.</p> : null}
+      {result.more || result.stays.length > SHOWN ? <p role="status" className="px-2 text-xs text-sidebar-foreground/70">More stays match. Type more to narrow them.</p> : null}
+      {result.older ? <p role="status" className="px-2 text-xs text-sidebar-foreground/70">{OLDER_STAYS}</p> : null}
     </section>
   ) : null;
 }
@@ -211,6 +213,7 @@ function ChatResults({ text, onOpen }: ResultProps) {
           </RecordLink>
         );
       })}
+      {"older" in result && result.older ? <p role="status" className="px-2 text-xs text-sidebar-foreground/70">Older chats are found by whole words and phone numbers, not by parts of a word.</p> : null}
     </section>
   ) : null;
 }

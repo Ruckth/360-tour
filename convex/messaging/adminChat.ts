@@ -10,7 +10,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalMutation, eligibleChatAssignee, listChatAssignees, findStaffGrantByEmail, canAccessResortDesk, validStaffEmail, type QueryCtx } from '../auth/model';
 import { isChatSessionActive } from '../shared/chatPresence';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
-import { contactSearchText, getAdminChatMessageCount, getAdminChatSortAt, matchingLine, messageHoldsNumber, normalizeAdminSearchText, numberContactLine,
+import { buildAdminSearchText, contactSearchText, getAdminChatMessageCount, getAdminChatSortAt, matchingLine, messageHoldsNumber, normalizeAdminSearchText, numberContactLine,
 	numberSearch, type NumberSearch } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
@@ -433,7 +433,7 @@ async function searchSessions(
 ) {
 	const normalizedQuery = normalizeAdminSearchText(options.query);
 	if (!normalizedQuery) {
-		return { sessions: [], continueCursor: null, isDone: true, limited: false };
+		return { sessions: [], continueCursor: null, isDone: true, limited: false, older: false };
 	}
 
 	const number = numberSearch(options.query);
@@ -444,7 +444,9 @@ async function searchSessions(
 		scored.set(sessionId, Math.max(scored.get(sessionId) ?? 0, score));
 	};
 	// A number is answered by phone and contact fields alone, so it never brings up strangers.
-	const holds = (session: Doc<'conversations'>) => !number || numberContactLine(session, number) !== undefined;
+	// Digits a guest is called by count too ("Nok2538", "Room 204 guest").
+	const holds = (session: Doc<'conversations'>) => !number || numberContactLine(session, number) !== undefined
+		|| [session.visitorName, session.visitorUsername].some(value => value?.includes(number.digits));
 	for (const session of reads.indexed) bump(session._id, 90);
 	for (const session of reads.contacts) if (holds(session)) bump(session._id, 85);
 	const terms = number ? [number.digits, ...number.forms, number.digits.slice(-4)] : normalizedQuery.split(' ');
@@ -455,7 +457,9 @@ async function searchSessions(
 		if (!lines.has(message.sessionId)) lines.set(message.sessionId, matchingLine(message.content, terms));
 	}
 	for (const session of reads.newest) {
-		const score = number ? (holds(session) ? 70 : 0) : typoTolerantContactScore(normalizedQuery, contactSearchText(session));
+		// Any part of what a newest chat is saved with finds it too: page, referrer, time zone, language.
+		const score = number ? (holds(session) ? 70 : 0)
+			: Math.max(typoTolerantContactScore(normalizedQuery, contactSearchText(session)), buildAdminSearchText(session).includes(normalizedQuery) ? 70 : 0);
 		if (score > 0) bump(session._id, score);
 	}
 
@@ -493,7 +497,8 @@ async function searchSessions(
 		}),
 		continueCursor: isDone ? null : searchCursor(nextOffset),
 		isDone,
-		limited: reads.limited
+		limited: reads.limited,
+		older: reads.older
 	};
 }
 
@@ -535,7 +540,7 @@ async function searchCandidates(ctx: QueryCtx, query: string, normalizedQuery: s
 			.query('conversations')
 			.withIndex('by_adminSortAt')
 			.order('desc')
-			.take(FUZZY_SCAN_LIMIT),
+			.take(FUZZY_SCAN_LIMIT + 1),
 		Promise.all(digits.length >= 7 ? (number?.forms ?? []).map(byDigits) : []).then(rows => rows.flat()),
 		digits.length >= 4
 			? ctx.db.query('conversations').withIndex('by_visitorPhoneLast4', q => q.eq('visitorPhoneLast4', digits.slice(-4))).order('desc').take(endingLimit + 1)
@@ -545,7 +550,8 @@ async function searchCandidates(ctx: QueryCtx, query: string, normalizedQuery: s
 	return {
 		contacts: contacts.slice(0, SEARCH_SESSION_LIMIT),
 		messages: messages.slice(0, SEARCH_MESSAGE_LIMIT),
-		newest,
+		newest: newest.slice(0, FUZZY_SCAN_LIMIT),
+		older: newest.length > FUZZY_SCAN_LIMIT,
 		indexed: [...exact, ...ending.slice(0, endingLimit).filter(session => session.visitorPhoneDigits?.endsWith(digits))],
 		limited: contacts.length > SEARCH_SESSION_LIMIT || messages.length > SEARCH_MESSAGE_LIMIT || ending.length > endingLimit
 	};

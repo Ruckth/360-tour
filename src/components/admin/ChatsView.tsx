@@ -996,6 +996,7 @@ export function ChatsView() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
               {lastPage?.limited ? <p role="status" className="basis-full font-medium">Showing the first matches. Type more to narrow them.</p> : null}
+              {lastPage?.older ? <p role="status" className="basis-full">Older chats are found by whole words and phone numbers, not by parts of a word.</p> : null}
               <span>{loadingSessions ? "Loading chats…" : `${sessions.length} ${sessions.length === 1 ? "chat" : "chats"} loaded`}</span>
               {failedPage !== undefined ? (
                 <>

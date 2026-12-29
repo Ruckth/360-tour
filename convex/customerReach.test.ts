@@ -184,7 +184,7 @@ describe('hotel work of a manager with a list', () => {
   it('finds a stay by name and date, and shows phone, email and notes only with "book" and reach', async () => {
     const { t, person, stays } = await world();
     await t.run(async ctx => { for (const id of Object.values(stays)) await ctx.db.patch(id, { guestName: 'Guest Example', guestPhone: '080 111 2222', guestPhoneDigits: '0801112222', guestEmail: 'guest@example.com', guestEmailNormalized: 'guest@example.com', adminNotes: 'Late arrival' }); });
-    const find = async (client: Client, query: string) => (await client.query(api.bookings.admin.searchBookings, { query })).map(row => ({ id: row._id, name: row.guestName, from: row.checkIn, contact: /2222|guest@/.test(JSON.stringify(row)) }))
+    const find = async (client: Client, query: string) => (await client.query(api.bookings.admin.searchBookings, { query })).stays.map(row => ({ id: row._id, name: row.guestName, from: row.checkIn, contact: /2222|guest@/.test(JSON.stringify(row)) }))
       .sort((a, b) => a.from.localeCompare(b.from));
     const row = (id: Id<'bookings'>, from: string, contact: boolean) => ({ id, name: 'Guest Example', from, contact });
     const manager = (name: string, access?: CustomerPermission[]) => person(name, access, { role: 'manager' });
