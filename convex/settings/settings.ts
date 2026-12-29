@@ -9,8 +9,12 @@ import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
 import { aiOverview } from './aiProviders';
 import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { scheduleContactPagesInvalidation } from '../catalog/model';
 
 const text = v.optional(v.string());
+
+/** What every guest page's first view shows from these settings; its cached copies are cleared when this changes. */
+const publicContacts = (s: EffectiveSettings) => JSON.stringify([s.businessName, s.contactEmail, s.contactPhone, s.whatsapp, s.lineId, s.lineUrl, s.address, guestPolicyFrom(s).cancellationText]);
 
 export const get = adminQuery({
 	args: {},
@@ -128,7 +132,9 @@ export const update = staffMutation({
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
 		await bumpPolicyRevision(ctx, before);
-		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: admin.email, kind: 'updated', before: settingsSnapshot(before), after: settingsSnapshot(await getEffectiveSettings(ctx)),
+		const after = await getEffectiveSettings(ctx);
+		if (publicContacts(before) !== publicContacts(after)) await scheduleContactPagesInvalidation(ctx);
+		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: admin.email, kind: 'updated', before: settingsSnapshot(before), after: settingsSnapshot(after),
 		 ...(ai?.extraInstructions !== undefined && ai.extraInstructions !== before.ai.extraInstructions ? { reason: 'AI instructions changed; instruction text is excluded from history.' } : {}) });
 		return null;
 	}
@@ -227,6 +233,7 @@ export const restore = staffMutation({
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
 		await bumpPolicyRevision(ctx, current);
+		if (publicContacts(current) !== publicContacts(await getEffectiveSettings(ctx))) await scheduleContactPagesInvalidation(ctx);
 		await appendRecordHistory(ctx, {
 			entityType: 'settings',
 			entityId: 'default',

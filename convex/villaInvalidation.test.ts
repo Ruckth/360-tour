@@ -99,3 +99,25 @@ it('retries a service clearing call as itself', async () => {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(fetcher.mock.calls.map(([, options]) => options?.body)).toEqual(['{"services":true}', '{"services":true}']);
 });
+
+it('clears the guest pages at once and once more a minute later, only when the public contacts change', async () => {
+  const { t, admin } = await setup();
+  vi.stubEnv('START_VILLA_INVALIDATION_ORIGIN', origin);
+  vi.stubEnv('START_VILLA_INVALIDATION_SECRET', secret);
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetcher);
+  const calls = async () => {
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    return fetcher.mock.calls.splice(0).map(([, options]) => options?.body);
+  };
+  const business = { businessName: 'Resort', tagline: '', contactEmail: 'desk@resort.example', contactPhone: '000', whatsapp: '', lineId: '', lineUrl: '',
+    address: '', currency: 'THB', timezone: 'Asia/Bangkok', checkInTime: '14:00', checkOutTime: '11:00', cancellationPolicy: '' };
+  await admin.mutation(api.settings.settings.update, { business });
+  expect(await calls()).toEqual(['{"contacts":true}', '{"contacts":true}']);
+  // Nothing guests are shown in the first view changed.
+  await admin.mutation(api.settings.settings.update, { business: { ...business, tagline: 'Quiet bay' } });
+  await admin.mutation(api.settings.settings.update, { email: { fromName: 'Desk', ownerNotificationEmail: '', footer: '' } });
+  expect(await calls()).toEqual([]);
+  await admin.mutation(api.settings.settings.update, { business: { ...business, contactPhone: '111' } });
+  expect(await calls()).toHaveLength(2);
+});

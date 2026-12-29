@@ -3,9 +3,10 @@ const FIRST_WAIT_MS = 700;
 
 /**
  * A public read kept in this server process for the first HTML, so a page never waits for it twice: an
- * old copy answers while a new one is read behind it. `read` answers null when it failed.
+ * old copy answers while a new one is read behind it. With `waitWhenOld` the new one is waited for, and the
+ * old copy answers only if it can't be had in time. `read` answers null when it failed.
  */
-export function keptRead<T>(read: () => Promise<T | null>, freshMs = 60_000) {
+export function keptRead<T>(read: () => Promise<T | null>, freshMs = 60_000, waitWhenOld = false) {
   let saved: { at: number; value: T } | undefined;
   let reading: Promise<T | null> | undefined;
   const refresh = () =>
@@ -16,16 +17,19 @@ export function keptRead<T>(read: () => Promise<T | null>, freshMs = 60_000) {
       })
       .catch(() => null)
       .finally(() => { reading = undefined; }));
-  return async (): Promise<T | null> => {
-    if (saved) {
-      if (Date.now() - saved.at >= freshMs) void refresh();
-      return saved.value;
-    }
+  const inTime = async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([refresh(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), FIRST_WAIT_MS); })]);
     } finally {
       clearTimeout(timer);
     }
+  };
+  return async (): Promise<T | null> => {
+    if (!saved) return inTime();
+    if (Date.now() - saved.at < freshMs) return saved.value;
+    if (waitWhenOld) return (await inTime()) ?? saved.value;
+    void refresh();
+    return saved.value;
   };
 }

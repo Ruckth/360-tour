@@ -21,12 +21,12 @@ import { isServerFnRpcRequest } from "../guest/room-route";
 import { isSecretPath } from "../guest/secret-route";
 import {
   loadShellData,
+  markShellAnswer,
   shellRequestForPath,
   validateShellInput,
 } from "../guest/shell-data";
 import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
 import { documentLang, pathLocale } from "../request-locale";
-import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import cssUrl from "../start.css?url";
 
 // Its own chunk: guest pages never load it.
@@ -64,15 +64,15 @@ const loadShell = createServerFn({ method: "GET" })
         siteUrl: () => "",
       });
     }
-    const [content, { siteUrl }, { getCookie, getRequest, setResponseHeader }, contact] = await Promise.all([
+    const [content, { siteUrl }, { getCookie, getRequest, setResponseHeader }, { contact, current }] = await Promise.all([
       import("@/lib/i18n/server-content"),
       import("@/lib/site-url"),
       import("@tanstack/react-start/server"),
       import("@/lib/server/contact-facts").then((facts) => facts.getContactFacts()),
     ]);
     // Only sign-in pages read the visitor's cookie. In a document the page's own loader decides (shared-pages.ts).
-    // Without the contact details the answer is not kept.
-    if (!data.auth && contact && isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "settings");
+    // Without current contact details the answer is not kept.
+    markShellAnswer(data, current, isServerFnRpcRequest(getRequest()), setResponseHeader);
     return {
       ...loadShellData(data, {
         getCookie,
