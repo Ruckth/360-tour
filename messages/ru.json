@@ -18,7 +18,9 @@
     "book": "Забронировать",
     "language": "Язык",
     "services": "Услуги",
-    "account": "Мой аккаунт"
+    "account": "Мой аккаунт",
+    "copyAddress": "Скопировать адрес",
+    "addressCopied": "Адрес скопирован"
   },
   "Home": {
     "welcome": "Добро пожаловать",
@@ -36,8 +38,7 @@
     "readyTitle": "Готовы открыть для себя {resortName}?",
     "contactUs": "Связаться с нами",
     "viewVillas": "Смотреть виллы",
-    "openInMaps": "Открыть в Google Картах",
-    "showInteractiveMap": "Показать интерактивную карту"
+    "openInMaps": "Открыть в Google Картах"
   },
   "Experiences": {
     "eyebrow": "Впечатления",

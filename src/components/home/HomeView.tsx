@@ -213,8 +213,8 @@ export function HomeView({
             <LocationMapPreview
               resortName={resort.name}
               address={contact.address}
+              mapsUrl={contact.mapsUrl}
               openInMapsLabel={t("openInMaps")}
-              showInteractiveMapLabel={t("showInteractiveMap")}
             />
           </div>
         </div>

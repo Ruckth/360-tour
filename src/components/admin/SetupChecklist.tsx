@@ -94,6 +94,14 @@ function useSetupChecklist(): { items: Item[]; loading: boolean } {
       linkLabel: "Guest payments",
     },
     {
+      id: "map",
+      label: "Google Maps link saved",
+      done: facts.mapsLink,
+      detail: "Guests see your address to copy, with no map, until you add your place’s link.",
+      href: "/admin/settings",
+      linkLabel: "Business",
+    },
+    {
       id: "reviews",
       label: "Google reviews link saved",
       done: facts.reviewsLink,

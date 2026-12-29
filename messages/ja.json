@@ -18,7 +18,9 @@
     "book": "予約",
     "language": "言語",
     "services": "サービス",
-    "account": "マイアカウント"
+    "account": "マイアカウント",
+    "copyAddress": "住所をコピー",
+    "addressCopied": "住所をコピーしました"
   },
   "Home": {
     "welcome": "ようこそ",
@@ -36,8 +38,7 @@
     "readyTitle": "{resortName} を体験する準備はできましたか？",
     "contactUs": "お問い合わせ",
     "viewVillas": "ヴィラを見る",
-    "openInMaps": "Google マップで開く",
-    "showInteractiveMap": "インタラクティブ地図を表示"
+    "openInMaps": "Google マップで開く"
   },
   "Experiences": {
     "eyebrow": "体験",

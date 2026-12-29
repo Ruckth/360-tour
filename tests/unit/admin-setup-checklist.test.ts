@@ -15,7 +15,7 @@ import { hotelPanel } from "@/components/admin/admin-routes";
 const allDone = {
   profileSaved: true, villaReady: true, aiProblem: null, email: true, stripe: true, messagingImageSecret: true, icalSynced: true,
   channelsReplied: { line: true, facebook: true, instagram: true, whatsapp: true },
-  ownCancellationPolicy: true, reviewsLink: true, paymentMethods: ["card"],
+  ownCancellationPolicy: true, reviewsLink: true, mapsLink: true, paymentMethods: ["card"],
 };
 
 let root: Root;
@@ -43,7 +43,7 @@ describe("setup checklist", () => {
     expect(rows[0]).toContain("An OTA calendar synced");
     const completed = host.querySelector<HTMLDetailsElement>('[data-testid="setup-checklist-completed"]')!;
     expect(completed.open).toBe(false);
-    expect(completed.querySelector("summary")?.textContent).toBe("Completed (14)");
+    expect(completed.querySelector("summary")?.textContent).toBe("Completed (15)");
     // Diagnostics in completed rows stay reachable inside the fold-out.
     expect(completed.textContent).toContain("Send test email");
   });
@@ -68,7 +68,7 @@ describe("setup checklist", () => {
   it("lists every step once setup is complete, with no Completed fold-out", async () => {
     facts.value = allDone;
     await render();
-    expect(visibleRows()).toHaveLength(15);
+    expect(visibleRows()).toHaveLength(16);
     expect(host.querySelector('[data-testid="setup-checklist-completed"]')).toBeNull();
   });
 });

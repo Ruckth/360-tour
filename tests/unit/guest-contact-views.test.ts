@@ -19,11 +19,27 @@ vi.mock("@/components/booking/BookingDatePicker", () => ({ BookingRangePicker: (
 import { ResortContactProvider } from "@/components/global/ResortContact";
 import { PayHelpLinks } from "@/components/pay/PayResult";
 import { HomeView } from "@/components/home/HomeView";
+import { TripStayCard } from "@/components/trip/TripStayCard";
+import { StayPass } from "@/components/booking/StayPass";
 
 const settings = {
   contactEmail: "stay@example.com", contactPhone: "+66 00 000 1111", whatsapp: "+66000001111",
-  lineId: "@sample", lineUrl: "https://example.com/line", address: "1 Sample Road, Sample Bay",
+  lineId: "@sample", lineUrl: "https://example.com/line", address: "1 Sample Road, Sample Bay", mapsUrl: "",
 };
+const MAPS = "https://maps.app.goo.gl/AbC123";
+const stay = {
+  propertyName: "Garden Villa", checkIn: "2027-01-10", checkOut: "2027-01-12", checkInLocal: "14:00", checkOutLocal: "11:00",
+  nights: 2, guests: 2, reference: "CONF-1", stage: "before", amountPaid: 0, currency: "THB", receipts: [], awaitingPayment: false,
+  money: { total: null, paid: 0, refunded: 0, net: 0, owed: 0, refundPending: 0, currency: "THB" },
+};
+/** Home's map card, My trip's stay card and the success page's stay pass. */
+const directions = () => [
+  createElement(HomeView, { locale: "en", messages: en, villas: [] }),
+  createElement(TripStayCard, { view: stay } as unknown as ComponentProps<typeof TripStayCard>),
+  createElement(StayPass, { booking: stay, checks: { done: 3, total: 3 }, slideIn: false, onSlideIn: () => {} } as unknown as ComponentProps<typeof StayPass>),
+];
+const mapLinks = () => links().filter((href) => /google\.|goo\.gl/.test(href ?? ""));
+const button = (name: string) => [...document.querySelectorAll("button")].find((candidate) => candidate.textContent === name);
 
 let root: Root;
 const links = () => [...document.querySelectorAll("a")].map((link) => link.getAttribute("href"));
@@ -59,14 +75,29 @@ describe("contact details on guest pages", () => {
     expect(links()).toContain("mailto:stay@example.com");
   });
 
-  it("sends the home map, its directions and the enquiry email where Settings says", async () => {
+  it("shows the home map card and the enquiry email as Settings says", async () => {
     await show(createElement(HomeView, { locale: "en", messages: en, villas: [] }));
     const section = document.querySelector('[data-testid="location-card"]')!;
     expect(section.textContent).toContain("1 Sample Road, Sample Bay");
-    expect(document.querySelector('[data-testid="location-directions-link"]')!.getAttribute("href"))
-      .toBe("https://www.google.com/maps/search/?api=1&query=1%20Sample%20Road%2C%20Sample%20Bay");
     expect(links().some((href) => href?.startsWith("mailto:stay@example.com?"))).toBe(true);
     // Nothing on the page claims the tiles come with the villa.
     expect(document.body.textContent).not.toContain("included with every villa");
+  });
+
+  it.each([0, 1, 2])("opens the Google Maps link from Settings for directions (screen %i)", async (screen) => {
+    await show(directions()[screen], { ...settings, mapsUrl: MAPS });
+    expect(mapLinks()).toEqual([MAPS]);
+    expect(button("Copy address")).toBeUndefined();
+  });
+
+  it.each([0, 1, 2])("links no map without one, and gives the address to copy instead (screen %i)", async (screen) => {
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await show(directions()[screen]);
+    expect(mapLinks()).toEqual([]);
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(document.body.textContent).toContain("1 Sample Road, Sample Bay");
+    await act(async () => button("Copy address")!.click());
+    expect(writeText).toHaveBeenCalledWith("1 Sample Road, Sample Bay");
+    expect(button("Address copied")).toBeDefined();
   });
 });

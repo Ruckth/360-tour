@@ -15,8 +15,8 @@ const kept = keptRead<{ contact: ContactFacts; at: number }>(async () => {
     readConvex((client) => client.query(api.settings.guestPayments.publicSwitches, {})),
   ]);
   if (!profile) return null;
-  const { businessName, contactEmail, contactPhone, whatsapp, lineId, lineUrl, address } = profile;
-  return { at: Date.now(), contact: { businessName, contactEmail, contactPhone, whatsapp, lineId, lineUrl, address,
+  const { businessName, contactEmail, contactPhone, whatsapp, lineId, lineUrl, address, mapsUrl } = profile;
+  return { at: Date.now(), contact: { businessName, contactEmail, contactPhone, whatsapp, lineId, lineUrl, address, mapsUrl,
     cancellationText: profile.guestPolicy.cancellationText, paymentMethods: switches?.paymentMethods ?? [] } };
 }, FRESH_MS, true);
 

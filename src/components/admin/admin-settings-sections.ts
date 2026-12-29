@@ -65,6 +65,7 @@ export const SECTIONS: Record<
       { name: "lineId", label: "LINE ID", placeholder: "@yourline" },
       { name: "lineUrl", label: "LINE URL", type: "url", placeholder: "https://line.me/R/ti/p/@yourline", wide: true },
       { name: "address", label: "Address", wide: true },
+      { name: "mapsUrl", label: "Google Maps link", type: "url", wide: true, placeholder: "https://maps.app.goo.gl/…", hint: "In Google Maps, open your place › Share › Copy link. Guests get directions only with this link." },
       { name: "currency", label: "Currency", placeholder: "THB", required: true },
       { name: "timezone", label: "Time zone", placeholder: "Asia/Bangkok", required: true },
       { name: "checkInTime", label: "Check-in time", type: "time", required: true },

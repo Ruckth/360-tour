@@ -18,7 +18,9 @@
     "book": "จอง",
     "language": "ภาษา",
     "services": "บริการ",
-    "account": "บัญชีของฉัน"
+    "account": "บัญชีของฉัน",
+    "copyAddress": "คัดลอกที่อยู่",
+    "addressCopied": "คัดลอกที่อยู่แล้ว"
   },
   "Home": {
     "welcome": "ยินดีต้อนรับ",
@@ -36,8 +38,7 @@
     "readyTitle": "พร้อมสัมผัส {resortName} แล้วหรือยัง?",
     "contactUs": "ติดต่อเรา",
     "viewVillas": "ดูวิลล่า",
-    "openInMaps": "เปิดใน Google Maps",
-    "showInteractiveMap": "แสดงแผนที่แบบโต้ตอบ"
+    "openInMaps": "เปิดใน Google Maps"
   },
   "Experiences": {
     "eyebrow": "ประสบการณ์",

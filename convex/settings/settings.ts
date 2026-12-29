@@ -15,7 +15,7 @@ import { realPictures } from '../shared/pictures';
 const text = v.optional(v.string());
 
 /** What every guest page's first view shows from these settings; its cached copies are cleared when this changes. */
-const publicContacts = (s: EffectiveSettings) => JSON.stringify([s.businessName, s.contactEmail, s.contactPhone, s.whatsapp, s.lineId, s.lineUrl, s.address, guestPolicyFrom(s).cancellationText]);
+const publicContacts = (s: EffectiveSettings) => JSON.stringify([s.businessName, s.contactEmail, s.contactPhone, s.whatsapp, s.lineId, s.lineUrl, s.address, s.mapsUrl, guestPolicyFrom(s).cancellationText]);
 
 export const get = adminQuery({
 	args: {},
@@ -61,6 +61,7 @@ export const publicProfile = publicQuery({
 			lineId: s.lineId,
 			lineUrl: s.lineUrl,
 			address: s.address,
+			mapsUrl: s.mapsUrl,
 			currency: s.currency,
 			timezone: s.timezone,
 			checkInTime: s.checkInTime,
@@ -91,6 +92,7 @@ export const update = staffMutation({
 				lineId: text,
 				lineUrl: text,
 				address: text,
+				mapsUrl: text,
 				currency: text,
 				timezone: text,
 				checkInTime: text,
@@ -162,6 +164,8 @@ export const restore = staffMutation({
 		const source = saved as Record<string, unknown>;
 		const business: Record<string, string> = {};
 		for (const field of BUSINESS_FIELDS) {
+			// Snapshots from before the map link keep the current one.
+			if (field === 'mapsUrl' && source[field] === undefined) continue;
 			if (typeof source[field] !== 'string') refuse('refused', 'Incomplete settings snapshot');
 			business[field] = source[field];
 		}
@@ -402,6 +406,7 @@ export const setupChecklist = adminQuery({
 			profileSaved: row !== null,
 			ownCancellationPolicy: hasOwnCancellationPolicy(mergeSiteSettings(row).cancellationPolicy),
 			reviewsLink: Boolean(row?.googleReviews?.readUrl),
+			mapsLink: Boolean(row?.mapsUrl),
 			channelsReplied,
       channelConfig: Object.fromEntries((['line','facebook','instagram','whatsapp'] as const).map(channel => {
         const prefix = channel.toUpperCase();

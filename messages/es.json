@@ -18,7 +18,9 @@
     "book": "Reservar",
     "language": "Idioma",
     "services": "Servicios",
-    "account": "Mi cuenta"
+    "account": "Mi cuenta",
+    "copyAddress": "Copiar dirección",
+    "addressCopied": "Dirección copiada"
   },
   "Home": {
     "welcome": "Bienvenido",
@@ -36,8 +38,7 @@
     "readyTitle": "¿Listo para vivir {resortName}?",
     "contactUs": "Contáctenos",
     "viewVillas": "Ver villas",
-    "openInMaps": "Abrir en Google Maps",
-    "showInteractiveMap": "Mostrar mapa interactivo"
+    "openInMaps": "Abrir en Google Maps"
   },
   "Experiences": {
     "eyebrow": "Experiencias",

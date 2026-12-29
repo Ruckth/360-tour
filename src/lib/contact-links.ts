@@ -63,13 +63,3 @@ export function buildContactEmailDraftHref(value?: string) {
   const [local, domain] = email.split("@");
   return `mailto:${encodeURIComponent(local)}@${domain}`;
 }
-
-/** Google Maps searching for this text. The app holds no trustworthy map point, only the address. */
-export function mapsSearchHref(address: string) {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
-}
-
-/** The same search as a map that can be shown inside a page. */
-export function mapsEmbedSrc(address: string) {
-  return `https://www.google.com/maps?q=${encodeURIComponent(address)}&output=embed`;
-}

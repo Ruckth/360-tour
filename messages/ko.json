@@ -18,7 +18,9 @@
     "book": "예약",
     "language": "언어",
     "services": "서비스",
-    "account": "내 계정"
+    "account": "내 계정",
+    "copyAddress": "주소 복사",
+    "addressCopied": "주소가 복사되었습니다"
   },
   "Home": {
     "welcome": "환영합니다",
@@ -36,8 +38,7 @@
     "readyTitle": "{resortName} 을 경험할 준비가 되셨나요?",
     "contactUs": "문의하기",
     "viewVillas": "빌라 보기",
-    "openInMaps": "Google 지도에서 열기",
-    "showInteractiveMap": "대화형 지도 보기"
+    "openInMaps": "Google 지도에서 열기"
   },
   "Experiences": {
     "eyebrow": "경험",

@@ -183,37 +183,20 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     expect(container.querySelector("aside")?.textContent).toContain(direct);
   });
 
-  it("G10: LocationMapPreview shows the address on a plain card, with no stock photo and no map point from the code", async () => {
+  it("G10: LocationMapPreview shows the address on a plain card, with no stock photo, no map and no search link", async () => {
     const container = await renderIntl(
       React.createElement(LocationMapPreview, {
         resortName: "Auralis Cove Retreat",
         address: "88/8 Moo 3, Bophut",
+        mapsUrl: "",
         openInMapsLabel: "Open in Google Maps",
-        showInteractiveMapLabel: "Show interactive map",
       }),
     );
     expect(container.querySelector("iframe")).toBeNull();
-    const directions = container.querySelector<HTMLAnchorElement>('[data-testid="location-directions-link"]')!;
-    expect(directions.getAttribute("href")).toBe("https://www.google.com/maps/search/?api=1&query=88%2F8%20Moo%203%2C%20Bophut");
     expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
     expect(container.querySelector('[data-testid="location-card"]')?.textContent).toContain("88/8 Moo 3, Bophut");
-    expect(directions.getAttribute("target")).toBe("_blank");
-
-    // The opt-in map stays offline here: happy-dom would otherwise fetch the Google Maps embed.
-    const { settings } = (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM;
-    const loading = settings.disableIframePageLoading;
-    settings.disableIframePageLoading = true;
-    // happy-dom reports each refused frame load on the Node console it was created with.
-    const blocked = vi.spyOn((await import("node:console")).default, "error").mockImplementation(() => {});
-    try {
-      const showMapBtn = container.querySelector("button")!;
-      await act(async () => showMapBtn.click());
-      expect(container.querySelector("iframe")?.getAttribute("src")).toBe("https://www.google.com/maps?q=88%2F8%20Moo%203%2C%20Bophut&output=embed");
-      expect(String(blocked.mock.calls[0]?.[0])).toContain("Iframe page loading is disabled");
-    } finally {
-      settings.disableIframePageLoading = loading;
-      blocked.mockRestore();
-    }
+    expect(container.querySelector("button")?.textContent).toBe("Copy address");
   });
 
   it("G11 & G12: RoomDetailClient supports direct thumbnail selection, counter, boundary state, and non-duplicated mobile tour CTA", async () => {

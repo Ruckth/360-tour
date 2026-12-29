@@ -18,7 +18,9 @@
     "book": "Book",
     "language": "Language",
     "services": "Services",
-    "account": "My account"
+    "account": "My account",
+    "copyAddress": "Copy address",
+    "addressCopied": "Address copied"
   },
   "Home": {
     "welcome": "Welcome",
@@ -36,8 +38,7 @@
     "readyTitle": "Ready to Experience {resortName}?",
     "contactUs": "Contact Us",
     "viewVillas": "View Villas",
-    "openInMaps": "Open in Google Maps",
-    "showInteractiveMap": "Show interactive map"
+    "openInMaps": "Open in Google Maps"
   },
   "Experiences": {
     "eyebrow": "Experiences",

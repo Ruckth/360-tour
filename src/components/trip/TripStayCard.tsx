@@ -1,7 +1,7 @@
-import { CalendarPlus, MapPin } from "lucide-react";
+import { CalendarPlus, Copy, MapPin } from "lucide-react";
 import { useResortContact } from "@/components/global/ResortContact";
 import { Button } from "@/components/ui/button";
-import { mapsSearchHref } from "@/lib/contact-links";
+import { useCopyAddress } from "@/components/global/use-copy-address";
 import { downloadStayCalendar } from "@/lib/stay-actions";
 import { formatDate, formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
@@ -15,7 +15,8 @@ export function TripStayCard({ view }: { view: TripStay }) {
   const t = useTranslations("Trip");
   const stayT = useTranslations("Stay");
   const locale = useLocale();
-  const { address } = useResortContact();
+  const { address, mapsUrl } = useResortContact();
+  const copy = useCopyAddress(address);
   const upcoming = view.stage === "before" || view.stage === "during";
 
   return (
@@ -41,11 +42,18 @@ export function TripStayCard({ view }: { view: TripStay }) {
         <p className="mt-2 text-xs text-muted-foreground">{stayT("resortTime")}</p>
       </div>
       {view.reference ? <p className="mt-3 text-xs text-muted-foreground">{stayT("reference", { reference: view.reference })}</p> : null}
+      {upcoming && !mapsUrl ? <p className="mt-3 text-sm text-muted-foreground">{address}</p> : null}
       {upcoming ? (
         <div className="mt-4 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-          <Button asChild variant="outline" className="min-h-11">
-            <a href={mapsSearchHref(address)} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden className="size-4" />{stayT("directions")}</a>
-          </Button>
+          {mapsUrl ? (
+            <Button asChild variant="outline" className="min-h-11">
+              <a href={mapsUrl} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden className="size-4" />{stayT("directions")}</a>
+            </Button>
+          ) : (
+            <Button type="button" variant="outline" className="min-h-11 h-auto whitespace-normal" onClick={copy.copy}>
+              <Copy aria-hidden className="size-4" /><span aria-live="polite">{copy.label}</span>
+            </Button>
+          )}
           <Button type="button" variant="outline" className="min-h-11" onClick={() => downloadStayCalendar(view, stayT, address)}>
             <CalendarPlus aria-hidden className="size-4" />{stayT("addToCalendar")}
           </Button>

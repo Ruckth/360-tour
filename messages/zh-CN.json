@@ -18,7 +18,9 @@
     "book": "预订",
     "language": "语言",
     "services": "服务",
-    "account": "我的账户"
+    "account": "我的账户",
+    "copyAddress": "复制地址",
+    "addressCopied": "地址已复制"
   },
   "Home": {
     "welcome": "欢迎",
@@ -36,8 +38,7 @@
     "readyTitle": "准备体验 {resortName} 吗？",
     "contactUs": "联系我们",
     "viewVillas": "查看别墅",
-    "openInMaps": "在 Google 地图中打开",
-    "showInteractiveMap": "显示交互式地图"
+    "openInMaps": "在 Google 地图中打开"
   },
   "Experiences": {
     "eyebrow": "体验",

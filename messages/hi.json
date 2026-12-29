@@ -18,7 +18,9 @@
     "book": "बुक करें",
     "language": "भाषा",
     "services": "सेवाएँ",
-    "account": "मेरा खाता"
+    "account": "मेरा खाता",
+    "copyAddress": "पता कॉपी करें",
+    "addressCopied": "पता कॉपी हो गया"
   },
   "Home": {
     "welcome": "स्वागत है",
@@ -36,8 +38,7 @@
     "readyTitle": "{resortName} का अनुभव करने के लिए तैयार हैं?",
     "contactUs": "संपर्क करें",
     "viewVillas": "विला देखें",
-    "openInMaps": "Google मैप्स में खोलें",
-    "showInteractiveMap": "इंटरैक्टिव मानचित्र दिखाएँ"
+    "openInMaps": "Google मैप्स में खोलें"
   },
   "Experiences": {
     "eyebrow": "अनुभव",

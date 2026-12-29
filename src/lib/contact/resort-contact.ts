@@ -9,6 +9,8 @@ export type ContactSettings = {
   lineId: string;
   lineUrl: string;
   address: string;
+  /** The place on Google Maps; empty until staff add it. */
+  mapsUrl?: string;
 };
 
 /** How a guest reaches the resort. */
@@ -20,6 +22,8 @@ export type ResortContact = {
   lineUrl: string;
   lineQrImage: string | undefined;
   address: string;
+  /** Empty when Settings holds none: then there is no map to link to. */
+  mapsUrl: string;
 };
 
 /** LINE's QR code for an official account id ("@name"); none for any other kind of id. */
@@ -40,5 +44,6 @@ export function resortContactFrom(settings: ContactSettings | null | undefined):
     lineUrl: ownLine ? own(settings?.lineUrl) ?? buildLineHref({ lineId }) : resort.lineUrl,
     lineQrImage: lineQr(lineId),
     address: own(settings?.address) ?? resort.address,
+    mapsUrl: own(settings?.mapsUrl) ?? "",
   };
 }
