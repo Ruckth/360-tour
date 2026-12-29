@@ -23,7 +23,7 @@ const terms = termsOf(settings);
 type Snapshot = NonNullable<Doc<"orderLines">["saleSnapshot"]>;
 const allocation = (paidShare: number) => ({ paidShare, vatBase: paidShare, returnedAmount: 0, returnedUnits: 0, tenderCells: [{ kind: "external" as const, amount: paidShare }] });
 
-async function seedGold(ctx: MutationCtx, createdBy: string) {
+async function seedGold(ctx: MutationCtx, createdBy: string, tenders: { method: "card" | "cash"; amount: number }[] = [{ method: "card", amount: 690000 }]) {
   const now = Date.now();
   const orderId = await ctx.db.insert("orders", {
     orderNumber: 1042, receiptNumber: 2042, currency: "THB", status: "paid", itemCount: 1, hasItems: true,
@@ -72,7 +72,7 @@ async function seedGold(ctx: MutationCtx, createdBy: string) {
   await ctx.db.patch(lineId, {
     saleSnapshot: { label: "Gold Wellness", settingsRevision: settings.revision, terms, ...allocation(690000), contents, chosenVariants: [], goodwillDiscounts: [] },
   });
-  await ctx.db.insert("orderPayments", { orderId, method: "card", amount: 690000, idempotencyKey: "pay:gold", createdAt: now, createdBy });
+  for (const { method, amount } of tenders) await ctx.db.insert("orderPayments", { orderId, method, amount, idempotencyKey: `pay:gold:${method}`, createdAt: now, createdBy });
   return orderId;
 }
 
@@ -159,7 +159,7 @@ async function seedVisitVariant(ctx: MutationCtx, variant: ReturnsVariant, creat
 const CONVEX_MODULES = import.meta.glob("../../convex/**/*.ts");
 
 /** One isolated database per fixture session; every call names who makes it (two screens, one database). */
-export async function createFixtureBackend(options: { variant?: ReturnsVariant } = {}) {
+export async function createFixtureBackend(options: { variant?: ReturnsVariant | "split" } = {}) {
   const t = convexTest(schema, CONVEX_MODULES);
   const identity = (who: HarnessRole) => ({ email: EMAILS[who], emailVerified: true, tokenIdentifier: `https://test.clerk.dev|${EMAILS[who]}` });
   const orderId = await t.run(async (ctx) => {
@@ -168,6 +168,8 @@ export async function createFixtureBackend(options: { variant?: ReturnsVariant }
       await ctx.db.insert("staffGrants", { branchIds: [await seedTestBranch(ctx)], role: who, email: EMAILS[who], tokenIdentifier: identity(who).tokenIdentifier, revision: 1, createdAt: now, updatedAt: now, updatedByEmail: "system:seed" });
     }
     const createdBy = identity("cashier").tokenIdentifier;
+    // The same package, paid part cash and part card.
+    if (options.variant === "split") return await seedGold(ctx, createdBy, [{ method: "cash", amount: 300000 }, { method: "card", amount: 390000 }]);
     return options.variant ? await seedVisitVariant(ctx, options.variant, createdBy) : await seedGold(ctx, createdBy);
   });
   const as = (who: HarnessRole) => t.withIdentity(identity(who));

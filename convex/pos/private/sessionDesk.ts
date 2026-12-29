@@ -54,6 +54,14 @@ export async function packageName(ctx: QueryCtx, grant: Grant) {
   return (await readOrderProjection(ctx, () => ctx.db.get(grant.packageVersionId)))?.name ?? 'Package';
 }
 
+/** The package session that paid for a visit, and the receipt it is given back on. Null when none did. */
+export async function visitSession(ctx: QueryCtx, visit: Pick<Visit, 'coverage'>) {
+  if (!visit.coverage) return null;
+  const [grant, use] = await Promise.all([ctx.db.get(visit.coverage.grantId), ctx.db.get(visit.coverage.useId)]);
+  const line = use?.lineId ? await ctx.db.get(use.lineId) : null;
+  return grant && { packageName: await packageName(ctx, grant), total: grant.total, left: sessionsLeft(grant), orderId: line?.orderId ?? null };
+}
+
 /** Packages of one guest looked at for a visit; the soonest to end first, as many as a customer page shows. */
 const GRANTS = 50;
 /** An ended package is still named for this long, so staff see why it isn't offered. A paused one hasn't ended, however long ago its old last day was. */

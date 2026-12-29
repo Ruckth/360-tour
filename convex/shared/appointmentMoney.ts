@@ -34,3 +34,9 @@ export function appointmentMoney(a: Doc<'appointments'>) {
     pendingFinalPrice: false,
   };
 }
+
+/** The most a no-show or late cancellation fee can be: the deposit kept counts towards it. `most` is null for a visit without a price. */
+export function feeCap(a: Pick<Doc<'appointments'>, 'price'> & { amountPaid?: number; amountRefunded?: number }) {
+  const deposit = Math.max(0, roundMoney((a.amountPaid ?? 0) - (a.amountRefunded ?? 0)));
+  return { deposit, most: a.price > 0 ? Math.max(0, roundMoney(a.price - deposit)) : null };
+}

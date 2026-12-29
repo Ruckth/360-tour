@@ -143,7 +143,7 @@ if (scenario) {
       // Done: the visit has a price to pay now. No-show: nothing.
       "services/commands/updateAppointmentStatus:updateAppointmentStatus": ({ appointmentId, status }: { appointmentId: string; status: string }) =>
         change({ unmarked: stay.unmarked.filter((visit) => visit._id !== appointmentId), ...(status === "completed" ? { spaDue: stay.spaDue + 90000 } : {}) }),
-      "bookings/commands/updateBooking:recordStayStatus": ({ status }: { status: string }) => change({ stayStatus: status }),
+      "bookings/commands/updateBooking:recordStayStatus": ({ status }: { status: string }) => change({ stayStatus: status === "not_checked_in" ? undefined : status }),
     },
   });
 }

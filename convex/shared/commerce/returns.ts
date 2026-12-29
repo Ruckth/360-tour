@@ -146,6 +146,36 @@ export function assertExternalCorrection(
   if (external !== frozenExternal) throw new ConvexError('Corrected external payments must match the frozen external amount');
 }
 
+/**
+ * A refund goes back the way it was paid. What each method took, less what already went back that way, biggest
+ * first; money that went back another way than it came comes off the biggest left. `returned` may be incomplete:
+ * `refunded` is the whole sum.
+ */
+export function splitExternalRefund(amount: number, tenders: readonly ExternalTender[], returned: readonly { method: string; amount: number }[], refunded: number): ExternalTender[] {
+  const left = new Map<TenderMethod, number>(), known = new Map<string, TenderMethod>(tenders.map(({ method }) => [method, method]));
+  for (const { method, amount } of tenders) left.set(method, (left.get(method) ?? 0) + amount);
+  const biggest = () => [...left].map(([method, amount]) => ({ method, amount })).sort((a, b) => b.amount - a.amount);
+  let elsewhere = refunded;
+  for (const { method: way, amount } of returned) {
+    const method = known.get(way);
+    if (!method) continue;
+    const taken = Math.min(left.get(method)!, amount, elsewhere);
+    left.set(method, left.get(method)! - taken);
+    elsewhere -= taken;
+  }
+  for (const { method, amount } of biggest()) {
+    const taken = Math.min(amount, elsewhere);
+    left.set(method, amount - taken);
+    elsewhere -= taken;
+  }
+  let remaining = amount;
+  return biggest().flatMap(({ method, amount }) => {
+    const back = Math.min(amount, remaining);
+    remaining -= back;
+    return back > 0 ? [{ method, amount: back }] : [];
+  });
+}
+
 /** Apply the refund increment across receipt-level balances. Keep the frozen sale cells for reporting. */
 export function routeReceiptRefund(input: {
   amount: number;
@@ -197,6 +227,7 @@ export function routeReceiptRefund(input: {
   });
   return {
     voucherCredits: credits,
+    /** The whole sum, under the method that took most; splitExternalRefund says how it goes back. */
     external: remaining > 0 && primary ? { method: primary[0], amount: remaining } : null,
     goodwillCredits,
   };

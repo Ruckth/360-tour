@@ -790,6 +790,7 @@ export const posTables = {
     consent: v.optional(v.string()),
     consentFrom: v.optional(v.array(v.id('customers'))),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
+    .index('by_status', ['status'])
     .index('by_completedAt', ['completedAt'])
     .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips']),
 

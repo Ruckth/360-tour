@@ -31,10 +31,14 @@ export function assertNoSessionPaid(lines: readonly Pick<Doc<'orderLines'>, 'cov
 /** The one commerce-receipt predicate the receipt, refunds, corrections and approvals share. */
 export const hasCommerceReceipt = readCommerceReceiptStatus;
 
+/** Whether money on this receipt goes back only through Return items. */
+export const usesReturnItems = async (ctx: ReadCtx, order: Doc<'orders'>) =>
+  await readCommerceReceiptStatus(ctx, order, await readOrderProjection(ctx, () => orderLines(ctx, order._id)));
+
 /** Today's money writers on a receipt: refused while a return is open, and on commerce receipts (v27 Returns). */
 export async function assertExistingMoneyFlow(ctx: ReadCtx, order: Doc<'orders'>) {
   await assertNoOpenReturn(ctx, order);
-  if (await readCommerceReceiptStatus(ctx, order, await readOrderProjection(ctx, () => orderLines(ctx, order._id)))) {
+  if (await usesReturnItems(ctx, order)) {
     throw new ConvexError({
       code: 'USE_RETURN_ITEMS', message: 'Use Return items on this receipt.', orderId: order._id,
     });

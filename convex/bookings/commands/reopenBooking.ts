@@ -56,6 +56,7 @@ export const reopenBooking = adminMutation({
 			cancelledAt: undefined,
 			cancelledBy: undefined,
 			cancelReason: undefined,
+			noShow: undefined,
 			cancellationException: undefined,
 			cancellationEmailQueuedAt: undefined,
 			confirmationCode: booking.confirmationCode ?? demoCode('CONF', booking._id as string),

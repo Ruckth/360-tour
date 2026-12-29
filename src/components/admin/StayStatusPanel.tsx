@@ -17,9 +17,9 @@ import { DisabledReason } from "./DisabledReason";
 import { ReasonField } from "@/components/ui/reason-field";
 import { useStayCheckout } from "./stay-spa";
 
-type Status = "checked_in" | "checked_out";
+type Status = "checked_in" | "checked_out" | "not_checked_in";
 export type StayAtDesk = {
-  _id: Id<"bookings">; guestName: string; status: string; stayStatus?: Status; revision: number; checkIn: string; checkOut: string;
+  _id: Id<"bookings">; guestName: string; status: string; stayStatus?: "checked_in" | "checked_out"; revision: number; checkIn: string; checkOut: string;
   currency: string; villaDue: number; spaDue: number; spaApart: number; spaBooked: number; checkoutLive: boolean;
   /** Unpaid visits up to today still booked. */
   unmarked: { _id: Id<"appointments">; serviceName: string; start: number; revision: number }[];
@@ -33,17 +33,24 @@ const VISIT_REASONS = ["The spa records it later"];
 const TIMING_REASONS: Record<Status, string[]> = {
   checked_in: ["Arrived early", "Arrived late", "Recorded late"],
   checked_out: ["Leaves early", "Leaves late", "Recorded late"],
+  not_checked_in: ["Tapped on the wrong stay", "Has not arrived yet"],
+};
+const ACTIONS: Record<Status, { title: string; save: string; done: string }> = {
+  checked_in: { title: "Record check-in", save: "Record check-in", done: "Check-in recorded." },
+  checked_out: { title: "Record check-out", save: "Record check-out", done: "Check-out recorded." },
+  not_checked_in: { title: "Not checked in after all", save: "Take the check-in back", done: "Not checked in." },
 };
 
 /**
  * Record check-in and check-out for one stay, on the stay and on its receipt. A press that needs a reason
  * (stayStatusReason, the server's own rule) asks for it then; a check-out with money due says how much first. A
- * visit still booked has no amount yet: check-out asks whether it was done, with both answers in place.
+ * visit still booked has no amount yet: check-out asks whether it was done, with both answers in place. One tapped
+ * by mistake is taken back with a reason, so the stay can be cancelled or be a no-show again.
  */
 export function StayStatusButtons({ stay, only, size = "sm", variant = "outline", beforeTakePayment, onDone }: {
   stay: StayAtDesk;
   /** Just this one, where the other makes no sense (the receipt). */
-  only?: Status;
+  only?: "checked_in" | "checked_out";
   size?: "sm" | "default";
   variant?: "outline" | "default";
   beforeTakePayment?: () => Promise<boolean>;
@@ -63,7 +70,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   // The bill asks for those too, so the button says all of it and names them.
   const bill = checkoutDue(stay), toPay = bill - stay.stillBooked.reduce((sum, visit) => sum + visit.due, 0);
   const unmarked = stay.unmarked.filter((visit) => visit.start <= now);
-  const reasonFor = (next: Status) => stayStatusReason(stay, next, today, due, unmarked.length > 0);
+  const reasonFor = (next: Status) => next === "not_checked_in" ? "timing" : stayStatusReason(stay, next, today, due, unmarked.length > 0);
 
   async function run(what: NonNullable<typeof pending>, work: () => Promise<void>) {
     setPending(what);
@@ -80,7 +87,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
     await record({ bookingId: stay._id, expectedRevision: stay.revision, status: next, ...(reason.trim() ? { reason: reason.trim() } : {}) });
     setAsking(null);
     setReason("");
-    onDone(next === "checked_in" ? "Check-in recorded." : "Check-out recorded.");
+    onDone(ACTIONS[next].done);
   });
   const press = (next: Status) => {
     setError("");
@@ -103,19 +110,20 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
     <>
       {stay.stayStatus !== "checked_in" && only !== "checked_out" ? button("checked_in", stay.stayStatus === "checked_out" ? "Correct to checked in" : "Record check-in") : null}
       {stay.stayStatus !== "checked_out" && only !== "checked_in" ? button("checked_out", "Record check-out") : null}
+      {stay.stayStatus && !only ? button("not_checked_in", "Not checked in after all") : null}
       {asking ? null : problem}
       {asking ? (
         <Dialog open onOpenChange={(open) => { if (!open && pending === null) { setAsking(null); setError(""); } }}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="font-serif text-2xl font-semibold">
-                {why === "balance" ? `${formatMoney(due, stay.currency)} still due` : asking === "checked_in" ? "Record check-in" : "Record check-out"}
+                {why === "balance" ? `${formatMoney(due, stay.currency)} still due` : ACTIONS[asking].title}
               </DialogTitle>
               <DialogDescription>
                 {why === "balance" ? <>
                   {stay.guestName} has not paid everything{spa > 0 ? <>: stay {formatMoney(stay.villaDue, stay.currency)}, spa {formatMoney(spa, stay.currency)}</> : null}.
                   {stay.spaApart > 0 ? <> {formatMoney(stay.spaApart, stay.currency)} of it is paid on the appointment.</> : null}
-                </> : why === "visit" ? `${unmarked.length === 1 ? "A spa visit is" : "Spa visits are"} still marked booked. Left like that, ${unmarked.length === 1 ? "it drops" : "they drop"} off the unpaid lists after the day.` : why === null ? "Nothing is left to ask." : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
+                </> : why === "visit" ? `${unmarked.length === 1 ? "A spa visit is" : "Spa visits are"} still marked booked. Left like that, ${unmarked.length === 1 ? "it drops" : "they drop"} off the unpaid lists after the day.` : why === null ? "Nothing is left to ask." : asking === "not_checked_in" ? `For a ${stay.stayStatus === "checked_out" ? "check-out" : "check-in"} tapped by mistake. The stay goes back to booked, so it can be cancelled or be a no-show. The history keeps both.` : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
                   : `Booked to leave ${displayDate(stay.checkOut)}. Say why it is recorded now.`}
               </DialogDescription>
             </DialogHeader>
@@ -154,7 +162,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
               <DialogFooter>
                 <Button type="submit" variant={anyway ? "outline" : "default"} disabled={(why !== null && !reason.trim()) || pending !== null}>
                   {pending === asking ? <Spinner className="text-current" /> : null}
-                  {anyway ? "Check out anyway" : asking === "checked_in" ? "Record check-in" : "Record check-out"}
+                  {anyway ? "Check out anyway" : ACTIONS[asking].save}
                 </Button>
               </DialogFooter>
             </form>

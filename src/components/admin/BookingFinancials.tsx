@@ -29,9 +29,10 @@ import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
 import { DisabledReason } from "./DisabledReason";
 import { EffectiveTimeFields, MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { BookingHistory } from "./BookingHistory";
-import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
+import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, stayRefundSources, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { formatMoney } from "@/shared/format";
-import { givenBackRows, REFUND_REASONS } from "./refund-summary";
+import { REFUND_REASONS } from "./refund-summary";
+import { PaidBar } from "./PaidBar";
 import { ReasonField } from "@/components/ui/reason-field";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import {
@@ -472,7 +473,7 @@ export function RecordPaymentDialog({ booking, owed, onClose }: { booking: Booki
 
 export function RefundDialog({ booking, data, initialTarget, onClose, quickReasons = false }: {
   booking: BookingDetail; data: Financials; initialTarget?: string; onClose: (done?: string) => void;
-  /** The customer page: the usual reasons as one tap, and what is given back and what stays. */
+  /** The customer page: the usual reasons as one tap. */
   quickReasons?: boolean;
 }) {
   const recordRefund = useMutation(api.bookings.commands.recordRefund.recordRefund);
@@ -483,7 +484,9 @@ export function RefundDialog({ booking, data, initialTarget, onClose, quickReaso
   const [target, setTarget] = useState(initialTarget ?? targets[0]?.value ?? "none");
   const chosen = targets.find((t) => t.value === target);
   const cap = Math.min(money.refundable, chosen?.left ?? money.refundable);
-  const [amountText, setAmountText] = useState(String(satangToBaht(cap)));
+  // Until staff type an amount it is what is left of the chosen payment.
+  const [typed, setAmountText] = useState<string | null>(null);
+  const amountText = typed ?? String(satangToBaht(cap));
   const thaiQr = paidByThaiQr(data);
   // A Thai QR stay starts with no method, so staff say how the money went back; never "Stripe".
   const [picked, setPicked] = useState<RefundMethod | null>(null);
@@ -494,23 +497,22 @@ export function RefundDialog({ booking, data, initialTarget, onClose, quickReaso
   const when = useEffectiveTime();
   const amount = parseAmount(amountText);
   const amountProblem = amount === null || amount <= 0 ? "Enter an amount, at most 2 decimals." : amount > cap ? `At most ${formatMoney(cap, money.currency)}.` : null;
-  const after = amount !== null ? money.net - amount : money.net;
+  const parts = stayRefundSources(data).map((source) => ({
+    key: source.key, label: source.paidBy, amount: source.left, back: source.key === target && !amountProblem ? amount ?? 0 : 0, to: method ? MONEY_METHOD_LABELS[method] : undefined,
+  }));
   const done = useDone(onClose, "Refund recorded. Remember: recording it does not return the money.");
-  const [opening] = useState({ target, amountText });
+  const [opening] = useState({ target });
 
   return (
     <ChangeConfirmDialog
       title="Record refund"
-      dirty={target !== opening.target || amountText !== opening.amountText || picked !== null || when.edited || reason !== ""}
+      dirty={target !== opening.target || typed !== null || picked !== null || when.edited || reason !== ""}
       description={
         money.refundContext === "credit"
           ? `Record money given back for what the guest paid above the price of the stay. ${giveBack}`
           : `Record money given back on this cancelled stay. ${giveBack} Any amount not refunded stays kept.`
       }
-      rows={quickReasons ? givenBackRows(money, amountProblem ? null : amount, money.currency) : [
-        { label: "Paid", before: formatMoney(money.net, money.currency), after: formatMoney(after, money.currency) },
-        { label: "Refunded", before: formatMoney(money.refunded, money.currency), after: formatMoney(money.refunded + (amount ?? 0), money.currency) },
-      ]}
+      rows={[]}
       confirmLabel={amount !== null && !amountProblem ? `Record refund ${formatMoney(amount, money.currency)}` : "Record refund"}
       keepLabel={null}
       destructive
@@ -528,9 +530,10 @@ export function RefundDialog({ booking, data, initialTarget, onClose, quickReaso
       onClose={done.close}
     >
       {attempt ? <p className="text-sm text-muted-foreground">Retry keeps the original amount, payment, reason and date. Close and reopen to review a different correction.</p> : null}
+      <PaidBar parts={parts} currency={money.currency} />
       <fieldset disabled={Boolean(attempt)} className="grid min-w-0 gap-3 disabled:opacity-70">
-      {targets.length ? (
-        <BookingRefundSourcePicker id="refund-from" sources={targets} value={target} onChange={setTarget} />
+      {targets.length > 1 ? (
+        <BookingRefundSourcePicker id="refund-from" sources={targets} value={target} onChange={(next) => { setTarget(next); setAmountText(null); setPicked(null); }} />
       ) : null}
       <div className="grid gap-2">
         <Label htmlFor="refund-amount">Amount ({money.currency})</Label>

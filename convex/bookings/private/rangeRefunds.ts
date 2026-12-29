@@ -2,6 +2,8 @@ import { internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { refuse } from '../../shared/refuse';
+import { stayMoney } from '../../shared/stayMoney';
+import type { RefundInput } from './stayCorrections';
 
 export async function requestStayStripeRefund(
   ctx: MutationCtx,
@@ -17,4 +19,20 @@ export async function requestStayStripeRefund(
   if (noted) await ctx.db.patch(noted._id, { requestedAt: Date.now(), refundId: undefined });
   else await ctx.db.insert('stayRefundRequests', { paymentId: payment._id, requestedAt: Date.now() });
   await ctx.scheduler.runAfter(0, internal.bookings.payments.stripe.refundRangedPayment, { paymentId: payment._id, attempt: 0 });
+}
+
+/**
+ * The refund rows of a price-range stay that were paid online go back through Stripe, which confirms them later. Returns the
+ * rest, which staff gave back themselves: all of them for any other stay.
+ */
+export async function requestStripeRows(ctx: MutationCtx, booking: Doc<'bookings'>, refunds: readonly RefundInput[]): Promise<RefundInput[]> {
+  const recorded: RefundInput[] = [];
+  for (const refund of refunds) {
+    if (!booking.rangeOffer || refund.method !== 'stripe') { recorded.push(refund); continue; }
+    const source = refund.paymentId ? await ctx.db.get(refund.paymentId) : null;
+    if (!source || source.bookingId !== booking._id || source.currency !== refund.currency ||
+      refund.amount > stayMoney(booking).net || !refund.reason.trim()) refuse('refused', 'Select the original Stripe payment and give the refund reason.');
+    await requestStayStripeRefund(ctx, source, refund.amount, refund.reason.trim());
+  }
+  return recorded;
 }

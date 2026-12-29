@@ -25,7 +25,7 @@ import { OrderApprovalStatus } from "./ApprovalRequest";
 import { ReservationActions } from "./RangePickups";
 import type { CommerceCopy, OrderId, OrderView } from "./types";
 import { RefundForm } from "./RefundForm";
-import { ReplacementVouchers, ReturnInProgressNotice, ReturnItemsAction } from "./ReturnItemsEntry";
+import { LazyReturnItemsSheet, ReplacementVouchers, ReturnInProgressNotice, ReturnItemsAction } from "./ReturnItemsEntry";
 import { sessionPaid } from "convex/shared/commerce/returns";
 import { hasLineRefunds, refundElsewhere, refundedSatang, satangMoney } from "./refunds";
 import { TONES } from "@/components/admin/status-tones";
@@ -124,6 +124,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const canShare = useCanShare();
   const noticeRef = useRef<HTMLParagraphElement>(null);
   // The line whose refund form is open; one at a time.
+  const [returningSession, setReturningSession] = useState(false);
   const [refunding, setRefunding] = useState<Id<"orderLines"> | null>(null);
   const [refundDirty, setRefundDirty] = useState(false);
   const [refundBusy, setRefundBusy] = useState(false);
@@ -239,6 +240,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const refundLocked = cashier && access.cashierRules.refund === "manager" && waiting;
   const refundsRecorded = hasLineRefunds(view);
   const sessionUsed = lines.some(sessionPaid);
+  const sessionRow = lines.find(sessionPaid)?._id ?? null;
   const shownTask = paid ? task : null;
   // Products, packages, vouchers, session cover or goodwill: null for every receipt from before commerce.
   const commerce = receiptCommerce(view);
@@ -378,8 +380,9 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                 { label: paper === "58" ? "Use 80 mm paper" : "Use 58 mm paper", onSelect: () => choosePaper(paper === "58" ? "80" : "58") },
                 { label: "Correct payment", onSelect: () => openTask("correct"), hidden: !paid },
                 // pos.voidOrder and voidUnreceivedOrder refuse a receipt with refunds (ORDER_HAS_REFUNDS).
-                // A visit a session paid for (GIVE_SESSION_BACK): Return items gives the session back.
-                { label: refundsRecorded ? "Void… · not after a refund" : sessionUsed ? "Void… · give the session back with Return items" : "Void…", onSelect: () => openTask("void"), destructive: true, disabled: refundsRecorded || sessionUsed, hidden: !paid },
+                // A visit a session paid for (GIVE_SESSION_BACK) can't be voided: Return items gives the session back.
+                { label: "Return items · give the session back", onSelect: () => setReturningSession(true), hidden: !paid || refundsRecorded || !sessionUsed },
+                { label: refundsRecorded ? "Void… · not after a refund" : "Void…", onSelect: () => openTask("void"), destructive: true, disabled: refundsRecorded, hidden: !paid || (sessionUsed && !refundsRecorded) },
               ]}
             />
           )}
@@ -537,6 +540,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
         <CommerceReceiptStatus orderId={order._id} />
         <ReturnInProgressNotice view={view} onCompleted={(message) => setCompletedReturn({ orderId: order._id, message })} />
         <ReplacementVouchers view={view} />
+        {returningSession ? <LazyReturnItemsSheet view={view} lineId={sessionRow} onClose={() => setReturningSession(false)} onCompleted={(message) => setCompletedReturn({ orderId: order._id, message })} /> : null}
         {shownTask === "correct" ? <CorrectPayment key={`${order._id}:correct`} view={view} onDone={closeTask} onBusyChange={setTaskBusy} onDraftChange={setTaskDirty} /> : null}
         {shownTask === "void" ? <VoidPanel key={`${order._id}:void`} view={view} waiting={waiting} onDone={closeTask} onBusyChange={setTaskBusy} onDraftChange={setTaskDirty} /> : null}
         <Card role="region" aria-label="Items" data-testid="receipt-items" className={cn("overflow-hidden", shownTask && "hidden")}>

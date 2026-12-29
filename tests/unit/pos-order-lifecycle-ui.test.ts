@@ -154,6 +154,18 @@ it('requires whole-satang amount, reason and renewed review when appointment rev
   await show(backend, createElement(AppointmentFeeControls, { appointment: { ...appointment, revision: 1, price: 40000 } }));
   expect(button('Add fee to checkout').disabled).toBe(true); await click('Review current appointment'); expect(button('Add fee to checkout').disabled).toBe(true);
 });
+it('counts the deposit held towards the fee, so the guest never pays more than the visit', async () => {
+  const backend = await createFixtureBackend({ appointments: [{ appointmentId: appt, status: 'no_show' }] });
+  await show(backend, createElement(AppointmentFeeControls, { appointment: { ...appointment, amountPaid: 60000, amountRefunded: 10000 } }));
+  expect(document.body.textContent).toContain('Deposit held ฿500'); expect(document.body.textContent).toContain('at most ฿1,100');
+  await input('textarea', 'No show'); await input('input', '1100.5'); expect(button('Add fee to checkout').disabled).toBe(true);
+  await input('input', '1100'); expect(button('Add fee to checkout').disabled).toBe(false);
+});
+it('adds no fee when the deposit held is the whole price', async () => {
+  const backend = await createFixtureBackend({ appointments: [{ appointmentId: appt, status: 'no_show' }] });
+  await show(backend, createElement(AppointmentFeeControls, { appointment: { ...appointment, amountPaid: 160000 } }));
+  expect(document.body.textContent).toContain('It covers the whole price'); expect(button('Add fee to checkout')).toBeUndefined();
+});
 it('pages financial ledgers beyond 20/50 and retries a failed continuation independently', async () => {
   const now = Date.now();
   const corrections: Doc<'orderCorrections'>[] = Array.from({ length: 61 }, (_, i) => ({ _id: `correction-${i}` as Id<'orderCorrections'>, _creationTime: i, orderId: saved, sequence: i + 1, kind: 'amended', reason: `Reason ${i + 1}`, actor: 'cashier@example.com', recordedAt: now + i, idempotencyKey: `history-${i}` }));

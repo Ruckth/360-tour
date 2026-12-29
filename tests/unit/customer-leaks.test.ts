@@ -97,6 +97,7 @@ const ROWS = table(`
   notifications/admin:upcoming                              N     -     -     N
   pos/catalog:stableCatalog                                 $     -     $     $
   pos/commands/returnItems:get                              $     -     $     $
+  pos/commands/returnItems:toPay                            $     -     -     $
   pos/customerConsent:customerConsent                       W     W     -     -
   pos/customerCredit:adjustCredit                           $     -     -     -
   pos/customerCredit:creditOptions                          $     -     -     -
