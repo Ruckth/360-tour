@@ -17,6 +17,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useCountBump } from "@/hooks/use-count-bump";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { Catalog, CatalogItem, CommerceCopy, OrderId } from "./types";
+import { StockKeyGuard } from "@/components/stock/scan/StockKeyGuard";
 import { useCheckoutActions } from "./checkout-actions";
 import { CatalogPane } from "./CatalogPane";
 import { TOUCH_TARGETS } from "./checkout-ui";
@@ -43,7 +44,8 @@ const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
  * preview render the same UI.
  */
 export function CheckoutView(props: CheckoutViewProps) {
-  return <CheckoutDraftProvider>{props.retail ? <RetailCheckoutContent {...props} /> : <CheckoutContent {...props} />}</CheckoutDraftProvider>;
+  // A tapped tile keeps the focus, so a scanner's Enter would press it again: the guard Stock has stops that.
+  return <StockKeyGuard enterSubmits><CheckoutDraftProvider>{props.retail ? <RetailCheckoutContent {...props} /> : <CheckoutContent {...props} />}</CheckoutDraftProvider></StockKeyGuard>;
 }
 
 type CheckoutViewProps = {
