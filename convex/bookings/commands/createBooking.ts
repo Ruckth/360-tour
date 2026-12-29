@@ -39,14 +39,16 @@ export const createBooking = adminMutation({
 		/** Optional: how the guest said they heard of us (shared/heardFrom). */
 		heardFrom: v.optional(heardFromValidator),
 		/** The language to write to the guest in. */
-		guestLocale: v.optional(messageLanguage)
+		guestLocale: v.optional(messageLanguage),
+		/** The chat staff booked from: the stay shows there as its linked stay. */
+		chatSessionId: v.optional(v.id('conversations'))
 	},
 	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, ...args }) => {
 		const admin = ctx.admin;
 		requireListed(ctx.operationsAccess, 'book');
 		const key = idempotencyKey === undefined ? undefined : attemptKey(idempotencyKey);
 		const couponCode = normalizeCouponCode(args.couponCode ?? '');
-		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : []), ...(args.guestLocale ? [`language:${args.guestLocale}`] : [])]);
+		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : []), ...(args.guestLocale ? [`language:${args.guestLocale}`] : []), ...(args.chatSessionId ? [`chat:${args.chatSessionId}`] : [])]);
 		if (key) {
 			const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
 			if (previous) {
@@ -55,6 +57,7 @@ export const createBooking = adminMutation({
 				return previous.bookingId;
 			}
 		}
+		if (args.chatSessionId && !(await ctx.db.get(args.chatSessionId))) refuse('refused', 'This chat no longer exists.');
 		const notify = resolveNotify(notifyGuest, args);
 		const archived = archivedVillaReason?.trim() ? archivedVillaReason : undefined;
 		if (archived && args.checkIn >= resortTodayIso()) refuse('refused', 'Archived villas can only be used to record stays that started in the past.');
@@ -62,7 +65,7 @@ export const createBooking = adminMutation({
 		const { bookingId } = await createBookingRecord(
 			ctx,
 			{ ...args, source: 'admin', actor: admin.email, guestEmailsOff: !notify, archivedVillaReason: archived ? cleanReason(archived, 'Reason') : undefined },
-			{ allowPastCheckIn: true, allowArchivedProperty: Boolean(archived), staffCapacity: true, exactGuestLink: onlyToday(ctx.operationsAccess) }
+			{ allowPastCheckIn: true, allowArchivedProperty: Boolean(archived), staffCapacity: true, phoneOptional: true, exactGuestLink: onlyToday(ctx.operationsAccess) }
 		);
 		await ctx.db.patch(bookingId, { confirmationCode: demoCode('CONF', bookingId as string) });
 		let booking = (await ctx.db.get(bookingId))!;

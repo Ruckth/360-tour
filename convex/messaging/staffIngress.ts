@@ -4,7 +4,7 @@
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { ActionCtx, MutationCtx } from '../_generated/server';
-import { buildAdminSearchText } from './adminChatMetadata';
+import { buildAdminSearchText, chatPhoneFields } from './adminChatMetadata';
 import { initialInboxProjection } from './inboxProjection';
 import { recordGuest } from './pipeline';
 import { accountPropertyPatch } from './accountProperties';
@@ -56,6 +56,7 @@ export async function recordStaffInbound(ctx: MutationCtx, inboundId: Id<'staffC
     sessionId = await ctx.db.insert('conversations', {
       ...initialInboxProjection(now), ...fields, ...property, ...turn.conversationFields, aiPaused: true,
       lastSeenAt: now, createdAt: now, messageCount: 0, adminSortAt: now,
+      ...chatPhoneFields(fields),
       adminSearchText: `${buildAdminSearchText(fields)} ${turn.searchText ?? ''}`.trim().slice(0, 8000),
     });
   }

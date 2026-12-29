@@ -25,6 +25,7 @@ import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { refuse } from '../../shared/refuse';
 import { chatGuestDetails, guestDetailFields } from '../../notifications/model';
 import type { HeardFrom } from '../../shared/heardFrom';
+import { phoneLast4 } from '../../shared/phone';
 
 /** A supported site language, or nothing (pages then fall back to English). */
 export function guestLocaleOf(locale: string | undefined) {
@@ -87,6 +88,8 @@ type StayPolicy = {
 	staffCapacity?: boolean;
 	/** Entered by someone who opens only customers with a visit today (applyGuestRule). */
 	exactGuestLink?: boolean;
+	/** The desk may save a guest who left no phone. */
+	phoneOptional?: boolean;
 	/** Accept an archived (not draft) villa, for recording a past stay there. */
 	allowArchivedProperty?: boolean;
 };
@@ -185,21 +188,23 @@ export function assertCapacity(property: Doc<'properties'>, guests: number, { st
 	if (guests > capacityFor(property, { staff })) refuse('refused', capacityRefusal(property, { staff }));
 }
 
-/** Trims and validates guest contact details. */
-export function cleanGuestDetails(input: { guestName: string; guestPhone: string; guestEmail?: string }) {
+/** Trims and validates guest contact details. Guests book with a phone; the desk also writes down people who left none (`phoneOptional`). */
+export function cleanGuestDetails(input: { guestName: string; guestPhone: string; guestEmail?: string }, { phoneOptional = false } = {}) {
 	const guestName = input.guestName.trim();
 	const guestPhone = input.guestPhone.trim();
 	const guestEmail = input.guestEmail?.trim() || undefined;
 	if (!guestName) refuse('refused', 'Guest name is required');
-	if (!guestPhone) refuse('refused', 'Guest phone is required');
+	if (!guestPhone && !phoneOptional) refuse('refused', 'Guest phone is required');
 	if (guestEmail) assertValidEmail(guestEmail);
 	return { guestName, guestPhone, guestEmail };
 }
 
 /** The exact-lookup forms stored with a booking's guest details (see schema `guestPhoneDigits`). */
 export function guestLookupFields(guest: { guestPhone: string; guestEmail?: string }) {
+	const guestPhoneDigits = guest.guestPhone.replace(/\D/g, '');
 	return {
-		guestPhoneDigits: guest.guestPhone.replace(/\D/g, ''),
+		guestPhoneDigits,
+		guestPhoneLast4: phoneLast4(guestPhoneDigits) ?? '',
 		guestEmailNormalized: guest.guestEmail?.trim().toLowerCase() || undefined
 	};
 }
@@ -229,7 +234,7 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 }
 
 export async function createBookingRecord(ctx: MutationCtx, input: BookingInput, policy: StayPolicy = {}) {
-	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input);
+	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input, policy);
 	const { property, nights, quote } = await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
 	const code = normalizeCouponCode(input.couponCode ?? '');
 	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, code || undefined);
@@ -251,7 +256,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const actor = input.actor ?? `system:${input.source}`;
 
 	const accessToken = crypto.randomUUID();
-	const { guestPhoneDigits, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
+	const { guestPhoneDigits, guestPhoneLast4, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
 	// Friend offers: never the inviter, first visit only, once per guest. Checked before this stay exists.
 	if (invite && rules && offer?.couponStatus === 'applied') {
 		await assertInviteUse(ctx, { invite, guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits }, version: rules });
@@ -277,6 +282,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		...(guestEmail ? { guestEmail } : {}),
 		guestPhone,
 		guestPhoneDigits,
+		guestPhoneLast4,
 		...(guestEmailNormalized ? { guestEmailNormalized } : {}),
 		source: input.source,
 		...(marketingAttribution ? { marketingAttribution } : {}),

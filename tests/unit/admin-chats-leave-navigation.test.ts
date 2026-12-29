@@ -38,8 +38,9 @@ vi.mock("convex/react", () => ({
     if (name === "messaging/adminChat:getSessionDetail") return mocks.detail;
     return mocks.empty;
   },
-  useQueries: (requests: Record<string, unknown>) =>
-    Object.fromEntries(Object.keys(requests).map((key) => [key, key === "queue" ? undefined : mocks.listResult])),
+  useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) =>
+    Object.fromEntries(Object.entries(requests).map(([key, { query }]) => [key, key === "queue" ? undefined
+      : getFunctionName(query) === "messaging/adminChat:getSessionDetail" ? mocks.detail : mocks.listResult])),
   usePaginatedQuery: () => mocks.transcript,
 }));
 vi.mock("@/components/admin/ConfirmDialog", () => ({

@@ -19,7 +19,7 @@ import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
 import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
 import { directoryRows, filteredDirectoryPage, findToday, todayPage } from './private/customerDirectory';
-import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../shared/phone';
+import { maskContact, phoneEndingQuery, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
 import { refuse } from '../shared/refuse';
@@ -211,7 +211,11 @@ export const contactMatches = deskCustomerQuery({
 	}
 });
 
-/** By exact phone (digits) or email, and by name words. Same-name results are listed separately. */
+/**
+ * The directory's search (findCustomers) for Checkout's and the attendee picker: a whole phone or email,
+ * a phone's last 4–6 digits, or name words. Active profiles only; same-name results are listed separately.
+ * Contacts are masked as in browseCustomers. One row past SEARCH_LIMIT means there are more.
+ */
 export const searchCustomers = deskCustomerQuery({
   capability: 'checkout',
 	permission: 'money',
@@ -219,18 +223,19 @@ export const searchCustomers = deskCustomerQuery({
 	handler: async (ctx, args) => {
 		const raw = args.query.trim();
 		if (raw.length < 2) return [];
-		const card = hasOwnList(ctx.staff) && !staffCustomerLens(ctx.staff).contact ? maskedCustomerCard : customerCard;
-		if (onlyToday(ctx.staff)) return (await findToday(ctx, ctx.staff, raw)).customers.slice(0, SEARCH_LIMIT).map(card);
-		const email = raw.toLowerCase();
-		const [byPhone, byEmail, byName] = await Promise.all([
-			Promise.all((looksLikePhone(raw) ? phoneLookupDigits(raw) : []).map(form => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', (q) => q.eq('phoneDigits', form)).take(SEARCH_LIMIT))).then(rows => rows.flat()),
-			email.includes('@') ? ctx.db.query('customers').withIndex('by_emailNormalized_and_archivedAt', (q) => q.eq('emailNormalized', email)).take(SEARCH_LIMIT) : [],
-			ctx.db.query('customers').withSearchIndex('search_name', (q) => q.search('name', raw)).take(SEARCH_LIMIT)
+		// A cashier's "4821" matches everyone sharing those digits, so it shows none of their contacts.
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(raw) !== null || hasOwnList(ctx.staff) && !staffCustomerLens(ctx.staff).contact;
+		// One shape either way: without this the masked card's `contact` drops out of the returned type.
+		const card: (customer: Doc<'customers'>) => ReturnType<typeof customerCard> & { contact?: ReturnType<typeof maskContact> } = masked ? maskedCustomerCard : customerCard;
+		const read = SEARCH_LIMIT + 1;
+		if (onlyToday(ctx.staff)) return (await findToday(ctx, ctx.staff, raw)).customers.slice(0, read).map(card);
+		const [hits, named] = await Promise.all([
+			findCustomers(ctx, raw, false, { numItems: read, cursor: null }),
+			// The name is always asked as well: a half-typed email or "Lee 2024" still finds the guest by name.
+			ctx.db.query('customers').withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).take(read)
 		]);
-		const found = new Map<Id<'customers'>, Doc<'customers'>>();
-		for (const customer of [...byPhone, ...byEmail, ...byName]) found.set(customer._id, customer);
-
-		return (await withoutErasing(ctx, [...found.values()], c => c._id)).filter(c => !c.archivedAt && !c.mergedInto).slice(0, SEARCH_LIMIT).map(card);
+		const found = [...new Map([...hits.page, ...named].map(c => [c._id, c])).values()];
+		return (await withoutErasing(ctx, found, c => c._id)).filter(c => !c.mergedInto).slice(0, read).map(card);
 	}
 });
 

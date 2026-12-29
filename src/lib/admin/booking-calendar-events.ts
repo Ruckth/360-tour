@@ -1,5 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import type { AdminBooking } from './booking-types';
 import { format } from "date-fns";
 import { addDaysIso } from "@/lib/booking/dates";
@@ -26,7 +27,7 @@ type ListData = FunctionReturnType<typeof api.bookings.admin.listForAdmin>;
 export type HotelEventData =
   | { kind: "booking"; booking: AdminBooking }
   | { kind: "hostBlock"; block: DateBlock }
-  | { kind: "otaBlock"; propertyId: string; start: string; end: string; source: string };
+  | { kind: "otaBlock"; propertyId: string; start: string; end: string; source: string; stay?: Id<"icalStays">; name?: string };
 
 /** `yyyy-MM-dd` for a Date in the browser's local zone — the calendar works in local days. */
 export function isoDate(date: Date) {
@@ -42,19 +43,22 @@ function allDay(start: string, end: string) {
   };
 }
 
-/** Collapses per-night OTA block rows into contiguous ranges per villa and source. */
-export function blockRanges(blocks: Array<{ propertyId: string; date: string; source: string }>) {
-  const ranges: Array<{ propertyId: string; start: string; end: string; source: string }> = [];
+type ImportedNight = { propertyId: string; source: string; stay?: Id<"icalStays">; name?: string };
+
+/** Collapses per-night OTA block rows into contiguous ranges per villa and source; two stays in a row stay two. */
+export function blockRanges(blocks: Array<ImportedNight & { date: string }>) {
+  const ranges: Array<ImportedNight & { start: string; end: string }> = [];
   const sorted = [...blocks].sort(
     (a, b) =>
-      a.propertyId.localeCompare(b.propertyId) || a.source.localeCompare(b.source) || a.date.localeCompare(b.date),
+      a.propertyId.localeCompare(b.propertyId) || a.source.localeCompare(b.source) || (a.stay ?? "").localeCompare(b.stay ?? "") || a.date.localeCompare(b.date),
   );
   for (const block of sorted) {
     const last = ranges.at(-1);
-    if (last && last.propertyId === block.propertyId && last.source === block.source && last.end === block.date) {
+    if (last && last.propertyId === block.propertyId && last.source === block.source && last.stay === block.stay && last.end === block.date) {
       last.end = addDaysIso(block.date, 1);
     } else {
-      ranges.push({ propertyId: block.propertyId, start: block.date, end: addDaysIso(block.date, 1), source: block.source });
+      const { date, ...night } = block;
+      ranges.push({ ...night, start: date, end: addDaysIso(date, 1) });
     }
   }
   return ranges;
@@ -119,8 +123,8 @@ export function buildHotelCalendarEvents(input: HotelCalendarInput): CalendarEve
   const otaBlockEvents = blockRanges(data.blocks)
     .filter((block) => visible(block.propertyId))
     .map((block): CalendarEvent<HotelEventData> => ({
-      id: `ota-block-${block.propertyId}-${block.source}-${block.start}`,
-      title: `${sourceLabel(block.source)} · ${names.get(block.propertyId) ?? "Villa"}`,
+      id: `ota-block-${block.propertyId}-${block.source}-${block.stay ?? ""}${block.start}`,
+      title: `${block.name ? `${block.name} · ` : ""}${sourceLabel(block.source)} · ${names.get(block.propertyId) ?? "Villa"}`,
       ...allDay(block.start, block.end),
       resourceId: block.propertyId,
       color: hotelStatusColor("otaBlock"),

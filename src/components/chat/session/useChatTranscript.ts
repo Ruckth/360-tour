@@ -28,7 +28,7 @@ export function showSending(store: OptimisticLocalStore, { sessionId, guestToken
   store.setQuery(api.messaging.chat.getMessages, { sessionId, guestToken }, [...rows,
     { _id: `${SENDING_ID}${clientMessageId}` as Id<'messages'>, _creationTime: now, timestamp: now, sessionId, role: 'user', replyToMessageId: undefined, content, action: undefined }]);
 }
-type TranscriptRow = { _id: string; role: 'user' | 'assistant'; content: string; action?: ChatMessage['action'] };
+type TranscriptRow = { _id: string; role: 'user' | 'assistant'; content: string; action?: ChatMessage['action']; payCard?: ChatMessage['payCard'] };
 
 /**
  * Guest-visible rows carry no speaker: AI and staff replies share the resort's voice. An accepted
@@ -40,6 +40,7 @@ function transcriptMessages(rows: TranscriptRow[], notice: string | null): ChatM
   return rows.map((row, index) => ({ id: row._id, role: row.role, content: row.content,
     ...(row._id.startsWith(SENDING_ID) ? { sending: true } : {}),
     ...(row.action ? { action: row.action } : {}),
+    ...(row.payCard ? { payCard: row.payCard } : {}),
     ...(!alreadySaid && index === latestGuest ? { staffReplyNotice: notice } : {}),
   }));
 }

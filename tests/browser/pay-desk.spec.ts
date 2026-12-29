@@ -545,6 +545,47 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
 
 });
 
+test.describe("the phone's order sheet", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  const back = (page: Page) => page.evaluate(() => history.back());
+  async function card(page: Page, query: string) {
+    await page.goto("/tests/browser/index.html");
+    await open(page, "phone", `back=1&${query}`);
+    const sheet = await order(page, new Taps(page));
+    await sheet.getByRole("button", { name: "Card", exact: true }).tap();
+    await expect(sheet.getByText("Charge ฿1,200 on the terminal")).toBeVisible({ timeout: 15_000 });
+    return sheet;
+  }
+
+  test("nothing closes it while a payment is confirmed and saved", async ({ page }) => {
+    const sheet = await card(page, "net=1200");
+    await sheet.getByRole("button", { name: "Confirm ฿1,200" }).tap();
+    // Once while the card's answer is saved, once while the order is settled.
+    for (const doing of ["confirming", "settling"]) {
+      if (doing === "settling") await expect(sheet.getByText("Saving the sale…")).toBeVisible();
+      await expect(sheet.getByRole("button", { name: "Close order" })).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await page.touchscreen.tap(195, 4);
+      await back(page);
+      await page.waitForTimeout(250);
+      await expect(sheet, doing).toBeVisible();
+    }
+    await expect(page.getByTestId("receipt-screen")).toBeVisible({ timeout: 15_000 });
+    expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+  });
+
+  test("Back closes it while the terminal is waited for, and it asks about that payment when opened again", async ({ page }) => {
+    const sheet = await card(page, "");
+    await page.waitForTimeout(150);
+    await back(page);
+    await expect(sheet).toHaveCount(0);
+    expect(page.url()).toContain("/pay-desk.html");
+    await order(page, new Taps(page));
+    await expect(sheet.getByTestId("check-previous")).toBeVisible();
+    expect(await payments(page)).toEqual([]);
+  });
+});
+
 test("Escape leaves the panel only while nothing is out", async ({ page }) => {
   await open(page, "landscape", "");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });

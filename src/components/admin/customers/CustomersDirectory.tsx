@@ -14,12 +14,14 @@ import { TagList } from "@/components/ui/tag-chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import Link from "@/platform/link";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phoneText";
 import { Failure } from "./customer-parts";
+import { useOpenNewFromLink } from "@/components/admin/use-open-from-link";
 import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type ChaseFilter, type DirectorySort, type ValueView } from "./customer-ui";
 import { allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
 import { CustomerSearch } from "./CustomerSearch";
@@ -128,9 +130,6 @@ function LeaveList() {
   return <SkeletonRows label="Loading customers" rows={6} />;
 }
 
-/** The customer whose quick view this tab opened with a push (not a refresh or link); lasts across the profile and back. */
-let pushedQuickView: string | null = null;
-
 function Directory({ archived, review = false, chase, view, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused, reach, manageTags, addCustomer }: DirectoryProps & {
   owner: string;
   reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
@@ -160,6 +159,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const canSearch = !chase && !review && (!view || archived);
   const [query, setQuery] = useState(restored?.search ?? "");
   const [creating, setCreating] = useState<string | null>(null);
+  useOpenNewFromLink(addCustomer, () => setCreating(""));
   // Under two characters is no search, here as on the server.
   const typed = canSearch && query.trim().length >= 2 ? query.trim() : "";
   const debouncedSearch = useDebounced(typed);
@@ -237,20 +237,8 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   }, [canSearch]);
   // The quick view: ?qv=<id> keeps it open on refresh; a plain row click opens it, a ⌘/Ctrl or middle click
   // opens the profile (the row stays a real link). Closing returns to the same list URL.
-  // The panel opens with a push, so Close goes Back over that entry rather than adding a duplicate list
-  // entry; a panel that came from a refresh or a shared link has nothing to go back to, so it replaces.
-  const openQuick = (customerId: string) => {
-    pushedQuickView = customerId;
-    router.push(withSearch(listHref, `qv=${customerId}`), { scroll: false });
-  };
-  const closeQuick = () => {
-    if (pushedQuickView !== null && pushedQuickView === qv) {
-      pushedQuickView = null;
-      window.history.back();
-    } else router.replace(listHref, { scroll: false });
-  };
-  // Once the panel is closed (even by Back) nothing is left to go back over.
-  useEffect(() => { if (!qv) pushedQuickView = null; }, [qv]);
+  const openQuick = (customerId: string) => router.push(withSearch(listHref, `qv=${customerId}`), { scroll: false });
+  const closeQuick = () => closeAddressPanel(router, listHref);
   const remember = useRef<(id: string) => void>(() => undefined);
   const onSuggestOpen = useCallback((open: boolean) => setSuggesting(open), []);
 

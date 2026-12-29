@@ -4,8 +4,9 @@ import type { ComponentPropsWithoutRef } from "react";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 import { ignoreDialogPress } from "./ignore-dialog-press";
+import { PanelRoot, useBackCloses } from "./panel-root";
 
-export const Dialog = DialogPrimitive.Root;
+export const Dialog = PanelRoot;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogPortal = DialogPrimitive.Portal;
 export const DialogClose = DialogPrimitive.Close;
@@ -47,6 +48,7 @@ export function DialogContent({
   panel?: boolean;
 }) {
   const focus = useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus });
+  useBackCloses(props.onEscapeKeyDown);
   return (
     <DialogPortal>
       <DialogOverlay className={cn(panel && "md:bg-black/15 md:backdrop-blur-none", overlayClassName)} />

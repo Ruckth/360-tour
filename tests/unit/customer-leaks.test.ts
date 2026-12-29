@@ -38,6 +38,7 @@ const ROWS = table(`
   bookings/admin:searchAttachableStays                      N     -     -     N
   bookings/admin:searchBookings                             NC$   -     -     N$
   bookings/bookings:getById                                 $     -     -     $
+  bookings/calendar/siteStays:today                         N     -     -     N
   bookings/guestEmailDelivery:failed                        N     -     -     N
   bookings/guestLinks:bookingCustomer                       NE    -     -     -
   bookings/guestLinks:customerStays                         N     N     -     -
@@ -238,7 +239,7 @@ const HERE_ROWS = `
   pos/customers:listCustomerOrders                          $     $     $     $     $     $
   pos/customers:listCustomers                               NE$   NE$   NE$   NE$   NE$   NE$
   pos/customers:payerPreview                                N     N     N     N     N     N
-  pos/customers:searchCustomers                             NC    NC    NE    NE    NE    NE
+  pos/customers:searchCustomers                             NCE   NC    NE    NE    NE    NE
   pos/guestProfileOptions:forCustomer                       W     W     W     -     -     -
   pos/memberships:customerMembership                        N     N     N     N     N     N
   pos/orderHistoryPages:corrections                         -     C     -     -     -     -
@@ -281,10 +282,10 @@ const PAYABLE = ['bookings/transferChecks:queue', 'marketing/program:current', '
 
 /**
  * Not people but the records themselves, which keep what is written on them until the erasing gets there: the hotel's
- * stays and visits, bills with their own sources, invite rewards, chats and email sign-ups, and their histories.
+ * stays (a typed name on another site's stay too) and visits, bills with their own sources, invite rewards, chats and email sign-ups, and their histories.
  */
 const RECORDS = `
-  bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
+  bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/calendar/siteStays:today bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
   bookings/transferChecks:queue services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
   pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
   marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report

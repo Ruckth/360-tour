@@ -6,7 +6,7 @@ import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearch
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
 import { AdminApprovalsProvider, AdminApprovalsQueue } from "@/components/admin/AdminApprovals";
-import { AdminMain } from "@/components/admin/AdminMain";
+import { AdminMain, SkipToContent } from "@/components/admin/AdminMain";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
@@ -275,6 +275,7 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
       {/* Navigation changes form with the window but never disappears: the sidebar from 1280px
           (a drawer below, opened from Menu), an icon rail on iPads, a tab bar on phones. A
           cashier has only the till, so they get none: their account is in the till's own bar. */}
+      {tillOnly ? null : <SkipToContent />}
       {tillOnly ? null : <AdminSidebar userEmail={userEmail} />}
       {tillOnly ? null : <AdminRail />}
       <AdminMain className="min-h-0 min-w-0 pt-[env(safe-area-inset-top)]">

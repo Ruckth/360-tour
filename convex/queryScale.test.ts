@@ -15,6 +15,7 @@ import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { markBookingPaid } from './bookings/model';
 import { listForAdmin } from './bookings/admin';
 import { READ_BUDGET_ERROR, readBudget, ReadBudget, ReadBudgetExceeded, reserveWrites } from './lib/readBudget';
+import { nightRuns } from './shared/siteStays';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -81,7 +82,7 @@ async function insertMany(t: Tester, count: number, row: (index: number) => Para
 async function applyFeed(t: Tester, sourceId: Id<'icalSources'>, dates: string[]) {
 	const started = await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId });
 	if (!started) throw new Error('Calendar not found');
-	return await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: started.ticket, dates });
+	return await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: started.ticket, stays: nightRuns(dates) });
 }
 
 const guest = { guestName: 'New Guest', guestEmail: 'new@example.com', guestPhone: '0811111111', guests: 2 };
@@ -238,6 +239,7 @@ describe('admin calendar', () => {
 			await ctx.db.insert('icalSources', { propertyId, platform: 'airbnb', icalUrl: 'https://example.com/a.ics' }),
 			await ctx.db.insert('icalSources', { propertyId, platform: 'agoda', icalUrl: 'https://example.com/b.ics' })
 		]);
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-06-01T05:00:00Z') });
 		await applyFeed(t, a, ['2030-06-25']);
 		await applyFeed(t, b, ['2030-06-25']);
 
@@ -274,24 +276,26 @@ describe('iCal feeds larger than one batch', () => {
 	const rowsOf = async (t: Tester, sourceId: Id<'icalSources'>) =>
 		(await t.run((ctx) => ctx.db.query('availability').collect())).filter((row) => row.icalSourceId === sourceId);
 
-	it('removes every night of a 501-row feed, then the feed, and ignores syncs meanwhile', async () => {
-		vi.useFakeTimers();
+	// The seeded nights start on 1 January 2031.
+	beforeEach(() => { vi.useFakeTimers({ now: new Date('2030-12-30T05:00:00Z') }); });
+
+	it('keeps every night of a removed 501-row feed until staff open them, and ignores syncs meanwhile', async () => {
 		const { t, admin, sourceId, propertyId } = await feedWithRows(501);
 		const inFlight = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
 		await admin.mutation(api.bookings.calendar.ical.removeSource, { sourceId });
 
-		// Hidden at once, and a sync that lands mid-removal writes nothing.
-		expect(await admin.query(api.bookings.calendar.ical.listSources, { propertyId })).toEqual([]);
-		expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, dates: ['2032-01-01'] })).toBeNull();
+		// No longer read at once: a sync that lands meanwhile writes nothing.
+		expect(await admin.query(api.bookings.calendar.ical.listSources, { propertyId })).toMatchObject([{ removedAt: Date.now(), closedNights: 501 }]);
+		expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, stays: [] })).toBeNull();
 		await expect(admin.mutation(api.bookings.calendar.ical.updateSource, { sourceId, platform: 'agoda', icalUrl: 'https://example.com/a.ics' })).rejects.toThrow('not found');
+		expect(await rowsOf(t, sourceId)).toHaveLength(501);
 
-		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		await admin.mutation(api.bookings.calendar.siteStays.openRemoved, { sourceId });
 		expect(await rowsOf(t, sourceId)).toHaveLength(0);
 		expect(await t.run((ctx) => ctx.db.get(sourceId))).toBeNull();
 	});
 
 	it('relabels every night of a 501-row feed when its platform changes', async () => {
-		vi.useFakeTimers();
 		const { t, admin, sourceId } = await feedWithRows(501);
 		await admin.mutation(api.bookings.calendar.ical.updateSource, { sourceId, platform: 'agoda', icalUrl: 'https://example.com/a.ics' });
 		await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -300,28 +304,20 @@ describe('iCal feeds larger than one batch', () => {
 		expect(rows.every((row) => row.source === 'agoda')).toBe(true);
 	});
 
-	it('prunes every stale night of a 501-row feed in one sync', async () => {
-		vi.useFakeTimers();
-		const { t, sourceId } = await feedWithRows(501);
+	it('opens every night of a 501-row feed that is no longer listed in one sync, and no night that passed', async () => {
+		const { t, propertyId, sourceId } = await feedWithRows(501);
+		const past = await t.run((ctx) => ctx.db.insert('availability', { propertyId, date: '2030-12-29', status: 'blocked', source: 'airbnb', icalSourceId: sourceId }));
+		await t.run((ctx) => ctx.db.patch(sourceId, { lastSyncedAt: Date.now() }));
 		await applyFeed(t, sourceId, ['2031-01-01']);
-		await t.finishAllScheduledFunctions(vi.runAllTimers);
-		expect((await rowsOf(t, sourceId)).map((row) => row.date)).toEqual(['2031-01-01']);
+		expect((await rowsOf(t, sourceId)).map((row) => row.date).sort()).toEqual(['2030-12-29', '2031-01-01']);
+		expect(await t.run((ctx) => ctx.db.get(past))).not.toBeNull();
 	});
 
-	it('stops an older prune once a newer sync has run', async () => {
-		vi.useFakeTimers();
-		const { t, sourceId } = await feedWithRows(501);
-		await applyFeed(t, sourceId, ['2031-01-01', '2033-01-01']);
-		// Before the first prune finishes, the next sync wants a different night.
-		await applyFeed(t, sourceId, ['2033-01-01', '2033-02-01']);
-		await t.finishAllScheduledFunctions(vi.runAllTimers);
-		expect((await rowsOf(t, sourceId)).map((row) => row.date).sort()).toEqual(['2033-01-01', '2033-02-01']);
-	});
-
-	it('rejects a feed far larger than the sync window', async () => {
+	it('rejects a feed far larger than one villa can have', async () => {
 		const { t, sourceId } = await feedWithRows(0);
-		const dates = Array.from({ length: 401 }, (_, i) => new Date(Date.UTC(2031, 0, 1) + i * 86_400_000).toISOString().slice(0, 10));
-		await expect(applyFeed(t, sourceId, dates)).rejects.toThrow('at most');
+		const started = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
+		const stays = Array.from({ length: 501 }, () => ({ start: '2031-01-01', end: '2031-01-02' }));
+		await expect(t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: started.ticket, stays })).rejects.toThrow('more than');
 	});
 });
 
@@ -373,12 +369,71 @@ describe('booking search and guest lookup', () => {
 		await insertMany(t, 1000, () => [propertyId, '2029-01-01', '2029-01-02', 'cancelled']);
 
 		for (const query of ['66812345678', 'old.guest@example.com', 'conf-2026-old123', 'Old']) {
-			const results = await admin.query(api.bookings.admin.searchBookings, { query });
+			const { stays: results } = await admin.query(api.bookings.admin.searchBookings, { query });
 			expect(results.map((b) => b._id), query).toContain(old.bookingId);
 		}
 		// Typed differently from how it was stored: only the digits index can match it.
 		const guests = await admin.query(api.bookings.admin.findGuests, { phone: '66-81-234-5678' });
 		expect(guests.map((g) => g.guestName)).toContain('Old Guest');
+	});
+});
+
+describe('booking search by part of a number', () => {
+	async function book(t: Tester, propertyId: Id<'properties'>, fields: Partial<Doc<'bookings'>>) {
+		return await t.run((ctx) => insertFixture(ctx, 'bookings', { ...booking(propertyId, '2030-01-01', '2030-01-02'), ...fields }));
+	}
+	const found = async (admin: Awaited<ReturnType<typeof setup>>['admin'], query: string) =>
+		(await admin.query(api.bookings.admin.searchBookings, { query })).stays.map((row) => row._id);
+
+	it('finds a stay by the last digits or local number behind 1,000 newer ones', { timeout: 30_000 }, async () => {
+		const { t, admin, propertyId } = await setup();
+		const old = await t.mutation(api.bookings.bookings.create, {
+			...guest, guestName: 'Ronald Sample', guestPhone: '+66 81 234 4821', propertySlug: 'villa', checkIn: '2030-01-03', checkOut: '2030-01-04'
+		});
+		await insertMany(t, 1000, () => [propertyId, '2029-01-01', '2029-01-02', 'cancelled']);
+		await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {});
+		for (const query of ['4821', '44821', '2344821', '0812344821', '081 234 4821', '+66812344821', '66 81 234']) {
+			expect(await found(admin, query), query).toContain(old.bookingId);
+		}
+		// Its middle of a name is beyond the newest 1,000, and the search says so.
+		expect(await admin.query(api.bookings.admin.searchBookings, { query: 'onald' })).toEqual({ stays: [], more: false, older: true });
+	});
+
+	it('still finds stays saved before the change the old way, until they are filled', async () => {
+		vi.useFakeTimers();
+		const { t, admin, propertyId } = await setup();
+		// Saved before: no last four.
+		const id = await book(t, propertyId, { guestName: 'Old Guest', guestPhone: '+66812344821' });
+		expect(await found(admin, '4821')).toEqual([id]);
+		expect(await found(admin, 'ues')).toEqual([id]);
+		await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {});
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		expect((await t.run((ctx) => ctx.db.get(id)))?.guestPhoneLast4).toBe('4821');
+		expect(await found(admin, '4821')).toEqual([id]);
+		// Filled or not, any part of a name finds a recent stay.
+		expect(await found(admin, 'ues')).toEqual([id]);
+		expect(await found(admin, 'Old Gu')).toEqual([id]);
+		expect(await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {})).toMatchObject({ written: 0 });
+	});
+
+	it('finds a stay by the start of its email or code', async () => {
+		const { t, admin, propertyId } = await setup();
+		const id = await book(t, propertyId, { guestEmail: 'somchai.old@example.com', guestPhoneLast4: '0000', confirmationCode: 'CONF-2026-OLD123' });
+		expect(await found(admin, 'somchai.old')).toEqual([id]);
+		expect(await found(admin, 'conf-2026-old')).toEqual([id]);
+	});
+
+	it('shows twenty and says when there are more', async () => {
+		const { t, admin, propertyId } = await setup();
+		for (let index = 0; index < 25; index++) await book(t, propertyId, { guestPhone: '+66812344821', guestPhoneLast4: '4821' });
+		const result = await admin.query(api.bookings.admin.searchBookings, { query: '4821' });
+		expect([result.stays.length, result.more, result.older]).toEqual([20, true, false]);
+	});
+
+	it('keeps the last four of a new or corrected booking', async () => {
+		const { t } = await setup();
+		const made = await t.mutation(api.bookings.bookings.create, { ...guest, guestPhone: '+66 81 234 4821', propertySlug: 'villa', checkIn: '2030-01-03', checkOut: '2030-01-04' });
+		expect((await t.run((ctx) => ctx.db.get(made.bookingId)))?.guestPhoneLast4).toBe('4821');
 	});
 });
 

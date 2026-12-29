@@ -3,7 +3,7 @@ import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { commerceIntl } from "../support/commerce-intl";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 
@@ -786,25 +786,28 @@ describe("Customer quick view", () => {
     expect(document.activeElement).toBe(link("Nicha Sutham"));
   });
 
-  it("closes with Back when this tab pushed the panel, and replaces when it came from a refresh or a link", async () => {
+  it("closes with Back when the panel was opened over the list, also after a refresh, and replaces when it came from elsewhere", async () => {
     const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    onTestFinished(() => { back.mockRestore(); window.history.replaceState(null, "", "/"); });
     await render();
     click(link("Nicha Sutham")!);
     expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
     state.push.mockClear();
+    // What the browser keeps of that push (panel-history.ts).
+    window.history.replaceState({ __openedOver: "/admin/customers" }, "", "/admin/customers?qv=cust_1");
     await render("cust_1");
     await panelShown();
     await pressEscape();
     expect(back).toHaveBeenCalledTimes(1);
     expect(state.push).not.toHaveBeenCalled();
-    // After Back the URL has no ?qv=; a panel opened from a link has no entry of ours to go back over.
+    // A panel opened from another page has no entry of the list to go back over.
     await render();
     back.mockClear();
+    window.history.replaceState(null, "", "/admin/customers?qv=cust_2");
     await render("cust_2");
     await pressEscape();
     expect(back).not.toHaveBeenCalled();
     expect(state.push).toHaveBeenCalledWith("/admin/customers", { scroll: false });
-    back.mockRestore();
   });
 
   it("names the panel after the customer and starts focus on Close", async () => {

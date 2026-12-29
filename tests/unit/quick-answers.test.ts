@@ -8,7 +8,11 @@ const villa = (name: string, maxGuests: number, bedrooms: number, pricePerNight:
 });
 const villas = [villa('Pool Villa', 4, 2, 10_000_00), villa('Garden Suite', 2, 1, 5_000_00), villa('Family House', 8, 4, 20_000_00, { directDiscountPercent: 1500, rangedPrice: { minimum: 18_000_00, maximum: 25_000_00, conditions: 'season' } })] as unknown as Parameters<typeof quickAnswer>[1]['villas'];
 const settings = { ...SITE_DEFAULTS, bookingRules: resolveBookingRules(null), policyRevision: 0, allInRates: true };
-const ask = (question: Parameters<typeof quickAnswer>[0], extra: Partial<Parameters<typeof quickAnswer>[1]> = {}) => quickAnswer(question, { villas, settings, locale: 'en', ...extra });
+const massages = [
+  { name: 'Sample Thai Massage', currency: 'THB', options: [{ durationMin: 60, price: 1500_00 }, { durationMin: 90, price: 2100_00 }] },
+  { name: 'Sample Deep Massage', currency: 'THB', options: [{ durationMin: 60, price: 900_00, rangedPrice: { minimum: 900_00, maximum: 1200_00, conditions: 'pressure', deposit: 300_00 } }] },
+] as unknown as NonNullable<Parameters<typeof quickAnswer>[1]['massages']>;
+const ask = (question: Parameters<typeof quickAnswer>[0], extra: Partial<Parameters<typeof quickAnswer>[1]> = {}) => quickAnswer(question, { villas, settings, massages, locale: 'en', ...extra });
 const LOCALES = ['en', 'th', 'zh-CN', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'it', 'hi'];
 
 describe('answers to tapped questions', () => {
@@ -41,6 +45,20 @@ describe('answers to tapped questions', () => {
     expect(ask('amenitiesIncluded')!.text).toBe('Every villa includes: Private pool, Fast wifi.');
     expect(ask('amenitiesIncluded', { propertySlug: 'pool-villa' })!.text).toBe('Pool Villa includes: Private pool, Fast wifi, Pool Villa view.');
   });
+  it('lists the massages with their times and prices, and where the rest are', () => {
+    expect(ask('spa', { pageUrl: 'https://resort.example/' })!.text).toBe('Our massages:\n- Sample Thai Massage: 60 min ฿1,500 · 90 min ฿2,100\n- Sample Deep Massage: 60 min ฿900–฿1,200\nAll services: https://resort.example/services');
+    expect(ask('spa', { pageUrl: 'https://resort.example', locale: 'th' })!.text).toContain('https://resort.example/th/services');
+    expect(ask('spa', { massages: [] })).toBeNull();
+  });
+  it('reads the check-in and check-out times from Settings', () => {
+    expect(ask('times')!.text).toBe('Check-in is from 14:00, and check-out is by 11:00.');
+    expect(ask('times', { settings: { ...settings, checkInTime: '15:00' }, villas: [] })!.text).toContain('15:00');
+  });
+  it('gives the address with a map link, and nothing when there is no address', () => {
+    const text = ask('directions', { settings: { ...settings, businessName: "Sample's Cove (East)", address: '1 Sample Road' } })!.text;
+    expect(text).toBe('We are at:\n1 Sample Road\nDirections: https://www.google.com/maps/search/?api=1&query=Sample%27s%20Cove%20%28East%29%2C%201%20Sample%20Road');
+    expect(ask('directions', { settings: { ...settings, address: ' ' } })).toBeNull();
+  });
   it('leaves written policies, distances, long lists and missing facts to the concierge', () => {
     for (const question of ['cancellation', 'location'] as const) expect(ask(question)).toBeNull();
     expect(ask('amenitiesIncluded', { locale: 'th' })).toBeNull();
@@ -57,6 +75,8 @@ describe('answers to tapped questions', () => {
       if (question === 'totalPrice') for (const price of ['฿9,000', '฿4,500', '฿18,000–฿25,000']) expect(answer!.text).toContain(price);
       if (question === 'direct') expect(answer!.text).toMatch(/15.*3.*14:00/s);
       if (question === 'airport') expect(answer!.text).toContain('3');
+      if (question === 'times') for (const time of ['14:00', '11:00']) expect(answer!.text).toContain(time);
+      if (question === 'spa') expect(answer!.text).toContain('฿1,500');
       if (locale !== 'en') expect(answer!.text).not.toBe(ask(question)!.text);
     }
   });

@@ -10,7 +10,9 @@ Keep these settled choices consistent when changing the admin interface.
 - Team settings are left-aligned and capped at `max-w-4xl`. Reserve the actions column on every row. Pending invitations use an amber expiry badge; expired invitations use the destructive tone.
 - Mark arrived sits beside the appointment status. Label money taken elsewhere “Record external payment…” with an information disclosure on both stay and appointment sheets.
 - Show “Covered” only when every split-payment row has an amount. The server decides approval validity; the client displays expiry without blocking based on its own clock.
-- Guard unsaved drafts on in-app navigation and reload/close. Do not invent browser history entries to intercept Back/Forward.
+- Guard unsaved drafts on in-app navigation and reload/close. Do not invent browser history entries to intercept Back/Forward. The one place that adds any is `platform/panel-history.ts`, for open sheets and dialogs.
+- Back closes the top sheet or dialog, as Escape does, and leaves the page alone. `Sheet` and `Dialog` do it by themselves; `backCloses={false}` opts one out. A panel in the address (`?compare=`) is pushed when it opens and closed with `closeAddressPanel` from `platform/address-panel`, never `history.back()` or `router.replace`.
+- At twice the text size a phone page doesn't scroll sideways: let a row of buttons wrap (`tests/browser/large-text.spec.ts`).
 - Business settings show a sticky save bar only when dirty or after a failed save. If defaults are in use, state that once in History with a secondary Save defaults action.
 - New booking places Block these dates instead below the dates as a ghost action with the Ban icon. Its footer contains Total and Create booking.
 - Phone order headers keep one row: truncating title, visible Coupon label, more menu and close. Hide the decorative receipt icon.

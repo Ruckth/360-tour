@@ -14,23 +14,25 @@ export interface ChatSuggestionSelectionInput {
   latestAssistantMessage?: string;
   clickedSuggestionId?: ChatSuggestionId | null;
   limit?: number;
+  /** The guest came from the services page: the massage menu goes first. */
+  fromServices?: boolean;
 }
 
 const INITIAL_HOME_ORDER: ChatSuggestionId[] = [
   "availability",
   "totalPrice",
-  "direct",
   "tour",
-  "guests",
-  "contact",
+  "spa",
+  "times",
+  "directions",
 ];
 const INITIAL_PROPERTY_ORDER: ChatSuggestionId[] = [
   "tour",
   "availability",
   "totalPrice",
-  "direct",
-  "guests",
-  "contact",
+  "spa",
+  "times",
+  "directions",
 ];
 
 const FOLLOW_UP_ORDERS: Record<ChatSuggestionId, ChatSuggestionId[]> = {
@@ -188,6 +190,9 @@ const FOLLOW_UP_ORDERS: Record<ChatSuggestionId, ChatSuggestionId[]> = {
     "couple",
     "amenitiesIncluded",
   ],
+  spa: ["times", "directions", "availability", "totalPrice", "contact"],
+  times: ["directions", "spa", "availability", "totalPrice", "contact"],
+  directions: ["airport", "times", "spa", "availability", "contact"],
   location: [
     "airport",
     "amenitiesIncluded",
@@ -205,6 +210,9 @@ const FOLLOW_UP_ORDERS: Record<ChatSuggestionId, ChatSuggestionId[]> = {
 };
 
 const KEYWORDS: Record<ChatSuggestionId, string[]> = {
+  spa: ["massage", "spa", "นวด", "สปา", "按摩", "マッサージ", "마사지", "masaje", "массаж", "massaggi", "मालिश"],
+  times: ["what time", "check-in time", "check-out time", "กี่โมง", "几点", "何時", "몇 시", "horaire", "uhrzeit", "a qué hora", "во сколько", "a che ora", "कितने बजे"],
+  directions: ["how do i get", "directions", "address", "ที่อยู่", "เส้นทาง", "怎么去", "地址", "アクセス", "주소", "itinéraire", "anfahrt", "cómo llegar", "как добраться", "come arrivare", "पता"],
   couple: [
     "couple",
     "pair",
@@ -425,6 +433,10 @@ function detectTopic({
   if (!searchable) return null;
 
   for (const id of [
+    // The narrower questions first: "what time is check-in" is about the time, not about free dates.
+    "spa",
+    "times",
+    "directions",
     "availability",
     "direct",
     "totalPrice",
@@ -471,7 +483,8 @@ function orderCandidates(
 export function selectChatSuggestions(input: ChatSuggestionSelectionInput) {
   const topic = detectTopic(input);
   const limit = input.limit ?? (topic ? 2 : 6);
-  const initialOrder = input.activePropertySlug ? INITIAL_PROPERTY_ORDER : INITIAL_HOME_ORDER;
+  const pageOrder = input.activePropertySlug ? INITIAL_PROPERTY_ORDER : INITIAL_HOME_ORDER;
+  const initialOrder: ChatSuggestionId[] = input.fromServices ? ["spa", ...pageOrder] : pageOrder;
   const order = topic ? FOLLOW_UP_ORDERS[topic] : initialOrder;
 
   return orderCandidates(order, input.candidates, input.clickedSuggestionId, limit);

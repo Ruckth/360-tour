@@ -40,7 +40,7 @@ export type ErasureRule = {
   agreed?: { by: string; text: string };
 };
 
-const guest: Contact = { name: 'guestName', phone: ['guestPhone', 'guestPhoneDigits'], email: ['guestEmail', 'guestEmailNormalized'] };
+const guest: Contact = { name: 'guestName', phone: ['guestPhone', 'guestPhoneDigits', 'guestPhoneLast4'], email: ['guestEmail', 'guestEmailNormalized'] };
 const byCustomer = { link: 'customerId' };
 const byAppointment: ErasureRule = { parents: [['appointmentId', 'appointments']] };
 const byBooking: ErasureRule = { parents: [['bookingId', 'bookings']] };
@@ -123,7 +123,7 @@ export const ERASURE_RULES = {
   referralInviters: { ...byCustomer, erase: ['statusReason'], handled: ['code'] },
   affiliateCredits: { text: ['reason'], link: 'inviterCustomerId', second: ['payee.customerId'], parents: [['bookingId', 'bookings'], ['orderId', 'orders']], erase: ['deviceKey', 'snapshot.deviceKey'], handled: invite('snapshot.invite') },
 
-  messages: { ...byChat, erase: ['content'] },
+  messages: { ...byChat, erase: ['content', 'payCard'] },
   adminReplyAttempts: { ...byChat, erase: ['content', 'error'] },
   channelEvents: {
     parents: [['sessionId', 'conversations']], second: ['serviceAttendee.customerId'], contacts: [{ name: 'profileName', phone: ['recipientPhone'] }], channel: true, erase: EVENT_WORDS,
@@ -135,11 +135,11 @@ export const ERASURE_RULES = {
   chatUnknownQuestions: { text: ['detectedTopic'], ...byChat, erase: ['userQuestion', 'normalizedQuestion', 'userId', 'pageUrl'] },
   conversations: {
     ...byCustomer, second: ['lastDeliveryStatus.serviceAttendee.customerId'], channel: true, handled: ['visitorId'], by: ['serviceWhatsapp.by'],
-    contacts: [{ name: 'visitorName', phone: ['visitorPhone', 'smsConsent.phoneE164'], email: ['visitorEmail', 'emailFollowUpConsent.email'] }],
+    contacts: [{ name: 'visitorName', phone: ['visitorPhone', 'visitorPhoneDigits', 'visitorPhoneLast4', 'smsConsent.phoneE164'], email: ['visitorEmail', 'emailFollowUpConsent.email'] }],
     name: ['pendingBookingQuote.guestName', 'pendingServiceQuote.guestName', 'pendingServiceQuotes.items[].guestName', 'confirmedServiceContact.guestName'],
     erase: [
-      ...EVENT_WORDS.map(path => `lastDeliveryStatus.${path}`), 'lastMessagePreview.content', 'emailThread.subject', 'emailThread.replyToken', 'channelRecipientId',
-      'visitorUsername', 'visitorContactHandle', 'adminSearchText', 'staffTask', 'userAgent', 'referrer', 'inboxSendError',
+      ...EVENT_WORDS.map(path => `lastDeliveryStatus.${path}`), 'lastMessagePreview.content', 'lastMessagePreview.payCard', 'emailThread.subject', 'emailThread.replyToken', 'channelRecipientId',
+      'visitorUsername', 'visitorContactHandle', 'adminSearchText', 'visitorPhoneDigits', 'visitorPhoneLast4', 'staffTask', 'userAgent', 'referrer', 'inboxSendError',
       'pendingBookingQuote.guestPhone', 'confirmedServiceContact.guestPhone',
       ...['pendingServiceQuote', 'pendingServiceQuotes.items[]'].flatMap(at => ['guestPhone', ...QUOTE_WORDS].map(path => `${at}.${path}`)),
     ],
@@ -160,6 +160,8 @@ export const ERASURE_RULES = {
   serviceStripeCaptureReviews: { text: ['reason', 'resolution'] },
   occupantRegistrationEvents: { ...byBooking, by: ['actor'] },
   dateBlocks: { text: ['reason'] },
+  icalStays: { text: ['title', 'guestName', 'link', 'uid'] },
+  icalSources: { text: ['skipped[].title'] },
 
   branches: { text: ['stateReason'] },
   tills: { text: ['paymentRollout.retired.reason'] },

@@ -1,3 +1,4 @@
+import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { Switch } from "@/components/ui/switch";
@@ -46,7 +47,11 @@ import type { HeardFrom } from "convex/shared/heardFrom";
 import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
 import { HeardFromChips } from "./HeardFromChips";
 
-export type NewBookingPrefill = { propertyId?: string; checkIn?: string; checkOut?: string };
+export type NewBookingPrefill = {
+  propertyId?: string; checkIn?: string; checkOut?: string;
+  /** What a chat already knows about the guest. */
+  guestName?: string; guestPhone?: string; guestLocale?: MessageLanguage; heardFrom?: HeardFrom;
+};
 
 /** Debounced copy of a value, so typing doesn't fire a query per keystroke. */
 function useDebounced(value: string, ms = 250) {
@@ -61,12 +66,15 @@ function useDebounced(value: string, ms = 250) {
 export function NewBookingDialog({
   properties,
   prefill,
+  chatSessionId,
   onClose,
   onCreated,
   onBlockInstead,
 }: {
   properties: AdminProperty[];
   prefill?: NewBookingPrefill;
+  /** The chat this is booked from; the stay is linked to it. */
+  chatSessionId?: Id<"conversations">;
   onClose: () => void;
   onCreated: (id: Id<"bookings">) => void;
   onBlockInstead: (target: { propertyId: string; start: string; end: string }) => void;
@@ -83,12 +91,19 @@ export function NewBookingDialog({
     properties.find((p) => p.status === "active");
   const [propertySlug, setPropertySlug] = useState(initial?.slug ?? "");
   const [dates, setDates] = useState({ checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" });
-  const [guest, setGuest] = useState({ name: "", phone: "", email: "" });
+  /** "Record past stay": only then can days before today be chosen. */
+  const [past, setPast] = useState(prefillPast);
+  const [prefilled] = useState(() => {
+    const phone = prefill?.guestPhone ?? "";
+    const e164 = phone ? normalizeGuestPhone(phone) : null;
+    return { guest: { name: prefill?.guestName ?? "", phone: e164 ?? "", email: "" }, phoneToCheck: e164 ? "" : phone, heardFrom: prefill?.heardFrom ?? null };
+  });
+  const [guest, setGuest] = useState(prefilled.guest);
   const [guests, setGuests] = useState("2");
-  const [language, setLanguage] = useNewGuestLanguage(guest);
+  const [language, setLanguage] = useNewGuestLanguage(guest, prefill?.guestLocale);
   const [pickedGuest, setPickedGuest] = useState("");
   const [phoneError, setPhoneError] = useState("");
-  const [phoneToCheck, setPhoneToCheck] = useState("");
+  const [phoneToCheck, setPhoneToCheck] = useState(prefilled.phoneToCheck);
   const [confirmed, setConfirmed] = useState(true);
   // null = follow the default for the dates (no email for a past stay); set once staff choose.
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
@@ -102,10 +117,10 @@ export function NewBookingDialog({
   /** createBooking refused the code (e.g. its last use went meanwhile). */
   const [couponError, setCouponError] = useState("");
   /** How the guest heard of us: optional, one tap. */
-  const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(null);
+  const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(prefilled.heardFrom);
 
   const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
-  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || Object.values(guest).some(Boolean) || guests !== "2" || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== null;
+  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || Boolean(guest.email) || guests !== "2" || past !== prefillPast || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -171,7 +186,7 @@ export function NewBookingDialog({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!availability.canSubmit || pending.current || problem || couponProblem || couponWaiting) return;
-    if (!isPossiblePhoneNumber(guest.phone)) {
+    if (guest.phone.trim() && !isPossiblePhoneNumber(guest.phone)) {
       setPhoneError("Enter a complete phone number for the selected country.");
       document.getElementById("nb-phone")?.focus();
       return;
@@ -199,6 +214,7 @@ export function NewBookingDialog({
         ...(couponToSend ? { couponCode: couponToSend } : {}),
         ...(heardFrom ? { heardFrom } : {}),
         guestLocale: language,
+        ...(chatSessionId ? { chatSessionId } : {}),
       });
       onCreated(id);
     } catch (err) {
@@ -221,6 +237,8 @@ export function NewBookingDialog({
     }
   }
 
+  // A phone is optional, but one we have and could not read must not be lost by accident.
+  const phoneMissing = Boolean(phoneToCheck) && !guest.phone.trim();
   const blockingReason = error || couponError || availability.dateError || problem || couponProblem || (
     couponWaiting ? "Checking the coupon…"
       : !property ? "Choose a villa."
@@ -228,8 +246,8 @@ export function NewBookingDialog({
       : conflicts ? "These dates overlap an existing booking or block."
       : availability.failed ? "Could not load availability. Unchecked dates cannot be booked."
       : !availability.canSubmit ? "Checking availability…"
-      : !guest.name.trim() ? "Enter the guest’s name and phone number."
-      : !guest.phone ? "Enter the guest’s phone number." : ""
+      : !guest.name.trim() ? "Enter the guest’s name."
+      : phoneMissing ? "Enter the guest’s saved phone number again." : ""
   );
 
   const footerError = Boolean(error || couponError || availability.failed || availability.dateError || conflicts || problem || couponProblem);
@@ -291,7 +309,20 @@ export function NewBookingDialog({
                 isDateDisabled={availability.isDateDisabled}
                 unavailableDates={availability.blockedDates}
                 onMonthChange={availability.onMonthChange}
+                past={past}
               />
+              <Label htmlFor="nb-past" className="flex min-h-11 w-fit cursor-pointer items-center gap-3 font-normal">
+                <Switch
+                  id="nb-past"
+                  checked={past}
+                  disabled={saving}
+                  onCheckedChange={(on) => {
+                    setPast(on);
+                    if (!on && historical) setDates({ checkIn: "", checkOut: "" });
+                  }}
+                />
+                Record past stay
+              </Label>
 
               {property && dates.checkIn && dates.checkOut ? (
                 <Button type="button" variant="ghost" className="-ms-2 w-fit justify-start px-2 text-sm text-muted-foreground" disabled={saving}
@@ -321,14 +352,13 @@ export function NewBookingDialog({
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid content-start gap-1.5">
-                <Label htmlFor="nb-phone">Phone</Label>
+                <Label htmlFor="nb-phone">Phone (optional)</Label>
                 <PhoneInput
                   id="nb-phone"
                   defaultCountry="TH"
                   disabled={saving}
                   countrySelectComponent={DeskPhoneCountrySelect}
                   autoComplete="off"
-                  required
                   value={guest.phone}
                   onChange={(phone) => { setGuest((current) => ({ ...current, phone: phone ?? "" })); setPhoneError(""); }}
                   aria-invalid={Boolean(phoneError)}
@@ -488,7 +518,7 @@ export function NewBookingDialog({
                 <span className="block font-sans text-lg font-semibold tabular-nums">Total {total !== null ? formatMoney(total, property?.currency ?? "THB") : "—"}</span>{" "}
                 {nights > 0 ? <span className="text-muted-foreground">{nights} {nights === 1 ? "night" : "nights"}</span> : null}
               </p>
-              <Button type="submit" className="shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={saving || !availability.canSubmit || Boolean(problem) || Boolean(couponProblem) || couponWaiting || !guest.name.trim() || !guest.phone.trim()}>
+              <Button type="submit" className="shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={saving || !availability.canSubmit || Boolean(problem) || Boolean(couponProblem) || couponWaiting || !guest.name.trim() || phoneMissing}>
                 {saving ? <Spinner className="text-current" /> : null}
                 Create booking
               </Button>

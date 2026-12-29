@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
-import { useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type RefObject } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,7 +54,7 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
   } catch { /* The server keeps the last saved tender. */ }
 }
 
-export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHERS, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
+export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHERS, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, savingRef, onOpenOrder }: {
   mode: Mode;
   view: OrderView;
   /** What each gift voucher entered on the order pays; the rest is credit, then the tender. */
@@ -66,6 +66,8 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
   onBack: () => void;
   onPaid: (orderId: OrderId) => void;
   onSubmittingChange?: (submitting: boolean) => void;
+  /** True while a step is on its way to the server, not while the terminal or the guest is waited for. */
+  savingRef?: RefObject<boolean>;
   onOpenOrder?: (orderId: OrderId) => void;
 }) {
   const actions = usePayActions();
@@ -135,6 +137,14 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
     onSubmittingChange?.(submitting);
     return () => onSubmittingChange?.(false);
   }, [onSubmittingChange, submitting]);
+  // Closing now would leave money taken and the order unpaid. After a refusal staff may leave again.
+  // In a layout effect, so an Escape right after the tap on Confirm already finds it.
+  const saving = busy || (step?.kind === "settle" && !problem);
+  useLayoutEffect(() => {
+    if (!savingRef) return;
+    savingRef.current = saving;
+    return () => { savingRef.current = false; };
+  }, [savingRef, saving]);
 
   // Leaving with nothing taken releases the order for the other tills (best effort; the panel
   // reopens the same attempt if this answer is lost).

@@ -40,7 +40,7 @@ export default function VisitRow({ row, current, onOpen, link }: {
           ) : null}
         </span>
       </RowLink>
-      {link ? <div className="px-3 pb-2 pl-[4.5rem]">{link}</div> : null}
+      {link ? <div className="px-3 pb-2 pl-[min(4.5rem,20vw)]">{link}</div> : null}
     </li>
   );
 }

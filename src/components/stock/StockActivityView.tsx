@@ -21,6 +21,7 @@ import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import {
   formatSignedDelta,
@@ -527,7 +528,7 @@ export function StockActivityView() {
               const params = new URLSearchParams(searchParams.toString());
               params.delete("movementId");
               // The sheet asked before closing.
-              router.replace(params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { scroll: false, ignoreBlocker: true });
+              closeAddressPanel(router, params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { ignoreBlocker: true });
             }
           }}
           onSuccess={(message) => show(message, "success")}

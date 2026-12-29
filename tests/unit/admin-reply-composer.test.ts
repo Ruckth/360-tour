@@ -18,19 +18,21 @@ const B = "session-b" as Id<"conversations">;
 let root: Root;
 let composer: AdminReplyComposer;
 
-function Harness({ sessionId, replyToMessageId }: {
+type Thread = Parameters<typeof useAdminReplyComposer>[2];
+function Harness({ sessionId, replyToMessageId, thread }: {
   sessionId: Id<"conversations"> | null;
   replyToMessageId?: Id<"messages">;
+  thread?: Thread;
 }) {
-  const current = useAdminReplyComposer(sessionId, replyToMessageId);
+  const current = useAdminReplyComposer(sessionId, replyToMessageId, thread);
   useEffect(() => {
     composer = current;
   });
   return null;
 }
-async function render(sessionId: Id<"conversations"> | null, replyToMessageId?: Id<"messages">) {
+async function render(sessionId: Id<"conversations"> | null, replyToMessageId?: Id<"messages">, thread?: Thread) {
   await act(async () => {
-    root.render(createElement(ConfirmProvider, null, createElement(Harness, { sessionId, replyToMessageId })));
+    root.render(createElement(ConfirmProvider, null, createElement(Harness, { sessionId, replyToMessageId, thread })));
   });
 }
 function deferred<T>() {
@@ -374,5 +376,37 @@ describe("useAdminReplyComposer", () => {
     const editedBody = JSON.parse(fetchMock.mock.calls[2][1].body as string) as { requestId: string };
     expect(editedBody.requestId).not.toBe(firstBody.requestId);
     expect(composer).toMatchObject({ draft: "", status: "Reply accepted by Instagram. Delivery is not confirmed." });
+  });
+
+  it("asks once when a colleague replied after the draft was started, and never blocks sending", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(true, { channel: "web" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const guest = "guest" as Id<"messages">;
+    const colleague = { newestAt: 200, colleagueReply: { at: 200, name: "Nok" } };
+    const button = (label: string) => [...document.querySelectorAll("button")].find((item) => item.textContent === label)!;
+    await render(A, guest, { newestAt: 100 });
+    await act(async () => composer.setDraft("Yes, from 7."));
+    await render(A, guest, colleague);
+    await act(async () => composer.setDraft("Yes, from 7 to 10."));
+    await act(async () => void composer.send());
+    expect(document.body.textContent).toContain("Nok replied while you were writing");
+    await act(async () => button("Keep editing").click());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(composer.draft).toBe("Yes, from 7 to 10.");
+    // Asked once: the next Send goes out.
+    await act(async () => composer.send());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // A reply already on screen when staff started typing is not news.
+    await act(async () => composer.setDraft("Anything else?"));
+    await act(async () => composer.send());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Choosing Send in the question sends it.
+    await act(async () => composer.setDraft("See you then."));
+    await render(A, guest, { newestAt: 300, colleagueReply: { at: 300, name: "Nok" } });
+    let sending!: Promise<void>;
+    await act(async () => void (sending = composer.send()));
+    await act(async () => button("Send reply").click());
+    await act(async () => sending);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

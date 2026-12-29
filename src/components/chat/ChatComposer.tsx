@@ -16,6 +16,7 @@ import { ChatInput } from "@/components/ui/chat/chat-input";
 import { Input, InputGroup } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { MAX_CHAT_MESSAGE_LENGTH } from "convex/shared/chatWriteGuard";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { ServiceAttendanceAccount } from "./useChatSession";
@@ -102,6 +103,15 @@ export function ChatComposer({
 }) {
   const t = useTranslations("Chat");
   const sendErrorId = useId();
+  const countId = useId();
+  // Nothing is cut from what a guest types or pastes: past the limit it says by how much and holds Send.
+  const length = input.trim().length;
+  const over = Math.max(0, length - MAX_CHAT_MESSAGE_LENGTH);
+  // Quiet until the limit is close.
+  const count = over ? t("messageTooLong", { over }) : length >= MAX_CHAT_MESSAGE_LENGTH * 0.9 ? `${length}/${MAX_CHAT_MESSAGE_LENGTH}` : null;
+  const send = () => {
+    if (!over) sendMessage(input);
+  };
   return (
     <div
       data-testid="chat-footer"
@@ -147,6 +157,7 @@ export function ChatComposer({
                 className="h-9 rounded-lg text-base md:text-sm"
                 placeholder={t("email")}
                 type="email"
+                autoComplete="email"
                 aria-label={t("email")}
               />
               <InputGroup data-testid="contact-app-field" size="sm">
@@ -181,6 +192,7 @@ export function ChatComposer({
                 </Select>
                 <div className="h-5 w-px shrink-0 self-center bg-border" />
                 <Input
+                  {...(contactForm.preferredApp === "whatsapp" ? { type: "tel", autoComplete: "tel" } : {})}
                   value={selectedContactHandle(contactForm)}
                   onChange={(event) => {
                     const handle = event.target.value;
@@ -238,7 +250,7 @@ export function ChatComposer({
         )}
         onSubmit={(event) => {
           event.preventDefault();
-          sendMessage(input);
+          send();
         }}
       >
         <ChatInput
@@ -252,7 +264,7 @@ export function ChatComposer({
               !event.nativeEvent.isComposing
             ) {
               event.preventDefault();
-              sendMessage(input);
+              send();
             }
           }}
           onPointerDown={() => {
@@ -265,19 +277,21 @@ export function ChatComposer({
           placeholder={t("askPlaceholder")}
           enterKeyHint="send"
           aria-label={t("askPlaceholder")}
-          aria-describedby={sendError ? sendErrorId : undefined}
+          aria-describedby={[sendError ? sendErrorId : "", count ? countId : ""].filter(Boolean).join(" ") || undefined}
+          aria-invalid={over > 0 || undefined}
           disabled={chatInputDisabled}
         />
         <Button
           type="submit"
           size="icon"
-          disabled={chatInputDisabled}
+          disabled={chatInputDisabled || over > 0}
           aria-label={t("send")}
           className="h-12 w-12 shrink-0 rounded-2xl md:h-10 md:w-10 md:rounded-lg"
         >
           <Send className="h-4 w-4" />
         </Button>
       </form>
+      {count && !hideMainComposer ? <p id={countId} role={over ? "status" : undefined} className={cn("text-right text-xs", over ? "text-destructive" : "text-muted-foreground")}>{count}</p> : null}
       {sendError ? <div id={sendErrorId} role="alert" className="text-sm text-destructive">
         <p>{sendError}</p>
         <a href={`mailto:${contactEmail.trim()}?body=${encodeURIComponent(input)}`} className="underline underline-offset-2">{t("email")}</a>

@@ -180,7 +180,7 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
             ) : tab === "calendar" ? (
               <>
               <VillaCalendarColor property={data.property} />
-              <Section title="Calendar sync" description="Import iCal feeds every 30 minutes and export confirmed bookings to other platforms.">
+              <Section title="Calendar links" description="A night sold on one site closes on all of them.">
                 <IcalSourcesPanel propertyId={data.property._id} />
               </Section>
               </>
@@ -223,7 +223,7 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
   async function remove() {
     const ok = await confirm({
       title: `Delete ${property.name}?`,
-      description: `Its rooms, reviews, OTA rates and calendar feeds are deleted too. This can't be undone.${dirty ? " Your unsaved changes will be discarded." : ""}`,
+      description: `Its rooms, reviews, OTA rates and calendar links are deleted too. This can't be undone.${dirty ? " Your unsaved changes will be discarded." : ""}`,
       confirmLabel: "Delete villa",
       destructive: true,
     });

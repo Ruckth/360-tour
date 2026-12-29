@@ -2,6 +2,7 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
@@ -28,6 +29,7 @@ import { adminStaffTabPath, type AdminStaffTab } from "@/components/admin/admin-
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
 import { useNewShortcut } from "@/components/admin/use-new-shortcut";
+import { useOpenNewFromLink } from "@/components/admin/use-open-from-link";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { OffscreenAppointmentCue } from "@/components/admin/OffscreenAppointmentCue";
@@ -266,7 +268,7 @@ function StaffCalendar() {
     remaining.delete("staff");
     const query = remaining.toString();
     // The sheet asked before closing (or had nothing to lose).
-    router.replace(query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { scroll: false, ignoreBlocker: true });
+    closeAddressPanel(router, query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { ignoreBlocker: true });
   }
 
   const appointments = useMemo(
@@ -574,6 +576,7 @@ function StaffCalendar() {
     : undefined;
   const startNew = () => setDraft({ date: resortTodayIso(Math.max(range.from, Date.now())) });
   useNewShortcut(startNew, Boolean(data) && activeServices.length > 0);
+  useOpenNewFromLink(Boolean(data) && activeServices.length > 0, startNew);
 
   const scheduleKey = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">

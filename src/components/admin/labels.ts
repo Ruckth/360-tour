@@ -18,6 +18,8 @@ const SOURCE_LABELS: Record<string, string> = {
   airbnb: "Airbnb",
   agoda: "Agoda",
   expedia: "Expedia",
+  trip_com: "Trip.com",
+  google: "Google Calendar",
   direct: "Direct",
   manual: "Manual block",
 };
@@ -53,7 +55,7 @@ export const STATUS_LABELS = {
     completed: "Completed",
     cancelled: "Cancelled",
     hostBlock: "Host block",
-    otaBlock: "OTA block",
+    otaBlock: "Other sites",
   },
   appointment: {
     booked: "Booked",

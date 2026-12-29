@@ -180,6 +180,7 @@
       "validDays": "Valid for {days, plural, one {# day} other {# days}}",
       "amountRule": "Enter a whole amount from {min} to {max}.",
       "nameHint": "Type a name, or choose a guest below.",
+      "moreMatches": "More matches: type more",
       "chooseGuest": "Choose {name}",
       "loading": "Loading vouchers…",
       "loadFailed": "Vouchers didn't load. Check the connection and try again.",
