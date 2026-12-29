@@ -680,7 +680,8 @@ it('saves a desk stay for a guest who left no phone, and keeps the rule for gues
 	await admin.mutation(api.bookings.commands.editBooking.editBooking, { bookingId, propertyId, guestName: 'Walk-in Two', guestPhone: '', guests: 1, checkIn: '2030-01-10', checkOut: '2030-01-13' });
 	expect(await t.run(ctx => ctx.db.get(bookingId))).toMatchObject({ guestName: 'Walk-in Two', guestPhone: '', checkOut: '2030-01-13' });
 	await expect(t.mutation(api.bookings.bookings.create, { ...stay, guestEmail: 'own@example.com', checkIn: '2030-02-10', checkOut: '2030-02-12' })).rejects.toThrow('phone');
-	// A phone we have can't be emptied by accident.
+	// A wrong phone can be taken off again; a number that was found by its last digits no longer is.
 	const known = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, guestPhone: '66911111111', checkIn: '2030-03-10', checkOut: '2030-03-12', confirmed: true });
-	await expect(admin.mutation(api.bookings.commands.editBooking.editBooking, { bookingId: known, propertyId, guestName: 'X', guestPhone: '', guests: 1, checkIn: '2030-03-10', checkOut: '2030-03-12' })).rejects.toThrow('phone is required');
+	await admin.mutation(api.bookings.commands.editBooking.editBooking, { bookingId: known, propertyId, guestName: 'Walk-in', guestPhone: '', guests: 1, checkIn: '2030-03-10', checkOut: '2030-03-12' });
+	expect(await t.run(ctx => ctx.db.get(known))).toMatchObject({ guestPhone: '', guestPhoneDigits: '', guestPhoneLast4: '' });
 });
