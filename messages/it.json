@@ -257,6 +257,7 @@
     "paySettled": "Questa prenotazione è già pagata. Non serve nessun altro pagamento.",
     "payHoldExpired": "Il blocco di queste date è terminato. Crea una nuova prenotazione.",
     "payClosed": "Questa prenotazione non può più essere pagata online. Contattaci se hai bisogno di aiuto.",
+    "noOnlinePay": "Il pagamento online non è disponibile al momento. Contattaci e ti aiuteremo a pagare.",
     "viewConfirmation": "Vedi conferma",
     "stayAcceptUpdatedOffer": "Accetta l’offerta aggiornata",
     "stayPriceRange": "Fascia di prezzo del soggiorno: {range}",
@@ -1231,7 +1232,7 @@
     "transferHint": "Paga dall'app della tua banca. Confermiamo appena arriva il denaro.",
     "payByCard": "Paga invece con carta",
     "tryAgain": "Riprova",
-    "error": "Non è andato a buon fine. Riprova oppure paga con carta.",
+    "error": "Non è andato a buon fine. Riprova oppure scegli un altro metodo di pagamento.",
     "sentError": "Non siamo riusciti a registrare che hai inviato il bonifico. Riprova. Se hai già inviato il denaro, non pagare di nuovo: tocca «Contatti» qui sotto e comunicaci il tuo riferimento.",
     "anotherWaiting": "Stiamo ancora verificando un altro tuo bonifico. Attendi la nostra risposta prima di inviare altro denaro, oppure contattaci, per esempio se hai già inviato anche questo.",
     "loadError": "Non siamo riusciti a caricare i dati del bonifico. Ricarica la pagina per riprovare.",
@@ -1395,8 +1396,8 @@
     "opening": "Apertura del QR thailandese…",
     "refundNote": "Se questo pagamento viene rimborsato, Stripe ti chiede via email il conto bancario da cui hai pagato e vi invia il denaro.",
     "processing": "Stiamo verificando il tuo pagamento. Questa pagina si aggiorna appena è completato.",
-    "unavailable": "Il QR thailandese non è disponibile per questa prenotazione. Paga con carta o bonifico bancario.",
-    "error": "Impossibile aprire il QR thailandese. Riprova oppure paga con carta o bonifico bancario."
+    "unavailable": "Il QR thailandese non è disponibile per questa prenotazione. Scegli un altro metodo di pagamento.",
+    "error": "Impossibile aprire il QR thailandese. Riprova oppure scegli un altro metodo di pagamento."
   },
   "GoodToKnow": {
     "title": "Buono a sapersi",

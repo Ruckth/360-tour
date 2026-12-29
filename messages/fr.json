@@ -257,6 +257,7 @@
     "paySettled": "Cette réservation est déjà payée. Aucun autre paiement n’est nécessaire.",
     "payHoldExpired": "Le blocage de ces dates a pris fin. Veuillez créer une nouvelle réservation.",
     "payClosed": "Cette réservation ne peut plus être payée en ligne. Contactez-nous si vous avez besoin d’aide.",
+    "noOnlinePay": "Le paiement en ligne n'est pas disponible pour le moment. Contactez-nous et nous vous aiderons à payer.",
     "viewConfirmation": "Voir la confirmation",
     "stayAcceptUpdatedOffer": "Accepter l’offre révisée",
     "stayPriceRange": "Fourchette de prix du séjour : {range}",
@@ -1231,7 +1232,7 @@
     "transferHint": "Payez depuis votre application bancaire. Nous confirmons dès réception de l'argent.",
     "payByCard": "Payer plutôt par carte",
     "tryAgain": "Réessayer",
-    "error": "Cela n'a pas fonctionné. Réessayez ou payez par carte.",
+    "error": "Cela n'a pas fonctionné. Réessayez ou choisissez un autre moyen de paiement.",
     "sentError": "Nous n'avons pas pu enregistrer votre envoi. Réessayez. Si vous avez déjà envoyé l'argent, ne payez pas une deuxième fois : touchez « Contact » ci-dessous et donnez-nous votre référence.",
     "anotherWaiting": "Nous vérifions encore un autre virement de votre part. Attendez notre réponse avant d'envoyer plus d'argent, ou contactez-nous, par exemple si vous avez déjà envoyé celui-ci aussi.",
     "loadError": "Impossible de charger les coordonnées du virement. Rechargez la page pour réessayer.",
@@ -1395,8 +1396,8 @@
     "opening": "Ouverture du QR thaïlandais…",
     "refundNote": "Si ce paiement est remboursé, Stripe vous demande par e-mail le compte bancaire utilisé pour payer, puis y verse l'argent.",
     "processing": "Nous vérifions votre paiement. Cette page se met à jour une fois terminé.",
-    "unavailable": "Le QR thaïlandais n'est pas disponible pour cette réservation. Payez par carte ou par virement bancaire.",
-    "error": "Impossible d'ouvrir le QR thaïlandais. Réessayez ou payez par carte ou par virement bancaire."
+    "unavailable": "Le QR thaïlandais n'est pas disponible pour cette réservation. Choisissez un autre moyen de paiement.",
+    "error": "Impossible d'ouvrir le QR thaïlandais. Réessayez ou choisissez un autre moyen de paiement."
   },
   "GoodToKnow": {
     "title": "Bon à savoir",

@@ -257,6 +257,7 @@
     "paySettled": "This booking is already paid. No further payment is needed.",
     "payHoldExpired": "The hold on these dates has ended. Please create a new booking.",
     "payClosed": "This booking can no longer be paid online. Contact us if you need help.",
+    "noOnlinePay": "Online payment isn't available right now. Contact us and we'll help you pay.",
     "viewConfirmation": "View confirmation",
     "stayAcceptUpdatedOffer": "Accept revised offer",
     "stayPriceRange": "Stay price range: {range}",
@@ -1231,7 +1232,7 @@
     "transferHint": "Pay from your banking app. We confirm once the money arrives.",
     "payByCard": "Pay by card instead",
     "tryAgain": "Try again",
-    "error": "That didn't work. Try again, or pay by card.",
+    "error": "That didn't work. Try again, or choose another way to pay.",
     "sentError": "We couldn't record that you've sent it. Try again. If you've already sent the money, don't pay again: tap Contact below and give us your reference.",
     "anotherWaiting": "We're still checking another bank transfer from you. Please wait for our answer before you send more, or contact us, for example if you've already sent this one too.",
     "loadError": "We couldn't load the bank transfer details. Reload the page to try again.",
@@ -1395,8 +1396,8 @@
     "opening": "Opening Thai QR…",
     "refundNote": "If this payment is refunded, Stripe emails you to ask for the bank account you paid from, then sends the money there.",
     "processing": "We're checking your payment. This page updates when it's done.",
-    "unavailable": "Thai QR isn't available for this booking. Pay by card or bank transfer.",
-    "error": "We couldn't open Thai QR. Try again, or pay by card or bank transfer."
+    "unavailable": "Thai QR isn't available for this booking. Choose another way to pay.",
+    "error": "We couldn't open Thai QR. Try again, or choose another way to pay."
   },
   "GoodToKnow": {
     "title": "Good to know",

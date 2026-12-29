@@ -7,6 +7,9 @@ import { api, internal } from './_generated/api';
 import schema from './schema';
 import { BOOKING_RULE_DEFAULTS, publicBookingRules, type BookingRules } from './shared/siteSettings';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5); // Noon in Bangkok.
 const minute = 60_000;

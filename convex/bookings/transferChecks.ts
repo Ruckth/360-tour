@@ -19,7 +19,7 @@ import { promptPayBlocker } from './private/stripeHostedEvents';
 import { acceptedTermsInput } from './validators';
 import { appendRecordHistory } from '../audit/model';
 import { notifyStaff } from '../notifications/model';
-import { stripeConfigured } from './payments/config';
+import { cardOfferedTo } from './payments/config';
 
 /**
  * W1a guest bank transfer for a stay. The guest sees our account and QR with the exact amount, pays
@@ -70,8 +70,8 @@ export const stayPayOptions = publicQuery({
   returns: v.object({
     transfer: v.object({ offered: v.boolean(), blocker: v.union(blocker, v.null()), check: v.union(guestCheck, v.null()) }),
     /**
-     * W1a-2: Stripe's own page. Card is offered whenever Stripe is set up (the pay page's existing
-     * checkout); Thai QR only while its switch, proof and the stay allow it. `processing`: Stripe is
+     * W1a-2: Stripe's own page. Card is offered while its switch and proof allow it
+     * (cardReadiness); Thai QR while its own switch and proof, and the stay, do. `processing`: Stripe is
      * still confirming a payment on this stay.
      */
     hosted: v.object({
@@ -90,7 +90,7 @@ export const stayPayOptions = publicQuery({
     const qr = await promptPayBlocker(ctx, booking, now);
     return {
       transfer: { offered: reason === null, blocker: reason, check: latest ? await guestCheckView(ctx, latest) : null },
-      hosted: { card: stripeConfigured(), promptpay: { offered: qr === null, blocker: qr }, processing: Boolean(booking.stripeCheckoutProcessingAt) },
+      hosted: { card: await cardOfferedTo(ctx, booking.guestEmailNormalized), promptpay: { offered: qr === null, blocker: qr }, processing: Boolean(booking.stripeCheckoutProcessingAt) },
       guestLocale: booking.guestLocale ?? null,
     };
   },

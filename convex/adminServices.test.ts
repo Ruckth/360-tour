@@ -14,6 +14,9 @@ import { DAY_MS } from './shared/time';
 import { MAX_TIME_OFF_DAYS } from './shared/timeOff';
 import schema from './schema';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const date = '2026-09-25';
 const at = (time: string) => localDateTimeUtc(date, time);

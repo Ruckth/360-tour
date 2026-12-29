@@ -117,6 +117,25 @@ describe("ways to pay a stay (W1a)", () => {
     expect(onPayByCard).toHaveBeenCalledTimes(1);
   });
 
+  it("355: offers no card while the server does not: the other ways alone, or whom to ask", async () => {
+    offer(null);
+    state.options!.hosted.card = false;
+    await render();
+    expect(buttons().map(item => item.textContent)).toEqual(["transfertransferHint"]);
+    expect(host.querySelector('[data-testid="pay-trust-row"]')?.textContent).not.toContain("card");
+    offer(check(), true);
+    state.options!.hosted.card = false;
+    await render();
+    await click(button("transfer"));
+    await render();
+    expect(button("payByCard")).toBeUndefined();
+    offer(null, false);
+    state.options!.hosted.card = false;
+    await render();
+    expect(buttons()).toEqual([]);
+    expect(host.querySelector('[data-testid="no-online-pay"]')?.textContent).toBe("noOnlinePay");
+  });
+
   it("keeps Pay waiting while the ways to pay load, so nothing starts before a sent transfer is known", async () => {
     state.options = undefined;
     await render();

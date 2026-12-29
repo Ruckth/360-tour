@@ -75,6 +75,15 @@ export const guestPaymentConfigValidator = v.object({
   rememberGuestDetails: v.optional(v.boolean()),
   transferAccount: v.optional(transferAccountValidator),
   transferCheckHours: v.optional(v.number()),
+  /** Card on Stripe's own checkout page for guests. Off when missing; it needs its own real proof, like Thai QR below. */
+  stripeHostedCard: v.optional(v.boolean()),
+  /** While card is unproven, only stays booked with this (normalized) email are offered it. */
+  stripeCardTrialEmail: v.optional(v.string()),
+  /** The trial card payment, refunded in full on this Stripe key; guests see card once the owner confirms it. */
+  stripeCardProof: v.optional(v.object({
+    configKey: v.string(), paymentIntentId: v.string(), amountMinor: v.number(), provedAt: v.number(),
+    confirmedAt: v.optional(v.number()), confirmedBy: v.optional(v.string()),
+  })),
   /** W1a-2: Thai QR (PromptPay) on Stripe's own checkout page. Off when missing. */
   stripeHostedPromptPay: v.optional(v.boolean()),
   /** W1a-2: while PromptPay is unproven, only stays booked with this (normalized) email are offered it. */

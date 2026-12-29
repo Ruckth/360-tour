@@ -9,6 +9,9 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { takePayment, type Sale } from './testing/takePayment.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const weekdays = [0, 1, 2, 3, 4, 5, 6];
 /** The linked customer's profile revision as the cashier reviewed it (customers.ts assertCustomerReviewed). */

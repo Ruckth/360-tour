@@ -19,6 +19,9 @@ import { resortTodayIso } from './shared/time';
 import { closeOnlineAttemptUnpaid, reserveOnlineAttempt } from './pos/private/onlinePayment';
 import { sendingOn } from './testing/appointments.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const start = api.pos.commands.startPaymentAttempt.startPaymentAttempt;
 const { acknowledge, retire } = api.commerce.tills;

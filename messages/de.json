@@ -257,6 +257,7 @@
     "paySettled": "Diese Buchung ist bereits bezahlt. Es ist keine weitere Zahlung nötig.",
     "payHoldExpired": "Die Reservierung dieser Daten ist abgelaufen. Bitte erstellen Sie eine neue Buchung.",
     "payClosed": "Diese Buchung kann nicht mehr online bezahlt werden. Kontaktieren Sie uns, wenn Sie Hilfe brauchen.",
+    "noOnlinePay": "Online-Zahlung ist gerade nicht möglich. Kontaktieren Sie uns, wir helfen Ihnen beim Bezahlen.",
     "viewConfirmation": "Bestätigung ansehen",
     "stayAcceptUpdatedOffer": "Überarbeitetes Angebot annehmen",
     "stayPriceRange": "Preisspanne für den Aufenthalt: {range}",
@@ -1231,7 +1232,7 @@
     "transferHint": "Zahlen Sie per Banking-App. Wir bestätigen, sobald das Geld eingegangen ist.",
     "payByCard": "Stattdessen mit Karte zahlen",
     "tryAgain": "Erneut versuchen",
-    "error": "Das hat nicht geklappt. Versuchen Sie es erneut oder zahlen Sie mit Karte.",
+    "error": "Das hat nicht geklappt. Versuchen Sie es erneut oder wählen Sie eine andere Zahlungsart.",
     "sentError": "Wir konnten nicht speichern, dass Sie überwiesen haben. Versuchen Sie es erneut. Wenn Sie das Geld bereits überwiesen haben, zahlen Sie nicht noch einmal: Tippen Sie unten auf „Kontakt“ und nennen Sie uns Ihre Referenz.",
     "anotherWaiting": "Wir prüfen noch eine andere Überweisung von Ihnen. Bitte warten Sie auf unsere Antwort, bevor Sie mehr überweisen, oder kontaktieren Sie uns, zum Beispiel wenn Sie auch diese schon überwiesen haben.",
     "loadError": "Die Überweisungsdaten konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
@@ -1395,8 +1396,8 @@
     "opening": "Thai-QR wird geöffnet…",
     "refundNote": "Wird diese Zahlung erstattet, fragt Stripe per E-Mail nach dem Bankkonto, von dem Sie bezahlt haben, und überweist das Geld dorthin.",
     "processing": "Wir prüfen Ihre Zahlung. Diese Seite aktualisiert sich, sobald sie abgeschlossen ist.",
-    "unavailable": "Thai-QR ist für diese Buchung nicht verfügbar. Bitte per Karte oder Banküberweisung bezahlen.",
-    "error": "Thai-QR konnte nicht geöffnet werden. Versuchen Sie es erneut oder zahlen Sie per Karte oder Banküberweisung."
+    "unavailable": "Thai-QR ist für diese Buchung nicht verfügbar. Bitte wählen Sie eine andere Zahlungsart.",
+    "error": "Thai-QR konnte nicht geöffnet werden. Versuchen Sie es erneut oder wählen Sie eine andere Zahlungsart."
   },
   "GoodToKnow": {
     "title": "Gut zu wissen",

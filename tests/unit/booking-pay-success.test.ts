@@ -218,8 +218,8 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
     expect(document.body.textContent).toContain("Deposit: ฿500 × 2 = ฿1,000");
     expect(document.body.textContent).toContain("Rate depends on the meal plan");
     expect(text("pay-amount-due")).toContain("฿1,000");
-    // Transfer and Thai QR refuse ranged stays, so their single Pay button stays and nothing else loads.
-    expect(live.subscribed).toEqual([]);
+    // Transfer and Thai QR refuse ranged stays: card is their one way to pay, when the server offers it (355).
+    expect([...new Set(live.subscribed)]).toEqual(["bookings/transferChecks:stayPayOptions"]);
   });
 
   it("does not label the full settled stay payment as a deposit credit", async () => {

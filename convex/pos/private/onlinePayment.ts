@@ -1,7 +1,7 @@
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { guestCheckView, MAX_ORDER_TRANSFER_MINOR, reserveOrderTransferCheck, submitOrderTransferCheck, transferSetup, transferPhone, transferSubjectOf, embeddedPromptPayReadiness, promptPayReadiness, stripeConfigKey } from '../../bookings/model';
+import { guestCheckView, MAX_ORDER_TRANSFER_MINOR, reserveOrderTransferCheck, submitOrderTransferCheck, transferSetup, transferPhone, transferSubjectOf, embeddedPromptPayReadiness, promptPayReadiness, cardOfferedTo, guestStripeKey } from '../../bookings/model';
 import { assertVisitReturnAvailable } from '../../services/model';
 import { readGuestPayments } from '../../settings/model';
 import { onlineRangeMinimum } from '../../shared/rangedPrice';
@@ -193,8 +193,8 @@ async function billPayer(ctx: QueryCtx, order: Doc<'orders'>) {
 /**
  * The ways this bill can be paid online now, decided on the server per method and mode: transfer
  * with the account saved and its switch on (and a payer to hold one transfer per guest), card and
- * hosted Thai QR when Stripe is set up (Thai QR only once proven, or on the switching owner's own
- * bill during its trial), and our own Thai QR screen with its own switch and proof. Nothing shows
+ * hosted Thai QR on Stripe's page (each only once proven, or on the switching owner's own bill during
+ * its trial), and our own Thai QR screen with its own switch and proof. Nothing shows
  * while `guestOrderPay` is off.
  */
 export async function orderPayChoices(ctx: QueryCtx, order: Doc<'orders'>, amountMinor: number): Promise<GuestPayChoice[]> {
@@ -210,10 +210,10 @@ export async function orderPayChoices(ctx: QueryCtx, order: Doc<'orders'>, amoun
     const branchId = orderSellingBranch(order);
     if (!('blocker' in setup) && (!branchId || branchId === setup.branchId)) choices.push({ method: 'transfer', providerId: null, mode: 'embedded' });
   }
-  const configKey = await stripeConfigKey();
+  const configKey = await guestStripeKey();
   if (!configKey) return choices;
   const cardMinimum = onlineRangeMinimum(order.currency);
-  if (cardMinimum !== undefined && amountMinor >= cardMinimum && amountMinor <= GATEWAY_MAX_MINOR) choices.push({ method: 'card', providerId: 'stripe', mode: 'hosted' });
+  if (cardMinimum !== undefined && amountMinor >= cardMinimum && amountMinor <= GATEWAY_MAX_MINOR && await cardOfferedTo(ctx, email)) choices.push({ method: 'card', providerId: 'stripe', mode: 'hosted' });
   if (thb && amountMinor >= PROMPTPAY_MIN_MINOR && amountMinor <= GATEWAY_MAX_MINOR) {
     const hosted = promptPayReadiness(settings, configKey);
     if (hosted === 'on' || hosted === 'trial' && email && email === settings.stripePromptPayTrialEmail) choices.push({ method: 'promptpay', providerId: 'stripe', mode: 'hosted' });

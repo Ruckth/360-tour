@@ -4,7 +4,7 @@ import { readGuestPayments } from '../../settings/model';
 import type { GatewayTender } from '../../shared/financeValidators';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { checkoutBalance, isPayable } from './stays';
-import { checkPromptPayEventVersion, promptPayReadiness, stripeConfigKey } from '../payments/config';
+import { checkPromptPayEventVersion, guestStripeKey, promptPayReadiness } from '../payments/config';
 
 /**
  * W1a-2: Thai QR (PromptPay) and card on Stripe's own hosted page, for stays. Plain helpers for
@@ -74,7 +74,7 @@ export type PromptPayBlocker = 'off' | 'currency' | 'ranged' | 'not_payable' | '
  */
 export async function promptPayBlocker(ctx: QueryCtx, booking: Doc<'bookings'>, now: number): Promise<PromptPayBlocker | null> {
   const settings = await readGuestPayments(ctx);
-  const readiness = promptPayReadiness(settings, await stripeConfigKey());
+  const readiness = promptPayReadiness(settings, await guestStripeKey());
   if (readiness === 'needs_stripe' || readiness === 'off') return 'off';
   if (readiness === 'trial' && (!booking.guestEmailNormalized || booking.guestEmailNormalized !== settings.stripePromptPayTrialEmail)) return 'off';
   if (booking.currency !== 'THB') return 'currency';

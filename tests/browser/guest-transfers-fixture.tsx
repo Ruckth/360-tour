@@ -52,9 +52,10 @@ const queue = (): Queue => ({ waiting: [...waiting], notSent: [], recent: [...re
 let settings = {
   revision: 3, stayGuestTransfer: true, guestOrderPay: false, guestPayPages: false, rememberGuestDetails: false,
   transferAccount: { bankName: "Sample Bank", accountName: "Auralis Cove Co., Ltd.", accountNumber: "000-0-00000-0", version: 1 }, transferCheckHours: 24,
+  stripeHostedCard: false, stripeCardTrialEmail: null, stripeCardProof: null,
   stripeHostedPromptPay: false, stripePromptPayTrialEmail: null, stripePromptPayProof: null,
   stripeEmbeddedPromptPay: false, stripeEmbeddedPromptPayTrialEmail: null, stripeEmbeddedPromptPayProof: null,
-  readiness: { transfer: "on", card: true, promptpay: "off", embeddedPromptpay: "off", promptPayProof: null, newStayHoldMinutes: 60 },
+  readiness: { transfer: "on", card: "off", cardProof: null, testMode: null, promptpay: "off", embeddedPromptpay: "off", promptPayProof: null, newStayHoldMinutes: 60 },
 } as unknown as Settings;
 window.addEventListener("fixture-settings-saved", () => {
   settings = { ...settings, revision: settings.revision + 1, transferAccount: { ...settings.transferAccount!, bankName: "Another Bank" } };

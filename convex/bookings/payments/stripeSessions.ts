@@ -19,7 +19,7 @@ import {
 import { yieldTransferToCard } from '../private/transferCheck';
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
-import { STRIPE_API_VERSION } from './config';
+import { cardOfferedTo, STRIPE_API_VERSION } from './config';
 
 export function checkoutProcessing(): never {
   throw new ConvexError({ code: 'checkout_processing', message: 'We are checking your payment. This page updates when it is done.' });
@@ -66,6 +66,10 @@ export async function runBeginCheckout(
   if (method === 'promptpay') {
     const blocker = await promptPayBlocker(ctx, booking, now);
     if (blocker) throw new ConvexError({ code: 'promptpay_unavailable', blocker, message: 'Thai QR is not available for this booking. Pay by card or bank transfer.' });
+  }
+  // Agreeing to an updated offer with nothing left to pay opens no card page.
+  if (method === 'card' && !reviewOnly && !await cardOfferedTo(ctx, booking.guestEmailNormalized)) {
+    throw new ConvexError({ code: 'card_unavailable', message: 'Card is not available for this booking. Choose another way to pay, or contact the resort.' });
   }
   await assertDeskStayReleased(ctx, booking);
   const property = await ctx.db.get(booking.propertyId);
