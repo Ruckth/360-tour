@@ -642,7 +642,7 @@ async function guestBookingsForSession(ctx: QueryCtx | MutationCtx, session: Doc
 }
 
 function bookingReference(booking: Doc<'bookings'>) {
-	return booking.confirmationCode ?? demoCode('CONF', booking._id as string);
+	return booking.confirmationCode ?? demoCode('CONF', booking._id as string, booking.createdAt);
 }
 
 export const listChatGuestBookings = internalQuery({

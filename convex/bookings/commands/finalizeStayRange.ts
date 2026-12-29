@@ -46,7 +46,7 @@ export const finalizeStayRange = adminMutation({
     const updated = await writeBooking(ctx, booking, {
       rangeFinal: { rate: args.rate, condition, by: ctx.admin.email, at: now, couponApplied: code ? Boolean(promotion) : undefined },
       subtotal: quote.subtotal, discountAmount: quote.subtotal - total, total, promotion,
-      ...(settled ? { paymentStatus: 'paid' as const, paidAt: now, receiptNumber: demoCode('REC', booking._id) } : {}),
+      ...(settled ? { paymentStatus: 'paid' as const, paidAt: now, receiptNumber: booking.receiptNumber ?? demoCode('REC', booking._id) } : {}),
     }, { actor: ctx.admin.email, kind: 'range_finalized', reason: condition });
     if (netPaid > total) {
       let credit = netPaid - total;
