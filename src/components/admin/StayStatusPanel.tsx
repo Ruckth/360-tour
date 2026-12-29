@@ -3,9 +3,11 @@ import { useState, type ReactNode } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { stayStatusReason } from "convex/shared/stayStatus";
+import { resortDateLabel, resortTodayIso } from "convex/shared/time";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { useNow } from "@/lib/staff-bookings";
 import { formatMoney } from "@/shared/format";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -17,11 +19,14 @@ import { useStayCheckout } from "./stay-spa";
 type Status = "checked_in" | "checked_out";
 export type StayAtDesk = {
   _id: Id<"bookings">; guestName: string; status: string; stayStatus?: Status; revision: number; checkIn: string; checkOut: string;
-  currency: string; owed: number; spaDue: number; checkoutLive: boolean;
+  currency: string; villaDue: number; spaDue: number; spaApart: number; spaBooked: number; checkoutLive: boolean;
+  /** Unpaid visits up to today still booked. */
+  unmarked: { _id: Id<"appointments">; serviceName: string; start: number; revision: number }[];
 };
 
 const CHECKOUT_LIVE = "Wait for the guest's Stripe checkout to finish or expire.";
 const DEBT_REASONS = ["Pays by bank transfer", "Their company pays", "Agreed to pay later"];
+const VISIT_REASONS = ["The spa records it later"];
 const TIMING_REASONS: Record<Status, string[]> = {
   checked_in: ["Arrived early", "Arrived late", "Recorded late"],
   checked_out: ["Leaves early", "Leaves late", "Recorded late"],
@@ -29,7 +34,8 @@ const TIMING_REASONS: Record<Status, string[]> = {
 
 /**
  * Record check-in and check-out for one stay, on the stay and on its receipt. A press that needs a reason
- * (stayStatusReason, the server's own rule) asks for it then; a check-out with money due says how much first.
+ * (stayStatusReason, the server's own rule) asks for it then; a check-out with money due says how much first. A
+ * visit still booked has no amount yet: check-out asks whether it was done, with both answers in place.
  */
 export function StayStatusButtons({ stay, only, size = "sm", variant = "outline", beforeTakePayment, onDone }: {
   stay: StayAtDesk;
@@ -42,14 +48,19 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
 }) {
   const today = useResortBusinessDate();
   const record = useMutation(api.bookings.commands.updateBooking.recordStayStatus);
+  const mark = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const openCheckout = useStayCheckout();
+  const now = useNow();
   const [asking, setAsking] = useState<Status | null>(null);
   const [reason, setReason] = useState("");
-  const [pending, setPending] = useState<Status | "pay" | null>(null);
+  const [pending, setPending] = useState<Status | "pay" | Id<"appointments"> | null>(null);
   const [error, setError] = useState("");
-  const due = stay.owed + stay.spaDue;
+  // Not the visits still booked: those are asked about, and one later than now isn't charged at all.
+  const spa = stay.spaDue - stay.spaBooked, due = stay.villaDue + spa;
+  const unmarked = stay.unmarked.filter((visit) => visit.start <= now);
+  const reasonFor = (next: Status) => stayStatusReason(stay, next, today, due, unmarked.length > 0);
 
-  async function run(what: Status | "pay", work: () => Promise<void>) {
+  async function run(what: NonNullable<typeof pending>, work: () => Promise<void>) {
     setPending(what);
     setError("");
     try {
@@ -68,7 +79,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   });
   const press = (next: Status) => {
     setError("");
-    if (stayStatusReason(stay, next, today, due)) {
+    if (reasonFor(next)) {
       setReason("");
       setAsking(next);
     } else void save(next);
@@ -79,7 +90,8 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
       {label}
     </Button>
   );
-  const why = asking && stayStatusReason(stay, asking, today, due);
+  const why = asking && reasonFor(asking);
+  const anyway = why === "balance" || why === "visit";
   const problem = error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null;
 
   return (
@@ -96,12 +108,29 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
               </DialogTitle>
               <DialogDescription>
                 {why === "balance" ? <>
-                  {stay.guestName} has not paid everything{stay.spaDue > 0 ? <>: stay {formatMoney(stay.owed, stay.currency)}, spa {formatMoney(stay.spaDue, stay.currency)}</> : null}.
-                </> : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
+                  {stay.guestName} has not paid everything{spa > 0 ? <>: stay {formatMoney(stay.villaDue, stay.currency)}, spa {formatMoney(spa, stay.currency)}</> : null}.
+                  {stay.spaApart > 0 ? <> {formatMoney(stay.spaApart, stay.currency)} of it is paid on the appointment.</> : null}
+                </> : why === "visit" ? `${unmarked.length === 1 ? "A spa visit is" : "Spa visits are"} still marked booked.` : why === null ? "Nothing is left to ask." : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
                   : `Booked to leave ${displayDate(stay.checkOut)}. Say why it is recorded now.`}
               </DialogDescription>
             </DialogHeader>
-            {why === "balance" ? (
+            {asking === "checked_out" && unmarked.length ? (
+              <ul className="grid gap-3" aria-label="Spa visits to mark">
+                {unmarked.map((visit) => (
+                  <li key={visit._id} className="grid gap-2 rounded-lg border border-border p-3">
+                    <p className="text-sm font-medium wrap-anywhere">{visit.serviceName} {resortDateLabel(resortTodayIso(visit.start), { year: false })}: done or no-show?</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {([["completed", "Done"], ["no_show", "No-show"]] as const).map(([status, label]) => (
+                        <Button key={status} variant="outline" disabled={pending !== null} onClick={() => void run(visit._id, async () => {
+                          await mark({ appointmentId: visit._id, status, expectedRevision: visit.revision });
+                        })}>{label}</Button>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {why === "balance" && due > stay.spaApart ? (
               <DisabledReason reason={stay.checkoutLive && CHECKOUT_LIVE}>
                 <Button className="w-full" disabled={pending !== null || stay.checkoutLive} onClick={() => void run("pay", async () => {
                   if (beforeTakePayment && !(await beforeTakePayment())) return;
@@ -113,13 +142,13 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                 </Button>
               </DisabledReason>
             ) : null}
-            <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (reason.trim() && pending === null) void save(asking); }}>
-              <ReasonField label={why === "balance" ? "Or check out anyway. Why?" : "Reason"} chips={why === "balance" ? DEBT_REASONS : TIMING_REASONS[asking]} value={reason} onChange={setReason} maxLength={500} disabled={pending !== null} />
+            <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if ((reason.trim() || !why) && pending === null) void save(asking); }}>
+              {why ? <ReasonField label={anyway ? "Or check out anyway. Why?" : "Reason"} chips={why === "balance" ? DEBT_REASONS : why === "visit" ? VISIT_REASONS : TIMING_REASONS[asking]} value={reason} onChange={setReason} maxLength={500} disabled={pending !== null} /> : null}
               {problem}
               <DialogFooter>
-                <Button type="submit" variant={why === "balance" ? "outline" : "default"} disabled={!reason.trim() || pending !== null}>
+                <Button type="submit" variant={anyway ? "outline" : "default"} disabled={(why !== null && !reason.trim()) || pending !== null}>
                   {pending === asking ? <Spinner className="text-current" /> : null}
-                  {why === "balance" ? "Check out anyway" : asking === "checked_in" ? "Record check-in" : "Record check-out"}
+                  {anyway ? "Check out anyway" : asking === "checked_in" ? "Record check-in" : "Record check-out"}
                 </Button>
               </DialogFooter>
             </form>

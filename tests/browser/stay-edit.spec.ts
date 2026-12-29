@@ -75,7 +75,29 @@ for (const [name, viewport] of [["phone", PHONE], ["computer", COMPUTER]] as con
     await expect(page.getByText("Check-out recorded.")).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute("data-submission", /"status":"checked_out","reason":"Pays by bank transfer"/);
   });
+
+  test(`check-out asks whether a visit still booked was done, both answers in place (${name})`, async ({ page }, info) => {
+    await open(page, "unmarked", viewport);
+    await page.getByRole("button", { name: "Record check-out" }).click();
+    const dialog = page.getByRole("dialog", { name: "Record check-out" });
+    await expect(dialog.getByText("Thai massage 60 2 Feb: done or no-show?")).toBeVisible();
+    // No amount is named, and the visit later today isn't asked about.
+    await expect(dialog).not.toContainText(/฿|Facial/);
+    await expect(dialog.getByRole("button", { name: "No-show" })).toBeVisible();
+    await noSidewaysScroll(page);
+    await page.screenshot({ path: info.outputPath(`done-or-no-show-${name}.png`) });
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("dialog", { name: "฿900 still due" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`done-then-due-${name}.png`) });
+  });
 }
+
+test("nights held for a guest who hasn't started to pay say until when", async ({ page }, info) => {
+  await open(page, "held");
+  await expect(page.getByText("Held for the guest until 12:32 · 32 min left")).toBeVisible();
+  await expect(page.getByText("Guest paying")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("held-phone.png") });
+});
 
 test("a colleague's note is followed until typing starts, then both are shown", async ({ page }, info) => {
   await open(page, "rate");

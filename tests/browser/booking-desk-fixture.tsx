@@ -22,6 +22,7 @@ import { createFixtureBackend } from "./checkout-transport";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import { DAY_MS, resortDateTime, resortTodayIso, resortMidnight } from "convex/shared/time";
+import { visitOwed, visitUnmarked } from "convex/shared/visitOwed";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
@@ -136,17 +137,21 @@ const money = (s: Stay) => {
   };
 };
 const paymentStatus = (s: Stay) => (paidOf(s) >= s.total ? "paid" : "pending") as AdminBooking["paymentStatus"];
-const spaDue = (s: Stay) => desk.appointments.filter((a) => a.bookingId === s._id && a.paymentStatus === "unpaid" && a.status !== "cancelled" && a.status !== "no_show").reduce((sum, a) => sum + a.price, 0);
+const todayRange = { start: resortMidnight(today), end: resortMidnight(today) + DAY_MS };
+const spaRows = (s: Stay) => desk.appointments.filter((a) => a.bookingId === s._id && visitOwed(a, todayRange));
+const sumOf = (rows: readonly { price: number }[]) => rows.reduce((sum, a) => sum + a.price, 0);
+const spaDue = (s: Stay) => sumOf(spaRows(s));
 const toAdmin = (s: Stay): AdminBooking => ({
   _id: s._id, propertyId: s.propertyId, guestName: s.guestName, guestPhone: s.guestPhone, guestEmail: s.guestEmail,
-  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, spaDue: spaDue(s), heldUntil: s.heldUntil ?? null,
+  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, villaDue: money(s).owed, spaDue: spaDue(s), spaApart: 0, heldUntil: s.heldUntil ?? null, payingUntil: s.heldUntil ?? null,
   promotion: undefined, currency: "THB", status: s.status, paymentStatus: paymentStatus(s), paymentMethod: undefined,
   amountPaid: paidOf(s), amountRefunded: 0, source: s.source, chatSessionId: undefined,
   confirmationCode: s.confirmationCode, createdAt: now - 30 * DAY_MS, revision: s.revision,
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
-  ...toAdmin(s), spaComplete: true, nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
+  ...toAdmin(s), spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
+  unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,
   subtotal: s.total, discountAmount: 0, priceOverride: null, paidAt: s.payments[0]?.effectiveAt, refundedAt: undefined,
   hasStripePayment: s.payments.some((p) => p.method === "stripe"), checkoutLive: false, adminNotes: undefined, accessToken: undefined,
@@ -260,7 +265,7 @@ registerFixtureFunctions({
     "bookings/admin:stayAppointments": ({ bookingId }: { bookingId: string }) => ({
       appointments: desk.appointments.filter((a) => a.bookingId === bookingId).sort((a, b) => a.start - b.start).map((a) => ({
         _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, price: a.price,
-        currency: a.currency, status: a.status, paymentStatus: a.paymentStatus, due: a.paymentStatus === "unpaid" ? a.price : 0, onOrder: null,
+        currency: a.currency, status: a.status, paymentStatus: a.paymentStatus, due: visitOwed(a, todayRange) ? a.price : 0, onOrder: null,
       })),
       spaDue: spaDue(find(bookingId)!), complete: true,
     }),

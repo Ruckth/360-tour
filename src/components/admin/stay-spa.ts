@@ -17,8 +17,8 @@ export function useStayCheckout() {
       // Once staff have moved to another page, a late order doesn't pull them to checkout.
       const from = router.latestLocation().pathname;
       const { orderId, skipped } = await openStayCheckout({ bookingId, ...(customerId ? { customerId } : {}) });
-      // Paid/cancelled appointments and rows already on this order need no action from staff.
-      const problems = skipped.filter(({ reason }) => !/already on this order|nothing left to pay/i.test(reason)).map(({ reason }) => reason);
+      // Appointments paid, cancelled, for another day or paid elsewhere, and rows already on this order, need no action from staff.
+      const problems = skipped.filter(({ reason }) => !/already on this order|nothing left to pay|booked for another day|paid on the appointment|another customer's bill/i.test(reason)).map(({ reason }) => reason);
       if (problems.length === 0) {
         beforeCheckout?.(orderId);
         router.push(orderPath(orderId), { onlyWhileOn: from });

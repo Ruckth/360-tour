@@ -371,7 +371,7 @@ function BookingDetails({
         </section>
       ) : null}
       <StayStatusPanel stay={booking} beforeTakePayment={discardNotes}>
-        <HeldForGuest until={booking.heldUntil} />
+        <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
       </StayStatusPanel>
 
       <div className="flex flex-wrap items-center gap-2 empty:hidden">

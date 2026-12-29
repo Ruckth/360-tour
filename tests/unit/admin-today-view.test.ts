@@ -9,7 +9,7 @@ import { addDaysIso } from "@/lib/booking/dates";
 
 const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown }));
 const today = serverTodayIso();
-const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", owed, spaDue: 0, currency: "THB" });
+const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
   mocks.calls.push([name, args]);
   if (args === "skip") return undefined;

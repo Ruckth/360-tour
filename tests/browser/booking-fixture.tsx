@@ -88,7 +88,9 @@ if (params.has("whatsappUpdates")) registerFixtureFunctions({
  *   rate    booked at ฿8,500 a night, the villa now costs ฿9,500
  *   custom  a price of ฿42,000 agreed for the whole stay
  *   owing   checked in, ฿27,000 of the villa and ฿2,400 of spa still to pay
- *   paying  a guest is paying on the website, the dates are held until 12:32
+ *   unmarked  checked in and paid, a massage of the day before still marked booked, one today for later
+ *   held    booked on the website and not paid, the dates are held until 12:32
+ *   paying  the same with a payment the guest started
  *   final   a price range with its deposit paid, waiting for the final nightly rate
  * window.fixtureNote("text") saves a note from another device.
  */
@@ -99,13 +101,17 @@ if (scenario) {
     minimumTotal: 3240000, maximumTotal: 4320000, dueNow: 600000, conditions: "The final rate depends on the season.", termsVersion: "1", cancellationPolicy: "Free cancellation.", directDiscountPercent: 1000 };
   const fields = {
     rate: {}, custom: { total: 4200000, subtotal: 4200000, money: { ...base, total: 4200000, gross: 4200000, net: 4200000 }, priceOverride: { total: 4200000, quotedTotal: 3400000, reason: "Long stay", by: "desk@example.com", at: 0 } },
-    owing: { stayStatus: "checked_in", owed: 2700000, spaDue: 240000, paymentStatus: "pending", money: { ...base, gross: 700000, net: 700000, owed: 2700000 } },
-    paying: { status: "pending", paymentStatus: "pending", owed: 3400000, checkoutLive: true, heldUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
+    owing: { stayStatus: "checked_in", owed: 2700000, villaDue: 2700000, spaDue: 240000, paymentStatus: "pending", money: { ...base, gross: 700000, net: 700000, owed: 2700000 } },
+    unmarked: { stayStatus: "checked_in", spaDue: 150000, spaBooked: 150000, unmarked: [
+      { _id: "appointment-id", serviceName: "Thai massage 60", start: Date.parse("2025-02-02T08:00:00Z"), revision: 0 }, { _id: "later-id", serviceName: "Facial 45", start: Date.parse("2025-02-03T09:00:00Z"), revision: 0 },
+    ] },
+    held: { status: "pending", paymentStatus: "pending", owed: 3400000, villaDue: 3400000, heldUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
+    paying: { status: "pending", paymentStatus: "pending", owed: 3400000, villaDue: 3400000, checkoutLive: true, heldUntil: Date.parse("2025-02-03T05:32:00Z"), payingUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
     final: { paymentStatus: "pending", rangeOffer: range, reviewableRange: range, rangedReviewComplete: true, money: { ...base, gross: 600000, net: 600000, owed: 2640000 } },
   }[scenario]!;
   let stay = {
     _id: "booking-id", createdAt: 1737000000000, propertyId: "pool-id", guestName: "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com",
-    checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4, subtotal: 3400000, discountAmount: 0, total: 3400000, owed: 0, spaDue: 0, spaComplete: true, heldUntil: null as number | null,
+    checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4, subtotal: 3400000, discountAmount: 0, total: 3400000, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [] as { _id: string }[], spaComplete: true, heldUntil: null as number | null, payingUntil: null as number | null,
     currency: "THB", status: "confirmed", paymentStatus: "paid", amountPaid: base.net, source: "admin", propertyName: "Tideglass Pool Residence", hasStripePayment: false, checkoutLive: false,
     revision: 1, propertyStatus: "active", priceOverride: null as unknown, money: base, historical: true, guestEmailsOff: false, confirmationEmailed: true, notifyByDefault: false, adminNotes: "Late arrival",
     ...fields, ...("money" in fields && fields.money ? { amountPaid: fields.money.net } : {}),
@@ -130,6 +136,9 @@ if (scenario) {
     },
     mutations: {
       "bookings/commands/updateNotes:updateNotes": ({ notes }: { notes: string }) => change({ adminNotes: notes }),
+      // Done: the visit has a price to pay now. No-show: nothing.
+      "services/commands/updateAppointmentStatus:updateAppointmentStatus": ({ appointmentId, status }: { appointmentId: string; status: string }) =>
+        change({ unmarked: stay.unmarked.filter((visit) => visit._id !== appointmentId), ...(status === "completed" ? { spaDue: stay.spaDue + 90000 } : {}) }),
       "bookings/commands/updateBooking:recordStayStatus": ({ status }: { status: string }) => change({ stayStatus: status }),
     },
   });

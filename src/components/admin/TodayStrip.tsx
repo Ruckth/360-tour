@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "@/platform/navigation";
 import { formatMoney } from "@/shared/format";
-import { balanceTotals, canEditBooking, paymentText, stayBalance } from "./admin-bookings-shared";
+import { balanceTotals, canEditBooking, checkoutDue, paymentText, stayBalance } from "./admin-bookings-shared";
 
 import { Button } from "@/components/ui/button";
 import { useKeptQuery } from "@/shared/convex/kept-queries";
@@ -128,7 +128,7 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
   const busy = useRef(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
-  const due = stayBalance(detail ?? booking);
+  const due = checkoutDue(detail ?? booking);
   const ready = detail && canEditBooking(detail) && due > 0 && !detail.checkoutLive && detail.spaComplete;
   async function pay() {
     if (!ready || busy.current) return;

@@ -60,10 +60,11 @@ export function canBookStaySpa(booking: Pick<AdminBooking, "status" | "paymentSt
   return canEditBooking(booking) && booking.checkOut >= serverTodayIso();
 }
 
-/** What the guest still has to pay: the villa plus the stay's unpaid spa, at what Checkout asks. Every "due" on these screens. */
-export function stayBalance(booking: { status: string; paymentStatus: string; owed: number; spaDue: number }) {
-  return booking.status === "cancelled" || booking.paymentStatus === "failed" ? 0 : booking.owed + booking.spaDue;
-}
+/** What the guest still has to pay: the villa and the stay's spa, at what the bill asks (stayDue). Every "due" on these screens. */
+export const stayBalance = (booking: { villaDue: number; spaDue: number }) => booking.villaDue + booking.spaDue;
+
+/** Of that, what Take payment collects: a visit with a price range is paid on its appointment. */
+export const checkoutDue = (booking: { villaDue: number; spaDue: number; spaApart: number }) => stayBalance(booking) - booking.spaApart;
 
 /** What these stays still have to pay together, one amount per currency. */
 export function balanceTotals(bookings: readonly (Parameters<typeof stayBalance>[0] & { currency: string })[]) {

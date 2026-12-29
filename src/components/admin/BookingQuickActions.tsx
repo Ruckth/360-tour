@@ -22,7 +22,7 @@ import {
   displayDate,
   hotelStatus,
   payLink,
-  stayBalance,
+  checkoutDue,
   statusKey,
 } from "./admin-bookings-shared";
 
@@ -70,7 +70,7 @@ export function BookingQuickActions({
   const checkoutLive = Boolean(detail?.checkoutLive);
   const owed = detail && editable && detail.paymentStatus !== "failed" ? detail.money.owed : 0;
   const canPay = owed > 0;
-  const due = detail ? stayBalance(detail) : 0;
+  const due = detail ? checkoutDue(detail) : 0;
   const canBookSpa = canBookStaySpa(booking);
 
   async function run(work: () => Promise<unknown>, done: string) {
@@ -128,7 +128,7 @@ export function BookingQuickActions({
             {booking.nights === 1 ? "night" : "nights"}
           </p>
         </div>
-        <HeldForGuest until={booking.heldUntil} />
+        <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
         <div className="flex flex-wrap items-center gap-1.5">
           {editable && booking.status === "pending" ? (
             <Button

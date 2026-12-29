@@ -331,7 +331,7 @@ function HotelBookings() {
               <span className="grid min-w-0 text-xs leading-4">
                 <span className="truncate font-medium">{b.guestName}</span>
                 <span className="truncate font-normal">{villaName(b.propertyId)}</span>
-                {b.heldUntil ? <span className="truncate font-normal"><HeldShort until={b.heldUntil} /></span> : null}
+                {b.heldUntil ? <span className="truncate font-normal"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
               </span>
               {status === "pending" ? <span aria-hidden className="absolute inset-0 rounded-[inherit] border border-dashed border-current" /> : null}
             </span>;
@@ -348,7 +348,7 @@ function HotelBookings() {
                 <span className="truncate text-[15px] font-medium">{b.guestName}</span>
                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><span className="truncate">{villaName(b.propertyId)}</span><span className="shrink-0">· {phase}</span></span>
                 <span className="text-xs text-muted-foreground">{displayDate(b.checkIn)} → {displayDate(b.checkOut)}</span>
-                {b.heldUntil ? <span className="text-xs font-medium"><HeldShort until={b.heldUntil} /></span> : null}
+                {b.heldUntil ? <span className="text-xs font-medium"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
               </span>
               <span className="grid max-w-[49%] grid-cols-[auto] justify-items-end gap-0.5 text-right sm:max-w-none sm:gap-1">
                 {stayBalance(b) > 0 ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(stayBalance(b), b.currency)} due</span> : null}

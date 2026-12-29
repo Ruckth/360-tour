@@ -37,9 +37,11 @@ import {
   DESK_PAYMENT_METHODS,
   MONEY_METHOD_LABELS,
   PAYMENT_ORIGIN_LABELS,
+  checkoutDue,
   newAttemptKey,
   parseAmount,
   staffLabel,
+  stayBalance,
   type DeskPaymentMethod,
   type RefundMethod,
 } from "./admin-bookings-shared";
@@ -127,10 +129,8 @@ function LoadedBookingFinancials({
     setDialog(null);
     if (done) setNotice(done);
   };
-  const chargeable = !cancelled && booking.paymentStatus !== "failed";
   // Comes with the booking itself, so the balance never shows the stay alone first.
-  const spaTotal = chargeable ? booking.spaDue : 0;
-  const due = chargeable ? money.owed + spaTotal : 0;
+  const spaTotal = booking.spaDue, due = stayBalance(booking);
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
@@ -222,15 +222,16 @@ function LoadedBookingFinancials({
           <p className="font-sans text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatMoney(headline.amount, money.currency)}</p>
           {spaTotal > 0 && due > 0 ? (
             <p className="font-sans text-[13px] tabular-nums text-muted-foreground">
-              Stay {formatMoney(money.owed, money.currency)} · Spa {formatMoney(spaTotal, money.currency)}
+              Stay {formatMoney(booking.villaDue, money.currency)} · Spa {formatMoney(spaTotal, money.currency)}
             </p>
           ) : null}
+          {booking.spaApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.spaApart, money.currency)} of it is paid on the appointment</p> : null}
           {money.refunded > 0 ? <p className="text-xs text-muted-foreground">Refunded {formatMoney(money.refunded, money.currency)}</p> : null}
         </div>
         {booking.rangeOffer && booking.rangedReviewComplete && money.net > 0 && booking.status === "confirmed" && depositDue === 0 && booking.paymentStatus !== "paid" ? <FinalizeStayPrice booking={booking} /> : null}
         {booking.paymentStatus === "failed" ? <p className="text-sm text-destructive">Payment failed.</p> : null}
         <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap max-sm:[&>span]:w-full">
-          {due > 0 ? (
+          {checkoutDue(booking) > 0 ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <Button className="w-full sm:w-auto" disabled={booking.checkoutLive || opening} onClick={() => void takePayment()}>
                 {opening ? <Spinner className="text-current" /> : null}

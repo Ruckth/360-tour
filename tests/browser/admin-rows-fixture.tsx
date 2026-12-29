@@ -35,7 +35,7 @@ const access: StaffAccessView = {
 const today = resortTodayIso(Date.now());
 const stay = (id: string, guestName: string, owed: number) => ({
   _id: id as Id<"bookings">, guestName, checkIn: today, checkOut: addDaysIso(today, 2),
-  status: "confirmed", paymentStatus: "pending", owed, spaDue: owed ? 120_000 : 0, currency: "THB", propertyId: "villa1",
+  status: "confirmed", paymentStatus: "pending", owed, villaDue: owed, spaDue: owed ? 120_000 : 0, spaApart: 0, currency: "THB", propertyId: "villa1",
 });
 registerFixtureFunctions({
   queries: {
