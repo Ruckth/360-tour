@@ -93,6 +93,7 @@ import type * as bookings_private_maintenance from "../bookings/private/maintena
 import type * as bookings_private_money from "../bookings/private/money.js";
 import type * as bookings_private_rangeFinal from "../bookings/private/rangeFinal.js";
 import type * as bookings_private_rangeRefunds from "../bookings/private/rangeRefunds.js";
+import type * as bookings_private_stayAppointments from "../bookings/private/stayAppointments.js";
 import type * as bookings_private_stayCorrections from "../bookings/private/stayCorrections.js";
 import type * as bookings_private_stayDue from "../bookings/private/stayDue.js";
 import type * as bookings_private_stayEmailFacts from "../bookings/private/stayEmailFacts.js";
@@ -755,7 +756,6 @@ import type * as services_private_serviceEdits from "../services/private/service
 import type * as services_private_serviceSlots from "../services/private/serviceSlots.js";
 import type * as services_private_serviceSupplies from "../services/private/serviceSupplies.js";
 import type * as services_private_staffLogin from "../services/private/staffLogin.js";
-import type * as services_private_stayAppointments from "../services/private/stayAppointments.js";
 import type * as services_private_visitReturnGuard from "../services/private/visitReturnGuard.js";
 import type * as services_publicServices from "../services/publicServices.js";
 import type * as services_roster from "../services/roster.js";
@@ -1136,6 +1136,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/money": typeof bookings_private_money;
   "bookings/private/rangeFinal": typeof bookings_private_rangeFinal;
   "bookings/private/rangeRefunds": typeof bookings_private_rangeRefunds;
+  "bookings/private/stayAppointments": typeof bookings_private_stayAppointments;
   "bookings/private/stayCorrections": typeof bookings_private_stayCorrections;
   "bookings/private/stayDue": typeof bookings_private_stayDue;
   "bookings/private/stayEmailFacts": typeof bookings_private_stayEmailFacts;
@@ -1798,7 +1799,6 @@ declare const fullApi: ApiFromModules<{
   "services/private/serviceSlots": typeof services_private_serviceSlots;
   "services/private/serviceSupplies": typeof services_private_serviceSupplies;
   "services/private/staffLogin": typeof services_private_staffLogin;
-  "services/private/stayAppointments": typeof services_private_stayAppointments;
   "services/private/visitReturnGuard": typeof services_private_visitReturnGuard;
   "services/publicServices": typeof services_publicServices;
   "services/roster": typeof services_roster;

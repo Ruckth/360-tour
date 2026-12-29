@@ -5,7 +5,7 @@ import { requireCustomerFeature, staffMutation, type StaffActor } from '../../au
 import { readCommerceSettings } from '../../commerce/model';
 import { membershipsOn } from '../../shared/membership';
 import { unpaidStaySpa } from '../../shared/stayMoney';
-import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../../services/model';
+import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../../bookings/model';
 import { paymentGet } from '../private/paymentAttempt';
 import { openShopOrder } from '../private/stayPaymentRouting';
 import { openOrderCharging } from '../private/orderLinks';

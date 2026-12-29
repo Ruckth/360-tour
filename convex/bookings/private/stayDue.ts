@@ -2,7 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readCommerceSettings } from '../../commerce/model';
 import { openLineCharging, stayMember } from '../../pos/model';
-import { MAX_STAY_APPOINTMENTS, readStayAppointments } from '../../services/model';
+import { MAX_STAY_APPOINTMENTS, readStayAppointments } from './stayAppointments';
 import { memberShares, membershipsOn } from '../../shared/membership';
 import { lineNet, roundMoney } from '../../shared/orderMath';
 import { stayMoney, unpaidStaySpa } from '../../shared/stayMoney';

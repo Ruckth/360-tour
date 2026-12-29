@@ -5,7 +5,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { MAX_STAY_APPOINTMENTS } from './services/model';
+import { MAX_STAY_APPOINTMENTS } from './bookings/model';
 import schema from './schema';
 
 

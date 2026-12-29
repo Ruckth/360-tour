@@ -2,7 +2,7 @@ import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
 import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
-import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../services/model';
+import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
 import { activeOrderFor, onlyToday, reachesContact, reachReader, staysWithoutErasing, withoutErasing } from '../pos/model';
 import { orderTitle } from '../shared/orderMath';
 import { paginationOptsValidator } from 'convex/server';
