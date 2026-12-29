@@ -13,6 +13,7 @@ import { Row } from "@/components/ui/layout/row";
 import { StatStrip } from "@/components/ui/stat";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatMoney } from "@/shared/format";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { AffiliatesView } from "../AffiliatesView";
 import { Callout, CopyButton } from "../MarketingBits";
@@ -55,7 +56,7 @@ export function OverviewTab({ invites = false }: { invites?: boolean }) {
     const query = new URLSearchParams(params.toString());
     query.delete("add");
     const search = query.toString();
-    router.replace(search ? `${PATH}?${search}` : PATH, { scroll: false });
+    closeAddressPanel(router, search ? `${PATH}?${search}` : PATH);
   };
   const [period, setPeriod] = useState<Period>("this_month");
   const partners = useQuery(api.marketing.affiliates.listAffiliates, {});

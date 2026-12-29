@@ -3,7 +3,7 @@ import { usePathname, useSearchParams } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { CircleUserRound, Menu, X } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/global/LanguageSwitcher";
 import { ThemeToggle } from "@/components/global/ThemeToggle";
@@ -40,11 +40,13 @@ export function SiteHeader() {
   const search = useSearchParams().toString();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const nav = useRef<HTMLElement>(null);
+  const [tall, setTall] = useState(false);
   const path = stripLocalePrefix(pathname);
   const isHome = path === "/";
   // On a villa page, Book keeps that villa selected instead of starting over.
   const bookingHref = localizeHref(bookingPathFor(path), locale);
-  const solid = scrolled || !isHome || mobileMenuOpen;
+  const solid = scrolled || !isHome || mobileMenuOpen || tall;
   // The account remembers this page, so "Back to the resort" returns here in the same language.
   const accountHref = accountEntryHref(path, locale, search);
   const onAccount = path === "/account" || path.startsWith("/account/");
@@ -58,19 +60,32 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  // Large text puts the buttons on lines of their own. A header that tall would hide the page's title, so it
+  // scrolls away with the page, over only as much of the page's top space as the normal header covers.
+  useEffect(() => {
+    const bar = nav.current;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      setTall(bar.offsetHeight > 7 * parseFloat(getComputedStyle(document.documentElement).fontSize)));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <header
       className={cn(
-        "fixed inset-x-0 top-0 z-40 flex max-h-dvh flex-col transition-all duration-300",
+        "z-40 flex max-h-dvh flex-col",
+        tall ? "relative -mb-16 shrink-0" : "fixed inset-x-0 top-0 transition-all duration-300",
         solid
           ? "border-b border-border bg-background/95 shadow-sm backdrop-blur-md"
           : "bg-transparent",
       )}
     >
-      <nav className="mx-auto flex w-full max-w-7xl shrink-0 items-center justify-between px-5 py-3 md:px-8 md:py-4">
+      <nav ref={nav} className="mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-center justify-between px-5 py-3 md:px-8 md:py-4">
         <Link
           href={localizeHref("/", locale)}
-          className="flex items-center gap-2"
+          // Its words wrap before the buttons beside it go to a line of their own, which only large text makes them.
+          className="flex max-w-fit flex-[1_1_4rem] items-center gap-2"
           onClick={() => setMobileMenuOpen(false)}
         >
           <span
@@ -121,7 +136,7 @@ export function SiteHeader() {
           </Link>
         </div>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="flex flex-wrap items-center justify-end gap-2 lg:hidden">
           <ButtonLink
             href={bookingHref}
             size="nav"

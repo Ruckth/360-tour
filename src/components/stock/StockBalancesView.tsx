@@ -34,6 +34,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { formatNumber } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
@@ -292,7 +293,7 @@ export function StockBalancesView() {
   useEffect(() => {
     if (settledEntry === null) return;
     if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: STOCK_BALANCES_PATH });
-    else if (flagUsed || box.owed) router.replace(settledHref, { scroll: false, onlyWhileOn: STOCK_BALANCES_PATH });
+    else if (flagUsed || box.owed) closeAddressPanel(router, settledHref, { onlyWhileOn: STOCK_BALANCES_PATH });
   }, [box.owed, currentBalancesHref, expansionRedirectId, flagUsed, router, settledEntry, settledHref]);
 
   if (branch && pendingRouteAction) {
@@ -606,11 +607,12 @@ export function StockBalancesView() {
               ]}
             />
             {view === COMPARE_VIEW ? null : view === "catalog" ? (
-              <div className="flex min-w-[14rem] flex-1 items-center gap-2" data-scan-find="search">
+              <div className="flex min-w-[min(100%,14rem)] flex-1 items-center gap-2" data-scan-find="search">
                 <SearchBox
                   value={search}
                   onChange={(value) => { lookups.cancel(); setLastScan(null); replaceFilters("catalog", value); }}
                   label="Search catalog by name or SKU"
+                  className="min-w-0!"
                   placeholder="Name or SKU…"
                 />
                 <ScanButton onCode={scanned} />
@@ -631,7 +633,7 @@ export function StockBalancesView() {
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
               </Button>
             ) : null}
-            <div className={cn("flex items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
+            <div className={cn("flex flex-wrap items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
               {access.receiver && countableVisibleRows.length > 0 ? (
                 <Button
                   type="button"

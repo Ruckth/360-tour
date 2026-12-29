@@ -82,7 +82,7 @@ export function GuestCountsPanel({
       </div>
       <div className="mt-2 divide-y divide-border rounded-lg border border-input bg-background">
         {rows.map((row) => (
-          <div key={row.key} className="flex items-center justify-between gap-4 px-3 py-1.5">
+          <div key={row.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-1.5">
             <div>
               <p className="text-sm font-semibold text-foreground">{row.label}</p>
               <p className="text-xs text-muted-foreground">{row.age}</p>

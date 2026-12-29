@@ -157,6 +157,7 @@ export function ChatComposer({
                 className="h-9 rounded-lg text-base md:text-sm"
                 placeholder={t("email")}
                 type="email"
+                autoComplete="email"
                 aria-label={t("email")}
               />
               <InputGroup data-testid="contact-app-field" size="sm">
@@ -191,6 +192,7 @@ export function ChatComposer({
                 </Select>
                 <div className="h-5 w-px shrink-0 self-center bg-border" />
                 <Input
+                  {...(contactForm.preferredApp === "whatsapp" ? { type: "tel", autoComplete: "tel" } : {})}
                   value={selectedContactHandle(contactForm)}
                   onChange={(event) => {
                     const handle = event.target.value;

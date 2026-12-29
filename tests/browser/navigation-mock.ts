@@ -84,8 +84,10 @@ async function navigate(href: string, options: NavigateOptions = {}, push = fals
     // The address keeps the fixture's own params, so a reload opens the page staff were on (on fresh data).
     const address = new URL(location.href);
     address.searchParams.set("path", href);
-    history[push ? "pushState" : "replaceState"]({ fixtureHref: href, fixtureEntry: entry }, "", address);
     const changesPage = new URL(href, location.origin).pathname !== pathname;
+    // What `closeAddressPanel` reads, as the app's own history keeps it.
+    const over = push ? changesPage ? undefined : pathname + (currentParams.size ? `?${currentParams}` : "") : history.state?.__openedOver;
+    history[push ? "pushState" : "replaceState"]({ fixtureHref: href, fixtureEntry: entry, ...(over === undefined ? {} : { __openedOver: over }) }, "", address);
     land(href, entry);
     if (changesPage && options.scroll !== false) window.scrollTo(0, 0);
     return;
@@ -122,6 +124,8 @@ export const usePagePathname = usePathname;
 export function useRouter() {
   return fixtureRouter;
 }
+/** Fixture panels take no steps in history, so this is the browser's own Back. */
+export const goBack = () => window.history.back();
 /** Fixtures never load another document, so no link crosses a secret-link page boundary. */
 export const crossesSecretBoundary: (href: string) => boolean = () => false;
 /** The segment of `path` under `parentPath`, as the router's: `path=/admin/marketing/coupons` selects coupons. */

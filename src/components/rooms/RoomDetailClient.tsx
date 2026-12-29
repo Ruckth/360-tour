@@ -1,5 +1,6 @@
 import Link from "@/platform/link";
 import { useHydrated } from "@tanstack/react-router";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
 import { ChevronLeft, ChevronRight, Globe2, Users } from "lucide-react";
@@ -86,14 +87,14 @@ export function RoomDetailClient({ property, renderer = "three" }: {
     begin();
     markTourBench("tour_open_requested");
     setShowTour(true);
-    router.replace(tourHref, { scroll: false });
+    router.push(tourHref, { scroll: false });
   }
 
   function closeTour() {
     cancel();
     if (galleryStart === "waiting") setGalleryStart("visible");
     setShowTour(false);
-    router.replace(closeHref, { scroll: false });
+    closeAddressPanel(router, closeHref);
   }
 
   function goTo(next: number) {

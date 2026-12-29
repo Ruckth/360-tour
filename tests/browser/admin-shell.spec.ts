@@ -52,6 +52,33 @@ test("long account and branch names fit the compact access screens", async ({ pa
   }
 });
 
+test("Skip to content is the first Tab, shows only then, and goes past the menu", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "Safari reaches buttons with Tab only when macOS keyboard navigation is on");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "?role=manager&path=/admin/chats");
+  const tabsToContent = async () => {
+    for (let tabs = 1; tabs <= 80; tabs++) {
+      await page.keyboard.press("Tab");
+      if (await page.evaluate(() => document.activeElement!.closest("main") !== null)) return tabs;
+    }
+    return Infinity;
+  };
+  const skip = page.getByRole("button", { name: "Skip to content" });
+  expect((await skip.boundingBox())!.width).toBeLessThanOrEqual(1);
+  const steps = await page.evaluate(() => history.length);
+  await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  expect((await skip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Enter");
+  await expect(heading(page)).toBeFocused();
+  expect(await tabsToContent()).toBe(1);
+  expect(await page.evaluate(() => history.length)).toBe(steps);
+  // Without it: every stop of the menu first.
+  await open(page, "?role=manager&path=/admin/chats");
+  const without = await tabsToContent();
+  expect(without).toBeGreaterThan(10);
+});
+
 for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
   test.describe(`manager on ${device}`, () => {
     test.use({ viewport });

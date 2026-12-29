@@ -28,6 +28,8 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTi
 import { Toast, useToast } from "@/components/ui/toast";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { closeAddressPanel } from "@/platform/address-panel";
+import type { AppHref } from "@/platform/href";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import {
   createOperationKey,
@@ -127,13 +129,16 @@ export function StockExpansionView() {
   const [correctingMovementId, setCorrectingMovementId] = useState<Id<"stockMovements"> | null>(null);
   const undoStock = useStockUndo({ lead: access?.lead === true, onNeedsCorrection: setCorrectingMovementId });
 
-  function updateSearch(values: Record<string, string | null>, options: { ignoreBlocker?: boolean; onlyWhileOn?: string } = {}) {
+  function searchHref(values: Record<string, string | null>): AppHref {
     const params = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(values)) {
       if (value) params.set(key, value);
       else params.delete(key);
     }
-    router.replace(params.size ? `/admin/stock/expansion?${params}` : "/admin/stock/expansion", { scroll: false, ...options });
+    return params.size ? `/admin/stock/expansion?${params}` : "/admin/stock/expansion";
+  }
+  function updateSearch(values: Record<string, string | null>, options: { ignoreBlocker?: boolean; onlyWhileOn?: string } = {}) {
+    router.replace(searchHref(values), { scroll: false, ...options });
   }
   function setActiveTransferId(id: Id<"stockTransfers"> | null) {
     updateSearch({ transferId: id });
@@ -169,7 +174,7 @@ export function StockExpansionView() {
   }
   const jobRead = Boolean(newTransferVariantId && access);
   useEffect(() => {
-    if (jobRead) updateSearch({ newTransferVariantId: null }, { onlyWhileOn: "/admin/stock/expansion" });
+    if (jobRead) closeAddressPanel(router, searchHref({ newTransferVariantId: null }), { onlyWhileOn: "/admin/stock/expansion" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per link
   }, [jobRead]);
   const startIds = useMemo(() => (startItem ? [startItem.variantId] : []), [startItem]);
@@ -466,7 +471,7 @@ export function StockExpansionView() {
           destinations={otherBranches}
           access={access}
           // The transfer sheet asks before it closes.
-          onClose={() => updateSearch({ transferId: null }, { ignoreBlocker: true })}
+          onClose={() => closeAddressPanel(router, searchHref({ transferId: null }), { ignoreBlocker: true })}
           onSuccess={(msg) => toast.show(msg)}
         />
       ) : null}

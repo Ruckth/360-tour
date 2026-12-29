@@ -135,7 +135,7 @@ export default function TodayList({ permissions, current, beside = false }: { pe
         </div>
       ) : null}
       {everyone && text.trim() ? <Link href="/admin/customers?scope=all" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Search all customers instead</Link> : null}
-      {permissions.includes("healthAdd") ? <Button variant="ghost" className="min-h-11 justify-self-start" onClick={() => setStopping(true)}>Withdraw consent or stop a link</Button> : null}
+      {permissions.includes("healthAdd") ? <Button variant="ghost" className="h-auto min-h-11 max-w-full justify-self-start whitespace-normal text-left" onClick={() => setStopping(true)}>Withdraw consent or stop a link</Button> : null}
       {/* Beside a customer there is no other way to the settings without opening the menu; the list's own page has it above. */}
       {beside && permissions.includes("setup") ? <ButtonLink href="/admin/customers/settings" variant="ghost" className="min-h-11 justify-self-start"><Settings aria-hidden className="size-4" />Settings</ButtonLink> : null}
       {stopping ? <StopSharingDialog onClose={() => setStopping(false)} /> : null}

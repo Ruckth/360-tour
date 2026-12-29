@@ -192,7 +192,7 @@ export function OrderStrip({
   }
 
   return (
-    <div ref={strip} className={cn("flex items-center px-4 pt-3 pb-2 sm:px-6", phone ? cn("gap-2", payer && !order && "flex-wrap") : "flex-wrap gap-x-3 gap-y-2")}>
+    <div ref={strip} className={cn("flex items-center px-4 pt-3 pb-2 sm:px-6", "flex-wrap", phone ? "gap-2" : "gap-x-3 gap-y-2")}>
       <div className={cn(phone ? "min-w-20 flex-1" : "min-w-0 max-w-full", !source && !view?.parentOrder && "lg:hidden")}>
         {/* Wide screens name the order once, in the order panel beside the catalog (shown from lg). */}
         <p className="truncate text-sm font-semibold lg:hidden" data-testid="order-title">{title}</p>
@@ -213,7 +213,8 @@ export function OrderStrip({
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
       {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
-          <Button variant="outline" className={cn(phone ? "max-w-[40vw] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
+          <Button variant="outline" className={cn(// On a phone the row wraps only for large text: a long name is cut to the room the title and the buttons leave.
+            phone ? "max-w-[min(40vw,calc(100vw-14rem))] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
             <span className="truncate">{customer ? customer.name : "Customer"}</span>
           </Button>
@@ -236,7 +237,7 @@ export function OrderStrip({
         </CheckoutDialogContent>
       </Dialog>
 
-      <div className={cn("flex justify-end gap-2", phone ? "shrink-0" : "ml-auto max-w-full flex-wrap")}>
+      <div className={cn("flex justify-end gap-2", phone ? "ml-auto shrink-0" : "ml-auto max-w-full flex-wrap")}>
         {customerDisplay ? <CustomerDisplayControl orderId={customerDisplay.orderId} controls={{
           open: panel === "display",
           onOpenChange: (open) => changePanel(open ? "display" : null),

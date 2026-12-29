@@ -88,6 +88,9 @@ export const client = {
     const end = backend.watch?.(name, args);
     if (end) setTimeout(end, extendSubscriptionFor);
   },
+  /** Never connected, so what the 360 tour reads live stays unconfirmed. */
+  connectionState: () => ({ isWebSocketConnected: false, connectionCount: 0 }),
+  subscribeToConnectionState: () => () => {},
   watchQuery(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
     const named = getFunctionName(_query as Parameters<typeof getFunctionName>[0]), database = backendFor(named, queryHandlers);
     // A read of the fixture database, held while somebody listens (kept-queries.tsx).

@@ -153,7 +153,7 @@ function PickerBody({ customerId, current, full, canCreate }: {
         placeholder={canCreate ? "Find or create a tag" : "Find a tag"}
         onChange={(event) => { setQuery(event.target.value); setActive(0); setError(""); }}
         onKeyDown={onKeyDown}
-        className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+        className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none max-md:text-base focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
       />
       {list.status === "pending" ? <Spinner label="Loading tags" /> : null}
       {list.status === "error" ? <p role="alert" className="px-2 py-1 text-sm text-destructive">Couldn&apos;t load tags. Close this and try again.</p> : null}

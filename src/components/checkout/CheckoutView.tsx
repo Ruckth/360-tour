@@ -120,7 +120,7 @@ function CheckoutContent({
   const emptyOrderAction = canStartMembershipSale
     ? topUp ? "Membership and credit" : "Sell a membership"
     : "Add credit for this guest";
-  const { paymentSubmitting } = useCheckoutPaymentSubmitting();
+  const { paymentSubmitting, paymentSaving } = useCheckoutPaymentSubmitting();
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -249,7 +249,7 @@ function CheckoutContent({
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 64rem)");
     const onChange = () => {
-      if (wide.matches && sheetOpen) {
+      if (wide.matches && sheetOpen && !paymentSaving.current) {
         void confirmDiscard().then((discard) => {
           if (!discard) return;
           setSheetOpen(false);
@@ -259,9 +259,11 @@ function CheckoutContent({
     };
     wide.addEventListener("change", onChange);
     return () => wide.removeEventListener("change", onChange);
-  }, [confirmDiscard, sheetOpen]);
+  }, [confirmDiscard, sheetOpen, paymentSaving]);
 
+  /** The order sheet's ×, Escape, a press outside it and the browser's Back. */
   async function closeSheet() {
+    if (paymentSaving.current) return;
     if (!await confirmDiscard()) return;
     setSheetOpen(false);
     setPayOnOpen(undefined);
@@ -351,18 +353,19 @@ function CheckoutContent({
           order can be paid, Cash ฿X beside it opens the sheet on the cash panel, prefilled; its
           Confirm is still the one that takes the money. */}
       <Sheet open={sheetOpen} onOpenChange={(open) => { if (open) setSheetOpen(true); else void closeSheet(); }}>
-        <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
+        <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 flex-wrap items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
           {count || request || topUp || canStartMembershipSale ? <SheetTrigger asChild>
             <button
               type="button"
               // Starts with the visible text, so voice control can say what it sees (WCAG 2.5.3).
               onClick={() => setPayOnOpen(!count && !request && topUp && !canStartMembershipSale ? "topUp" : undefined)}
               aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : taps.length ? ` · ${title}, total updating` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : request ? `${requestLabel} · View · open the order` : emptyOrderAction}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-2 pr-2 pl-3 text-left focus-visible:outline-2 focus-visible:outline-ring min-[400px]:gap-3 min-[400px]:px-4"
+              // With large text, Cash (or the total) goes on a line of its own instead of covering "View order".
+              className={cn("flex flex-1 items-center gap-2 rounded-xl py-2 pr-2 pl-3 text-left focus-visible:outline-2 focus-visible:outline-ring min-[400px]:gap-3 min-[400px]:px-4", quickCash ? "min-w-[6.75rem]" : "min-w-0 flex-wrap")}
             >
               <ReceiptText aria-hidden className="size-5 shrink-0" />
               {/* "View order" never truncates; a long total shrinks the Cash amount instead. */}
-              <span className="min-w-0 flex-1 leading-tight">
+              <span className={cn("flex-1 leading-tight", count && !quickCash ? "min-w-fit" : "min-w-0")}>
                 <span className={cn("block text-sm font-semibold", count ? "whitespace-nowrap" : "truncate")}>{count ? "View order" : request ? `${requestLabel} · View` : emptyOrderAction}</span>{" "}
                 {/* Bumps once when the count goes up, growing from its left edge. */}
                 {count ? <span ref={countBump} className="block origin-left truncate text-xs opacity-80">{`${count} ${count === 1 ? "item" : "items"}`}</span> : null}{" "}
@@ -377,7 +380,7 @@ function CheckoutContent({
               type="button"
               data-testid="bar-cash"
               onClick={() => { setPayOnOpen("cash"); setSheetOpen(true); }}
-              className="flex shrink-0 items-center gap-1.5 rounded-xl bg-primary-foreground px-3 text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring min-[400px]:px-4"
+              className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5 rounded-xl bg-primary-foreground px-3 text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring min-[400px]:px-4"
             >
               <span className="text-sm font-semibold">Cash</span>
               <span className={cn("leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due)))}>{formatMoney(due)}</span>

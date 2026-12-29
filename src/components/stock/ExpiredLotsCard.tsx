@@ -91,9 +91,9 @@ export function ExpiredLotsCard({ review, onReview, reviewNear }: { review: Expi
   const hidden = count - ROWS_SHOWN;
   return (
     <Card data-testid="expired-lots-card" className={cn("grid gap-3 px-4 py-3 max-sm:gap-2 max-sm:py-2", TONES.warning.border)}>
-      <div className="flex items-center gap-x-3 sm:items-start">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:items-start">
         <CalendarX2 aria-hidden className={cn("size-4 shrink-0 sm:mt-0.5", TONES.warning.text)} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-24 flex-1 sm:min-w-0">
           <p className="font-medium text-foreground">
             <span className="sm:hidden">{t("tile")} <span className="font-mono tabular-nums">{count}</span></span>
             <span className="max-sm:hidden">{t("cardTitle", { count })}</span>
