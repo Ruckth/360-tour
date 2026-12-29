@@ -13,13 +13,14 @@ import { chaseRow } from './customerChaseQueue';
 import { blockedBill, countsTowardUnpaid, readUnpaid } from './openBills';
 import { clientKey, deriveOutreach, mergingInto } from './outreachModel';
 import { valueRow } from './customerValueQueue';
+import { readUnbilled } from './customerToPay';
 import { consentChannel, CHANNEL_LABELS, monthDayLabel, type ConsentChannel, type OutreachTrigger } from '../../shared/customerConsent';
 import { appendRecordHistory } from '../../audit/model';
 import { assertNotErased } from './customerAccess';
 
 /**
- * To chase (Customers Phase 4a). Each customer's row says what is due: a **balance** (bills Unpaid
- * adds up, read by Unpaid's own reader), an **expiring** package or voucher (usable by Checkout's
+ * To chase (Customers Phase 4a). Each customer's row says what is due: a **balance** (the bills,
+ * stays and visits Unpaid adds up, read by Unpaid's own readers), an **expiring** package or voucher (usable by Checkout's
  * rule, through the ledger, ending within 14 days), and open **follow-ups**. Balance and expiry are
  * worked out from the source records, so paying, spending or an end clears them; staff state (owner,
  * snooze, outcome) is kept on a follow-up task against the item's source key (`balance`, `expiring`).
@@ -64,6 +65,7 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	// blocked for now (a pending approval, a payment to check, not checked) or a read was cut short.
 	let balanceSettled = false;
 	let expiringSettled = false;
+	let nextStay: string | null = null;
 
 	try {
 		const { bills, more, reads } = await readUnpaid(ctx, customerId, systemActor(), today);
@@ -79,10 +81,19 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 			}
 			if (!facts.balanceFrom || from < facts.balanceFrom) Object.assign(facts, { balanceFrom: from, billId: bill._id });
 		}
-		facts.balance = roundMoney(counted.reduce((sum, bill) => sum + bill.due, 0));
-		facts.bills = counted.length;
+		// Stays and visits nobody put on a bill are owed all the same, by name.
+		const unbilled = await readUnbilled(ctx, customerId, now);
+		const debts = unbilled.items.filter(item => item.currency === 'THB');
+		if (unbilled.more) partial = true;
+		nextStay = unbilled.nextOn;
+		if (debts.length) {
+			facts.balanceLabel = debts[0].title;
+			if (!facts.balanceFrom || debts[0].from < facts.balanceFrom) facts.balanceFrom = debts[0].from;
+		}
+		facts.balance = roundMoney([...counted.map(bill => bill.due), ...debts.map(item => item.owed)].reduce((sum, owed) => sum + owed, 0));
+		facts.bills = counted.length + debts.length;
 		// A payment still collecting (even with nothing left to take) isn't settled yet.
-		balanceSettled = !more && counted.length === 0 && !bills.some(bill => blockedBill(bill) || bill.state === 'paying');
+		balanceSettled = !more && !unbilled.more && facts.bills === 0 && !bills.some(bill => blockedBill(bill) || bill.state === 'paying');
 	} catch (error) {
 		if (!(error instanceof ReadBudgetExceeded)) throw error;
 		partial = true;
@@ -125,7 +136,7 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	// Outreach due now, from the source records; its date changes join the row's refresh day.
 	const outreach = await deriveOutreach(ctx, customer, today);
 	Object.assign(facts, { channels: outreach.channels, outreachItems: outreach.items.length ? outreach.items : undefined });
-	const refreshOn = [facts.refreshOn, outreach.refreshOn].filter((date): date is string => Boolean(date)).sort()[0];
+	const refreshOn = [facts.refreshOn, outreach.refreshOn, nextStay].filter((date): date is string => Boolean(date)).sort()[0];
 	if (refreshOn) facts.refreshOn = refreshOn;
 	const tasks = await openTasks(ctx, customerId, outreach.items);
 	for (const entry of tasks.outreach) {
@@ -345,7 +356,7 @@ export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: strin
 	});
 	const items = [
 		...(row.balanceDue ? [{
-			key: 'balance', kind: 'balance' as const, followUpId: tasks.balance?._id ?? null, reason: 'Checkout balance', amount: row.balance, date: null, count: row.bills,
+			key: 'balance', kind: 'balance' as const, followUpId: tasks.balance?._id ?? null, reason: row.balanceLabel ?? 'Checkout balance', amount: row.balance, date: null, count: row.bills,
 			billId: row.billId ?? null, due: row.balanceDue, dueState: dueState(row.balanceDue, today), ...state(tasks.balance),
 		}] : []),
 		...(row.expiringDue && row.expiringFrom ? [{

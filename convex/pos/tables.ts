@@ -425,12 +425,14 @@ export const posTables = {
 		stale: v.boolean(),
 		/** 0 until the first recompute lands. */
 		computedAt: v.number(),
-		/** The day an expiring instrument enters the 14-day window or the soonest one has ended. */
+		/** The day an expiring instrument enters the 14-day window, the soonest one has ended, or an unpaid stay starts. */
 		refreshOn: v.optional(v.string()),
 		/** The read budget or a cap ran out, so a balance or an expiring instrument may be missing. */
 		partial: v.boolean(),
-		/** The open bill to open first, what counted bills still owe (THB) and how many; `balanceFrom`: when it is due. */
+		/** The open bill to open first, what counted bills, stays and visits still owe (THB) and how many; `balanceFrom`: when it is due. */
 		billId: v.optional(v.id('orders')),
+		/** The stay or visit owed first that is on no bill ("Stay at …"); absent when only bills are owed. */
+		balanceLabel: v.optional(v.string()),
 		balance: v.number(),
 		bills: v.number(),
 		balanceFrom: v.optional(v.string()),

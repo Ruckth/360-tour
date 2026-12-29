@@ -91,8 +91,10 @@ import type * as bookings_private_guestPay from "../bookings/private/guestPay.js
 import type * as bookings_private_guestRegister from "../bookings/private/guestRegister.js";
 import type * as bookings_private_maintenance from "../bookings/private/maintenance.js";
 import type * as bookings_private_money from "../bookings/private/money.js";
+import type * as bookings_private_rangeFinal from "../bookings/private/rangeFinal.js";
 import type * as bookings_private_rangeRefunds from "../bookings/private/rangeRefunds.js";
 import type * as bookings_private_stayCorrections from "../bookings/private/stayCorrections.js";
+import type * as bookings_private_stayDue from "../bookings/private/stayDue.js";
 import type * as bookings_private_stayEmailFacts from "../bookings/private/stayEmailFacts.js";
 import type * as bookings_private_stayOverlap from "../bookings/private/stayOverlap.js";
 import type * as bookings_private_stayRange from "../bookings/private/stayRange.js";
@@ -665,6 +667,7 @@ import type * as pos_private_saleCompletion from "../pos/private/saleCompletion.
 import type * as pos_private_sessionDesk from "../pos/private/sessionDesk.js";
 import type * as pos_private_sourceModel from "../pos/private/sourceModel.js";
 import type * as pos_private_staffApprovalState from "../pos/private/staffApprovalState.js";
+import type * as pos_private_stayMember from "../pos/private/stayMember.js";
 import type * as pos_private_stayPaymentRouting from "../pos/private/stayPaymentRouting.js";
 import type * as pos_private_stockDecision from "../pos/private/stockDecision.js";
 import type * as pos_private_stockDemand from "../pos/private/stockDemand.js";
@@ -962,6 +965,7 @@ import type * as shared_staffTypes from "../shared/staffTypes.js";
 import type * as shared_stayAddOns from "../shared/stayAddOns.js";
 import type * as shared_stayMoney from "../shared/stayMoney.js";
 import type * as shared_stayRange from "../shared/stayRange.js";
+import type * as shared_stayStatus from "../shared/stayStatus.js";
 import type * as shared_tenderProjection from "../shared/tenderProjection.js";
 import type * as shared_thaiId from "../shared/thaiId.js";
 import type * as shared_time from "../shared/time.js";
@@ -1130,8 +1134,10 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/guestRegister": typeof bookings_private_guestRegister;
   "bookings/private/maintenance": typeof bookings_private_maintenance;
   "bookings/private/money": typeof bookings_private_money;
+  "bookings/private/rangeFinal": typeof bookings_private_rangeFinal;
   "bookings/private/rangeRefunds": typeof bookings_private_rangeRefunds;
   "bookings/private/stayCorrections": typeof bookings_private_stayCorrections;
+  "bookings/private/stayDue": typeof bookings_private_stayDue;
   "bookings/private/stayEmailFacts": typeof bookings_private_stayEmailFacts;
   "bookings/private/stayOverlap": typeof bookings_private_stayOverlap;
   "bookings/private/stayRange": typeof bookings_private_stayRange;
@@ -1704,6 +1710,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/sessionDesk": typeof pos_private_sessionDesk;
   "pos/private/sourceModel": typeof pos_private_sourceModel;
   "pos/private/staffApprovalState": typeof pos_private_staffApprovalState;
+  "pos/private/stayMember": typeof pos_private_stayMember;
   "pos/private/stayPaymentRouting": typeof pos_private_stayPaymentRouting;
   "pos/private/stockDecision": typeof pos_private_stockDecision;
   "pos/private/stockDemand": typeof pos_private_stockDemand;
@@ -2001,6 +2008,7 @@ declare const fullApi: ApiFromModules<{
   "shared/stayAddOns": typeof shared_stayAddOns;
   "shared/stayMoney": typeof shared_stayMoney;
   "shared/stayRange": typeof shared_stayRange;
+  "shared/stayStatus": typeof shared_stayStatus;
   "shared/tenderProjection": typeof shared_tenderProjection;
   "shared/thaiId": typeof shared_thaiId;
   "shared/time": typeof shared_time;

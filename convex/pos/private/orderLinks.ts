@@ -75,6 +75,11 @@ export async function appointmentStockBranch(ctx: ReadCtx, appointmentId: Id<'ap
 }
 
 export async function openOrderCharging(ctx: ReadCtx, source: OrderSource, exceptOrderId?: Id<'orders'>) {
+	return (await openLineCharging(ctx, source, exceptOrderId))?.order ?? null;
+}
+
+/** The open order charging this source, with the row it is charged on. */
+export async function openLineCharging(ctx: ReadCtx, source: OrderSource, exceptOrderId?: Id<'orders'>) {
 	const seen = new Set<Id<'orders'>>();
 	let count = 0;
 	for await (const line of sourceLines(ctx, source)) {
@@ -82,7 +87,7 @@ export async function openOrderCharging(ctx: ReadCtx, source: OrderSource, excep
 		if (line.orderId === exceptOrderId || seen.has(line.orderId)) continue;
 		seen.add(line.orderId);
 		const order = await ctx.db.get(line.orderId);
-		if (order && isOpenOrder(order)) return order;
+		if (order && isOpenOrder(order)) return { order, line };
 	}
 	return null;
 }

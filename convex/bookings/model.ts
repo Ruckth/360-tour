@@ -42,3 +42,5 @@ export {
 } from './payments/config';
 export { latestRefunds } from './private/stripeHostedEvents';
 export { stayRegisterState } from './private/guestRegister';
+/** What a stay still owes, villa and spa: the one "Balance due". */
+export { stayDue } from './private/stayDue';

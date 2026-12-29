@@ -2,11 +2,15 @@ import { v, ConvexError } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { requireCustomerFeature, staffMutation, type StaffActor } from '../../auth/model';
+import { readCommerceSettings } from '../../commerce/model';
+import { membershipsOn } from '../../shared/membership';
+import { unpaidStaySpa } from '../../shared/stayMoney';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../../services/model';
 import { paymentGet } from '../private/paymentAttempt';
 import { openShopOrder } from '../private/stayPaymentRouting';
 import { openOrderCharging } from '../private/orderLinks';
-import { requireReach } from '../private/customerScope';
+import { reachReader, requireReach } from '../private/customerScope';
+import { stayMember } from '../private/stayMember';
 import { putPayer } from '../private/putPayer';
 import { openSourceOrder } from '../private/sourceModel';
 import { editableOrder, attachTo, appointmentAttachable } from '../private/orderModel';
@@ -26,10 +30,20 @@ export const openStayCheckout = staffMutation({
 			await requireReach(ctx, ctx.staff, customerId, { created: true });
 		}
 		const opened = await openStay(ctx, bookingId, ctx.staff);
-		if (customerId) await putPayer(ctx, opened.orderId, customerId, ctx.staff);
+		const payer = customerId ?? await memberOnStay(ctx, bookingId, ctx.staff);
+		if (payer) await putPayer(ctx, opened.orderId, payer, ctx.staff);
 		return opened;
 	}
 });
+
+/** The stay's own guest when that gives them their member price, so the bill asks what "Balance due" says. */
+async function memberOnStay(ctx: MutationCtx, bookingId: Id<'bookings'>, actor: StaffActor) {
+	const booking = await ctx.db.get(bookingId);
+	if (!booking?.customerId || !membershipsOn(await readCommerceSettings(ctx))) return undefined;
+	const { unpaid } = unpaidStaySpa(await readStayAppointments(ctx, bookingId), booking.currency);
+	const member = await stayMember(ctx, booking, unpaid);
+	return member && await reachReader(ctx, actor).customer(member.customerId) ? member.customerId : undefined;
+}
 
 async function openStay(ctx: MutationCtx, bookingId: Id<'bookings'>, actor: StaffActor) {
 		const appointments = await readStayAppointments(ctx, bookingId);

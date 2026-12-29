@@ -1,11 +1,10 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { canAccessGuestRegistration, canAccessResortDesk, type CustomerActor } from '../../auth/model';
-import { stayRegisterState } from '../../bookings/model';
+import { stayDue, stayRegisterState } from '../../bookings/model';
 import { readPreferences } from '../../pos/model';
-import { MAX_STAY_APPOINTMENTS, readStayAppointments } from '../../services/model';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
-import { checkoutBalance, stayMoney, unpaidStaySpa } from '../../shared/stayMoney';
+import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { refuse } from '../../shared/refuse';
 import { resortDayRange, resortTodayIso } from '../../shared/time';
 import { stayRideRows } from './stayRide';
@@ -72,16 +71,15 @@ export async function stayRegistration(ctx: QueryCtx, subject: VisitSubject) {
 
 /** What the stay has to pay now: the booking page's "Balance due" (stay owed and unpaid spa) and a price-range deposit. */
 async function amountsNow(ctx: QueryCtx, booking: Doc<'bookings'>) {
-  const rows = await readStayAppointments(ctx, booking._id);
+  const { spa, due, complete } = await stayDue(ctx, booking);
   const money = stayMoney(booking);
   const cancelled = booking.status === 'cancelled';
   const failed = !cancelled && booking.paymentStatus === 'failed';
   const chargeable = !cancelled && !failed;
-  const spa = chargeable ? unpaidStaySpa(rows.slice(0, MAX_STAY_APPOINTMENTS), booking.currency).total : 0;
   const pending = chargeable && Boolean(booking.rangeOffer) && !booking.rangeFinal;
   return {
-    money, cancelled, failed, chargeable, spa, pending, due: chargeable ? money.owed + spa : 0,
-    deposit: pending ? checkoutBalance(booking) : 0, complete: rows.length <= MAX_STAY_APPOINTMENTS,
+    money, cancelled, failed, chargeable, spa, pending, due,
+    deposit: pending ? checkoutBalance(booking) : 0, complete,
   };
 }
 

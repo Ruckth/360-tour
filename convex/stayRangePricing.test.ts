@@ -109,6 +109,10 @@ it('discounts both bounds and the final total while keeping the original deposit
   await save(request, 'cs_deposit');
   await complete('cs_deposit', offer.dueNow);
   const paid = (await view())!;
+  // What staff see while they type the rate is what is saved; outside the range there is no figure.
+  const quote = (rate: number) => admin.query(api.bookings.admin.quoteStayFinal, { bookingId, rate });
+  expect(await quote(range.minimum - 1)).toBeNull();
+  expect(await quote(range.minimum)).toEqual({ nights: 3, subtotal: 900000, discount: 90000, code: null, total: 810000, currency: 'THB', paid: 150000, due: 660000, credit: 0 });
   await admin.mutation(api.bookings.commands.finalizeStayRange.finalizeStayRange, {
     bookingId, expectedRevision: paid.rangeRevision!, rate: range.minimum, condition: 'Standard access', offerVersion: offer.version,
   });

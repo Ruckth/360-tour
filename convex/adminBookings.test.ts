@@ -899,7 +899,7 @@ describe("Desk review", () => {
     const { t, admin } = await setup();
     const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
     await expect(t.query(api.bookings.admin.stayAppointments, { bookingId })).rejects.toThrow();
-    await expect(admin.query(api.bookings.admin.stayAppointments, { bookingId })).resolves.toEqual({ appointments: [], complete: true });
+    await expect(admin.query(api.bookings.admin.stayAppointments, { bookingId })).resolves.toEqual({ appointments: [], spaDue: 0, complete: true });
     const otherStay = await admin.mutation(api.bookings.commands.createBooking.createBooking, {
       ...stay, checkIn: isoInDays(40), checkOut: isoInDays(42),
     });

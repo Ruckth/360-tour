@@ -79,7 +79,7 @@ describe('stay checkout', () => {
 		const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'manager' });
 		await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'manager@example.com', role: 'manager', branchIds: [await owner.run(ctx => seedTestBranch(ctx))] });
 		await manager.mutation(api.auth.staffAccess.claimInvite, {});
-		await expect(manager.query(api.bookings.admin.stayAppointments, { bookingId })).resolves.toEqual({ appointments: [], complete: true });
+		await expect(manager.query(api.bookings.admin.stayAppointments, { bookingId })).resolves.toEqual({ appointments: [], spaDue: 0, complete: true });
 	});
 
 	it('attaches only unpaid chargeable appointments of this stay, with explicit skip reasons', async () => {

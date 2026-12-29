@@ -190,18 +190,19 @@ describe('admin calendar', () => {
 		const all = await measure(args);
 		const selected = await measure({ ...args, propertyId });
 		const bookingsOnly = await measure({ ...args, bookingsOnly: true });
-		expect(all.tables).toHaveLength(1 + 101);
-		expect(bookingsOnly.tables).toEqual(['staffGrants', 'properties', ...Array<string>(40).fill('bookings')]);
+		// One read of its spa for each stay that can owe something, so a balance due never leaves the spa out.
+		expect(all.tables).toHaveLength(1 + 101 + 20);
+		expect(bookingsOnly.tables).toEqual(['staffGrants', 'properties', ...Array<string>(40).fill('bookings'), ...Array<string>(20).fill('appointments')]);
 		expect(bookingsOnly.data).toEqual({ properties: [], bookings: all.data.bookings, dateBlocks: [], blocks: [], complete: true });
 
 		const overdue = await t.run(ctx => insertFixture(ctx, 'bookings', {
 			...booking(propertyId, '2030-02-27', args.from), stayStatus: 'checked_in',
 		}));
 		const today = await measure({ ...args, bookingsOnly: true, includeRecordedStays: true });
-		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings')]);
+		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings'), ...Array<string>(21).fill('appointments')]);
 		expect(today.data).toMatchObject({ properties: [], dateBlocks: [], blocks: [], complete: true });
 		expect(today.data.bookings.map(row => row._id).sort()).toEqual([...all.data.bookings.map(row => row._id), overdue].sort());
-		expect(selected.tables).toEqual(['staffGrants', 'bookings', 'bookings', 'dateBlocks', 'dateBlocks', 'availability']);
+		expect(selected.tables).toEqual(['staffGrants', 'bookings', 'bookings', 'dateBlocks', 'dateBlocks', 'availability', 'appointments']);
 		expect(selected.ids.filter(id => id === propertyId)).toHaveLength(1);
 		expect(selected.data).toEqual({
 			properties: all.data.properties.filter(row => row._id === propertyId),
