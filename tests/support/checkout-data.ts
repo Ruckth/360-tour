@@ -165,7 +165,7 @@ export const CATALOG: Catalog = {
         "Two bedrooms in the garden",
         8500,
         4,
-        "/garden-image.webp",
+        "/garden-suite-interior.webp",
       ],
       ["Sunrise Suite", "Sea-view suite", 6200, 2, undefined],
     ] as const

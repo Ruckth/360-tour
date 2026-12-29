@@ -899,7 +899,8 @@ describe('order rows', () => {
 		const { t, admin, serviceId, propertyId, bookingId, order } = await setup();
 		await t.run(async (ctx) => {
 			await ctx.db.patch(serviceId, { imageUrl: 'https://example.com/massage.jpg' });
-			await ctx.db.patch(propertyId, { images: ['/pool-villa-pool.webp', '/pool-villa-living.webp'] });
+			// A retired demo picture is never the villa's photo (shared/pictures).
+			await ctx.db.patch(propertyId, { images: ['/garden-image.webp', '/pool-villa-pool.webp', '/pool-villa-living.webp'] });
 		});
 		const catalog = await admin.query(api.pos.catalog.stableCatalog, {});
 		expect(catalog.services[0].imageUrl).toBe('https://example.com/massage.jpg');

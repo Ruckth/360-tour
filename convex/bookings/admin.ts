@@ -28,6 +28,7 @@ import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDat
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { realPictures } from '../shared/pictures';
 import { chatGuestDetails } from '../notifications/model';
 import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
 import { fill, formatMoney, stayDate } from './private/guestEmailLayout';
@@ -35,11 +36,12 @@ import { withoutContactFields } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
 
 function calendarProperty(property: Doc<'properties'>) {
+	const [imageUrl] = realPictures(property.images);
 	return {
 		_id: property._id,
 		slug: property.slug,
 		name: property.name,
-		...(property.images[0] ? { imageUrl: property.images[0] } : {}),
+		...(imageUrl ? { imageUrl } : {}),
 		maxGuests: property.maxGuests,
 		...(property.deskExtraGuests ? { deskExtraGuests: property.deskExtraGuests } : {}),
 		status: property.status,
