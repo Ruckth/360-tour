@@ -39,7 +39,7 @@ describe("setup checklist", () => {
     await render();
     const rows = visibleRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toContain("An OTA calendar synced");
+    expect(rows[0]).toContain("Another site’s calendar connected");
     const completed = host.querySelector<HTMLDetailsElement>('[data-testid="setup-checklist-completed"]')!;
     expect(completed.open).toBe(false);
     expect(completed.querySelector("summary")?.textContent).toBe("Completed (11)");
@@ -47,10 +47,10 @@ describe("setup checklist", () => {
     expect(completed.textContent).toContain("Send test email");
   });
 
-  it("links the OTA calendar step straight to the hotel's OTA calendars panel (N04)", async () => {
+  it("links the calendar step straight to the hotel's Calendar links panel (N04)", async () => {
     facts.value = { ...allDone, icalSynced: false };
     await render();
-    expect(host.querySelector('a[href="/admin/hotel?panel=ota-calendars"]')?.textContent).toBe("OTA calendars");
+    expect(host.querySelector('a[href="/admin/hotel?panel=ota-calendars"]')?.textContent).toBe("Calendar links");
     expect(hotelPanel("ota-calendars")).toBe("ota-calendars");
     expect(hotelPanel("ota-calendars ")).toBeNull();
     expect(hotelPanel(null)).toBeNull();

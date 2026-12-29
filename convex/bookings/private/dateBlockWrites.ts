@@ -5,14 +5,15 @@ import { resortMidnight } from '../../shared/time';
 import { releaseDateBlockRows, writeDateBlockRows } from './availabilityWrites';
 import { dateBlockSnapshot } from './stays';
 
-/** One host block with its night rows and history. The caller has checked the villa, dates and reason. */
+/** One host block with its night rows and history. The caller has checked the villa, dates and reason. `beside`: nights it takes though another site's calendar closes them too. */
 export async function createDateBlock(
 	ctx: MutationCtx,
 	adminEmail: string,
-	{ propertyId, start, end, reason }: { propertyId: Id<'properties'>; start: string; end: string; reason: string }
+	{ propertyId, start, end, reason }: { propertyId: Id<'properties'>; start: string; end: string; reason: string },
+	beside?: ReadonlySet<string>
 ): Promise<Id<'dateBlocks'>> {
 	const blockId = await ctx.db.insert('dateBlocks', { propertyId, start, end, reason, createdAt: Date.now() });
-	await writeDateBlockRows(ctx, (await ctx.db.get(blockId))!);
+	await writeDateBlockRows(ctx, (await ctx.db.get(blockId))!, beside);
 	await appendRecordHistory(ctx, { entityType: 'dateBlock', entityId: blockId, actor: adminEmail, kind: 'created', effectiveAt: resortMidnight(start), after: { propertyId, start, end, reason } });
 	return blockId;
 }

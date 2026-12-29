@@ -720,10 +720,10 @@ test("new booking explains disabled Create and focuses an incomplete phone numbe
   await page.locator('[data-day="2026-11-20"] button').click();
   await page.locator('[data-day="2026-11-23"] button').click();
   await dialog.getByLabel("Guest name", { exact: true }).fill("New Guest");
-  await dialog.getByLabel("Phone", { exact: true }).fill("081");
+  await dialog.getByLabel("Phone (optional)", { exact: true }).fill("081");
   await dialog.getByRole("button", { name: "Create booking", exact: true }).click();
   await expect(dialog.getByText("Enter a complete phone number for the selected country.")).toBeVisible();
-  await expect(dialog.getByLabel("Phone", { exact: true })).toBeFocused();
+  await expect(dialog.getByLabel("Phone (optional)", { exact: true })).toBeFocused();
   expect((await calls(page)).filter(call => call.name === "createBooking")).toHaveLength(0);
 });
 

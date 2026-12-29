@@ -183,11 +183,11 @@ Without `--prod`, the command changes the deployment this checkout is linked to 
 - Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `SITE_URL` in the production Convex deployment. Do not activate live payment for demonstration inventory.
 - `RESEND_API_KEY`, `EMAIL_FROM`, and `OWNER_NOTIFICATION_EMAIL` enable guest and owner notices after confirmation. A missing email setting is logged; it does not mark a payment failed.
 
-## OTA calendars
+## Calendars of other booking sites
 
-- A claimed owner or manager adds each Airbnb, Booking.com, or Agoda HTTPS iCal URL in **Admin → Hotel bookings → OTA calendars**. The Convex cron imports all-day date events every 30 minutes and records `lastSyncedAt` or `lastSyncError` on each source.
-- Generate the export URL for each villa in the same admin dialog, then provide it to the OTA. Treat the token in the URL as a secret and rotate it if disclosed.
-- Check source errors and cross-channel conflicts after initial import. OTA polling is delayed; verify availability before accepting an offline or manual payment.
+- Connect each site per villa under **Admin → Hotel bookings → ⋯ → Calendar links**: paste our link for that site there, and its calendar link here. It is read at once and then every 30 minutes; what went wrong is on the site's row and, after a day, on Today.
+- Each site gets its own link (`&for=<site>`), which also lists what the other sites sold. A link without `for` keeps working and lists our own stays and blocks only. The links are secret: change them if one gets out.
+- Nights a calendar stops listing open after about six hours, or when staff open them. Sites read our links on their own schedule, so check before taking a stay by hand for the same day.
 
 ## Production Data
 

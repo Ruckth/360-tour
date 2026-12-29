@@ -6,6 +6,7 @@ import { bookingRevision, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney'
 import { checkoutBalance, type Booking } from '../../shared/stayMoney';
 import { syncAffiliateCredit, syncCouponRedemption } from '../../marketing/model';
 import { applyGuestEligibility } from './guestLinks';
+import { markOverlapsOf } from './siteStays';
 import { markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { appendRecordHistory } from '../../audit/model';
 
@@ -92,6 +93,7 @@ export async function writeBooking(ctx: MutationCtx, booking: Booking, patch: Bo
 	// A status change that changes whether the stay can carry an automatic customer link (cancel,
 	// hold expiry, reopen) updates it; confirm and payment recovery don't touch it (guestLinks.ts).
 	if ('status' in patch && patch.status !== booking.status) {
+		if (updated.status === 'confirmed') await markOverlapsOf(ctx, updated);
 		// A verified guest cancelling their own stay keeps its existing link for their booking history.
 		if (!(options.guestAccountCancellation && updated.status === 'cancelled' && updated.customerId)) {
 			await applyGuestEligibility(ctx, booking, updated, entry.actor);
