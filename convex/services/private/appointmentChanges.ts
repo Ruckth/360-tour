@@ -58,7 +58,9 @@ const VALUE_FIELDS = [
 
 const POINTS_FIELDS = new Set(['attendeeId', 'end', 'currency', 'amountPaid', 'amountRefunded', 'status', 'paymentStatus']);
 
-export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; effectiveAt?: number; warnings?: string[]; details?: Array<{ field: string; from: string | number | null; to: string | number | null }> };
+export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; effectiveAt?: number; warnings?: string[]; details?: Array<{ field: string; from: string | number | null; to: string | number | null }>;
+	/** false: staff chose not to tell the guest that it is cancelled. */
+	tellGuest?: boolean };
 
 /** Refuses a change confirmed against an older version of the appointment. */
 export function assertFresh(appointment: Appointment, expectedRevision: number): void {
@@ -178,17 +180,17 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		before: Object.fromEntries(changes.map(change => [change.field, change.from])),
 		after: { ...Object.fromEntries(changes.map(change => [change.field, change.to])), ...(entry.warnings?.length ? { warnings: entry.warnings } : {}) }
 	});
-	if (concernsGuest(appointment, { ...appointment, ...patch })) await notifyAppointment(ctx, appointment._id, appointment);
+	if (concernsGuest(appointment, { ...appointment, ...patch })) await notifyAppointment(ctx, appointment._id, appointment, { quiet: entry.tellGuest === false });
 	await notifyStaff(ctx, { type: 'appointment', appointmentId: appointment._id, before: appointment });
 	return true;
 }
 
 /** Cancels while keeping the record and its payment state; the time is freed because cancelled appointments don't block. */
-export async function cancelAppointmentRecord(ctx: MutationCtx, appointment: Appointment, input: { actor: string; reason?: string }) {
+export async function cancelAppointmentRecord(ctx: MutationCtx, appointment: Appointment, input: { actor: string; reason?: string; tellGuest?: boolean }) {
 	const reason = cleanReason(input.reason);
 	await recordAppointmentChange(ctx, appointment, {
 		status: 'cancelled', cancelledAt: Date.now(), cancelledBy: input.actor, cancellationReason: reason
-	}, { actor: input.actor, kind: 'cancelled', reason });
+	}, { actor: input.actor, kind: 'cancelled', reason, tellGuest: input.tellGuest });
 }
 
 /** Notes on the original that it was booked again; the original record itself is left as it was. */

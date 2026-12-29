@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { notifyAppointment } from './notifications/model';
 import { NOON, TODAY, visitWorld } from './testing/customerVisit.test-support';
+import { sendingOn } from './testing/appointments.test-support';
 import { takePayment } from './testing/takePayment.test-support';
 
 /** Cancelling, no-shows and refunds: what they do to the bill, the visits of a stay and the money. */
@@ -88,6 +90,38 @@ describe('cancelling a stay', () => {
     await s.owner.mutation(cancelStay, { bookingId, expectedRevision: await s.revision(bookingId), reason: 'Flight cancelled', visits });
     expect(await s.get(gone)).toMatchObject({ status: 'cancelled', cancellationReason: 'Flight cancelled', cancelledBy: 'owner@example.com' });
     expect((await s.get(kept)).status).toBe('booked');
+  });
+
+  it('tells the guest of a massage cancelled with the stay only when staff tell them', async () => {
+    const s = await setup();
+    const jobs = await sendingOn(s.t);
+    const start = NOON + 3 * 86_400_000;
+    for (const notifyGuest of [false, true]) {
+      const bookingId = await s.stay({}, ['2026-11-12', '2026-11-14']);
+      const appointmentId = await s.visit(bookingId, { guestEmail: 'guest@example.com', start, end: start + 3_600_000, blockedUntil: start + 3_600_000 });
+      await s.owner.mutation(cancelStay, { bookingId, expectedRevision: await s.revision(bookingId), notifyGuest, visits: [{ appointmentId, expectedRevision: await s.revision(appointmentId) }] });
+      const told = (await jobs()).filter(job => /^dropped/.test(job));
+      expect(told).toEqual(notifyGuest ? [`dropped skipped ${start}`, `dropped due ${start}`] : [`dropped skipped ${start}`]);
+      // Booked again it is news to the guest, who may have heard that it was off.
+      expect((await s.get(appointmentId)).status).toBe('cancelled');
+    }
+  });
+
+  it('leaves nothing to say in a message that waits when a massage is cancelled quietly', async () => {
+    const s = await setup();
+    const jobs = await sendingOn(s.t);
+    const bookingId = await s.stay({}, ['2026-11-12', '2026-11-14']);
+    const start = NOON + 3 * 86_400_000, hour = 3_600_000;
+    const appointmentId = await s.visit(bookingId, { guestEmail: 'guest@example.com', start, end: start + hour, blockedUntil: start + hour });
+    // Moved a minute ago: that message has not gone yet.
+    await s.t.run(async ctx => {
+      const before = (await ctx.db.get(appointmentId))!;
+      await ctx.db.patch(appointmentId, { start: start + hour, end: start + 2 * hour, blockedUntil: start + 2 * hour });
+      await notifyAppointment(ctx, appointmentId, before);
+    });
+    expect(await jobs()).toEqual([`moved due ${start + hour}`]);
+    await s.owner.mutation(cancelStay, { bookingId, expectedRevision: await s.revision(bookingId), notifyGuest: false, visits: [{ appointmentId, expectedRevision: await s.revision(appointmentId) }] });
+    expect((await jobs({ waited: true })).filter(job => !/ skipped /.test(job))).toEqual([]);
   });
 
   it('saves nothing when a ticked massage was changed, paid or done meanwhile, or is of another stay', async () => {
@@ -209,6 +243,107 @@ describe('a check-in or check-out tapped on the wrong stay', () => {
     const left = await s.stay({ stayStatus: 'checked_out' });
     await s.owner.mutation(record, { bookingId: left, expectedRevision: await s.revision(left), status: 'checked_in', reason: 'Tapped on the wrong stay' });
     expect((await s.get(left)).stayStatus).toBe('checked_in');
+  });
+});
+
+describe('leaving early', () => {
+  const edit = api.bookings.commands.editBooking.editBooking, DAY = 86_400_000;
+  const offer = {
+    version: 'stay-range.1.test', propertyName: 'Villa', propertySlug: 'villa', checkIn: '2026-11-08', checkOut: '2026-11-14', nights: 6, currency: 'THB',
+    minimum: 10000, maximum: 20000, deposit: 5000, minimumTotal: 60000, maximumTotal: 120000, dueNow: 30000, conditions: 'Season', termsVersion: '1', cancellationPolicy: 'Free', directDiscountPercent: 0,
+  };
+  /** In the villa from 8 to 14 November for ฿100 a night; today is the 10th. */
+  async function inVilla(more: Partial<Doc<'bookings'>> = {}) {
+    const s = await setup();
+    const bookingId = await s.stay({ stayStatus: 'checked_in', subtotal: 60000, total: 60000, ...more }, ['2026-11-08', '2026-11-14']);
+    const args = async (extra: object = {}) => {
+      const { propertyId, checkIn, guests, guestName, guestPhone } = await s.get(bookingId);
+      return { bookingId, propertyId, checkIn, checkOut: TODAY, guests, guestName, guestPhone, expectedRevision: await s.revision(bookingId), notifyGuest: false, ...extra };
+    };
+    const quote = async (extra: object = {}) => s.owner.query(api.bookings.admin.quoteBookingEdit, { bookingId, propertySlug: 'villa', checkIn: '2026-11-08', checkOut: TODAY, guests: 1, ...extra });
+    const pay = (origin: 'manual' | 'online', amount: number) => s.t.run(async ctx => {
+      const booking = (await ctx.db.get(bookingId))!;
+      await ctx.db.patch(bookingId, { amountPaid: booking.amountPaid + amount });
+      return ctx.db.insert('bookingPayments', { bookingId, origin, amount, currency: 'THB', method: origin === 'online' ? 'stripe' : 'cash', effectiveAt: NOON, recordedAt: NOON, recordedBy: 'test', refunded: 0, status: 'recorded', ...(origin === 'online' ? { providerPaymentIntentId: 'pi_test' } : {}) });
+    });
+    const back = (paymentId: Id<'bookingPayments'>, method: 'cash' | 'stripe', amount: number) => ({ paymentId, method, amount, currency: 'THB', reason: 'Left early: Unwell', idempotencyKey: `leaving-${method}-1` });
+    return { ...s, bookingId, args, quote, pay, back };
+  }
+
+  it('keeps the booked price per night, also when the villa has a price range, another currency or room for fewer by now', async () => {
+    const s = await inVilla();
+    await s.t.run(ctx => ctx.db.patch(s.propertyId, { rangedPrice: { minimum: 10000, maximum: 20000, deposit: 5000, conditions: 'Season' }, pricePerNight: 99900, currency: 'EUR' }));
+    expect(await s.quote()).toMatchObject({ total: 20000, currency: 'THB', repriced: true });
+    await s.owner.mutation(edit, await s.args({ expectedPrice: { total: 20000, currency: 'THB' }, leavingEarly: { reason: 'Unwell' } }));
+    expect(await s.get(s.bookingId)).toMatchObject({ checkOut: TODAY, nights: 2, total: 20000, currency: 'THB' });
+    const { page } = await s.owner.query(api.bookings.admin.bookingHistory, { bookingId: s.bookingId, paginationOpts: { numItems: 1, cursor: null } });
+    expect(page[0]).toMatchObject({ kind: 'edited', reason: 'Left early: Unwell' });
+    // An agreed price too, and only for fewer nights: more nights still need a new booking.
+    const agreed = await inVilla({ total: 48000, priceOverride: { total: 48000, quotedTotal: 60000, reason: 'Friend', by: 'test', at: 1 } });
+    await agreed.t.run(ctx => ctx.db.patch(agreed.propertyId, { rangedPrice: { minimum: 10000, maximum: 20000, deposit: 5000, conditions: 'Season' } }));
+    await expect(agreed.owner.mutation(edit, await agreed.args({ checkOut: '2026-11-16', priceOverride: { total: 60000, reason: 'Friend' } }))).rejects.toThrow('Create a new booking');
+    await agreed.owner.mutation(edit, await agreed.args({ priceOverride: { total: 16000, reason: 'Friend' }, leavingEarly: { reason: 'Unwell' } }));
+    expect(await agreed.get(agreed.bookingId)).toMatchObject({ total: 16000, priceOverride: { quotedTotal: 20000 } });
+  });
+
+  it('asks for a reason in an archived villa, and the one given here is enough', async () => {
+    const s = await inVilla();
+    await s.t.run(ctx => ctx.db.patch(s.propertyId, { status: 'archived' }));
+    await expect(s.owner.mutation(edit, await s.args())).rejects.toThrow('archived');
+    await s.owner.mutation(edit, await s.args({ leavingEarly: { reason: 'Unwell' } }));
+    expect(await s.get(s.bookingId)).toMatchObject({ checkOut: TODAY, total: 20000 });
+  });
+
+  it('is only for a guest who is here and gives nights up', async () => {
+    const s = await inVilla({ stayStatus: undefined });
+    await expect(s.owner.mutation(edit, await s.args({ leavingEarly: { reason: 'Unwell' } }))).rejects.toThrow('checked in');
+    const here = await inVilla();
+    await expect(here.owner.mutation(edit, await here.args({ checkOut: '2026-11-15', leavingEarly: { reason: 'Unwell' } }))).rejects.toThrow('sooner');
+    await expect(here.owner.mutation(edit, await here.args({ leavingEarly: { reason: ' ' } }))).rejects.toThrow();
+  });
+
+  it('ends a price-range stay at what is kept, with no new yes from the guest, and sends online money back through Stripe', async () => {
+    const s = await inVilla({ rangeOffer: offer, rangeReview: { version: offer.version, locale: 'en', acceptedAt: 1 } as never, subtotal: 0, total: 0 });
+    const cash = await s.pay('manual', 30000), online = await s.pay('online', 20000);
+    expect((await s.quote({ leavingEarly: true })).leaving).toEqual({ slept: null });
+    const leaving = { reason: 'Unwell', total: 25000 };
+    // Never more back than what is left over the price kept.
+    await expect(s.owner.mutation(edit, await s.args({ leavingEarly: leaving, refunds: [s.back(cash, 'cash', 25100)] }))).rejects.toThrow();
+    await expect(s.owner.mutation(edit, await s.args({ leavingEarly: { ...leaving, total: 50100 } }))).rejects.toThrow('final rate');
+    await expect(s.owner.mutation(edit, await s.args({ leavingEarly: { reason: 'Unwell' } }))).rejects.toThrow('kept');
+    await s.owner.mutation(edit, await s.args({ expectedPrice: { total: 25000, currency: 'THB' }, leavingEarly: leaving, refunds: [s.back(cash, 'cash', 10000), s.back(online, 'stripe', 15000)] }));
+    const after = await s.get(s.bookingId);
+    expect(after).toMatchObject({ checkOut: TODAY, nights: 2, total: 25000, subtotal: 25000, discountAmount: 0, paymentStatus: 'paid', amountPaid: 50000, amountRefunded: 10000, rangeFinal: { rate: 12500, condition: 'Left early', by: 'owner@example.com' }, rangeOffer: { nights: 2, checkOut: TODAY, previousVersion: offer.version } });
+    expect(after.rangeReview?.version).toBe(offer.version);
+    expect(await s.t.run(ctx => ctx.db.get(online))).toMatchObject({ refunded: 0, rangeRefund: { amount: 15000, status: 'pending' } });
+  });
+
+  it('ends a price-range stay at its final rate for the nights slept, and may keep more or give more back', async () => {
+    const final = { rate: 15000, condition: 'Pool', by: 'test', at: 1 };
+    const range = { rangeOffer: offer, rangeFinal: final, subtotal: 90000, total: 90000 };
+    const s = await inVilla({ ...range, paymentStatus: 'paid' });
+    const cash = await s.pay('manual', 90000);
+    expect((await s.quote({ leavingEarly: true })).leaving).toEqual({ slept: 30000 });
+    await s.owner.mutation(edit, await s.args({ leavingEarly: { reason: 'Unwell', total: 30000 }, refunds: [s.back(cash, 'cash', 60000)] }));
+    expect(await s.get(s.bookingId)).toMatchObject({ total: 30000, paymentStatus: 'paid', amountRefunded: 60000, rangeFinal: { rate: 15000, condition: 'Pool' } });
+    // Not paid in full: the nights slept are still owed.
+    const owing = await inVilla(range);
+    await owing.pay('manual', 20000);
+    await expect(owing.owner.mutation(edit, await owing.args({ leavingEarly: { reason: 'Unwell', total: 30001 } }))).rejects.toThrow('final rate');
+    await owing.owner.mutation(edit, await owing.args({ leavingEarly: { reason: 'Unwell', total: 30000 } }));
+    expect(await owing.get(owing.bookingId)).toMatchObject({ total: 30000, paymentStatus: 'pending' });
+  });
+
+  it('cancels the ticked massages after the new check-out, and tells the guest of none of it', async () => {
+    const s = await inVilla();
+    const jobs = await sendingOn(s.t);
+    const later = async (days: number) => s.visit(s.bookingId, { guestEmail: 'guest@example.com', start: NOON + days * DAY, end: NOON + days * DAY + 3_600_000, blockedUntil: NOON + days * DAY + 3_600_000 });
+    const [gone, kept] = [await later(2), await later(3)];
+    const visits = [{ appointmentId: gone, expectedRevision: await s.revision(gone) }];
+    await s.owner.mutation(edit, await s.args({ leavingEarly: { reason: 'Unwell', visits } }));
+    expect(await s.get(gone)).toMatchObject({ status: 'cancelled', cancellationReason: 'Left early: Unwell' });
+    expect((await s.get(kept)).status).toBe('booked');
+    expect((await jobs({ waited: true })).filter(job => !/ skipped /.test(job))).toEqual([]);
   });
 });
 

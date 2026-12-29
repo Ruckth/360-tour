@@ -4,14 +4,10 @@ import { assertBookingRevision } from '../../shared/bookingMoney';
 import { cancelStayRecord, refundReplay, type RefundInput } from '../private/stayCorrections';
 import { loadBooking, refundInput } from '../private/stays';
 import { stayMoney } from '../../shared/stayMoney';
-import { requestStayStripeRefund } from '../private/rangeRefunds';
+import { requestStayStripeRefund, requestStripeRows } from '../private/rangeRefunds';
 import { cleanExceptionReason } from '../private/bookingTerms';
 import { refuse } from '../../shared/refuse';
-import { visitStays } from '../../shared/stayCancel';
-import { assertFresh, cancelAppointmentRecord } from '../../services/model';
-import { MAX_STAY_APPOINTMENTS } from '../private/stayAppointments';
-
-const VISIT_STAYS = { over: 'was cancelled already', done: 'is already done', session: 'was paid with a package session', paid: 'was paid' } as const;
+import { assertVisitsOnce, cancelStayVisits, visitsInput } from '../private/stayVisits';
 
 /**
  * Cancels a stay and optionally records an already-issued refund. For ranged stays that require a
@@ -29,7 +25,7 @@ export const cancelStay = adminMutation({
 		/** One for each payment that goes back; `refund` is what older screens send. */
 		refunds: v.optional(v.array(v.object(refundInput))),
 		/** Spa visits of this stay cancelled with it, as staff saw them. */
-		visits: v.optional(v.array(v.object({ appointmentId: v.id('appointments'), expectedRevision: v.number() }))),
+		visits: v.optional(visitsInput),
 		/** The guest never came: allowed from the day after check-in. */
 		noShow: v.optional(v.boolean()),
 		rangeCancellation: v.optional(v.union(v.literal('guest'), v.literal('resort'))),
@@ -44,7 +40,7 @@ export const cancelStay = adminMutation({
 		const admin = ctx.admin;
 		const policyException = cleanExceptionReason(args.policyExceptionReason);
 		const visits = args.visits ?? [], asked = args.refunds ?? (args.refund ? [args.refund] : []);
-		if (visits.length > MAX_STAY_APPOINTMENTS || new Set(visits.map(visit => visit.appointmentId)).size !== visits.length) refuse('refused', 'Choose each spa visit once.');
+		assertVisitsOnce(visits);
 		const replayContext = JSON.stringify(['cancel', args.reason?.trim() ?? null, args.effectiveAt ?? null, args.notifyGuest ?? null, ...(args.rangeCancellation ? [args.rangeCancellation] : []), ...(policyException ? [policyException] : []),
 			...(args.noShow ? ['no_show'] : []), ...(visits.length ? [visits] : []), ...(asked.length > 1 ? [asked.map(row => [row.idempotencyKey, row.amount])] : [])]);
 		const refunds: RefundInput[] = asked.map(row => ({ ...row, replayContext }));
@@ -66,22 +62,9 @@ export const cancelStay = adminMutation({
 				}
 			}
 		}
-		const recorded: RefundInput[] = [];
-		for (const refund of refunds) {
-			if (!booking.rangeOffer || refund.method !== 'stripe') { recorded.push(refund); continue; }
-			const source = refund.paymentId ? await ctx.db.get(refund.paymentId) : null;
-			if (!source || source.bookingId !== booking._id || source.currency !== refund.currency ||
-				refund.amount > money.net || !refund.reason.trim()) refuse('refused', 'Select the original Stripe payment and give the refund reason.');
-			await requestStayStripeRefund(ctx, source, refund.amount, refund.reason.trim());
-		}
-		for (const { appointmentId, expectedRevision } of visits) {
-			const visit = await ctx.db.get(appointmentId);
-			if (visit?.bookingId !== booking._id) refuse('refused', 'That spa visit belongs to another stay.');
-			assertFresh(visit, expectedRevision);
-			const stays = visitStays(visit);
-			if (stays) refuse('refused', `${visit.serviceNameSnapshot ?? 'A spa visit'} ${VISIT_STAYS[stays]}. Untick it, then cancel the stay.`);
-			await cancelAppointmentRecord(ctx, visit, { actor: admin.email, reason: args.reason });
-		}
+		const recorded = await requestStripeRows(ctx, booking, refunds);
+		// Not told of the stay, they are not told of its spa visits either.
+		await cancelStayVisits(ctx, booking, visits, { actor: admin.email, reason: args.reason, tellGuest: args.notifyGuest });
 		await cancelStayRecord(ctx, booking, {
 			actor: admin.email, reason: args.reason, effectiveAt: args.effectiveAt, notifyGuest: args.notifyGuest, refunds: recorded, noShow: args.noShow, policyException,
 			fullRangeRefund: fullRefund ? money.net : undefined,

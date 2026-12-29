@@ -12,6 +12,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { ReasonField } from "@/components/ui/reason-field";
 import { orderPath } from "@/components/checkout/checkout-source";
 import { cn } from "@/lib/utils";
+import { resortTodayIso } from "convex/shared/time";
 import { useRouter } from "@/platform/navigation";
 import { staffDateTime } from "@/shared/format/dates";
 import { NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
@@ -46,20 +47,24 @@ const NO_SHOW_REASONS = ["No answer", "Missed the flight", "Went elsewhere"];
 const VISIT_KEPT = { done: "Already done", session: "Paid with a package session", paid: "Already paid" } as const;
 
 type StayVisit = FunctionReturnType<typeof api.bookings.admin.stayAppointments>["appointments"][number];
-/** The stay's spa visits: booked ones go too unless staff untick them; an arrived guest's only when they tick it. */
-function useVisitsToCancel(bookingId: BookingDetail["_id"]) {
+/**
+ * The stay's spa visits: booked ones go too unless staff untick them; an arrived guest's only when they tick it.
+ * `leaving`: only those from the new check-out day that have not begun, and on that day itself none unless ticked.
+ */
+export function useVisitsToCancel(bookingId: BookingDetail["_id"], leaving?: { on: string; now: number }) {
   const data = useQuery(api.bookings.admin.stayAppointments, useForReach({ bookingId }));
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
-  const visits = (data?.appointments ?? []).filter((visit) => visit.stays !== "over");
-  const ticked = (visit: StayVisit) => visit.stays === null && (ticks[visit._id] ?? visit.status === "booked");
+  const day = (visit: StayVisit) => resortTodayIso(visit.start);
+  const visits = (data?.appointments ?? []).filter((visit) => visit.stays !== "over" && (!leaving || (day(visit) >= leaving.on && visit.start > leaving.now)));
+  const ticked = (visit: StayVisit) => visit.stays === null && (ticks[visit._id] ?? (visit.status === "booked" && (!leaving || day(visit) > leaving.on)));
   return {
-    visits, ticked, loading: data === undefined, complete: data?.complete !== false,
+    visits, ticked, edited: Object.keys(ticks).length > 0, loading: data === undefined, complete: data?.complete !== false,
     tick: (id: string, on: boolean) => setTicks((now) => ({ ...now, [id]: on })),
     chosen: visits.filter(ticked).map((visit) => ({ appointmentId: visit._id, expectedRevision: visit.revision })),
   };
 }
 
-function VisitsToCancel({ list }: { list: ReturnType<typeof useVisitsToCancel> }) {
+export function VisitsToCancel({ list }: { list: ReturnType<typeof useVisitsToCancel> }) {
   if (list.loading) return <p role="status" className="text-sm text-muted-foreground">Loading spa bookings…</p>;
   if (!list.visits.length) return null;
   return (

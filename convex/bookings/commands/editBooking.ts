@@ -2,7 +2,10 @@ import { v } from 'convex/values';
 import { internal } from '../../_generated/api';
 import { adminMutation } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
-import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney';
+import { assertBookingRevision, cleanReason, resolveNotify } from '../../shared/bookingMoney';
+import { stayMoney } from '../../shared/stayMoney';
+import { requestStripeRows } from '../private/rangeRefunds';
+import { cancelStayVisits, visitsInput } from '../private/stayVisits';
 import { writeBooking } from '../private/money';
 import { recordStayRefunds } from '../private/stayCorrections';
 import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, guestLookupFields } from '../private/bookingWrites';
@@ -10,7 +13,7 @@ import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
 import { assertNotOnOpenOrder, onlyToday, reachReader, requireMoveWithinReach } from '../../pos/model';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
-import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput, refundInput } from '../private/stays';
+import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, isShorterStay, loadBooking, planBookingEditPricing, priceOverrideInput, refundInput, shorterStayReason } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 import { notifyStay } from '../../notifications/model';
@@ -46,7 +49,15 @@ export const editBooking = adminMutation({
 		/** The language to write to the guest in; left out, the stored one stays. */
 		guestLocale: v.optional(messageLanguage),
 		/** A guest leaving early: what was paid over the new price and goes back now, one row for each payment. */
-		refunds: v.optional(v.array(v.object(refundInput)))
+		refunds: v.optional(v.array(v.object(refundInput))),
+		/** A guest in the villa who leaves before the booked day. The reason is kept in the history, and for an archived villa. */
+		leavingEarly: v.optional(v.object({
+			reason: v.string(),
+			/** Only a price-range stay: what it costs now, which is what is kept (planRangeEnd). */
+			total: v.optional(v.number()),
+			/** Spa visits after the new check-out that are cancelled with it. */
+			visits: v.optional(visitsInput)
+		}))
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
@@ -68,14 +79,19 @@ export const editBooking = adminMutation({
 		const stayChanged =
 			args.propertyId !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
 
-		const archivedReason = stayChanged ? archivedVillaPolicy(property, args.checkIn, args.archivedVillaReason) : undefined;
-		assertCapacity(property, args.guests, { staff: true });
+		const shorter = isShorterStay(booking, args), leaving = args.leavingEarly, leftWhy = leaving && `Left early: ${cleanReason(leaving.reason, 'Reason')}`;
+		if (leaving && (booking.status !== 'confirmed' || booking.stayStatus !== 'checked_in')) refuse('refused', 'Leaving early is for a guest who is checked in.');
+		if (leaving && (!shorter || args.checkIn !== booking.checkIn)) refuse('refused', 'Choose a check-out day sooner than the booked one.');
+		if (leaving && booking.rangeOffer && leaving.total === undefined) refuse('refused', 'Say what is kept for the nights slept.');
+
+		const archivedReason = !stayChanged ? undefined : shorter ? shorterStayReason(property, args.archivedVillaReason ?? leaving?.reason) : archivedVillaPolicy(property, args.checkIn, args.archivedVillaReason);
+		if (!shorter || args.guests !== booking.guests) assertCapacity(property, args.guests, { staff: true });
 		// Authenticated hosts can correct historical dates and ongoing stays.
 		const nights = assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
 
-		const { pricing, priceReason, couponQuote } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.priceOverride, admin.email);
+		const { pricing, priceReason, couponQuote } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.priceOverride, admin.email, leaving);
 		if (pricing.rangeOffer) {
-			if (args.expectedRangeVersion !== pricing.rangeOffer.version) refuse('refused', 'Review the latest amended offer before saving.');
+			if (!leaving && args.expectedRangeVersion !== pricing.rangeOffer.version) refuse('refused', 'Review the latest amended offer before saving.');
 			await assertNotOnOpenOrder(ctx, { bookingId: booking._id }, 'This stay');
 			const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
 			if (payments.length > 200 || payments.some(payment => payment.rangeRefund?.status === 'pending')) {
@@ -83,6 +99,9 @@ export const editBooking = adminMutation({
 			}
 		}
 		if (args.expectedPrice) assertReviewedPrice(args.expectedPrice, { total: pricing.total ?? booking.total, currency: pricing.currency ?? booking.currency });
+		if (leaving && booking.rangeOffer && args.refunds?.length && args.refunds.reduce((sum, row) => sum + row.amount, 0) > stayMoney(booking).net - leaving.total!) {
+			refuse('refused', 'The refund and what is kept are more than was paid.');
+		}
 		if (couponQuote) await repriceCouponBooking(ctx, couponQuote);
 
 		const holdsDates = booking.status === 'confirmed' || booking.status === 'completed'
@@ -114,11 +133,12 @@ export const editBooking = adminMutation({
 			stripeCheckoutAmount: undefined, checkoutRequest: undefined
 		}, {
 			actor: admin.email, kind: 'edited',
-			reason: [priceReason, archivedReason && `Archived villa: ${archivedReason}`].filter(Boolean).join(' · ') || undefined,
+			reason: [leftWhy !== priceReason && leftWhy, priceReason, archivedReason && archivedReason !== leaving?.reason.trim() && `Archived villa: ${archivedReason}`].filter(Boolean).join(' · ') || undefined,
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
 
-		if (args.refunds?.length) await recordStayRefunds(ctx, edited, args.refunds, admin.email);
+		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds), admin.email);
+		if (leaving?.visits?.length) await cancelStayVisits(ctx, booking, leaving.visits, { actor: admin.email, reason: leftWhy, tellGuest: notify });
 
 		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
 		if (guestIdentityChanged(booking, { guestPhone: guest.guestPhone, ...guestLookupFields(guest) })) {

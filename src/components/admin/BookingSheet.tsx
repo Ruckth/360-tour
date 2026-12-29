@@ -57,7 +57,7 @@ import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import { useBookingEditQuote } from "./useBookingEditQuote";
-import { canLeaveEarly, earliestCheckOut, LeavingEarlyDialog } from "./LeavingEarlyDialog";
+import { canLeaveEarly, LeavingEarlyDialog } from "./LeavingEarlyDialog";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
 import { NotifyGuestField } from "./BookingMoneyFields";
@@ -554,9 +554,7 @@ function BookingDetails({
       </BookingFinancials>
 
       {dialog === "edit" || dialog === "extraNight" ? <EditBookingDialog booking={booking} properties={properties} checkOut={dialog === "extraNight" ? addDaysIso(booking.checkOut, 1) : undefined} onClose={() => setDialog(null)} /> : null}
-      {dialog === "leavingEarly" ? booking.rangeOffer
-        ? <EditBookingDialog booking={booking} properties={properties} checkOut={earliestCheckOut(booking, today)} onClose={() => setDialog(null)} />
-        : <LeavingEarlyDialog booking={booking} properties={properties} onClose={() => setDialog(null)} /> : null}
+      {dialog === "leavingEarly" ? <LeavingEarlyDialog booking={booking} properties={properties} onClose={() => setDialog(null)} /> : null}
       {dialog === "cancel" ? <CancelStayDialog booking={booking} onClose={() => setDialog(null)} /> : null}
       {dialog === "reopen" ? <ReopenBookingDialog booking={booking} onClose={() => setDialog(null)} /> : null}
     </div>
@@ -571,7 +569,7 @@ export function EditBookingDialog({
 }: {
   booking: BookingDetail;
   properties: AdminProperty[];
-  /** Another check-out day already chosen: "+1 night", or a guest leaving early. */
+  /** Another check-out day already chosen: "+1 night". */
   checkOut?: string;
   onClose: () => void;
 }) {

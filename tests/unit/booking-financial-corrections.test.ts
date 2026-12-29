@@ -560,6 +560,50 @@ describe("cancel and reopen", () => {
       expect(mutations.editBooking.mock.calls[0][0]).not.toHaveProperty("priceOverride");
     });
 
+    it("cancels the massages after the new check-out with it, the ones of that day only when ticked", async () => {
+      paid(); slept();
+      const visit = (id: string, date: string, more: object = {}) => ({ _id: id, serviceName: `Massage ${id}`, therapist: null, start: at(date, "20:00"), status: "booked", paymentStatus: "unpaid", revision: 2, stays: null, price: 100000, currency: "THB", due: 0, onOrder: null, ...more });
+      queries.stayAppointments.mockReturnValue({ appointments: [visit("a0", "2026-10-27"), visit("a1", "2026-10-28"), visit("a2", "2026-10-29"), visit("a3", "2026-10-29", { paymentStatus: "paid", stays: "paid" })], spaDue: 0, complete: true });
+      await render(createElement(LeavingEarlyDialog, { booking: inHouse, properties: [villa], onClose: vi.fn() }));
+      const boxes = [...document.querySelectorAll<HTMLInputElement>('fieldset ul input[type="checkbox"]')];
+      expect(boxes.map(({ checked, disabled }) => [checked, disabled])).toEqual([[false, false], [true, false], [false, true]]);
+      await click(button("Unwell"));
+      await click(save());
+      expect(mutations.editBooking.mock.calls[0][0].leavingEarly).toEqual({ reason: "Unwell", visits: [{ appointmentId: "a2", expectedRevision: 2 }] });
+      queries.stayAppointments.mockReturnValue({ appointments: [], spaDue: 0, complete: true });
+    });
+
+    it("ends a price-range stay at what is kept, without a new yes from the guest", async () => {
+      const rangeOffer = { version: "v1", minimum: 500000, maximum: 900000, currency: "THB" };
+      const open = async (more: object, leaving: { slept: number | null }) => {
+        queries.quoteBookingEdit.mockReturnValue({ subtotal: 0, discountAmount: 0, total: 0, currency: "THB", promotion: null, couponRemoved: false, repriced: false, leaving });
+        await render(createElement(LeavingEarlyDialog, { booking: { ...inHouse, rangeOffer, propertyStatus: "archived", ...more } as unknown as BookingDetail, properties: [villa], onClose: vi.fn() }));
+      };
+      paid();
+      await open({ total: 0 }, { slept: null });
+      expect(queries.quoteBookingEdit).toHaveBeenLastCalledWith(expect.objectContaining({ leavingEarly: true }));
+      expect(document.body.textContent).toContain("Booked at ฿5,000 to ฿9,000 a night, with no final rate yet.");
+      expect(document.body.textContent).toContain("This villa is archived. The reason is kept for that too.");
+      await click(button("Unwell"));
+      await click(button("Give back"));
+      expect(save().disabled).toBe(true);
+      await type("leaving-refund-amount-0", "8000");
+      await click(save());
+      expect(mutations.editBooking.mock.calls[0][0]).toMatchObject({ expectedPrice: { total: 1200000 }, leavingEarly: { reason: "Unwell", total: 1200000 }, refunds: [{ amount: 800000, method: "card" }] });
+      expect(mutations.editBooking.mock.calls[0][0]).not.toHaveProperty("priceOverride");
+      mutations.editBooking.mockClear();
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      // With a final rate the nights slept have a price, and online money is asked back from Stripe.
+      queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "card", refundable: 2000000, amount: 2000000 }] });
+      await open({ rangeFinal: { rate: 500000, condition: "Pool" } }, { slept: 1000000 });
+      expect(document.body.textContent).toContain("2 nights cost ฿10,000 instead of ฿20,000.");
+      await click(button("Unwell"));
+      expect(save().textContent).toBe("Save & request Stripe refund");
+      await click(save());
+      expect(mutations.editBooking.mock.calls[0][0]).toMatchObject({ leavingEarly: { total: 1000000 }, refunds: [{ amount: 1000000, method: "stripe" }] });
+    });
+
     it("makes what is kept the price of the stay, so no debt or credit is left behind", async () => {
       paid(); slept();
       await render(createElement(LeavingEarlyDialog, { booking: inHouse, properties: [villa], onClose: vi.fn() }));

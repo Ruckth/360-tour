@@ -100,6 +100,7 @@ import type * as bookings_private_stayEmailFacts from "../bookings/private/stayE
 import type * as bookings_private_stayOverlap from "../bookings/private/stayOverlap.js";
 import type * as bookings_private_stayRange from "../bookings/private/stayRange.js";
 import type * as bookings_private_stayStatus from "../bookings/private/stayStatus.js";
+import type * as bookings_private_stayVisits from "../bookings/private/stayVisits.js";
 import type * as bookings_private_stays from "../bookings/private/stays.js";
 import type * as bookings_private_stripeHostedEvents from "../bookings/private/stripeHostedEvents.js";
 import type * as bookings_private_takenNights from "../bookings/private/takenNights.js";
@@ -966,6 +967,7 @@ import type * as shared_staffPay_rules from "../shared/staffPay/rules.js";
 import type * as shared_staffTasks from "../shared/staffTasks.js";
 import type * as shared_staffTypes from "../shared/staffTypes.js";
 import type * as shared_stayAddOns from "../shared/stayAddOns.js";
+import type * as shared_stayCancel from "../shared/stayCancel.js";
 import type * as shared_stayMoney from "../shared/stayMoney.js";
 import type * as shared_stayRange from "../shared/stayRange.js";
 import type * as shared_stayStatus from "../shared/stayStatus.js";
@@ -1147,6 +1149,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/stayOverlap": typeof bookings_private_stayOverlap;
   "bookings/private/stayRange": typeof bookings_private_stayRange;
   "bookings/private/stayStatus": typeof bookings_private_stayStatus;
+  "bookings/private/stayVisits": typeof bookings_private_stayVisits;
   "bookings/private/stays": typeof bookings_private_stays;
   "bookings/private/stripeHostedEvents": typeof bookings_private_stripeHostedEvents;
   "bookings/private/takenNights": typeof bookings_private_takenNights;
@@ -2013,6 +2016,7 @@ declare const fullApi: ApiFromModules<{
   "shared/staffTasks": typeof shared_staffTasks;
   "shared/staffTypes": typeof shared_staffTypes;
   "shared/stayAddOns": typeof shared_stayAddOns;
+  "shared/stayCancel": typeof shared_stayCancel;
   "shared/stayMoney": typeof shared_stayMoney;
   "shared/stayRange": typeof shared_stayRange;
   "shared/stayStatus": typeof shared_stayStatus;

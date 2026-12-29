@@ -11,6 +11,7 @@ type EditQuoteArgs = {
   checkOut: string;
   guests: number;
   clearPriceOverride?: boolean;
+  leavingEarly?: boolean;
   revision?: number;
   refreshKey?: string;
 };
