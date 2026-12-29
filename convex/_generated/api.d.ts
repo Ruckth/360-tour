@@ -40,6 +40,7 @@ import type * as bookings_calendar_availability from "../bookings/calendar/avail
 import type * as bookings_calendar_ical from "../bookings/calendar/ical.js";
 import type * as bookings_calendar_icalExport from "../bookings/calendar/icalExport.js";
 import type * as bookings_calendar_removeDateBlock from "../bookings/calendar/removeDateBlock.js";
+import type * as bookings_calendar_siteStays from "../bookings/calendar/siteStays.js";
 import type * as bookings_calendar_updateDateBlock from "../bookings/calendar/updateDateBlock.js";
 import type * as bookings_commands_amendPayment from "../bookings/commands/amendPayment.js";
 import type * as bookings_commands_cancelPayment from "../bookings/commands/cancelPayment.js";
@@ -92,6 +93,7 @@ import type * as bookings_private_guestRegister from "../bookings/private/guestR
 import type * as bookings_private_maintenance from "../bookings/private/maintenance.js";
 import type * as bookings_private_money from "../bookings/private/money.js";
 import type * as bookings_private_rangeRefunds from "../bookings/private/rangeRefunds.js";
+import type * as bookings_private_siteStays from "../bookings/private/siteStays.js";
 import type * as bookings_private_stayCorrections from "../bookings/private/stayCorrections.js";
 import type * as bookings_private_stayEmailFacts from "../bookings/private/stayEmailFacts.js";
 import type * as bookings_private_stayOverlap from "../bookings/private/stayOverlap.js";
@@ -941,6 +943,7 @@ import type * as shared_serviceSchedule from "../shared/serviceSchedule.js";
 import type * as shared_serviceScheduleTypes from "../shared/serviceScheduleTypes.js";
 import type * as shared_serviceVat from "../shared/serviceVat.js";
 import type * as shared_siteSettings from "../shared/siteSettings.js";
+import type * as shared_siteStays from "../shared/siteStays.js";
 import type * as shared_slug from "../shared/slug.js";
 import type * as shared_sms from "../shared/sms.js";
 import type * as shared_socialAccounts from "../shared/socialAccounts.js";
@@ -1079,6 +1082,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/calendar/ical": typeof bookings_calendar_ical;
   "bookings/calendar/icalExport": typeof bookings_calendar_icalExport;
   "bookings/calendar/removeDateBlock": typeof bookings_calendar_removeDateBlock;
+  "bookings/calendar/siteStays": typeof bookings_calendar_siteStays;
   "bookings/calendar/updateDateBlock": typeof bookings_calendar_updateDateBlock;
   "bookings/commands/amendPayment": typeof bookings_commands_amendPayment;
   "bookings/commands/cancelPayment": typeof bookings_commands_cancelPayment;
@@ -1131,6 +1135,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/maintenance": typeof bookings_private_maintenance;
   "bookings/private/money": typeof bookings_private_money;
   "bookings/private/rangeRefunds": typeof bookings_private_rangeRefunds;
+  "bookings/private/siteStays": typeof bookings_private_siteStays;
   "bookings/private/stayCorrections": typeof bookings_private_stayCorrections;
   "bookings/private/stayEmailFacts": typeof bookings_private_stayEmailFacts;
   "bookings/private/stayOverlap": typeof bookings_private_stayOverlap;
@@ -1980,6 +1985,7 @@ declare const fullApi: ApiFromModules<{
   "shared/serviceScheduleTypes": typeof shared_serviceScheduleTypes;
   "shared/serviceVat": typeof shared_serviceVat;
   "shared/siteSettings": typeof shared_siteSettings;
+  "shared/siteStays": typeof shared_siteStays;
   "shared/slug": typeof shared_slug;
   "shared/sms": typeof shared_sms;
   "shared/socialAccounts": typeof shared_socialAccounts;

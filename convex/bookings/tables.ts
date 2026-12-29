@@ -449,8 +449,66 @@ export const bookingsTables = {
 		syncGeneration: v.optional(v.number()),
 		// Bumped when a sync starts (before its fetch), on URL change and on removal. Only the sync
 		// holding the current ticket may apply its result or record its error.
-		syncTicket: v.optional(v.number())
+		syncTicket: v.optional(v.number()),
+		// Removed by staff: no longer read, but its coming nights stay closed until its new link is read or staff open them.
+		removedAt: v.optional(v.number()),
+		// Which of our links is this calendar's own (shared/siteStays nextLinkKey). It never changes: the site keeps that address.
+		linkKey: v.optional(v.string()),
+		// What was last applied, and when: a read that says the same is applied again only a few times a day.
+		feedHash: v.optional(v.string()),
+		appliedAt: v.optional(v.number()),
+		// Events of the last read that could not be taken over whole.
+		skipped: v.optional(v.array(v.object({
+			why: v.union(v.literal('repeats'), v.literal('no_date'), v.literal('bad_dates')), date: v.optional(v.string()), title: v.optional(v.string())
+		})))
 	}).index('by_property', ['propertyId']),
+
+
+	/** One closed range of another site's calendar, as its last read listed it. Its nights are `availability` rows. */
+	icalStays: defineTable({
+		propertyId: v.id('properties'),
+		sourceId: v.id('icalSources'),
+		/** Its site, kept for when the calendar itself is removed. */
+		site: v.string(),
+		start: v.string(),
+		end: v.string(),
+		uid: v.optional(v.string()),
+		title: v.optional(v.string()),
+		link: v.optional(v.string()),
+		/** Typed by staff ("Add name"). */
+		guestName: v.optional(v.string()),
+		/** When these dates were first seen in the calendar. */
+		seenAt: v.number(),
+		/** Our own nights, sent back by a site that read our link. */
+		echo: v.optional(v.literal(true)),
+		/** Overlapped something else when last looked at; Today looks again before it says so. */
+		clash: v.optional(v.literal(true)),
+		/** Staff said the overlap is one and the same guest. */
+		sameGuest: v.optional(v.literal(true)),
+		/** Suddenly not in the calendar any more, since `leftAt`; its nights are kept (shared/siteStays SECOND_READ_MS). */
+		left: v.optional(v.literal(true)),
+		leftAt: v.optional(v.number()),
+		/** Cancelled there; its nights are open again. Kept two weeks for Today. */
+		goneAt: v.optional(v.number()),
+		/** A line on Today until staff press Done. */
+		news: v.optional(v.union(v.literal('new'), v.literal('moved'), v.literal('cancelled'))),
+		newsAt: v.optional(v.number()),
+		was: v.optional(v.object({ start: v.string(), end: v.string() }))
+	})
+		.index('by_propertyId_and_end', ['propertyId', 'end'])
+		.index('by_sourceId_and_goneAt_and_end', ['sourceId', 'goneAt', 'end'])
+		.index('by_clash_and_end', ['clash', 'end'])
+		.index('by_left_and_end', ['left', 'end'])
+		.index('by_newsAt', ['newsAt']),
+
+
+	/** What a site was told when it last read its link of ours; `key` is '' for the first link, made for no site in particular. */
+	icalLinkReads: defineTable({
+		propertyId: v.id('properties'),
+		key: v.string(),
+		readAt: v.optional(v.number()),
+		told: v.array(v.object({ start: v.string(), end: v.string(), since: v.number(), until: v.optional(v.number()) }))
+	}).index('by_propertyId_and_key', ['propertyId', 'key']),
 
 
 	// Host date blocks (owner stay, maintenance); each night is mirrored as an availability row.
@@ -475,14 +533,19 @@ export const bookingsTables = {
 			v.literal('airbnb'),
 			v.literal('booking_com'),
 			v.literal('agoda'),
+			v.literal('expedia'),
+			v.literal('trip_com'),
+			v.literal('google'),
 			v.literal('manual')
 		),
 		bookingId: v.optional(v.id('bookings')),
 		icalSourceId: v.optional(v.id('icalSources')),
+		/** An imported night that is only our own, sent back by the site: other sites are not told, and it never stops its own booking. */
+		echo: v.optional(v.literal(true)),
 		dateBlockId: v.optional(v.id('dateBlocks'))
 	})
 		.index('by_property', ['propertyId'])
-		.index('by_icalSourceId', ['icalSourceId'])
+		.index('by_icalSourceId_and_date', ['icalSourceId', 'date'])
 		.index('by_dateBlockId', ['dateBlockId'])
 		.index('by_bookingId', ['bookingId'])
         .index('by_property_date', ['propertyId', 'date']),
