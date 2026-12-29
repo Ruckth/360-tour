@@ -180,6 +180,7 @@
       "validDays": "有效期 {days} 天",
       "amountRule": "请输入 {min} 至 {max} 的整数金额。",
       "nameHint": "输入姓名，或在下方选择客人。",
+      "moreMatches": "还有更多结果，请继续输入",
       "chooseGuest": "选择 {name}",
       "loading": "正在加载礼券…",
       "loadFailed": "礼券未能加载。请检查网络后重试。",

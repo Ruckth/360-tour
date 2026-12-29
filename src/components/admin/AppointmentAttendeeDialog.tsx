@@ -6,11 +6,15 @@ import { appointmentRevision } from "convex/shared/appointmentWindow";
 import { useDebounced } from "@/components/admin/admin-bulk";
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
+import { contactLabel } from "@/components/admin/customers/customer-ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
+
+/** One more row than this from the search means there are others. */
+const SHOWN = 20;
 
 export function AppointmentAttendeeDialog({ appointment, onClose }: { appointment: Doc<"appointments">; onClose: () => void }) {
   const searchId = useId();
@@ -73,7 +77,7 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
               {query.length >= 2 ? attendees === undefined ? <p role="status" className="text-sm text-muted-foreground">Searching…</p>
                 : attendees.length ? (
                   <ul className="grid max-h-44 gap-1 overflow-y-auto">
-                    {attendees.map((customer) => (
+                    {attendees.slice(0, SHOWN).map((customer) => (
                       <li key={customer._id}>
                         <Button
                           type="button"
@@ -83,12 +87,13 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
                           onClick={() => setSelection({ id: customer._id, name: customer.name })}
                         >
                           <span>{customer.name}</span>
-                          <span className="break-all text-xs text-muted-foreground">{[customer.email, customer.phone].filter(Boolean).join(" · ")}</span>
+                          <span className="break-all text-xs text-muted-foreground">{customer.contact ? contactLabel(customer.contact) : [customer.email, customer.phone].filter(Boolean).join(" · ")}</span>
                         </Button>
                       </li>
                     ))}
                   </ul>
                 ) : <p className="text-sm text-muted-foreground">No customers match.</p> : null}
+              {query.length >= 2 && attendees && attendees.length > SHOWN ? <p role="status" className="text-xs text-muted-foreground">More matches: type more</p> : null}
               {appointment.attendeeId ? (
                 <Button type="button" variant="outline" className="justify-self-start" onClick={() => setSelection({ id: null, name: "" })}>Remove link</Button>
               ) : null}

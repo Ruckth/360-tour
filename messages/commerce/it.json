@@ -180,6 +180,7 @@
       "validDays": "Valido {days, plural, one {# giorno} other {# giorni}}",
       "amountRule": "Inserisci un importo intero da {min} a {max}.",
       "nameHint": "Scrivi un nome o scegli un ospite qui sotto.",
+      "moreMatches": "Altri risultati: scrivi di più",
       "chooseGuest": "Scegli {name}",
       "loading": "Caricamento dei buoni…",
       "loadFailed": "I buoni non sono stati caricati. Controlla la connessione e riprova.",

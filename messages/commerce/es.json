@@ -180,6 +180,7 @@
       "validDays": "Válido {days, plural, one {# día} other {# días}}",
       "amountRule": "Introduce un importe entero de {min} a {max}.",
       "nameHint": "Escribe un nombre o elige un huésped abajo.",
+      "moreMatches": "Hay más resultados: escribe más",
       "chooseGuest": "Elegir a {name}",
       "loading": "Cargando vales…",
       "loadFailed": "Los vales no se han cargado. Revisa la conexión e inténtalo de nuevo.",
