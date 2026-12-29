@@ -473,6 +473,7 @@ export async function adjust(
     },
   });
   await ctx.scheduler.runAfter(APPROVAL_TTL_MS, internal.pos.staffApprovals.expire, { requestId });
+  await ctx.scheduler.runAfter(0, internal.notifications.staff.approvalAsked, { requestId });
   return { status: 'approvalRequired', requestId, expiresAt };
 }
 

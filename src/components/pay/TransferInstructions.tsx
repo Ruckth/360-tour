@@ -12,7 +12,8 @@ import { promptPayPayload, qrAmount } from "@/lib/booking/thai-qr";
 import { buildQrMatrix } from "@/lib/qr-matrix";
 
 export type GuestTransferCheck = NonNullable<FunctionReturnType<typeof api.bookings.transferChecks.stayPayOptions>["transfer"]["check"]>;
-export type TransferInstructionsCheck = Omit<GuestTransferCheck, "checkId">;
+/** A bill's check has no part payment: only a stay's says what came in and what is left. */
+export type TransferInstructionsCheck = Omit<GuestTransferCheck, "checkId" | "receivedMinor" | "leftMinor"> & Partial<Pick<GuestTransferCheck, "receivedMinor" | "leftMinor">>;
 
 /** Draws a QR matrix on a white canvas and saves it as a PNG the guest can open in their bank app. */
 export function saveQrPng({ size, path }: { size: number; path: string }, name: string, onDone?: (saved: boolean) => void) {

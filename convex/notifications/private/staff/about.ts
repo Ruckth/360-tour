@@ -1,6 +1,7 @@
 /** A staff job as the engine reads it: who it is for, and what it says as things are now. */
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
+import { findStaffGrantByEmail } from '../../../auth/model';
 import { stayDate, type EmailBlock } from '../../../bookings/model';
 import { ownerNotificationEmail } from '../../../lib/email';
 import { staffLink } from '../../../messaging/model';
@@ -47,6 +48,18 @@ const moment = (instant: number, locale: 'en' | 'th') => `${stayDate(resortDayOf
 async function words(ctx: QueryCtx, job: Job, locale: 'en' | 'th'): Promise<{ text: string; path: string }> {
 	const about = job.staff!, copy = STAFF_COPY[locale];
 	if (job.message === 'help') return { text: await helpWords(ctx, about.conversationId!, copy), path: `/admin/chats?session=${about.conversationId}` };
+	if (job.message === 'transfer') {
+		const check = about.checkId ? await ctx.db.get(about.checkId) : null, stay = check?.bookingId ? await ctx.db.get(check.bookingId) : null;
+		const villa = stay ? await ctx.db.get(stay.propertyId) : null, waited = Date.now() - (check?.submittedAt ?? Date.now());
+		// Right after "sent" it is news; from the first reminder on it says how long.
+		const hours = job.createdAt - (check?.submittedAt ?? job.createdAt) < 60_000 ? 0 : Math.max(1, Math.floor(waited / 3_600_000));
+		return { text: copy.transfer({ guest: firstName(stay?.guestName ?? '', copy), villa: villa?.name ?? '', hours }), path: `/admin/transfers?check=${about.checkId}` };
+	}
+	if (job.message === 'approval') {
+		const request = about.requestId ? await ctx.db.get(about.requestId) : null;
+		const asker = request ? await findStaffGrantByEmail(ctx, request.requesterEmail) : null;
+		return { text: copy.approval({ who: asker?.displayName?.trim() || copy.someone }), path: `/admin/today?approval=${about.requestId}` };
+	}
 	if (job.message === 'tomorrow') {
 		const rows = await workOn(ctx, about.staffId!, about.day!);
 		return { text: copy.tomorrow(rows.map((row) => `${clockTime(row.start)} ${row.serviceNameSnapshot}, ${firstName(row.guestName, copy)}`)), path: `/admin/staff/calendar?date=${about.day}` };

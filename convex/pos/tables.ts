@@ -40,6 +40,8 @@ const approvalFields = {
   approverEmail: v.optional(v.string()),
   approverTokenIdentifier: v.optional(v.string()),
   resolutionReason: v.optional(v.string()),
+  /** Who may decide it and opened it first, for the cashier who waits. Looking decides nothing. */
+  seenByEmail: v.optional(v.string()),
 };
 
 const orderApprovalFields = {

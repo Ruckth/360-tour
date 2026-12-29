@@ -40,7 +40,7 @@ function requestView(request: CheckoutApprovalRequest, status: CheckoutApprovalR
   return {
     _id: request._id, _creationTime: request._creationTime,
     orderId: request.orderId, lineId: request.lineId, kind: request.kind, payload: request.payload,
-    reason: request.reason, requesterEmail: request.requesterEmail, approverEmail: request.approverEmail,
+    reason: request.reason, requesterEmail: request.requesterEmail, approverEmail: request.approverEmail, seenByEmail: request.seenByEmail,
     orderRevision: request.orderRevision, rulesRevision: request.rulesRevision, status,
     createdAt: request.createdAt, expiresAt: request.expiresAt, resolvedAt: request.resolvedAt,
     resolutionReason: request.resolutionReason, amount: request.amount, percent: request.percent,
@@ -103,6 +103,7 @@ export const create = staffMutation({
   await appendRecordHistory(ctx, { entityType: 'staffApproval', entityId: order._id, actor: actor.email, kind: 'requested', reason,
     after: { requestId, payload: args.payload, ...preview } });
   await ctx.scheduler.runAfter(APPROVAL_TTL_MS, internal.pos.staffApprovals.expire, { requestId });
+  await ctx.scheduler.runAfter(0, internal.notifications.staff.approvalAsked, { requestId });
   return { requestId, status: 'pending' as const, expiresAt: createdAt + APPROVAL_TTL_MS, ...preview };
 } });
 
@@ -147,6 +148,17 @@ export const approve = staffMutation({
   await resolve(ctx, request, 'applied', actor.email);
   return { status: 'applied' as const, replayed: false };
 } });
+
+/** Somebody who may decide this request opened it: the cashier who waits sees who is looking. Decides nothing. */
+export const markSeen = staffMutation({
+  capability: 'approve', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, { requestId }) => {
+    const request = await ctx.db.get(requestId);
+    if (!request || request.seenByEmail || request.status !== 'pending' || request.expiresAt <= Date.now() ||
+        !canReviewApproval(ctx.staff, request) || !canAccessApprovalBranch(ctx.staff, request)) return null;
+    await ctx.db.patch(requestId, { seenByEmail: ctx.staff.email });
+    return null;
+  },
+});
 
 export const cancel = staffMutation({ capability: 'checkout', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, args) => {
   const actor = ctx.staff;
@@ -260,7 +272,19 @@ export const queueStatus = staffQuery({
   },
 });
 
-/** Newest expired requests. Includes records whose scheduled expiry has not committed yet. */
+/** Whether the cashier sent the same kind of request for this order again: then the one that ran out needs nobody. */
+async function askedAgain(ctx: QueryCtx, request: ApprovalRequest) {
+  if (request.kind === 'adjustment') return false;
+  const budget = readBudget(ctx);
+  budget.range();
+  const later = await ctx.db.query('staffApprovalRequests')
+    .withIndex('by_orderId_and_createdAt', q => q.eq('orderId', request.orderId).gt('createdAt', request.createdAt)).take(5);
+  for (const row of later) budget.document(row);
+  budget.assert();
+  return later.some(row => row.kind === request.kind);
+}
+
+/** Newest requests that ran out before anyone decided. Includes records whose scheduled expiry has not committed yet. */
 export const recentExpired = staffQuery({
   capability: 'approve', args: {}, handler: async (ctx) => {
     const now = Date.now();
@@ -274,10 +298,12 @@ export const recentExpired = staffQuery({
       budget.assert();
       return rows;
     }));
-    return candidates.flat()
+    const missed = candidates.flat()
       .filter(request => canReviewApproval(ctx.staff, request) && canAccessApprovalBranch(ctx.staff, request))
-      .sort((a, b) => b.expiresAt - a.expiresAt).slice(0, APPROVAL_PAGE_SIZE)
-      .map(request => ({ ...queueRow(request, false), status: 'expired' as const }));
+      .sort((a, b) => b.expiresAt - a.expiresAt).slice(0, APPROVAL_PAGE_SIZE);
+    return await Promise.all(missed.map(async request => ({
+      ...queueRow(request, false), status: 'expired' as const, reason: request.reason, askedAgain: await askedAgain(ctx, request),
+    })));
   },
 });
 
@@ -322,7 +348,7 @@ export const myStatus = staffQuery({
     return {
       requestId, kind: request.kind, status,
       ...(request.kind === "returnItems" && status === "pending" ? { summary: pendingReturnSummary(ctx, request) } : {}),
-      expiresAt: request.expiresAt, resolvedAt: request.resolvedAt, resolutionReason: request.resolutionReason,
+      expiresAt: request.expiresAt, resolvedAt: request.resolvedAt, resolutionReason: request.resolutionReason, seenByEmail: request.seenByEmail,
     };
   },
 });

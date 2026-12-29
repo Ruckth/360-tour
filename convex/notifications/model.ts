@@ -138,7 +138,7 @@ export function laterArrivals(jobs: readonly Job[], message: Job['message'], ver
 }
 
 /** Why this message must not go (any more), read from what it is about as that is now; null when it may. Asked before every try. */
-export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<string | null> {
+export async function jobRefusal(ctx: QueryCtx, job: Job, now: number): Promise<string | null> {
 	if (job.audience === 'staff') return await staffRefusal(ctx, job, now);
 	if (job.subjectType === 'appointment') return await appointmentJobRefusal(ctx, job, now);
 	const stay = await jobStay(ctx, job);
@@ -159,7 +159,7 @@ export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<stri
  * Why the email outbox must not make another attempt for this job. Pause holds an email that is still
  * waiting for one; Stop lets it finish. Staff who send it again themselves are not held back by a pause.
  */
-export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, recipient: string, byStaff: boolean, now: number): Promise<string | null> {
+export async function attemptRefusal(ctx: QueryCtx, jobId: Id<'notificationJobs'>, recipient: string, byStaff: boolean, now: number): Promise<string | null> {
 	const job = await ctx.db.get(jobId);
 	if (!job) return 'gone';
 	const refusal = await jobRefusal(ctx, job, now), news = isAppointmentNews(job.message);

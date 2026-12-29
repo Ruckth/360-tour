@@ -10,7 +10,7 @@ import { formatReceiptNumber } from '../shared/orderMath';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from './private/bookingTerms';
 import { checkoutBalance, isPayable } from './private/stays';
 import {
-  accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, canUseCheck, canUseTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS,
+  accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, canUseCheck, canUseTransferCheck, clockTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS,
   creditUse, guestCheckView, logCheck, MAX_CHECKS_PER_STAY, newTransferReference, normalizeCreditKey, scheduleClose, stayChecks,
   stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferSetup, transferSubject, type TransferCheck,
 } from './private/transferCheck';
@@ -18,14 +18,15 @@ import { transferCheckState, transferCloseReason } from './transferTables';
 import { promptPayBlocker } from './private/stripeHostedEvents';
 import { acceptedTermsInput } from './validators';
 import { appendRecordHistory } from '../audit/model';
+import { notifyStaff } from '../notifications/model';
 import { stripeConfigured } from './payments/config';
 
 /**
  * W1a guest bank transfer for a stay. The guest sees our account and QR with the exact amount, pays
  * in their banking app and taps "I've sent it"; staff then find the credit and confirm it
  * (pos/commands/settleOrder settleTransferCheck), which posts it to the stay's own payments. Three clocks stay apart:
- * the date hold (send before it ends), the check window frozen at "I've sent it", and the QR, which
- * never expires. While a check is open it holds the stay: no edit, cancel, card or desk payment.
+ * the date hold (send before it ends), when staff should have answered, frozen at "I've sent it", and the QR,
+ * which never expires. No clock ends a sent transfer: it holds the nights until a person answers. While a check is open it holds the stay: no edit, cancel, card or desk payment.
  */
 
 const guestCheck = v.object({
@@ -39,6 +40,8 @@ const guestCheck = v.object({
   submittedAt: v.union(v.number(), v.null()),
   closeReason: v.union(transferCloseReason, v.null()),
   receiptNumber: v.union(v.string(), v.null()),
+  receivedMinor: v.union(v.number(), v.null()),
+  leftMinor: v.number(),
 });
 
 const blocker = v.union(
@@ -151,7 +154,7 @@ export const startTransfer = publicMutation({
   },
 });
 
-/** "I've sent it": starts the staff check window once. Repeated taps never extend it. */
+/** "I've sent it": staff are to answer, and the nights wait for them. Repeated taps never extend it. */
 export const markTransferSent = publicMutation({
   reason: 'Booking access-token capability; marks only this stay’s own open transfer check as sent.',
   args: { bookingId: v.id('bookings'), accessToken: v.string(), checkId: v.id('guestTransferChecks') },
@@ -176,6 +179,7 @@ export const markTransferSent = publicMutation({
     await ctx.db.patch(check._id, { state: 'submitted', submittedAt: now, deadlineAt, dueAt: deadlineAt });
     await scheduleClose(ctx, { _id: check._id, dueAt: deadlineAt });
     await logCheck(ctx, check._id, 'system:guest', 'submitted', { bookingId: booking._id, deadlineAt });
+    await notifyStaff(ctx, { type: 'transfer', checkId: check._id });
     return await guestCheckView(ctx, (await ctx.db.get(check._id))!);
   },
 });
@@ -252,7 +256,7 @@ async function creditRow(ctx: QueryCtx, credit: Doc<'guestTransferCredits'>) {
 const QUEUE_LIMIT = 100;
 
 /**
- * The till's transfer list: sent transfers to check (deadline soonest first), unsent ones, recent
+ * The till's transfer list: sent transfers to check (longest waiting first), unsent ones, recent
  * outcomes and money to resolve. Only rows for branches this staff member serves (one branch in Wave 1).
  */
 export const queue = staffQuery({
@@ -271,13 +275,32 @@ export const queue = staffQuery({
     const rows = (list: TransferCheck[]) => Promise.all(list.map(check => staffRow(ctx, check)));
     const recent = [...confirmed, ...closed].sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0)).slice(0, 25);
     return {
-      waiting: await rows(waiting),
+      // Who waited longest comes first; `dueAt` only says when the clock looks again.
+      waiting: await rows(waiting.sort((a, b) => (a.submittedAt ?? 0) - (b.submittedAt ?? 0))),
       notSent: await rows(notSent),
       recent: await rows(recent),
       exceptions: await Promise.all(credits.map(credit => creditRow(ctx, credit))),
       /** Whether guests are offered bank transfer now (Settings › Guest payments). */
       offered: (await readGuestPayments(ctx)).stayGuestTransfer,
     };
+  },
+});
+
+/** The rows Today shows; the count goes on to QUEUE_LIMIT. */
+const WAITING_SHOWN = 3;
+
+/** Sent transfers nobody answered yet, for Today and the menu: how many, and the ones that waited longest. */
+export const waiting = staffQuery({
+  capability: 'checkout',
+  args: {},
+  handler: async (ctx) => {
+    const open = await ctx.db.query('guestTransferChecks').withIndex('by_state_and_dueAt', q => q.eq('state', 'submitted')).take(QUEUE_LIMIT + 1);
+    const mine = open.filter(row => canUseTransferCheck(ctx.staff, row)).sort((a, b) => (a.submittedAt ?? a.createdAt) - (b.submittedAt ?? b.createdAt));
+    const rows = await Promise.all(mine.slice(0, WAITING_SHOWN).map(async check => {
+      const { guestName, propertyName } = await staffRow(ctx, check);
+      return { checkId: check._id, guestName, villa: propertyName, amountMinor: check.amountMinor, submittedAt: check.submittedAt ?? check.createdAt };
+    }));
+    return { count: mine.length, more: open.length > QUEUE_LIMIT, rows };
   },
 });
 
@@ -365,16 +388,11 @@ export const resolveException = staffMutation({
 
 // --- Clocks ---
 
-async function closeWhenDue(ctx: Parameters<typeof closeTransferCheck>[0], check: TransferCheck | null, now: number) {
-  if (!check || (check.state !== 'reserved' && check.state !== 'submitted') || check.dueAt > now) return false;
-  return await closeTransferCheck(ctx, check, check.state === 'reserved' ? 'not_sent' : 'deadline', 'system:transfer-clock');
-}
-
 /** Scheduled at each check's due time (reserve, then again at the frozen deadline). */
 export const closeIfDue = internalMutation({
   args: { checkId: v.id('guestTransferChecks') },
   handler: async (ctx, args) => {
-    await closeWhenDue(ctx, await ctx.db.get(args.checkId), Date.now());
+    await clockTransferCheck(ctx, await ctx.db.get(args.checkId), Date.now());
   },
 });
 
@@ -390,7 +408,7 @@ export const closeDueChecks = internalMutation({
     for (const state of ['reserved', 'submitted'] as const) {
       const due = await ctx.db.query('guestTransferChecks').withIndex('by_state_and_dueAt', q => q.eq('state', state).lte('dueAt', now)).take(SWEEP_BATCH + 1);
       more ||= due.length > SWEEP_BATCH;
-      for (const check of due.slice(0, SWEEP_BATCH)) if (await closeWhenDue(ctx, check, now)) closed += 1;
+      for (const check of due.slice(0, SWEEP_BATCH)) if (await clockTransferCheck(ctx, check, now)) closed += 1;
     }
     if (more) await ctx.scheduler.runAfter(0, internal.bookings.transferChecks.closeDueChecks, {});
     return { closed };

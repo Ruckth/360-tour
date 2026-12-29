@@ -14,6 +14,7 @@ import { checkoutBalance, isPayable, recordStayPayment } from './stays';
 import { type StaffActor } from '../../auth/model';
 import { canAccessCheckoutOrderBranch } from '../../pos/model';
 import { bookingRevision } from '../../shared/bookingMoney';
+import { notifyStaff } from '../../notifications/model';
 
 export type TransferCheck = Doc<'guestTransferChecks'>;
 export type CloseReason = NonNullable<TransferCheck['closeReason']>;
@@ -156,10 +157,30 @@ export async function yieldTransferToCard(ctx: MutationCtx, booking: Doc<'bookin
   return (await ctx.db.get(booking._id))!;
 }
 
+/** A sent transfer nobody answered: staff are told again this often. */
+export const STILL_WAITING_MS = 24 * 60 * 60_000;
+
+/**
+ * The clock came to an open check. An unsent one closes: opening the bank details holds nothing past the
+ * date hold. A stay's sent one never does: the guest says they paid, so its nights stay closed until a
+ * person answers, and staff are told again. A bill's sent one holds no nights and closes at its deadline.
+ */
+export async function clockTransferCheck(ctx: MutationCtx, check: TransferCheck | null, now: number) {
+  if (!check || (check.state !== 'reserved' && check.state !== 'submitted') || check.dueAt > now) return false;
+  if (check.state === 'submitted' && check.bookingId) {
+    // Moved on, so checks that wait for days never fill the sweep's batch.
+    await ctx.db.patch(check._id, { dueAt: now + STILL_WAITING_MS });
+    await notifyStaff(ctx, { type: 'transfer', checkId: check._id });
+    return false;
+  }
+  return await closeTransferCheck(ctx, check, check.state === 'reserved' ? 'not_sent' : 'deadline', 'system:transfer-clock');
+}
+
 /** What the guest may see: the account they pay into, the amount, the reference and the check's phase. */
 export async function guestCheckView(ctx: QueryCtx, check: TransferCheck) {
   const order = check.state === 'confirmed' && check.orderId ? await ctx.db.get(check.orderId) : null;
   const stay = check.state === 'confirmed' && !check.orderId && check.bookingId ? await ctx.db.get(check.bookingId) : null;
+  const receivedMinor = check.state === 'confirmed' ? check.credit?.amountMinor ?? check.amountMinor : null;
   return {
     checkId: check._id,
     state: check.state,
@@ -167,12 +188,16 @@ export async function guestCheckView(ctx: QueryCtx, check: TransferCheck) {
     currency: check.currency,
     reference: check.reference,
     account: { bankName: check.account.bankName, accountName: check.account.accountName, accountNumber: check.account.accountNumber, promptPayId: check.account.promptPayId ?? null },
-    /** While reserved: send and tap "I've sent it" before this. Once sent: staff check until this. */
+    /** While reserved: send and tap "I've sent it" before this. Once sent: when staff should have answered; a stay's check waits on after it. */
     holdUntil: check.deadlineAt ?? check.dueAt,
     submittedAt: check.submittedAt ?? null,
     closeReason: check.closeReason ?? null,
     /** A bill's till receipt, issued when staff confirmed the money; a stay's own receipt code once the transfer posts to it. */
     receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : stay?.receiptNumber ?? null,
+    /** What reached the bank, once staff confirmed it: less than `amountMinor` when the guest sent too little. */
+    receivedMinor,
+    /** What the stay still owes after a confirmed transfer, live. */
+    leftMinor: stay && isPayable(stay) ? checkoutBalance(stay) : 0,
   };
 }
 
@@ -209,12 +234,16 @@ export async function canUseCheck(ctx: QueryCtx, actor: StaffActor, check: Trans
 export type TransferSettlementInput = {
   checkId: Id<'guestTransferChecks'>; expectedBookingRevision: number; amountMinor: number;
   creditReference: string; receivedAt: number; note?: string;
+  /** Staff saw another amount than asked and said to record it as it is (a stay only). */
+  otherAmount?: boolean;
 };
 
 /**
  * Staff "Money found" for a stay's check, in one transaction. The bank credit must be the exact
- * amount, unused within the account and inside the check window; the stay must still owe that amount
- * at the revision staff reviewed, with no card checkout or till collection open. The stay's own
+ * amount, or another one staff said to record as it is, and unused within the account; the stay must still
+ * owe what was asked at the revision staff reviewed, with no card checkout or till collection open.
+ * Too little is a part payment: the stay is confirmed, keeps its nights and owes the rest. Too much pays
+ * the stay, and the rest goes to the list of money to resolve. The stay's own
  * payment writer (recordStayPayment) then posts it as a bank transfer, keyed by the check, and the
  * check closes with the credit, so one credit never pays two stays. No till order is involved.
  * Retrying with the same credit replays the first result; another credit or amount never re-approves it.
@@ -236,13 +265,14 @@ export async function settleStayTransferCheck(ctx: MutationCtx, actor: StaffActo
   const note = input.note?.trim() || undefined;
   if (note && note.length > 500) transferError('invalid_note', 'Keep the note under 500 characters.');
   const now = Date.now();
-  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor !== check.amountMinor) {
-    transferError('amount_mismatch', 'The credit must be the exact amount the guest was asked to send. Record any other amount as an exception.');
+  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1) transferError('invalid_amount', 'Enter the amount that arrived.');
+  if (input.amountMinor !== check.amountMinor && !input.otherAmount) {
+    transferError('amount_mismatch', 'This is not the exact amount the guest was asked to send. Check the amount, then record it as it arrived.');
   }
+  const posted = Math.min(input.amountMinor, check.amountMinor);
+  const extra = input.amountMinor - posted;
+  // No deadline here: the check waits until a person answers, so money that took days still counts.
   assertCreditTime(check, input.receivedAt, now);
-  if (input.receivedAt > (check.deadlineAt ?? check.dueAt)) {
-    transferError('late_credit', 'This credit arrived after the check window. Close the check, then record it as late money.');
-  }
   await assertCreditUnused(ctx, check.accountKey, creditKey);
   const booking = await ctx.db.get(check.bookingId);
   if (!booking || booking.activeTransferCheckId !== check._id) transferError('check_released', 'This stay is no longer held for this transfer.');
@@ -260,15 +290,22 @@ export async function settleStayTransferCheck(ctx: MutationCtx, actor: StaffActo
   await ctx.db.patch(booking._id, { activeTransferCheckId: undefined });
   const { paymentId } = await recordStayPayment(ctx, booking._id, {
     origin: 'manual', method: 'transfer', actor: actor.email, paymentLabel: 'admin', effectiveAt: input.receivedAt,
-    idempotencyKey, expectedAmount: check.amountMinor, notifyGuest: true,
+    idempotencyKey, expectedAmount: check.amountMinor, amount: posted, notifyGuest: true,
   });
   if (!paymentId) transferError('amount_changed', 'The stay no longer owes the amount on this check. Close the check and record the money as an exception.');
   await ctx.db.patch(paymentId, { bankEvidence: { checkId: check._id, accountKey: check.accountKey, creditKey, receivedAt: input.receivedAt } });
   await ctx.db.patch(check._id, {
     state: 'confirmed', creditKey, closedAt: now, closedBy: actor.email,
-    credit: { reference: input.creditReference.trim().slice(0, 100), amountMinor: check.amountMinor, receivedAt: input.receivedAt, recordedAt: now, recordedBy: actor.email, ...(note ? { note } : {}) },
+    credit: { reference: input.creditReference.trim().slice(0, 100), amountMinor: input.amountMinor, receivedAt: input.receivedAt, recordedAt: now, recordedBy: actor.email, ...(note ? { note } : {}) },
   });
-  await logCheck(ctx, check._id, actor.email, 'confirmed', { bookingId: booking._id, paymentId, creditKey, amountMinor: check.amountMinor, receivedAt: input.receivedAt }, note);
+  await logCheck(ctx, check._id, actor.email, 'confirmed', { bookingId: booking._id, paymentId, creditKey, amountMinor: input.amountMinor, askedMinor: check.amountMinor, receivedAt: input.receivedAt }, note);
+  if (extra > 0) {
+    const creditId = await ctx.db.insert('guestTransferCredits', {
+      branchId: check.branchId, accountKey: check.accountKey, creditKey, reference: input.creditReference.trim().slice(0, 100), amountMinor: extra,
+      receivedAt: input.receivedAt, checkId: check._id, bookingId: booking._id, note: 'The guest sent more than asked', recordedAt: now, recordedBy: actor.email, status: 'open',
+    });
+    await logCheck(ctx, check._id, actor.email, 'credit_recorded', { creditId, creditKey, amountMinor: extra, receivedAt: input.receivedAt });
+  }
   return { paymentId, replayed: false };
 }
 

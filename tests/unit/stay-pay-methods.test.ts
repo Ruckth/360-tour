@@ -48,7 +48,7 @@ const accessToken = "guest-link-token";
 const check = (patch: Partial<GuestTransferCheck> = {}): GuestTransferCheck => ({
   checkId: "check1" as Id<"guestTransferChecks">, state: "reserved", amountMinor: 2_167_500, currency: "THB", reference: "MIA-2611",
   account: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0", promptPayId: "0105555123450" },
-  holdUntil: Date.parse("2026-11-14T05:00:00Z"), submittedAt: null, closeReason: null, receiptNumber: null, ...patch,
+  holdUntil: Date.parse("2026-11-14T05:00:00Z"), submittedAt: null, closeReason: null, receiptNumber: null, receivedMinor: null, leftMinor: 2_167_500, ...patch,
 });
 // Thai QR on Stripe's page (W1a-2) stays off here unless enabled by the test.
 const offer = (current: GuestTransferCheck | null, offered = true, processing = false, promptpayOffered = false) => {

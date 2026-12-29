@@ -9,6 +9,7 @@ import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { guestLocaleOf } from './private/bookingWrites';
 import { resolveCommerceSettings } from '../commerce/model';
 import { writeBooking } from './private/money';
+import { blockBookingDates } from './private/availabilityWrites';
 import { markOrderTransferSent, startOrderTransfer } from '../pos/private/onlinePayment';
 import { takePayment } from '../testing/takePayment.test-support';
 
@@ -135,7 +136,8 @@ describe('guest bank transfer', () => {
     expect(await sent(bookingId, view.checkId)).toEqual(submitted);
     // Past the date hold, the open check still holds the stay's dates.
     now = start + 3 * HOUR;
-    expect(await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN })).toMatchObject({ payState: 'payable', holdExpiresAt: submitted.holdUntil });
+    const waiting = await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN });
+    expect([waiting?.payState, waiting?.holdExpiresAt]).toEqual(['payable', undefined]);
 
     const receivedAt = now - HOUR;
     const result = await confirm(view.checkId, { receivedAt });
@@ -176,7 +178,7 @@ describe('guest bank transfer', () => {
     expect(await ledgerTotal(bookingId)).toBe(2_167_500);
   });
 
-  it('refuses a credit that is not the exact amount, too early, late or for a changed stay', async () => {
+  it('refuses a credit that is not the exact amount, too early, in the future or for a changed stay', async () => {
     const { stay, get, turnOn, sentCheck, confirm } = await setup();
     await turnOn();
     const bookingId = await stay();
@@ -186,8 +188,6 @@ describe('guest bank transfer', () => {
     await expect(confirm(checkId, { receivedAt: now + HOUR })).rejects.toThrow('cannot be in the future');
     await expect(confirm(checkId, { expectedBookingRevision: 3 })).rejects.toThrow('changed since you opened it');
     await expect(confirm(checkId, { creditReference: '#1' })).rejects.toThrow('4–64 letters or digits');
-    now = (await get(checkId)).deadlineAt! + 1;
-    await expect(confirm(checkId, { receivedAt: now })).rejects.toThrow('after the check window');
     expect(await get(bookingId)).toMatchObject({ paymentStatus: 'pending', activeTransferCheckId: checkId });
   });
 
@@ -392,19 +392,23 @@ describe('transfer clocks and exceptions', () => {
     expect((await get(bookingId)).activeTransferCheckId).toBeUndefined();
   });
 
-  it('keeps a sent transfer past the hold, closes it once at the frozen deadline and keeps late money as an exception', async () => {
+  it('never cancels a sent transfer by the clock: only a person ends it, and money after that is an exception', async () => {
     const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
     await turnOn();
     const bookingId = await stay();
     const checkId = await sentCheck(bookingId);
     const { deadlineAt } = await get(checkId);
-    now = start + 3 * HOUR;
-    await t.mutation(internal.bookings.transferChecks.closeDueChecks, {});
-    expect(await get(bookingId)).toMatchObject({ status: 'pending', activeTransferCheckId: checkId });
-    now = deadlineAt! + 1;
-    expect(await t.mutation(internal.bookings.transferChecks.closeDueChecks, {})).toEqual({ closed: 1 });
-    expect(await t.mutation(internal.bookings.transferChecks.closeDueChecks, {})).toEqual({ closed: 0 });
-    expect(await get(checkId)).toMatchObject({ state: 'closed', closeReason: 'deadline' });
+    // At the old deadline, days later, by the job set for this check and by the sweep.
+    for (const at of [start + 3 * HOUR, deadlineAt!, deadlineAt! + 1, deadlineAt! + 9 * 24 * HOUR]) {
+      now = at;
+      await t.mutation(internal.bookings.transferChecks.closeIfDue, { checkId });
+      expect(await t.mutation(internal.bookings.transferChecks.closeDueChecks, {})).toEqual({ closed: 0 });
+      await t.mutation(internal.bookings.maintenance.expireBookingHold, { bookingId, expectedRevision: (await get(bookingId)).revision ?? 0 });
+      expect(await get(checkId)).toMatchObject({ state: 'submitted', deadlineAt });
+      expect(await get(bookingId)).toMatchObject({ status: 'pending', activeTransferCheckId: checkId });
+    }
+    expect(await owner.mutation(api.bookings.transferChecks.release, { checkId })).toEqual({ released: true, stayCancelled: true });
+    expect(await get(checkId)).toMatchObject({ state: 'closed', closeReason: 'not_found' });
     expect(await get(bookingId)).toMatchObject({ status: 'cancelled' });
     await expect(confirm(checkId)).rejects.toThrow('This check is closed');
 
@@ -502,6 +506,178 @@ describe('transfer clocks and exceptions', () => {
     await expect(confirm(checkId)).resolves.toMatchObject({ status: 'confirmed' });
     await expect(begin(await stay({ guestPhoneDigits: '0811111111', guestPhone: '0811111111' }))).rejects.toThrow('not available');
     expect((await get(bookingId)).paymentStatus).toBe('paid');
+  });
+});
+
+describe('a sent transfer waits for a person', () => {
+  it('still takes the money when it reached the bank after the old deadline', async () => {
+    const { stay, get, turnOn, sentCheck, confirm } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    const checkId = await sentCheck(bookingId);
+    now = (await get(checkId)).deadlineAt! + 5 * HOUR;
+    expect(await confirm(checkId, { receivedAt: now - HOUR })).toMatchObject({ status: 'confirmed', replayed: false });
+    expect(await get(bookingId)).toMatchObject({ status: 'confirmed', paymentStatus: 'paid' });
+  });
+
+  it('a guest who only opened the bank details holds nothing past the date hold, however often they open them', async () => {
+    const { t, stay, get, turnOn, begin } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    const { checkId, holdUntil } = await begin(bookingId);
+    now = start + HOUR;
+    expect((await begin(bookingId)).holdUntil).toBe(holdUntil);
+    now = holdUntil;
+    expect(await t.mutation(internal.bookings.transferChecks.closeDueChecks, {})).toEqual({ closed: 1 });
+    expect(await get(checkId)).toMatchObject({ state: 'closed', closeReason: 'not_sent' });
+    expect(await get(bookingId)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('settles "sent" and the end of the date hold at the same moment one way or the other, never both', async () => {
+    const { t, stay, get, turnOn, begin, sent } = await setup();
+    await turnOn();
+    const inTime = await stay();
+    const first = await begin(inTime);
+    now = first.holdUntil - 1;
+    await sent(inTime, first.checkId);
+    now = first.holdUntil;
+    await t.mutation(internal.bookings.transferChecks.closeIfDue, { checkId: first.checkId });
+    expect(await get(inTime)).toMatchObject({ status: 'pending', activeTransferCheckId: first.checkId });
+
+    const tooLate = await stay({ guestPhone: '0877777777', guestPhoneDigits: '0877777777', createdAt: now, unpaidHoldExpiresAt: now + HOUR });
+    const second = await begin(tooLate);
+    now = second.holdUntil;
+    await expect(sent(tooLate, second.checkId)).rejects.toThrow('time to pay this stay ended');
+    await t.mutation(internal.bookings.transferChecks.closeIfDue, { checkId: second.checkId });
+    expect(await get(tooLate)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('keeps the nights from a second guest until a person answers, then lets them go', async () => {
+    const { t, owner, stay, turnOn, sentCheck } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    await t.run(async ctx => { await blockBookingDates(ctx, (await ctx.db.get(bookingId))!, bookingId); });
+    const checkId = await sentCheck(bookingId);
+    now = start + 40 * HOUR;
+    const second = () => owner.mutation(api.bookings.commands.createBooking.createBooking, {
+      propertySlug: 'villa', guestName: 'Noah', guestPhone: '+66899999999', checkIn: '2026-12-02', checkOut: '2026-12-04', guests: 2, confirmed: true, notifyGuest: false,
+    });
+    await expect(second()).rejects.toThrow();
+    await owner.mutation(api.bookings.transferChecks.release, { checkId });
+    expect(await t.run(ctx => ctx.db.query('availability').collect())).toEqual([]);
+    await expect(second()).resolves.toBeTruthy();
+  });
+
+  it('moves a waiting check on when it was looked at, so old ones never starve the sweep', async () => {
+    const { t, stay, get, turnOn, sentCheck } = await setup();
+    await turnOn();
+    const checkId = await sentCheck(await stay());
+    now = (await get(checkId)).dueAt;
+    await t.mutation(internal.bookings.transferChecks.closeDueChecks, {});
+    expect((await get(checkId)).dueAt).toBe(now + 24 * HOUR);
+    // An unanswered one from before this release: its old job and the sweep find the same rule.
+    await t.mutation(internal.bookings.transferChecks.closeIfDue, { checkId });
+    expect(await get(checkId)).toMatchObject({ state: 'submitted', dueAt: now + 24 * HOUR });
+  });
+
+  it('counts what waits, oldest first, and says which waited more than a day', async () => {
+    const { t, owner, stay, turnOn, begin, sentCheck } = await setup();
+    await turnOn();
+    const waiting = () => owner.query(api.bookings.transferChecks.waiting, {});
+    expect(await waiting()).toEqual({ count: 0, more: false, rows: [] });
+    const first = await sentCheck(await stay());
+    now = start + HOUR;
+    await begin(await stay({ guestPhone: '0866666666', guestPhoneDigits: '0866666666', guestName: 'Only looking', createdAt: now, unpaidHoldExpiresAt: now + HOUR }));
+    const second = await sentCheck(await stay({ guestPhone: '0899999999', guestPhoneDigits: '0899999999', guestName: 'Noah', createdAt: now, unpaidHoldExpiresAt: now + 2 * HOUR }));
+    now = start + 25 * HOUR;
+    await t.mutation(internal.bookings.transferChecks.closeDueChecks, {});
+    expect(await waiting()).toMatchObject({ count: 2, more: false, rows: [
+      { checkId: first, guestName: 'Mia', villa: 'Villa', amountMinor: 2_167_500, submittedAt: start }, { checkId: second, guestName: 'Noah', submittedAt: start + HOUR },
+    ] });
+    // Only the branch whose till answers it.
+    const otherBranch = await t.run(ctx => seedTestBranch(ctx, 'other'));
+    await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier@example.com', role: 'cashier', branchIds: [otherBranch] });
+    const cashier = t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'cashier' });
+    await cashier.mutation(api.auth.staffAccess.claimInvite, {});
+    expect(await cashier.query(api.bookings.transferChecks.waiting, {})).toEqual({ count: 0, more: false, rows: [] });
+  });
+});
+
+describe('a transfer of another amount', () => {
+  it('records a short one as part paid: the stay keeps its nights and owes the rest', async () => {
+    const { t, owner, stay, get, turnOn, sentCheck, confirm, begin, ledgerTotal } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    const checkId = await sentCheck(bookingId);
+    // Only when staff said so: an amount typed by mistake is still refused.
+    await expect(confirm(checkId, { amountMinor: 2_157_500 })).rejects.toThrow('exact amount');
+    const args = { amountMinor: 2_157_500, otherAmount: true };
+    expect(await confirm(checkId, args)).toMatchObject({ status: 'confirmed', replayed: false });
+    const booking = await get(bookingId);
+    expect(booking).toMatchObject({ status: 'confirmed', paymentStatus: 'pending', amountPaid: 2_157_500 });
+    expect(booking.paidAt).toBeUndefined();
+    expect(await ledgerTotal(bookingId)).toBe(2_157_500);
+    expect(await get(checkId)).toMatchObject({ state: 'confirmed', credit: { amountMinor: 2_157_500 } });
+    // The guest sees what came and what is left, and can pay it.
+    expect((await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).transfer).toMatchObject({
+      offered: true, check: { state: 'confirmed', amountMinor: 2_167_500, receivedMinor: 2_157_500, leftMinor: 10_000 },
+    });
+    expect(await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN })).toMatchObject({ payState: 'payable', amountDue: 10_000 });
+    expect((await owner.query(api.bookings.transferChecks.queue, {})).recent[0]).toMatchObject({ checkId, state: 'confirmed', owedMinor: 10_000 });
+    // A lost reply is answered again; the same credit pays nothing twice.
+    expect(await confirm(checkId, args)).toMatchObject({ replayed: true });
+    const rest = await begin(bookingId);
+    expect(rest).toMatchObject({ state: 'reserved', amountMinor: 10_000 });
+    await t.mutation(api.bookings.transferChecks.markTransferSent, { bookingId, accessToken: TOKEN, checkId: rest.checkId });
+    await expect(confirm(rest.checkId)).rejects.toThrow('already matched');
+    await confirm(rest.checkId, { creditReference: 'FT 2611-1403-0009' });
+    expect(await get(bookingId)).toMatchObject({ paymentStatus: 'paid', amountPaid: 2_167_500 });
+    expect(await ledgerTotal(bookingId)).toBe(2_167_500);
+  });
+
+  it('never lets the clock take the nights of a part-paid stay', async () => {
+    const { t, stay, get, turnOn, sentCheck, confirm } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    const checkId = await sentCheck(bookingId);
+    await confirm(checkId, { amountMinor: 100_000, otherAmount: true });
+    now = start + 90 * 24 * HOUR;
+    await t.mutation(internal.bookings.maintenance.expireBookingHold, { bookingId, expectedRevision: (await get(bookingId)).revision ?? 0 });
+    await t.mutation(internal.bookings.transferChecks.closeDueChecks, {});
+    expect(await get(bookingId)).toMatchObject({ status: 'confirmed', amountPaid: 100_000 });
+    expect((await t.run(ctx => ctx.db.query('availability').collect())).map(row => row.date).sort()).toEqual(['2026-12-01', '2026-12-02']);
+  });
+
+  it('posts what was asked when more came, and keeps the rest to resolve', async () => {
+    const { t, owner, stay, get, turnOn, sentCheck, confirm, ledgerTotal } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    const checkId = await sentCheck(bookingId);
+    const args = { amountMinor: 2_267_500, otherAmount: true };
+    await confirm(checkId, args);
+    expect(await confirm(checkId, args)).toMatchObject({ replayed: true });
+    expect(await get(bookingId)).toMatchObject({ status: 'confirmed', paymentStatus: 'paid', amountPaid: 2_167_500 });
+    expect(await ledgerTotal(bookingId)).toBe(2_167_500);
+    expect((await owner.query(api.bookings.transferChecks.queue, {})).exceptions).toMatchObject([{ checkId, amountMinor: 100_000, guestName: 'Mia' }]);
+    expect(await t.run(ctx => ctx.db.query('guestTransferCredits').collect())).toHaveLength(1);
+    // The bank reference is used up: neither another stay nor the list takes it again.
+    await expect(owner.mutation(api.bookings.transferChecks.recordException, {
+      checkId, creditReference: 'FT 2611-1403-0001', amountMinor: 100_000, receivedAt: now, note: 'Too much',
+    })).rejects.toThrow('already matched');
+  });
+
+  it('keeps every other check: revision, bank reference, time and whole satang', async () => {
+    const { stay, get, turnOn, sentCheck, confirm } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    const checkId = await sentCheck(bookingId);
+    const other = { amountMinor: 2_157_500, otherAmount: true };
+    await expect(confirm(checkId, { ...other, amountMinor: 0 })).rejects.toThrow();
+    await expect(confirm(checkId, { ...other, amountMinor: 10.5 })).rejects.toThrow();
+    await expect(confirm(checkId, { ...other, expectedBookingRevision: 3 })).rejects.toThrow('changed since you opened it');
+    await expect(confirm(checkId, { ...other, creditReference: '#1' })).rejects.toThrow('4–64 letters or digits');
+    await expect(confirm(checkId, { ...other, receivedAt: start - HOUR })).rejects.toThrow('before the guest saw');
+    expect(await get(bookingId)).toMatchObject({ status: 'pending', amountPaid: 0, activeTransferCheckId: checkId });
   });
 });
 
