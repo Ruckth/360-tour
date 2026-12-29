@@ -171,6 +171,7 @@ import type * as commerce_private_stockBins from "../commerce/private/stockBins.
 import type * as commerce_private_stockCatalog from "../commerce/private/stockCatalog.js";
 import type * as commerce_private_stockCompareReads from "../commerce/private/stockCompareReads.js";
 import type * as commerce_private_stockCount from "../commerce/private/stockCount.js";
+import type * as commerce_private_stockCountDating from "../commerce/private/stockCountDating.js";
 import type * as commerce_private_stockCountLines from "../commerce/private/stockCountLines.js";
 import type * as commerce_private_stockCountPosting from "../commerce/private/stockCountPosting.js";
 import type * as commerce_private_stockCountPrepare from "../commerce/private/stockCountPrepare.js";
@@ -1217,6 +1218,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockCatalog": typeof commerce_private_stockCatalog;
   "commerce/private/stockCompareReads": typeof commerce_private_stockCompareReads;
   "commerce/private/stockCount": typeof commerce_private_stockCount;
+  "commerce/private/stockCountDating": typeof commerce_private_stockCountDating;
   "commerce/private/stockCountLines": typeof commerce_private_stockCountLines;
   "commerce/private/stockCountPosting": typeof commerce_private_stockCountPosting;
   "commerce/private/stockCountPrepare": typeof commerce_private_stockCountPrepare;

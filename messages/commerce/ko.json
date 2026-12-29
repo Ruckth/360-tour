@@ -1729,7 +1729,14 @@
           "back": "뒤로",
           "confirm": "승인하고 재고 조정",
           "confirmSelf": "자체 승인",
-          "confirmPartial": "부분 실사로 승인"
+          "confirmPartial": "부분 실사로 승인",
+          "dateTitle": "반영할 달",
+          "dateCounted": "{month}, 센 날짜로 기록",
+          "dateToday": "{month}, 오늘 날짜({date})로 기록",
+          "dateSomeToday": "{count, plural, other {센 뒤에 변동된 품목 #개는 오늘 날짜로 기록됩니다.}}",
+          "dateAnyChanged": "센 뒤에 변동된 품목은 오늘 날짜로 기록됩니다.",
+          "dateClosed": "{month}은 마감되어 이 실사는 오늘({date}) 날짜로 기록됩니다.",
+          "dateAllToday": "이 실사 이후 재고가 변동되어 오늘({date}) 날짜로 기록됩니다."
         },
         "sales": {
           "title": "실사 중 판매",
@@ -2358,7 +2365,8 @@
           "lots": "품목의 로트에서 정정하세요.",
           "correction": "이미 정정한 기록입니다. 재고를 다시 바꾸려면 재고 화면에서 품목을 조정하거나 세세요.",
           "corrected": "이미 전량 정정되었습니다."
-        }
+        },
+        "posted": "전기 {date}"
       },
       "products": {
         "more": "더 보기",

@@ -1729,7 +1729,14 @@
           "back": "Volver",
           "confirm": "Aprobar y ajustar stock",
           "confirmSelf": "Aprobar como autoaprobado",
-          "confirmPartial": "Aprobar como parcial"
+          "confirmPartial": "Aprobar como parcial",
+          "dateTitle": "Contarlo en",
+          "dateCounted": "{month}, con la fecha del recuento",
+          "dateToday": "{month}, con fecha de hoy ({date})",
+          "dateSomeToday": "{count, plural, one {# artículo cambió desde que se contó y lleva la fecha de hoy.} other {# artículos cambiaron desde que se contaron y llevan la fecha de hoy.}}",
+          "dateAnyChanged": "Todo artículo que haya cambiado desde que se contó lleva la fecha de hoy.",
+          "dateClosed": "{month} está cerrado, así que este recuento lleva la fecha de hoy, {date}.",
+          "dateAllToday": "Las existencias cambiaron desde este recuento, así que lleva la fecha de hoy, {date}."
         },
         "sales": {
           "title": "Ventas durante el recuento",
@@ -2358,7 +2365,8 @@
           "lots": "Corrija esto en los lotes del artículo.",
           "correction": "Esto es una corrección. Para volver a cambiar el stock, ajuste o cuente el artículo en Existencias.",
           "corrected": "Ya corregido por completo."
-        }
+        },
+        "posted": "registrado {date}"
       },
       "products": {
         "more": "Más",

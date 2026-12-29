@@ -81,6 +81,12 @@ export function payMonthRow(ctx: QueryCtx, month: string) {
   return ctx.db.query('payMonths').withIndex('by_month', q => q.eq('month', month)).unique();
 }
 
+/** Closed or paid under Staff pay › Month: the month's figures no longer change. */
+export async function payMonthClosed(ctx: QueryCtx, month: string) {
+  const row = await payMonthRow(ctx, month);
+  return !!row && row.status !== 'open';
+}
+
 function checkMonth(month: string) {
   if (!isMonthKey(month)) refuse('INVALID_MONTH', 'Choose a month.');
 }

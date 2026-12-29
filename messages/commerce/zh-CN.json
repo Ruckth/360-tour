@@ -1729,7 +1729,14 @@
           "back": "返回",
           "confirm": "批准并调整库存",
           "confirmSelf": "自行批准",
-          "confirmPartial": "按部分盘点批准"
+          "confirmPartial": "按部分盘点批准",
+          "dateTitle": "计入哪个月",
+          "dateCounted": "{month}，按清点日期记",
+          "dateToday": "{month}，按今天（{date}）记",
+          "dateSomeToday": "{count, plural, other {有 # 个品项在清点后有变动，按今天记。}}",
+          "dateAnyChanged": "清点后有变动的品项按今天记。",
+          "dateClosed": "{month}已结账，本次盘点按今天（{date}）记。",
+          "dateAllToday": "本次盘点后库存有变动，按今天（{date}）记。"
         },
         "sales": {
           "title": "盘点期间的销售",
@@ -2358,7 +2365,8 @@
           "lots": "请在该商品的批次中更正。",
           "correction": "这是一笔更正。如需再次更改库存，请在库存页调整或盘点该商品。",
           "corrected": "已全部更正。"
-        }
+        },
+        "posted": "记账于 {date}"
       },
       "products": {
         "more": "更多",

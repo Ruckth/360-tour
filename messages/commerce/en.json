@@ -1729,7 +1729,14 @@
           "back": "Back",
           "confirm": "Approve and adjust stock",
           "confirmSelf": "Approve as self-approved",
-          "confirmPartial": "Approve as partial"
+          "confirmPartial": "Approve as partial",
+          "dateTitle": "Count it in",
+          "dateCounted": "{month}, dated the day it was counted",
+          "dateToday": "{month}, dated today ({date})",
+          "dateSomeToday": "{count, plural, one {# item changed since it was counted and is dated today.} other {# items changed since they were counted and are dated today.}}",
+          "dateAnyChanged": "Any item that changed since it was counted is dated today.",
+          "dateClosed": "{month} is closed, so this count is dated today, {date}.",
+          "dateAllToday": "Stock changed since this count, so it is dated today, {date}."
         },
         "sales": {
           "title": "Sales during the count",
@@ -2358,7 +2365,8 @@
           "lots": "Correct this from the item’s lots.",
           "correction": "This is a correction. To change stock again, adjust or count the item in Balances.",
           "corrected": "Already corrected in full."
-        }
+        },
+        "posted": "posted {date}"
       },
       "products": {
         "more": "More",

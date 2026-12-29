@@ -1729,7 +1729,14 @@
           "back": "戻る",
           "confirm": "承認して在庫を調整",
           "confirmSelf": "自己承認する",
-          "confirmPartial": "一部として承認"
+          "confirmPartial": "一部として承認",
+          "dateTitle": "計上する月",
+          "dateCounted": "{month}（数えた日の日付）",
+          "dateToday": "{month}（今日の日付：{date}）",
+          "dateSomeToday": "{count, plural, other {数えた後に変動した#件の品目は今日の日付になります。}}",
+          "dateAnyChanged": "数えた後に変動した品目は今日の日付になります。",
+          "dateClosed": "{month}は締め済みのため、この棚卸は今日（{date}）の日付になります。",
+          "dateAllToday": "この棚卸の後に在庫が変動したため、今日（{date}）の日付になります。"
         },
         "sales": {
           "title": "棚卸中の販売",
@@ -2358,7 +2365,8 @@
           "lots": "商品のロットから訂正してください。",
           "correction": "これは訂正です。在庫をさらに変えるには、在庫一覧で商品を調整するか数えてください。",
           "corrected": "すでに全数訂正済みです。"
-        }
+        },
+        "posted": "記帳 {date}"
       },
       "products": {
         "more": "その他",

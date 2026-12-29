@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resortDateTime, resortMidnight } from "convex/shared/time";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
@@ -344,7 +344,7 @@ export function StockActivityView() {
                           <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
                             <span className="truncate text-sm font-medium">{row.itemLabel}</span>
                             <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
-                            <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}</span>
+                            <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}{row.postedAt ? ` · ${t("posted", { date: staffDate(row.postedAt) })}` : ""}</span>
                             <span className="truncate font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
                             <span className="col-span-2 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{[row.actorLabel, movementReason(row)].filter(Boolean).join(" · ")}</span>
                           </button>
@@ -371,7 +371,10 @@ export function StockActivityView() {
                         {heading ? <tr><th colSpan={access.lead ? 7 : 6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}
                         {rows.map(row => (
                           <tr key={row._id} className="cursor-pointer hover:bg-muted/40" {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
-                            <td className="truncate whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{staffDateTime(row.createdAt)}</td>
+                            <td className="px-3 py-2 text-xs text-muted-foreground">
+                              <span className="block truncate">{staffDateTime(row.createdAt)}</span>
+                              {row.postedAt ? <span className="block truncate">{t("posted", { date: staffDate(row.postedAt) })}</span> : null}
+                            </td>
                             <td className="px-3 py-2">
                               <button type="button" className="block w-full truncate text-left font-medium" title={row.itemLabel} onClick={event => { event.stopPropagation(); openMovement(row._id); }}>{row.itemLabel}</button>
                               {row.sku ? <span className="block truncate whitespace-nowrap font-mono text-xs text-muted-foreground" title={row.sku}>{row.sku}</span> : null}

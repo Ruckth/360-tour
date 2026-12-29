@@ -1729,7 +1729,14 @@
           "back": "Indietro",
           "confirm": "Approva e rettifica le giacenze",
           "confirmSelf": "Approva come autoapprovato",
-          "confirmPartial": "Approva come parziale"
+          "confirmPartial": "Approva come parziale",
+          "dateTitle": "Contalo in",
+          "dateCounted": "{month}, con la data del conteggio",
+          "dateToday": "{month}, con la data di oggi ({date})",
+          "dateSomeToday": "{count, plural, one {# articolo è cambiato dopo il conteggio e prende la data di oggi.} other {# articoli sono cambiati dopo il conteggio e prendono la data di oggi.}}",
+          "dateAnyChanged": "Ogni articolo cambiato dopo il conteggio prende la data di oggi.",
+          "dateClosed": "{month} è chiuso, quindi questo conteggio prende la data di oggi, {date}.",
+          "dateAllToday": "Le scorte sono cambiate dopo questo conteggio, quindi prende la data di oggi, {date}."
         },
         "sales": {
           "title": "Vendite durante l'inventario",
@@ -2358,7 +2365,8 @@
           "lots": "Correggi dai lotti dell’articolo.",
           "correction": "Questa è una correzione. Per cambiare ancora lo stock, rettifica o conta l’articolo in Giacenze.",
           "corrected": "Già corretto per intero."
-        }
+        },
+        "posted": "registrato {date}"
       },
       "products": {
         "more": "Altro",

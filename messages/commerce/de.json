@@ -1729,7 +1729,14 @@
           "back": "Zurück",
           "confirm": "Freigeben und Bestand anpassen",
           "confirmSelf": "Selbst freigeben",
-          "confirmPartial": "Als Teilzählung freigeben"
+          "confirmPartial": "Als Teilzählung freigeben",
+          "dateTitle": "Zählen für",
+          "dateCounted": "{month}, datiert auf den Zähltag",
+          "dateToday": "{month}, datiert auf heute ({date})",
+          "dateSomeToday": "{count, plural, one {# Artikel hat sich seit dem Zählen geändert und wird auf heute datiert.} other {# Artikel haben sich seit dem Zählen geändert und werden auf heute datiert.}}",
+          "dateAnyChanged": "Artikel, die sich seit dem Zählen geändert haben, werden auf heute datiert.",
+          "dateClosed": "{month} ist abgeschlossen, daher wird diese Zählung auf heute datiert: {date}.",
+          "dateAllToday": "Der Bestand hat sich seit dieser Zählung geändert, daher wird sie auf heute datiert: {date}."
         },
         "sales": {
           "title": "Verkäufe während der Inventur",
@@ -2358,7 +2365,8 @@
           "lots": "Korrigieren Sie dies in den Chargen des Artikels.",
           "correction": "Dies ist eine Korrektur. Für eine weitere Änderung den Artikel in der Bestandsübersicht anpassen oder zählen.",
           "corrected": "Bereits vollständig korrigiert."
-        }
+        },
+        "posted": "gebucht {date}"
       },
       "products": {
         "more": "Mehr",

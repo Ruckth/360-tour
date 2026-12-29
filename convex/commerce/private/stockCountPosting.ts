@@ -7,6 +7,7 @@ import { appendRecordHistory } from '../../audit/model';
 import { budgetPage, readBudget, reserveWrites } from '../../lib/readBudget';
 import { maxActiveLots, maxBinPositions, physicalLots, readBinPositions, readsTracking, stockAvailability } from './stockAvailability';
 import { moveBinStock } from './stockBins';
+import { countedDate, type MonthClosed } from './stockCountDating';
 import { countLinesForItem, lotByCode, removeOpenRoundMarker, roundIsPartial } from './stockCountLines';
 import { readStockLevel, stockError, stockRead, writeStockMovement } from './stockLedger';
 
@@ -184,7 +185,9 @@ async function recordLotCount(ctx: MutationCtx, line: Line, lotId: Id<'stockLots
   await markLotCounted(ctx, line.branchId, lotId, line.countedFrom);
 }
 
-async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfItemHere: boolean): Promise<'posted' | 'skipped' | 'none'> {
+async function postLine(
+  ctx: MutationCtx, session: Session, line: Line, lastOfItemHere: boolean, monthClosed: MonthClosed,
+): Promise<'posted' | 'skipped' | 'none'> {
   const diff = line.diff ?? 0;
   const level = await readStockLevel(ctx, line.branchId, line.variantId);
   const done = (patch: Partial<Line>) => ctx.db.patch(line._id, { frozenDelta: diff, ...patch });
@@ -227,7 +230,11 @@ async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfIt
   for (const [index, move] of plan.binMoves.entries()) {
     await moveBinStock(ctx, actor, { ...scope, from: move.from, to: null, lotId: plan.lotId, quantity: move.quantity, requestKey: `${key}:o${index}` });
   }
+  // A clamped difference no longer is what was counted, so it keeps today's date.
+  const dated = plan.note && CLAMPS.has(plan.note) ? undefined
+    : await countedDate(ctx, session, line, plan.delta, level?.onHand ?? 0, monthClosed);
   const { movementId } = await writeStockMovement(ctx, {
+    ...(dated === undefined ? {} : { createdAt: dated, postedAt: Date.now() }),
     ...scope, delta: plan.delta, kind: 'count', sourceKey: key, sourceId: session._id,
     actor: actor.tokenIdentifier, actorLabel: actor.email, reasonCode: line.reasonCode, reason: line.note,
     verifiedCount: true, allowNegative: !plan.tracking || undefined,
@@ -276,7 +283,7 @@ async function recordFullCount(ctx: MutationCtx, session: Session, now: number) 
  * One scheduled posting run: handles the page at the round's cursor (one line after a failed run), then schedules
  * the next page, or closes the round. A full count (`postedAsFullCount`) sets the branch's last full count and unlocks Block.
  */
-export async function postCountPage(ctx: MutationCtx, sessionId: Id<'stockCountSessions'>, cursor: string) {
+export async function postCountPage(ctx: MutationCtx, sessionId: Id<'stockCountSessions'>, cursor: string, monthClosed: MonthClosed) {
   const session = await ctx.db.get(sessionId);
   if (!session || session.state !== 'posting' || (session.postCursor ?? '') !== cursor) return null;
   const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId))
@@ -294,7 +301,7 @@ export async function postCountPage(ctx: MutationCtx, sessionId: Id<'stockCountS
       break;
     }
     const next = result.page[index + 1];
-    const outcome = await postLine(ctx, session, line, next?.variantId !== line.variantId);
+    const outcome = await postLine(ctx, session, line, next?.variantId !== line.variantId, monthClosed);
     handled++;
     if (outcome === 'posted') posted++;
     if (outcome === 'skipped') skipped++;

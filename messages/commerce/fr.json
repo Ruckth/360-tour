@@ -1729,7 +1729,14 @@
           "back": "Retour",
           "confirm": "Approuver et ajuster le stock",
           "confirmSelf": "Approuver en auto-approbation",
-          "confirmPartial": "Approuver en partiel"
+          "confirmPartial": "Approuver en partiel",
+          "dateTitle": "Le compter en",
+          "dateCounted": "{month}, daté du jour du comptage",
+          "dateToday": "{month}, daté d’aujourd’hui ({date})",
+          "dateSomeToday": "{count, plural, one {# article a changé depuis son comptage et est daté d’aujourd’hui.} other {# articles ont changé depuis leur comptage et sont datés d’aujourd’hui.}}",
+          "dateAnyChanged": "Tout article modifié depuis son comptage est daté d’aujourd’hui.",
+          "dateClosed": "{month} est clôturé : ce comptage est daté d’aujourd’hui, {date}.",
+          "dateAllToday": "Le stock a changé depuis ce comptage : il est daté d’aujourd’hui, {date}."
         },
         "sales": {
           "title": "Ventes pendant l'inventaire",
@@ -2358,7 +2365,8 @@
           "lots": "Corrigez ceci dans les lots de l’article.",
           "correction": "Ceci est une correction. Pour modifier encore le stock, ajustez ou comptez l’article dans les stocks.",
           "corrected": "Déjà entièrement corrigé."
-        }
+        },
+        "posted": "enregistré le {date}"
       },
       "products": {
         "more": "Plus",
