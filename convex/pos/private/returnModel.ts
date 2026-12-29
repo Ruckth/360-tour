@@ -543,6 +543,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
     payload: { kind: 'returnItems', parts: args.parts, idempotencyKey: approvalKey(args), ...(args.consent ? { consent: args.consent } : {}) },
   });
   await ctx.scheduler.runAfter(APPROVAL_TTL_MS, internal.pos.staffApprovals.expire, { requestId });
+  await ctx.scheduler.runAfter(0, internal.notifications.staff.approvalAsked, { requestId });
   return { requestId, status: 'pending' as const, expiresAt };
 }
 

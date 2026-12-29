@@ -335,6 +335,7 @@
       "nothingTaken": "未收到任何款项。请检查订单后重新付款。",
       "payRestBy": "余款支付方式",
       "saving": "正在保存销售…",
+      "savingPayment": "正在保存…",
       "reload": "重新加载",
       "reloadBody": "这台收银机未能准备好收款。订单会保留。",
       "anotherTill": "其他收银台",

@@ -228,7 +228,7 @@ export const ERASURE_RULES = {
   bookingPayments: { ...byBooking, erase: ['note', 'cancelReason', 'rangeRefund.reason'] },
   stayRefundRequests: { parents: [['paymentId', 'bookingPayments']] },
   bookingRefunds: { ...byBooking, spent: ['requestFingerprint'], erase: ['reason'] },
-  guestTransferChecks: { parents: [['bookingId', 'bookings'], ['orderId', 'orders']], text: ['credit.reference'], erase: ['credit.note'] },
+  guestTransferChecks: { parents: [['bookingId', 'bookings'], ['orderId', 'orders']], text: ['credit.reference'], erase: ['credit.note', 'phoneHash'] },
   guestTransferCredits: { text: ['reference'], parents: [['bookingId', 'bookings'], ['checkId', 'guestTransferChecks']], erase: ['note', 'resolution.note'] },
   bookingConfirmationDeliveries: {
     ...byBooking, contacts: [{ name: 'details.guestName', phone: ['guestPhone'], email: ['details.guestEmail'] }], erase: ['envelope.to', 'envelope.subject', 'envelope.html', 'issue'],

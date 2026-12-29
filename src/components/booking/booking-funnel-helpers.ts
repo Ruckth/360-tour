@@ -3,6 +3,7 @@ import { useConvex } from "convex/react";
 import { api } from "convex/_generated/api";
 import { randomSecret } from "convex/shared/displayTokens";
 import { localizeHref } from "@/i18n/routing";
+import { isValidEmail, isValidName } from "@/lib/booking/booking";
 
 /**
  * Keeps keyboard focus clear of the sticky action bar. Browsers treat a control under a sticky bar
@@ -37,6 +38,22 @@ export function useFocusClearOfStickyBar(root: RefObject<HTMLElement | null>, ba
   }, [root, bar]);
 }
 
+/** The first contact field that isn't filled in right, or the terms box, by its id. */
+export function firstMissing({ name, email, phone, agreed }: { name: string; email: string; phone: string | undefined; agreed: boolean }) {
+  if (!isValidName(name)) return "booking-guest-name";
+  if (!isValidEmail(email)) return "booking-guest-email";
+  if (!phone) return "booking-guest-phone";
+  return agreed ? null : TERMS_ID;
+}
+export const TERMS_ID = "booking-terms-agree";
+
+/** Brings a field to the middle of the screen, clear of the sticky bar, with the keyboard on it. */
+export function showField(id: string) {
+  const field = document.getElementById(id);
+  field?.scrollIntoView({ block: "center", behavior: "instant" });
+  field?.focus({ preventScroll: true });
+}
+
 /** A message written for guests (already localized), safe to show as is. */
 export class GuestFacingError extends Error {}
 
@@ -53,7 +70,17 @@ export function retryFromHistory(): GuestRetry | null {
     && Number.isSafeInteger(value.quoted) && Date.now() < value.startedAt + 86_400_000 ? value : null;
 }
 
+/** The booking being sent, for the form's other history entry (see `carryRetry`). */
+let current: GuestRetry | null = null;
+export const currentRetry = () => (current = retryFromHistory());
+
+/** On another entry of the same visit of the form: the booking being sent, or that there is none, goes along. */
+export function carryRetry() {
+  if (retryFromHistory()?.credential !== current?.credential) rememberRetry(current);
+}
+
 function rememberRetry(value: GuestRetry | null) {
+  current = value;
   // This history entry survives reload and Back, without attaching the capability to any URL or a new visit.
   window.history.replaceState({ ...window.history.state, guestBookingRetry: value }, "");
 }

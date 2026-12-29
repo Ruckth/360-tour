@@ -19,7 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatDisplayDate } from "@/lib/booking/dates";
-import { isValidEmail } from "@/lib/booking/booking";
+import { isValidEmail, isValidName } from "@/lib/booking/booking";
+import { emailSlip } from "@/lib/booking/email-slip";
 import {
   chooseGuestPhoneCountry,
   formatGuestPhone,
@@ -113,6 +114,7 @@ export function GuestDetailsPanel({
   onGuestNameChange,
   onGuestEmailChange,
   onGuestPhoneChange,
+  showErrors = false,
   children,
 }: {
   guestName: string;
@@ -121,12 +123,16 @@ export function GuestDetailsPanel({
   onGuestNameChange: (value: string) => void;
   onGuestEmailChange: (value: string) => void;
   onGuestPhoneChange: (value: GuestPhoneDraft) => void;
+  /** Marks every field that still needs something, also one not touched yet (Pay was pressed). */
+  showErrors?: boolean;
   /** Shown under the phone field (the remember-me tick). */
   children?: ReactNode;
 }) {
   const t = useTranslations("Booking");
   const a11y = useTranslations("A11y");
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
+  const [typingEmail, setTypingEmail] = useState(false);
+  const slip = emailSlip(guestEmail, !typingEmail);
   const shownCountry = shownPhoneCountry(guestPhone);
   const countryOptions = phoneCountries.some((item) => item.country === shownCountry)
     ? phoneCountries
@@ -148,7 +154,7 @@ export function GuestDetailsPanel({
       autoCapitalize: "words",
       autoCorrect: "off",
       maxLength: 80,
-      isValid: (value: string) => value.trim().length >= 2,
+      isValid: isValidName,
     },
     {
       id: "booking-guest-email",
@@ -171,7 +177,7 @@ export function GuestDetailsPanel({
   const phoneE164 = guestPhoneE164(guestPhone);
   const phoneValid = Boolean(phoneE164);
   const phoneTouched = Boolean(touchedFields["booking-guest-phone"]);
-  const showPhoneError = phoneTouched && !phoneValid;
+  const showPhoneError = (showErrors || phoneTouched) && !phoneValid;
   const phoneErrorId = "booking-guest-phone-error";
 
   return (
@@ -183,7 +189,7 @@ export function GuestDetailsPanel({
       {fields.map((field) => {
         const Icon = field.icon;
         const hasValue = field.value.trim().length > 0;
-        const showError = Boolean(touchedFields[field.id] && !field.isValid(field.value));
+        const showError = (showErrors || Boolean(touchedFields[field.id])) && !field.isValid(field.value);
         const helperId = `${field.id}-hint`;
         const errorId = `${field.id}-error`;
         return (
@@ -213,8 +219,12 @@ export function GuestDetailsPanel({
                 aria-invalid={showError}
                 aria-describedby={showError ? `${field.helper ? `${helperId} ` : ""}${errorId}` : field.helper ? helperId : undefined}
                 placeholder={field.placeholder}
-                onBlur={() => setTouchedFields((current) => ({ ...current, [field.id]: true }))}
+                onBlur={() => {
+                  setTypingEmail(false);
+                  setTouchedFields((current) => ({ ...current, [field.id]: true }));
+                }}
                 onChange={(event) => {
+                  setTypingEmail(field.type === "email");
                   field.set(event.target.value);
                   if (touchedFields[field.id] || event.target.value.trim()) {
                     setTouchedFields((current) => ({ ...current, [field.id]: true }));
@@ -225,7 +235,7 @@ export function GuestDetailsPanel({
                   showError && "border-destructive focus-visible:ring-destructive/30",
                 )}
               />
-              {hasValue && field.isValid(field.value) ? (
+              {hasValue && field.isValid(field.value) && !(field.type === "email" && slip) ? (
                 <CheckCircle2
                   className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gold"
                   aria-hidden="true"
@@ -241,6 +251,23 @@ export function GuestDetailsPanel({
               <p id={errorId} className="text-xs font-medium leading-5 text-destructive">
                 {field.error}
               </p>
+            ) : null}
+            {field.type === "email" ? (
+              <div role="status">
+                {slip ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto min-h-11 whitespace-normal px-0 text-left"
+                    onClick={() => {
+                      field.set(slip.email);
+                      document.getElementById(field.id)?.focus();
+                    }}
+                  >
+                    {t("emailSlip", { domain: slip.domain })}
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
         );
@@ -288,7 +315,8 @@ export function GuestDetailsPanel({
               inputMode="tel"
               autoCapitalize="none"
               autoCorrect="off"
-              maxLength={28}
+              // Room for a pasted number with its spaces and hidden marks: the browser cuts what is longer.
+              maxLength={40}
               required
               aria-required="true"
               aria-invalid={showPhoneError}

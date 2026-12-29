@@ -11,7 +11,7 @@ vi.mock("@/components/pay/TransferInstructions", () => {
   throw new Error("Failed to fetch dynamically imported module");
 });
 
-const client = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn() }));
+const client = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn(), prewarmQuery: vi.fn() }));
 const live = vi.hoisted(() => ({ payOptions: undefined as unknown }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("convex/react")>(),
@@ -64,12 +64,11 @@ const show = async (node: ReactElement) => {
   await act(async () => { await vi.dynamicImportSettled(); });
 };
 const buttons = () => [...document.querySelectorAll("button")].map((button) => button.textContent);
-const time = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(holdUntil);
 
 it("still says a sent transfer is being checked, with a reload and no way to pay by card", async () => {
   live.payOptions = options("submitted");
   await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain(en.Pay.checking.replace("{time}", time));
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(en.Pay.checkingStay);
   expect(buttons()).toEqual([en.Pay.reload]);
   await act(async () => (document.querySelector("button") as HTMLButtonElement).click());
   expect(reload).toHaveBeenCalledTimes(1);

@@ -39,7 +39,7 @@ export const TELLS: Record<App, boolean> = { whatsapp: true, email: false, line:
 
 export const STAY_MESSAGES = ['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled'] as const;
 export const APPOINTMENT_MESSAGES = ['booked', 'remind', 'thanks', 'moved', 'dropped'] as const;
-export const STAFF_MESSAGES = ['newb', 'help', 'smoved', 'tomorrow'] as const;
+export const STAFF_MESSAGES = ['newb', 'help', 'transfer', 'approval', 'smoved', 'tomorrow'] as const;
 export const MESSAGES = [...STAY_MESSAGES, ...APPOINTMENT_MESSAGES, ...STAFF_MESSAGES] as const;
 export type StayMessage = (typeof STAY_MESSAGES)[number];
 export type MessageId = (typeof MESSAGES)[number];
@@ -52,7 +52,7 @@ export const appId = v.union(v.literal('whatsapp'), v.literal('email'), v.litera
 export const messageId = v.union(
 	v.literal('confirmed'), v.literal('pay'), v.literal('trip'), v.literal('before'), v.literal('arrive'), v.literal('leave'), v.literal('after'), v.literal('changed'), v.literal('cancelled'),
 	v.literal('booked'), v.literal('remind'), v.literal('thanks'), v.literal('moved'), v.literal('dropped'),
-	v.literal('newb'), v.literal('help'), v.literal('smoved'), v.literal('tomorrow'),
+	v.literal('newb'), v.literal('help'), v.literal('transfer'), v.literal('approval'), v.literal('smoved'), v.literal('tomorrow'),
 );
 
 const use = v.union(v.literal('every'), v.literal('turn'), v.literal('never'));
@@ -94,7 +94,7 @@ function configOf<Time extends typeof savedTime | typeof sentTime>(time: Time) {
 		usual: v.object({ guest: plan, staff: plan }),
 		messages: v.object({
 			confirmed: setting, pay: setting, trip: setting, before: setting, arrive: setting, leave: setting, after: setting, changed: setting, cancelled: setting,
-			booked: setting, remind: setting, thanks: setting, moved: setting, dropped: setting, newb: setting, help: setting, smoved: setting, tomorrow: setting,
+			booked: setting, remind: setting, thanks: setting, moved: setting, dropped: setting, newb: setting, help: setting, transfer: setting, approval: setting, smoved: setting, tomorrow: setting,
 		}),
 	});
 }
@@ -129,6 +129,8 @@ export const MESSAGE_KINDS: Record<MessageId, MessageKind> = {
 	dropped: { kind: 'if', night: 'send', audience: 'guest', call: true },
 	newb: { kind: 'now', night: 'move', audience: 'staff', call: false },
 	help: { kind: 'now', night: 'send', audience: 'staff', call: true },
+	transfer: { kind: 'now', night: 'move', audience: 'staff', call: false },
+	approval: { kind: 'now', night: 'send', audience: 'staff', call: false },
 	smoved: { kind: 'now', night: 'move', audience: 'staff', call: true },
 	tomorrow: { kind: 'now', night: 'move', audience: 'staff', call: false },
 };
@@ -161,7 +163,7 @@ function defaultConfig(today: { preArrivalDaysBefore: number; reviewDaysAfter: n
 			thanks: { on: false, times: [days(1, '10:00')] },
 			moved: { on: true },
 			dropped: { on: true },
-			newb: { on: false }, help: { on: false }, smoved: { on: false }, tomorrow: { on: false, times: [days(0, '18:00')] },
+			newb: { on: false }, help: { on: false }, transfer: { on: false }, approval: { on: false }, smoved: { on: false }, tomorrow: { on: false, times: [days(0, '18:00')] },
 		},
 	};
 }

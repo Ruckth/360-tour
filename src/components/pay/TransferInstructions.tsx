@@ -7,12 +7,14 @@ import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatMoney } from "@/shared/format";
+import { refusalData } from "@/shared/format/errors";
 import { useLocale, useTranslations } from "use-intl";
 import { promptPayPayload, qrAmount } from "@/lib/booking/thai-qr";
 import { buildQrMatrix } from "@/lib/qr-matrix";
 
 export type GuestTransferCheck = NonNullable<FunctionReturnType<typeof api.bookings.transferChecks.stayPayOptions>["transfer"]["check"]>;
-export type TransferInstructionsCheck = Omit<GuestTransferCheck, "checkId">;
+/** A bill's check has no part payment: only a stay's says what came in and what is left. */
+export type TransferInstructionsCheck = Omit<GuestTransferCheck, "checkId" | "receivedMinor" | "leftMinor"> & Partial<Pick<GuestTransferCheck, "receivedMinor" | "leftMinor">>;
 
 /** Draws a QR matrix on a white canvas and saves it as a PNG the guest can open in their bank app. */
 export function saveQrPng({ size, path }: { size: number; path: string }, name: string, onDone?: (saved: boolean) => void) {
@@ -140,17 +142,20 @@ export function TransferInstructionsView({
   onPayByCard,
   onRetry,
   switching = false,
+  holdsDates = false,
 }: {
   check: TransferInstructionsCheck;
   onMarkSent: () => Promise<unknown>;
   onPayByCard?: () => void;
   onRetry?: () => void;
   switching?: boolean;
+  /** A stay's: once sent it waits for a person, however long, so no time is named. */
+  holdsDates?: boolean;
 }) {
   const t = useTranslations("Pay");
   const locale = useLocale();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"sentError" | "anotherWaiting" | null>(null);
   const [liveNotice, setLiveNotice] = useState("");
   const time = (ms: number) => formatDateTime(ms, { locale, timeZone: "local" });
   const amount = formatMoney(check.amountMinor, check.currency, { locale, decimals: "always", currencyDisplay: "code" });
@@ -229,11 +234,11 @@ export function TransferInstructionsView({
             aria-busy={busy}
             onClick={async () => {
               setBusy(true);
-              setError(false);
+              setError(null);
               try {
                 await onMarkSent();
-              } catch {
-                setError(true);
+              } catch (err) {
+                setError(refusalData(err)?.code === "another_waiting" ? "anotherWaiting" : "sentError");
               } finally {
                 setBusy(false);
               }
@@ -247,11 +252,11 @@ export function TransferInstructionsView({
             </Button>
           )}
           {/* They have usually sent the money already: never steer them to card here. */}
-          {error && <p role="alert" className="text-sm text-destructive">{t("sentError")}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
         </div>
       ) : (
         <Alert role="status" aria-live="polite">
-          <AlertDescription>{t("checking", { time: time(check.holdUntil) })}</AlertDescription>
+          <AlertDescription>{holdsDates ? t("checkingStay") : t("checking", { time: time(check.holdUntil) })}</AlertDescription>
         </Alert>
       )}
     </div>
@@ -276,6 +281,7 @@ export function TransferInstructions({ bookingId, accessToken, check, onPayByCar
       onMarkSent={() => markSent({ bookingId, accessToken, checkId: check.checkId })}
       onPayByCard={onPayByCard}
       onRetry={onRetry}
+      holdsDates
     />
   );
 }

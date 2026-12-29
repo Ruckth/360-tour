@@ -415,6 +415,13 @@ it('renders every email in all 11 languages with no placeholder left', async () 
 	const rendered = await t.run(async (ctx) => {
 		const settings = await getEffectiveSettings(ctx);
 		const stay = { guestName: 'Guest', villa: 'Villa', checkIn: day(10), checkOut: day(13), nights: 3, guests: 2, total: 30000, currency: 'THB', tripLink: 'https://resort.example/trip/x' };
+		const part = { received: 10000, left: 20000, payLink: 'https://resort.example/booking/pay' };
+		for (const locale of Object.keys(GUEST_EMAIL_COPY) as MessageLanguage[]) for (const kind of ['stay_confirmed', 'booking_update'] as const) {
+			const mail = bookingEmail(kind, locale, { ...stay, part }, settings);
+			expect(`${mail.subject}${mail.text}`).not.toMatch(/\{[a-z]+\}/);
+			for (const fact of ['฿100', '฿200', part.payLink]) expect(mail.text).toContain(fact);
+			expect(mail.text).not.toContain(GUEST_EMAIL_COPY[locale].confirmed.lead.replace('{villa}', 'Villa'));
+		}
 		return (Object.keys(GUEST_EMAIL_COPY) as MessageLanguage[]).flatMap((locale) =>
 			(['stay_confirmed', 'booking_update', 'stay_cancelled', 'pre_arrival', 'post_stay'] as const).map((kind) => ({ locale, ...bookingEmail(kind, locale, stay, settings) })));
 	});

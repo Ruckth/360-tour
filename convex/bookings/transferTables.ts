@@ -10,7 +10,7 @@ export const transferCheckState = v.union(v.literal('reserved'), v.literal('subm
 
 export const transferCloseReason = v.union(
   v.literal('not_found'), // staff could not find the money
-  v.literal('deadline'), // the check window ended with nothing found
+  v.literal('deadline'), // the check window ended with nothing found (a bill's; a stay's only before it waited for a person)
   v.literal('not_sent'), // the guest never said it was sent before the date hold ended
   v.literal('card_chosen'), // the guest switched to card before sending
   v.literal('stay_changed'), // the stay changed or closed before sending
@@ -42,12 +42,14 @@ export const transferTables = {
     accountKey: v.string(),
     /** Hash of the stay's verified contact: one guest has one transfer waiting. */
     subjectHash: v.string(),
+    /** Hash of the same guest's phone number, cleaned: another email with it is still that guest. */
+    phoneHash: v.optional(v.string()),
     state: transferCheckState,
     createdAt: v.number(),
-    /** When the check closes by itself: the date hold while reserved, the frozen deadline once sent. */
+    /** When the clock comes: an unsent check closes with the date hold, a bill's sent one at its deadline. A stay's sent one never closes by itself: staff are told again. */
     dueAt: v.number(),
     submittedAt: v.optional(v.number()),
-    /** Set once by "I've sent it"; repeated taps never extend it. */
+    /** When staff should have answered. Set once by "I've sent it"; repeated taps never extend it. */
     deadlineAt: v.optional(v.number()),
     closedAt: v.optional(v.number()),
     closedBy: v.optional(v.string()),
@@ -65,6 +67,7 @@ export const transferTables = {
     .index('by_orderId_and_attemptKey', ['orderId', 'attemptKey'])
     .index('by_state_and_dueAt', ['state', 'dueAt'])
     .index('by_subjectHash_and_state', ['subjectHash', 'state'])
+    .index('by_phoneHash_and_state', ['phoneHash', 'state'])
     .index('by_accountKey_and_creditKey', ['accountKey', 'creditKey'])
     .index('by_state_and_closedAt', ['state', 'closedAt']),
   /**

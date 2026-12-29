@@ -8,7 +8,7 @@ import { resortDateTime } from '../../../shared/time';
 import { configFrom, type MessageId } from '../../../shared/notifications/types';
 import { BOOKING_RULE_DEFAULTS } from '../../../shared/siteSettings';
 import { settingsRow } from '../settingsRow';
-import { isChosen, recipient } from './people';
+import { isChosen, mayAnswer, mayApprove, recipient } from './people';
 import { staffChange, workOn } from './work';
 
 type Job = Doc<'notificationJobs'>;
@@ -22,7 +22,7 @@ export async function jobRecipient(ctx: Pick<QueryCtx, 'db'>, job: Job) {
 	return one && one.ref === about.to ? one : null;
 }
 
-export async function staffRefusal(ctx: Pick<QueryCtx, 'db'>, job: Job, now: number): Promise<string | null> {
+export async function staffRefusal(ctx: QueryCtx, job: Job, now: number): Promise<string | null> {
 	const about = job.staff;
 	if (!about) return 'gone';
 	const one = await jobRecipient(ctx, job);
@@ -33,6 +33,14 @@ export async function staffRefusal(ctx: Pick<QueryCtx, 'db'>, job: Job, now: num
 	if (!isChosen(one, setting.people)) return 'not_chosen';
 	if (job.last !== undefined && now > job.last) return 'too_late';
 	if (job.message === 'help') return about.conversationId && await ctx.db.get(about.conversationId) ? null : 'gone';
+	if (job.message === 'transfer') {
+		const check = about.checkId ? await ctx.db.get(about.checkId) : null;
+		return !check ? 'gone' : check.state !== 'submitted' ? 'answered' : await mayAnswer(ctx, about.to, check) ? null : 'person_gone';
+	}
+	if (job.message === 'approval') {
+		const request = about.requestId ? await ctx.db.get(about.requestId) : null;
+		return !request ? 'gone' : request.status !== 'pending' ? 'answered' : request.expiresAt <= now ? 'too_late' : await mayApprove(ctx, about.to, request) ? null : 'person_gone';
+	}
 	if (job.message === 'tomorrow') return about.staffId && about.day && (await workOn(ctx, about.staffId, about.day)).length ? null : 'nothing';
 	if (about.bookingId) {
 		const stay = await ctx.db.get(about.bookingId);

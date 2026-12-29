@@ -321,7 +321,8 @@ describe('payment entries and their corrections', () => {
 		const voidKey = key('void');
 		await admin.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: voidKey, reason: 'Card machine declined; nothing received' });
 		expect(await admin.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: voidKey, reason: 'again' })).toEqual({ replayed: true });
-		expect(await get(bookingId)).toMatchObject({ paymentStatus: 'paid', amountPaid: 2550000, total: 3400000 });
+		// The extension is owed again, so the stay is part paid, not paid.
+		expect(await get(bookingId)).toMatchObject({ paymentStatus: 'pending', amountPaid: 2550000, total: 3400000 });
 		const after = await financials(bookingId);
 		expect(after.money).toMatchObject({ net: 2550000, owed: 850000 });
 		expect(after.payments.find((p) => p.origin === 'online')).toMatchObject({ status: 'recorded', amount: 2550000 });

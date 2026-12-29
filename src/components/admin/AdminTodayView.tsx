@@ -28,6 +28,7 @@ import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 import { TodayMarketingLine } from "./share/TodayMarketingLine";
 import { TodayStockLine } from "./TodayStockLine";
 import { TodaySiteCalendars } from "./TodaySiteCalendars";
+import { TodayTransfers } from "./TodayTransfers";
 
 const DAY_MS = 86_400_000;
 
@@ -103,6 +104,7 @@ export function AdminTodayView() {
           {canOpenCheckout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
         </div>
       </div>
+      <TodayTransfers />
       {canOpenHotel ? <TodaySiteCalendars /> : null}
       <TodayStockLine today={today} />
       {access.capabilities.marketing ? <TodayMarketingLine today={today} /> : null}

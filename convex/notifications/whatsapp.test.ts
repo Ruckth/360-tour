@@ -66,6 +66,16 @@ describe('a guest who said yes', () => {
 		expect(grants.map((grant) => [grant.scope, grant.revokedAt])).toEqual([['trip_view', undefined]]);
 	});
 
+	it('a part-paid stay is confirmed by email, which can say what is left; without an email WhatsApp still tells them', async () => {
+		const { book, confirm, sent, mails } = await whatsappResort();
+		await confirm(await book({ whatsappUpdates: yes, amountPaid: 500_000 }));
+		expect(sent).toHaveLength(0);
+		expect(mails()).toHaveLength(1);
+		expect(mails()[0].text).toContain('We received ฿5,000');
+		await confirm(await book({ whatsappUpdates: yes, amountPaid: 500_000, guestEmail: undefined, guestPhone: '+66810000002', checkIn: day(20), checkOut: day(23) }));
+		expect(sent).toHaveLength(1);
+	});
+
 	it('a message without the link leaves the guest’s My trip page open', async () => {
 		const { t, book, confirm, until, receipt, texts } = await whatsappResort();
 		await confirm(await book({ whatsappUpdates: yes }));

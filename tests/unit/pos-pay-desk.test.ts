@@ -2,7 +2,7 @@
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
 import { useQuery } from "convex/react";
 import { act } from "../support/checkout-act";
-import { createElement, type ComponentProps } from "react";
+import { act as actNow, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "convex/_generated/api";
@@ -771,6 +771,26 @@ describe("taking a payment", () => {
     expect(onBack).toHaveBeenCalledOnce();
     expect((await desk.attempts())[0].status).toBe("cancelled");
     expect((await desk.orderDoc(orderId))?.activeAttemptId).toBeUndefined();
+  }, 30000);
+
+  it.each([["cash", "Confirm · ฿1,200 cash received"], ["card", "Confirm ฿1,200"]] as const)("shows Saving on the tapped %s Confirm until the answer is there", async (mode, label) => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    const { onPaid } = await mount(desk, orderId, mode);
+    const confirm = () => document.querySelector<HTMLButtonElement>('[data-testid="pay-confirm"]');
+    // Getting ready is not saving: only the tapped button says so.
+    expect(confirm()!.textContent).toBe(label);
+    const answer = Promise.withResolvers<void>();
+    desk.sendFirst(RECORD, async () => { await answer.promise; });
+    // React's own act: the shared one waits for the answer.
+    await actNow(async () => confirm()!.click());
+    expect(confirm()!.disabled).toBe(true);
+    expect(confirm()!.textContent).toBe("Saving…");
+    expect(confirm()!.querySelector("svg, [data-slot=spinner]")).not.toBeNull();
+    expect(button("Not taken")?.textContent).toBe("Not taken");
+    await act(async () => answer.resolve());
+    await settle();
+    expect(onPaid).toHaveBeenCalledOnce();
   }, 30000);
 
   it("opens cash at the amount due; a note sets what was handed over, typing replaces it, and too little can't be confirmed", async () => {

@@ -335,6 +335,7 @@
       "nothingTaken": "No se cobró nada. Revisa el pedido y vuelve a cobrar.",
       "payRestBy": "Pagar el resto con",
       "saving": "Guardando la venta…",
+      "savingPayment": "Guardando…",
       "reload": "Recargar",
       "reloadBody": "Esta caja no pudo prepararse para cobrar. El pedido se conserva.",
       "anotherTill": "otra caja",

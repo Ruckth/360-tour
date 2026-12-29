@@ -31,37 +31,56 @@ const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
   on: "Guests in Thailand can pay stays by Thai QR on Stripe's page. Stays confirm by themselves.",
 };
 
-const EMBEDDED: Record<Settings["readiness"]["embeddedPromptpay"], string> = {
-  needs_stripe: "Stripe is not set up on this server, so bills cannot offer our own Thai QR screen.",
-  off: "Bills paid online are not offered our own Thai QR screen.",
-  trial: "Our own Thai QR screen is in test. Only bills for the customer with the trial email see it until you confirm a test payment below.",
-  on: "Bills paid online offer our own Thai QR screen. Bills close by themselves once paid.",
-};
+/** What the owner can change here. The bank account is one thing: its four lines are only ever saved together. */
+function fieldsOf(settings: Settings) {
+  const account = settings.transferAccount;
+  return {
+    bankName: account?.bankName ?? "", accountName: account?.accountName ?? "", accountNumber: account?.accountNumber ?? "", promptPayId: account?.promptPayId ?? "",
+    hours: String(settings.transferCheckHours), transfer: settings.stayGuestTransfer, remember: settings.rememberGuestDetails, promptPay: settings.stripeHostedPromptPay,
+  };
+}
+type Fields = ReturnType<typeof fieldsOf>;
+const ACCOUNT = ["bankName", "accountName", "accountNumber", "promptPayId"] as const;
+const pick = (fields: Fields, keys: readonly (keyof Fields)[]) => Object.fromEntries(keys.map((key) => [key, fields[key]])) as Partial<Fields>;
 
 /**
  * W1a owner settings for how guests pay (Settings › Guest payments, owners only). Every new way to pay is off
  * until saved on; turning one off stops new attempts, and transfers already sent still get checked.
+ *
+ * Paying a bill online (guestOrderPay, guestPayPages, stripeEmbeddedPromptPay) has no switches here: nothing
+ * sends a guest a bill's pay link yet, so they did nothing. The server keeps what is stored and still finishes
+ * a started payment; the switches come back with the desk's button that sends the link.
  */
 export function GuestPaymentsSettings() {
   const settings = useQuery(api.settings.guestPayments.get, {});
   if (settings === undefined) return <div className="flex justify-center p-6"><Spinner /></div>;
-  return <GuestPaymentsForm key={settings.revision} settings={settings} />;
+  return <GuestPaymentsForm settings={settings} />;
 }
 
 function GuestPaymentsForm({ settings }: { settings: Settings }) {
   const update = useMutation(api.settings.guestPayments.update);
-  const account = settings.transferAccount;
-  const [bankName, setBankName] = useState(account?.bankName ?? "");
-  const [accountName, setAccountName] = useState(account?.accountName ?? "");
-  const [accountNumber, setAccountNumber] = useState(account?.accountNumber ?? "");
-  const [promptPayId, setPromptPayId] = useState(account?.promptPayId ?? "");
-  const [hours, setHours] = useState(String(settings.transferCheckHours));
-  const [transfer, setTransfer] = useState(settings.stayGuestTransfer);
-  const [remember, setRemember] = useState(settings.rememberGuestDetails);
-  const [promptPay, setPromptPay] = useState(settings.stripeHostedPromptPay);
-  const [orderPay, setOrderPay] = useState(settings.guestOrderPay);
-  const [payPages, setPayPages] = useState(settings.guestPayPages);
-  const [embedded, setEmbedded] = useState(settings.stripeEmbeddedPromptPay);
+  const saved = fieldsOf(settings);
+  // Only what was changed here, over what is saved now; `begun`: what was saved when that change began.
+  const [draft, setDraft] = useState<Partial<Fields>>({});
+  const [begun, setBegun] = useState<Partial<Fields>>({});
+  const { bankName, accountName, accountNumber, promptPayId, hours, transfer, remember, promptPay } = { ...saved, ...draft };
+  const changed = (key: keyof Fields) => key in draft && draft[key] !== saved[key];
+  // Saved by someone else while it was being changed here: nobody's value is saved over unseen.
+  const clash = (Object.keys(draft) as (keyof Fields)[]).filter((key) => changed(key) && begun[key] !== saved[key]);
+  const accountClash = ACCOUNT.some((key) => clash.includes(key));
+
+  function edit(change: Partial<Fields>) {
+    const keys = Object.keys(change) as (keyof Fields)[];
+    const whole = keys.some((key) => (ACCOUNT as readonly string[]).includes(key)) ? [...keys, ...ACCOUNT] : keys;
+    const fresh = whole.filter((key) => !(key in draft));
+    setBegun({ ...begun, ...pick(saved, fresh) });
+    setDraft({ ...pick(saved, fresh), ...draft, ...change });
+    setMessage(null);
+  }
+  function takeSaved() {
+    const dropped = new Set<string>(accountClash ? [...clash, ...ACCOUNT] : clash);
+    setDraft(Object.fromEntries(Object.entries(draft).filter(([key]) => !dropped.has(key))));
+  }
   const [confirmProof, setConfirmProof] = useState(false);
   const proof = settings.readiness.promptPayProof;
   const [busy, setBusy] = useState(false);
@@ -70,21 +89,21 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (clash.length) return;
     setBusy(true);
     setMessage(null);
     try {
       await update({
         expectedRevision: settings.revision,
-        stayGuestTransfer: transfer,
-        rememberGuestDetails: remember,
-        transferAccount: hasAccount ? { bankName, accountName, accountNumber, ...(promptPayId.trim() ? { promptPayId } : {}) } : null,
-        transferCheckHours: Number(hours),
-        stripeHostedPromptPay: promptPay,
-        guestOrderPay: orderPay,
-        guestPayPages: payPages,
-        stripeEmbeddedPromptPay: embedded,
+        ...(changed("transfer") ? { stayGuestTransfer: transfer } : {}),
+        ...(changed("remember") ? { rememberGuestDetails: remember } : {}),
+        ...(ACCOUNT.some(changed) ? { transferAccount: hasAccount ? { bankName, accountName, accountNumber, ...(promptPayId.trim() ? { promptPayId } : {}) } : null } : {}),
+        ...(changed("hours") ? { transferCheckHours: Number(hours) } : {}),
+        ...(changed("promptPay") ? { stripeHostedPromptPay: promptPay } : {}),
         ...(confirmProof ? { confirmPromptPayProof: true as const } : {}),
       });
+      setDraft({});
+      setConfirmProof(false);
       setMessage("Saved.");
     } catch (error) {
       setMessage(errorText(error, "Could not save payment settings."));
@@ -100,15 +119,16 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         <Alert><AlertDescription>{READINESS[settings.readiness.transfer]}{settings.readiness.card ? " Card checkout stays on." : " Card checkout is not configured on this server."}</AlertDescription></Alert>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor="gp-bank">Bank</Label>
-            <Input id="gp-bank" value={bankName} onChange={e => setBankName(e.target.value)} maxLength={80} /></div>
+            <Input id="gp-bank" value={bankName} onChange={e => edit({ bankName: e.target.value })} maxLength={80} /></div>
           <div className="space-y-1"><Label htmlFor="gp-name">Account name</Label>
-            <Input id="gp-name" value={accountName} onChange={e => setAccountName(e.target.value)} maxLength={120} /></div>
+            <Input id="gp-name" value={accountName} onChange={e => edit({ accountName: e.target.value })} maxLength={120} /></div>
           <div className="space-y-1"><Label htmlFor="gp-number">Account number</Label>
-            <Input id="gp-number" value={accountNumber} onChange={e => setAccountNumber(e.target.value)} inputMode="numeric" maxLength={30} /></div>
+            <Input id="gp-number" value={accountNumber} onChange={e => edit({ accountNumber: e.target.value })} inputMode="numeric" maxLength={30} /></div>
           <div className="space-y-1"><Label htmlFor="gp-promptpay">PromptPay company tax ID (optional)</Label>
-            <Input id="gp-promptpay" value={promptPayId} onChange={e => setPromptPayId(e.target.value)} inputMode="numeric" maxLength={17} /></div>
-          <div className="space-y-1"><Label htmlFor="gp-hours">Hours staff have to check a sent transfer</Label>
-            <Input id="gp-hours" type="number" min={1} max={24} step={1} value={hours} onChange={e => setHours(e.target.value)} /></div>
+            <Input id="gp-promptpay" value={promptPayId} onChange={e => edit({ promptPayId: e.target.value })} inputMode="numeric" maxLength={17} /></div>
+          <div className="space-y-1"><Label htmlFor="gp-hours">Hours to check a sent transfer</Label>
+            <Input id="gp-hours" aria-describedby="gp-hours-hint" type="number" min={1} max={24} step={1} value={hours} onChange={e => edit({ hours: e.target.value })} />
+            <p id="gp-hours-hint" className="text-xs text-muted-foreground">Then staff are told again. The dates stay kept until someone answers.</p></div>
         </div>
         <p className="text-sm text-muted-foreground">
           Guests see these details and a PromptPay QR with the exact amount. Staff confirm each transfer in the till, which issues the receipt.
@@ -117,7 +137,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         </p>
         <label className="flex items-center justify-between gap-4">
           <span className="text-sm font-medium">Offer bank transfer to guests</span>
-          <Switch checked={transfer} onCheckedChange={setTransfer} aria-label="Offer bank transfer to guests" />
+          <Switch checked={transfer} onCheckedChange={transfer => edit({ transfer })} aria-label="Offer bank transfer to guests" />
         </label>
       </section>
       <section className="space-y-3">
@@ -129,7 +149,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         </p>
         <label className="flex items-center justify-between gap-4">
           <span className="text-sm font-medium">Offer Thai QR through Stripe</span>
-          <Switch checked={promptPay} onCheckedChange={setPromptPay} disabled={settings.readiness.promptpay === "needs_stripe" && !promptPay} aria-label="Offer Thai QR through Stripe" />
+          <Switch checked={promptPay} onCheckedChange={promptPay => edit({ promptPay })} disabled={settings.readiness.promptpay === "needs_stripe" && !promptPay} aria-label="Offer Thai QR through Stripe" />
         </label>
         {promptPay && settings.readiness.newStayHoldMinutes < PROMPTPAY_MIN_STAY_HOLD_MINUTES && (
           <Alert variant="warning"><AlertDescription>
@@ -164,87 +184,30 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <p className="text-xs text-muted-foreground">A new Stripe secret key, even on the same account, needs a new test payment before guests see Thai QR again.</p>
         )}
       </section>
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">Online bill payments</h2>
-        <label className="flex items-center justify-between gap-4">
-          <span className="grid gap-1">
-            <span className="text-sm font-medium">Let guests pay bills online</span>
-            <span id="gp-order-pay-hint" className="text-xs text-muted-foreground">Turning this off stops new online bill payments only. Payments already started still finish.</span>
-          </span>
-          <Switch checked={orderPay} onCheckedChange={setOrderPay} aria-label="Let guests pay bills online" aria-describedby="gp-order-pay-hint" />
-        </label>
-        <label className="flex items-center justify-between gap-4">
-          <span className="grid gap-1">
-            <span className="text-sm font-medium">Private pay pages for bills</span>
-            <span id="gp-pay-pages-hint" className="text-xs text-muted-foreground">
-              Keep this off until pay-link tokens are hidden from the web host&apos;s logs. Nothing sends pay links yet: they start with the desk&apos;s Send pay link.
-              Turning this off stops new pay links and payments; links already sent still show the bill&apos;s status.
-            </span>
-          </span>
-          <Switch checked={payPages} onCheckedChange={setPayPages} aria-label="Private pay pages for bills" aria-describedby="gp-pay-pages-hint" />
-        </label>
-      </section>
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">Our own Thai QR screen for bills</h2>
-        <Alert><AlertDescription>{EMBEDDED[settings.readiness.embeddedPromptpay]}</AlertDescription></Alert>
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium">Offer our own Thai QR screen on bills</span>
-          <Switch checked={embedded} onCheckedChange={setEmbedded} disabled={settings.readiness.embeddedPromptpay === "needs_stripe" && !embedded} aria-label="Offer our own Thai QR screen on bills" />
-        </label>
-        {settings.readiness.embeddedPromptpay === "trial" && <EmbeddedProof trialEmail={settings.stripeEmbeddedPromptPayTrialEmail} />}
-        {settings.stripeEmbeddedPromptPayProof && settings.readiness.embeddedPromptpay === "on" && (
-          <p className="text-sm text-muted-foreground" data-testid="embedded-proof">
-            Confirmed with test payment {settings.stripeEmbeddedPromptPayProof.paymentIntentId} of {baht(settings.stripeEmbeddedPromptPayProof.amountMinor)}.
-          </p>
-        )}
-      </section>
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Remember guest details</h2>
         <label className="flex items-center justify-between gap-4">
           <span className="text-sm">Let guests choose to keep their name, email and phone on their device for {REMEMBER_ME_DAYS} days. Never card or link details. Turning this off removes them from a device the next time it opens the booking form or privacy page.</span>
-          <Switch checked={remember} onCheckedChange={setRemember} aria-label="Let guests remember their details" />
+          <Switch checked={remember} onCheckedChange={remember => edit({ remember })} aria-label="Let guests remember their details" />
         </label>
       </section>
+      {clash.length > 0 && (
+        <Alert variant="warning" data-testid="gp-conflict"><AlertDescription className="space-y-3">
+          <p>
+            {accountClash ? <>The saved bank account changed while you were typing. It is now: {ACCOUNT.map((key) => saved[key]).filter(Boolean).join(", ") || "none"}.</>
+              : clash.includes("hours") ? <>The hours to check a transfer changed while you were typing. Saved now: {saved.hours}.</>
+                : "What you are changing was just changed by someone else."} Yours is not saved.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="min-h-11" onClick={takeSaved}>Use the saved one</Button>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setBegun({ ...begun, ...pick(saved, clash) })}>Keep what I typed</Button>
+          </div>
+        </AlertDescription></Alert>
+      )}
       <div className="flex items-center gap-3">
-        <Button type="submit" disabled={busy}>Save</Button>
+        <Button type="submit" disabled={busy || clash.length > 0}>Save</Button>
         {message && <p role="status" className="text-sm">{message}</p>}
       </div>
     </form>
-  );
-}
-
-/** The owner enters the Stripe payment id of their own test bill paid with our Thai QR screen; the server checks it. */
-function EmbeddedProof({ trialEmail }: { trialEmail: string | null }) {
-  const confirm = useMutation(api.pos.onlinePayments.confirmEmbeddedPromptPayProof);
-  const [paymentIntentId, setPaymentIntentId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      await confirm({ paymentIntentId: paymentIntentId.trim() });
-    } catch (caught) {
-      setError(errorText(caught, "Could not confirm the test payment."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="space-y-2" data-testid="embedded-trial">
-      <p className="text-sm">
-        To test it, pay a bill for a customer with {trialEmail ?? "your staff email"} using our Thai QR screen in a real banking app, then refund it in Stripe.
-        Enter its Stripe payment id (it starts with pi_) to offer the screen to all guests.
-      </p>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <div className="flex-1 space-y-1"><Label htmlFor="gp-embedded-proof">Stripe payment id</Label>
-          <Input id="gp-embedded-proof" value={paymentIntentId} onChange={e => setPaymentIntentId(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (paymentIntentId.trim() && !busy) void submit(); } }} placeholder="pi_…" maxLength={100} autoComplete="off" disabled={busy} /></div>
-        <Button type="button" variant="outline" disabled={busy || !paymentIntentId.trim()} onClick={() => void submit()}>{busy ? "Confirming…" : "Confirm test payment"}</Button>
-      </div>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    </div>
   );
 }

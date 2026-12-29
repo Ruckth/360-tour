@@ -18,15 +18,17 @@ import { normalizeEmail } from '../../../shared/validation';
 import { resolveLineAccount } from '../../../shared/socialAccounts';
 import { DAY_MS } from '../../../shared/time';
 import { settingsRow } from '../settingsRow';
-import { chosen, isChosen, recipient, type Recipient } from './people';
+import { chosen, isChosen, mayAnswer, mayApprove, recipient, type Recipient } from './people';
 import { isTheirs, staffChange } from './work';
 
 export type StaffEvent =
 	| { type: 'stay'; bookingId: Id<'bookings'> }
 	| { type: 'appointment'; appointmentId: Id<'appointments'>; before: Doc<'appointments'> | null }
-	| { type: 'help'; conversationId: Id<'conversations'> };
+	| { type: 'help'; conversationId: Id<'conversations'> }
+	| { type: 'transfer'; checkId: Id<'guestTransferChecks'> }
+	| { type: 'approval'; requestId: Id<'staffApprovalRequests'> };
 
-type Message = 'newb' | 'help' | 'smoved' | 'tomorrow';
+type Message = 'newb' | 'help' | 'transfer' | 'approval' | 'smoved' | 'tomorrow';
 
 /** The settings while staff may hear of anything; null when sending is off. */
 export async function staffConfig(ctx: Pick<QueryCtx, 'db'>) {
@@ -155,10 +157,38 @@ async function needsHelp(ctx: MutationCtx, config: NotificationConfig, conversat
 	return people.length > 0;
 }
 
+/** A guest says the money is sent, or it still waits a day later: the chosen people who can answer it. */
+async function transferWaits(ctx: MutationCtx, config: NotificationConfig, checkId: Id<'guestTransferChecks'>, now: number) {
+	const check = await ctx.db.get(checkId);
+	if (check?.state !== 'submitted') return false;
+	let told = false;
+	for (const one of await audience(ctx, config, 'transfer')) {
+		if (!await mayAnswer(ctx, one.ref, check)) continue;
+		told = true;
+		await makeStaffJob(ctx, { subject: checkId, key: `${checkId}:${now}`, message: 'transfer', about: { to: one.ref, checkId }, locale: one.locale, last: now + DAY_MS }, now);
+	}
+	return told;
+}
+
+/** A cashier asks: the chosen people who may approve it, never the one who asked. */
+async function approvalAsked(ctx: MutationCtx, config: NotificationConfig, requestId: Id<'staffApprovalRequests'>, now: number) {
+	const request = await ctx.db.get(requestId);
+	if (request?.status !== 'pending' || request.expiresAt <= now) return false;
+	let told = false;
+	for (const one of await audience(ctx, config, 'approval')) {
+		if (!await mayApprove(ctx, one.ref, request)) continue;
+		told = true;
+		await makeStaffJob(ctx, { subject: requestId, key: requestId, message: 'approval', about: { to: one.ref, requestId }, locale: one.locale, last: request.expiresAt }, now);
+	}
+	return told;
+}
+
 export async function notifyStaff(ctx: MutationCtx, event: StaffEvent): Promise<boolean> {
 	const on = await staffConfig(ctx), now = Date.now();
 	if (!on) return false;
 	if (event.type === 'stay') return await stayBooked(ctx, on.config, event.bookingId, now);
 	if (event.type === 'help') return await needsHelp(ctx, on.config, event.conversationId, now);
+	if (event.type === 'transfer') return await transferWaits(ctx, on.config, event.checkId, now);
+	if (event.type === 'approval') return await approvalAsked(ctx, on.config, event.requestId, now);
 	return await appointmentChanged(ctx, on.config, event.appointmentId, event.before, now);
 }

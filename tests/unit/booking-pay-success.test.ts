@@ -13,7 +13,7 @@ import { getSharedGuestMessages } from "@/lib/i18n/messages-loader";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
-const client = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn() }));
+const client = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn(), prewarmQuery: vi.fn() }));
 // The W1a pay methods read their options live, and the success page watches a stay Stripe is still
 // confirming; their actions go through the same client mock. `subscribed` lists every live query.
 const live = vi.hoisted(() => ({ payOptions: undefined as unknown, stay: undefined as unknown, subscribed: [] as string[] }));
@@ -196,6 +196,15 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
     expect(client.action).not.toHaveBeenCalled();
   });
 
+  it("asks for the stay and the ways to pay together, not one after the other", async () => {
+    client.query.mockImplementation(never);
+    client.prewarmQuery.mockClear();
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    // The stay has not answered yet; the ways to pay are already on their way.
+    expect(client.query).toHaveBeenCalledTimes(1);
+    expect(client.prewarmQuery.mock.calls.map(([{ query, args }]) => [getFunctionName(query), args])).toEqual([["bookings/transferChecks:stayPayOptions", { bookingId: "b1", accessToken: "secret" }]]);
+  });
+
   it("shows the nightly deposit calculation and the amount due for a ranged stay", async () => {
     client.query.mockResolvedValue({
       ...booking,
@@ -373,7 +382,7 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     await act(async () => pay.click());
     await settle();
     expect(client.query).toHaveBeenCalledTimes(2);
-    expect(document.body.textContent).toContain(en.Pay.checking.split(".")[0]);
+    expect(document.body.textContent).toContain(en.Pay.checkingStay);
     expect(document.body.textContent).not.toContain(en.Booking.paymentCouldNotConfirm);
     expect(buttons().some((button) => [en.Booking.pay, en.Booking.checkAgain, en.Pay.card].includes(button.textContent ?? ""))).toBe(false);
   });
@@ -456,7 +465,7 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     const page = () => createElement(PayClient, { bookingId: "b1", accessToken: "secret" });
     await show(page());
     await settle();
-    expect(document.body.textContent).toContain(en.Pay.checking.split(".")[0]);
+    expect(document.body.textContent).toContain(en.Pay.checkingStay);
     live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "hold_ended", check: { ...submittedCheck, state: "closed", closeReason: "not_found" } } };
     await show(page());
     await settle();
@@ -551,7 +560,7 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     client.query.mockResolvedValue(booking);
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
     await settle();
-    expect(document.body.textContent).toContain(en.Pay.checking.split(".")[0]);
+    expect(document.body.textContent).toContain(en.Pay.checkingStay);
     expect(buttons().some((button) => [en.Booking.pay, en.Pay.card, en.Pay.payByCard].includes(button.textContent ?? ""))).toBe(false);
     expect(document.querySelector('[data-testid="pay-trust-row"]')).toBeNull();
   });

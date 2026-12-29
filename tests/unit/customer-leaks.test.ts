@@ -51,6 +51,7 @@ const ROWS = table(`
   bookings/payments/stripe:pendingCaptureReviews            $     -     -     $
   bookings/stayAddOns:listStayAddOns                        $     -     -     $
   bookings/transferChecks:queue                             N$    -     N$    N$
+  bookings/transferChecks:waiting                           N$    -     N$    N$
   catalog/properties:adminList                              $     -     -     $
   commerce/history:guestPage                                N$    -     -     -
   commerce/history:staffPage                                N$    -     -     -
@@ -278,7 +279,7 @@ const HERE_ROWS = `
 /** A tax paper names its buyer in full, with the email it goes to: that is the paper, and it opens with `money` and reach. */
 const PAPERS = ['pos/customerCompanies:list', 'pos/taxDocuments:get', 'pos/taxDocuments:list'];
 /** A bill anyone at the till can be asked to take money for keeps its name, also when its customer isn't here; so does a voucher somebody hands over. */
-const PAYABLE = ['bookings/transferChecks:queue', 'marketing/program:current', 'pos/orders:getOrder', 'pos/orders:listOpenOrders', 'pos/staffApprovals:forOrder', 'pos/vouchers:detail', 'pos/vouchers:openSlip'];
+const PAYABLE = ['bookings/transferChecks:queue', 'bookings/transferChecks:waiting', 'marketing/program:current', 'pos/orders:getOrder', 'pos/orders:listOpenOrders', 'pos/staffApprovals:forOrder', 'pos/vouchers:detail', 'pos/vouchers:openSlip'];
 
 /**
  * Not people but the records themselves, which keep what is written on them until the erasing gets there: the hotel's
@@ -286,7 +287,7 @@ const PAYABLE = ['bookings/transferChecks:queue', 'marketing/program:current', '
  */
 const RECORDS = `
   bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/calendar/siteStays:today bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
-  bookings/transferChecks:queue services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
+  bookings/transferChecks:queue bookings/transferChecks:waiting services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
   pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
   marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report
   messaging/adminChat:getSessionDetail messaging/adminChat:listSessions messaging/adminChat:listTranscriptMessages messaging/leads:exportRows messaging/leads:list

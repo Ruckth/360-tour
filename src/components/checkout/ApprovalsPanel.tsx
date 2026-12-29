@@ -1,4 +1,4 @@
-import { useQuery, usePaginatedQuery, useQueries } from "convex/react";
+import { useMutation, usePaginatedQuery, useQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import Link from "@/platform/link";
 import type { AppHref } from "@/platform/href";
@@ -13,6 +13,10 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } f
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { useStoredState } from "@/lib/use-stored-state";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { DAY_MS } from "convex/shared/time";
+import { personName } from "./staff-approvals";
 import type { ApprovalId, ApprovalQueueRow, ApprovalQueueStatus } from "./types";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 
@@ -31,18 +35,19 @@ export type StockRequestsLink = { href: AppHref; label: ReactNode };
  * way to open the panel, or, when the queue failed to load, a way to try again.
  */
 export type ApprovalsHandle =
-  | { state: "ready"; count: number; more: boolean; heldGoods: string | null; requests: StockRequestsLink | null; open: (opener: HTMLElement | null) => void }
+  | { state: "ready"; count: number; more: boolean; missed: number; heldGoods: string | null; requests: StockRequestsLink | null; open: (opener: HTMLElement | null) => void }
   | { state: "unavailable"; retry: () => void };
 
 /**
  * Staff controls: a Cashier badge for cashiers; for managers and owners, the Approvals button with
  * the number waiting, which opens the approvals panel over the current page. With `publish`, the
  * panel has no button of its own: it hands the queue to `publish` for the navigation to show.
+ * `linked`: the request a staff message is about; the panel opens on it.
  */
-export function CheckoutStaffControls({ heldGoods = null, requests = null, publish }: { heldGoods?: string | null; requests?: StockRequestsLink | null; publish?: (handle: ApprovalsHandle | null) => void } = {}) {
+export function CheckoutStaffControls({ heldGoods = null, requests = null, publish, linked }: { heldGoods?: string | null; requests?: StockRequestsLink | null; publish?: (handle: ApprovalsHandle | null) => void; linked?: string } = {}) {
   const access = useStaffAccess();
   if (access.role === "cashier") return <Badge variant="outline" data-testid="cashier-badge">Cashier</Badge>;
-  if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} requests={requests} publish={publish} />;
+  if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} requests={requests} publish={publish} linked={linked as ApprovalId | undefined} />;
   return null;
 }
 
@@ -78,15 +83,21 @@ function useQueueStates(rows: ApprovalQueueRow[]) {
  * Only the selected request reads its detail, so the panel never fans out to orders or details.
  * "Nothing waiting" shows only once the server says there are no more pages.
  */
-function ApprovalsButton({ heldGoods, requests, publish }: { heldGoods: string | null; requests: StockRequestsLink | null; publish?: (handle: ApprovalsHandle | null) => void }) {
+function ApprovalsButton({ heldGoods, requests, publish, linked }: { heldGoods: string | null; requests: StockRequestsLink | null; publish?: (handle: ApprovalsHandle | null) => void; linked?: ApprovalId }) {
   // One cursor-paged compact list; only the selected request's detail is read (no per-row order or detail reads).
   const page = usePaginatedQuery(api.pos.staffApprovals.pendingPage, useStaffAccess().capabilities.approve ? {} : "skip", { initialNumItems: APPROVAL_PAGE });
   const rows = page.results;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(linked));
   const now = useNow(10_000);
   const candidates = useMemo(() => rows.filter(row => row.expiresAt > now && isActionable(row)), [rows, now]);
   const states = useQueueStates(candidates);
-  const history = useQuery(api.pos.staffApprovals.recentExpired, open ? {} : "skip");
+  // Read apart from the queue: if it fails, requests that wait still show.
+  const history = useQueryStatus(api.pos.staffApprovals.recentExpired, {}).data;
+  // Requests that ran out in the last day and nobody looked at on this device.
+  const [seenUntil, setSeenUntil] = useStoredState("approvals-missed-seen", "0");
+  const newestMissed = history?.[0]?.expiresAt ?? 0;
+  const missed = history?.filter((row) => !row.askedAgain && row.expiresAt > Math.max(now - DAY_MS, Number(seenUntil))).length ?? 0;
+  useEffect(() => { if (open && newestMissed > Number(seenUntil)) setSeenUntil(String(newestMissed)); }, [open, newestMissed, seenUntil, setSeenUntil]);
   const checking = !!states && candidates.some(row => states[row._id] === undefined);
   const actionable = useMemo(() => candidates.filter(row => !states || states[row._id] === "pending"), [candidates, states]);
   const sortedRows = useMemo(() => {
@@ -94,9 +105,19 @@ function ApprovalsButton({ heldGoods, requests, publish }: { heldGoods: string |
     return [...actionable, ...rows.filter(row => !eligible.has(row._id))];
   }, [rows, actionable]);
   const [notice, setNotice] = useState("");
-  const [selectedId, setSelectedId] = useState<ApprovalId | null>(null);
+  const [selectedId, setSelectedId] = useState<ApprovalId | null>(linked ?? null);
   // The one open request: the one tapped, else the one that can be decided and expires first.
   const selected = rows.find((row) => row._id === selectedId) ?? actionable.reduce<ApprovalQueueRow | null>((soonest, row) => (!soonest || row.expiresAt < soonest.expiresAt ? row : soonest), null);
+  // The cashier who waits sees who is looking (staffApprovals.markSeen). A courtesy: a failure changes nothing.
+  const markSeen = useMutation(api.pos.staffApprovals.markSeen);
+  const looking = open && selected && states[selected._id] === "pending" ? selected._id : null;
+  useEffect(() => { if (looking) markSeen({ requestId: looking }).catch(() => {}); }, [looking, markSeen]);
+  // The linked request isn't waiting any more: say what became of it.
+  const linkedGone = linked && open && page.status !== "LoadingFirstPage" && !rows.some((row) => row._id === linked) ? linked : null;
+  const linkedStatus = useQueryStatus(api.pos.staffApprovals.queueStatus, linkedGone ? { requestId: linkedGone } : "skip");
+  const asker = history?.find((row) => row._id === linkedGone);
+  const linkedNote = !linkedGone || linkedStatus.status === "pending" || linkedStatus.data === "pending" ? ""
+    : linkedStatus.data === "expired" ? `This request ran out. Ask ${asker ? personName(asker.requesterEmail) : "the cashier"} to send it again.` : "This request is already answered.";
   // The last decision's result, shown as a toast once the panel has closed and the page is
   // readable again (the open sheet hides the rest of the page from screen readers).
   const closedWith = useRef("");
@@ -118,8 +139,8 @@ function ApprovalsButton({ heldGoods, requests, publish }: { heldGoods: string |
   // Opened from the navigation (`publish`): focus goes back to `opener` when the panel closes.
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    publish?.({ state: "ready", count, more, heldGoods, requests, open: (from) => { opener.current = from; setOpen(true); } });
-  }, [publish, count, more, heldGoods, requests]);
+    publish?.({ state: "ready", count, more, missed, heldGoods, requests, open: (from) => { opener.current = from; setOpen(true); } });
+  }, [publish, count, more, missed, heldGoods, requests]);
   useEffect(() => (publish ? () => publish(null) : undefined), [publish]);
 
   // Read the queue as it is when the decision lands, not as it was when Approve was tapped.
@@ -167,6 +188,8 @@ function ApprovalsButton({ heldGoods, requests, publish }: { heldGoods: string |
                   {count}{more ? "+" : ""}
                   <span className="sr-only"> waiting</span>
                 </span>
+              ) : missed ? (
+                <span data-approval-count="" className="inline-flex h-5 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-semibold text-white font-sans tabular-nums">{missed} missed</span>
               ) : null}
             </Button>
           </DialogTrigger>
@@ -203,6 +226,7 @@ function ApprovalsButton({ heldGoods, requests, publish }: { heldGoods: string |
           {heldGoods ? <Link href="/admin/stock/purchasing?tab=holds&holdStatus=open" onClick={() => setOpen(false)} className="min-h-11 content-center text-sm font-medium underline">Held goods · {heldGoods}</Link> : null}
           {requests ? <Link href={requests.href} onClick={() => setOpen(false)} className="min-h-11 content-center text-sm font-medium underline">{requests.label}</Link> : null}
           <p role="status" className={notice ? "rounded-lg bg-muted/60 px-3 py-2 text-sm" : "sr-only"}>{notice}</p>
+          {linkedNote ? <p role="status" className="rounded-lg bg-muted/60 px-3 py-2 text-sm">{linkedNote}</p> : null}
           {page.status === "LoadingFirstPage" ? (
             <Spinner label="Loading approvals" />
           ) : (

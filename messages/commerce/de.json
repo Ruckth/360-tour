@@ -335,6 +335,7 @@
       "nothingTaken": "Es wurde nichts kassiert. Bestellung prüfen, dann erneut bezahlen.",
       "payRestBy": "Rest bezahlen per",
       "saving": "Verkauf wird gespeichert…",
+      "savingPayment": "Wird gespeichert…",
       "reload": "Neu laden",
       "reloadBody": "Diese Kasse ist noch nicht bereit für Zahlungen. Die Bestellung bleibt erhalten.",
       "anotherTill": "eine andere Kasse",

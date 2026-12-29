@@ -10,7 +10,7 @@ import type { ApprovalPayload } from "convex/shared/staffTypes";
 import type { ApprovalId, ApprovalRequest, OrderId } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { checkoutErrorText } from "@/shared/format/errors";
-import { approvalDecisionWhat, approvalOutcome, approvalResultText, approvalWhat, shownRequest } from "./staff-approvals";
+import { approvalDecisionWhat, approvalOutcome, approvalResultText, approvalWhat, personName, shownRequest } from "./staff-approvals";
 
 /** Sends one cashier request; resolves to an error message, or null once it is waiting for a manager. */
 export function useSendApproval() {
@@ -192,7 +192,7 @@ export function ApprovalInline({
       )}
     >
       <span className="min-w-0">
-        {pending ? <><span className="font-semibold">Waiting for a manager</span> · {approvalWhat(request, lineName)}</> : approvalOutcome(request)}
+        {pending ? <><span className="font-semibold">{request.seenByEmail ? `${personName(request.seenByEmail)} is looking` : "Waiting for a manager"}</span> · {approvalWhat(request, lineName)}</> : approvalOutcome(request)}
       </span>
       {pending && mine ? (
         <Button type="button" size="sm" variant="ghost" className="h-8" disabled={cancelling} onClick={() => void cancel()}>Withdraw</Button>

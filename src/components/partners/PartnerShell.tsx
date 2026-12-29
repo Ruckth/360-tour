@@ -12,6 +12,7 @@ import { Row } from "@/components/ui/layout/row";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { dropDraft } from "@/lib/booking/drop-draft";
 import { cn } from "@/lib/utils";
 import Image from "@/platform/image";
 import Link from "@/platform/link";
@@ -130,6 +131,7 @@ function useSignOut() {
   const leave = async () => {
     setFailed(false);
     try {
+      dropDraft();
       await signOut();
     } catch {
       setFailed(true);

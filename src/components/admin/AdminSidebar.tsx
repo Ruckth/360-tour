@@ -10,7 +10,7 @@ import { ADMIN_MENU, OPEN_ADMIN_SEARCH, RailTiles } from "@/components/admin/Adm
 import { RailBranchButton, SidebarBranchSwitcher } from "@/components/admin/branch/BranchSwitcher";
 import { activeAdminSubLink, adminNavItem, searchAdminNav } from "@/components/admin/admin-routes";
 import { useAdminNav, useStaffAccess } from "@/components/admin/staff-access";
-import { useWaitingChatsBadge } from "@/components/admin/waiting-chats";
+import { useWaitingBadges } from "@/components/admin/waiting-transfers";
 import { AdminRecordSearch, AdminSearchShortcuts } from "@/components/admin/AdminRecordSearch";
 import { matchingActions, useSearchActions } from "@/components/admin/search-shortcuts";
 import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
@@ -125,7 +125,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   const groups = !searching && isMobile
     ? mobileMenuGroups.map(label => ({ label, items: results.filter(({ href }) => mobileMenuGroup(href) === label) })).filter(({ items }) => items.length)
     : [{ label: searching ? "Results" : "Workspace", items: results }];
-  const waiting = useWaitingChatsBadge();
+  const waiting = useWaitingBadges();
   const actions = useSearchActions();
   const firstHit = results[0]?.children?.[0]?.href ?? results[0]?.href ?? matchingActions(query, actions)[0]?.href;
 
@@ -257,10 +257,10 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
                       <Link href={href} aria-current={highlighted ? "page" : undefined} onClick={close}>
                         <Icon aria-hidden="true" />
                         <span>{label}</span>
-                        {href === "/admin/chats" && waiting ? (
+                        {waiting[href] ? (
                           <span className="ml-auto rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">
-                            <span aria-hidden="true">{waiting.text}</span>
-                            <span className="sr-only">{waiting.label}</span>
+                            <span aria-hidden="true">{waiting[href].text}</span>
+                            <span className="sr-only">{waiting[href].label}</span>
                           </span>
                         ) : null}
                       </Link>

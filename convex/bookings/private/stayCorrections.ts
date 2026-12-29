@@ -307,6 +307,8 @@ export async function stayPaymentReversalPatch(ctx: ReadCtx, booking: Booking, r
   const money = stayMoney(booking);
   if (!Number.isFinite(remainingGross) || remainingGross < money.refunded) throw new ConvexError('Refunds exceed remaining paid money');
   const net = roundMoney(remainingGross - money.refunded);
+  // A deposit before the final price, or part of the price, is not a paid stay (recordStayPayment keeps the same rule).
+  const settled = net > 0 && !(booking.rangeOffer && !booking.rangeFinal) && stayMoney({ ...booking, amountPaid: remainingGross }).owed === 0;
   const fullyRefunded = net === 0 && booking.status === 'cancelled' && remainingGross > 0;
   let refundedAt = booking.refundedAt;
   if (fullyRefunded && refundedAt === undefined) {
@@ -317,8 +319,8 @@ export async function stayPaymentReversalPatch(ctx: ReadCtx, booking: Booking, r
   }
   return {
     amountPaid: remainingGross,
-    paymentStatus: net > 0 ? 'paid' as const : fullyRefunded ? 'refunded' as const : 'pending' as const,
-    paidAt: net > 0 ? booking.paidAt : undefined,
+    paymentStatus: settled ? 'paid' as const : fullyRefunded ? 'refunded' as const : 'pending' as const,
+    paidAt: settled ? booking.paidAt : undefined,
     ...(fullyRefunded ? { refundedAt } : {})
   };
 }

@@ -335,6 +335,7 @@
       "nothingTaken": "Rien n’a été encaissé. Vérifiez la commande, puis payez à nouveau.",
       "payRestBy": "Payer le reste par",
       "saving": "Enregistrement de la vente…",
+      "savingPayment": "Enregistrement…",
       "reload": "Recharger",
       "reloadBody": "Cette caisse n'a pas pu se préparer à encaisser. La commande est conservée.",
       "anotherTill": "une autre caisse",

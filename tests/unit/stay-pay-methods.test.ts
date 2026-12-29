@@ -48,7 +48,7 @@ const accessToken = "guest-link-token";
 const check = (patch: Partial<GuestTransferCheck> = {}): GuestTransferCheck => ({
   checkId: "check1" as Id<"guestTransferChecks">, state: "reserved", amountMinor: 2_167_500, currency: "THB", reference: "MIA-2611",
   account: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0", promptPayId: "0105555123450" },
-  holdUntil: Date.parse("2026-11-14T05:00:00Z"), submittedAt: null, closeReason: null, receiptNumber: null, ...patch,
+  holdUntil: Date.parse("2026-11-14T05:00:00Z"), submittedAt: null, closeReason: null, receiptNumber: null, receivedMinor: null, leftMinor: 2_167_500, ...patch,
 });
 // Thai QR on Stripe's page (W1a-2) stays off here unless enabled by the test.
 const offer = (current: GuestTransferCheck | null, offered = true, processing = false, promptpayOffered = false) => {
@@ -189,14 +189,54 @@ describe("ways to pay a stay (W1a)", () => {
   it("hides the card once the transfer is sent, and shows the till receipt once staff confirm it", async () => {
     offer(check({ state: "submitted", submittedAt: Date.parse("2026-11-14T04:00:00Z") }));
     await render();
-    expect(host.textContent).toContain("checking:");
+    // Their dates wait for a person, so no time is promised.
+    expect(host.textContent).toContain("checkingStay");
+    expect(host.textContent).not.toContain("checking:");
     // No second way to pay by card while staff check the transfer (the page's own Pay button included).
     expect(button("card")).toBeUndefined();
     expect(button("pay")).toBeUndefined();
     expect(button("sent")).toBeUndefined();
-    offer(check({ state: "confirmed", receiptNumber: "R-000042" }));
+    offer(check({ state: "confirmed", receiptNumber: "R-000042", receivedMinor: 2_167_500, leftMinor: 0 }));
     await render();
     expect(host.textContent).toBe('confirmed:{"receipt":"R-000042"}');
+  });
+
+  it("says what a short transfer paid and what is left, with the ways to pay the rest", async () => {
+    offer(check({ state: "confirmed", receivedMinor: 2_000_000, leftMinor: 167_500 }));
+    await render({ amountDue: 167_500 });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('partPaid:{"received":"฿20,000","left":"฿1,675"}');
+    await click(button("transfer"));
+    expect(state.startTransfer).toHaveBeenCalledWith({ bookingId, accessToken });
+    expect(button("card")).toBeDefined();
+    // Card alone: the page's own Pay button, with the same words.
+    offer(check({ state: "confirmed", receivedMinor: 2_000_000, leftMinor: 167_500 }), false);
+    await render({ amountDue: 167_500 });
+    expect(host.textContent).toContain("partPaid:");
+    expect(button("pay")).toBeDefined();
+  });
+
+  it("offers the ways to pay without naming money when the payment was cancelled since", async () => {
+    offer(check({ state: "confirmed", receivedMinor: 0, leftMinor: 2_167_500 }));
+    await render();
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect(button("transfer")).toBeDefined();
+  });
+
+  it("tells a guest with another transfer waiting to wait for our answer or contact us", async () => {
+    const refused = new ConvexError({ code: "another_waiting", message: "Server words" });
+    state.startTransfer.mockRejectedValue(refused);
+    offer(null);
+    await render();
+    await click(button("transfer"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("anotherWaiting");
+    // The details were already open when the other one was sent.
+    state.markSent.mockRejectedValue(refused);
+    offer(check());
+    await render();
+    await click(button("transfer"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    await click(button("sent"));
+    expect([...host.querySelectorAll('[role="alert"]')].map(item => item.textContent)).toContain("anotherWaiting");
   });
 
   it("explains a closed transfer up front unless the guest chose card, while it still concerns what the stay owes", () => {

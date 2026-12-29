@@ -3,6 +3,7 @@ import type { QueryCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
 import { guestSiteBase } from '../../../bookings/model';
 import { TELLS } from '../../../shared/notifications/types';
+import { partPaid } from '../../../shared/stayMoney';
 import { appointmentStay, coveredNow, jobAppointment, jobStay } from '../../model';
 import { whatsappAddress } from '../stops';
 import { textApproved } from '../whatsapp/approved';
@@ -30,10 +31,13 @@ export async function guestNumber(ctx: QueryCtx, job: Job, now = Date.now()) {
 	return first;
 }
 
-/** A stay whose price is still open, or whose deposit went back, needs words and a page that only the email has. */
+/**
+ * A stay whose price is still open, or whose deposit went back, needs words and a page that only the email has.
+ * So does one part paid: the approved texts name no payment. A guest without an email still gets those.
+ */
 async function needsEmail(ctx: QueryCtx, job: Job) {
 	const stay = job.message === 'confirmed' || job.message === 'changed' || job.message === 'cancelled' ? await jobStay(ctx, job) : null;
-	return stay?.rangeOffer !== undefined;
+	return !!stay && (stay.rangeOffer !== undefined || (job.message !== 'cancelled' && !!stay.guestEmail && partPaid(stay) !== null));
 }
 
 /** The send of one of a job's tries. */
