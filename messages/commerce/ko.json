@@ -335,6 +335,7 @@
       "nothingTaken": "받은 금액이 없습니다. 주문을 확인한 뒤 다시 결제하세요.",
       "payRestBy": "나머지 결제 수단",
       "saving": "판매 저장 중…",
+      "savingPayment": "저장 중…",
       "reload": "새로 고침",
       "reloadBody": "이 계산대가 결제를 받을 준비를 하지 못했습니다. 주문은 그대로 유지됩니다.",
       "anotherTill": "다른 계산대",

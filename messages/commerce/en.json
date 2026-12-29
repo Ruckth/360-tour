@@ -335,6 +335,7 @@
       "nothingTaken": "Nothing was taken. Review the order, then pay again.",
       "payRestBy": "Pay the rest by",
       "saving": "Saving the sale…",
+      "savingPayment": "Saving…",
       "reload": "Reload",
       "reloadBody": "This till couldn't get ready to take payment. The order is kept.",
       "anotherTill": "another till",
