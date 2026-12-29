@@ -91,6 +91,26 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await shot(page, "leaving-early");
     });
 
+    test("a check-in tapped on the wrong stay is taken back, and the stay can be cancelled again", async ({ page }) => {
+      await openDesk(page, hotel);
+      const lena = page.locator("[data-slot=event-calendar-event]", { hasText: "Lena Fischer" }).first();
+      const pop = page.getByRole("dialog", { name: "Booking for Lena Fischer" });
+      await lena.click();
+      await pop.getByRole("button", { name: "Details" }).click();
+      await page.getByRole("button", { name: "Not checked in after all" }).click();
+      const dialog = page.getByRole("dialog", { name: /Not checked in/ });
+      const save = dialog.getByRole("button", { name: "Take the check-in back" });
+      await expect(save).toBeDisabled();
+      await dialog.getByRole("button", { name: "Tapped on the wrong stay" }).click();
+      await fits(page, dialog);
+      await shot(page, "not-checked-in");
+      await save.click();
+      await expect(dialog).toHaveCount(0);
+      expect(await calls(page, "recordStayStatus")).toMatchObject([{ status: "not_checked_in", reason: "Tapped on the wrong stay" }]);
+      await page.getByRole("button", { name: "More booking actions" }).click();
+      await expect(page.getByRole("menuitem", { name: "Cancel stay" })).toBeVisible();
+    });
+
     test("a massage paid with a package says so and can give the session back", async ({ page }) => {
       await openDesk(page, "?view=staff&scenario=cancel");
       await page.locator("[data-slot=event-calendar-event]", { hasText: "Ken Tanaka" }).first().click();

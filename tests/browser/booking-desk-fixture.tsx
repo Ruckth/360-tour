@@ -407,6 +407,13 @@ registerFixtureFunctions({
       s.status = "cancelled";
       return null;
     },
+    "bookings/commands/updateBooking:recordStayStatus": (args: { bookingId: string; expectedRevision: number; status: "checked_in" | "checked_out" | "not_checked_in" }) => {
+      write("recordStayStatus", args);
+      const s = find(args.bookingId)!;
+      fresh(s, args.expectedRevision);
+      s.stayStatus = args.status === "not_checked_in" ? undefined : args.status;
+      return null;
+    },
     "bookings/commands/updateBooking:stillComing": (args: { bookingId: string; expectedRevision: number }) => {
       write("stillComing", args);
       const s = find(args.bookingId)!;
