@@ -1,7 +1,7 @@
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { orderLines } from './orderLines';
+import { sourceRows } from './orderLines';
 
 /**
  * Queueing To chase recomputes (customerChase.ts computes them), as 3a queues value rows: a change
@@ -59,7 +59,7 @@ export async function markOrderChaseStale(ctx: MutationCtx, order: Pick<Doc<'ord
  * What a friend's bill takes over isn't theirs to pay; once it goes, it is again. Call it while the rows are still there.
  */
 export async function markBillChaseStale(ctx: MutationCtx, order: Pick<Doc<'orders'>, '_id' | 'customerId'>) {
-	const guests = await Promise.all((await orderLines(ctx, order._id)).map(line => line.bookingId || line.appointmentId ? sourceGuest(ctx, line) : undefined));
+	const guests = await Promise.all((await sourceRows(ctx, order._id)).map(line => sourceGuest(ctx, line)));
 	await markChaseStale(ctx, [order.customerId, ...guests]);
 }
 
