@@ -7,14 +7,16 @@ import { expect, test, type Page } from "@playwright/test";
 const FIXTURE = "/tests/browser/panel-back.html";
 type AppWindow = Window & { app: { router: { navigate: (to: { href: string }) => Promise<void>; state: { location: { href: string } } } }; paid: string[] };
 
+test.use({ viewport: { width: 390, height: 844 } });
+
 /** History: Start, Hotel, then `path`. */
 async function open(page: Page, path = "/desk") {
   // The app's own addresses serve the fixture, so refresh and opening a link are the browser's own.
-  await page.route(/\/(start|hotel|desk)(\?.*)?$/, async (route) => route.fulfill({ response: await route.fetch({ url: new URL(FIXTURE, route.request().url()).href }) }));
+  await page.route(/\/(start|hotel|desk|menu)(\?.*)?$/, async (route) => route.fulfill({ response: await route.fetch({ url: new URL(FIXTURE, route.request().url()).href }) }));
   await page.goto("/start");
   await expect(heading(page)).toHaveText("Start");
   for (const href of ["/hotel", path]) await page.evaluate((to) => (window as unknown as AppWindow).app.router.navigate({ href: to }), href);
-  await expect(heading(page)).toHaveText("Desk");
+  await expect(heading(page)).toHaveText(path === "/menu" ? "Menu" : "Desk");
 }
 const heading = (page: Page) => page.locator("main h1");
 const panel = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
@@ -294,6 +296,16 @@ for (const browserKeys of [true, false]) {
       await expect(heading(page)).toHaveText("Hotel");
       await back(page);
       await at(page, "/start");
+    });
+
+    test("the phone's Menu: Back closes it, even with a search typed", async ({ page }) => {
+      await open(page, "/menu");
+      await press(page, "Toggle Sidebar");
+      await page.getByRole("textbox", { name: "Search pages" }).fill("stock");
+      await back(page);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await at(page, "/menu");
+      await noDeadStep(page);
     });
 
     test("a dialog with its own trigger, and one that leaves Back to the page", async ({ page }) => {

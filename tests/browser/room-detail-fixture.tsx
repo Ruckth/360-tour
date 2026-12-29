@@ -6,6 +6,7 @@ import type { PublicVilla } from "@/lib/villas";
 import { guestPolicyFrom } from "convex/shared/guestPolicy";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
 import { registerFixtureFunctions } from "./convex-mock";
+import { enableLiveNavigation } from "./navigation-mock";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
 import en from "../../messages/en.json";
@@ -14,9 +15,10 @@ import "@/app.css";
 /*
  * The guest room page for one villa, without its site header (L5 owns that) or a tour.
  * Query parameters: theme=dark for the dark theme. With ?layout the resort and the villa have
- * long names.
+ * long names. With path=/rooms/… the page follows its own address, and Back and Forward work.
  */
 const params = new URLSearchParams(location.search);
+if (params.has("path")) enableLiveNavigation({ paths: true });
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 if (layoutMode) resort.name = LONG.brand;
 

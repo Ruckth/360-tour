@@ -1,10 +1,10 @@
 import Link from "@/platform/link";
 import { useHydrated } from "@tanstack/react-router";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { goBack, useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
 import { ChevronLeft, ChevronRight, Globe2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
 import { useChatPageContext } from "@/components/chat/ChatContext";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
@@ -74,6 +74,10 @@ export function RoomDetailClient({ property, renderer = "three" }: {
     return () => clearChatContext?.();
   }, [clearChatContext, property.id, property.name, setChatContext]);
 
+  // Opened here with a push, so the browser's Back closes the tour and Close goes back over that step. A page
+  // opened on ?tour=1 has no such step.
+  const pushedTour = useRef(false);
+  useEffect(() => { if (!showTour) pushedTour.current = false; }, [showTour]);
   const roomPath: AppHref = `/rooms/${property.id}`;
   const isTrial = renderer === "pannellum";
   const standardTourHref = localizeHref(withSearch(roomPath, "tour=1"), locale);
@@ -86,14 +90,16 @@ export function RoomDetailClient({ property, renderer = "three" }: {
     begin();
     markTourBench("tour_open_requested");
     setShowTour(true);
-    router.replace(tourHref, { scroll: false });
+    pushedTour.current = true;
+    router.push(tourHref, { scroll: false });
   }
 
   function closeTour() {
     cancel();
     if (galleryStart === "waiting") setGalleryStart("visible");
     setShowTour(false);
-    router.replace(closeHref, { scroll: false });
+    if (pushedTour.current) goBack();
+    else router.replace(closeHref, { scroll: false });
   }
 
   function goTo(next: number) {

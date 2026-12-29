@@ -7,6 +7,7 @@ import { ConfirmProvider, useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Sidebar, SidebarContent, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { DISCARD_CHANGES, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import type { Href } from "@/platform/href";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
@@ -132,6 +133,16 @@ function Form({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The admin's Menu: a drawer on phones. */
+function Menu() {
+  return (
+    <SidebarProvider>
+      <Sidebar><SidebarContent><input aria-label="Search pages" className="border" /><Link to={"/hotel" as string}>Hotel</Link></SidebarContent></Sidebar>
+      <main className="p-6"><h1>Menu</h1><SidebarTrigger /></main>
+    </SidebarProvider>
+  );
+}
+
 function Page() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   return <main className="p-6"><h1>{pathname.slice(1, 2).toUpperCase() + pathname.slice(2)}</h1></main>;
@@ -141,6 +152,7 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: "/start", component: Page }),
   createRoute({ getParentRoute: () => root, path: "/hotel", component: Page }),
   createRoute({ getParentRoute: () => root, path: "/desk", component: Desk }),
+  createRoute({ getParentRoute: () => root, path: "/menu", component: Menu }),
 ];
 
 // The app's paths, in this page's document: a spec serves this same document for them, so refresh works.
