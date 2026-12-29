@@ -19,6 +19,11 @@ vi.mock("@/lib/server/services", () => ({
   getPublicService: vi.fn(),
 }));
 vi.mock("@/components/chat/AIChatWidget", () => ({ AIChatPage: () => null }));
+// `chatElement` calls the page as a plain function, so its one hook is answered here.
+vi.mock("@/components/global/ResortContact", async () => {
+  const { resortContactFrom } = await import("@/lib/contact/resort-contact");
+  return { useResortContact: () => resortContactFrom(undefined) };
+});
 
 const service = {
   slug: "thai massage",
