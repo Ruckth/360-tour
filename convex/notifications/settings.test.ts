@@ -12,7 +12,7 @@ const ARRIVE = 'Your arrival at Villa Sample', LEAVE = 'Your check-out from Vill
 
 describe('Start', () => {
 	it('in the middle of everything: nothing goes twice, nothing from before goes late, the rest goes on time', async () => {
-		const { book, confirm, until, villa, mails, start } = await resort();
+		const { book, confirm, until, villa, mails, start } = await resort(undefined, { checksOut: true });
 		const to = async (name: string) => ({ propertyId: await villa(name), guestEmail: `${name}@example.com`, guestPhone: '' });
 		// Everyone books and hears from today's emails first.
 		await confirm(await book({ ...await to('here'), checkIn: day(2), checkOut: day(7), nights: 5 }));
@@ -39,7 +39,7 @@ describe('Start', () => {
 	});
 
 	it('on, off and on again: whoever is in charge that day tells the guest, and nobody tells them twice', async () => {
-		const { book, confirm, until, sent, start, stop } = await resort();
+		const { book, confirm, until, sent, start, stop } = await resort(undefined, { checksOut: true });
 		await start();
 		await confirm(await book());
 		await until(at(4, '12:00'));

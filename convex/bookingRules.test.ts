@@ -700,8 +700,9 @@ it('follows configured pre-arrival and review windows, with catch-up and one-tim
 			createdAt: now
 		};
 		const result = [];
+		await ctx.db.insert('reviewRequestStart', { key: 'default', since: 0 });
 		for (const offset of [-8, -7, -4, -3, -2, -1, 0, 1, 2, 5, 6])
-			result.push(await insertFixture(ctx, 'bookings', { ...base, checkIn: day(offset), checkOut: day(offset) }));
+			result.push(await insertFixture(ctx, 'bookings', { ...base, checkIn: day(offset), checkOut: day(offset), ...(offset < 0 ? { stayStatus: 'checked_out' as const } : {}) }));
 		return result;
 	});
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival', today: day(0) })).toBe(3);
@@ -732,7 +733,8 @@ it('each claimed pre-arrival and review email goes into the outbox once, never t
 		};
 		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(2), checkOut: day(3) });
 		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(3), checkOut: day(4), guestEmailsOff: true });
-		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(-5), checkOut: day(-4) });
+		await ctx.db.insert('reviewRequestStart', { key: 'default', since: 0 });
+		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(-5), checkOut: day(-4), stayStatus: 'checked_out' });
 	});
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival', today: day(0) })).toBe(2);
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review', today: day(0) })).toBe(1);

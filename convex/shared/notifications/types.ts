@@ -69,6 +69,8 @@ const sentTime = v.object({ id: v.optional(v.string()), ...timeFields });
 
 const settingOf = <Time extends typeof savedTime | typeof sentTime>(time: Time) => v.object({
 	on: v.boolean(),
+	/** When the owner last switched it on; the server notes it, whatever a screen sends. None: it is as it was from the start. */
+	onAt: v.optional(v.number()),
 	/** Days or hours before or after; only for messages that have a time. */
 	times: v.optional(v.array(time)),
 	/** This message's own apps, instead of the usual ones. */
@@ -200,8 +202,10 @@ function idsOf(times: SentTime[], saved: Time[] = [], fresh: () => string, now: 
 /** Settings someone saves `now`, with the ids of their times: a new one from `fresh`. A message left out stays as it is. */
 export function withTimeIds(sent: SentConfig, saved: NotificationConfig, fresh: () => string, now: number): NotificationConfig {
 	const messages = Object.fromEntries(MESSAGES.map((id) => {
-		const { times, ...setting } = sent.messages[id] ?? saved.messages[id];
-		return [id, times ? { ...setting, times: idsOf(times, saved.messages[id].times, fresh, now) } : setting];
+		const { times, ...setting } = sent.messages[id] ?? saved.messages[id], was = saved.messages[id];
+		const onAt = setting.on && !was.on ? now : was.onAt;
+		delete setting.onAt;
+		return [id, { ...setting, ...(onAt === undefined ? {} : { onAt }), ...(times ? { times: idsOf(times, was.times, fresh, now) } : {}) }];
 	})) as NotificationConfig['messages'];
 	return { ...sent, messages };
 }
@@ -244,6 +248,7 @@ export function configProblem(config: SentConfig): string | null {
 /** These messages as the timing rules read them, on the resort's clock. */
 export const messageRules = <Id extends MessageId>(config: NotificationConfig, ids: readonly Id[]): MessageRule<Id>[] => ids.map((id) => ({
 	id, ...MESSAGE_KINDS[id], on: config.messages[id].on,
+	since: config.messages[id].onAt === undefined ? undefined : config.messages[id].onAt + RESORT_OFFSET_MS,
 	times: config.messages[id].times?.map((time) => ({ ...time, setAt: time.setAt === undefined ? undefined : time.setAt + RESORT_OFFSET_MS })),
 }));
 

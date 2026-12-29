@@ -181,7 +181,7 @@ export const counts = (item: Job['tries'][number]) => (item.state !== 'failed' &
 export const wasTried = (job: Job) => job.tries.some((item) => counts(item) && item.state !== 'skipped');
 
 /** Why a message was skipped that can change back: how the stay was then, another going in its place, or the message being off. */
-const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'other_goes', 'messages_off', 'off']);
+const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'other_goes', 'messages_off', 'off', 'never_came']);
 /** Whether a skipped message goes after all when it is due again: nobody decided against it, and no app ever tried it. */
 export const opensAgain = (job: Job) => job.state === 'skipped' && PASSING.has(job.reason ?? '') && !wasTried(job);
 

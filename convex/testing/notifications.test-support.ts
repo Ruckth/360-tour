@@ -50,8 +50,8 @@ export type Mail = { at: number; to: string; subject: string; text: string; html
 /** `accept` takes a mail; `refuse` says no for good; `lose` takes it, but the answer never comes back. */
 type Provider = 'accept' | 'refuse' | 'busy' | 'lose';
 
-/** `row`: the owner's settings; none at all when left out. */
-export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationTime'>>, { limits = false } = {}) {
+/** `row`: the owner's settings; none at all when left out. `checksOut`: the desk checks each guest out on their last day. */
+export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationTime'>>, { limits = false, checksOut = false } = {}) {
 	const all: Mail[] = [], taken = new Map<string, string>();
 	/** `takes`: each request it took, also one it took before, whose answer was lost. */
 	const provider = { does: 'accept' as Provider, takes: [] as { at: number; mail: Mail; again: boolean }[] };
@@ -103,7 +103,13 @@ export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationT
 		}
 		throw new Error('The server keeps scheduling work for now.');
 	};
-	const tick = async () => { await t.mutation(internal.notifications.run.tick, {}); await settle(); };
+	const tick = async () => {
+		if (checksOut) await t.run(async (ctx) => {
+			for (const stay of await ctx.db.query('bookings').collect()) if (stay.status === 'confirmed' && stay.stayStatus !== 'checked_out' && stay.checkOut <= resortTodayIso(Date.now())) await ctx.db.patch(stay._id, { stayStatus: 'checked_out' });
+		});
+		await t.mutation(internal.notifications.run.tick, {});
+		await settle();
+	};
 	/** Lets time pass until then, with every scheduled step and the crons that send guest emails: at these hours of the resort, for speed. */
 	const until = async (target: number, hours: readonly number[] = [8, 9, 10, 18]) => {
 		for (;;) {

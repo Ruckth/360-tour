@@ -10,7 +10,7 @@ afterEach(closeResort);
 const DAYTIME = [8, 9, 10, 12, 14, 16, 18];
 
 it('a stay from booking to goodbye: each message once, at its time, with a My trip link that is not kept', async () => {
-	const { book, confirm, until, sent, mails, jobs, states, read, t } = await resort({});
+	const { book, confirm, until, sent, mails, jobs, states, read, t } = await resort({}, { checksOut: true });
 	const stay = await book();
 	await confirm(stay);
 	await until(at(16, '12:00'));
@@ -82,7 +82,7 @@ describe('the guest’s own clock', () => {
 
 	it.each([['America/New_York', '20:00', '10:00'], ['America/Los_Angeles', '20:00', '10:00'], ['America/New_York', '17:00', '14:00'], ['Pacific/Auckland', '16:00', '12:00'], ['Europe/London', '20:30', '11:30']])(
 		'quiet hours of any width: it goes when staff were told it would (%s, %s to %s)', async (guestTimeZone, from, to) => {
-			const world = await resort({ config: config({}, { quiet: { on: true, from, to } }) }), { admin, book, until, tick, mails } = world;
+			const world = await resort({ config: config({}, { quiet: { on: true, from, to } }) }, { checksOut: true }), { admin, book, until, tick, mails } = world;
 			await until(at(1, '12:00'), []);
 			const stay = await book({ status: 'confirmed', guestTimeZone });
 			const { coming } = (await admin.query(api.notifications.admin.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(1) }))!;
@@ -112,7 +112,7 @@ describe('the guest’s own clock', () => {
 });
 
 it('one person with five villas for one day hears about each of them, at its time', async () => {
-	const { book, villa, until, sent, mails, states } = await resort({});
+	const { book, villa, until, sent, mails, states } = await resort({}, { checksOut: true });
 	for (const name of ['one', 'two', 'three', 'four', 'five']) await book({ propertyId: await villa(name), status: 'confirmed' });
 	await until(at(16, '12:00'));
 	const each = (line: string) => Array(5).fill(line);

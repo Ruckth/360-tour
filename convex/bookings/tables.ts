@@ -144,6 +144,9 @@ export const bookingsTables = {
   resolution: v.optional(v.string()), resolvedBy: v.optional(v.string()), resolvedAt: v.optional(v.number()),
  }).index('by_sessionId', ['sessionId']).index('by_status', ['status']),
 
+ /** When the daily review request first ran with email set up: one row. Stays over by then are never asked. */
+ reviewRequestStart: defineTable({ key: v.literal('default'), since: v.number() }).index('by_key', ['key']),
+
  bookingCreateAttempts: defineTable({
   key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number(), quotedTotal: v.optional(v.number())
  }).index('by_key', ['key']),

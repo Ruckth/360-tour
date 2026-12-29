@@ -28,6 +28,8 @@ export function stayRefusal(message: StayMessage, version: string, stay: Stay): 
 	if (stay.status !== 'confirmed') return 'over';
 	if (version !== stayDateOf(message, stay)) return 'moved';
 	if (message === 'pay' && stayOwes(stay) <= 0) return 'nothing_to_say';
+	// The thank-you is only for a guest somebody checked in.
+	if (message === 'after' && !stay.stayStatus) return 'never_came';
 	if (stay.stayStatus === 'checked_out' && message !== 'after') return 'already_left';
 	return stay.stayStatus === 'checked_in' && message !== 'leave' && message !== 'after' ? 'already_here' : null;
 }
