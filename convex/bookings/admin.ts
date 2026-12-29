@@ -62,6 +62,9 @@ export const listCalendarProperties = adminQuery({
 	handler: async (ctx) => (await ctx.db.query('properties').take(MAX_CALENDAR_VILLAS)).map(calendarProperty)
 });
 
+/** How many of a villa's newest never-recorded departures the Today lists look through for money still owed. */
+const MAX_UNRECORDED_DEPARTED = 100;
+
 /**
  * Villas, bookings, OTA blocks and host date blocks overlapping [from, to) for the admin calendar.
  * The Today strip requests bookings only and skips both block reads and villa projections.
@@ -124,6 +127,22 @@ export const listForAdmin = adminQuery({
 						}
 						bookings.push(booking);
 					}
+				}
+				// A guest who should have left, was never recorded as leaving and still owes stays listed however
+				// old: the newest of each villa's unrecorded departures are looked at.
+				if (!budget.range()) {
+					complete = false;
+					continue;
+				}
+				let looked = 0;
+				for await (const booking of ctx.db.query('bookings').withIndex('by_property_stayStatus_checkOut',
+					q => q.eq('propertyId', property._id).eq('stayStatus', undefined).lte('checkOut', args.from)).order('desc')) {
+					if (!budget.document(booking)) {
+						complete = false;
+						break;
+					}
+					if (booking.status === 'confirmed' && stayMoney(booking).owed > 0) bookings.push(booking);
+					if (++looked === MAX_UNRECORDED_DEPARTED) break;
 				}
 				continue;
 			}

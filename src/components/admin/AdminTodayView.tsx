@@ -5,7 +5,7 @@ import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide
 import type { ReactNode } from "react";
 import { appointmentGuestLabel, isOpenAppointmentStartingIn, useNow } from "@/lib/staff-bookings";
 import { useResortBusinessDate, staffTime } from "@/shared/format/dates";
-import { resortMidnight } from "convex/shared/time";
+import { LATE_ARRIVAL_MS, resortMidnight } from "convex/shared/time";
 import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -17,7 +17,7 @@ import { dueSoon, REFUNDS_TO_PAY_PATH, useRefundsToPay } from "@/components/chec
 import { balanceTotals, stayBalance } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
-import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
+import { dueSince, todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
 import { customerPath } from "./customers/customer-ui";
 import { PageLink } from "./customers/PageLink";
@@ -81,6 +81,7 @@ export function AdminTodayView() {
   const canOpenSpa = access.capabilities.services;
   const canOpenCheckout = access.capabilities.checkout;
   const today = useResortBusinessDate();
+  const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const now = useNow();
   const start = resortMidnight(today);
   const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, useForReach(canOpenHotel ? todayBookingArgs(today) : "skip"));
@@ -91,7 +92,7 @@ export function AdminTodayView() {
   const schedule = scheduleResult.data;
   const queue = useSafeQueueCounts(canOpenChats);
 
-  const groups = stays ? todayGroups(stays.bookings, today) : null;
+  const groups = stays ? todayGroups(stays.bookings, today, lateDay) : null;
   const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentStartingIn(appointment, start, start + DAY_MS));
   const nextAppointments = appointments?.filter(appointment => appointment.end > now).sort((a, b) => a.start - b.start).slice(0, 2) ?? [];
   const nextArrivals = groups?.arriving.slice(0, 2) ?? [];
@@ -155,7 +156,9 @@ export function AdminTodayView() {
                     key={stay._id}
                     href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`}
                     title={<span className="block wrap-anywhere">{stay.guestName}</span>}
-                    meta={stayBalance(stay) > 0 ? <span className="text-xs text-muted-foreground">{formatMoney(stayBalance(stay), stay.currency)} due</span> : null}
+                    meta={stay.checkIn < today || stayBalance(stay) > 0 ? <span className="text-xs text-muted-foreground">
+                      {[stay.checkIn < today ? dueSince(stay.checkIn, today) : null, stayBalance(stay) > 0 ? `${formatMoney(stayBalance(stay), stay.currency)} due` : null].filter(Boolean).join(" · ")}
+                    </span> : null}
                     // Beside the name, so it needs no line of its own. Off: the rows are as they were.
                     trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: stay._id, date: today }) }} off={null}>
                       {(href, customerId) => <span className="flex items-center gap-2">

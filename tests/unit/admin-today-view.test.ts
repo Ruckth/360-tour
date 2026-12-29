@@ -199,6 +199,31 @@ describe("Today home (D01)", () => {
     }]);
   });
 
+  it("keeps last night’s guest arriving until 06:00 on a screen left open, then asks about them", async () => {
+    mocks.late = [stay("late", addDaysIso(today, -1), addDaysIso(today, 2))];
+    vi.useFakeTimers();
+    vi.setSystemTime(resortMidnight(today) + 10 * 60_000);
+    await act(async () => root.render(createElement(AdminTodayView)));
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving3");
+    expect(linkCount("/admin/hotel?today=notArrived")).toBeUndefined();
+    expect(linkCount("/admin/hotel?booking=a")).not.toContain("Due yesterday");
+    expect(host.textContent).not.toContain("Due yesterday"); // only the first two arrivals are named here
+    await act(async () => { vi.advanceTimersByTime(6 * 3_600_000 - 11 * 60_000); }); // 05:59
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving3");
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
+    expect(linkCount("/admin/hotel?today=notArrived")).toBe("Did not arrive1");
+  });
+
+  it("marks last night’s guest Due yesterday in the arriving list", async () => {
+    mocks.late = [stay("late", addDaysIso(today, -1), addDaysIso(today, 2))];
+    mocks.search = "today=arriving";
+    vi.useFakeTimers();
+    vi.setSystemTime(resortMidnight(today) + 10 * 60_000);
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    expect([...host.querySelectorAll("#today-list li")].map(row => row.textContent).find(text => text?.includes("late"))).toContain("Due yesterday");
+  });
+
   it("labels partial counts at the desk link and in the linked Hotel group", async () => {
     mocks.complete = false;
     await act(async () => root.render(createElement(AdminTodayView)));

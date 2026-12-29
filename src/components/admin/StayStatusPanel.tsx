@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { stayStatusReason } from "convex/shared/stayStatus";
-import { resortDateLabel, resortTodayIso } from "convex/shared/time";
+import { LATE_ARRIVAL_MS, resortDateLabel, resortTodayIso } from "convex/shared/time";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -57,6 +57,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   onDone: (notice: string) => void;
 }) {
   const today = useResortBusinessDate();
+  const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const record = useMutation(api.bookings.commands.updateBooking.recordStayStatus);
   const mark = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const openCheckout = useStayCheckout();
@@ -70,7 +71,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   // The bill asks for those too, so the button says all of it and names them.
   const bill = checkoutDue(stay), toPay = bill - stay.stillBooked.reduce((sum, visit) => sum + visit.due, 0);
   const unmarked = stay.unmarked.filter((visit) => visit.start <= now);
-  const reasonFor = (next: Status) => next === "not_checked_in" ? "timing" : stayStatusReason(stay, next, today, due, unmarked.length > 0);
+  const reasonFor = (next: Status) => next === "not_checked_in" ? "timing" : stayStatusReason(stay, next, today, due, unmarked.length > 0, lateDay);
 
   async function run(what: NonNullable<typeof pending>, work: () => Promise<void>) {
     setPending(what);

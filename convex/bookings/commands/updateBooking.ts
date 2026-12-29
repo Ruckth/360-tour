@@ -8,7 +8,7 @@ import { recordStayStatusChange } from '../private/stayStatus';
 import { refuse } from '../../shared/refuse';
 import { writeBooking } from '../private/money';
 import { didNotArrive } from '../../shared/stayCancel';
-import { resortTodayIso } from '../../shared/time';
+import { lateArrivalDay, resortTodayIso } from '../../shared/time';
 
 export const updateBooking = adminMutation({
 	args: {
@@ -71,9 +71,9 @@ export const stillComing = adminMutation({
 		const booking = await loadBooking(ctx, args.bookingId);
 		assertBookingRevision(booking, args.expectedRevision);
 		await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, {});
-		const today = resortTodayIso();
-		if (!didNotArrive(booking, today)) refuse('refused', 'Only for a guest who should have arrived on an earlier day and is not checked in.');
-		if (booking.checkOut < today) refuse('refused', 'This stay is already over, so the guest can’t still be coming.');
-		await writeBooking(ctx, booking, { stillComingOn: today }, { actor: ctx.admin.email, kind: 'still_coming' });
+		const day = lateArrivalDay();
+		if (!didNotArrive(booking, day)) refuse('refused', 'Only for a guest who should have arrived on an earlier day and is not checked in.');
+		if (booking.checkOut < resortTodayIso()) refuse('refused', 'This stay is already over, so the guest can’t still be coming.');
+		await writeBooking(ctx, booking, { stillComingOn: day }, { actor: ctx.admin.email, kind: 'still_coming' });
 	}
 });

@@ -25,6 +25,7 @@ import { useStaffAccess } from "./staff-access";
 import { PageLink } from "./customers/PageLink";
 import { visitKey } from "convex/shared/visitKey";
 import { didNotArrive } from "convex/shared/stayCancel";
+import { LATE_ARRIVAL_MS } from "convex/shared/time";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
@@ -38,13 +39,16 @@ const GROUPS: { key: TodayGroup; label: string }[] = [
   { key: "balanceDue", label: "Balance due" },
 ];
 
-export function todayGroups(bookings: readonly AdminBooking[], today: string): Record<TodayGroup, AdminBooking[]> {
+/** `lateDay`: the hotel day late arrivals belong to (lateArrivalDay). Everything else is the calendar day. */
+export function todayGroups(bookings: readonly AdminBooking[], today: string, lateDay = today): Record<TodayGroup, AdminBooking[]> {
   const live = bookings.filter((b) => b.status !== "cancelled").sort((a, b) => a.guestName.localeCompare(b.guestName));
-  // Said to be still coming today: they arrive today. Otherwise somebody has to decide.
-  const late = live.filter((b) => didNotArrive(b, today));
-  const notArrived = late.filter((b) => b.stillComingOn !== today);
-  const arriving = live.filter((b) => (!b.stayStatus && b.checkIn === today) || (b.stillComingOn === today && late.includes(b)));
-  const leaving = live.filter((b) => b.checkOut === today || (b.stayStatus === "checked_in" && b.checkOut < today));
+  // Said to be still coming: they arrive on that hotel day. Otherwise somebody has to decide, for a week.
+  const late = live.filter((b) => didNotArrive(b, lateDay));
+  const notArrived = late.filter((b) => b.stillComingOn !== lateDay && b.checkOut > addDaysIso(today, -7));
+  const arriving = live.filter((b) => (!b.stayStatus && (b.checkIn === today || b.checkIn === lateDay)) || (b.stillComingOn === lateDay && late.includes(b)));
+  // Should have gone: still checked in, or never recorded as leaving while money is owed.
+  const overdue = (b: AdminBooking) => b.checkOut < today && (b.stayStatus === "checked_in" || (!b.stayStatus && b.status === "confirmed" && stayBalance(b) > 0));
+  const leaving = live.filter((b) => b.checkOut === today || overdue(b));
   const inHouse = live.filter((b) => b.stayStatus === "checked_in");
   const balanceDue = live.filter((b) => stayBalance(b) > 0 && (b.stayStatus === "checked_in" || (b.checkIn <= today && b.checkOut >= today)));
   return { notArrived, arriving, leaving, inHouse, balanceDue };
@@ -55,16 +59,31 @@ export function todayBookingArgs(today: string) {
   return { from: addDaysIso(today, -7), to: addDaysIso(today, 1), bookingsOnly: true, includeRecordedStays: true };
 }
 
+/** Where a listed guest is, in a few words. */
+function rowState(booking: AdminBooking, group: TodayGroup, today: string) {
+  if (booking.stayStatus === "checked_in") return "Checked in";
+  if (booking.stayStatus === "checked_out") return "Checked out";
+  if (group === "notArrived") return `Booked from ${displayDate(booking.checkIn)}`;
+  if (group === "arriving" && booking.checkIn < today) return dueSince(booking.checkIn, today);
+  if (group === "leaving" && booking.checkOut < today) return `Due out ${displayDate(booking.checkOut)}`;
+  return "Scheduled";
+}
+
+/** For an arrival that was due before today: after midnight, or said to be still coming. */
+export const dueSince = (checkIn: string, today: string) => checkIn === addDaysIso(today, -1) ? "Due yesterday" : `Due ${displayDate(checkIn)}`;
+
 /** Arriving · Leaving · In house · Balance due, and Did not arrive when there is anyone. A tile lists its guests; a guest opens their stay's actions. */
 export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => string; onOpen: (booking: AdminBooking, element: Element) => void }) {
   const today = useResortBusinessDate();
+  // Moves on at 06:00, by itself.
+  const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const visitOn = useStaffAccess().customerSwitches?.visit === true;
   const data = useKeptQuery(api.bookings.admin.listForAdmin, useForReach(todayBookingArgs(today)));
   // `?today=arriving` (from the Today page) opens with that group's guests listed.
   const linked = useSearchParams().get("today");
   const [open, setOpen] = useState<TodayGroup | null>(() => GROUPS.find(({ key }) => key === linked)?.key ?? null);
   const bookings = data?.bookings;
-  const groups = useMemo(() => bookings ? todayGroups(bookings, today) : null, [bookings, today]);
+  const groups = useMemo(() => bookings ? todayGroups(bookings, today, lateDay) : null, [bookings, today, lateDay]);
   const list = open && groups ? groups[open] : [];
   const missing = Boolean(groups?.notArrived.length) || open === "notArrived";
   // Company-wide staff also get each linked guest's profile (Customers Phase 2).
@@ -109,7 +128,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
               // With the visit link beside it a long name wraps rather than being cut off.
               title={<span className={cn("block", visitOn ? "wrap-anywhere" : "truncate")}>{booking.guestName}</span>}
               subtitle={<span className={cn("block", !visitOn && "truncate")}>
-                {villaName(booking.propertyId)} · {stayBalance(booking) > 0 ? <span className="font-medium text-foreground tabular-nums">{formatMoney(stayBalance(booking), booking.currency)} due</span> : paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : open === "notArrived" ? `Booked from ${displayDate(booking.checkIn)}` : "Scheduled"}
+                {villaName(booking.propertyId)} · {stayBalance(booking) > 0 ? <span className="font-medium text-foreground tabular-nums">{formatMoney(stayBalance(booking), booking.currency)} due</span> : paymentText(booking)} · {rowState(booking, open, today)}
               </span>}
               trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: booking.checkOut < today ? booking.checkOut : today }) }} off={null}>
                 {(href, customerId) => <span className="flex items-center gap-2">
