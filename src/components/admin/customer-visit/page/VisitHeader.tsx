@@ -117,7 +117,7 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
           </div>
         ) : null}
         {dock && below.length ? createPortal(
-          <div role="group" aria-label="Quick actions" className="flex gap-1">
+          <div role="group" aria-label="Quick actions" className="flex flex-wrap gap-1">
             {below.map(({ key, label, short, icon: Icon, run }) => (
               <Button key={key} type="button" variant="ghost" className="h-auto min-h-11 min-w-12 flex-col gap-0.5 px-1 py-1 text-xs" data-quick="" data-key={key} aria-label={label} onClick={run}>
                 <Icon aria-hidden className="size-5" /><span>{short}</span>

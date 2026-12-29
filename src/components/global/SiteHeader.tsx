@@ -67,10 +67,11 @@ export function SiteHeader() {
           : "bg-transparent",
       )}
     >
-      <nav className="mx-auto flex w-full max-w-7xl shrink-0 items-center justify-between px-5 py-3 md:px-8 md:py-4">
+      <nav className="mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-center justify-between px-5 py-3 md:px-8 md:py-4">
         <Link
           href={localizeHref("/", locale)}
-          className="flex items-center gap-2"
+          // Its words wrap before the buttons beside it go to a line of their own, which only large text makes them.
+          className="flex max-w-fit flex-[1_1_4rem] items-center gap-2"
           onClick={() => setMobileMenuOpen(false)}
         >
           <span
@@ -121,7 +122,7 @@ export function SiteHeader() {
           </Link>
         </div>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="flex flex-wrap items-center justify-end gap-2 lg:hidden">
           <ButtonLink
             href={bookingHref}
             size="nav"

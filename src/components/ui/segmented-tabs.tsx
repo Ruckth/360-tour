@@ -129,7 +129,7 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
   // without overflowing the scroll box (which would clip the tab's touch area).
   const listClass = cn(
     "flex min-w-0 max-w-full overflow-x-auto",
-    pill ? "flex-none gap-0.5 rounded-full bg-muted p-0.5" : "flex-1 shadow-[inset_0_-1px_0_var(--color-border)]",
+    pill ? "flex-initial gap-0.5 rounded-full bg-muted p-0.5" : "flex-1 shadow-[inset_0_-1px_0_var(--color-border)]",
     fill ? "w-full" : !pill && "gap-6",
     scrolled && overflow
       ? "[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%_-_2rem),transparent)]"

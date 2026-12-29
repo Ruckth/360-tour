@@ -606,11 +606,12 @@ export function StockBalancesView() {
               ]}
             />
             {view === COMPARE_VIEW ? null : view === "catalog" ? (
-              <div className="flex min-w-[14rem] flex-1 items-center gap-2" data-scan-find="search">
+              <div className="flex min-w-[min(100%,14rem)] flex-1 items-center gap-2" data-scan-find="search">
                 <SearchBox
                   value={search}
                   onChange={(value) => { lookups.cancel(); setLastScan(null); replaceFilters("catalog", value); }}
                   label="Search catalog by name or SKU"
+                  className="min-w-0!"
                   placeholder="Name or SKU…"
                 />
                 <ScanButton onCode={scanned} />
@@ -631,7 +632,7 @@ export function StockBalancesView() {
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
               </Button>
             ) : null}
-            <div className={cn("flex items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
+            <div className={cn("flex flex-wrap items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
               {access.receiver && countableVisibleRows.length > 0 ? (
                 <Button
                   type="button"

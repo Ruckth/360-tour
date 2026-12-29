@@ -126,7 +126,7 @@ export function AdminCalendarHeader({
             }
           />
         </div>
-        <div className={compact ? "flex min-w-0 items-center gap-0.5 px-2 pt-2 sm:hidden" : "flex items-center gap-0.5 px-2 py-2 sm:hidden"}>
+        <div className={compact ? "flex min-w-0 flex-wrap items-center gap-0.5 px-2 pt-2 sm:hidden" : "flex flex-wrap items-center gap-0.5 px-2 py-2 sm:hidden"}>
           <EventCalendarNavPrev className="size-9 shrink-0 pointer-coarse:size-11" />
           {picker}
           <EventCalendarNavNext className="size-9 shrink-0 pointer-coarse:size-11" />

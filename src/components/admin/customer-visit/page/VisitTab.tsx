@@ -107,9 +107,9 @@ export default function VisitTab({ customerId, visit: visitKey, permissions, pag
       </div>
       {/* A phone's dock: the step's main button above the tab bar, and the header's Photo, Form and Note. */}
       {phone && data.visit?.today ? (
-        <StickyActionBar position="fixed" data-admin-bottom-bar="sm" data-visit-dock="" className="flex-nowrap items-stretch gap-2 px-3 pt-2 pb-2 [&:not(:has(button,a,[role=alert]))]:hidden">
-          <div ref={quickAt} data-dock-quick="" className="flex gap-1 empty:hidden" />
-          <div ref={setSlot} data-bar="" className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 [&>a]:min-h-11 [&>a]:flex-1 [&>button]:min-h-11 [&>button]:flex-1" />
+        <StickyActionBar position="fixed" data-admin-bottom-bar="sm" data-visit-dock="" className="items-stretch gap-2 px-3 pt-2 pb-2 [&:not(:has(button,a,[role=alert]))]:hidden">
+          <div ref={quickAt} data-dock-quick="" className="flex max-w-full gap-1 empty:hidden" />
+          <div ref={setSlot} data-bar="" className="flex min-w-[7.5rem] flex-1 flex-wrap items-center justify-end gap-2 [&>a]:min-h-11 [&>a]:flex-1 [&>button]:min-h-11 [&>button]:flex-1" />
         </StickyActionBar>
       ) : null}
       <Toast current={toast.current} busy={toast.busy} error={toast.error} run={toast.run} dismiss={toast.dismiss} style={above} />
