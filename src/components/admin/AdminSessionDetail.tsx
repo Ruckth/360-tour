@@ -32,6 +32,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import {
   ChannelIcon,
   formatDateTime,
+  latestColleagueReply,
   relativeTime,
   truncate,
   visitorLabel,
@@ -51,6 +52,7 @@ import type {
 import { sourceLabel } from "@/components/admin/labels";
 import { TONES, type Tone } from "@/components/admin/status-tones";
 import { ChatCustomer } from "@/components/admin/customers/ChatCustomer";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import type { SendingReply } from "@/components/admin/useAdminReplyComposer";
 import { formatDateRange, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
@@ -153,6 +155,9 @@ function deliveryMeta(channel: AdminSession["channel"], event: DeliveryEvent) {
     tone: status.tone,
   };
 }
+
+/** How long a colleague's reply stays noted by the reply box. */
+const COLLEAGUE_NOTE_MS = 15 * 60_000;
 
 /** Who wrote a transcript message. Guests sit on the left; the AI and staff reply from the right. */
 function messageAuthor(message: AdminMessage) {
@@ -296,6 +301,7 @@ export function AdminSessionDetail({
   const outgoing = sendingReply && !replyArrived(sendingReply, messages) ? sendingReply : null;
   const smsGuard = useSmsComposerGuard(selectedSession, replyDraft);
   const replyInputRef = useRef<HTMLTextAreaElement>(null);
+  const myEmail = useStaffAccess().email;
   const replyInsert = useReplyInsert({ inputRef: replyInputRef, draft: replyDraft, onDraftChange: onReplyDraftChange, max: MAX_ADMIN_REPLY_LENGTH });
 
   const requestOlderMessages = useCallback(() => {
@@ -392,6 +398,12 @@ export function AdminSessionDetail({
 
   const session = selectedSession;
   const guestName = visitorLabel(session);
+  const assignee = session.assignedAdminEmail && (session.assignedAdminEmail === myEmail ? "you" : session.assignedStaffName || session.assignedAdminEmail);
+  const colleague = latestColleagueReply(messages);
+  const answering = [
+    assignee ? `Assigned to ${assignee}` : null,
+    colleague && now - colleague.at < COLLEAGUE_NOTE_MS ? `${colleague.name} replied ${relativeTime(colleague.at, now)}` : null,
+  ].filter(Boolean).join(" · ");
   const windowClosesAt = replyWindow?.applies ? replyWindow.closesAt : undefined;
   const replyWindowClosed =
     replyWindow?.applies === true && (typeof windowClosesAt !== "number" || now > windowClosesAt);
@@ -498,6 +510,8 @@ export function AdminSessionDetail({
               const author = messageAuthor(message);
               const fromGuest = author === "guest";
               const variant = fromGuest ? "received" : "sent";
+              const previous = messages[index - 1];
+              const sameSender = Boolean(previous) && messageAuthor(previous) === author && previous.staff?.name === message.staff?.name;
               return (
                 <ChatBubble
                   key={message._id}
@@ -506,8 +520,8 @@ export function AdminSessionDetail({
                   variant={variant}
                 >
                   <div className={cn("min-w-0", !fromGuest && "text-right")}>
-                    <span className={cn("mb-1 block truncate text-xs font-medium text-muted-foreground", index > 0 && messageAuthor(messages[index - 1]) === author && "sr-only")}>
-                      {author === "ai" ? "AI" : author === "staff" ? "Staff" : guestName}
+                    <span className={cn("mb-1 block truncate text-xs font-medium text-muted-foreground", sameSender && "sr-only")}>
+                      {author === "ai" ? "AI" : author === "staff" ? message.staff?.name ?? "Staff" : guestName}
                     </span>
                     <ChatBubbleMessage
                       // What the guest and replies said is content, not explanation (sentence budget).
@@ -593,6 +607,7 @@ export function AdminSessionDetail({
               void onSendReply();
             }}
           >
+            {answering ? <p data-testid="who-is-answering" className="mb-2 text-xs font-medium text-muted-foreground">{answering}</p> : null}
             {aiAssist?.(true)}
             {session.channel === "sms" ? (
               <SmsComposerBar session={session} draft={replyDraft} onDraftChange={onReplyDraftChange} config={smsGuard.config} />

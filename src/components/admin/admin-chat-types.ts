@@ -12,6 +12,8 @@ export type AdminMessage = {
   source?: "admin" | "staff_native";
   content: string;
   timestamp: number;
+  /** Who sent a desk reply. A reply from the channel's own app has no name. */
+  staff?: { name: string; mine: boolean };
   /** The booking message of ours a guest's WhatsApp line came after. */
   about?: Pick<MessageAbout, "message" | "at" | "asked"> & {
     booking: { name: string | null; checkIn: string; checkOut: string } | { name: string; start: number } | null;

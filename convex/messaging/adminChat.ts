@@ -886,6 +886,28 @@ export const settleGuestMessage = adminMutation({
 	}
 });
 
+/** Send records read to name a transcript page's replies; older ones than these just say "Staff". */
+const SENDER_ATTEMPTS = 100;
+
+/**
+ * Who wrote each desk reply on this page. No message carries it: a reply's send record finished at the
+ * message's own time, so replies sent before this was shown are named too.
+ */
+async function replySenders(ctx: QueryCtx, sessionId: Id<'conversations'>, page: Doc<'messages'>[], reader: string) {
+	const senders = new Map<Id<'messages'>, { name: string; mine: boolean }>();
+	const replies = page.filter(message => message.source === 'admin');
+	if (!replies.length) return senders;
+	const attempts = await ctx.db.query('adminReplyAttempts').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).order('desc').take(SENDER_ATTEMPTS);
+	const sentAt = new Map(attempts.filter(attempt => attempt.status === 'sent').map(attempt => [attempt.completedAt, attempt.adminEmail]));
+	const emails = [...new Set(replies.flatMap(message => sentAt.get(message.timestamp) ?? []))];
+	const names = new Map(await Promise.all(emails.map(async email => [email, (await findStaffGrantByEmail(ctx, email))?.displayName ?? email.split('@')[0]] as const)));
+	for (const message of replies) {
+		const email = sentAt.get(message.timestamp);
+		if (email) senders.set(message._id, { name: names.get(email)!, mine: email.toLowerCase() === reader.toLowerCase() });
+	}
+	return senders;
+}
+
 export const listTranscriptMessages = adminQuery({
 	args: {
 		sessionId: v.id('conversations'),
@@ -901,8 +923,10 @@ export const listTranscriptMessages = adminQuery({
 			.withIndex('by_session', (q) => q.eq('sessionId', args.sessionId))
 			.order('desc')
 			.paginate(args.paginationOpts);
+		const senders = await replySenders(ctx, args.sessionId, found.page, ctx.admin.email);
 		return { ...found, page: await Promise.all(found.page.map(async ({ about, ...message }) => ({
-			...message, about: about && { message: about.message, at: about.at, asked: about.asked, booking: await aboutBooking(ctx, about) },
+			...message, staff: senders.get(message._id),
+			about: about && { message: about.message, at: about.at, asked: about.asked, booking: await aboutBooking(ctx, about) },
 		}))) };
 	}
 });

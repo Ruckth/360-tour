@@ -57,6 +57,7 @@ import {
   relativeTime,
   truncate,
   visitorLabel,
+  latestColleagueReply,
 } from "@/components/admin/admin-chat-format";
 import type {
   AdminMessage,
@@ -287,7 +288,12 @@ export function ChatsView() {
     { initialNumItems: 10 },
   ) as TranscriptPaginationResult;
   const sessionDetail = useLatestDefined(liveSessionDetail, selectedSessionId ?? "none");
-  const reply = useAdminReplyComposer(selectedSessionId, sessionDetail?.session.latestGuestMessageId);
+  const transcriptMessages = useMemo(
+    () => chronologicalTranscriptMessages(transcriptPagination.results),
+    [transcriptPagination.results],
+  );
+  const reply = useAdminReplyComposer(selectedSessionId, sessionDetail?.session.latestGuestMessageId,
+    { newestAt: transcriptMessages.at(-1)?.timestamp, colleagueReply: latestColleagueReply(transcriptMessages) });
   const unqualifiedDeepLink =
     Boolean(selectedSessionId) &&
     incomingSessionId === selectedSessionId &&
@@ -313,10 +319,6 @@ export function ChatsView() {
       session: selectedSessionId,
     });
   }, [incomingSessionId, unqualifiedDeepLink, sessionDetail, searchParams, selectedSessionId, updateChatParams, isCurrentQuery]);
-  const transcriptMessages = useMemo(
-    () => chronologicalTranscriptMessages(transcriptPagination.results),
-    [transcriptPagination.results],
-  );
   const loadingSessions = !invalidMessageDateRange && firstPage === undefined;
   const loadingTranscript =
     Boolean(selectedSessionId) &&
