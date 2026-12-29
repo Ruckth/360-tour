@@ -8,7 +8,7 @@ import messages from "../../messages/en.json";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { NewBookingDialog } from "@/components/admin/NewBookingDialog";
 import ChatBooking from "@/components/admin/ChatBooking";
-import { todayGroups, TodayStrip } from "@/components/admin/TodayStrip";
+import { todayBookingArgs, todayGroups, TodayStrip } from "@/components/admin/TodayStrip";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
 
@@ -437,12 +437,15 @@ it("groups recorded and missing attendance independently of payments at today's 
     { ...base, guestName: "Early", checkIn: "2026-11-23", checkOut: "2026-11-24", stayStatus: "checked_in", villaDue: 200 },
     { ...base, guestName: "Departed", checkIn: "2026-11-19", checkOut: today, stayStatus: "checked_out", villaDue: 200 },
     { ...base, guestName: "Legacy", checkIn: "2026-11-19", checkOut: "2026-11-23" },
+    { ...base, guestName: "Missed", checkIn: "2026-11-17", checkOut: "2026-11-18", stillComingOn: "2026-11-18" },
   ], today);
   expect(groups.arriving.map((row) => row.guestName)).toEqual(["Arrival"]);
   expect(groups.leaving.map((row) => row.guestName)).toEqual(["Departed", "Due", "Overdue"]);
   expect(groups.inHouse.map((row) => row.guestName)).toEqual(["Due", "Early", "Overdue"]);
   // Nobody checked this guest in and their first night is over: somebody has to say what happened.
-  expect(groups.notArrived.map((row) => row.guestName)).toEqual(["Legacy"]);
+  expect(groups.notArrived.map((row) => row.guestName)).toEqual(["Legacy", "Missed"]);
+  // It stays there until somebody answers, also after the stay itself is over: the list reads a week back.
+  expect(todayBookingArgs(today)).toMatchObject({ from: "2026-11-14", to: "2026-11-22" });
   // Villa paid, spa not: still a balance due.
   const spaOnly = todayGroups([{ ...base, guestName: "Spa", paymentStatus: "paid", spaDue: 1200 }, { ...base, guestName: "Paid" }], today);
   expect(spaOnly.balanceDue.map((row) => row.guestName)).toEqual(["Spa"]);

@@ -41,7 +41,7 @@ const GROUPS: { key: TodayGroup; label: string }[] = [
 export function todayGroups(bookings: readonly AdminBooking[], today: string): Record<TodayGroup, AdminBooking[]> {
   const live = bookings.filter((b) => b.status !== "cancelled").sort((a, b) => a.guestName.localeCompare(b.guestName));
   // Said to be still coming today: they arrive today. Otherwise somebody has to decide.
-  const late = live.filter((b) => didNotArrive(b, today) && b.checkOut >= today);
+  const late = live.filter((b) => didNotArrive(b, today));
   const notArrived = late.filter((b) => b.stillComingOn !== today);
   const arriving = live.filter((b) => (!b.stayStatus && b.checkIn === today) || (b.stillComingOn === today && late.includes(b)));
   const leaving = live.filter((b) => b.checkOut === today || (b.stayStatus === "checked_in" && b.checkOut < today));
@@ -50,8 +50,9 @@ export function todayGroups(bookings: readonly AdminBooking[], today: string): R
   return { notArrived, arriving, leaving, inHouse, balanceDue };
 }
 
+/** A week back, so a guest who never came stays listed until somebody says what happened, also after their last night. */
 export function todayBookingArgs(today: string) {
-  return { from: addDaysIso(today, -1), to: addDaysIso(today, 1), bookingsOnly: true, includeRecordedStays: true };
+  return { from: addDaysIso(today, -7), to: addDaysIso(today, 1), bookingsOnly: true, includeRecordedStays: true };
 }
 
 /** Arriving · Leaving · In house · Balance due, and Did not arrive when there is anyone. A tile lists its guests; a guest opens their stay's actions. */
@@ -121,7 +122,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
                   <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
                   <TierBadge tier={profiles.get(booking._id)!.tier} />
                 </span> : null}
-                {open === "balanceDue" ? <StayPayment booking={booking} /> : open === "notArrived" ? <NotArrived booking={booking} /> : null}
+                {open === "balanceDue" ? <StayPayment booking={booking} /> : open === "notArrived" ? <NotArrived booking={booking} today={today} /> : null}
               </>}
             />
           ))}
@@ -134,7 +135,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
 const LazyCancelStayDialog = lazySheet(() => import("./BookingCorrectionDialogs").then((module) => module.CancelStayDialog));
 
 /** A guest who should have been here yesterday: on the way after all, or a no-show. Nothing is charged by itself. */
-function NotArrived({ booking }: { booking: AdminBooking }) {
+function NotArrived({ booking, today }: { booking: AdminBooking; today: string }) {
   const stillComing = useMutation(api.bookings.commands.updateBooking.stillComing);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -154,7 +155,7 @@ function NotArrived({ booking }: { booking: AdminBooking }) {
   return (
     <div className="grid gap-1">
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button>
+        {booking.checkOut >= today ? <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button> : null}
         <Button size="sm" variant="outline" className="min-h-11" disabled={busy || asking} onClick={() => setAsking(true)}>Cancel as no-show</Button>
       </div>
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}

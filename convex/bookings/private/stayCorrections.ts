@@ -4,7 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { activeSourceLink, orderLineLinks, receiptWaysBack } from '../../pos/model';
-import { dropSourceRow, keepStayRefund, markOrderValueStale } from '../../pos/model';
+import { keepStayRefund, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
 import { didNotArrive } from '../../shared/stayCancel';
@@ -236,7 +236,6 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 		rangeCancelRefundTarget: input.fullRangeRefund,
 		...(input.policyException ? { cancellationException: { reason: input.policyException, by: input.actor, at: Date.now() } } : {})
 	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify, ...(input.noShow ? { noShow: true } : {}) } });
-	await dropSourceRow(ctx, { bookingId: booking._id }, input.actor, input.noShow ? 'the guest did not arrive' : 'cancelled');
 	if (notify) await queueCancellationEmail(ctx, booking);
 	await releaseBookingDates(ctx, booking);
 	return await recordStayRefunds(ctx, updated, input.refunds ?? [], input.actor);

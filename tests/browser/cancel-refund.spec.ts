@@ -100,6 +100,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await expect(dialog).toContainText("Paid with 1 session of Thai 5");
       await dialog.getByRole("radio", { name: "Give the session back" }).click();
       await expect(dialog).toContainText("3 left → 4 left");
+      await expect(dialog).toContainText("One more step: Return items opens next and gives the session back.");
       await fits(page, dialog);
       await shot(page, "cancel-massage-session");
     });

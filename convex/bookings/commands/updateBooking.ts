@@ -73,6 +73,7 @@ export const stillComing = adminMutation({
 		await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, {});
 		const today = resortTodayIso();
 		if (!didNotArrive(booking, today)) refuse('refused', 'Only for a guest who should have arrived on an earlier day and is not checked in.');
+		if (booking.checkOut < today) refuse('refused', 'This stay is already over, so the guest can’t still be coming.');
 		await writeBooking(ctx, booking, { stillComingOn: today }, { actor: ctx.admin.email, kind: 'still_coming' });
 	}
 });

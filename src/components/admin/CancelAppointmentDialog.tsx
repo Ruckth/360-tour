@@ -66,8 +66,8 @@ export function CancelAppointmentDialog({
       title={`Cancel ${serviceName} for ${appointmentGuestLabel(original)}?`}
       description={`${staffDate(original.start, { weekday: true })}, ${timeRange(original.start, original.end)}. ${staffName}'s time is free again.`}
       rows={[]}
-      footnote={<p>{refunding ? refund.stripe ? "Refund online payments in Stripe first. This only records it. " : "Give the money back yourself. This only records it. " : ""}The guest isn&apos;t told automatically.</p>}
-      confirmLabel={refunding ? `Cancel & record refund ${formatMoney(refund.total, currency)}` : back ? session ? "Cancel & give the session back" : "Cancel & open Return items" : "Cancel appointment"}
+      footnote={<p>{refunding ? refund.stripe ? "Refund online payments in Stripe first. This only records it. " : "Give the money back yourself. This only records it. " : back ? `One more step: Return items opens next and gives ${session ? "the session back" : "back what was paid"}. ` : ""}The guest isn&apos;t told automatically.</p>}
+      confirmLabel={refunding ? `Cancel & record refund ${formatMoney(refund.total, currency)}` : back ? "Cancel & open Return items" : "Cancel appointment"}
       keepLabel="Keep appointment"
       destructive
       confirmDisabled={!attempt && (!data || (refunding && (!reason.trim() || !refund.ready)))}

@@ -178,7 +178,7 @@ describe("Today home (D01)", () => {
       from: resortMidnight(tomorrow), to: resortMidnight(addDaysIso(tomorrow, 1)), appointmentsOnly: true,
     }]);
     expect(mocks.calls).toContainEqual(["bookings/admin:listForAdmin", {
-      from: today, to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
+      from: addDaysIso(tomorrow, -7), to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
     }]);
   });
 
@@ -251,6 +251,14 @@ describe("Today home (D01)", () => {
     expect(pressed.map((button) => button.textContent)).toEqual(["Still coming", "Cancel as no-show"]);
     await act(async () => (pressed[0] as HTMLElement).click());
     expect(mocks.stillComing).toHaveBeenCalledWith({ bookingId: "d", expectedRevision: 4 });
+
+    // Once the stay is over nobody can still be coming: only the no-show is left to say.
+    mocks.late = [{ ...missed, checkIn: addDaysIso(today, -4), checkOut: addDaysIso(today, -2) }];
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(strip()));
+    expect(tiles()[0]).toBe("Did not arrive1");
+    expect([...host.querySelectorAll("#today-list button")].map((button) => button.textContent).filter((text) => /Still coming|Cancel as no-show/.test(text ?? ""))).toEqual(["Cancel as no-show"]);
 
     // Said to be coming today: they are expected with today's arrivals.
     mocks.late = [{ ...missed, stillComingOn: today }];

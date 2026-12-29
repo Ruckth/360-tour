@@ -6,7 +6,7 @@ import { bookingRevision, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney'
 import { checkoutBalance, type Booking } from '../../shared/stayMoney';
 import { syncAffiliateCredit, syncCouponRedemption } from '../../marketing/model';
 import { applyGuestEligibility } from './guestLinks';
-import { markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
+import { dropSourceRow, markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { appendRecordHistory } from '../../audit/model';
 
 /** Fields kept in the booking history. Secrets (access token, checkout URLs) never are. */
@@ -89,6 +89,10 @@ export async function writeBooking(ctx: MutationCtx, booking: Booking, patch: Bo
 	if (updated.customerId && (valueChanged || attendeeChanged)) await schedulePointsSource(ctx, `stay:${updated._id}`);
 	// A status change (cancel, reopen) also changes how the stay counts for the payers of its receipts.
 	if ('status' in patch && patch.status !== booking.status) await markBookingPayersStale(ctx, booking._id);
+	// However it was cancelled, a stay that will not happen leaves the unpaid bill it is on.
+	if (updated.status === 'cancelled' && booking.status !== 'cancelled') {
+		await dropSourceRow(ctx, { bookingId: booking._id }, entry.actor, updated.noShow ? 'the guest did not arrive' : entry.kind === 'pending_expired' ? 'the hold ran out' : 'cancelled');
+	}
 	// A status change that changes whether the stay can carry an automatic customer link (cancel,
 	// hold expiry, reopen) updates it; confirm and payment recovery don't touch it (guestLinks.ts).
 	if ('status' in patch && patch.status !== booking.status) {

@@ -77,7 +77,8 @@ it("gives the session back on its receipt once the visit is cancelled", async ()
   mocks.finance = finance({ session });
   await show();
   await click("Give the session back"); expect(text()).toContain("3 left → 4 left");
-  await click("Cancel & give the session back");
+  expect(text()).toContain("One more step: Return items opens next and gives the session back.");
+  await click("Cancel & open Return items");
   expect(mocks.cancel).toHaveBeenCalledOnce(); expect(mocks.cancel.mock.calls[0][0]).not.toHaveProperty("refunds");
   expect(mocks.returning.mock.calls[0][0]).toMatchObject({ orderId: "o9", appointmentId: "a1" });
   expect(onClose).not.toHaveBeenCalled();
@@ -86,7 +87,7 @@ it("gives the session back on its receipt once the visit is cancelled", async ()
 it("sends a receipt with a package on it to Return items, and only staff with checkout", async () => {
   mocks.finance = finance({ ...paid, orders: [{ ...splitBill, returnItems: true }] });
   await show();
-  await click("Return items"); await click("Cancel & open Return items");
+  await click("Return items"); expect(text()).toContain("One more step: Return items opens next and gives back what was paid."); await click("Cancel & open Return items");
   expect(mocks.returning.mock.calls[0][0]).toMatchObject({ orderId: "o1" });
 });
 

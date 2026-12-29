@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { notifyAppointment } from './notifications/model';
 import { NOON, TODAY, visitWorld } from './testing/customerVisit.test-support';
@@ -76,6 +76,24 @@ describe('an unpaid bill with a visit that will not happen', () => {
     const orderId = await s.bill({ bookingId });
     await s.owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: await s.revision(bookingId), reason: 'Guest cancelled', notifyGuest: false });
     expect((await s.order(orderId)).lines.map(line => line.name)).toEqual(['Water']);
+  });
+
+  it.each([['its hold ran out', 'Stay · Villa: the hold ran out'], ['the guest cancelled it in the chat', 'Stay · Villa: cancelled']] as const)('loses a stay when %s', async (how, note) => {
+    const s = await setup();
+    const bookingId = await s.stay({}, ['2026-11-12', '2026-11-14']);
+    const orderId = await s.bill({ bookingId });
+    const sessionId = await s.t.run(async ctx => {
+      const chatSessionId = await ctx.db.insert('conversations', { channel: 'web', visitorId: 'web:guest', createdAt: NOON });
+      await ctx.db.patch(bookingId, { status: 'pending', chatSessionId, createdAt: NOON - 2 * 86_400_000, unpaidHoldExpiresAt: NOON - 1 });
+      await ctx.db.patch(chatSessionId, { pendingCancellation: { bookingId, createdAt: NOON - 1000 } });
+      return chatSessionId;
+    });
+    if (note.endsWith('cancelled')) await s.t.mutation(internal.bookings.bookings.cancelChatBooking, { sessionId, reference: 'VISIT', turnStartedAt: NOON });
+    else await s.t.mutation(internal.bookings.maintenance.expirePending, {});
+    expect((await s.get(bookingId)).status).toBe('cancelled');
+    const after = await s.order(orderId);
+    expect(after.lines.map(line => line.name)).toEqual(['Water']);
+    expect(after.audit[0]).toMatchObject({ kind: 'source_removed', note });
   });
 });
 
@@ -365,6 +383,8 @@ describe('a guest expected later than booked', () => {
     const s = await setup();
     const stay = await s.stay({}, [TODAY, '2026-11-14']);
     await expect(s.owner.mutation(stillComing, { bookingId: stay, expectedRevision: await s.revision(stay) })).rejects.toThrow('should have arrived on an earlier day');
+    const over = await s.stay({}, ['2026-11-07', '2026-11-09']);
+    await expect(s.owner.mutation(stillComing, { bookingId: over, expectedRevision: await s.revision(over) })).rejects.toThrow('already over');
   });
 });
 
