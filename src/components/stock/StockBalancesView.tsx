@@ -55,7 +55,7 @@ import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
-import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, LowStockOrderSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -171,6 +171,7 @@ export function StockBalancesView() {
   // Undoing it would take stock below zero: staff correct it by hand.
   const [correctingId, setCorrectingId] = useState<Id<"stockMovements"> | null>(null);
   const [requestRows, setRequestRows] = useState<BalanceRow[] | null>(null);
+  const [orderRows, setOrderRows] = useState<BalanceRow[] | null>(null);
   // A saved request isn't on order yet, so this visit remembers what it asked for, by branch and item.
   const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
   const [receivePrefillItems, setReceivePrefillItems] = useState<BalanceRow[] | null>(null);
@@ -457,6 +458,8 @@ export function StockBalancesView() {
   const moreLow = status !== "Exhausted" || unasked.length > requestAll.length;
   const nothingLeft = askedCount > 0 && requestAll.length === 0;
   const covered = view === LOW_STOCK_VIEW ? results.length - shortRows.length : 0;
+  const orderAll = shortRows.slice(0, STOCK_MAX_LINES);
+  const moreToOrder = status !== "Exhausted" || shortRows.length > orderAll.length;
 
   function countedMessage({ lines }: CountPosted, rows: readonly BalanceRow[]) {
     const [line] = lines;
@@ -625,8 +628,14 @@ export function StockBalancesView() {
                 {t(status === "Exhausted" ? "countAll" : "countThese", { count: countAllSize })}
               </Button>
             ) : null}
+            {access.directOrder && orderAll.length > 0 && !filled.looking ? (
+              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(LowStockOrderSheet)} onClick={() => setOrderRows(orderAll)}>
+                <ShoppingCart aria-hidden className="size-4" />
+                {t(moreToOrder ? "orderThese" : "orderLow", { count: orderAll.length })}
+              </Button>
+            ) : null}
             {requests && requestAll.length > 0 && !filled.looking ? (
-              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
+              <Button type="button" size="sm" variant={access.directOrder ? "outline" : "default"} className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
                 <ShoppingCart aria-hidden className="size-4" />
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
               </Button>
@@ -837,6 +846,7 @@ export function StockBalancesView() {
                       onOpenOpening={() => openBatch("opening", [row], "Single item")}
                       onOpenCount={() => openBatch("count", [row], "Single item")}
                       canTransfer={branches.length > 1}
+                      lowView={view === LOW_STOCK_VIEW}
                       onOpenAdjust={(direction) => setAdjustTarget({ row, direction })}
                       onOpenReorder={() => setReorderTarget(row)}
                       onOpenMovements={() => setMovementsTarget(row)}
@@ -893,6 +903,10 @@ export function StockBalancesView() {
             router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`, { onlyWhileOn: STOCK_BALANCES_PATH });
           }}
         />
+      ) : null}
+
+      {orderRows ? (
+        <LowStockOrderSheet branchId={branch.id} items={orderRows} canAddSupplier={access.buyer} returnTo={currentBalancesHref} onClose={() => setOrderRows(null)} />
       ) : null}
 
       {batchSession?.kind === "count" ? (

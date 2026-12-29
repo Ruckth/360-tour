@@ -2302,7 +2302,8 @@
           "value": "Reçu au coût de la réception, reste attendu au prix du jour.",
           "valueMore": "Une correction retire la valeur au coût de sa réception. Un retour au fournisseur ne change pas la valeur reçue.",
           "valueAbout": "À propos de la valeur de la commande",
-          "priceTbc": "Prix à confirmer"
+          "priceTbc": "Prix à confirmer",
+          "tbcAll": "Les {count} : prix à confirmer"
         },
         "receipt": {
           "correctOrReturn": "Corriger la quantité : erreur de saisie (de nouveau attendue). Retour : renvoyé."
@@ -2441,7 +2442,10 @@
           "request": "En demander plus",
           "activity": "Activité",
           "order": "Créer une commande",
-          "bins": "Emplacements"
+          "bins": "Emplacements",
+          "reorderAt": "Recommander à {quantity}",
+          "orderNow": "Commander",
+          "requestNow": "Demander"
         },
         "movements": {
           "title": "En stock · {quantity}",
@@ -2566,7 +2570,23 @@
           "reorderSet": "Point de commande de {item} fixé à {quantity}",
           "reorderCleared": "Point de commande de {item} retiré",
           "requestNext": "Demander {count} de plus",
-          "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}"
+          "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}",
+          "orderLow": "{count, plural, one {Commander # article bas} other {Commander # articles bas}}",
+          "orderThese": "{count, plural, one {Commander cet article bas} other {Commander ces # articles bas}}"
+        },
+        "lowOrder": {
+          "title": "Commander les articles bas",
+          "description": "Enregistre un brouillon de commande par fournisseur. Rien n’est envoyé.",
+          "loading": "Recherche des fournisseurs…",
+          "noSupplier": "{count, plural, one {# article sans fournisseur connu} other {# articles sans fournisseur connu}}",
+          "leftOut": "Ignorés tant que vous ne choisissez pas de fournisseur.",
+          "alreadyDrafted": "Déjà dans un brouillon de commande",
+          "saved": "{count, plural, one {# brouillon enregistré. Rien n’a été envoyé.} other {# brouillons enregistrés. Rien n’a été envoyé.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# article} other {# articles}}",
+          "close": "Fermer",
+          "saving": "Enregistrement des brouillons",
+          "save": "{count, plural, one {Enregistrer # brouillon} other {Enregistrer # brouillons}}",
+          "failed": "Le brouillon n’a pas pu être enregistré."
         }
       },
       "scan": {

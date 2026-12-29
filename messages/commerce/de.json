@@ -2302,7 +2302,8 @@
           "value": "Erhaltenes zum Einstandspreis des Wareneingangs, offene Einheiten zum heutigen Preis.",
           "valueMore": "Eine Korrektur zieht den Wert zum Einstandspreis ihres Wareneingangs ab. Eine Rückgabe an den Lieferanten ändert den erhaltenen Wert nicht.",
           "valueAbout": "Über den Bestellwert",
-          "priceTbc": "Preis wird noch bestätigt"
+          "priceTbc": "Preis wird noch bestätigt",
+          "tbcAll": "Alle {count}: Preis wird noch bestätigt"
         },
         "receipt": {
           "correctOrReturn": "Menge korrigieren: Buchungsfehler (wird wieder offen). Rückgabe: zurückgeschickt."
@@ -2441,7 +2442,10 @@
           "request": "Mehr anfordern",
           "activity": "Aktivität",
           "order": "Bestellung anlegen",
-          "bins": "Lagerplätze"
+          "bins": "Lagerplätze",
+          "reorderAt": "Nachbestellen bei {quantity}",
+          "orderNow": "Bestellen",
+          "requestNow": "Anfordern"
         },
         "movements": {
           "title": "Auf Lager · {quantity}",
@@ -2566,7 +2570,23 @@
           "reorderSet": "Meldebestand für {item} auf {quantity} gesetzt",
           "reorderCleared": "Meldebestand für {item} entfernt",
           "requestNext": "{count} weitere anfordern",
-          "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
+          "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}",
+          "orderLow": "{count, plural, one {# knappen Artikel bestellen} other {# knappe Artikel bestellen}}",
+          "orderThese": "{count, plural, one {Diesen knappen Artikel bestellen} other {Diese # knappen Artikel bestellen}}"
+        },
+        "lowOrder": {
+          "title": "Knappe Artikel bestellen",
+          "description": "Speichert je Lieferant einen Bestellentwurf. Nichts wird gesendet.",
+          "loading": "Lieferanten werden gesucht…",
+          "noSupplier": "{count, plural, one {# Artikel ohne hinterlegten Lieferanten} other {# Artikel ohne hinterlegten Lieferanten}}",
+          "leftOut": "Ohne Lieferantenwahl bleiben sie außen vor.",
+          "alreadyDrafted": "Bereits in einem Bestellentwurf",
+          "saved": "{count, plural, one {# Entwurf gespeichert. Nichts wurde gesendet.} other {# Entwürfe gespeichert. Nichts wurde gesendet.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# Artikel} other {# Artikel}}",
+          "close": "Schließen",
+          "saving": "Entwürfe werden gespeichert",
+          "save": "{count, plural, one {# Entwurf speichern} other {# Entwürfe speichern}}",
+          "failed": "Der Entwurf konnte nicht gespeichert werden."
         }
       },
       "scan": {

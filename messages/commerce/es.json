@@ -2302,7 +2302,8 @@
           "value": "Lo recibido al coste de su recepción, lo pendiente al precio de hoy.",
           "valueMore": "Una corrección resta valor al coste de su recepción. Una devolución al proveedor no cambia el valor recibido.",
           "valueAbout": "Sobre el valor del pedido",
-          "priceTbc": "Precio por confirmar"
+          "priceTbc": "Precio por confirmar",
+          "tbcAll": "Los {count}: precio por confirmar"
         },
         "receipt": {
           "correctOrReturn": "Corregir cantidad: error al registrar (vuelve a quedar pendiente). Devolución: se envió de vuelta."
@@ -2441,7 +2442,10 @@
           "request": "Pedir más",
           "activity": "Actividad",
           "order": "Crear pedido",
-          "bins": "Ubicaciones"
+          "bins": "Ubicaciones",
+          "reorderAt": "Reponer en {quantity}",
+          "orderNow": "Pedir",
+          "requestNow": "Solicitar"
         },
         "movements": {
           "title": "Disponible · {quantity}",
@@ -2566,7 +2570,23 @@
           "reorderSet": "Punto de pedido de {item} fijado en {quantity}",
           "reorderCleared": "Punto de pedido de {item} quitado",
           "requestNext": "Solicitar {count} más",
-          "requestedAll": "{count, plural, one {# artículo solicitado. No queda nada que solicitar aquí.} other {# artículos solicitados. No queda nada que solicitar aquí.}}"
+          "requestedAll": "{count, plural, one {# artículo solicitado. No queda nada que solicitar aquí.} other {# artículos solicitados. No queda nada que solicitar aquí.}}",
+          "orderLow": "{count, plural, one {Pedir # artículo bajo} other {Pedir # artículos bajos}}",
+          "orderThese": "{count, plural, one {Pedir este artículo bajo} other {Pedir estos # artículos bajos}}"
+        },
+        "lowOrder": {
+          "title": "Pedir artículos bajos",
+          "description": "Guarda un borrador de pedido por proveedor. No se envía nada.",
+          "loading": "Buscando proveedores…",
+          "noSupplier": "{count, plural, one {# artículo sin proveedor registrado} other {# artículos sin proveedor registrado}}",
+          "leftOut": "Se omiten si no eliges un proveedor.",
+          "alreadyDrafted": "Ya en un borrador de pedido",
+          "saved": "{count, plural, one {# borrador guardado. No se ha enviado nada.} other {# borradores guardados. No se ha enviado nada.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# artículo} other {# artículos}}",
+          "close": "Cerrar",
+          "saving": "Guardando borradores",
+          "save": "{count, plural, one {Guardar # borrador} other {Guardar # borradores}}",
+          "failed": "No se pudo guardar el borrador."
         }
       },
       "scan": {

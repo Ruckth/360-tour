@@ -5,7 +5,7 @@
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { purchasePack } from '../shared/commerce/stock';
-import { acceptHeldExtra, readExtraPlan, readLastPurchases } from './private/purchasingShortcuts';
+import { acceptHeldExtra, readDraftedItems, readExtraPlan, readLastPurchases } from './private/purchasingShortcuts';
 import { purchasingResult } from './purchasingTables';
 import { lotReceipt } from './stockExpansionTables';
 
@@ -23,6 +23,14 @@ export const lastPurchases = staffQuery({
     supplier: v.union(v.object({ ...supplier, leadTimeDays: v.optional(v.number()) }), v.null()),
   })),
   handler: (ctx, args) => readLastPurchases(ctx, ctx.staff, args),
+});
+
+/** Items already on a draft or unapproved order at the branch, so they aren't ordered twice. */
+export const draftedItems = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches') },
+  returns: v.array(v.object({ variantId: v.id('productVariants'), orderId: v.id('purchaseOrders'), reference: v.string() })),
+  handler: (ctx, args) => readDraftedItems(ctx, ctx.staff, args),
 });
 
 /**

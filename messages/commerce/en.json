@@ -2302,7 +2302,8 @@
           "value": "Received at receipt cost, open units at today’s price.",
           "valueMore": "A correction takes off value at its receipt’s cost. A supplier return leaves the received value as it is.",
           "valueAbout": "About the order value",
-          "priceTbc": "Price to be confirmed"
+          "priceTbc": "Price to be confirmed",
+          "tbcAll": "All {count}: price to be confirmed"
         },
         "receipt": {
           "correctOrReturn": "Correct qty: posting error (reopens due). Return: sent back."
@@ -2441,7 +2442,10 @@
           "request": "Request more",
           "activity": "Activity",
           "order": "Create order",
-          "bins": "Bins"
+          "bins": "Bins",
+          "reorderAt": "Reorder at {quantity}",
+          "orderNow": "Order",
+          "requestNow": "Request"
         },
         "movements": {
           "title": "On hand · {quantity}",
@@ -2566,7 +2570,23 @@
           "reorderSet": "Reorder point for {item} set to {quantity}",
           "reorderCleared": "Reorder point for {item} cleared",
           "requestNext": "{count, plural, one {Request # more} other {Request # more}}",
-          "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}"
+          "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}",
+          "orderLow": "{count, plural, one {Order # low item} other {Order # low items}}",
+          "orderThese": "{count, plural, one {Order this low item} other {Order these # low items}}"
+        },
+        "lowOrder": {
+          "title": "Order low items",
+          "description": "Saves one draft order for each supplier. Nothing is sent.",
+          "loading": "Finding suppliers…",
+          "noSupplier": "{count, plural, one {# item with no supplier on record} other {# items with no supplier on record}}",
+          "leftOut": "Left out unless you choose a supplier.",
+          "alreadyDrafted": "Already on a draft order",
+          "saved": "{count, plural, one {Saved # draft. Nothing has been sent.} other {Saved # drafts. Nothing has been sent.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# item} other {# items}}",
+          "close": "Close",
+          "saving": "Saving drafts",
+          "save": "{count, plural, one {Save # draft} other {Save # drafts}}",
+          "failed": "The draft could not be saved."
         }
       },
       "scan": {

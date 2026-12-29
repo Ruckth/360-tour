@@ -2302,7 +2302,8 @@
           "value": "Ricevuto al costo del ricevimento, unità attese al prezzo di oggi.",
           "valueMore": "Una correzione toglie valore al costo del suo ricevimento. Un reso al fornitore non cambia il valore ricevuto.",
           "valueAbout": "Informazioni sul valore dell'ordine",
-          "priceTbc": "Prezzo da confermare"
+          "priceTbc": "Prezzo da confermare",
+          "tbcAll": "Tutti e {count}: prezzo da confermare"
         },
         "receipt": {
           "correctOrReturn": "Correggi quantità: errore di registrazione (torna attesa). Reso: rispedito."
@@ -2441,7 +2442,10 @@
           "request": "Richiedi altro",
           "activity": "Attività",
           "order": "Crea ordine",
-          "bins": "Ubicazioni"
+          "bins": "Ubicazioni",
+          "reorderAt": "Riordina a {quantity}",
+          "orderNow": "Ordina",
+          "requestNow": "Richiedi"
         },
         "movements": {
           "title": "Disponibili · {quantity}",
@@ -2566,7 +2570,23 @@
           "reorderSet": "Punto di riordino di {item} impostato a {quantity}",
           "reorderCleared": "Punto di riordino di {item} tolto",
           "requestNext": "Richiedi altri {count}",
-          "requestedAll": "{count, plural, one {# articolo richiesto. Qui non resta nulla da richiedere.} other {# articoli richiesti. Qui non resta nulla da richiedere.}}"
+          "requestedAll": "{count, plural, one {# articolo richiesto. Qui non resta nulla da richiedere.} other {# articoli richiesti. Qui non resta nulla da richiedere.}}",
+          "orderLow": "{count, plural, one {Ordina # articolo in esaurimento} other {Ordina # articoli in esaurimento}}",
+          "orderThese": "{count, plural, one {Ordina questo articolo in esaurimento} other {Ordina questi # articoli in esaurimento}}"
+        },
+        "lowOrder": {
+          "title": "Ordina gli articoli in esaurimento",
+          "description": "Salva una bozza d’ordine per fornitore. Non viene inviato nulla.",
+          "loading": "Ricerca dei fornitori…",
+          "noSupplier": "{count, plural, one {# articolo senza fornitore registrato} other {# articoli senza fornitore registrato}}",
+          "leftOut": "Esclusi se non scegli un fornitore.",
+          "alreadyDrafted": "Già in una bozza d’ordine",
+          "saved": "{count, plural, one {# bozza salvata. Non è stato inviato nulla.} other {# bozze salvate. Non è stato inviato nulla.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# articolo} other {# articoli}}",
+          "close": "Chiudi",
+          "saving": "Salvataggio delle bozze",
+          "save": "{count, plural, one {Salva # bozza} other {Salva # bozze}}",
+          "failed": "Impossibile salvare la bozza."
         }
       },
       "scan": {

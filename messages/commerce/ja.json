@@ -2302,7 +2302,8 @@
           "value": "入荷済みは入荷時の原価、未納分は現在の価格で計算します。",
           "valueMore": "訂正すると、その入荷の原価で金額を差し引きます。仕入先への返品では、入荷済みの金額は変わりません。",
           "valueAbout": "発注金額について",
-          "priceTbc": "価格は後で確定"
+          "priceTbc": "価格は後で確定",
+          "tbcAll": "{count}件すべて価格未定"
         },
         "receipt": {
           "correctOrReturn": "数量の訂正: 記録ミス（未納に戻ります）。返品: 現物を送り返した場合。"
@@ -2441,7 +2442,10 @@
           "request": "追加を依頼",
           "activity": "履歴",
           "order": "発注書を作成",
-          "bins": "保管場所"
+          "bins": "保管場所",
+          "reorderAt": "発注点 {quantity}",
+          "orderNow": "発注",
+          "requestNow": "依頼"
         },
         "movements": {
           "title": "在庫 · {quantity}",
@@ -2566,7 +2570,23 @@
           "reorderSet": "{item} の発注点を {quantity} にしました",
           "reorderCleared": "{item} の発注点を消しました",
           "requestNext": "残り{count}件を依頼",
-          "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。"
+          "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。",
+          "orderLow": "{count, plural, other {在庫の少ない#件を発注}}",
+          "orderThese": "{count, plural, other {表示中の少ない#件を発注}}"
+        },
+        "lowOrder": {
+          "title": "少ない品目を発注",
+          "description": "仕入先ごとに下書きを1件保存します。何も送信されません。",
+          "loading": "仕入先を確認中…",
+          "noSupplier": "{count, plural, other {仕入先の記録がない品目 #件}}",
+          "leftOut": "仕入先を選ばない場合は含まれません。",
+          "alreadyDrafted": "下書きの発注に含まれています",
+          "saved": "{count, plural, other {下書きを#件保存しました。何も送信していません。}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, other {#品目}}",
+          "close": "閉じる",
+          "saving": "下書きを保存中",
+          "save": "{count, plural, other {下書きを#件保存}}",
+          "failed": "下書きを保存できませんでした。"
         }
       },
       "scan": {

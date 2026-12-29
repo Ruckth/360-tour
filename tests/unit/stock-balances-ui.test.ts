@@ -1660,6 +1660,59 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       expect(mockNav.push).not.toHaveBeenCalled();
     });
 
+    describe("ordering from Low stock", () => {
+      const low = (id: string, onHand: number) => makeRow({ variantId: id as Id<"productVariants">, productName: `Low ${id}`, onHand, reorderPoint: 10 });
+      const buttons = () => [...document.querySelectorAll("button")];
+      const press = (text: string) => act(async () => buttons().find((b) => b.textContent === text)!.click());
+
+      it("shows the reorder point and an Order button on the row, with writing off in the menu", async () => {
+        await load("view=low-stock", { lead: true, buyer: true, directOrder: true }, [low("a", 2)]);
+        const row = document.querySelector("tbody tr")!;
+        expect(row.textContent).toContain("Reorder at 10");
+        expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toContain("Order");
+        expect([...row.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Write off");
+      });
+
+      it("offers a request where this person can't order, and neither to someone who can do neither", async () => {
+        await load("view=low-stock", { requester: true }, [low("a", 2)]);
+        expect([...document.querySelectorAll("tbody button")].map((b) => b.textContent)).toContain("Request");
+        await load("view=low-stock", { lead: true }, [low("a", 2)]);
+        expect([...document.querySelectorAll("tbody button")].map((b) => b.textContent)).not.toContain("Request");
+        expect(document.body.textContent).not.toContain("Order 1 low item");
+      });
+
+      it("saves one draft for each supplier at the suggested quantity and issues nothing", async () => {
+        await load("view=low-stock", { buyer: true, directOrder: true }, [low("a", 2), low("b", 7), low("c", 1), low("d", 4)]);
+        const page = mockConvex.query.getMockImplementation()!;
+        const answers: Record<string, unknown> = {
+          [getFunctionName(api.commerce.purchasingShortcuts.lastPurchases)]: [
+            { variantId: "a", price: null, supplier: { id: "sup_1", name: "Island Supply" } },
+            { variantId: "b", price: null, supplier: { id: "sup_2", name: "Blue Coast" } },
+            { variantId: "c", price: null, supplier: null },
+            { variantId: "d", price: null, supplier: { id: "sup_1", name: "Island Supply" } },
+          ],
+          [getFunctionName(api.commerce.purchasingShortcuts.draftedItems)]: [{ variantId: "d", orderId: "po_old", reference: "PO-OLD" }],
+        };
+        mockConvex.query.mockImplementation((name, args) => answers[name] ?? page(name, args));
+        const save = getMutationSpy(api.commerce.purchasing.saveOrder).mockReset();
+        save.mockResolvedValueOnce({ id: "po_1", reference: "PO-1" }).mockResolvedValueOnce({ id: "po_2", reference: "PO-2" });
+        const issue = getMutationSpy(api.commerce.purchasing.issuePurchaseOrder).mockReset();
+
+        await press("Order 4 low items");
+        expect(dialog()).toContain("1 item with no supplier on record");
+        expect(dialog()).toContain("Already on a draft order");
+        expect(dialog()).toContain("PO-OLD");
+        await press("Save 2 drafts");
+
+        expect(save.mock.calls.map(([args]) => [args.supplierId, args.lines])).toEqual([
+          ["sup_1", [{ variantId: "a", quantity: 9, pack: undefined }]],
+          ["sup_2", [{ variantId: "b", quantity: 4, pack: undefined }]],
+        ]);
+        expect(issue).not.toHaveBeenCalled();
+        expect(dialog()).toContain("Saved 2 drafts. Nothing has been sent.");
+      });
+    });
+
     it("leaves out of the next Request all exactly what was saved, not what was removed in the editor", async () => {
       const low = (i: number) => makeRow({ variantId: `low_${i}` as Id<"productVariants">, productName: `Low ${i}`, onHand: 1, reorderPoint: 10 });
       await load("view=low-stock", { requester: true }, [low(0), low(1), low(2)]);

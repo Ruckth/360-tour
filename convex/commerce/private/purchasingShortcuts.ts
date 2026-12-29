@@ -65,6 +65,28 @@ export async function readLastPurchases(ctx: QueryCtx, staff: StaffActor, args: 
   return Promise.all(args.variantIds.map(async variantId => ({ variantId, ...await lastPurchase(ctx, args.branchId, variantId) })));
 }
 
+// ---------- Items already on a draft ----------
+
+/** The draft orders looked at, newest first: more than a branch keeps unsent. */
+const DRAFTS_CHECKED = 40;
+
+/**
+ * Items on an order that is still a draft or waiting for approval, with its reference. A draft doesn't count as On
+ * order, so ordering low items again would otherwise buy them twice.
+ */
+export async function readDraftedItems(ctx: QueryCtx, staff: StaffActor, { branchId }: { branchId: Id<'branches'> }) {
+  await purchasingAccess(ctx, staff, branchId, 'buyer');
+  const drafts = await stockRead(ctx, () => ctx.db.query('purchaseOrders').withIndex('by_branchId_and_phase_and_updatedAt', q =>
+    q.eq('branchId', branchId).eq('phase', 'draft')).order('desc').take(DRAFTS_CHECKED));
+  const items = new Map<Id<'productVariants'>, { variantId: Id<'productVariants'>; orderId: Id<'purchaseOrders'>; reference: string }>();
+  for (const order of drafts) {
+    for (const line of await readOrderLines(ctx, order._id)) {
+      if (!items.has(line.variantId)) items.set(line.variantId, { variantId: line.variantId, orderId: order._id, reference: order.reference });
+    }
+  }
+  return [...items.values()];
+}
+
 // ---------- Held goods beyond the order ----------
 
 /**

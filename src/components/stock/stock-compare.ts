@@ -39,8 +39,8 @@ export function transferOrigins(row: Pick<CompareRow, "cells">, destinationId: I
     .sort((a, b) => b.spare - a.spare || a.name.localeCompare(b.name));
 }
 
-/** A starting quantity for the transfer: what the destination lacks against its reorder point (after what is incoming), at least 1, at most the origin's spare. */
+/** A starting quantity for the transfer: what takes the destination above its reorder point (after what is incoming), at least 1, at most the origin's spare. */
 export function suggestedTransferQuantity(destination: Pick<CompareCell, "onHand" | "onOrder" | "inTransit" | "reorderPoint">, spare: number) {
-  const lack = destination.reorderPoint === undefined ? 1 : destination.reorderPoint - destination.onHand - cellIncoming(destination);
+  const lack = destination.reorderPoint === undefined ? 1 : destination.reorderPoint + 1 - destination.onHand - cellIncoming(destination);
   return Math.max(1, Math.min(spare, lack));
 }

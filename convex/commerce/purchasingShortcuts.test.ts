@@ -238,6 +238,17 @@ it('forgets the price and supplier of a delivery that was corrected away in full
   expect(await last()).toMatchObject({ supplier: { id: supplierId }, price: { unitCost: 45_000, supplierName: 'Andaman Hats' } });
 });
 
+it('names the items already on a draft, to buyers only, so they are not ordered twice', async () => {
+  const { as, branchId, hat, cap, order } = await setup();
+  const drafted = (by: Person = 'buyer') => as(by).query(quick.draftedItems, { branchId });
+  await order([{ quantity: 2, unitCost: 100 }]);
+  await expect(drafted()).resolves.toEqual([]);
+  const orderId = await order([{ variantId: cap, quantity: 2 }], { issue: false });
+  await expect(drafted()).resolves.toEqual([{ variantId: cap, orderId, reference: expect.any(String) }]);
+  expect((await drafted()).some(row => row.variantId === hat)).toBe(false);
+  expect(await code(drafted('receiver'))).toBe('STOCK_FORBIDDEN');
+});
+
 it('gives last prices to buyers only, 50 items at a time', async () => {
   const { as, branchId, hat } = await setup();
   for (const person of ['receiver', 'approver', 'lead'] as const) {

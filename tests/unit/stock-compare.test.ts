@@ -69,9 +69,9 @@ describe("request a transfer from a cell", () => {
     expect(transferOrigins(row, id("hills"), branches.map((entry) => ({ ...entry, canSendFrom: false })))).toEqual([]);
   });
 
-  it("starts at what the destination lacks, within the origin's spare", () => {
-    expect(suggestedTransferQuantity({ onHand: 1, onOrder: 0, inTransit: 0, reorderPoint: 6 }, 20)).toBe(5);
-    expect(suggestedTransferQuantity({ onHand: 1, onOrder: 2, inTransit: 1, reorderPoint: 6 }, 20)).toBe(2);
+  it("starts at what takes the destination above its reorder point, within the origin's spare", () => {
+    expect(suggestedTransferQuantity({ onHand: 1, onOrder: 0, inTransit: 0, reorderPoint: 6 }, 20)).toBe(6);
+    expect(suggestedTransferQuantity({ onHand: 1, onOrder: 2, inTransit: 1, reorderPoint: 6 }, 20)).toBe(3);
     expect(suggestedTransferQuantity({ onHand: 1, onOrder: 0, inTransit: 0, reorderPoint: 6 }, 3)).toBe(3);
     expect(suggestedTransferQuantity({ onHand: 9, onOrder: 0, inTransit: 0, reorderPoint: 6 }, 3)).toBe(1);
     expect(suggestedTransferQuantity({ onHand: 0, onOrder: 0, inTransit: 0 }, 8)).toBe(1);
