@@ -38,6 +38,8 @@ registerFixtureFunctions({
   queries: {
     "settings/settings:publicProfile": () => ({ ...settings, guestPolicy: guestPolicyFrom(settings) }),
     "catalog/properties:getOtaComparison": () => null,
+    // The tour opens and stays on its loading screen: what is inside it is not this page's to show.
+    "catalog/properties:getTourRooms": () => new Promise(() => {}),
   },
 });
 

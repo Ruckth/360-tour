@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   profileError: false,
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
   push: vi.fn(),
+  back: vi.fn(),
   stays: [] as unknown[],
   suggestions: [] as unknown[],
   review: undefined as unknown,
@@ -125,6 +126,7 @@ vi.mock("convex/react", () => ({
   useConvex: () => ({}),
 }));
 vi.mock("@/platform/navigation", () => ({
+  goBack: state.back,
   useRouter: () => ({ push: state.push, replace: state.push }),
   usePathname: () => "/admin/customers",
   useSearchParams: () => new URLSearchParams(),
@@ -787,7 +789,8 @@ describe("Customer quick view", () => {
   });
 
   it("closes with Back when this tab pushed the panel, and replaces when it came from a refresh or a link", async () => {
-    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    const { back } = state;
+    back.mockClear();
     await render();
     click(link("Nicha Sutham")!);
     expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
@@ -804,7 +807,6 @@ describe("Customer quick view", () => {
     await pressEscape();
     expect(back).not.toHaveBeenCalled();
     expect(state.push).toHaveBeenCalledWith("/admin/customers", { scroll: false });
-    back.mockRestore();
   });
 
   it("names the panel after the customer and starts focus on Close", async () => {
