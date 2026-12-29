@@ -13,7 +13,8 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { SelectField } from "@/components/ui/select-field";
 import { Toast, useToast } from "@/components/ui/toast";
 import { errorText } from "@/shared/format/errors";
-import { goBack, usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
+import { closeAddressPanel } from "@/platform/address-panel";
+import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { wantsPackages } from "../page/visit-links";
@@ -100,7 +101,6 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
     window.setTimeout(() => element?.focus(), 0);
   };
   // ?doc=: the paper beside the list. Opening adds a step to history, so Back closes it.
-  const opened = useRef(false);
   const href = (doc: string | null): AppHref => {
     const next = new URLSearchParams(params.toString());
     if (doc) next.set("doc", doc);
@@ -116,7 +116,7 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
     const timer = window.setTimeout(() => element.focus(), 0);
     return () => window.clearTimeout(timer);
   }, [openDoc]);
-  const open = (paper: Pick<Paper, "ref">) => { if (document.activeElement instanceof HTMLElement && !shown) opener.current = document.activeElement; opened.current = true; router.push(href(docParam(paper.ref)), { scroll: false }); };
+  const open = (paper: Pick<Paper, "ref">) => { if (document.activeElement instanceof HTMLElement && !shown) opener.current = document.activeElement; router.push(href(docParam(paper.ref)), { scroll: false }); };
   // A row with a paper opens it; one without opens what is in it.
   const [selected, setSelected] = useState<string | null>(null);
   const openEntry = (entry: Entry) => {
@@ -127,11 +127,7 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
   const sheet = entries.find((entry) => entry.key === selected);
   const shownKey = shown ? JSON.stringify(shown) : null;
   const beside = shownKey ? entries.find((entry) => entryPapers(entry, byRow).some((paper) => JSON.stringify(paper.ref) === shownKey)) : undefined;
-  const close = () => {
-    if (opened.current) goBack();
-    else router.replace(href(null), { scroll: false });
-    opened.current = false;
-  };
+  const close = () => closeAddressPanel(router, href(null));
 
   const details: DetailsProps = {
     customerId, all: papers.papers, papers: byRow, mayRefund, onOpen: open, onRefund: refund, payerless, toPay: inToPay, busy, onTake: (target) => void take(target),

@@ -3,7 +3,7 @@ import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { commerceIntl } from "../support/commerce-intl";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 
@@ -23,7 +23,6 @@ const state = vi.hoisted(() => ({
   profileError: false,
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
   push: vi.fn(),
-  back: vi.fn(),
   stays: [] as unknown[],
   suggestions: [] as unknown[],
   review: undefined as unknown,
@@ -126,7 +125,6 @@ vi.mock("convex/react", () => ({
   useConvex: () => ({}),
 }));
 vi.mock("@/platform/navigation", () => ({
-  goBack: state.back,
   useRouter: () => ({ push: state.push, replace: state.push }),
   usePathname: () => "/admin/customers",
   useSearchParams: () => new URLSearchParams(),
@@ -788,21 +786,24 @@ describe("Customer quick view", () => {
     expect(document.activeElement).toBe(link("Nicha Sutham"));
   });
 
-  it("closes with Back when this tab pushed the panel, and replaces when it came from a refresh or a link", async () => {
-    const { back } = state;
-    back.mockClear();
+  it("closes with Back when the panel was opened over the list, also after a refresh, and replaces when it came from elsewhere", async () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    onTestFinished(() => { back.mockRestore(); window.history.replaceState(null, "", "/"); });
     await render();
     click(link("Nicha Sutham")!);
     expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
     state.push.mockClear();
+    // What the browser keeps of that push (panel-history.ts).
+    window.history.replaceState({ __openedOver: "/admin/customers" }, "", "/admin/customers?qv=cust_1");
     await render("cust_1");
     await panelShown();
     await pressEscape();
     expect(back).toHaveBeenCalledTimes(1);
     expect(state.push).not.toHaveBeenCalled();
-    // After Back the URL has no ?qv=; a panel opened from a link has no entry of ours to go back over.
+    // A panel opened from another page has no entry of the list to go back over.
     await render();
     back.mockClear();
+    window.history.replaceState(null, "", "/admin/customers?qv=cust_2");
     await render("cust_2");
     await pressEscape();
     expect(back).not.toHaveBeenCalled();

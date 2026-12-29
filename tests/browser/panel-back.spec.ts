@@ -6,14 +6,14 @@ import en from "../../messages/en.json" with { type: "json" };
  * history. After every case the way out is counted: each Back leads to the page before, none is dead.
  */
 const FIXTURE = "/tests/browser/panel-back.html";
-type AppWindow = Window & { app: { router: { navigate: (to: { href: string }) => Promise<void>; state: { location: { href: string } } } }; paid: string[] };
+type AppWindow = Window & { app: { router: { navigate: (to: { href: string }) => Promise<void>; state: { location: { href: string } } } }; paid: string[]; show: (panel: string | null) => void };
 
 test.use({ viewport: { width: 390, height: 844 } });
 
 /** History: Start, Hotel, then `path`. */
 async function open(page: Page, path = "/desk") {
   // The app's own addresses serve the fixture, so refresh and opening a link are the browser's own.
-  await page.route(/\/(start|hotel|desk|menu|experiences)(\?.*)?$/, async (route) => route.fulfill({ response: await route.fetch({ url: new URL(FIXTURE, route.request().url()).href }) }));
+  await page.route(/\/(start|hotel|desk|menu|slow|experiences)(\?.*)?$/, async (route) => route.fulfill({ response: await route.fetch({ url: new URL(FIXTURE, route.request().url()).href }) }));
   await page.goto("/start");
   await expect(heading(page)).toHaveText("Start");
   for (const href of ["/hotel", path]) await page.evaluate((to) => (window as unknown as AppWindow).app.router.navigate({ href: to }), href);
@@ -85,7 +85,7 @@ for (const browserKeys of [true, false]) {
     });
 
     for (const [how, close] of [
-      ["×", (page: Page) => page.getByRole("button", { name: "Close" }).click()],
+      ["×", (page: Page) => page.getByRole("button", { name: "Close", exact: true }).click()],
       ["Escape", (page: Page) => page.keyboard.press("Escape")],
       ["a press outside", (page: Page) => page.mouse.click(5, 300)],
     ] as const) {
@@ -195,6 +195,47 @@ for (const browserKeys of [true, false]) {
         await at(page, "/desk");
       });
     }
+
+    for (const how of ["Back", "Escape", "×", "× twice", "Escape after a refresh"]) {
+      test(`a link on the page to a panel in the address: ${how} leaves no dead Back`, async ({ page }) => {
+        await open(page);
+        await page.getByRole("link", { name: "Compare link" }).click();
+        await expect(panel(page, "Compare")).toBeVisible();
+        if (how.endsWith("refresh")) await page.reload();
+        await at(page, "/desk?compare=1");
+        await expect(panel(page, "Compare")).toBeVisible();
+        if (how === "Back") await back(page);
+        else if (how.startsWith("Escape")) await page.keyboard.press("Escape");
+        else await panel(page, "Compare").getByRole("button", { name: "Close", exact: true }).evaluate((button: HTMLElement, times) => { for (let i = 0; i < times; i++) button.click(); }, how === "×" ? 1 : 2);
+        await expect(panel(page, "Compare")).toBeHidden();
+        await at(page, "/desk");
+        await noDeadStep(page);
+      });
+    }
+
+    test("a link on the page with a one-time flag that opens a panel: Back closes it, and leaves no dead Back", async ({ page }) => {
+      await open(page);
+      await page.getByRole("link", { name: "New link" }).click();
+      await expect(panel(page, "Stay")).toBeVisible();
+      await at(page, "/desk");
+      await expect(panel(page, "Stay")).toBeVisible();
+      await back(page);
+      await expect(panel(page, "Stay")).toBeHidden();
+      await at(page, "/desk");
+      await noDeadStep(page);
+    });
+
+    test("a save closes a panel in the address without a question, and leaves no dead Back", async ({ page }) => {
+      await open(page);
+      await page.getByRole("link", { name: "Edit link" }).click();
+      await page.getByRole("textbox", { name: "Name" }).fill("Anna");
+      await page.waitForTimeout(150);
+      await press(page, "Save");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(question(page)).toHaveCount(0);
+      await at(page, "/desk");
+      await noDeadStep(page);
+    });
 
     test("a page opened directly on a panel: Back closes the panel, then leaves", async ({ page }) => {
       await open(page, "/desk?compare=1");
@@ -384,4 +425,152 @@ test("the router never hears a panel open or close: nothing loads again", async 
   }
   await page.waitForTimeout(300);
   expect(await loads.jsonValue()).toEqual([]);
+});
+
+test("a browser that won't go back never freezes the tab: the next page is written where it is", async ({ page }) => {
+  await open(page);
+  await press(page, "Open stay");
+  await press(page, "Take payment");
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { history.go = () => undefined; });
+  await press(page, "Close both");
+  // Three tries of a second each.
+  await page.waitForTimeout(3500);
+  for (const [href, title] of [["/hotel", "Hotel"], ["/start", "Start"]] as const) {
+    // Not awaited: a frozen tab would never answer.
+    await page.evaluate((to) => { setTimeout(() => void (window as unknown as AppWindow).app.router.navigate({ href: to })); }, href);
+    await expect(heading(page)).toHaveText(title, { timeout: 5000 });
+    await at(page, href);
+  }
+});
+
+test("twenty panels opened and closed add one entry", async ({ page }) => {
+  await open(page);
+  const before = await page.evaluate(() => history.length);
+  for (let i = 0; i < 20; i++) {
+    await press(page, "Open stay");
+    await expect(panel(page, "Stay")).toBeVisible();
+    await page.waitForTimeout(30);
+    await page.keyboard.press("Escape");
+    await expect(panel(page, "Stay")).toBeHidden();
+  }
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
+  await noDeadStep(page);
+});
+
+test("three panels deep: Back closes them one by one", async ({ page }) => {
+  await open(page);
+  await press(page, "Open stay");
+  await press(page, "Take payment");
+  await press(page, "Take");
+  await expect(question(page, "Take ฿100?")).toBeVisible();
+  await back(page);
+  await expect(question(page, "Take ฿100?")).toBeHidden();
+  await expect(panel(page, "Payment")).toBeVisible();
+  await back(page);
+  await expect(panel(page, "Payment")).toBeHidden();
+  await expect(panel(page, "Stay")).toBeVisible();
+  await back(page);
+  await noDeadStep(page);
+});
+
+for (const name of ["Close and leave", "Leave and close"]) {
+  test(`${name}: closing a panel doesn't cancel the other site that is loading`, async ({ page }) => {
+    await page.route("**/elsewhere", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.fulfill({ contentType: "text/html", body: "<h1>Elsewhere</h1>" });
+    });
+    await open(page);
+    await press(page, "Open stay");
+    await page.waitForTimeout(150);
+    await page.getByRole("button", { name, exact: true }).click({ noWaitAfter: true });
+    await expect(page.getByRole("heading", { name: "Elsewhere" })).toBeVisible();
+    await page.goBack();
+    await expect(heading(page)).toHaveText("Desk");
+    await page.waitForTimeout(400);
+    await noDeadStep(page);
+  });
+}
+
+test("a slow page asked for from a panel: Back while it loads returns to the panel, the next one closes it", async ({ page }) => {
+  await open(page);
+  await press(page, "Open stay");
+  await page.waitForTimeout(150);
+  await page.getByRole("link", { name: "Slow page from stay" }).click();
+  await back(page);
+  // Longer than it takes to load.
+  await page.waitForTimeout(900);
+  await at(page, "/desk");
+  await expect(panel(page, "Stay")).toBeVisible();
+  await back(page);
+  await expect(panel(page, "Stay")).toBeHidden();
+  await at(page, "/desk");
+  await noDeadStep(page);
+});
+
+test("a panel opened while a page loads leaves nothing behind", async ({ page }) => {
+  await open(page);
+  await page.getByRole("link", { name: "Slow page", exact: true }).click();
+  await press(page, "Open stay");
+  await expect(heading(page)).toHaveText("Slow");
+  await at(page, "/slow");
+  await back(page);
+  await at(page, "/desk");
+  await noDeadStep(page);
+});
+
+test("an anchor in a panel: Back closes the panel, then goes back over the anchor", async ({ page }) => {
+  await open(page);
+  await press(page, "Open stay");
+  await page.waitForTimeout(150);
+  await page.getByRole("link", { name: "Further down" }).click();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#below");
+  await expect(panel(page, "Stay")).toBeVisible();
+  await back(page);
+  await expect(panel(page, "Stay")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#below");
+  await back(page);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  await noDeadStep(page);
+});
+
+test("data that closes a panel, and one opened by a shortcut while the page is scrolled", async ({ page }) => {
+  await open(page);
+  const show = (name: string | null) => page.evaluate((next) => (window as unknown as AppWindow).show(next), name);
+  await page.evaluate(() => scrollTo({ top: 900, behavior: "instant" }));
+  const scroll = await page.evaluate(() => scrollY);
+  await show("stay");
+  await expect(panel(page, "Stay")).toBeVisible();
+  await back(page);
+  await expect(panel(page, "Stay")).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toBe(scroll);
+  await show("stay");
+  await expect(panel(page, "Stay")).toBeVisible();
+  await page.waitForTimeout(150);
+  await show(null);
+  await noDeadStep(page);
+});
+
+test("Back in the middle of a panel's opening closes it", async ({ page }) => {
+  await open(page);
+  await press(page, "Open stay");
+  await page.evaluate(() => History.prototype.go.call(history, -1));
+  await expect(panel(page, "Stay")).toBeHidden();
+  await at(page, "/desk");
+  await noDeadStep(page);
+});
+
+test("a link in a panel, then Back, Forward and a panel there", async ({ page }) => {
+  await open(page);
+  await press(page, "Open stay");
+  await page.waitForTimeout(150);
+  await page.getByRole("link", { name: "Hotel", exact: true }).click();
+  await at(page, "/hotel");
+  await back(page);
+  await at(page, "/desk");
+  await press(page, "Open stay");
+  await back(page);
+  await expect(panel(page, "Stay")).toBeHidden();
+  await noDeadStep(page);
 });

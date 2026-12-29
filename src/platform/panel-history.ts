@@ -37,9 +37,13 @@ type Host<Entry> = {
 /** Kept in `history.state`: which page entry this belongs to, and how many steps above it (0: the entry itself). */
 const MARK = "__panelStep";
 type Mark = { page: string; depth: number };
+/** Kept in `history.state` of an entry pushed on the page it shows: the address it was opened over (see `address-panel.ts`). */
+const OVER = "__openedOver";
 /** How long a move may take before it counts as lost, and how many lost ones in a row before giving up. */
 const LOST_MS = 1000;
 const MAX_LOST = 3;
+/** How long another document may take to load before a step no longer needed is gone back over after all. */
+const LEAVING_MS = 10_000;
 
 let host: Host<unknown> | null = null;
 /** Open panels, in the order they opened, with the path of the page each belongs to. */
@@ -54,14 +58,20 @@ let ahead = 0;
 /** What the page's URL write made on a step should have made of the entries below: done on reaching them. */
 let stale: { state: unknown; href: string } | null = null;
 /** The move on its way: to a step, or away from the page (`goBack`). */
-let move: { to: number | "away"; timer: ReturnType<typeof setTimeout> } | null = null;
+let move: { to: number | "away"; unasked?: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
 let lost = 0;
+/** A `goBack` is waiting or on its way: pressed twice, Close still goes back once. */
+let goingBack = false;
+/** Until when another document is taken to be loading: a move would cancel that (Chromium). */
+let leavingUntil = 0;
 /** Page writes and `goBack`s that wait until the browser is where they can be made. */
 let waiting: (() => void)[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 const mark = () => (window.history.state as { [MARK]?: Mark } | null)?.[MARK];
 const depth = () => mark()?.depth ?? 0;
+/** The address this entry was opened over, when it was pushed on the page it shows. */
+export const openedOver = () => (window.history.state as { [OVER]?: string } | null)?.[OVER];
 const pagePath = () => window.location.pathname.replace(/(.)\/+$/, "$1");
 const marked = (state: unknown, value: Mark) => ({ ...(state as object | null), [MARK]: value });
 function unmarked(state: unknown) {
@@ -107,7 +117,9 @@ function reconcile() {
   while (waiting.length && !move) waiting.shift()!();
   if (move) return;
   const want = open().length;
-  if (at > want) go(want);
+  const leaving = leavingUntil - Date.now();
+  if (at > want && leaving > 0) timer = setTimeout(reconcile, leaving);
+  else if (at > want) go(want);
   else if (ahead > at && want > at) go(Math.min(want, ahead));
   else while (at < want) addStep(host);
 }
@@ -124,24 +136,29 @@ function addStep({ write, entry }: Host<unknown>) {
   write("pushState", marked(window.history.state, { page: here.page, depth: at }));
 }
 
-function go(to: number | "away") {
+/** False when it makes no move: the browser is there, or has refused too often. */
+function go(to: number | "away", unasked?: boolean) {
   const delta = to === "away" ? -1 - depth() : to - depth();
-  if (!delta || lost >= MAX_LOST) return;
+  if (!delta || lost >= MAX_LOST) return false;
   move = {
     to,
+    unasked,
     timer: setTimeout(() => {
       // The entry is gone, or the browser refused to move.
       move = null;
+      goingBack = false;
       lost++;
       at = ahead = depth();
       schedule();
     }, LOST_MS),
   };
   window.history.go(delta);
+  return true;
 }
 
 function landed() {
   if (move) clearTimeout(move.timer);
+  if (move?.to === "away") goingBack = false;
   move = null;
   lost = 0;
 }
@@ -159,13 +176,17 @@ export function openPanel(panel: Panel) {
 }
 
 /**
- * `history.back()` for page code: over the page's own entry, from whatever step the browser is on. For a panel
- * that lives in the address and was opened with a push, whose Close goes back over that entry.
+ * `history.back()` for page code: over the page's own entry, from whatever step the browser is on. `unasked`: the
+ * page has asked about unsaved work already. A panel in the address closes with `closeAddressPanel` instead.
  */
-export function goBack() {
+export function goBack({ unasked }: { unasked?: boolean } = {}) {
   if (!host) return window.history.back();
-  if (!move && !waiting.length && !host.held()) return go("away");
-  waiting.push(() => go("away"));
+  if (goingBack) return;
+  goingBack = true;
+  lost = 0;
+  const back = () => { goingBack = go("away", unasked); };
+  if (!move && !waiting.length && !host.held()) return back();
+  waiting.push(back);
   schedule();
 }
 
@@ -180,22 +201,28 @@ export function writePage(method: Method, state: unknown, url: string | URL | nu
 function writeNow(method: Method, state: unknown, url: string | URL | null | undefined, write: HistoryWrite, quiet: boolean) {
   const here = mark();
   if (method === "replaceState") {
-    // An entry keeps its mark, and a step the router's own position too.
-    const next = here?.depth ? state ?? unmarked(window.history.state) : state;
+    // An entry keeps its mark and what it was opened over, and a step the router's own position too.
+    const over = openedOver();
+    const kept = here?.depth ? state ?? unmarked(window.history.state) : state;
+    const next = kept && over !== undefined ? { ...kept, [OVER]: over } : kept;
     write(method, here && next ? marked(next, here) : next, url);
     if (!here?.depth) return arriveWith(ahead);
     path = pagePath();
     stale = { state: next, href: window.location.href };
     return;
   }
+  const target = new URL(url ?? "", window.location.href);
+  const pushed = target.pathname === window.location.pathname
+    ? { ...(unmarked(state) as object | null), [OVER]: window.location.pathname + window.location.search } : unmarked(state);
   if (here?.depth) {
     // Usually one step, which the new page simply takes. Else from the page's own entry, which also drops the steps.
-    if (host && quiet && here.depth === 1 && ahead === 1 && !stale) host.write("replaceState", unmarked(state), url);
-    else {
+    if (host && quiet && here.depth === 1 && ahead === 1 && !stale) host.write("replaceState", pushed, url);
+    else if (go(0)) {
       waiting.unshift(() => writeNow(method, state, url, write, quiet));
-      return go(0);
-    }
-  } else write(method, unmarked(state), url);
+      return;
+    // The browser won't go back to the page's entry (see `MAX_LOST`): the write is made where it is.
+    } else write(method, pushed, url);
+  } else write(method, pushed, url);
   arrive();
   schedule();
 }
@@ -224,12 +251,16 @@ export const panelsResume = schedule;
 /** Whether a move of this module's is on its way, which the leave guard leaves alone. */
 export const panelMoving = () => move !== null;
 
-/** Hears every Back/Forward first. True for one between a page and its steps, which nothing else may hear. */
-export function panelPop(): boolean {
+/**
+ * Hears every Back/Forward first. True for one between a page and its steps, which nothing else may hear; "unasked"
+ * for a `goBack` the leave guard has nothing to ask about.
+ */
+export function panelPop(): boolean | "unasked" {
   if (!host) return false;
   if (move?.to === "away") {
+    const { unasked } = move;
     landed();
-    return false;
+    return unasked ? "unasked" : false;
   }
   const here = mark();
   const from = at;
@@ -274,6 +305,12 @@ export function installPanelHistory<Entry>(next: Host<Entry>) {
   move = null;
   waiting = [];
   lost = 0;
+  goingBack = false;
+  if (!host) {
+    window.addEventListener("beforeunload", () => { leavingUntil = Date.now() + LEAVING_MS; });
+    // Back from the other document, on the page as it was left.
+    window.addEventListener("pageshow", () => { leavingUntil = 0; schedule(); });
+  }
   host = next as Host<unknown>;
   arrive();
   // A refresh, or a return from another site, with a panel open: the page starts on its step.

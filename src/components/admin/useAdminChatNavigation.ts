@@ -1,5 +1,6 @@
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef } from "react";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { goBack, useNavigationStayed, usePageSearchParams, useRouter } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { FILTER_DEFAULTS, type FilterParam } from "./admin-chat-filters";
@@ -76,7 +77,9 @@ export function useAdminChatNavigation(compact: boolean) {
     const query = new URLSearchParams(current);
     query.delete("session");
     if (queueHistory.current !== query.toString()) {
-      selectSession(null);
+      // Opened by a link, or before a refresh.
+      navigationQueryRef.current = query.toString();
+      closeAddressPanel(router, withSearch("/admin/chats", query), { onlyWhileOn: "/admin/chats" });
       return;
     }
     // Going back pops whatever entry is newest: a sidebar navigation the router already took must not be undone.

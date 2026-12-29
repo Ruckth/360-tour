@@ -2,6 +2,7 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
@@ -266,7 +267,7 @@ function StaffCalendar() {
     remaining.delete("staff");
     const query = remaining.toString();
     // The sheet asked before closing (or had nothing to lose).
-    router.replace(query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { scroll: false, ignoreBlocker: true });
+    closeAddressPanel(router, query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { ignoreBlocker: true });
   }
 
   const appointments = useMemo(

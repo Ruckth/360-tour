@@ -1,6 +1,6 @@
 // Back closes the top panel: the real sheet, dialog and confirm question on the real TanStack router, guarded
 // browser history and leave guard, under StrictMode. The staff pages are made up; the app's own need a backend.
-import { StrictMode, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider, useRouterState } from "@tanstack/react-router";
 import { ExperiencesView } from "@/components/experiences/ExperiencesView";
@@ -11,9 +11,10 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@
 import { Sidebar, SidebarContent, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { DISCARD_CHANGES, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import type { Href } from "@/platform/href";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 // The real module, by path: "@/platform/navigation" is the fixtures' mock.
-import { createGuardedHistory, goBack, pageSettled, useNavigationBlocker, usePageSearchParams, useRouter } from "../../src/platform/navigation";
+import { createGuardedHistory, pageSettled, useNavigationBlocker, usePageSearchParams, useRouter } from "../../src/platform/navigation";
 import en from "../../messages/en.json";
 import "@/app.css";
 
@@ -49,14 +50,17 @@ function Desk() {
   const [shown, setShown] = useState<Shown>(null);
   const [inner, setInner] = useState(false);
   const close = () => setShown(null);
-  // A panel in the address, as Compare, the customer quick view and a paper: Close goes back over the push that opened it.
-  const [pushed, setPushed] = useState(false);
+  // A panel in the address, as a booking, Compare, the customer quick view and a paper.
   const compare = params.get("compare");
-  const closeCompare = () => {
-    if (pushed) goBack();
-    else router.replace(href("/desk"), { scroll: false });
-    setPushed(false);
-  };
+  const closeCompare = () => closeAddressPanel(router, href("/desk"));
+  // A one-time flag in the address, as "New campaign" and "Receive": it opens a panel and is dropped at once.
+  const flagged = params.get("new") === "1";
+  if (flagged && shown !== "stay") setShown("stay");
+  useEffect(() => {
+    if (flagged) closeAddressPanel(router, href("/desk"));
+  }, [flagged, router]);
+  // What the page around the panels does: new data closes one, a shortcut opens one.
+  useEffect(() => { Object.assign(window, { show: setShown }); }, []);
   return (
     <main className="grid gap-3 p-6">
       <h1>Desk</h1>
@@ -64,7 +68,11 @@ function Desk() {
       <Button onClick={() => setShown("form")}>Open form</Button>
       <Button onClick={() => setShown("saving")}>Open saving</Button>
       <Button onClick={() => setShown("optOut")}>Open own Back</Button>
-      <Button onClick={() => { setPushed(true); router.push(href("/desk?compare=1"), { scroll: false }); }}>Compare</Button>
+      <Button onClick={() => router.push(href("/desk?compare=1"), { scroll: false })}>Compare</Button>
+      <Link to={"/desk?compare=1" as string}>Compare link</Link>
+      <Link to={"/desk?new=1" as string}>New link</Link>
+      <Link to={"/desk?edit=1" as string}>Edit link</Link>
+      <Link to={"/slow" as string}>Slow page</Link>
       <Button onClick={() => void confirm({ title: "Refund the guest?", confirmLabel: "Refund", destructive: true }).then((yes) => paid.push(yes ? "refunded" : "kept"))}>Refund</Button>
       <Dialog>
         <DialogTrigger asChild><Button>Details</Button></DialogTrigger>
@@ -72,6 +80,7 @@ function Desk() {
       </Dialog>
       <div style={{ height: 1500 }} />
       <Button onClick={() => setShown("stay")}>Open stay below</Button>
+      <div id="below" />
 
       <Sheet open={shown === "stay"} onOpenChange={(open) => { if (!open) close(); }}>
         <SheetContent>
@@ -84,11 +93,16 @@ function Desk() {
           <Button onClick={() => router.replace(href("/desk?tab=spa"), { scroll: false })}>Spa tab</Button>
           <Button onClick={() => router.push(href("/desk?tab=money"), { scroll: false })}>Money tab</Button>
           <Link to={"/hotel" as string}>Hotel</Link>
+          <Link to={"/slow" as string}>Slow page from stay</Link>
+          <a href="#below">Further down</a>
+          <Button onClick={() => { close(); window.location.assign("/elsewhere"); }}>Close and leave</Button>
+          <Button onClick={() => { window.location.assign("/elsewhere"); setTimeout(close, 50); }}>Leave and close</Button>
           <Dialog open={inner} onOpenChange={setInner}>
             <DialogContent>
               <DialogTitle>Payment</DialogTitle>
               <DialogDescription>Over the stay.</DialogDescription>
               <Button onClick={() => { setInner(false); close(); }}>Close both</Button>
+              <Button onClick={() => void confirm({ title: "Take ฿100?", confirmLabel: "Take" })}>Take</Button>
               <Link to={"/hotel" as string}>Hotel from payment</Link>
             </DialogContent>
           </Dialog>
@@ -111,7 +125,24 @@ function Desk() {
           <DialogContent><DialogTitle>Compare</DialogTitle><DialogDescription>In the address.</DialogDescription></DialogContent>
         </Dialog>
       ) : null}
+      {params.get("edit") ? <Edit onSaved={() => closeAddressPanel(router, href("/desk"), { ignoreBlocker: true })} /> : null}
     </main>
+  );
+}
+
+/** Its page asks before any move while it has typed work; the save closes it with that work still on screen. */
+function Edit({ onSaved }: { onSaved: () => void }) {
+  const [text, setText] = useState("");
+  const confirm = useConfirm();
+  useNavigationBlocker(text !== "", { blocks: () => true, ask: (signal) => confirm({ ...DISCARD_CHANGES, signal }) });
+  return (
+    <Dialog open onOpenChange={() => undefined}>
+      <DialogContent>
+        <DialogTitle>Edit</DialogTitle><DialogDescription>In the address.</DialogDescription>
+        <input aria-label="Name" className="border" value={text} onChange={(event) => setText(event.target.value)} />
+        <Button onClick={onSaved}>Save</Button>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -154,6 +185,7 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: "/start", component: Page }),
   createRoute({ getParentRoute: () => root, path: "/hotel", component: Page }),
   createRoute({ getParentRoute: () => root, path: "/desk", component: Desk }),
+  createRoute({ getParentRoute: () => root, path: "/slow", component: Page, loader: () => new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)) }),
   createRoute({ getParentRoute: () => root, path: "/menu", component: Menu }),
   // The guest page itself: on a phone each experience opens its details in a popup.
   createRoute({ getParentRoute: () => root, path: "/experiences", component: () => <main><ExperiencesView locale="en" publicMessages={en} /></main> }),

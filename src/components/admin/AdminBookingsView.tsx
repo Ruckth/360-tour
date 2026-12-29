@@ -40,6 +40,7 @@ import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/shared/format/dates";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useStoredState } from "@/lib/use-stored-state";
 import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
@@ -167,7 +168,7 @@ function HotelBookings() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete(name);
     // The booking sheet asks before it closes (the calendars panel holds no draft), so this never asks again.
-    router.replace(params.size ? `/admin/hotel?${params}` : "/admin/hotel", { scroll: false, ignoreBlocker: true });
+    closeAddressPanel(router, params.size ? `/admin/hotel?${params}` : "/admin/hotel", { ignoreBlocker: true });
   }
   function closeCalendars() {
     setManagingCalendars(false);

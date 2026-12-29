@@ -1,10 +1,6 @@
-import { useEffect } from "react";
 import { withSearch, type AppHref } from "@/platform/href";
-import { goBack, usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
-
-// Opened here with a push, so closing goes back over that entry. Opened from a link or a refresh, there is
-// nothing to go back to.
-let pushed: string | null = null;
+import { closeAddressPanel } from "@/platform/address-panel";
+import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
 
 /** `?compare=` says whether Compare is open, so Back closes it. */
 export function useCompareUrl() {
@@ -17,18 +13,13 @@ export function useCompareUrl() {
     if (value) next.set("compare", value); else next.delete("compare");
     return withSearch(pathname as AppHref, next.toString());
   };
-  useEffect(() => { if (!param) pushed = null; }, [param]);
   return {
     param,
     open(value: string) {
-      pushed = value;
       router.push(href(value), { scroll: false });
     },
     close() {
-      if (pushed !== null && pushed === param) {
-        pushed = null;
-        goBack();
-      } else router.replace(href(null), { scroll: false });
+      closeAddressPanel(router, href(null));
     },
   };
 }

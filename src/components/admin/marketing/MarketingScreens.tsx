@@ -13,6 +13,7 @@ import { CouponRefusalsCard } from "./CouponRefusalsCard";
 import { CouponsView, type CouponNet } from "./CouponsView";
 import type { CouponQuickApi } from "./CouponQuickActions";
 import { readCouponFilters, writeCouponFilters } from "./coupon-quick-actions";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
@@ -178,7 +179,7 @@ export function MarketingLinksScreen({ origin }: { origin?: string } = {}) {
   const filterQuery = writeLinkFilters(filters).toString();
   // `?new=1` opens the New link sheet once; the address then drops it, so Back or a reload doesn't reopen it.
   const startedNew = useCallback(() => {
-    router.replace(withSearch("/admin/marketing/links", filterQuery), { scroll: false });
+    closeAddressPanel(router, withSearch("/admin/marketing/links", filterQuery));
   }, [router, filterQuery]);
   const links = useQuery(api.marketing.queries.listLinks, {});
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, { projection: "attribution" });

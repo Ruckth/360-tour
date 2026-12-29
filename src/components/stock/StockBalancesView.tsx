@@ -34,6 +34,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { formatNumber } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
@@ -292,7 +293,7 @@ export function StockBalancesView() {
   useEffect(() => {
     if (settledEntry === null) return;
     if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: STOCK_BALANCES_PATH });
-    else if (flagUsed || box.owed) router.replace(settledHref, { scroll: false, onlyWhileOn: STOCK_BALANCES_PATH });
+    else if (flagUsed || box.owed) closeAddressPanel(router, settledHref, { onlyWhileOn: STOCK_BALANCES_PATH });
   }, [box.owed, currentBalancesHref, expansionRedirectId, flagUsed, router, settledEntry, settledHref]);
 
   if (branch && pendingRouteAction) {

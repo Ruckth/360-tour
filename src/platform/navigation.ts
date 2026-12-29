@@ -285,10 +285,11 @@ function leaveTo(held: Hold, destination: Entry) {
 function onPopState(event: PopStateEvent) {
   if (following) return;
   // Between a page and its open panels (see `panel-history.ts`): neither the guard nor the router hears it.
-  if ((!hold || panelMoving()) && panelPop()) return event.stopImmediatePropagation();
+  const panels = (!hold || panelMoving()) && panelPop();
+  if (panels === true) return event.stopImmediatePropagation();
   const held = hold;
   if (!held) {
-    if (popGuard?.()) event.stopImmediatePropagation();
+    if (panels !== "unasked" && popGuard?.()) event.stopImmediatePropagation();
     else pageMoved();
     return;
   }
