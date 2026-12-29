@@ -9,7 +9,8 @@ import { serviceMinutes } from '../../shared/appointmentWindow';
 import { activeSourceLink } from './lineLinks';
 import { openOrderCharging } from './orderLinks';
 import { bookingBalance, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
-import { CURRENCY, LINK_TARGET, Line, Order, ReadCtx, appointmentAttachable, bookingCheckoutBlock, bookingClosedReason, lineDuration, sourceRows } from './orderModel';
+import { CURRENCY, LINK_TARGET, Line, Order, ReadCtx, appointmentAttachable, bookingCheckoutBlock, bookingClosedReason, lineDuration } from './orderModel';
+import { sourceRows } from './orderLines';
 
 /** The paid row to link, or why it can't be. */
 export function linkableRow(order: Order, line: Line | null) {

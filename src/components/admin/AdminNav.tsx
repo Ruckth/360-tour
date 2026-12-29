@@ -38,7 +38,7 @@ const phoneTab = (current: boolean) =>
 /** The icon alone; the current tab's pill is dark and carries its label. A phone narrower than 360px trims the pill's padding. */
 const phonePill = (current: boolean) =>
   cn(
-    "flex h-11 max-w-full items-center rounded-full px-3 transition-[background-color,color] max-[359px]:px-2.5 group-focus-visible/tab:ring-2 group-focus-visible/tab:ring-sidebar-ring",
+    "flex h-11 max-w-full items-center justify-center rounded-full px-[min(0.75rem,3.4vw)] transition-[background-color,color] max-[359px]:px-2.5 group-focus-visible/tab:ring-2 group-focus-visible/tab:ring-sidebar-ring",
     TAB_MOTION,
     current
       ? "bg-sidebar-primary text-sidebar-primary-foreground"

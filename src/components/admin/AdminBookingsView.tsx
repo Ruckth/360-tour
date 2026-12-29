@@ -10,6 +10,7 @@ import { addDays, endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-
 import { Check, CircleDashed, Clock, Ban, PlusIcon, XIcon } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { EventCalendar, useEventCalendarNavigation } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
@@ -39,6 +40,7 @@ import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/shared/format/dates";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useStoredState } from "@/lib/use-stored-state";
 import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
@@ -151,10 +153,11 @@ function HotelBookings() {
   const [selected, setSelected] = useState<{ id: Id<"bookings">; initialAction?: BookingSheetAction } | null>(null);
   const agendaBookingTrigger = useRef<HTMLElement | null>(null);
   const [quick, setQuick] = useState<QuickTarget | null>(null);
+  const quickOpener = useRef<Element | null>(null);
   const [creating, setCreating] = useState<NewBookingPrefill | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const [managingCalendars, setManagingCalendars] = useState(false);
-  // `?panel=ota-calendars` (the setup checklist's link) opens OTA calendars; closing clears it, so
+  // `?panel=ota-calendars` (the setup checklist's link; Today's adds `&villa=<id>`) opens Calendar links; closing clears it, so
   // Back still returns to where the link was followed.
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -171,8 +174,9 @@ function HotelBookings() {
     if (!searchParams.has(name)) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete(name);
+    if (name === "panel") params.delete("villa");
     // The booking sheet asks before it closes (the calendars panel holds no draft), so this never asks again.
-    router.replace(params.size ? `/admin/hotel?${params}` : "/admin/hotel", { scroll: false, ignoreBlocker: true });
+    closeAddressPanel(router, params.size ? `/admin/hotel?${params}` : "/admin/hotel", { ignoreBlocker: true });
   }
   function closeCalendars() {
     setManagingCalendars(false);
@@ -294,8 +298,17 @@ function HotelBookings() {
   }
 
   function openQuick(booking: AdminBooking, element: Element) {
+    quickOpener.current = element;
     const { left, top, width, height } = element.getBoundingClientRect();
     setQuick({ booking, rect: { left, top, width, height } });
+  }
+
+  /** Focus goes back to the stay before a dialog opens from its card, so that dialog gives it back there too. */
+  function closeQuick() {
+    // The card goes first: its ⋯ menu would take the focus back.
+    flushSync(() => setQuick(null));
+    if (quickOpener.current instanceof HTMLElement) quickOpener.current.focus({ preventScroll: true });
+    quickOpener.current = null;
   }
 
   function openNew(checkIn: string, checkOut: string, propertyId?: string) {
@@ -496,7 +509,7 @@ function HotelBookings() {
                     : []),
                   { group: "View", label: "Show cancelled", checked: showCancelled, onSelect: () => setShowCancelled((value) => !value) },
                   { group: "Add", label: "Block dates", onSelect: () => setBlockTarget({ kind: "new", propertyId: villa !== "all" ? villa : undefined }) },
-                  { group: "Channels", label: "OTA calendars", onSelect: () => setManagingCalendars(true) },
+                  { group: "Channels", label: "Calendar links", onSelect: () => setManagingCalendars(true) },
                   { group: "Channels", label: "OTA rates", onSelect: () => setManagingRates(true) },
                   { group: "Maintenance", label: "Clean up old bookings…", description: "Review eligible bookings before deleting.", onSelect: () => setCleaningUp(true) },
                 ]}
@@ -554,7 +567,7 @@ function HotelBookings() {
           key={quick.booking._id}
           target={quick}
           villaName={villaName(quick.booking.propertyId)}
-          onClose={() => setQuick(null)}
+          onClose={closeQuick}
           onOpenDetails={() => openDetails(quick.booking._id)}
           onAction={quickAction}
           onNotice={report}
@@ -589,7 +602,7 @@ function HotelBookings() {
         <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} />
       ) : null}
       {properties ? (
-        <IcalSourcesDialog open={calendarsOpen} onClose={closeCalendars} properties={properties} />
+        <IcalSourcesDialog open={calendarsOpen} onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
       ) : null}
       {properties ? (
         <OtaRatesDialog open={managingRates} onClose={() => setManagingRates(false)} properties={properties} />

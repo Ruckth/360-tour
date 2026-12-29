@@ -17,7 +17,7 @@ import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
 import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments, receiptWaysBack } from './private/orderLifecycle';
-import { orderLines } from './private/orderLines';
+import { orderLines, sourceRows } from './private/orderLines';
 import { packageContentVariant } from '../shared/commerce';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
@@ -32,7 +32,7 @@ import { MAX_STAY_ROWS } from '../bookings/model';
 import { customerCard } from './private/customerModel';
 import { correctionsWithinReach, payerLine, reachReader } from './private/customerScope';
 import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
-import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
+import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
 import { fundedAmounts } from './private/creditSpend';

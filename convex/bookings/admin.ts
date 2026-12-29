@@ -24,7 +24,7 @@ import { memberPrices, stayDue } from './private/stayDue';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
-import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
+import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
@@ -92,7 +92,7 @@ export const listForAdmin = adminQuery({
 		let complete = true;
 
 		const bookings: Doc<'bookings'>[] = [];
-		const blocks: Array<{ propertyId: Id<'properties'>; date: string; source: string }> = [];
+		const blocks: Array<{ propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string }> = [];
 		const dateBlocks: Doc<'dateBlocks'>[] = [];
 		for await (const property of villas) {
 			if (!property) continue;
@@ -140,6 +140,11 @@ export const listForAdmin = adminQuery({
 				complete = false;
 				break;
 			}
+			const ours = [
+				...overlap.bookings.filter(booking => booking.status !== 'cancelled').map(booking => ({ start: booking.checkIn, end: booking.checkOut })),
+				...hostBlocks.blocks,
+			];
+			const imported: Doc<'availability'>[] = [];
 			for await (const row of ctx.db
 				.query('availability')
 				.withIndex('by_property_date', (q) =>
@@ -149,9 +154,19 @@ export const listForAdmin = adminQuery({
 					complete = false;
 					break;
 				}
-				if (row.status !== 'available' && !row.bookingId && !row.dateBlockId) {
-					blocks.push({ propertyId: row.propertyId, date: row.date, source: row.source });
-				}
+				if (row.status === 'available' || row.bookingId || row.dateBlockId) continue;
+				// Our own stay or block, closed there because we told that site: it is on the calendar already.
+				if (isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end)) continue;
+				imported.push(row);
+			}
+			// Which stay each night belongs to, so two guests in a row are two bars with their own names.
+			const stays = imported.some(row => row.icalSourceId) && budget.range()
+				? (await ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', property._id).gt('end', args.from)).take(500))
+					.filter(stay => budget.document(stay) && !stay.goneAt && stay.start < args.to)
+				: [];
+			for (const row of imported) {
+				const stay = stays.find(item => item.sourceId === row.icalSourceId && item.start <= row.date && row.date < item.end);
+				blocks.push({ propertyId: row.propertyId, date: row.date, source: row.source, ...(stay ? { stay: stay._id, ...(stay.guestName ? { name: stay.guestName } : {}) } : {}) });
 			}
 		}
 

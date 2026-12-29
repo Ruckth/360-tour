@@ -451,7 +451,7 @@ function BookingDetails({
           ) : null}
         </Detail>
         {booking.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : <>
-        <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail>
+        {booking.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail> : null}
         <Detail label="Email">
           {booking.guestEmail ? <a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a> : "—"}
           {booking.guestEmail && booking.guestEmailsOff ? <span className="block text-muted-foreground">Entered without guest emails</span> : null}
@@ -756,8 +756,8 @@ export function EditBookingDialog({
           </div>
           {booking.contactHidden ? <p className="text-sm text-muted-foreground">{CONTACT_NOT_SHOWN} Saving keeps them.</p> : <>
           <div className="grid gap-2">
-            <Label htmlFor="eb-phone">Phone</Label>
-            <Input id="eb-phone" type="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} required />
+            <Label htmlFor="eb-phone">Phone (optional)</Label>
+            <Input id="eb-phone" type="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="eb-email">Email (optional)</Label>

@@ -1,5 +1,6 @@
 import { useAuth } from "@clerk/tanstack-react-start";
 import type { Id } from "convex/_generated/dataModel";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -78,7 +79,7 @@ function CheckoutPage() {
     <>
       <BackToCustomer orderId={orderId} />
       {/* Between sales only: never above an order somebody is ringing up. */}
-      {source.kind === "new" ? <RefundsToPay open={params.get("refunds") === "1"} onClose={() => { if (params.get("refunds")) router.replace("/admin/checkout"); }} /> : null}
+      {source.kind === "new" ? <RefundsToPay open={params.get("refunds") === "1"} onClose={() => { if (params.get("refunds")) closeAddressPanel(router, "/admin/checkout"); }} /> : null}
       <CheckoutView
         retail
         ordersFilterScope={ordersFilterScope}

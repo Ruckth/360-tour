@@ -25,6 +25,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
@@ -120,7 +121,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
   const orderPath: AppHref = `/admin/stock/purchasing/orders/${id}`;
   const settledHref = receiveLink && receiveLinkUsed ? stockDetailHref(orderPath, returnTo) : undefined;
   useEffect(() => {
-    if (settledHref) router.replace(settledHref, { scroll: false, onlyWhileOn: orderPath });
+    if (settledHref) closeAddressPanel(router, settledHref, { onlyWhileOn: orderPath });
   }, [settledHref, orderPath, router]);
 
   if (!branch) return null;

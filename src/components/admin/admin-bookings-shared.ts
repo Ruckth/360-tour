@@ -51,6 +51,12 @@ export function displayDate(iso: string) {
   return isoToDate(iso) ? staffDate(resortMidnight(iso), { weekday: true }) : iso;
 }
 
+/** "8–11 Jan", "30 Jan–2 Feb": arrival to departure in the fewest words. */
+export function stayRange({ start, end }: { start: string; end: string }) {
+  const to = staffDate(resortMidnight(end));
+  return start.slice(0, 7) === end.slice(0, 7) ? `${Number(start.slice(8))}–${to}` : `${staffDate(resortMidnight(start))}–${to}`;
+}
+
 export function canEditBooking(booking: Pick<AdminBooking, "status" | "paymentStatus">) {
   return booking.status !== "cancelled";
 }

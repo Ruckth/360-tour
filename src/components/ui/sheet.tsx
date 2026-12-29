@@ -4,8 +4,9 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 import { ignoreDialogPress } from "./ignore-dialog-press";
+import { PanelRoot, useBackCloses } from "./panel-root";
 
-export const Sheet = DialogPrimitive.Root;
+export const Sheet = PanelRoot;
 export const SheetTrigger = DialogPrimitive.Trigger;
 export const SheetClose = DialogPrimitive.Close;
 export const SheetPortal = DialogPrimitive.Portal;
@@ -59,6 +60,7 @@ export function SheetContent({
     },
     onCloseAutoFocus,
   });
+  useBackCloses(onEscapeKeyDown);
   return (
     <SheetPortal>
       <SheetOverlay />

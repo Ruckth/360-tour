@@ -140,7 +140,7 @@ export function OrderPanel({
   const [reviewRestore, setReviewRestore] = useState(false);
   const [restorePending, setRestorePending] = useState(false);
   const [couponOpen, setCouponOpen] = useState(false);
-  const { paymentSubmitting, setPaymentSubmitting } = useCheckoutPaymentSubmitting();
+  const { paymentSubmitting, setPaymentSubmitting, paymentSaving } = useCheckoutPaymentSubmitting();
   const lines = view?.lines ?? EMPTY_LINES;
   const editingLine = lines.some((line) => line._id === expanded);
   const totals = view?.totals ?? EMPTY_TOTALS;
@@ -358,7 +358,7 @@ export function OrderPanel({
       ) : null}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
+          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} savingRef={paymentSaving} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
         <>

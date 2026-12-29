@@ -88,6 +88,8 @@ type StayPolicy = {
 	staffCapacity?: boolean;
 	/** Entered by someone who opens only customers with a visit today (applyGuestRule). */
 	exactGuestLink?: boolean;
+	/** The desk may save a guest who left no phone. */
+	phoneOptional?: boolean;
 	/** Accept an archived (not draft) villa, for recording a past stay there. */
 	allowArchivedProperty?: boolean;
 };
@@ -186,13 +188,13 @@ export function assertCapacity(property: Doc<'properties'>, guests: number, { st
 	if (guests > capacityFor(property, { staff })) refuse('refused', capacityRefusal(property, { staff }));
 }
 
-/** Trims and validates guest contact details. */
-export function cleanGuestDetails(input: { guestName: string; guestPhone: string; guestEmail?: string }) {
+/** Trims and validates guest contact details. Guests book with a phone; the desk also writes down people who left none (`phoneOptional`). */
+export function cleanGuestDetails(input: { guestName: string; guestPhone: string; guestEmail?: string }, { phoneOptional = false } = {}) {
 	const guestName = input.guestName.trim();
 	const guestPhone = input.guestPhone.trim();
 	const guestEmail = input.guestEmail?.trim() || undefined;
 	if (!guestName) refuse('refused', 'Guest name is required');
-	if (!guestPhone) refuse('refused', 'Guest phone is required');
+	if (!guestPhone && !phoneOptional) refuse('refused', 'Guest phone is required');
 	if (guestEmail) assertValidEmail(guestEmail);
 	return { guestName, guestPhone, guestEmail };
 }
@@ -232,7 +234,7 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 }
 
 export async function createBookingRecord(ctx: MutationCtx, input: BookingInput, policy: StayPolicy = {}) {
-	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input);
+	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input, policy);
 	const { property, nights, quote } = await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
 	const code = normalizeCouponCode(input.couponCode ?? '');
 	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, code || undefined);

@@ -1,6 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type { ComponentPropsWithoutRef } from "react";
 import { ignoreDialogPress } from "@/components/ui/ignore-dialog-press";
+import { useBackCloses } from "@/components/ui/panel-root";
 import { SheetOverlay, SheetPortal } from "@/components/ui/sheet";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,7 @@ export function DeskSheetContent({
 }) {
   const { showCloseButton: _showCloseButton, ...contentProps } = props;
   const focus = useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus });
+  useBackCloses(props.onEscapeKeyDown);
   void _showCloseButton;
   return (
     <SheetPortal>

@@ -70,7 +70,7 @@ export const editBooking = adminMutation({
 		// Someone who can't see how to reach the guest leaves it empty, and what is stored stays.
 		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
 		if (!contact && (args.guestPhone.trim() || args.guestEmail?.trim())) refuse('refused', CONTACT_HIDDEN);
-		const guest = cleanGuestDetails(contact ? args : { ...args, guestPhone: booking.guestPhone, guestEmail: booking.guestEmail });
+		const guest = cleanGuestDetails(contact ? args : { ...args, guestPhone: booking.guestPhone, guestEmail: booking.guestEmail }, { phoneOptional: true });
 		const property = await ctx.db.get(args.propertyId);
 		if (!property) refuse('not_found', 'Property not found');
 		if (args.propertyId !== booking.propertyId && await bookingHasStayingGuests(ctx, booking)) {

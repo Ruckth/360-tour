@@ -65,6 +65,12 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (_ref: unknown, args: unknown) => pages.read(args),
   useConvex: () => client,
 }));
+// The browser's own history is in tests/browser/panel-back.spec.ts; here Back is what it tells the open panels.
+const panels = vi.hoisted(() => ({ open: [] as { close: () => void }[] }));
+vi.mock("@/platform/panel-history", async (original) => ({
+  ...(await original<typeof import("@/platform/panel-history")>()),
+  openPanel: (panel: { close: () => void }) => { panels.open.push(panel); return () => { panels.open = panels.open.filter((other) => other !== panel); }; },
+}));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), latestLocation: () => ({ pathname: "/admin/hotel", search: "" }) }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => navigation }));
 
@@ -526,6 +532,24 @@ describe("cancel and reopen", () => {
     expect(navigation.push).toHaveBeenCalledWith("/admin/checkout?order=order123");
   });
 
+  it("keeps the window open on Escape and on Back while a cancel or a refund saves, and closes on both after that", async () => {
+    const onClose = vi.fn();
+    const escape = () => act(async () => { document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    const back = () => act(async () => { panels.open.at(-1)!.close(); });
+    let fail: (error: Error) => void = () => undefined;
+    mutations.cancelStay.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    await render(createElement(CancelStayDialog, { booking: { ...paidFuture, money: { ...money, gross: 0, net: 0, refundable: 0 } } as BookingDetail, onClose }));
+    await click(button("Cancel stay"));
+    await escape();
+    await back();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => fail(new Error("Response lost")));
+    await escape();
+    await back();
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   it("offers a checked-in stay Leaving early instead of a cancel (198)", async () => {
     const items = async (more: object) => {
       queries.getForAdmin.mockReturnValue({ ...paidFuture, checkIn: "2026-10-26", checkOut: "2026-10-30", nights: 4, ...more });
@@ -733,6 +757,19 @@ describe("editing the stay price", () => {
       expectedPrice: { total: 1500000, currency: "THB" },
     }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("shows no call link for a guest without a phone, and saves the stay when the phone is left empty", async () => {
+    const none = { ...booking, guestPhone: "" } as BookingDetail;
+    queries.getForAdmin.mockReturnValue(none);
+    await render(createElement(BookingSheet, { bookingId: none._id, properties: [], onClose: vi.fn() }));
+    expect(document.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(document.querySelector('a[href^="mailto:"]')).not.toBeNull();
+    await render(createElement(EditBookingDialog, { booking, properties: [villa], onClose: vi.fn() }));
+    expect(document.querySelector('label[for="eb-phone"]')?.textContent).toBe("Phone (optional)");
+    await type("eb-phone", "");
+    await click(button("Save changes"));
+    expect(mutations.editBooking).toHaveBeenLastCalledWith(expect.objectContaining({ guestPhone: "" }));
   });
 
   it("says when the guest's contact isn't shown, and saves the stay without sending an empty one as a change", async () => {

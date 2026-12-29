@@ -48,7 +48,7 @@ export function BookingStepNav({
             disabled={disabled || index > highestAllowedStepIndex}
             onClick={() => onSelectStep(item.key)}
             className={cn(
-              "min-h-11 scroll-mt-24 gap-1.5 whitespace-normal px-2 py-2 text-xs md:text-sm",
+              "h-auto min-h-11 scroll-mt-24 gap-1.5 whitespace-normal px-2 py-2 text-xs md:text-sm",
               state === "complete" && "border-primary/40 text-foreground",
               state === "upcoming" && "bg-muted text-muted-foreground hover:bg-muted",
               index > highestAllowedStepIndex && "cursor-not-allowed opacity-55",

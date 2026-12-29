@@ -38,6 +38,7 @@ import "@/app.css";
  *   resort              the manager works at the resort, so receipts of a stay offer its check-out
  *   view=hotel|staff   the hotel calendar (default) or the staff calendar
  *   theme=dark         dark app theme
+ *   otherSites         an Airbnb stay from its calendar, in the Garden Villa five days from now
  *
  * Today's stays: Anna Schmidt leaves (฿26,000 due, an unpaid Hot stone 60 on her stay), Maya Lin
  * and Ken Tanaka arrive, Lena Fischer is in house and paid. Ken has a Thai massage 60 that started
@@ -103,6 +104,7 @@ const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "s
   revision: 1, source: "web", payments: fields.paid ?? [], ...fields,
 });
 const deposit = (id: string, amount: number, method: string, daysAgo: number): Payment => ({ _id: id, amount: bahtToSatang(amount), method, origin: method === "stripe" ? "online" : "manual", effectiveAt: now - daysAgo * DAY_MS });
+let otherSite = { id: "fxsite000001", site: "airbnb", start: day(5), end: day(8), title: "Reserved", link: "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01", left: false, opened: false, joins: false, guestName: undefined as string | undefined };
 const desk = {
   stays: [
     // Same ids as the checkout fixture backend: Anna's stay and its Hot stone appointment.
@@ -272,9 +274,11 @@ registerFixtureFunctions({
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00" }),
     "bookings/admin:listCalendarProperties": () => properties,
     "bookings/admin:listForAdmin": ({ from, to, propertyId }: { from: string; to: string; propertyId?: string }) => propertyId === heldVilla ? undefined : ({
-      properties: properties.filter((property) => !propertyId || property._id === propertyId), blocks: [], dateBlocks: [], complete: true,
+      properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: [], complete: true,
+      blocks: !params.has("otherSites") || otherSite.opened ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })),
       bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin),
     }),
+    "bookings/calendar/siteStays:get": () => otherSite,
     "bookings/admin:stayAppointments": ({ bookingId }: { bookingId: string }) => ({
       appointments: desk.appointments.filter((a) => a.bookingId === bookingId).sort((a, b) => a.start - b.start).map((a) => ({
         _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, price: a.price,
@@ -353,6 +357,16 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    "bookings/calendar/siteStays:openStays": (args: { stayIds: string[] }) => {
+      write("openStays", args);
+      otherSite = { ...otherSite, opened: true };
+      return { opened: 1 };
+    },
+    "bookings/calendar/siteStays:setName": (args: { stayId: string; name: string }) => {
+      write("setName", args);
+      otherSite = { ...otherSite, guestName: args.name || undefined };
+      return null;
+    },
     "settings/calendarPreferences:update": ({ calendar, ...changes }: { calendar: string } & Record<string, unknown>) =>
       preferenceWrite("updateCalendarPreferences", { calendar, ...changes }, () => {
         preferences[calendar] = { ...preferences[calendar], calendar, ...changes, updatedAt: Date.now() };
