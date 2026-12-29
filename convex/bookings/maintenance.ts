@@ -96,7 +96,7 @@ export const queueLifecycleEmails = internalMutation({
 const PHONE_FILL_BATCH = 200;
 /**
  * One-time fill, started by hand: gives stays saved before it the last four digits of the guest's phone,
- * so "phone ends 4821" finds them at any age and search stops reading the newest stays one by one.
+ * so "phone ends 4821" finds them at any age, not only among the newest.
  * It takes the stays still without them, so it can be run again after any stop.
  * `npx convex run --prod bookings/maintenance:fillGuestPhoneEndings '{}'`
  */
