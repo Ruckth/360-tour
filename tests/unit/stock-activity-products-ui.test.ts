@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
 import { ProductEditorSheet } from "@/components/stock/ProductEditorSheet";
+import { StockKeyGuard } from "@/components/stock/scan/StockKeyGuard";
 import { StaffAccessProvider, type useStaffAccess } from "@/components/admin/staff-access";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockProductsView } from "@/components/stock/StockProductsView";
@@ -418,6 +419,54 @@ describe("Products", () => {
     expect(mutation(stock.saveProduct)).toHaveBeenCalledWith(expect.objectContaining({
       name: "Bamboo fan", categoryId: "general", vatProfile: "standard", variants: [expect.objectContaining({ label: "Standard", sku: "FAN-1", price: 12_000 })],
     }));
+  });
+
+  const enter = (input: Element) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => { input.dispatchEvent(event); });
+    return !event.defaultPrevented;
+  };
+
+  it("lets a typed Enter save the product, not a scanner's", async () => {
+    mock.queries.set(nameOf(stock.listCategories), []);
+    await render(createElement(StockKeyGuard, null, createElement(ProductEditorSheet, { branchId, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn() })));
+    const name = document.querySelector<HTMLInputElement>("#prod-name")!;
+    expect(enter(name)).toBe(true);
+    // A scanner: characters a few milliseconds apart, then Enter.
+    for (const key of "88512345") act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    expect(enter(name)).toBe(false);
+  });
+
+  it("creates and stays open for the next product, keeping category and VAT", async () => {
+    mock.queries.set(nameOf(stock.listCategories), [{ _id: "general", name: "General" }]);
+    mutation(stock.saveProduct).mockResolvedValue("product_1");
+    const onSaved = vi.fn(), onAdded = vi.fn(), onClose = vi.fn();
+    await render(createElement(ProductEditorSheet, { branchId, onClose, onCloseAutoFocus: vi.fn(), onSaved, onAdded }));
+    const field = (id: string) => document.querySelector<HTMLInputElement>(id)!;
+    for (const [index, product] of ["Bamboo fan", "Palm fan"].entries()) {
+      await type(field("#prod-name"), product);
+      await type(field('[id^="var-sku-"]'), `FAN-${index + 1}`);
+      await type(field('[id^="var-price-"]'), "120");
+      await click(button("Create and add another")!);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(mutation(stock.saveProduct)).toHaveBeenLastCalledWith(expect.objectContaining({ name: product, categoryId: "general", vatProfile: "standard" }));
+      expect([field("#prod-name").value, field('[id^="var-sku-"]').value, field('[id^="var-price-"]').value]).toEqual(["", "", ""]);
+      expect(document.activeElement?.id).toBe("prod-name");
+      expect(text()).toContain(`Created “${product}”. Add the next one.`);
+    }
+    expect(onAdded).toHaveBeenCalledTimes(2);
+    expect(onSaved).not.toHaveBeenCalled();
+    // Nothing is left unsaved, so Cancel closes without asking.
+    await click(button("Cancel")!);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("offers no add-another when editing a product", async () => {
+    mock.queries.set(nameOf(stock.listCategories), []);
+    mock.queries.set(nameOf(stock.getProduct), { product: { _id: "tote", name: "Tote bag", vatProfile: "standard", revision: 1 }, variants: [] });
+    await render(createElement(ProductEditorSheet, { branchId, productId: "tote" as Id<"products">, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onSaved: vi.fn() }));
+    expect(button("Save product")).toBeDefined();
+    expect(button("Create and add another")).toBeUndefined();
   });
 
   it("names the category the server makes when there is none yet", async () => {

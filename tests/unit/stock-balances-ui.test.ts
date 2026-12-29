@@ -1783,6 +1783,8 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     await act(async () => root.render(wrap(createElement(ReorderPointDialog, { branchId: "branch_1" as Id<"branches">, item, onClose: vi.fn(), onSaved }))));
     const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit.disabled).toBe(true);
+    // It posts no stock, so it asks the Stock key guard for a typed Enter back.
+    expect(submit.form!.hasAttribute("data-enter-submits")).toBe(true);
     await act(async () => setInputValue(document.getElementById("reorder-point") as HTMLInputElement, "15"));
     expect(submit.textContent).toBe("Save 15");
     await submitForm();

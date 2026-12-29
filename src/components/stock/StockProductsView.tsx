@@ -382,6 +382,7 @@ export function StockProductsView() {
           productId={editingProductId === "new" ? undefined : editingProductId}
           onClose={closeEditor}
           onCloseAutoFocus={restoreSheetFocus}
+          onAdded={setSavedProductId}
           onSaved={(productId) => {
             closeEditor();
             setSavedProductId(productId);
