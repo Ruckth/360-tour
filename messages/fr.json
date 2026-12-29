@@ -139,7 +139,8 @@
     "loadErrorDetail": "Impossible de charger cette villa pour le moment. Veuillez réessayer.",
     "tryAgain": "Réessayer",
     "pageUnavailableTitle": "Page temporairement indisponible",
-    "pageUnavailableDetail": "Veuillez réessayer."
+    "pageUnavailableDetail": "Veuillez réessayer.",
+    "pageTitle": "{name} — villa à Koh Samui"
   },
   "Booking": {
     "confirmAndPay": "Confirmer et payer",

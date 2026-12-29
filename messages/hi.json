@@ -139,7 +139,8 @@
     "loadErrorDetail": "हम अभी यह विला लोड नहीं कर सके। कृपया पुनः प्रयास करें।",
     "tryAgain": "पुनः प्रयास करें",
     "pageUnavailableTitle": "पेज अस्थायी रूप से उपलब्ध नहीं है",
-    "pageUnavailableDetail": "कृपया पुनः प्रयास करें।"
+    "pageUnavailableDetail": "कृपया पुनः प्रयास करें।",
+    "pageTitle": "{name} — कोह समुई में विला"
   },
   "Booking": {
     "confirmAndPay": "पुष्टि करें और भुगतान करें",

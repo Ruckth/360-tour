@@ -234,8 +234,8 @@ describe("guest search and metadata", () => {
     expect(head.meta[0]).toEqual({ title: messages.SEO.experiencesTitle });
     expect(head.meta).toContainEqual({ name: "description", content: messages.SEO.experiencesDescription });
     expect(head.meta).toContainEqual({ property: "og:site_name", content: "Auralis" });
-    expect(head.meta).toContainEqual({ property: "og:image", content: "https://resort.example/experiences/hero-samui-experiences.png" });
-    expect(head.meta).toContainEqual({ name: "twitter:image", content: "https://resort.example/experiences/hero-samui-experiences.png" });
+    expect(head.meta).toContainEqual({ property: "og:image", content: "https://resort.example/link-card.png" });
+    expect(head.meta).toContainEqual({ name: "twitter:image", content: "https://resort.example/link-card.png" });
 
     const booking = guestHead(matches, (copy) => ({ title: copy.SEO.bookingTitle }));
     expect(booking).toEqual({ meta: [{ title: messages.SEO.bookingTitle }] });

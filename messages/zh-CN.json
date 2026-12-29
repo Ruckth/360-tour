@@ -139,7 +139,8 @@
     "loadErrorDetail": "目前无法加载此别墅，请重试。",
     "tryAgain": "重试",
     "pageUnavailableTitle": "页面暂时不可用",
-    "pageUnavailableDetail": "请重试。"
+    "pageUnavailableDetail": "请重试。",
+    "pageTitle": "{name} — 苏梅岛别墅"
   },
   "Booking": {
     "confirmAndPay": "确认并付款",

@@ -139,7 +139,8 @@
     "loadErrorDetail": "ไม่สามารถโหลดข้อมูลวิลล่านี้ได้ในขณะนี้ กรุณาลองอีกครั้ง",
     "tryAgain": "ลองอีกครั้ง",
     "pageUnavailableTitle": "หน้านี้ไม่พร้อมใช้งานชั่วคราว",
-    "pageUnavailableDetail": "กรุณาลองอีกครั้ง"
+    "pageUnavailableDetail": "กรุณาลองอีกครั้ง",
+    "pageTitle": "{name} — วิลล่าบนเกาะสมุย"
   },
   "Booking": {
     "confirmAndPay": "ยืนยันและชำระเงิน",

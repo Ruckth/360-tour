@@ -139,7 +139,8 @@
     "loadErrorDetail": "Сейчас не удалось загрузить эту виллу. Пожалуйста, попробуйте снова.",
     "tryAgain": "Попробовать снова",
     "pageUnavailableTitle": "Страница временно недоступна",
-    "pageUnavailableDetail": "Пожалуйста, попробуйте снова."
+    "pageUnavailableDetail": "Пожалуйста, попробуйте снова.",
+    "pageTitle": "{name} — вилла на Самуи"
   },
   "Booking": {
     "confirmAndPay": "Подтвердить и оплатить",

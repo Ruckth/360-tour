@@ -37,6 +37,7 @@ export const Route = createFileRoute("/{-$locale}/experiences")({
     return {
       title: seo.title,
       description: seo.description,
+      path: "/experiences",
       social: { title: seo.ogTitle, description: seo.description, image: seo.image },
     };
   }),

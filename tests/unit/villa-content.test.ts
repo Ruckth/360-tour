@@ -32,6 +32,7 @@ function dbVilla(overrides: Partial<DbVillaList["villas"][number]> = {}): DbVill
     translations: [],
     contentEditedAt: null,
     englishEditedAt: null,
+    changedAt: null,
     ...overrides,
   };
 }

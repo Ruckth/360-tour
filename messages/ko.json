@@ -139,7 +139,8 @@
     "loadErrorDetail": "지금은 이 빌라를 불러올 수 없습니다. 다시 시도해 주세요.",
     "tryAgain": "다시 시도",
     "pageUnavailableTitle": "페이지를 일시적으로 사용할 수 없습니다",
-    "pageUnavailableDetail": "다시 시도해 주세요."
+    "pageUnavailableDetail": "다시 시도해 주세요.",
+    "pageTitle": "{name} — 코사무이 빌라"
   },
   "Booking": {
     "confirmAndPay": "확인 및 결제",

@@ -139,7 +139,8 @@
     "loadErrorDetail": "現在このヴィラを読み込めません。もう一度お試しください。",
     "tryAgain": "もう一度試す",
     "pageUnavailableTitle": "ページを一時的に表示できません",
-    "pageUnavailableDetail": "もう一度お試しください。"
+    "pageUnavailableDetail": "もう一度お試しください。",
+    "pageTitle": "{name} — サムイ島のヴィラ"
   },
   "Booking": {
     "confirmAndPay": "確定して支払う",

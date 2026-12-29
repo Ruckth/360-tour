@@ -1,3 +1,4 @@
+import { RETIRED_PICTURES } from "@/lib/link-preview";
 import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
 import { properties, type Property } from "@/lib/data/properties";
 import { resort } from "@/lib/data/resort-config";
@@ -160,6 +161,7 @@ export function localizePropertyLike<T extends LocalizableProperty>(
     tagline: translation?.tagline?.trim() || bundled?.tagline || property.tagline,
     description: translation?.description?.trim() || bundled?.description || property.description,
     amenities: translation?.amenities?.length ? translation.amenities : bundledAmenities ?? property.amenities,
+    images: property.images.filter((src) => !RETIRED_PICTURES.includes(src)),
   };
 }
 

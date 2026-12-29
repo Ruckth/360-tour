@@ -1,3 +1,4 @@
+import { resortStructuredData } from "@/lib/structured-data";
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { RouteMessages } from "@/components/global/RouteMessages";
@@ -7,7 +8,7 @@ import type { Locale } from "@/i18n/routing";
 import type { ExperienceServicesMap } from "@/lib/data/experience-services";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import type { PublicVilla } from "@/lib/villas";
-import { guestLocaleContext, loadStartHomeData, validateGuestLocaleInput } from "../guest/guest-route";
+import { guestHead, guestLocaleContext, loadStartHomeData, validateGuestLocaleInput } from "../guest/guest-route";
 
 export const loadStartHomeServerFn = createServerFn({ method: "GET" })
   .validator(validateGuestLocaleInput)
@@ -42,6 +43,10 @@ export const Route = createFileRoute("/{-$locale}/")({
     if (result.status !== "ok") throw new Error("Villa catalog unavailable.");
     return result.data;
   },
+  head: ({ matches }) => guestHead(matches, () => ({
+    path: "/",
+    structured: (facts, url) => resortStructuredData("LodgingBusiness", facts, url),
+  })),
   pendingComponent: HomeLoading,
   component: StartHome,
 });

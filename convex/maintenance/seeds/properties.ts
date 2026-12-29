@@ -46,7 +46,6 @@ const PROPERTIES = [
 		bathrooms: 1,
 		area: 65,
 		images: [
-			'/garden-image.webp',
 			'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=1200&h=800&fit=crop'
 		],
 		amenities: ['WiFi', 'Air Conditioning', 'Garden Terrace', 'Rain Shower', 'Queen Bed'],

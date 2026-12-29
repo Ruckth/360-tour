@@ -2,6 +2,9 @@ import { redirect, rootRouteId } from "@tanstack/react-router";
 import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routing";
 import type { ExperienceServicesMap } from "@/lib/data/experience-services";
 import type { PublicMessages } from "@/lib/i18n/public-content";
+import { resortContactFrom, type ContactSettings } from "@/lib/contact/resort-contact";
+import type { AppHref } from "@/platform/href";
+import type { JsonObject, ResortFacts } from "@/lib/structured-data";
 import { firstParam, type PageSearch } from "@/lib/page-search";
 import { servicesQuery, type ServicesQuery } from "@/lib/services-query";
 import type { PublicVilla } from "@/lib/villas";
@@ -13,7 +16,7 @@ import { resolveRoomLocale, type StartHeadMetaTag, type StartRouteHead } from ".
 // browser-safe: server reads are injected by each route's createServerFn handler.
 
 /** Root loader data every guest route reads for copy and metadata (see `routes/__root.tsx`). */
-type GuestShell = { locale: Locale; messages: PublicMessages; resort: string; site: string };
+type GuestShell = { locale: Locale; messages: PublicMessages; resort: string; site: string; contact?: ContactSettings & { businessName?: string } | null };
 
 /**
  * `beforeLoad` for every localized guest route: bare paths are English, `/en/...` redirects to
@@ -50,6 +53,14 @@ function guestShell(matches: readonly { routeId: string; loaderData?: unknown }[
   return matches.find((match) => match.routeId === rootRouteId)?.loaderData as GuestShell | undefined;
 }
 
+/** The resort as Settings has it, each empty field filled from the code. */
+export function resortFactsFrom(matches: readonly { routeId: string; loaderData?: unknown }[]): ResortFacts | undefined {
+  const shell = guestShell(matches);
+  if (!shell) return undefined;
+  const { phone, email, address } = resortContactFrom(shell.contact);
+  return { name: shell.contact?.businessName?.trim() || shell.resort, phone, email, address };
+}
+
 /** Merges messages from the root shell and any matched child route loaders (outermost to innermost). */
 function mergedMatchMessages(
   matches: readonly { routeId: string; loaderData?: unknown }[],
@@ -67,6 +78,10 @@ function mergedMatchMessages(
 export type GuestHeadInput = {
   title?: string;
   description?: string;
+  /** The page's own address without a query or language: adds the canonical link. */
+  path?: AppHref;
+  /** What search engines are told, built from the resort's Settings and the canonical address. */
+  structured?: (facts: ResortFacts, url: string) => JsonObject;
   /** Open Graph/Twitter card for pages that override the root card (relative image resolved against the site). */
   social?: { title: string; description: string; image: string };
 };
@@ -74,12 +89,13 @@ export type GuestHeadInput = {
 /** Child tags override the root's tags with the same title/name/property. */
 export function guestHead(
   matches: readonly { routeId: string; loaderData?: unknown }[],
-  pick: (messages: PublicMessages) => GuestHeadInput,
+  pick: (messages: PublicMessages, resortName: string) => GuestHeadInput,
 ): StartRouteHead {
   const shell = guestShell(matches);
   if (!shell) return { meta: [] };
   const merged = mergedMatchMessages(matches) as PublicMessages;
-  const { title, description, social } = pick(merged);
+  const { title, description, social, path, structured } = pick(merged, shell.resort);
+  const canonical = path ? new URL(localizeHref(path, shell.locale), shell.site).href : undefined;
   const meta: StartHeadMetaTag[] = title ? [{ title }] : [];
   if (description) meta.push({ name: "description", content: description });
   if (social) {
@@ -96,7 +112,11 @@ export function guestHead(
       { name: "twitter:image", content: image },
     );
   }
-  return { meta };
+  if (!canonical) return { meta };
+  meta.push({ property: "og:url", content: canonical });
+  const facts = structured && resortFactsFrom(matches);
+  if (facts) meta.push({ "script:ld+json": structured(facts, canonical) });
+  return { meta, links: [{ rel: "canonical", href: canonical }] };
 }
 
 export function validateGuestLocaleInput(input: unknown): { locale: Locale } {

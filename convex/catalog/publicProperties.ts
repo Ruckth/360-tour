@@ -31,7 +31,8 @@ function publicVilla(property: Doc<'properties'>) {
 		directDiscountPercent: property.directDiscountPercent,
 		translations: property.translations ?? [],
 		contentEditedAt: property.contentEditedAt ?? null,
-		englishEditedAt: property.englishEditedAt ?? null
+		englishEditedAt: property.englishEditedAt ?? null,
+		changedAt: property.guestEditedAt ?? property.englishEditedAt ?? property.contentEditedAt ?? null
 	};
 }
 

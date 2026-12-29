@@ -1,3 +1,4 @@
+import { LINK_CARD } from "@/lib/link-preview";
 import { ClerkProvider } from "@clerk/tanstack-react-start";
 import {
   createRootRoute,
@@ -93,7 +94,7 @@ export const Route = createRootRoute({
   },
   head: ({ loaderData, match }) => {
     const seo = loaderData?.messages.SEO;
-    const photo = loaderData?.site ? new URL("/garden-image.webp", loaderData.site).href : undefined;
+    const photo = loaderData?.site ? new URL(LINK_CARD, loaderData.site).href : undefined;
     return {
       meta: withRootNotFoundHead([
         { charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" },
