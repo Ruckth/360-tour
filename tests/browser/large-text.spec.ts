@@ -74,6 +74,14 @@ test("guest booking: the steps", async ({ page }) => {
   await open(page, "guest-booking.html?header=1&path=/booking", (page) => button(page, "Continue"));
   await noSideways(page);
   await acrossTheScreen(button(page, "Continue"));
+  // The header is several lines tall now: it stands above the page's title and scrolls away with the page.
+  const bottom = (selector: string) => page.locator(selector).first().evaluate((element) => element.getBoundingClientRect().bottom);
+  const title = page.getByRole("heading", { level: 1 });
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(await bottom("header"));
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
+  expect(await bottom("header")).toBeLessThan(0);
   // Each step's words are inside its own box.
   expect(await page.getByRole("navigation").getByRole("button").evaluateAll((steps) => steps.filter((step) => step.scrollHeight > step.clientHeight + 1).map((step) => step.textContent))).toEqual([]);
 });
