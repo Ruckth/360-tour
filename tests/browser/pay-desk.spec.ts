@@ -294,6 +294,31 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
     expect(await payments(page)).toHaveLength(0);
   });
 
+  test(`a card part that is out survives a stray tap, and Add or change ends it first, at ${width}`, async ({ page }) => {
+    await open(page, width, "");
+    const taps = new Taps(page);
+    const panel = await order(page, taps);
+    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    // Below 1024 px the order is a sheet: a tap beside it or Escape used to close it with the part out.
+    if (WIDTHS[width].width < 1024) await page.mouse.click(20, 12);
+    await page.keyboard.press("Escape");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    expect(await targets(panel.getByTestId("pay-panel"))).toEqual([]);
+    await shot(page, "a05-card-out");
+    await taps.tap(panel.getByRole("button", { name: "Not taken, add or change" }), "Not taken, add or change");
+    await expect(panel.getByText(/on the terminal/)).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeVisible();
+    expect(await payments(page)).toHaveLength(0);
+    // Paid the second time: the receipt takes the focus, so a screen reader reads it.
+    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card again");
+    await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm ฿1,200");
+    await expect(page.getByTestId("receipt-screen")).toBeVisible();
+    await expect(page.getByTestId("receipt-screen").getByRole("heading").first()).toBeFocused();
+    expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+    await shot(page, "a05-receipt-focus");
+  });
+
   test(`a split reloads exactly as planned and the rest can change method, at ${width}`, async ({ page }) => {
     await open(page, width, "scenario=big");
     const taps = new Taps(page);
