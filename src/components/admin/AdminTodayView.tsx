@@ -3,7 +3,7 @@ import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
 import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { appointmentGuestLabel, isOpenAppointmentStartingIn, useNow } from "@/lib/staff-bookings";
+import { appointmentGuestLabel, isOpenAppointmentOn, useNow } from "@/lib/staff-bookings";
 import { useResortBusinessDate, staffTime } from "@/shared/format/dates";
 import { LATE_ARRIVAL_MS, resortMidnight } from "convex/shared/time";
 import { Row } from "@/components/ui/layout/row";
@@ -93,7 +93,7 @@ export function AdminTodayView() {
   const queue = useSafeQueueCounts(canOpenChats);
 
   const groups = stays ? todayGroups(stays.bookings, today, lateDay) : null;
-  const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentStartingIn(appointment, start, start + DAY_MS));
+  const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentOn(appointment, start, start + DAY_MS, now));
   const nextAppointments = appointments?.filter(appointment => appointment.end > now).sort((a, b) => a.start - b.start).slice(0, 2) ?? [];
   const nextArrivals = groups?.arriving.slice(0, 2) ?? [];
   // Company-wide staff also get each linked guest's profile (Customers Phase 2).
@@ -185,7 +185,7 @@ export function AdminTodayView() {
                     href={staffCalendarHref({ date: today, appointmentId: appointment._id })}
                     title={<span className="block wrap-anywhere">{appointmentGuestLabel(appointment)}</span>}
                     subtitle={serviceWithAddOnsLabel(appointment.serviceNameSnapshot, appointment)}
-                    meta={<span className="tabular-nums">{staffTime(appointment.start)}</span>}
+                    meta={<span className="tabular-nums">{appointment.start < start ? "Since " : ""}{staffTime(appointment.start)}</span>}
                     trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
                       {href => <Link href={href} aria-label={`Open visit: ${appointmentGuestLabel(appointment)}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>}
                     </PageLink> : undefined}

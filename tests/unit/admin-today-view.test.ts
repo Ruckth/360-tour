@@ -7,7 +7,7 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][] }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], overnight: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][] }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
@@ -16,7 +16,7 @@ function readMock(name: string, args: unknown) {
   if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
-    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
+    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }, ...mocks.overnight] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
   if (name === "bookings/transferChecks:waiting") return mocks.transfers;
@@ -56,6 +56,7 @@ beforeEach(() => {
   mocks.failSpa = false;
   mocks.spaAddOns = undefined;
   mocks.late = [];
+  mocks.overnight = [];
   mocks.refunds = [];
   mocks.sites = undefined;
   mocks.transfers = undefined;
@@ -197,6 +198,22 @@ describe("Today home (D01)", () => {
     expect(mocks.calls).toContainEqual(["bookings/admin:listForAdmin", {
       from: addDaysIso(tomorrow, -7), to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
     }]);
+  });
+
+  it("keeps a massage still going after midnight on the Spa tile until it ends", async () => {
+    const midnight = resortMidnight(today);
+    const massage = (id: string, from: number, to: number, status: string) => ({ _id: id, start: midnight + from * 60_000, end: midnight + to * 60_000, guestName: id, serviceNameSnapshot: "Massage", status });
+    // Booked until 00:30, running over since 00:00, and one that was over before midnight.
+    mocks.overnight = [massage("late", -30, 30, "booked"), massage("over", -60, 5, "in_service"), massage("done", -120, -60, "booked")];
+    vi.useFakeTimers();
+    vi.setSystemTime(midnight + 10 * 60_000);
+    await act(async () => root.render(createElement(AdminTodayView)));
+    const tile = () => linkCount(`/admin/staff/calendar?date=${today}&scope=open`);
+    expect(tile()).toBe("Open appointments3");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toContain("Since 23:30");
+    await act(async () => { vi.advanceTimersByTime(21 * 60_000); }); // 00:31, the screen left open
+    expect(tile()).toBe("Open appointments2");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toBeUndefined();
   });
 
   it("keeps last night’s guest arriving until 06:00 on a screen left open, then asks about them", async () => {
