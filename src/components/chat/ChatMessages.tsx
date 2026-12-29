@@ -73,7 +73,8 @@ function linked(text: string) {
     if (URL.parse(address)?.origin !== window.location.origin && !address.startsWith(MAP_SEARCH)) return part;
     return (
       <Fragment key={index}>
-        <a href={address} className="underline underline-offset-2 [overflow-wrap:anywhere]">{address}</a>
+        {/* The map's address is the resort's name and street again, coded: its site's name says enough. */}
+        <a href={address} className="underline underline-offset-2 [overflow-wrap:anywhere]">{address.startsWith(MAP_SEARCH) ? "google.com/maps" : address}</a>
         {part.slice(address.length)}
       </Fragment>
     );

@@ -23,7 +23,7 @@ it("makes this site's addresses tappable and shows the pay button (A04: 144)", a
   expect(links.map((link) => link.textContent)).toEqual([own, "Pay now"]);
   expect(host.querySelector('a[href*="elsewhere"]')).toBeNull();
   // The directions answer's map is the one address off this site that opens with a tap.
-  expect(host.querySelector(`a[href="${map}"]`)?.textContent).toBe(map);
+  expect(host.querySelector(`a[href="${map}"]`)?.textContent).toBe("google.com/maps");
   expect(host.textContent).toContain(`${own}. Not ours: https://elsewhere.example/pay`);
   // What can be paid is shown alone, without a second booking form under it.
   expect(host.textContent).not.toContain("booking form");
