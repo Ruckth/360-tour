@@ -154,7 +154,7 @@ const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt
 const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
 const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
 const unpaidBill = (id: string, due: number, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Order #${id}`, due, currency: "THB", state: "due", updatedAt: Date.UTC(2026, 10, 20), ...extra });
-const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0 };
+const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0, unbilled: [], moreUnbilled: false, owed: 850000 };
 const noBalances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
 const noHistory = { events: [], next: null, partial: false };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeProgress: null };
@@ -1226,9 +1226,23 @@ describe("Customer profile", () => {
     expect(links[0].textContent).toContain("Bill total ฿8,500");
   });
 
+  it("counts a stay the guest left without paying, by name, and opens it from there", async () => {
+    const stay = { key: "stay:b1", kind: "stay", bookingId: "b1", title: "Stay at Pool Villa", checkIn: "2026-10-20", checkOut: "2026-10-22", at: Date.parse("2026-10-20T07:00:00Z"), currency: "THB", owed: 2700000, from: "2026-10-22" };
+    state.unpaid = { ...oneUnpaid, unbilled: [stay], owed: 3550000 };
+    await render();
+    expect(stat("Unpaid")).toBe("฿35,500");
+    expect(alertLines()).toEqual(["฿35,500 unpaid · Stay at Pool Villa, 1 open bill"]);
+    const rows = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Unpaid stays, visits and bills"] a')];
+    expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/admin/hotel?booking=b1", "/admin/checkout?order=order_open"]);
+    expect(rows[0].textContent).toBe("Stay at Pool Villa · left 22 Oct฿27,000");
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, bills: [], unbilled: [stay], owed: 2700000 };
+    await render();
+    expect(alertLines()).toEqual(["฿27,000 unpaid · Stay at Pool Villa"]);
+  });
+
   it("lists each open bill with what it still owes, linking to it in Checkout; bills to check, review or not checked aren't added up", async () => {
     state.unpaid = {
-      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, awaitingApproval: 1, couponReview: 1, reviewRows: 1, unchecked: 1,
+      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, awaitingApproval: 1, couponReview: 1, reviewRows: 1, unchecked: 1, unbilled: [], moreUnbilled: false, owed: 1250000,
       bills: [unpaidBill("o1", 850000), unpaidBill("o2", 400000, { state: "paying" }), unpaidBill("o3", 99000, { state: "checkPayment" }),
         unpaidBill("o4", 50000, { state: "reviewRows" }), unpaidBill("o5", 50000, { state: "unchecked" }),
         unpaidBill("o6", 50000, { state: "awaitingApproval" }), unpaidBill("o7", 50000, { state: "couponReview" })],
@@ -1237,7 +1251,7 @@ describe("Customer profile", () => {
     await render();
     expect(stat("Unpaid")).toBe("฿12,500");
     expect(alertLines()).toEqual(["฿12,500 unpaid · Across 2 open bills, 5 more to check"]);
-    const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Open bills"] a')];
+    const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Unpaid stays, visits and bills"] a')];
     expect(bills.map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((id) => `/admin/checkout?order=${id}`));
     expect(bills.map((a) => a.textContent)).toEqual(["Order #o1฿8,500", "Order #o2 · Paying฿4,000", "Order #o3 · Check paymentIn Checkout", "Order #o4 · Rows changedIn Checkout",
       "Order #o5 · Not checkedIn Checkout", "Order #o6 · Waiting for approvalIn Checkout", "Order #o7 · Coupon needs reviewIn Checkout"]);
@@ -1258,7 +1272,7 @@ describe("Customer profile", () => {
     expect(stat("Unpaid")).toBe("$120");
     expect(alertLines()).toEqual(["$120 unpaid · Across 1 open bill"]);
     expect(text()).not.toContain("Across 0 open bills");
-    expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Order #o_usd$120", "/admin/checkout?order=o_usd"]]);
+    expect([...document.querySelectorAll('[aria-label="Unpaid stays, visits and bills"] a')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Order #o_usd$120", "/admin/checkout?order=o_usd"]]);
     expect(notes()).toEqual([]);
   });
 
@@ -1269,7 +1283,7 @@ describe("Customer profile", () => {
     expect(stat("Unpaid")).toBe("4 open bills");
     expect(alertLines()).toEqual(["4 open bills · ฿12,500 · €50 · $186.50, 1 more to check"]);
     expect(notes()).toContain("Bills in different currencies are shown separately, never added together.");
-    expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o_usd", "o_eur", "o_chk"].map((id) => `/admin/checkout?order=${id}`));
+    expect([...document.querySelectorAll('[aria-label="Unpaid stays, visits and bills"] a')].map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o_usd", "o_eur", "o_chk"].map((id) => `/admin/checkout?order=${id}`));
   });
 
   it("keeps a foreign bill's amount when another bill awaits review", async () => {

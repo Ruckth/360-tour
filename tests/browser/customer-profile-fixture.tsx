@@ -52,7 +52,7 @@ const profile = { _id: "fxcust000001", name, phone: "+66 81 234 4821", email: "n
 const value = { counted: true, tierSpend: 8_640_000, tier: "gold", tierAt: at(-60), lifecycle: "active", stays: 4, autoStays: 1, lastStay: day(-40), lastVisit: day(-12), stayStatus: "upcoming", stayDate: day(20), spend: 8_640_000, partial: false, otherCurrency: false, updating: false,
   finance: mode === "nofinance" ? null : { vip: true, score: 78, revenueScore: 63, retentionScore: 95, marginScore: 70, marginBps: 4100, marginCoverageBps: 6000, serviceRevenue: 1_200_000, coveredRevenue: 1_000_000, serviceCost: 400_000 } };
 const bill = { _id: "fxord000005", title: "Order #5", due: 850_000, currency: "THB", state: "due", updatedAt: at(-3) };
-const unpaid = { total: 850_000, counted: 1, bills: [bill], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0 };
+const unpaid = { total: 850_000, counted: 1, bills: [bill], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0, unbilled: [], moreUnbilled: false, owed: 850_000 };
 const balances = { items: [
   { kind: "credit", id: "c1", label: "Credit · Main", branch: "Main", balance: 150_000, total: 200_000, state: "active", expiresAt: null, validThrough: null, expiringSoon: false, lastUsedAt: at(-5), from: null },
   { kind: "package", id: "g1", label: "Thai massage x5", branch: "Main", balance: 3, total: 5, state: "active", expiresAt: at(90), validThrough: at(90), expiringSoon: false, lastUsedAt: at(-20), from: null },

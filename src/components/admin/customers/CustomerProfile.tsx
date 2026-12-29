@@ -22,7 +22,7 @@ import { ProfileTabsOnly } from "./use-profile-data";
 const NOTICE = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 outline-none sm:p-6";
 
 /** Old links to a section of the page (`#packages`) open the tab that now holds it. */
-const HASH_TAB: Record<string, ProfileTab> = { "#packages": "balances", "#chase": "activity", "#activity": "activity", "#consent": "details", "#stays": "details", "#value": "details" };
+const HASH_TAB: Record<string, ProfileTab> = { "#packages": "balances", "#unpaid": "balances", "#chase": "activity", "#activity": "activity", "#consent": "details", "#stays": "details", "#value": "details" };
 
 /**
  * A customer's page: who they are, their numbers, what needs doing and four tabs (Transactions,

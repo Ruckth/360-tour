@@ -10,6 +10,7 @@ import { CustomerTimeline } from "./CustomerTimeline";
 import { CustomerTransactions } from "./CustomerTransactions";
 import { ProfileDetails } from "./ProfileDetails";
 import { UnpaidBills } from "./ProfileBills";
+import { owesSomething } from "./customer-history";
 import { Failure } from "./customer-parts";
 import type { ProfileTab } from "./customer-ui";
 import { ProfileTabsOnly, type ProfileData } from "./use-profile-data";
@@ -54,7 +55,7 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged,
   const customerId = profile._id;
   // "View ledger" (To chase) and old `#packages` links open Balances, then scroll to the ledger once it is drawn.
   const ledgerWanted = useRef(scrollTo === "packages");
-  const viewLedger = () => { ledgerWanted.current = true; onTab("balances"); };
+  const viewLedger = (section: "unpaid" | "packages") => { ledgerWanted.current = section === "packages"; onTab("balances"); };
   useEffect(() => {
     if (current !== "balances" || !ledgerWanted.current) return;
     ledgerWanted.current = false;
@@ -75,8 +76,8 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged,
     body = (
       <div className="grid gap-5">
         {caveat ? <p className="text-sm text-muted-foreground">{caveat}</p> : null}
-        {unpaid?.bills.length ? (
-          <section aria-label="Unpaid bills" className="grid gap-2">
+        {unpaid && owesSomething(unpaid) ? (
+          <section aria-label="Unpaid" className="grid gap-2">
             <h3 className="text-lg font-semibold">Unpaid</h3>
             <UnpaidBills unpaid={unpaid} onChoose={onChoose} />
           </section>
