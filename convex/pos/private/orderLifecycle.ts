@@ -113,16 +113,37 @@ export async function receiptPaidBy(ctx: ReadCtx, order: Doc<'orders'>) {
 	return tenders[0]?.method ?? null;
 }
 
+/** Refunds of one kind looked at on one receipt; far above any real one. */
+const GIVEN_BACK_ROWS = 100;
+/** Earlier payouts of returned items looked at; the rest only counts in `returnedTotal`. */
+const RETURNED_PAYOUTS = 20;
+
 /**
- * How `amount` of a receipt goes back: the way it was paid, the biggest first, after what `returned` says went back.
- * Less than `amount`, or nothing, when part was paid online or with a voucher, or isn't recorded.
+ * Money that went back on a receipt so far, by the way it went: for its rows, its visits, its stay and returned items.
+ * `total` is all of it, also what is not listed. A session or a voucher given back is no money of the drawer.
  */
-export async function receiptWaysBack(ctx: ReadCtx, order: Doc<'orders'>, amount: number, returned: readonly { method: string; amount: number }[]) {
+export async function receiptGivenBack(ctx: ReadCtx, { _id: orderId, returnedTotal = 0 }: Pick<Doc<'orders'>, '_id' | 'returnedTotal'>) {
+	const [rows, visits, stays, returns] = await Promise.all([
+		readOrderProjection(ctx, () => ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(GIVEN_BACK_ROWS)),
+		readOrderProjection(ctx, () => ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(GIVEN_BACK_ROWS)),
+		readOrderProjection(ctx, () => ctx.db.query('bookingRefunds').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(GIVEN_BACK_ROWS)),
+		readOrderProjection(ctx, () => ctx.db.query('returnPayouts').withIndex('by_orderId_and_businessDate', q => q.eq('orderId', orderId)).take(RETURNED_PAYOUTS)),
+	]);
+	// Returned items write a row's or a visit's refund too: that money is in the return's own payouts.
+	const own = [...[...rows, ...visits].filter(refund => !refund.returnId), ...stays].filter(refund => refund.method !== 'voucher');
+	return { ways: [...returns, ...own].map(({ method, amount }) => ({ method, amount })), total: own.reduce((sum, row) => sum + row.amount, returnedTotal) };
+}
+
+/**
+ * How `amount` of a receipt goes back: the way it was paid, the biggest first, after everything that went back on it
+ * already. Less than `amount`, or nothing, when part was paid online or with a voucher, or isn't recorded.
+ */
+export async function receiptWaysBack(ctx: ReadCtx, order: Doc<'orders'>, amount: number) {
 	const payments = await ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(10);
 	if (payments.some(payment => payment.provider)) return [];
 	const { tenders } = orderPaymentRecord(order, payments);
-	const known = returned.flatMap(({ method, amount }) => tenders.flatMap(tender => tender.method === method ? [{ method: tender.method, amount }] : []).slice(0, 1));
-	return splitExternalRefund(amount, tenders, known, returned.reduce((sum, row) => sum + row.amount, 0));
+	const given = await receiptGivenBack(ctx, order);
+	return splitExternalRefund(amount, tenders, given.ways, given.total);
 }
 
 export function lineGoodwillDiscount(line: Doc<'orderLines'>) {

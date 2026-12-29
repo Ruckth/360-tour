@@ -151,14 +151,16 @@ export function assertExternalCorrection(
  * first; money that went back another way than it came comes off the biggest left. `returned` may be incomplete:
  * `refunded` is the whole sum.
  */
-export function splitExternalRefund(amount: number, tenders: readonly ExternalTender[], returned: readonly ExternalTender[], refunded: number): ExternalTender[] {
-  const left = new Map<TenderMethod, number>();
+export function splitExternalRefund(amount: number, tenders: readonly ExternalTender[], returned: readonly { method: string; amount: number }[], refunded: number): ExternalTender[] {
+  const left = new Map<TenderMethod, number>(), known = new Map<string, TenderMethod>(tenders.map(({ method }) => [method, method]));
   for (const { method, amount } of tenders) left.set(method, (left.get(method) ?? 0) + amount);
   const biggest = () => [...left].map(([method, amount]) => ({ method, amount })).sort((a, b) => b.amount - a.amount);
   let elsewhere = refunded;
-  for (const { method, amount } of returned) {
-    const taken = Math.min(left.get(method) ?? 0, amount, elsewhere);
-    if (taken > 0) left.set(method, left.get(method)! - taken);
+  for (const { method: way, amount } of returned) {
+    const method = known.get(way);
+    if (!method) continue;
+    const taken = Math.min(left.get(method)!, amount, elsewhere);
+    left.set(method, left.get(method)! - taken);
     elsewhere -= taken;
   }
   for (const { method, amount } of biggest()) {

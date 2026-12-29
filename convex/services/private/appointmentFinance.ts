@@ -70,7 +70,7 @@ export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
   const { receipts, orders, ...data } = await rows(ctx, a);
   const paidBy = await Promise.all(receipts.map(async (order, index) => ({
     method: await receiptPaidBy(ctx, order),
-    ways: await receiptWaysBack(ctx, order, orders[index].refundable, data.refunds.filter(refund => refund.orderId === order._id)),
+    ways: await receiptWaysBack(ctx, order, orders[index].refundable),
     returnItems: await usesReturnItems(ctx, order),
   })));
   const money = appointmentMoney(a);

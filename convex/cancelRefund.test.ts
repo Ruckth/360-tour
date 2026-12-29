@@ -420,6 +420,31 @@ describe('money paid on a bill', () => {
     expect(await ways()).toMatchObject({ refundable: 600, ways: [{ method: 'cash', amount: 600 }] });
   });
 
+  /** What the bill's own forms suggest to give back, one after the other, until everything went back. */
+  it('never suggests more cash than came in, whatever else of the bill went back before', async () => {
+    const s = await setup();
+    const [one, two] = [await s.visit(), await s.visit()], stay = await s.stay({}, ['2026-11-12', '2026-11-14']);
+    const orderId = await s.bill({ appointmentId: one }, { appointmentId: two }, { bookingId: stay });
+    const { order, totals, lines } = await s.order(orderId);
+    expect(totals.due).toBe(12500);
+    await takePayment(s.owner, { orderId, idempotencyKey: 'paid-two-ways', expectedRevision: order.revision!, expectedDue: 12500, tenders: [{ method: 'cash', amount: 6500 }, { method: 'card', amount: 6000 }] });
+    const water = lines.find(line => line.name === 'Water')!;
+    const back: Record<string, number> = {};
+    const add = (ways: { method: string; amount: number }[]) => { for (const { method, amount } of ways) back[method] = (back[method] ?? 0) + amount; };
+    expect((await s.order(orderId)).refundWays).toEqual([{ method: 'cash', amount: 6500 }, { method: 'card', amount: 6000 }]);
+    await s.owner.mutation(api.pos.commands.refundLine.refundLine, { orderId, lineId: water._id, amount: 500, currency: 'THB', method: 'cash', reason: 'Wrong charge', idempotencyKey: 'back-water-01' });
+    add([{ method: 'cash', amount: 500 }]);
+    for (const visit of [one, two]) {
+      const { ways } = (await s.owner.query(api.services.admin.getAppointmentFinancials, { appointmentId: visit })).orders[0];
+      add(ways);
+      await s.owner.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: visit, expectedRevision: await s.revision(visit), refunds: ways.map(way => ({ ...way, currency: 'THB', reason: 'Guest is unwell', idempotencyKey: `back-${visit}-${way.method}`, orderId })) });
+    }
+    const paid = (await s.owner.query(api.bookings.admin.bookingFinancials, { bookingId: stay }))!.payments[0];
+    add(paid.ways);
+    expect(back).toEqual({ cash: 6500, card: 6000 });
+    expect(paid.ways.reduce((sum, way) => sum + way.amount, 0)).toBe(10000);
+  });
+
   it('names each way it was paid for a stay, and takes a refund for each', async () => {
     const s = await setup();
     const stay = await s.stay({}, ['2026-11-12', '2026-11-14']);

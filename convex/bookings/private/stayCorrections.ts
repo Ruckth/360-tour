@@ -279,7 +279,7 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 	};
 	const waysBack = async (payment: Doc<'bookingPayments'>) => {
 		const order = payment.orderId && payment.status === 'recorded' && payment.amount > payment.refunded ? await orderOf(payment.orderId) : null;
-		return order ? await receiptWaysBack(ctx, order, roundMoney(payment.amount - payment.refunded), refunds.filter(refund => refund.paymentId === payment._id)) : [];
+		return order ? await receiptWaysBack(ctx, order, roundMoney(payment.amount - payment.refunded)) : [];
 	};
 	const paymentRows = [];
 	for (const payment of payments) {

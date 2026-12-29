@@ -10,7 +10,7 @@ import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { resortTodayIso } from '../../shared/time';
 import { handoverForLine } from './handoverCustody';
 import { activeLineLink } from './lineLinks';
-import { isCommerceReceipt, readOrderProjection, voucherOrderPayments } from './orderLifecycle';
+import { isCommerceReceipt, readOrderProjection, receiptGivenBack, voucherOrderPayments } from './orderLifecycle';
 import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
@@ -572,9 +572,6 @@ export async function planReturnStock(ctx: ReadCtx, products: ReturnProduct[]) {
   return { stock: [...groups.values()], allocationsByPart };
 }
 
-/** Earlier payouts of one receipt looked at; the rest only counts as money returned. */
-const RETURNED_PAYOUTS = 20;
-
 export async function planReturnMoney(
   ctx: ReadCtx, order: Doc<'orders'>, previouslyReturned: number, parts: Awaited<ReturnType<typeof planReturnParts>>, now: number,
 ) {
@@ -596,9 +593,9 @@ export async function planReturnMoney(
     returnError('RETURN_TOTAL_CHANGED', 'The receipt return balances do not reconcile.');
   }
   const { tenders } = orderPaymentRecord(order, payments);
-  // Only a bill paid in more than one way, and partly returned already, has to look up which way that went.
-  const externalReturned = externalRefunded > 0 && new Set(tenders.map(tender => tender.method)).size > 1
-    ? await readOrderProjection(ctx, () => ctx.db.query('returnPayouts').withIndex('by_orderId_and_businessDate', q => q.eq('orderId', order._id)).take(RETURNED_PAYOUTS)) : [];
+  // Only a bill paid in more than one way has to look up which way went back, also what a visit or the stay on it gave
+  // back on its own page, which `returnedTotal` does not count.
+  const given = new Set(tenders.map(tender => tender.method)).size > 1 ? await receiptGivenBack(ctx, order) : { ways: [], total: externalRefunded };
   const { external, voucherCredits, goodwillCredits } = routeReceiptRefund({
     amount: parts.rows.reduce((sum, row) => sum + row.amount, 0),
     vouchers: vouchers.map(voucher => {
@@ -620,9 +617,9 @@ export async function planReturnMoney(
       : { kind: 'existingVoucher' as const, voucherId: voucher._id, codeMask: null };
     return [{ voucherId: voucher._id, paid, goodwill, destination }];
   });
-  const externals = splitExternalRefund(external?.amount ?? 0, tenders, externalReturned, externalRefunded);
-  // What is still on the receipt, by the way it was paid: earlier returns are out of it.
-  const paid = splitExternalRefund(tenders.reduce((sum, tender) => sum + tender.amount, 0) - externalRefunded, tenders, externalReturned, externalRefunded);
+  const externals = splitExternalRefund(external?.amount ?? 0, tenders, given.ways, given.total);
+  // What is still on the receipt, by the way it was paid: what went back earlier is out of it.
+  const paid = splitExternalRefund(tenders.reduce((sum, tender) => sum + tender.amount, 0) - given.total, tenders, given.ways, given.total);
   return { external, externals, paid, credits, funding, payments };
 }
 
