@@ -34,6 +34,7 @@ import "@/app.css";
  * staff, services and open times, and checkout behind them, so whole desk journeys can be counted
  * ("book spa for a staying guest", "guest leaves"). Specs fix the clock (page.clock.setFixedTime)
  * and the time zone (Asia/Bangkok) before loading. Query parameters:
+ *   resort              the manager works at the resort, so receipts of a stay offer its check-out
  *   view=hotel|staff   the hotel calendar (default) or the staff calendar
  *   theme=dark         dark app theme
  *
@@ -72,7 +73,7 @@ const access: StaffAccessView = {
   email: EMAIL, role: "manager", pendingInvitation: null, companyScope: false, branches: directResortLink ? [
     { id: "phuket" as Id<"branches">, key: "phuket", slug: "phuket", name: "Phuket", state: "active" },
     ...params.has("denyResort") ? [] : [{ id: "resort" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" as const }],
-  ] : [], marketingInvitation: null, marketingRole: null,
+  ] : params.has("resort") ? [{ id: "resort" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" }] : [], marketingInvitation: null, marketingRole: null,
   cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
     checkout: true, approve: true, operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,

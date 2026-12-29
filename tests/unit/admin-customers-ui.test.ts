@@ -1234,7 +1234,7 @@ describe("Customer profile", () => {
     expect(alertLines()).toEqual(["฿35,500 unpaid · Stay at Pool Villa, 1 open bill"]);
     const rows = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Unpaid stays, visits and bills"] a')];
     expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/admin/hotel?booking=b1", "/admin/checkout?order=order_open"]);
-    expect(rows[0].textContent).toBe("Stay at Pool Villa · left 22 Oct฿27,000");
+    expect(rows[0].textContent).toBe("Stay at Pool Villa · 20 Oct → 22 Oct฿27,000");
     state.unpaid = { ...oneUnpaid, total: 0, counted: 0, bills: [], unbilled: [stay], owed: 2700000 };
     await render();
     expect(alertLines()).toEqual(["฿27,000 unpaid · Stay at Pool Villa"]);

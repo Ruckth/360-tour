@@ -15,8 +15,8 @@ const calls = (page: Page) => page.evaluate(() => window.desk.calls());
 const chip = (page: Page, guest: string) => page.locator("[data-slot=event-calendar-event]", { hasText: guest }).first();
 const popover = (page: Page, guest: string) => page.getByRole("dialog", { name: `Booking for ${guest}` });
 /** The hotel calendar with Month saved as this person's view (phones otherwise open the list). */
-async function openDeskWithMonthView(page: Page) {
-  await openDesk(page, `?prefs=${encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }))}`);
+async function openDeskWithMonthView(page: Page, extra = "") {
+  await openDesk(page, `?prefs=${encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }))}${extra}`);
 }
 /** Visible controls (buttons, fields, comboboxes…) inside `scope`, counted like the click audit. */
 const controls = async (page: Page, scope: Locator) => {
@@ -220,10 +220,10 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(today.getByRole("button", { name: /Arriving/ })).toContainText("2");
       await expect(today.getByRole("button", { name: /Leaving/ })).toContainText("1");
       await expect(today.getByRole("button", { name: /In house/ })).toContainText("1");
-      await expect(today.getByRole("button", { name: /Balance due/ })).toContainText("฿44,300");
+      await expect(today.getByRole("button", { name: /Balance due/ })).toContainText("฿47,000");
       await t.tap(today.getByRole("button", { name: /Arriving/ }), "Arriving");
       const list = today.getByRole("list", { name: "Arriving" });
-      await expect(list.getByRole("button")).toHaveText([/Ken Tanaka/, /Maya Lin/]);
+      await expect(list.getByRole("button")).toHaveText([/Ken Tanaka.*฿11,000 due/, /Maya Lin.*฿8,500 due/]);
       await t.tap(list.getByRole("button", { name: /Ken Tanaka/ }), "Ken");
       await expect(popover(page, "Ken Tanaka")).toBeVisible();
       await page.keyboard.press("Escape");
@@ -450,8 +450,8 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect(t.summary()).toMatchObject({ taps: 3, typed: 1, scrolls: 0 });
     });
 
-    test("guest leaves: balance with spa, paid, receipt printed in 5 taps", async ({ page }) => {
-      await openDeskWithMonthView(page);
+    test("guest leaves: balance with spa, paid, receipt printed in 5 taps, check-out beside it", async ({ page }, info) => {
+      await openDeskWithMonthView(page, "&resort"); // checks guests out, so works at the resort
       const t = new Taps(page);
       await t.tap(chip(page, "Anna Schmidt"), "Anna's stay");
       // ฿26,000 left on the stay and her unpaid Hot stone 60 (฿1,500).
@@ -467,6 +467,8 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await t.tap(page.getByRole("button", { name: "Print", exact: true }), "Print");
       await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
       await expect(page.getByRole("article", { name: "Receipt", includeHidden: true })).toContainText("27,500");
+      await expect(page.getByRole("button", { name: "Record check-out", exact: true })).toBeInViewport();
+      await page.screenshot({ path: info.outputPath(`receipt-check-out-${size}.png`) });
       // iPad: 5, since cash opens with the amount due. A phone adds "View order" (plan: counts are iPad).
       expect(t.summary()).toMatchObject({ taps: size === "phone" ? 6 : 5, typed: 0 });
     });
@@ -704,7 +706,7 @@ test("new booking explains disabled Create and focuses an incomplete phone numbe
 test("phone agenda rows expose their visible balance and appointment status to assistive technology", async ({ page }) => {
   await page.setViewportSize(DESK_VIEWPORTS.phone);
   await openDesk(page);
-  await expect(page.getByRole("button", { name: /Anna Schmidt.*฿26,000/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Anna Schmidt.*฿27,500/ }).first()).toBeVisible();
   await openDesk(page, "?view=staff");
   await expect(page.getByRole("button", { name: /Ken Tanaka.*09:50–10:50.*Booked/ }).first()).toBeVisible();
 });

@@ -50,7 +50,7 @@ function Tile({ title, icon: Icon, className, children }: { title: string; icon:
 /** One count as a tappable stat: the label stays first so the link reads "Arriving 2". */
 function CountLink({ href, label, count, sum }: { href: AppHref; label: string; count: number | string | undefined; sum?: string }) {
   return (
-    <Link href={href} className="flex min-h-16 min-w-0 flex-col justify-between gap-1 rounded-lg bg-muted/40 px-3 py-2 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Link href={href} className="flex min-h-16 min-w-0 flex-col gap-1 rounded-lg bg-muted/40 px-3 py-2 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <span className="text-muted-foreground">{label}</span>
       <span role="status" className={cn("font-semibold tabular-nums text-foreground", count !== undefined && !/[a-z]/i.test(String(count)) ? "text-2xl leading-none" : "text-sm")}>{count === undefined ? <><span className="sr-only">Loading count</span><Skeleton className="h-6 w-8" /></> : count}</span>
       {sum ? <span className="text-xs font-medium tabular-nums wrap-anywhere text-foreground">{sum}</span> : null}

@@ -88,7 +88,7 @@ export function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: ()
         {unpaid.unbilled.map((item) => {
           const href = debtHref(item);
           const line = <>
-            <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{item.title} <span className="font-normal text-muted-foreground">· {item.checkOut ? `left ${resortDateLabel(item.checkOut)}` : staffDate(item.at)}</span></span>
+            <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{item.title} <span className="font-normal text-muted-foreground">· {item.checkIn && item.checkOut ? `${resortDateLabel(item.checkIn)} → ${resortDateLabel(item.checkOut)}` : staffDate(item.at)}</span></span>
             <span className="tabular-nums">{formatMoney(item.owed, item.currency)}</span>
           </>;
           return (
