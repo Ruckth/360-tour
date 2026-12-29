@@ -1,6 +1,7 @@
 import { rootRouteId } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vitest";
 import { getPublicMessages } from "@/lib/i18n/messages-loader";
+import { localizePropertyLike } from "@/lib/i18n/public-content";
 import { LINK_CARD, previewPicture } from "@/lib/link-preview";
 import { LEGAL_UPDATED, sitemapEntries } from "@/lib/server/search-index";
 import { resortStructuredData, villaStructuredData } from "@/lib/structured-data";
@@ -23,6 +24,14 @@ describe("shared links (151, 305, 320)", () => {
     expect(previewPicture(["/pool-villa-veranda-view.webp", "https://images.unsplash.com/photo-1", upload])).toBe(upload);
     expect(previewPicture(["/pool-villa-veranda-view.webp", "https://images.unsplash.com/photo-1"])).toBe(LINK_CARD);
     expect(previewPicture([])).toBe(LINK_CARD);
+  });
+});
+
+describe("demo pictures that are not the villa (170, 305)", () => {
+  it("leaves a villa without a picture rather than showing a garden mock-up or a dinner plate", () => {
+    const images = ["/garden-image.webp", "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=1200&h=800&fit=crop"];
+    expect(localizePropertyLike({ ...villa, images }, getPublicMessages("en"), "en").images).toEqual([]);
+    expect(localizePropertyLike({ ...villa, images: [...images, upload] }, getPublicMessages("en"), "en").images).toEqual([upload]);
   });
 });
 

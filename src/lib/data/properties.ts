@@ -46,9 +46,7 @@ export const properties: Property[] = [
 		bedrooms: 1,
 		bathrooms: 1,
 		area: 65,
-		images: [
-			'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=1200&h=800&fit=crop'
-		],
+		images: [],
 		amenities: ['WiFi', 'Air Conditioning', 'Garden Terrace', 'Rain Shower', 'Queen Bed'],
 		tourRoomIds: ['gs-garden', 'gs-dining']
 	},
