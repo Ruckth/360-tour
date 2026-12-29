@@ -1248,6 +1248,8 @@
     "sendBy": "Invia il denaro e tocca «Ho inviato il bonifico» entro {time}.",
     "sent": "Ho inviato il bonifico",
     "checking": "In attesa che verifichiamo il tuo bonifico. Avremo finito entro {time}.",
+    "checkingStay": "Grazie. Stiamo verificando il tuo bonifico presso la nostra banca. Le tue date restano riservate finché non rispondiamo; non devi fare altro.",
+    "partPaid": "Abbiamo ricevuto {received}. Restano da pagare {left}.",
     "confirmed": "Bonifico ricevuto. Il numero della tua ricevuta è {receipt}.",
     "closed": {
       "not_found": "Non abbiamo trovato il tuo bonifico. Se l'hai inviato, tocca «Contatti» qui sotto e comunicaci il tuo riferimento così possiamo abbinarlo.",

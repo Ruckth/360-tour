@@ -1248,6 +1248,8 @@
     "sendBy": "Überweisen Sie das Geld und tippen Sie bis {time} auf „Ich habe überwiesen“.",
     "sent": "Ich habe überwiesen",
     "checking": "Ihre Überweisung wartet auf unsere Prüfung. Wir prüfen sie bis {time}.",
+    "checkingStay": "Vielen Dank. Wir prüfen den Eingang Ihrer Überweisung. Ihre Daten bleiben reserviert, bis wir antworten; Sie müssen nichts weiter tun.",
+    "partPaid": "Wir haben {received} erhalten. {left} sind noch offen.",
     "confirmed": "Überweisung erhalten. Ihre Belegnummer lautet {receipt}.",
     "closed": {
       "not_found": "Wir konnten Ihre Überweisung nicht finden. Wenn Sie überwiesen haben, tippen Sie unten auf „Kontakt“ und nennen Sie uns Ihre Referenz, damit wir sie zuordnen können.",

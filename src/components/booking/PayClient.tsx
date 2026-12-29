@@ -1,4 +1,5 @@
 import { api } from 'convex/_generated/api';
+import type { Id } from 'convex/_generated/dataModel';
 
 import Link from "@/platform/link";
 import { CalendarDays, CreditCard, Home, ShieldCheck, Users } from "lucide-react";
@@ -71,6 +72,8 @@ export function PayClient({
   useEffect(() => {
     if (!accessToken) return;
     let active = true;
+    // The ways to pay are asked for with the stay, so they are there when it is (StayPayMethods reads them).
+    convex.prewarmQuery({ query: api.bookings.transferChecks.stayPayOptions, args: { bookingId: bookingId as Id<"bookings">, accessToken } });
     async function loadBooking() {
       try {
         const result = await convex.query(api.bookings.bookings.getById, { id: bookingId, accessToken });

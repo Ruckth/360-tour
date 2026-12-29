@@ -141,12 +141,15 @@ export function TransferInstructionsView({
   onPayByCard,
   onRetry,
   switching = false,
+  holdsDates = false,
 }: {
   check: TransferInstructionsCheck;
   onMarkSent: () => Promise<unknown>;
   onPayByCard?: () => void;
   onRetry?: () => void;
   switching?: boolean;
+  /** A stay's: once sent it waits for a person, however long, so no time is named. */
+  holdsDates?: boolean;
 }) {
   const t = useTranslations("Pay");
   const locale = useLocale();
@@ -252,7 +255,7 @@ export function TransferInstructionsView({
         </div>
       ) : (
         <Alert role="status" aria-live="polite">
-          <AlertDescription>{t("checking", { time: time(check.holdUntil) })}</AlertDescription>
+          <AlertDescription>{holdsDates ? t("checkingStay") : t("checking", { time: time(check.holdUntil) })}</AlertDescription>
         </Alert>
       )}
     </div>
@@ -277,6 +280,7 @@ export function TransferInstructions({ bookingId, accessToken, check, onPayByCar
       onMarkSent={() => markSent({ bookingId, accessToken, checkId: check.checkId })}
       onPayByCard={onPayByCard}
       onRetry={onRetry}
+      holdsDates
     />
   );
 }

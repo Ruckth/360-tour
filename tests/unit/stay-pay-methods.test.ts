@@ -189,14 +189,30 @@ describe("ways to pay a stay (W1a)", () => {
   it("hides the card once the transfer is sent, and shows the till receipt once staff confirm it", async () => {
     offer(check({ state: "submitted", submittedAt: Date.parse("2026-11-14T04:00:00Z") }));
     await render();
-    expect(host.textContent).toContain("checking:");
+    // Their dates wait for a person, so no time is promised.
+    expect(host.textContent).toContain("checkingStay");
+    expect(host.textContent).not.toContain("checking:");
     // No second way to pay by card while staff check the transfer (the page's own Pay button included).
     expect(button("card")).toBeUndefined();
     expect(button("pay")).toBeUndefined();
     expect(button("sent")).toBeUndefined();
-    offer(check({ state: "confirmed", receiptNumber: "R-000042" }));
+    offer(check({ state: "confirmed", receiptNumber: "R-000042", receivedMinor: 2_167_500, leftMinor: 0 }));
     await render();
     expect(host.textContent).toBe('confirmed:{"receipt":"R-000042"}');
+  });
+
+  it("says what a short transfer paid and what is left, with the ways to pay the rest", async () => {
+    offer(check({ state: "confirmed", receivedMinor: 2_000_000, leftMinor: 167_500 }));
+    await render({ amountDue: 167_500 });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('partPaid:{"received":"฿20,000","left":"฿1,675"}');
+    await click(button("transfer"));
+    expect(state.startTransfer).toHaveBeenCalledWith({ bookingId, accessToken });
+    expect(button("card")).toBeDefined();
+    // Card alone: the page's own Pay button, with the same words.
+    offer(check({ state: "confirmed", receivedMinor: 2_000_000, leftMinor: 167_500 }), false);
+    await render({ amountDue: 167_500 });
+    expect(host.textContent).toContain("partPaid:");
+    expect(button("pay")).toBeDefined();
   });
 
   it("explains a closed transfer up front unless the guest chose card, while it still concerns what the stay owes", () => {

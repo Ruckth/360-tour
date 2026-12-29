@@ -1248,6 +1248,8 @@
     "sendBy": "Send the money and tap “I've sent it” by {time}.",
     "sent": "I've sent it",
     "checking": "Waiting for us to check your transfer. We'll finish checking by {time}.",
+    "checkingStay": "Thank you. We're checking our bank account for your transfer. Your dates are held until we answer, so you don't need to do anything else.",
+    "partPaid": "We received {received}. {left} is still to pay.",
     "confirmed": "Transfer received. Your receipt number is {receipt}.",
     "closed": {
       "not_found": "We couldn't find your transfer. If you sent it, tap Contact below and give us your reference so we can match it.",

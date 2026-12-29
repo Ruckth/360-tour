@@ -1248,6 +1248,8 @@
     "sendBy": "Envía el dinero y toca «Ya lo he enviado» antes de {time}.",
     "sent": "Ya lo he enviado",
     "checking": "Esperando a que comprobemos tu transferencia. Terminaremos antes de {time}.",
+    "checkingStay": "Gracias. Estamos comprobando tu transferencia en nuestro banco. Tus fechas quedan reservadas hasta que respondamos; no tienes que hacer nada más.",
+    "partPaid": "Hemos recibido {received}. Quedan {left} por pagar.",
     "confirmed": "Transferencia recibida. Tu número de recibo es {receipt}.",
     "closed": {
       "not_found": "No encontramos tu transferencia. Si la enviaste, toca «Contacto» abajo y danos tu referencia para que podamos identificarla.",

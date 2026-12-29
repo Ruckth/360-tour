@@ -1248,6 +1248,8 @@
     "sendBy": "Envoyez l'argent et touchez « J'ai envoyé le virement » avant {time}.",
     "sent": "J'ai envoyé le virement",
     "checking": "Votre virement attend notre vérification. Nous aurons terminé avant {time}.",
+    "checkingStay": "Merci. Nous vérifions l'arrivée de votre virement. Vos dates restent réservées jusqu'à notre réponse ; vous n'avez rien d'autre à faire.",
+    "partPaid": "Nous avons reçu {received}. Il reste {left} à payer.",
     "confirmed": "Virement reçu. Votre numéro de reçu est {receipt}.",
     "closed": {
       "not_found": "Nous n'avons pas trouvé votre virement. Si vous l'avez envoyé, touchez « Contact » ci-dessous et donnez-nous votre référence pour que nous puissions le retrouver.",
