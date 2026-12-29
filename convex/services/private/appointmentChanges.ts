@@ -12,7 +12,7 @@ import { appointmentRevision } from '../../shared/appointmentWindow';
 import { appointmentLookupFields } from './serviceSlots';
 import { assertBeforeServiceComplete } from './intake';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
-import { markCustomerValueStale, schedulePointsSource } from '../../pos/model';
+import { dropSourceRow, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
 import type { appointmentAudit } from '../../shared/appointmentAudit';
 import { appendRecordHistory } from '../../audit/model';
@@ -114,6 +114,9 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
 	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined}), revision: appointmentRevision(appointment) + 1 });
+	if (patch.status !== appointment.status && (patch.status === 'cancelled' || patch.status === 'no_show')) {
+		await dropSourceRow(ctx, { appointmentId: appointment._id }, entry.actor, patch.status === 'no_show' ? 'marked no-show' : 'cancelled');
+	}
 	const wasCompleted = appointment.status === 'completed';
 	const completed = (patch.status ?? appointment.status) === 'completed';
 	const serviceId = patch.serviceId ?? appointment.serviceId;

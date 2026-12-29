@@ -682,6 +682,7 @@ import type * as pos_receiptLinks from "../pos/receiptLinks.js";
 import type * as pos_retail from "../pos/retail.js";
 import type * as pos_returnedOrders from "../pos/returnedOrders.js";
 import type * as pos_sourceReads from "../pos/sourceReads.js";
+import type * as pos_sourceRows from "../pos/sourceRows.js";
 import type * as pos_staffApprovals from "../pos/staffApprovals.js";
 import type * as pos_tables from "../pos/tables.js";
 import type * as pos_taxDocuments from "../pos/taxDocuments.js";
@@ -1728,6 +1729,7 @@ declare const fullApi: ApiFromModules<{
   "pos/retail": typeof pos_retail;
   "pos/returnedOrders": typeof pos_returnedOrders;
   "pos/sourceReads": typeof pos_sourceReads;
+  "pos/sourceRows": typeof pos_sourceRows;
   "pos/staffApprovals": typeof pos_staffApprovals;
   "pos/tables": typeof pos_tables;
   "pos/taxDocuments": typeof pos_taxDocuments;

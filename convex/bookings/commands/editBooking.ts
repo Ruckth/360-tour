@@ -4,12 +4,13 @@ import { adminMutation } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
+import { recordStayRefunds } from '../private/stayCorrections';
 import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, guestLookupFields } from '../private/bookingWrites';
 import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
 import { assertNotOnOpenOrder, onlyToday, reachReader, requireMoveWithinReach } from '../../pos/model';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
-import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
+import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput, refundInput } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 import { notifyStay } from '../../notifications/model';
@@ -43,7 +44,9 @@ export const editBooking = adminMutation({
 		notifyGuest: v.optional(v.boolean()),
 		archivedVillaReason: v.optional(v.string()),
 		/** The language to write to the guest in; left out, the stored one stays. */
-		guestLocale: v.optional(messageLanguage)
+		guestLocale: v.optional(messageLanguage),
+		/** A guest leaving early: what was paid over the new price and goes back now, one row for each payment. */
+		refunds: v.optional(v.array(v.object(refundInput)))
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
@@ -93,7 +96,7 @@ export const editBooking = adminMutation({
 		const nextTotal = pricing.total ?? booking.total;
 		const notify = resolveNotify(args.notifyGuest, { checkIn: args.checkIn, guestEmailsOff: booking.guestEmailsOff });
 		const guestFacingChange = stayChanged || args.guests !== booking.guests || nextTotal !== booking.total;
-		await writeBooking(ctx, booking, {
+		const edited = await writeBooking(ctx, booking, {
 			propertyId: args.propertyId,
 			checkIn: args.checkIn,
 			checkOut: args.checkOut,
@@ -114,6 +117,8 @@ export const editBooking = adminMutation({
 			reason: [priceReason, archivedReason && `Archived villa: ${archivedReason}`].filter(Boolean).join(' · ') || undefined,
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
+
+		if (args.refunds?.length) await recordStayRefunds(ctx, edited, args.refunds, admin.email);
 
 		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
 		if (guestIdentityChanged(booking, { guestPhone: guest.guestPhone, ...guestLookupFields(guest) })) {

@@ -246,6 +246,8 @@ export const bookingsTables = {
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),
 		cancelReason: v.optional(v.string()),
+		/** Cancelled because the guest never came; cleared on reopen. */
+		noShow: v.optional(v.boolean()),
 		rangeCancelRefundTarget: v.optional(v.number()),
 		/** Set when an owner or manager cancelled outside the cancellation policy; cleared on reopen (history keeps it). */
 		cancellationException: v.optional(cancellationExceptionValidator),

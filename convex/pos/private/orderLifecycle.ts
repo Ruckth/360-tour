@@ -2,7 +2,8 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { includedVat, isExemptSaleContent, isLineVatExempt, lineAppliedDeposit, lineDepositSurplus, lineExemptAmount, lineNet, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
-import { assertMoney } from '../../shared/money';
+import { assertMoney, satangToBaht } from '../../shared/money';
+import { feeCap } from '../../shared/appointmentMoney';
 import { receiptVat } from '../../shared/commerce/vat';
 import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { readBudget } from '../../lib/readBudget';
@@ -49,12 +50,17 @@ export function feeBlocker(appointment: Doc<'appointments'> | null, kind: FeeKin
 	return null;
 }
 
-/** Rechecked at settlement too: corrected service prices must still cap an existing fee. */
+const baht = (satang: number) => `฿${satangToBaht(satang).toLocaleString('en-US')}`;
+
+/** Rechecked at settlement too: corrected service prices, and a deposit, must still cap an existing fee. */
 export function feePriceBlocker(amount: number, appointment: Doc<'appointments'>): string | null {
-	return appointment.price > 0 && amount > appointment.price ? 'A fee can’t be more than the appointment’s price.' : null;
+	const { deposit, most } = feeCap(appointment);
+	if (most === null || amount <= most) return null;
+	if (!deposit) return 'A fee can’t be more than the appointment’s price.';
+	return most > 0 ? `The deposit of ${baht(deposit)} counts towards the fee, so it can be at most ${baht(most)}.` : 'The deposit covers the whole price, so no fee can be added.';
 }
 
-/** A fee amount: more than zero, whole satang, no more than the appointment's price when it has one. */
+/** A fee amount: more than zero, whole satang, no more than the appointment's price less the deposit kept, when it has a price. */
 export function assertFeeAmount(amount: number, appointment: Doc<'appointments'>) {
 	assertMoney(amount, 'Fee');
 	const blocked = feePriceBlocker(amount, appointment);

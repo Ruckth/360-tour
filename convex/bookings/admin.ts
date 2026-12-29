@@ -1,3 +1,5 @@
+import { appointmentRevision } from '../shared/appointmentWindow';
+import { visitStays } from '../shared/stayCancel';
 import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
 import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
@@ -573,6 +575,9 @@ export const stayAppointments = adminQuery({
 			return {
 				_id: appointment._id, serviceName, start: appointment.start, price: appointment.price,
 				currency: appointment.currency, status: appointment.status, paymentStatus: appointment.paymentStatus,
+				therapist: appointment.staffNameSnapshot ?? (await ctx.db.get(appointment.staffId))?.name ?? '', revision: appointmentRevision(appointment),
+				/** Why it stays when the stay is cancelled; null: it can go with it. */
+				stays: visitStays(appointment),
 				/** What it still costs (a member pays less); 0 when nothing is owed for it now. */
 				due: byVisit.get(appointment._id) ?? 0,
 				onOrder: order ? { _id: order._id, title: orderTitle(order.orderNumber) } : null

@@ -4,9 +4,11 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { activeSourceLink, orderLineLinks } from '../../pos/model';
-import { keepStayRefund, markOrderValueStale } from '../../pos/model';
+import { dropSourceRow, keepStayRefund, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
+import { didNotArrive } from '../../shared/stayCancel';
+import { resortTodayIso } from '../../shared/time';
 import { isSettledOrder } from '../../shared/tenderProjection';
 import { assertMoney } from '../../shared/money';
 import { releaseBookingDates } from './availabilityWrites';
@@ -185,12 +187,26 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	return { booking: updated, refundId };
 }
 
+/** Payments one save can give back. */
+export const MAX_REFUND_ROWS = 10;
+
+/** One refund for each payment that goes back, all or none. */
+export async function recordStayRefunds(ctx: MutationCtx, booking: Booking, refunds: readonly RefundInput[], actor: string) {
+	if (refunds.length > MAX_REFUND_ROWS) refuse('refused', `Give back at most ${MAX_REFUND_ROWS} payments at a time.`);
+	let updated = booking;
+	for (const refund of refunds) updated = (await recordStayRefund(ctx, updated, refund, actor)).booking;
+	return updated;
+}
+
 export type CancelInput = {
 	actor: string;
 	reason?: string;
 	effectiveAt?: number;
 	notifyGuest?: boolean;
-	refund?: RefundInput;
+	/** One for each payment that goes back. */
+	refunds?: RefundInput[];
+	/** The guest never came. */
+	noShow?: boolean;
 	/** A cleaned reason when an owner or manager cancels outside the cancellation policy. */
 	policyException?: string;
 	fullRangeRefund?: number;
@@ -202,9 +218,11 @@ export type CancelInput = {
  */
 export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input: CancelInput) {
 	if (booking.status === 'cancelled') {
-		if (input.refund) refuse('refused', 'This booking is already cancelled. Record the refund on its own.');
+		if (input.refunds?.length) refuse('refused', 'This booking is already cancelled. Record the refund on its own.');
 		return booking;
 	}
+	if (booking.stayStatus) refuse('refused', booking.stayStatus === 'checked_in' ? 'The guest is checked in. Use Leaving early to end the stay sooner.' : 'The guest stayed and checked out, so this stay can’t be cancelled. Change its price to give money back.');
+	if (input.noShow && !didNotArrive(booking, resortTodayIso())) refuse('refused', 'A stay can be marked as a no-show from the day after its check-in day.');
 	if (checkoutExpiresAt(booking) > Date.now()) {
 		refuse('refused', 'The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}
@@ -213,18 +231,15 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 	const effectiveAt = effectiveTime(input.effectiveAt);
 	const money = stayMoney(booking);
 	const notify = resolveNotify(input.notifyGuest, booking);
-	let updated = await writeBooking(ctx, booking, {
-		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason,
+	const updated = await writeBooking(ctx, booking, {
+		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason, ...(input.noShow ? { noShow: true } : {}),
 		rangeCancelRefundTarget: input.fullRangeRefund,
 		...(input.policyException ? { cancellationException: { reason: input.policyException, by: input.actor, at: Date.now() } } : {})
-	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify } });
+	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify, ...(input.noShow ? { noShow: true } : {}) } });
+	await dropSourceRow(ctx, { bookingId: booking._id }, input.actor, input.noShow ? 'the guest did not arrive' : 'cancelled');
 	if (notify) await queueCancellationEmail(ctx, booking);
 	await releaseBookingDates(ctx, booking);
-	if (input.refund) {
-		updated = (await recordStayRefund(ctx, updated, input.refund, input.actor)).booking;
-	}
-
-	return updated;
+	return await recordStayRefunds(ctx, updated, input.refunds ?? [], input.actor);
 }
 
 /** Why a recorded payment can't be cancelled as a mistake, or null. */
