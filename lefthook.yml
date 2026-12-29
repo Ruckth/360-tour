@@ -32,4 +32,5 @@ pre-push:
     typecheck-convex:
       run: node scripts/typecheck.mjs convex
     lint-types:
-      run: node scripts/heavy.mjs node_modules/.bin/oxlint --type-aware -A all -D typescript/no-floating-promises
+      # Queues with the type checks, not behind long builds and test runs.
+      run: HEAVY_DIR="$HOME/.cache/agent-typecheck" HEAVY_SLOTS="${HEAVY_SLOTS:-2}" node scripts/heavy.mjs node_modules/.bin/oxlint --type-aware -A all -D typescript/no-floating-promises
