@@ -135,6 +135,37 @@ describe('Link LINE', () => {
 	});
 });
 
+describe('a guest needs help', () => {
+	const asks = async (world: World, visitorName: string | undefined, question: string) => {
+		await world.t.run(async (ctx) => {
+			const sessionId = await ctx.db.insert('conversations', { channel: 'web', visitorId: 'web:help', lastSeenAt: Date.now(), createdAt: Date.now(), messageCount: 1, ...(visitorName ? { visitorName } : {}) });
+			const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content: question, timestamp: Date.now() });
+			await ctx.db.patch(sessionId, { latestGuestMessageId: messageId });
+			await queueStaffAlert(ctx, sessionId, question, messageId);
+		});
+		await world.settle();
+	};
+
+	it('names the guest and the subject, never their words, by every road out', async () => {
+		const world = await staffResort({}), { link, choose, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ help: ['mali'] });
+		await asks(world, 'Emma Sample', 'Can I book a massage? I am pregnant. Call 081/234/4821 or write emma@example.com');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).toContain('Emma asks about a massage.');
+		const out = vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => String(init?.body ?? '')).join('\n');
+		for (const part of ['pregnant', '4821', 'emma@', 'Can I']) expect(out).not.toContain(part);
+	});
+
+	it('says so plainly for a guest with no name', async () => {
+		const world = await staffResort({}), { link, choose, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ help: ['mali'] });
+		await asks(world, undefined, 'Is the pool heated?');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).toContain('A guest needs help in the chat.');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).not.toContain('pool');
+	});
+});
+
 describe('new booking', () => {
 	it('goes to the chosen people instead of the owner’s email, without phone, email or money', async () => {
 		const world = await staffResort({}), { link, choose, pushes, staffJobs, ownerMails } = world;
@@ -145,7 +176,8 @@ describe('new booking', () => {
 		expect(await staffJobs()).toEqual(['newb sent line:sent']);
 		expect(pushes).toHaveLength(1);
 		expect(pushes[0]).toMatchObject({ to: 'Uowner', key: expect.stringMatching(/^[0-9a-f-]{36}$/) });
-		expect(pushes[0].text).toContain('New booking: Emma, Villa Sample, Fri, Nov 13, 2026 to Mon, Nov 16, 2026.');
+		// How many are coming and whether they paid, in words: no amount.
+		expect(pushes[0].text).toContain('New booking: Emma, Villa Sample, Fri, Nov 13, 2026 to Mon, Nov 16, 2026. 2 guests, not paid.');
 		expect(pushes[0].text).toContain('/admin/hotel?booking=');
 		for (const part of ['+66', '@', '฿', 'Sample Guest']) expect(pushes[0].text).not.toContain(part);
 		expect(await ownerMails()).toBe(0);
@@ -238,7 +270,7 @@ describe('new booking', () => {
 		await chat(world);
 		await world.settle();
 		const toMali = () => pushes.filter((push) => push.to === 'Umali').map((push) => push.text.split('\n')[0]);
-		expect(toMali()).toEqual(['A guest needs help in the chat.']);
+		expect(toMali()).toEqual(['Sample needs help in the chat.']);
 		await world.until(at(1, '08:30'), [8]);
 		expect(toMali()).toHaveLength(2);
 	});

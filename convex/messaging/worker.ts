@@ -23,7 +23,7 @@ import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
 import { recordProviderMessages } from './deliveryStatus';
 import type { ConciergeReply } from '../concierge/model';
-import type { ReplyCard } from '../shared/replyCards';
+import { payCardFor, type ReplyCard } from '../shared/replyCards';
 import { holdingReply, nextHoldingReplyIndex } from '../shared/holdingReplyCopy';
 import { rejectedRetryDelayMs, withJitter } from '../shared/metaErrors';
 import { isRateLimitError } from '@convex-dev/rate-limiter';
@@ -271,8 +271,10 @@ export const commitTurn = internalMutation({
       return false;
     }
     if (!session || (event.channel === 'web' && session.aiPaused)) return false;
+    // Chat apps were sent the card itself; the website reads it from the message.
+    const payCard = event.channel === 'web' && event.responseCardJson ? payCardFor(JSON.parse(event.responseCardJson) as ReplyCard) : undefined;
     const messageId = event.assistantMessageId ?? await ctx.db.insert('messages', { sessionId: event.sessionId, role: 'assistant', content: event.responseText,
-      replyToMessageId: event.userMessageId, ...(event.actionHint ? { action: event.actionHint } : {}), timestamp: Date.now() });
+      replyToMessageId: event.userMessageId, ...(event.actionHint ? { action: event.actionHint } : {}), ...(payCard ? { payCard } : {}), timestamp: Date.now() });
     if (!event.assistantMessageId) await patchSessionAfterMessages(ctx, event.sessionId, { addedMessages: 1, latestMessageAt: Date.now(), lastSeenAt: Date.now() });
     await patchChannelEvent(ctx, event._id, {
       status: 'replied',

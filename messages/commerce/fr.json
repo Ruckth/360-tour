@@ -180,6 +180,7 @@
       "validDays": "Valable {days, plural, one {# jour} other {# jours}}",
       "amountRule": "Saisissez un montant entier de {min} à {max}.",
       "nameHint": "Saisissez un nom ou choisissez un client ci-dessous.",
+      "moreMatches": "Autres résultats : précisez",
       "chooseGuest": "Choisir {name}",
       "loading": "Chargement des bons…",
       "loadFailed": "Les bons ne se sont pas chargés. Vérifiez la connexion et réessayez.",

@@ -1,4 +1,4 @@
-import { useQuery } from "convex/react";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
@@ -61,7 +61,10 @@ export function usePayState(view: OrderView | null | undefined) {
   const stale = lines.filter((line) => line.sourceIssue).length;
   // A coupon that no longer fits must be fixed or removed first; the server refuses it too.
   const couponBlocked = Boolean(view?.promotion?.problem) && lines.length > 0;
-  const approvals = useQuery(api.pos.staffApprovals.forOrder, view ? { orderId: view.order._id } : "skip");
+  // Not thrown: without the list the till still works, and the server refuses a payment that waits.
+  const approvalsRead = useQueryStatus(api.pos.staffApprovals.forOrder, view ? { orderId: view.order._id } : "skip");
+  const approvals = approvalsRead.data;
+  const approvalsFailed = approvalsRead.status === "error";
   const waiting = approvals?.some((request) => request.status === "pending") ?? false;
   // A payment in progress (on any till), or a till that isn't admitted.
   const mode = usePayMode();
@@ -72,7 +75,7 @@ export function usePayState(view: OrderView | null | undefined) {
   // A payment starts on the server: nothing starts while disconnected.
   const offline = mode === "ready" && !connected;
   const cannotPay = !lines.length || stale > 0 || couponBlocked || waiting || payDesk || offline;
-  return { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline };
+  return { now, stale, couponBlocked, approvals, approvalsFailed, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline };
 }
 
 /**

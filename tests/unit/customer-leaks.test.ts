@@ -239,7 +239,7 @@ const HERE_ROWS = `
   pos/customers:listCustomerOrders                          $     $     $     $     $     $
   pos/customers:listCustomers                               NE$   NE$   NE$   NE$   NE$   NE$
   pos/customers:payerPreview                                N     N     N     N     N     N
-  pos/customers:searchCustomers                             NC    NC    NE    NE    NE    NE
+  pos/customers:searchCustomers                             NCE   NC    NE    NE    NE    NE
   pos/guestProfileOptions:forCustomer                       W     W     W     -     -     -
   pos/memberships:customerMembership                        N     N     N     N     N     N
   pos/orderHistoryPages:corrections                         -     C     -     -     -     -

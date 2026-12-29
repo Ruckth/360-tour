@@ -10,7 +10,7 @@ import { selectChatSuggestions, type ChatSuggestionId } from '@/lib/chat/suggest
 import type { ChatSuggestion } from '../chat-types';
 type StaticChatSuggestion = ChatSuggestion;
 const VISIBLE_FOLLOW_UP_SUGGESTION_LIMIT = 2;
-export function useChatSuggestions(sessionId: Id<"conversations"> | null, activePropertySlug: string | undefined, latestExchange: { userMessage: string; assistantMessage: string; clickedSuggestionId?: ChatSuggestionId | null } | null) {
+export function useChatSuggestions(sessionId: Id<"conversations"> | null, activePropertySlug: string | undefined, latestExchange: { userMessage: string; assistantMessage: string; clickedSuggestionId?: ChatSuggestionId | null } | null, fromServices = false) {
  const t = useTranslations('Chat');
  const convex = useConvex();
  const [trackedSuggestionIds, setTrackedSuggestionIds] = useState<ChatSuggestionId[] | null>(null);
@@ -76,6 +76,21 @@ export function useChatSuggestions(sessionId: Id<"conversations"> | null, active
         text: t("suggestionLocation"),
         source: "static",
       },
+      {
+        id: "spa",
+        text: t("suggestionSpa"),
+        source: "static",
+      },
+      {
+        id: "times",
+        text: t("suggestionTimes"),
+        source: "static",
+      },
+      {
+        id: "directions",
+        text: t("suggestionDirections"),
+        source: "static",
+      },
     ],
     [t],
   );
@@ -88,8 +103,9 @@ export function useChatSuggestions(sessionId: Id<"conversations"> | null, active
         latestAssistantMessage: latestExchange?.assistantMessage,
         clickedSuggestionId: latestExchange?.clickedSuggestionId,
         limit: suggestions.length,
+        fromServices,
       }) as StaticChatSuggestion[],
-    [activePropertySlug, latestExchange, suggestions],
+    [activePropertySlug, fromServices, latestExchange, suggestions],
   );
   const visibleSuggestionLimit = latestExchange?.assistantMessage
     ? VISIBLE_FOLLOW_UP_SUGGESTION_LIMIT

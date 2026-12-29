@@ -22,6 +22,7 @@ import { createFixtureBackend } from "./checkout-transport";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import { DAY_MS, resortDateTime, resortTodayIso, resortMidnight } from "convex/shared/time";
+import { visitOwed, visitUnmarked } from "convex/shared/visitOwed";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
@@ -34,6 +35,7 @@ import "@/app.css";
  * staff, services and open times, and checkout behind them, so whole desk journeys can be counted
  * ("book spa for a staying guest", "guest leaves"). Specs fix the clock (page.clock.setFixedTime)
  * and the time zone (Asia/Bangkok) before loading. Query parameters:
+ *   resort              the manager works at the resort, so receipts of a stay offer its check-out
  *   view=hotel|staff   the hotel calendar (default) or the staff calendar
  *   theme=dark         dark app theme
  *   otherSites         an Airbnb stay from its calendar, in the Garden Villa five days from now
@@ -73,7 +75,7 @@ const access: StaffAccessView = {
   email: EMAIL, role: "manager", pendingInvitation: null, companyScope: false, branches: directResortLink ? [
     { id: "phuket" as Id<"branches">, key: "phuket", slug: "phuket", name: "Phuket", state: "active" },
     ...params.has("denyResort") ? [] : [{ id: "resort" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" as const }],
-  ] : [], marketingInvitation: null, marketingRole: null,
+  ] : params.has("resort") ? [{ id: "resort" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" }] : [], marketingInvitation: null, marketingRole: null,
   cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
     checkout: true, approve: true, operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
@@ -94,7 +96,7 @@ type Stay = {
   _id: Id<"bookings">; propertyId: Id<"properties">; guestName: string; guestPhone: string; guestEmail?: string;
   checkIn: string; checkOut: string; guests: number; total: number; status: "pending" | "confirmed" | "cancelled" | "completed";
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
-  heardFrom?: HeardFrom; attribution?: MarketingAttribution;
+  heardFrom?: HeardFrom; attribution?: MarketingAttribution; heldUntil?: number;
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
   _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
@@ -137,16 +139,22 @@ const money = (s: Stay) => {
   };
 };
 const paymentStatus = (s: Stay) => (paidOf(s) >= s.total ? "paid" : "pending") as AdminBooking["paymentStatus"];
+const todayRange = { start: resortMidnight(today), end: resortMidnight(today) + DAY_MS };
+const spaRows = (s: Stay) => desk.appointments.filter((a) => a.bookingId === s._id && visitOwed(a, todayRange));
+const sumOf = (rows: readonly { price: number }[]) => rows.reduce((sum, a) => sum + a.price, 0);
+const spaDue = (s: Stay) => sumOf(spaRows(s));
 const toAdmin = (s: Stay): AdminBooking => ({
   _id: s._id, propertyId: s.propertyId, guestName: s.guestName, guestPhone: s.guestPhone, guestEmail: s.guestEmail,
-  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed,
+  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, villaDue: money(s).owed, spaDue: spaDue(s), spaApart: 0, heldUntil: s.heldUntil ?? null, payingUntil: s.heldUntil ?? null,
   promotion: undefined, currency: "THB", status: s.status, paymentStatus: paymentStatus(s), paymentMethod: undefined,
   amountPaid: paidOf(s), amountRefunded: 0, source: s.source, chatSessionId: undefined,
   confirmationCode: s.confirmationCode, createdAt: now - 30 * DAY_MS, revision: s.revision,
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
-  ...toAdmin(s), redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
+  ...toAdmin(s), spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
+  stillBooked: spaRows(s).filter((a) => a.status === "booked").map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, due: a.price, counted: true })),
+  unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,
   subtotal: s.total, discountAmount: 0, priceOverride: null, paidAt: s.payments[0]?.effectiveAt, refundedAt: undefined,
   hasStripePayment: s.payments.some((p) => p.method === "stripe"), checkoutLive: false, adminNotes: undefined, accessToken: undefined,
@@ -262,15 +270,17 @@ registerFixtureFunctions({
     "bookings/admin:stayAppointments": ({ bookingId }: { bookingId: string }) => ({
       appointments: desk.appointments.filter((a) => a.bookingId === bookingId).sort((a, b) => a.start - b.start).map((a) => ({
         _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, price: a.price,
-        currency: a.currency, status: a.status, paymentStatus: a.paymentStatus, onOrder: null,
+        currency: a.currency, status: a.status, paymentStatus: a.paymentStatus, due: visitOwed(a, todayRange) ? a.price : 0, onOrder: null,
       })),
-      complete: true,
+      spaDue: spaDue(find(bookingId)!), complete: true,
     }),
     "bookings/admin:getForAdmin": ({ bookingId }: { bookingId: string }) => {
       desk.stayReads += 1;
       const s = find(bookingId);
       return s ? detail(s) : null;
     },
+    "bookings/admin:datesHeldUntil": () => null,
+    "bookings/admin:quoteStayFinal": () => null,
     "bookings/admin:bookingFinancials": ({ bookingId }: { bookingId: string }) => {
       const s = find(bookingId);
       return s ? financials(s) : null;
@@ -278,9 +288,10 @@ registerFixtureFunctions({
     "bookings/admin:searchBookings": ({ query }: { query: string }) => {
       desk.stayReads += 1;
       const text = query.trim().toLowerCase();
-      return desk.stays.filter((s) =>
+      const stays = desk.stays.filter((s) =>
         [s.guestName, s.guestPhone, s.guestEmail, s.confirmationCode].some((value) => value?.toLowerCase().includes(text))
       ).map(toAdmin);
+      return { stays, more: false, older: false };
     },
     "pos/orders:ordersForBooking": (source: { bookingId?: string; appointmentId?: string }) => {
       const s = source.bookingId ? find(source.bookingId) : undefined;

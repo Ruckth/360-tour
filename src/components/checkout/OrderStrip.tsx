@@ -55,6 +55,8 @@ export function OrderStrip({
   ordersFilterScope,
   payer,
   saleId = 0,
+  findReceipt = false,
+  onFindStarted,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -69,6 +71,9 @@ export function OrderStrip({
   payer?: { preview: PayerPreview | undefined; loading: boolean; onClear: () => void };
   /** The sale on screen (useOrderWrites): changes only when a new sale starts. */
   saleId?: number;
+  /** Open Orders at the number field (admin search's "Find receipt"). */
+  findReceipt?: boolean;
+  onFindStarted?: () => void;
 }) {
   const actions = useCheckoutActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -105,6 +110,19 @@ export function OrderStrip({
     setPanel(next);
   };
   const close = () => changePanel(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [asked, setAsked] = useState(false);
+  if (findReceipt !== asked) {
+    setAsked(findReceipt);
+    if (findReceipt) {
+      setPanel("orders");
+      setLookingUp(true);
+    }
+  }
+  if (lookingUp && panel !== "orders") setLookingUp(false);
+  useEffect(() => {
+    if (asked) onFindStarted?.();
+  }, [asked, onFindStarted]);
   // A booking dialog belongs to its sale: it closes when a new sale starts (another payer, another
   // order from history or a link), and stays open when its own first attach creates the order.
   const [panelSale, setPanelSale] = useState(saleId);
@@ -238,7 +256,12 @@ export function OrderStrip({
               </Button>
             )}
           </DialogTrigger>
-          <CheckoutDialogContent onEscapeKeyDown={(e) => { if (ordersPending) e.preventDefault(); }} onPointerDownOutside={(e) => { if (ordersPending) e.preventDefault(); }} panel className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+          <CheckoutDialogContent onOpenAutoFocus={(event) => {
+            const field = lookingUp ? document.getElementById("order-lookup") : null;
+            if (!field) return;
+            event.preventDefault();
+            field.focus();
+          }} onEscapeKeyDown={(e) => { if (ordersPending) e.preventDefault(); }} onPointerDownOutside={(e) => { if (ordersPending) e.preventDefault(); }} panel className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Orders</DialogTitle>
               <DialogDescription className="text-pretty">{cashier ? "Open orders on every till. Look up today's receipts by order or receipt number." : "Find an order by order or receipt number, or browse by status."}</DialogDescription>

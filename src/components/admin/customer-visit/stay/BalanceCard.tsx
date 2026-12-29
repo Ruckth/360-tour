@@ -4,6 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useStayCheckout } from "@/components/admin/stay-spa";
+import { BookedOnBill } from "@/components/admin/BookedOnBill";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatMoney } from "@/shared/format";
@@ -56,9 +57,10 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
       {balance.collect !== null ? (
         <Button className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>
           {opening ? <Spinner className="text-current" /> : null}
-          Collect {money(balance.collect)}
+          Collect {money(balance.ahead.reduce((sum, visit) => sum + visit.due, balance.collect))}
         </Button>
       ) : null}
+      {balance.collect !== null ? <BookedOnBill visits={balance.ahead} currency={balance.currency} /> : null}
       {balance.state === "failed" ? <p className="text-sm text-muted-foreground">Nothing can be collected until the booking is reopened.</p> : null}
       {balance.locked ? <p className="text-sm text-muted-foreground">{LOCKED[balance.locked]}</p> : null}
       {problems.map((problem) => <p key={problem} role="alert" className="text-sm text-destructive">{problem}</p>)}

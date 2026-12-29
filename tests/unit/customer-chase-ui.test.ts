@@ -40,7 +40,7 @@ vi.mock("@/components/ui/dialog", async (original) => ({
 import { ChaseQueue } from "@/components/admin/customers/ChaseQueue";
 import { ChaseCard } from "@/components/admin/customers/ChaseCard";
 import { OutcomeForm } from "@/components/admin/customers/ChaseActions";
-import { dueText, reasonText, type ChaseItem } from "@/components/admin/customers/customer-chase";
+import { dueText, nextAction, reasonText, type ChaseItem } from "@/components/admin/customers/customer-chase";
 
 const customerId = "cust_1" as Id<"customers">;
 const item = (extra: Partial<ChaseItem>): ChaseItem => ({
@@ -301,5 +301,9 @@ describe("outcome dialog", () => {
     expect(dueText({ due: "2026-11-30", dueState: "today" })).toBe("Today");
     expect(dueText({ due: "2026-11-28", dueState: "overdue" })).toMatch(/^Overdue · /);
     expect(reasonText({ kind: "balance", reason: "Checkout balance", amount: 850000, date: null, count: 2 })).toBe("Checkout balance · ฿8,500 across 2 bills");
+    // A stay on no bill is named, and opens where it is paid from.
+    expect(reasonText({ kind: "balance", reason: "Stay at Pool Villa", amount: 2940000, date: null, count: 1 })).toBe("Stay at Pool Villa · ฿29,400");
+    expect(reasonText({ kind: "balance", reason: "Stay at Pool Villa", amount: 2940000, date: null, count: 3 })).toBe("Stay at Pool Villa · ฿29,400, with 2 more unpaid");
+    expect(nextAction({ kind: "balance", billId: null }, "/admin/customers/c1")).toEqual({ label: "See unpaid", href: "/admin/customers/c1#unpaid" });
   });
 });

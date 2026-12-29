@@ -1,3 +1,4 @@
+import { resortDateTime } from "convex/shared/time";
 import { sourceLabel } from "@/components/admin/labels";
 import { statusMeta } from "@/components/admin/status-tones";
 import { formatDateTime } from "@/components/admin/admin-chat-format";
@@ -63,7 +64,9 @@ export function readOption<T extends string>(value: string | null, options: read
 }
 export function dateTimeInputToMillis(value: string, boundary: "start" | "end" = "start") {
   if (!value) return undefined;
-  const timestamp = new Date(value).getTime();
+  // What is typed is resort time, as every time on this page is shown, whatever the device's zone.
+  const [date, time = "00:00"] = value.split("T");
+  const timestamp = resortDateTime(date, time.slice(0, 5));
   if (!Number.isFinite(timestamp)) return undefined;
   return boundary === "end" ? timestamp + 59_999 : timestamp;
 }

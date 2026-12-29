@@ -10,13 +10,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "@/platform/navigation";
 import { formatMoney } from "@/shared/format";
-import { canEditBooking, paymentText } from "./admin-bookings-shared";
+import { balanceTotals, bookedAhead, canEditBooking, checkoutDue, paymentText, stayBalance } from "./admin-bookings-shared";
 
 import { Button } from "@/components/ui/button";
 import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
-import { useStayCheckout, useStaySpa } from "./stay-spa";
+import { useStayCheckout } from "./stay-spa";
+import { BookedOnBill } from "./BookedOnBill";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useStaffAccess } from "./staff-access";
@@ -39,7 +40,7 @@ export function todayGroups(bookings: readonly AdminBooking[], today: string): R
   const arriving = live.filter((b) => !b.stayStatus && b.checkIn === today);
   const leaving = live.filter((b) => b.checkOut === today || (b.stayStatus === "checked_in" && b.checkOut < today));
   const inHouse = live.filter((b) => b.stayStatus === "checked_in" || (!b.stayStatus && b.checkIn < today && b.checkOut > today));
-  const balanceDue = live.filter((b) => b.owed > 0 && (b.stayStatus === "checked_in" || (b.checkIn <= today && b.checkOut >= today)));
+  const balanceDue = live.filter((b) => stayBalance(b) > 0 && (b.stayStatus === "checked_in" || (b.checkIn <= today && b.checkOut >= today)));
   return { arriving, leaving, inHouse, balanceDue };
 }
 
@@ -60,11 +61,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
   const list = open && groups ? groups[open] : [];
   // Company-wide staff also get each linked guest's profile (Customers Phase 2).
   const profiles = useGuestProfiles(list.map((booking) => booking._id));
-  const totals = new Map<string, number>();
-  for (const booking of groups?.balanceDue ?? []) {
-    totals.set(booking.currency, (totals.get(booking.currency) ?? 0) + booking.owed);
-  }
-  const amounts = [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => `${formatMoney(amount, currency)} ${currency}`);
+  const amounts = balanceTotals(groups?.balanceDue ?? []).map(({ text, currency }) => `${text} ${currency}`);
   const balanceLabel = amounts.length ? amounts.join(", ") : "No balance due";
 
   return (
@@ -103,7 +100,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
               // With the visit link beside it a long name wraps rather than being cut off.
               title={<span className={cn("block", visitOn ? "wrap-anywhere" : "truncate")}>{booking.guestName}</span>}
               subtitle={<span className={cn("block", !visitOn && "truncate")}>
-                {villaName(booking.propertyId)} · {paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
+                {villaName(booking.propertyId)} · {stayBalance(booking) > 0 ? <span className="font-medium text-foreground tabular-nums">{formatMoney(stayBalance(booking), booking.currency)} due</span> : paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
               </span>}
               trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: booking.checkOut < today ? booking.checkOut : today }) }} off={null}>
                 {(href, customerId) => <span className="flex items-center gap-2">
@@ -116,7 +113,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
                   <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
                   <TierBadge tier={profiles.get(booking._id)!.tier} />
                 </span> : null}
-                {open === "balanceDue" && canEditBooking(booking) && booking.paymentStatus !== "failed" ? <StayPayment booking={booking} /> : null}
+                {open === "balanceDue" ? <StayPayment booking={booking} /> : null}
               </>}
             />
           ))}
@@ -128,12 +125,12 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
 
 function StayPayment({ booking }: { booking: AdminBooking }) {
   const detail = useQuery(api.bookings.admin.getForAdmin, useForReach({ bookingId: booking._id }));
-  const spa = useStaySpa(booking);
   const checkout = useStayCheckout();
   const busy = useRef(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
-  const ready = detail && canEditBooking(detail) && detail.paymentStatus !== "failed" && detail.money.owed > 0 && !detail.checkoutLive && spa?.complete;
+  const due = checkoutDue(detail ?? booking);
+  const ready = detail && canEditBooking(detail) && due > 0 && !detail.checkoutLive && detail.spaComplete;
   async function pay() {
     if (!ready || busy.current) return;
     busy.current = true;
@@ -150,9 +147,10 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
   }
   return (
     <div className="grid justify-items-start">
-      <Button size="sm" disabled={!ready || opening} onClick={() => void pay()}>{opening ? "Opening checkout…" : "Take payment"}</Button>
+      <Button size="sm" disabled={!ready || opening} onClick={() => void pay()}>{opening ? "Opening checkout…" : due > 0 ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}</Button>
+      {detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
-      {spa?.complete === false ? <p className="text-xs">Review linked appointments before collecting payment.</p> : null}
+      {detail?.spaComplete === false ? <p className="text-xs">Review linked appointments before collecting payment.</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     </div>
   );

@@ -1,5 +1,6 @@
 import type { Doc } from '../../_generated/dataModel';
-import { calendarIntlLocale } from '../../shared/dates';
+import { stayDate } from '../../shared/dates';
+export { stayDate };
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { satangToBaht } from '../../shared/money';
@@ -36,17 +37,6 @@ export function formatMoney(amount: number, currency: string) {
 /** Fills `{name}`-style placeholders in one pass, so a value is never read as a pattern or a placeholder. */
 export function fill(template: string, values: Record<string, string>, escape: (value: string) => string = (value) => value): string {
 	return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? escape(values[name]) : match));
-}
-
-/** A stay date (`2027-01-12`) the way the guest's pages show it; the date as given if it cannot be formatted. */
-export function stayDate(iso: string, locale: MessageLanguage): string {
-	const date = new Date(`${iso}T00:00:00Z`);
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(date.getTime())) return iso;
-	try {
-		return new Intl.DateTimeFormat(calendarIntlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
-	} catch {
-		return iso;
-	}
 }
 
 function footer(settings: EffectiveSettings): { html: string; text: string } {

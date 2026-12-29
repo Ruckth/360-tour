@@ -13,7 +13,8 @@ import { satangToBaht } from './money';
  */
 type QuickAnswer = { text: string; outcome: 'answered' | 'awaiting_guest' };
 type Villa = Pick<Doc<'properties'>, 'slug' | 'name' | 'maxGuests' | 'bedrooms' | 'amenities' | 'pricePerNight' | 'directDiscountPercent' | 'currency' | 'rangedPrice'>;
-type Settings = Pick<EffectiveSettings, 'whatsapp' | 'lineId' | 'lineUrl' | 'contactPhone' | 'contactEmail' | 'allInRates' | 'checkInTime' | 'checkOutTime' | 'cancellationPolicy' | 'bookingRules' | 'policyRevision'>;
+type Massage = Pick<Doc<'services'>, 'name' | 'currency'> & { options: Array<Pick<NonNullable<Doc<'services'>['options']>[number], 'durationMin' | 'price' | 'rangedPrice'>> };
+type Settings = Pick<EffectiveSettings, 'address' | 'businessName' | 'whatsapp' | 'lineId' | 'lineUrl' | 'contactPhone' | 'contactEmail' | 'allInRates' | 'checkInTime' | 'checkOutTime' | 'cancellationPolicy' | 'bookingRules' | 'policyRevision'>;
 
 /** A longer list reads badly in a chat; the concierge picks from it instead. */
 const MAX_LISTED = 8;
@@ -26,6 +27,8 @@ type Copy = {
   direct: string; discount: (percent: string) => string; pickup: (nights: number) => string; lateCheckout: (time: string) => string; basket: string;
   airport: (nights: number) => string;
   tour: string; contact: string; phone: string; email: string;
+  massages: string; minutes: string; allServices: string;
+  times: (checkIn: string, checkOut: string) => string; address: string; route: string;
 };
 
 const COPY: Record<QuickAnswerLocale, Copy> = {
@@ -37,6 +40,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'When you book direct with us you get:', discount: percent => `up to ${percent}% off our standard rate`, pickup: nights => `free airport pickup on arrival for stays of ${nights} nights or more`, lateCheckout: time => `free late check-out until ${time}`, basket: 'a welcome basket',
     airport: nights => `Yes. Direct stays of ${nights} nights or more include a free airport pickup on arrival. Other airport rides are our paid transfer service. Would you like its price?`,
     tour: 'Yes. Every villa page has a 360° tour you can look around in.', contact: 'You can reach our team here:', phone: 'Phone', email: 'Email',
+    massages: 'Our massages:', minutes: 'min', allServices: 'All services',
+    times: (i, o) => `Check-in is from ${i}, and check-out is by ${o}.`,
+    address: 'We are at:', route: 'Directions',
   },
   th: {
     dates: 'ได้ครับ ส่งวันเช็กอิน วันเช็กเอาต์ และจำนวนผู้เข้าพักมาได้เลย ผมจะบอกได้ว่าวิลล่าไหนว่างครับ',
@@ -46,6 +52,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'เมื่อจองตรงกับเรา คุณจะได้รับ:', discount: percent => `ส่วนลดสูงสุด ${percent}% จากราคาปกติ`, pickup: nights => `รถรับจากสนามบินขามาฟรี เมื่อพัก ${nights} คืนขึ้นไป`, lateCheckout: time => `เช็กเอาต์ช้าฟรีถึง ${time} น.`, basket: 'ตะกร้าต้อนรับ',
     airport: nights => `ได้ครับ จองตรงและพัก ${nights} คืนขึ้นไป มีรถรับจากสนามบินขามาฟรี ส่วนเที่ยวอื่นเป็นบริการรับส่งแบบมีค่าใช้จ่าย ต้องการทราบราคาไหมครับ?`,
     tour: 'ได้ครับ ทุกวิลล่ามีทัวร์ 360° ให้ดูรอบห้องในหน้าของวิลล่านั้น', contact: 'ติดต่อทีมงานได้ทางนี้ครับ:', phone: 'โทร', email: 'อีเมล',
+    massages: 'รายการนวดของเราครับ:', minutes: 'นาที', allServices: 'บริการทั้งหมด',
+    times: (i, o) => `เช็กอินได้ตั้งแต่ ${i} น. และเช็กเอาต์ภายใน ${o} น. ครับ`,
+    address: 'ที่อยู่ของเราครับ:', route: 'เส้นทาง',
   },
   'zh-CN': {
     dates: '可以。请告诉我入住日期、退房日期和入住人数，我就能告诉您哪些别墅有空。',
@@ -55,6 +64,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: '直接向我们预订可享：', discount: percent => `比标准价最多优惠 ${percent}%`, pickup: nights => `入住 ${nights} 晚及以上，抵达时免费接机`, lateCheckout: time => `免费延迟退房至 ${time}`, basket: '迎宾礼篮',
     airport: nights => `可以。直接预订并入住 ${nights} 晚及以上，抵达时免费接机。其他机场接送为付费服务。需要告诉您价格吗？`,
     tour: '可以。每栋别墅的页面都有 360° 导览，可以环顾各个房间。', contact: '您可以通过以下方式联系我们：', phone: '电话', email: '邮箱',
+    massages: '我们的按摩项目：', minutes: '分钟', allServices: '全部服务',
+    times: (i, o) => `入住时间为 ${i} 起，退房时间为 ${o} 前。`,
+    address: '我们的地址：', route: '路线',
   },
   ja: {
     dates: 'はい。チェックイン日、チェックアウト日、人数をお知らせいただければ、空いているヴィラをご案内できます。',
@@ -64,6 +76,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: '直接予約の特典：', discount: percent => `通常料金から最大${percent}%割引`, pickup: nights => `${nights}泊以上で到着時の空港お迎え無料`, lateCheckout: time => `${time}まで無料レイトチェックアウト`, basket: 'ウェルカムバスケット',
     airport: nights => `はい。直接予約で${nights}泊以上の場合、到着時の空港お迎えが無料です。それ以外の空港送迎は有料サービスです。料金をご案内しましょうか？`,
     tour: 'はい。各ヴィラのページで360°ツアーをご覧いただけます。', contact: 'こちらからご連絡いただけます：', phone: '電話', email: 'メール',
+    massages: 'マッサージメニュー：', minutes: '分', allServices: 'すべてのサービス',
+    times: (i, o) => `チェックインは${i}から、チェックアウトは${o}までです。`,
+    address: '所在地：', route: '道順',
   },
   ko: {
     dates: '네. 체크인 날짜, 체크아웃 날짜, 인원수를 알려 주시면 예약 가능한 빌라를 안내해 드릴 수 있습니다.',
@@ -73,6 +88,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: '직접 예약하시면 다음 혜택이 있습니다:', discount: percent => `정상 요금에서 최대 ${percent}% 할인`, pickup: nights => `${nights}박 이상 투숙 시 도착 공항 픽업 무료`, lateCheckout: time => `${time}까지 무료 레이트 체크아웃`, basket: '웰컴 바구니',
     airport: nights => `네. 직접 예약으로 ${nights}박 이상 묵으시면 도착 시 공항 픽업이 무료입니다. 그 외 공항 이동은 유료 서비스입니다. 요금을 알려 드릴까요?`,
     tour: '네. 모든 빌라 페이지에서 360° 투어로 둘러보실 수 있습니다.', contact: '아래로 연락하실 수 있습니다:', phone: '전화', email: '이메일',
+    massages: '마사지 메뉴입니다:', minutes: '분', allServices: '전체 서비스',
+    times: (i, o) => `체크인은 ${i}부터, 체크아웃은 ${o}까지입니다.`,
+    address: '주소입니다:', route: '길찾기',
   },
   fr: {
     dates: 'Oui. Envoyez-moi vos dates d’arrivée et de départ et le nombre de voyageurs, et je pourrai vous dire ce qui est libre.',
@@ -82,6 +100,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'En réservant directement chez nous, vous bénéficiez de :', discount: percent => `jusqu’à ${percent} % de réduction sur notre tarif standard`, pickup: nights => `l’accueil gratuit à l’aéroport à l’arrivée dès ${nights} nuits`, lateCheckout: time => `un départ tardif gratuit jusqu’à ${time}`, basket: 'un panier de bienvenue',
     airport: nights => `Oui. Les séjours réservés en direct de ${nights} nuits ou plus incluent la prise en charge gratuite à l’aéroport à l’arrivée. Les autres trajets sont un service payant. Souhaitez-vous son prix ?`,
     tour: 'Oui. La page de chaque villa propose une visite à 360°.', contact: 'Vous pouvez joindre notre équipe ici :', phone: 'Téléphone', email: 'E-mail',
+    massages: 'Nos massages :', minutes: 'min', allServices: 'Tous les services',
+    times: (i, o) => `L’arrivée est possible à partir de ${i} et le départ se fait avant ${o}.`,
+    address: 'Notre adresse :', route: 'Itinéraire',
   },
   de: {
     dates: 'Ja. Senden Sie mir An- und Abreisedatum und die Anzahl der Gäste, dann kann ich Ihnen sagen, was frei ist.',
@@ -91,6 +112,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'Bei Direktbuchung erhalten Sie:', discount: percent => `bis zu ${percent} % Rabatt auf unseren Standardpreis`, pickup: nights => `kostenlose Flughafenabholung bei Ankunft ab ${nights} Nächten`, lateCheckout: time => `kostenlosen späten Check-out bis ${time} Uhr`, basket: 'einen Willkommenskorb',
     airport: nights => `Ja. Direkt gebuchte Aufenthalte ab ${nights} Nächten enthalten eine kostenlose Flughafenabholung bei Ankunft. Andere Flughafenfahrten sind unser kostenpflichtiger Transfer. Möchten Sie den Preis wissen?`,
     tour: 'Ja. Auf jeder Villenseite gibt es eine 360°-Tour.', contact: 'So erreichen Sie unser Team:', phone: 'Telefon', email: 'E-Mail',
+    massages: 'Unsere Massagen:', minutes: 'Min.', allServices: 'Alle Angebote',
+    times: (i, o) => `Check-in ab ${i} Uhr, Check-out bis ${o} Uhr.`,
+    address: 'Unsere Adresse:', route: 'Route',
   },
   es: {
     dates: 'Sí. Envíeme las fechas de entrada y salida y el número de huéspedes, y podré decirle qué está libre.',
@@ -100,6 +124,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'Al reservar directamente con nosotros obtiene:', discount: percent => `hasta un ${percent} % de descuento sobre nuestra tarifa estándar`, pickup: nights => `recogida gratuita en el aeropuerto a la llegada para estancias de ${nights} noches o más`, lateCheckout: time => `salida tardía gratuita hasta las ${time}`, basket: 'una cesta de bienvenida',
     airport: nights => `Sí. Las estancias directas de ${nights} noches o más incluyen recogida gratuita en el aeropuerto a la llegada. Los demás traslados son un servicio de pago. ¿Quiere saber el precio?`,
     tour: 'Sí. La página de cada villa tiene un tour 360°.', contact: 'Puede contactar con nuestro equipo aquí:', phone: 'Teléfono', email: 'Correo',
+    massages: 'Nuestros masajes:', minutes: 'min', allServices: 'Todos los servicios',
+    times: (i, o) => `La entrada es a partir de las ${i} y la salida, antes de las ${o}.`,
+    address: 'Nuestra dirección:', route: 'Cómo llegar',
   },
   ru: {
     dates: 'Да. Пришлите даты заезда и выезда и число гостей, и я смогу сказать, что свободно.',
@@ -109,6 +136,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'При прямом бронировании вы получаете:', discount: percent => `скидку до ${percent}% от стандартной цены`, pickup: nights => `бесплатную встречу в аэропорту по прибытии (ночей: от ${nights})`, lateCheckout: time => `бесплатный поздний выезд до ${time}`, basket: 'приветственную корзину',
     airport: nights => `Да. При прямом бронировании (ночей: от ${nights}) встреча в аэропорту по прибытии бесплатна. Остальные поездки в аэропорт — платный трансфер. Подсказать цену?`,
     tour: 'Да. На странице каждой виллы есть тур 360°.', contact: 'С нашей командой можно связаться здесь:', phone: 'Телефон', email: 'Эл. почта',
+    massages: 'Наши массажи:', minutes: 'мин', allServices: 'Все услуги',
+    times: (i, o) => `Заезд с ${i}, выезд до ${o}.`,
+    address: 'Наш адрес:', route: 'Маршрут',
   },
   it: {
     dates: 'Sì. Mandami le date di check-in e check-out e il numero di ospiti, e potrò dirti cosa è libero.',
@@ -118,6 +148,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'Prenotando direttamente con noi hai:', discount: percent => `fino al ${percent}% di sconto sulla tariffa standard`, pickup: nights => `trasferimento gratuito dall’aeroporto all’arrivo per soggiorni di ${nights} notti o più`, lateCheckout: time => `check-out posticipato gratuito fino alle ${time}`, basket: 'un cesto di benvenuto',
     airport: nights => `Sì. I soggiorni diretti di ${nights} notti o più includono il trasferimento gratuito dall’aeroporto all’arrivo. Gli altri tragitti sono un servizio a pagamento. Vuoi sapere il prezzo?`,
     tour: 'Sì. La pagina di ogni villa ha un tour a 360°.', contact: 'Puoi contattare il nostro team qui:', phone: 'Telefono', email: 'Email',
+    massages: 'I nostri massaggi:', minutes: 'min', allServices: 'Tutti i servizi',
+    times: (i, o) => `Il check-in è dalle ${i} e il check-out entro le ${o}.`,
+    address: 'Il nostro indirizzo:', route: 'Indicazioni',
   },
   hi: {
     dates: 'हाँ। चेक-इन और चेक-आउट की तारीखें और मेहमानों की संख्या भेजें, फिर मैं बता सकता हूँ कि कौन सा विला खाली है।',
@@ -127,6 +160,9 @@ const COPY: Record<QuickAnswerLocale, Copy> = {
     direct: 'हमसे सीधे बुक करने पर आपको मिलता है:', discount: percent => `हमारी सामान्य दर पर ${percent}% तक की छूट`, pickup: nights => `${nights} या अधिक रातों के लिए आगमन पर मुफ्त एयरपोर्ट पिकअप`, lateCheckout: time => `${time} तक मुफ्त लेट चेक-आउट`, basket: 'स्वागत टोकरी',
     airport: nights => `हाँ। ${nights} या अधिक रातों की सीधी बुकिंग में आगमन पर एयरपोर्ट पिकअप मुफ्त है। बाकी एयरपोर्ट यात्राएँ सशुल्क सेवा हैं। क्या आप कीमत जानना चाहेंगे?`,
     tour: 'हाँ। हर विला के पेज पर 360° टूर है।', contact: 'आप हमारी टीम से यहाँ संपर्क कर सकते हैं:', phone: 'फ़ोन', email: 'ईमेल',
+    massages: 'हमारी मालिश सेवाएँ:', minutes: 'मिनट', allServices: 'सभी सेवाएँ',
+    times: (i, o) => `चेक-इन ${i} से है और चेक-आउट ${o} तक।`,
+    address: 'हमारा पता:', route: 'रास्ता',
   },
 };
 
@@ -138,6 +174,13 @@ function nightlyRate(villa: Villa) {
   if (villa.rangedPrice) return `${chatMoney(satangToBaht(villa.rangedPrice.minimum), villa.currency)}–${chatMoney(satangToBaht(villa.rangedPrice.maximum), villa.currency)}`;
   return chatMoney(satangToBaht(calculateDirectQuote(villa, 1).directTotal), villa.currency);
 }
+function serviceRate(option: Massage['options'][number], currency: string) {
+  const price = (satang: number) => chatMoney(satangToBaht(satang), currency);
+  return option.rangedPrice ? `${price(option.rangedPrice.minimum)}–${price(option.rangedPrice.maximum)}` : price(option.price);
+}
+/** A Google Maps search for the resort's name and address. Brackets and quotes are encoded so the whole address stays one link. */
+const mapLink = (settings: Settings) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${settings.businessName}, ${settings.address.trim()}`)
+  .replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 const startingPrice = (villa: Villa) => villa.rangedPrice?.minimum ?? calculateDirectQuote(villa, 1).directTotal;
 
 /**
@@ -153,6 +196,9 @@ export function quickAnswer(question: StaticSuggestionKey, input: {
   propertySlug?: string;
   /** Set where the guest has no buttons under the reply and needs a link. */
   siteUrl?: string;
+  /** For the massage chip: the massages on sale, and where the services page is. */
+  massages?: Massage[];
+  pageUrl?: string;
 }): QuickAnswer | null {
   const { villas, settings, locale } = input;
   const copy = (COPY as Partial<Record<string, Copy>>)[locale];
@@ -190,6 +236,14 @@ export function quickAnswer(question: StaticSuggestionKey, input: {
       const shared = here ? here.amenities : villas[0].amenities.filter(amenity => villas.every(villa => villa.amenities.includes(amenity)));
       return shared.length ? answered(`${here ? `${here.name} includes` : 'Every villa includes'}: ${shared.join(', ')}.`) : null;
     }
+    case 'spa': {
+      if (!input.massages?.length) return null;
+      const page = input.pageUrl && `${input.pageUrl.replace(/\/+$/, '')}${locale === 'en' ? '' : `/${locale}`}/services`;
+      return answered(lines(copy.massages, ...input.massages.map(massage => bullet(`${massage.name}: ${massage.options.map(option => `${option.durationMin} ${copy.minutes} ${serviceRate(option, massage.currency)}`).join(' · ')}`)),
+        page ? `${copy.allServices}: ${page}` : null));
+    }
+    case 'times': return answered(copy.times(settings.checkInTime, settings.checkOutTime));
+    case 'directions': return settings.address.trim() ? answered(lines(copy.address, settings.address.trim(), `${copy.route}: ${mapLink(settings)}`)) : null;
     case 'cancellation': case 'location': return null;
   }
 }

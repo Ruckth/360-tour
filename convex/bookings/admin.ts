@@ -1,19 +1,24 @@
-import { checkoutExpiresAt } from '../shared/siteSettings';
+import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
+import { promotionCode } from '../marketing/model';
+import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
-import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../services/model';
+import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
 import { activeOrderFor, onlyToday, reachesContact, reachReader, staysWithoutErasing, withoutErasing } from '../pos/model';
 import { orderTitle } from '../shared/orderMath';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
+import { asciiPhoneText, looksLikePhone, phoneLookupDigits } from '../shared/phone';
 import type { Doc, Id } from '../_generated/dataModel';
 import { canAccessResortDesk, adminQuery } from '../auth/model';
 import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../shared/bookingMoney';
 import { stayMoney } from '../shared/stayMoney';
+import { calculateDirectQuote } from '../shared/pricing';
 import { assertCapacity, assertStayDates, assertStayFree } from './private/bookingWrites';
 import { nightsBetween } from '../shared/dates';
 import { readBudget } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
+import { memberPrices, stayDue } from './private/stayDue';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
@@ -21,6 +26,9 @@ import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDat
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { chatGuestDetails } from '../notifications/model';
+import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
+import { fill, formatMoney, stayDate } from './private/guestEmailLayout';
 import { withoutContactFields } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
 
@@ -160,10 +168,17 @@ export const listForAdmin = adminQuery({
 			}
 		}
 
-		const reach = reachReader(ctx, ctx.operationsAccess);
+		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
+		const rows = await Promise.all(bookings.map(async booking => {
+			// Its visits, and the bill its villa is on.
+			const due = budget.range() && budget.range() ? await stayDue(ctx, booking, { on: member }) : null;
+			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
+			if (!due?.complete) complete = false;
+			return { ...toAdminBooking(booking, await reach.guestContact(booking)), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0 };
+		}));
 		return {
 			properties,
-			bookings: await Promise.all(bookings.map(async booking => toAdminBooking(booking, await reach.guestContact(booking)))),
+			bookings: rows,
 			blocks,
 			dateBlocks: dateBlocks.map(({ _id, propertyId, start, end, reason }) => ({ _id, propertyId, start, end, reason })),
 			complete: complete && !budget.exhausted
@@ -187,8 +202,24 @@ export const getForAdmin = adminQuery({
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
 		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
+		const due = await stayDue(ctx, booking, { ahead: true });
+		const named = async (visit: Doc<'appointments'>) => ({ _id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start });
+		const [unmarked, stillBooked] = await Promise.all([
+			Promise.all(due.unmarked.map(async visit => ({ ...await named(visit), revision: visit.revision ?? 0 }))),
+			Promise.all(due.stillBooked.map(async ({ visit, due: amount, counted }) => ({ ...await named(visit), due: amount, counted }))),
+		]);
 		return {
 			...toAdminBooking(booking, contact),
+			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). spaComplete is false when it has more visits than one read takes. */
+			villaDue: due.villa, spaDue: due.spa, spaComplete: due.complete,
+			/** Of spaDue: taken on the appointment itself, and still booked for today, which check-out asks about instead. */
+			spaApart: due.apart, spaBooked: due.booked,
+			/** Unpaid visits up to today still booked: check-out asks whether they were done or a no-show. */
+			unmarked,
+			/** Visits still booked that the bill Take payment opens asks for; `counted`: in spaDue already. */
+			stillBooked,
+			/** Set when its nights don't all cost the same: each run of nights at one price, first night first. */
+			nightPrices: booking.nightPrices,
 			...(reviewableRange ? { reviewableRange, rangedReviewComplete: Boolean(booking.rangeReview) } : {}),
 			redemption: redemption ? { state: redemption.state, overLimit: redemption.overLimit ?? false } : null,
 			/** Release 3a: which marketing link brought the booking (frozen at creation); null when none. */
@@ -240,51 +271,73 @@ export const getForAdmin = adminQuery({
 	}
 });
 
+/** Stays a search shows; one more is returned when there are others, so the screen can say so. */
+const SEARCH_SHOWN = 20;
+/** Stays read among those sharing the last four digits of a longer ending. */
+const ENDING_READ = 200;
+
+/** How a number typed from its start may be stored: as typed, or in its local or country form. */
+function phonePrefixes(digits: string) {
+	return [...new Set([digits, digits.startsWith('0') ? `66${digits.slice(1)}` : digits.startsWith('66') ? `0${digits.slice(2)}` : `66${digits}`])];
+}
+
 /**
- * Guest search by name, phone, email or confirmation code. Exact phone (digits), email and code
- * matches come from indexes, so old bookings are found too; names also use a word-prefix search
- * index. Substring matches (part of a name, phone or email) cover only the newest bookings.
- * Someone with their own list finds a guest by phone or email only where they may see them.
+ * Guest search by name, phone, email or confirmation code, in two bounded reads side by side. Indexes
+ * find old stays too: a whole number in any shape, its last digits or its start; a whole email or its
+ * start; a code or its start; names by word, also a word's start. The newest stays are read as well, for
+ * any part of a name, email, code or number ("donald", "@example.org", middle digits); `older` says there
+ * are stays beyond them. Someone with their own list finds a guest by phone or email only where they may
+ * see them.
  */
 export const searchBookings = adminQuery({
 	args: { query: v.string(), ...seenOnArg },
 	handler: async (ctx, args) => {
-		if (!(await canAccessResortDesk(ctx, 'bookings'))) return [];
+		const nothing = { stays: [] as AdminBooking[], more: false, older: false };
+		if (!(await canAccessResortDesk(ctx, 'bookings'))) return nothing;
 		const raw = args.query.trim();
 		const text = raw.toLowerCase();
-		if (text.length < 2 || text.length > 100) return [];
-		const digits = text.replace(/\D/g, '');
-		const [byPhone, byEmail, byCode, byName, recent] = await Promise.all([
-			digits.length >= 3
-				? ctx.db.query('bookings').withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', digits)).order('desc').take(20)
-				: [],
-			text.includes('@')
-				? ctx.db.query('bookings').withIndex('by_guestEmailNormalized', (q) => q.eq('guestEmailNormalized', text)).order('desc').take(20)
-				: [],
-			ctx.db.query('bookings').withIndex('by_confirmationCode', (q) => q.eq('confirmationCode', raw.toUpperCase())).take(5),
-			ctx.db.query('bookings').withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(20),
-			ctx.db.query('bookings').order('desc').take(SEARCH_SCAN_LIMIT)
+		if (text.length < 2 || text.length > 100) return nothing;
+		// A number copied from a phone's contacts can carry hidden marks and unusual dashes.
+		const typed = asciiPhoneText(raw.replace(/\p{Cf}/gu, '')).trim();
+		const digits = typed.replace(/\D/g, '');
+		const phone = looksLikePhone(typed) && digits.length >= 3;
+		const read = SEARCH_SHOWN + 1;
+		const bookings = () => ctx.db.query('bookings');
+		const startsWith = (value: string) => [value, `${value}\uffff`] as const;
+		const whole = phone && phoneLookupDigits(typed).length ? phoneLookupDigits(typed) : digits.length >= 3 ? [digits] : [];
+		// A word alone is searched as a whole code only: its start would bring up every code.
+		const code = text.includes('@') ? null : raw.toUpperCase();
+		const [byPhone, byEnding, byStart, byEmail, byCode, byName, newest] = await Promise.all([
+			Promise.all(whole.map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', form)).order('desc').take(read))).then(rows => rows.flat()),
+			phone && digits.length >= 4 ? bookings().withIndex('by_guestPhoneLast4', (q) => q.eq('guestPhoneLast4', digits.slice(-4))).order('desc').take(digits.length === 4 ? read : ENDING_READ) : [],
+			phone ? Promise.all(phonePrefixes(digits).map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.gte('guestPhoneDigits', startsWith(form)[0]).lt('guestPhoneDigits', startsWith(form)[1])).take(read))).then(rows => rows.flat()) : [],
+			phone ? [] : bookings().withIndex('by_guestEmailNormalized', (q) => q.gte('guestEmailNormalized', startsWith(text)[0]).lt('guestEmailNormalized', startsWith(text)[1])).take(read),
+			!code ? [] : bookings().withIndex('by_confirmationCode', (q) => /[\d-]/.test(code) ? q.gte('confirmationCode', startsWith(code)[0]).lt('confirmationCode', startsWith(code)[1]) : q.eq('confirmationCode', code)).take(read),
+			bookings().withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(read),
+			bookings().order('desc').take(SEARCH_SCAN_LIMIT + 1)
 		]);
 		const newestFirst = (a: Doc<'bookings'>, b: Doc<'bookings'>) => b.createdAt - a.createdAt;
-		const substring = recent.filter(
+		const substring = newest.slice(0, SEARCH_SCAN_LIMIT).filter(
 			(b) =>
 				b.guestName.toLowerCase().includes(text) ||
 				(b.guestEmail ?? '').toLowerCase().includes(text) ||
 				(b.confirmationCode ?? '').toLowerCase().includes(text) ||
 				(digits.length >= 3 && b.guestPhone.replace(/\D/g, '').includes(digits))
 		);
-		// Exact matches first, then name and substring matches; newest first within each.
+		const exact = [...byPhone, ...byEmail.filter(b => b.guestEmailNormalized === text), ...byCode.filter(b => b.confirmationCode === code)];
+		const partial = [...byName, ...substring, ...byEnding.filter(b => b.guestPhoneDigits.endsWith(digits)), ...byStart, ...byEmail, ...byCode];
+		// Exact matches first, then name and part matches; newest first within each.
 		const merged = new Map<Id<'bookings'>, Doc<'bookings'>>();
-		for (const b of [...byPhone, ...byEmail, ...byCode].sort(newestFirst)) merged.set(b._id, b);
-		for (const b of [...byName, ...substring].sort(newestFirst)) merged.set(b._id, b);
+		for (const b of exact.sort(newestFirst)) merged.set(b._id, b);
+		for (const b of partial.sort(newestFirst)) merged.set(b._id, b);
 		const named = new Set([...byCode, ...byName].map(b => b._id));
 		const reach = reachReader(ctx, ctx.operationsAccess), results: AdminBooking[] = [];
 		for (const b of await withoutErasing(ctx, [...merged.values()], row => row.customerId)) {
-			if (results.length === 20) break;
+			if (results.length === read) break;
 			const contact = await reach.guestContact(b);
 			if (contact || named.has(b._id) || b.guestName.toLowerCase().includes(text) || (b.confirmationCode ?? '').toLowerCase().includes(text)) results.push(toAdminBooking(b, contact));
 		}
-		return results;
+		return { stays: results.slice(0, SEARCH_SHOWN), more: results.length > SEARCH_SHOWN, older: newest.length > SEARCH_SCAN_LIMIT };
 	}
 });
 
@@ -421,7 +474,7 @@ export const quoteBookingEdit = adminQuery({
 		if (stayChanged) archivedVillaPolicy(property, args.checkIn, undefined, false);
 		assertCapacity(property, args.guests, { staff: true });
 		const nights = assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
-		const { pricing } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.clearPriceOverride ? null : undefined, admin.email);
+		const { pricing, nightGroups, addedNights } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.clearPriceOverride ? null : undefined, admin.email);
 		if (stayChanged) await assertStayFree(ctx, property._id, args.checkIn, args.checkOut, booking._id);
 		const next = { ...booking, ...pricing };
 		const promotion = next.priceOverride ? undefined : next.promotion;
@@ -429,8 +482,43 @@ export const quoteBookingEdit = adminQuery({
 			subtotal: next.subtotal, discountAmount: next.discountAmount, total: next.total, currency: next.currency,
 			promotion: promotion ? { code: promotion.code, couponVersion: promotion.couponVersion, discount: promotion.discount } : null,
 			couponRemoved: Boolean(booking.promotion && !next.promotion), repriced: pricing.total !== undefined,
+			// Which nights keep their price and which are new, with what one night costs now.
+			...(nightGroups ? { nights: {
+				groups: nightGroups.map((group, index) => ({ nights: group.nights, total: group.subtotal - group.discount, added: addedNights > 0 && index === nightGroups.length - 1 })),
+				rateNow: calculateDirectQuote(property, 1).directTotal,
+			} } : {}),
 			...(pricing.rangeOffer ? { rangeOffer: pricing.rangeOffer } : {})
 		};
+	}
+});
+
+/** What a ranged stay costs at the nightly rate being typed, before it is saved (finalizeStayRange). */
+export const quoteStayFinal = adminQuery({
+	args: { bookingId: v.id('bookings'), rate: v.number() },
+	handler: async (ctx, { bookingId, rate }) => {
+		const booking = await loadBooking(ctx, bookingId);
+		const offer = booking.rangeOffer;
+		if (!offer || !Number.isSafeInteger(rate) || rate < offer.minimum || rate > offer.maximum) return null;
+		const { quote, priorCoupon, coupon, invite, total } = await planStayFinal(ctx, booking, offer, rate);
+		const code = priorCoupon ? priorCoupon.pricing.promotion?.code : coupon ? promotionCode(coupon, invite) : undefined;
+		const paid = stayMoney(booking).net;
+		return { nights: offer.nights, subtotal: quote.subtotal, discount: quote.subtotal - total, code: code ?? null, total, currency: booking.currency, paid, due: Math.max(0, total - paid), credit: Math.max(0, paid - total) };
+	}
+});
+
+/** When dates a guest is still paying for online are free again: null when something else has them, or nothing does. */
+export const datesHeldUntil = adminQuery({
+	args: { propertyId: v.id('properties'), checkIn: v.string(), checkOut: v.string(), excludeBookingId: v.optional(v.id('bookings')) },
+	returns: v.union(v.object({ until: v.number(), payingUntil: v.union(v.number(), v.null()) }), v.null()),
+	handler: async (ctx, args) => {
+		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
+		assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
+		const { bookings } = await scanOverlappingBookings(ctx, args.propertyId, args.checkIn, args.checkOut);
+		const others = bookings.filter(booking => booking._id !== args.excludeBookingId && booking.status !== 'cancelled');
+		const holds = others.map(booking => ({ until: unpaidHoldUntil(booking), payingUntil: checkoutExpiresAt(booking) || null })).sort((a, b) => (b.until ?? 0) - (a.until ?? 0));
+		if (!holds.length || holds.some(hold => hold.until === null)) return null;
+		const night = (await scanOverlappingDateBlocks(ctx, args.propertyId, args.checkIn, args.checkOut)).blocks.length;
+		return night ? null : { until: holds[0].until!, payingUntil: holds[0].payingUntil };
 	}
 });
 
@@ -489,19 +577,49 @@ export const bookingHistory = adminQuery({
 
 /** Appointments belonging to this stay, including paid/cancelled rows and their active order. */
 export const stayAppointments = adminQuery({
-	args: { bookingId: v.id('bookings') },
+	args: { bookingId: v.id('bookings'), ...seenOnArg },
 	handler: async (ctx, { bookingId }) => {
-		await loadBooking(ctx, bookingId);
+		const booking = await loadBooking(ctx, bookingId);
 		const rows = await readStayAppointments(ctx, bookingId);
+		const { spa: spaDue, byVisit } = await stayDue(ctx, booking, { rows });
 		const appointments = await Promise.all(rows.slice(0, MAX_STAY_APPOINTMENTS).map(async (appointment) => {
 			const order = await activeOrderFor(ctx, { appointmentId: appointment._id });
 			const serviceName = appointment.serviceNameSnapshot ?? (await ctx.db.get(appointment.serviceId))?.name ?? 'Spa';
 			return {
 				_id: appointment._id, serviceName, start: appointment.start, price: appointment.price,
 				currency: appointment.currency, status: appointment.status, paymentStatus: appointment.paymentStatus,
+				/** What it still costs (a member pays less); 0 when nothing is owed for it now. */
+				due: byVisit.get(appointment._id) ?? 0,
 				onOrder: order ? { _id: order._id, title: orderTitle(order.orderNumber) } : null
 			};
 		}));
-		return { appointments: appointments.sort((a, b) => a.start - b.start), complete: rows.length <= MAX_STAY_APPOINTMENTS };
+		return { appointments: appointments.sort((a, b) => a.start - b.start), spaDue, complete: rows.length <= MAX_STAY_APPOINTMENTS };
+	}
+});
+
+/**
+ * For booking from a chat: the language the guest writes in, and the newest stay tied to the chat worded for
+ * them, so staff can send it back. No name, contact or link: it goes into the reply box as it is.
+ */
+export const chatBooking = adminQuery({
+	args: { sessionId: v.id('conversations') },
+	handler: async (ctx, { sessionId }) => {
+		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
+		const chat = await chatGuestDetails(ctx, sessionId);
+		const stay = await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').first();
+		const villa = stay && await ctx.db.get(stay.propertyId);
+		if (!stay || !villa) return { locale: chat.locale, summary: null };
+		const locale = stay.guestLocale ?? chat.locale ?? 'en', copy = GUEST_EMAIL_COPY[locale];
+		return { locale: chat.locale, summary: [
+			...(stay.status === 'confirmed' ? [fill(copy.confirmed.lead, { villa: villa.name })] : []),
+			`${copy.villa}: ${villa.name}`,
+			`${copy.checkIn}: ${stayDate(stay.checkIn, locale)}`,
+			`${copy.checkOut}: ${stayDate(stay.checkOut, locale)}`,
+			`${copy.nights}: ${stay.nights}`,
+			`${copy.guests}: ${stay.guests}`,
+			// A ranged stay has no total until staff set it.
+			...(stay.total > 0 ? [`${copy.total}: ${formatMoney(stay.total, stay.currency)}`] : []),
+			...(stay.confirmationCode ? [stay.confirmationCode] : []),
+		].join('\n') };
 	}
 });

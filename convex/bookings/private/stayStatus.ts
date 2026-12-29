@@ -4,7 +4,9 @@ import { markBookingPayersStale, markCustomerValueStale, schedulePointsSource } 
 import { bookingRevision, assertBookingRevision } from '../../shared/bookingMoney';
 import { refuse } from '../../shared/refuse';
 import { resortTodayIso } from '../../shared/time';
+import { stayStatusReason } from '../../shared/stayStatus';
 import { appendBookingHistory } from './money';
+import { stayDue } from './stayDue';
 import { loadBooking } from './stays';
 
 /**
@@ -27,10 +29,14 @@ export async function recordStayStatusChange(ctx: MutationCtx, { bookingId, expe
 
 	const now = Date.now();
 	const today = resortTodayIso(now);
-	const requiresReason = status === 'checked_in'
-		? booking.stayStatus === 'checked_out' || today !== booking.checkIn
-		: booking.stayStatus !== 'checked_in' || today !== booking.checkOut;
-	if (requiresReason && !note) refuse('refused', 'Enter a reason for an early, late or out-of-order transition.');
+	if (!note) {
+		const leaving = status === 'checked_out' ? await stayDue(ctx, booking, { now }) : null;
+		// A visit still booked is asked about, never charged: one that has started by now, and none later.
+		const why = stayStatusReason(booking, status, today, leaving ? leaving.due - leaving.booked : 0, leaving?.unmarked.some(visit => visit.start <= now));
+		if (why === 'visit') refuse('visit_unmarked', 'A spa visit of this stay is still booked. Mark it done or no-show, or give a reason to check out anyway.');
+		if (why === 'balance') refuse('balance_due', 'This guest still owes money. Take the payment, or give a reason to check out anyway.');
+		if (why) refuse('refused', 'Enter a reason for an early, late or out-of-order transition.');
+	}
 	if (note && note.length > 500) refuse('refused', 'Use at most 500 characters for the reason.');
 	await ctx.db.patch(bookingId, {
 		stayStatus: status, revision: revision + 1,

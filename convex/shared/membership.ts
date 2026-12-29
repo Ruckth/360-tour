@@ -73,6 +73,11 @@ export function membershipEndsOn(startsOn: string, months: number): string {
   return addDays(addMonths(startsOn, months), -1);
 }
 
+/** Member prices apply while the `memberships` switch is on (for anyone). */
+export function membershipsOn(settings: { saleSwitches: { memberships?: string } }) {
+  return (settings.saleSwitches.memberships ?? 'off') !== 'off';
+}
+
 /** The Checkout category a row belongs to, if any. Stays, rooms, packages and vouchers never get a member price. */
 export function membershipCategory(line: MemberLine): MembershipCategory | null {
   if (line.retailRange) return line.retailRange.sourceLineId ? 'products' : null;

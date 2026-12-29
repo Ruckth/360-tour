@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { MAX_STAY_APPOINTMENTS, readStayAppointments } from '../../services/model';
+import { MAX_STAY_APPOINTMENTS, readStayAppointments } from '../../bookings/model';
 
 /** The app's own airport service (shared/intakeCatalog). A service made by hand is known by "airport" in its name. */
 const AIRPORT_SERVICE = 'airport-transfer';

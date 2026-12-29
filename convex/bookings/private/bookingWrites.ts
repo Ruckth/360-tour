@@ -25,6 +25,7 @@ import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { refuse } from '../../shared/refuse';
 import { chatGuestDetails, guestDetailFields } from '../../notifications/model';
 import type { HeardFrom } from '../../shared/heardFrom';
+import { phoneLast4 } from '../../shared/phone';
 
 /** A supported site language, or nothing (pages then fall back to English). */
 export function guestLocaleOf(locale: string | undefined) {
@@ -200,8 +201,10 @@ export function cleanGuestDetails(input: { guestName: string; guestPhone: string
 
 /** The exact-lookup forms stored with a booking's guest details (see schema `guestPhoneDigits`). */
 export function guestLookupFields(guest: { guestPhone: string; guestEmail?: string }) {
+	const guestPhoneDigits = guest.guestPhone.replace(/\D/g, '');
 	return {
-		guestPhoneDigits: guest.guestPhone.replace(/\D/g, ''),
+		guestPhoneDigits,
+		guestPhoneLast4: phoneLast4(guestPhoneDigits) ?? '',
 		guestEmailNormalized: guest.guestEmail?.trim().toLowerCase() || undefined
 	};
 }
@@ -253,7 +256,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const actor = input.actor ?? `system:${input.source}`;
 
 	const accessToken = crypto.randomUUID();
-	const { guestPhoneDigits, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
+	const { guestPhoneDigits, guestPhoneLast4, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
 	// Friend offers: never the inviter, first visit only, once per guest. Checked before this stay exists.
 	if (invite && rules && offer?.couponStatus === 'applied') {
 		await assertInviteUse(ctx, { invite, guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits }, version: rules });
@@ -279,6 +282,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		...(guestEmail ? { guestEmail } : {}),
 		guestPhone,
 		guestPhoneDigits,
+		guestPhoneLast4,
 		...(guestEmailNormalized ? { guestEmailNormalized } : {}),
 		source: input.source,
 		...(marketingAttribution ? { marketingAttribution } : {}),

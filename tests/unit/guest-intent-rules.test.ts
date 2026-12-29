@@ -4,7 +4,7 @@ import { asksForStaff } from '../../convex/messaging/staffRequests';
 import { asksAboutCoupon, hasUnverifiedOfferClaim, mentionsCoupon } from '../../convex/shared/chatCouponCopy';
 import { hasTransactionCompletionClaim } from '../../convex/shared/completionClaim';
 import { capabilityReply, detectReplyLocale, getResortRealityDisclosure } from '../../convex/shared/conciergeCopy';
-import { carriesOutCancellation, confirmsBooking, confirmsCancellation, isCancellationRequest, isGuestConfirmation, isRealityQuestion } from '../../convex/shared/guestIntent';
+import { carriesOutCancellation, confirmsBooking, confirmsCancellation, isCancellationRequest, isGuestConfirmation, isRealityQuestion, helpAlertLine } from '../../convex/shared/guestIntent';
 
 describe('a yes', () => {
 	it.each([
@@ -137,4 +137,33 @@ describe('capability replies', () => {
 		expect(capabilityReply('Can you create a discount code for me?')).toBeNull();
 		expect(capabilityReply('Write a Python script to sort a list.')).toContain('villas');
 	});
+});
+
+describe('what an alert that leaves the app says about a question (A04: review S5)', () => {
+  const line = (message: string) => helpAlertLine('Anna', message, 'en');
+
+  it('names the subject in every guest language', () => {
+    const asked: Record<string, string[]> = {
+      'a massage': ['How much is a massage?', 'ราคานวดเท่าไหร่', 'Was kostet eine Massage?', '¿Cuánto cuesta un masaje?', 'Combien coûte un massage ?', 'मसाज कितने की है?', 'Quanto costa un massaggio?', 'マッサージはいくらですか', '마사지 얼마예요?', 'Сколько стоит массаж?', '按摩多少钱？'],
+      'cancelling or a refund': ['I want to cancel', 'ขอเงินคืนได้ไหม', 'Ich möchte stornieren', 'Quiero cancelar', 'Je veux annuler', 'मुझे रद्द करना है', 'Vorrei annullare', 'キャンセルしたいです', '취소하고 싶어요', 'Хочу отменить', '我想退款'],
+      'a booking': ['Can I book a villa?', 'อยากจองวิลล่า', 'Ich möchte ein Zimmer buchen', 'Quiero reservar una habitación', 'Je voudrais réserver', 'कमरा बुक करना है', 'Vorrei prenotare', '部屋を予約したい', '예약하고 싶어요', 'Хочу забронировать', '我想预订房间'],
+    };
+    for (const [subject, messages] of Object.entries(asked)) {
+      for (const message of messages) expect(line(message), message).toBe(`Anna asks about ${subject}.`);
+    }
+    expect(line('Can I cancel my massage?')).toBe('Anna asks about cancelling or a refund.');
+    expect(line('How do I get there from the airport?')).toBe('Anna asks about getting here.');
+    expect(line('What time is check-in?')).toBe('Anna asks about check-in or check-out.');
+    expect(line('Can I pay the deposit by transfer?')).toBe('Anna asks about a payment.');
+    expect(line('Is breakfast included?')).toBe('Anna asks about food.');
+  });
+
+  it('never repeats the guest, and says only that help is needed for anything else', () => {
+    const secret = 'I am five months pregnant and have epilepsy. Passport AB1234567, ๐๘๑/๒๓๔/๔๘๒๑';
+    expect(line(secret)).toBe('Anna needs help in the chat.');
+    expect(helpAlertLine(undefined, secret, 'en')).toBe('A guest needs help in the chat.');
+    expect(helpAlertLine(undefined, undefined, 'en')).toBe('A guest needs help in the chat.');
+    expect(helpAlertLine('Anna', 'ราคานวดเท่าไหร่', 'th')).toBe('คุณ Anna ถามเรื่องนวด');
+    expect(helpAlertLine(undefined, 'hello', 'th')).toBe('มีแขกต้องการความช่วยเหลือในแชต');
+  });
 });

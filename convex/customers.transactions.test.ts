@@ -131,9 +131,9 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 	};
 	const payments = (customerId: Id<'customers'>, kind: 'stay' | 'visit' | 'receipt' | 'bill', id: string) =>
 		same(owner.query(api.pos.customerHistory.customerTransactionPayments, { customerId, kind, id }), owner.query(api.pos.customerMoney.payments, { customerId, kind, id }));
-	// The tab's answer is Unpaid's own, with its "To pay" rows beside it (customers.toPay.test.ts).
+	// The tab's answer is Unpaid's own for the bills, with its "To pay" rows beside it (customers.toPay.test.ts).
 	const unpaidOf = (customerId: Id<'customers'>, today = resortDay(0)) =>
-		same(owner.query(api.pos.customerHistory.customerUnpaid, { customerId, today }),
+		same(owner.query(api.pos.customerHistory.customerUnpaid, { customerId, today }).then(({ unbilled, moreUnbilled, owed, ...bills }) => { void unbilled; void moreUnbilled; void owed; return bills; }),
 			owner.query(api.pos.customerMoney.unpaid, { customerId, today }).then(answer => Object.fromEntries(Object.entries(answer).filter(([key]) => !TO_PAY.includes(key))) as Pick<typeof answer, 'total' | 'bills'>));
 	const balancesOf = (customerId: Id<'customers'>, today = resortDay(0)) =>
 		same(owner.query(api.pos.customerHistory.customerBalances, { customerId, today }), owner.query(api.pos.customerMoney.balances, { customerId, today }));

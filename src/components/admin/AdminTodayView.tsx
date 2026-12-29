@@ -13,6 +13,7 @@ import { serviceWithAddOnsLabel } from "@/lib/service-options";
 import Link from "@/platform/link";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { canOpenResortDesk } from "./admin-access";
+import { balanceTotals, stayBalance } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
 import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
@@ -48,11 +49,12 @@ function Tile({ title, icon: Icon, className, children }: { title: string; icon:
 }
 
 /** One count as a tappable stat: the label stays first so the link reads "Arriving 2". */
-function CountLink({ href, label, count }: { href: AppHref; label: string; count: number | string | undefined }) {
+function CountLink({ href, label, count, sum }: { href: AppHref; label: string; count: number | string | undefined; sum?: string }) {
   return (
-    <Link href={href} className="flex min-h-16 min-w-0 flex-col justify-between gap-1 rounded-lg bg-muted/40 px-3 py-2 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Link href={href} className="flex min-h-16 min-w-0 flex-col gap-1 rounded-lg bg-muted/40 px-3 py-2 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <span className="text-muted-foreground">{label}</span>
       <span role="status" className={cn("font-semibold tabular-nums text-foreground", count !== undefined && !/[a-z]/i.test(String(count)) ? "text-2xl leading-none" : "text-sm")}>{count === undefined ? <><span className="sr-only">Loading count</span><Skeleton className="h-6 w-8" /></> : count}</span>
+      {sum ? <span className="text-xs font-medium tabular-nums wrap-anywhere text-foreground">{sum}</span> : null}
     </Link>
   );
 }
@@ -115,7 +117,7 @@ export function AdminTodayView() {
               <CountLink href={hotelTodayHref("arriving")} label="Arriving" count={hotelCount("arriving")} />
               <CountLink href={hotelTodayHref("leaving")} label="Leaving" count={hotelCount("leaving")} />
               <CountLink href={hotelTodayHref("inHouse")} label="In house" count={hotelCount("inHouse")} />
-              <CountLink href={hotelTodayHref("balanceDue")} label="Balance due" count={hotelCount("balanceDue")} />
+              <CountLink href={hotelTodayHref("balanceDue")} label="Balance due" count={hotelCount("balanceDue")} sum={groups?.balanceDue.length ? balanceTotals(groups.balanceDue).map(({ text }) => text).join(" + ") : undefined} />
             </div>
           </Tile>
         ) : null}
@@ -141,7 +143,7 @@ export function AdminTodayView() {
                     key={stay._id}
                     href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`}
                     title={<span className="block wrap-anywhere">{stay.guestName}</span>}
-                    meta={stay.owed > 0 ? <span className="text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
+                    meta={stayBalance(stay) > 0 ? <span className="text-xs text-muted-foreground">{formatMoney(stayBalance(stay), stay.currency)} due</span> : null}
                     // Beside the name, so it needs no line of its own. Off: the rows are as they were.
                     trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: stay._id, date: today }) }} off={null}>
                       {(href, customerId) => <span className="flex items-center gap-2">

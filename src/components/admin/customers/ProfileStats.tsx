@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { unpaidHeadline, unpaidNotes, type Balances } from "./customer-history";
+import { owesSomething, unpaidHeadline, unpaidNotes, type Balances } from "./customer-history";
 import { resortDateLabel, spendQualifiers, valueNotes } from "./customer-value";
 import type { ProfileData } from "./use-profile-data";
 
@@ -57,7 +57,7 @@ function profileStatItems(lens: CustomerLens, data: ProfileData): Item[] {
       ))}</>
     ) : "Updating…" },
     toPay !== undefined ? toPay !== null && { label: "To pay", value: toPay.value, tone: toPay.owed ? "warn" : undefined }
-      : (lens.due || lens.money) && { label: "Unpaid", value: unpaid === undefined ? pending : unpaidHeadline(unpaid).value, tone: unpaid?.bills.length ? "warn" : undefined },
+      : (lens.due || lens.money) && { label: "Unpaid", value: unpaid === undefined ? pending : unpaidHeadline(unpaid).value, tone: unpaid && owesSomething(unpaid) ? "warn" : undefined },
     lens.due && { label: "Credit & vouchers", value: balances === undefined ? pending : credit?.value ?? "None", sub: credit?.sub },
     lens.stays && lens.money && { label: "Stays", value: value === undefined ? pending : counted ? String(counted.stays) : "—" },
     lens.stays && lens.money && { label: "Last stay", value: value === undefined ? pending : counted?.lastStay ? resortDateLabel(counted.lastStay) : "—" },

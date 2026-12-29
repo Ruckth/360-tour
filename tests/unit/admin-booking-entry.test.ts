@@ -7,14 +7,15 @@ import { IntlProvider } from "use-intl";
 import messages from "../../messages/en.json";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { NewBookingDialog } from "@/components/admin/NewBookingDialog";
+import ChatBooking from "@/components/admin/ChatBooking";
 import { todayGroups, TodayStrip } from "@/components/admin/TodayStrip";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
 
 const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn() }));
-const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn() }));
+const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn(), adminList: vi.fn(), chatBooking: vi.fn() }));
 // Availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
-const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }) }));
+const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }), query: vi.fn() }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: FunctionReference<"mutation">) => {
     if (getFunctionName(ref) === "marketing/report:noteCouponRefusal") return async () => null;
@@ -103,6 +104,26 @@ async function fillGuest() {
   await type("nb-email", "mia@example.com");
   await type("nb-name", "Mia");
 }
+
+describe("new booking from a chat (A04: 448)", () => {
+  it("opens with what the chat knows, saves the chat on the stay, and hands the summary back", async () => {
+    queries.adminList.mockReturnValue([villa, { ...villa, _id: "p3", slug: "garden-villa", name: "Garden Villa" }]);
+    queries.chatBooking.mockReturnValue({ locale: "th", summary: null });
+    client.query.mockResolvedValue({ locale: "th", summary: "Stay booked" });
+    const onBooked = vi.fn();
+    const session = { _id: "c1", channel: "whatsapp", propertySlug: "garden-villa", visitorName: "Mia", visitorContactHandle: "+66812345678" } as unknown as ComponentProps<typeof ChatBooking>["session"];
+    await render(createElement(ChatBooking, { session, onClose: vi.fn(), onBooked }));
+    expect((document.getElementById("nb-name") as HTMLInputElement).value).toBe("Mia");
+    expect((document.getElementById("nb-phone") as HTMLInputElement).value).toBe("+66812345678");
+    await type("test-check-in", "2026-11-20");
+    await type("test-check-out", "2026-11-22");
+    await submit();
+    expect(mutations.createBooking).toHaveBeenLastCalledWith(expect.objectContaining({ propertySlug: "garden-villa", guestName: "Mia", guestPhone: "+66812345678", guestLocale: "th", chatSessionId: "c1" }));
+    expect(onBooked).toHaveBeenCalledExactlyOnceWith("Stay booked");
+    // The form is gone once the stay is made, so it cannot be sent twice.
+    expect(document.querySelector("form")).toBeNull();
+  });
+});
 
 describe("new booking", () => {
   const props = (prefill: { propertyId?: string; checkIn: string; checkOut: string }, onCreated = vi.fn()) => ({
@@ -388,13 +409,12 @@ describe("Today's balances", () => {
   it("names each currency and opens the authorized checkout from the balance list", async () => {
     const today = serverTodayIso();
     const thb = { _id: "b1", guestName: "Mia", propertyId: "p1", checkIn: today, checkOut: today,
-      status: "confirmed", paymentStatus: "pending", owed: 20000, currency: "THB" };
-    const usd = { ...thb, _id: "b2", guestName: "Ben", owed: 1200, currency: "USD" };
+      status: "confirmed", paymentStatus: "pending", villaDue: 20000, spaDue: 0, spaApart: 0, currency: "THB" };
+    const usd = { ...thb, _id: "b2", guestName: "Ben", villaDue: 1000, spaDue: 200, currency: "USD" };
     queries.listForAdmin.mockReturnValue({ bookings: [thb, usd], complete: true });
     queries.getForAdmin.mockImplementation(({ bookingId }) => ({
-      ...(bookingId === thb._id ? thb : usd), money: { owed: 1200 }, checkoutLive: bookingId === thb._id,
+      ...(bookingId === thb._id ? thb : usd), money: { owed: 1200 }, spaComplete: true, checkoutLive: bookingId === thb._id,
     }));
-    queries.stayAppointments.mockReturnValue({ appointments: [], complete: true });
     mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
     const onOpen = vi.fn();
     await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen }));
@@ -403,6 +423,9 @@ describe("Today's balances", () => {
     await click(tile);
     const [ben, mia] = [...document.querySelectorAll("#today-list > li")];
     expect((mia.lastElementChild?.querySelector("button") as HTMLButtonElement).disabled).toBe(true);
+    // Each row and its button say the amount, the unpaid spa included.
+    expect(ben.textContent).toContain("Pool Villa · $12 due · Scheduled");
+    expect(ben.lastElementChild?.querySelector("button")?.textContent).toBe("Take payment $12");
     await click(ben.lastElementChild?.querySelector("button"));
     expect(mutations.openStayCheckout).toHaveBeenCalledExactlyOnceWith({ bookingId: "b2" });
     const open = ben.querySelector('[data-slot="row-action"]');
@@ -416,19 +439,22 @@ it("groups recorded and legacy attendance independently of payments at today's b
   const base: Move["booking"] = {
     _id: "b1" as Move["booking"]["_id"], propertyId: villa._id, guestName: "", guestPhone: "",
     checkIn: today, checkOut: today, status: "confirmed", paymentStatus: "pending", total: 200,
-    owed: 0, currency: "THB", guests: 2, nights: 1, source: "admin", createdAt: 0, revision: 0,
+    owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, heldUntil: null, payingUntil: null, currency: "THB", guests: 2, nights: 1, source: "admin", createdAt: 0, revision: 0,
     guestEmail: undefined, promotion: undefined, paymentMethod: undefined, amountPaid: 0,
     amountRefunded: 0, chatSessionId: undefined, confirmationCode: undefined,
   };
   const groups = todayGroups([
-    { ...base, guestName: "Arrival", checkIn: today, checkOut: "2026-11-23", owed: 0 },
-    { ...base, guestName: "Due", checkIn: "2026-11-19", checkOut: today, stayStatus: "checked_in", owed: 200 },
-    { ...base, guestName: "Overdue", checkIn: "2026-11-19", checkOut: "2026-11-20", stayStatus: "checked_in", paymentStatus: "paid", amountPaid: 200, owed: 0 },
-    { ...base, guestName: "Early", checkIn: "2026-11-23", checkOut: "2026-11-24", stayStatus: "checked_in", owed: 200 },
-    { ...base, guestName: "Departed", checkIn: "2026-11-19", checkOut: today, stayStatus: "checked_out", owed: 200 },
-    { ...base, guestName: "Legacy", checkIn: "2026-11-19", checkOut: "2026-11-23", owed: 0 },
+    { ...base, guestName: "Arrival", checkIn: today, checkOut: "2026-11-23" },
+    { ...base, guestName: "Due", checkIn: "2026-11-19", checkOut: today, stayStatus: "checked_in", villaDue: 200 },
+    { ...base, guestName: "Overdue", checkIn: "2026-11-19", checkOut: "2026-11-20", stayStatus: "checked_in", paymentStatus: "paid", amountPaid: 200 },
+    { ...base, guestName: "Early", checkIn: "2026-11-23", checkOut: "2026-11-24", stayStatus: "checked_in", villaDue: 200 },
+    { ...base, guestName: "Departed", checkIn: "2026-11-19", checkOut: today, stayStatus: "checked_out", villaDue: 200 },
+    { ...base, guestName: "Legacy", checkIn: "2026-11-19", checkOut: "2026-11-23" },
   ], today);
   expect(groups.arriving.map((row) => row.guestName)).toEqual(["Arrival"]);
   expect(groups.leaving.map((row) => row.guestName)).toEqual(["Departed", "Due", "Overdue"]);
   expect(groups.inHouse.map((row) => row.guestName)).toEqual(["Due", "Early", "Legacy", "Overdue"]);
+  // Villa paid, spa not: still a balance due.
+  const spaOnly = todayGroups([{ ...base, guestName: "Spa", paymentStatus: "paid", spaDue: 1200 }, { ...base, guestName: "Paid" }], today);
+  expect(spaOnly.balanceDue.map((row) => row.guestName)).toEqual(["Spa"]);
 });

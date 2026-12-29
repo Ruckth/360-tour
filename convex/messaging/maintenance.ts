@@ -5,6 +5,7 @@ import type { MutationCtx } from '../_generated/server';
 import { internalMutation } from '../auth/model';
 import { flags } from '../lib/env';
 import { maintenancePaused } from '../lib/maintenance';
+import { chatPhoneFields } from './adminChatMetadata';
 
 export const cleanRateLimits = internalMutation({
   args: {},
@@ -126,5 +127,29 @@ export const purgeProviderMessages = internalMutation({
     console.info(`providerMessages retention: deleted ${deleted}`);
     if (!budget) await ctx.scheduler.runAfter(0, internal.messaging.maintenance.purgeProviderMessages, { now });
     return deleted;
+  },
+});
+
+const CHAT_FILL_BATCH = 100;
+/**
+ * One-time fill, started by hand: gives chats saved before it the digits that number search reads by index.
+ * Until then they are found as before (among the newest chats, or by the whole number). Safe to run again,
+ * from the start or from any cursor.
+ * `npx convex run --prod messaging/maintenance:fillChatPhoneSearch '{}'`
+ */
+export const fillChatPhoneSearch = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.object({ checked: v.number(), written: v.number(), isDone: v.boolean() }),
+  handler: async (ctx, { cursor }) => {
+    const result = await ctx.db.query('conversations').order('asc').paginate({ numItems: CHAT_FILL_BATCH, cursor: cursor ?? null });
+    let written = 0;
+    for (const chat of result.page) {
+      const fields = chatPhoneFields(chat);
+      if (chat.visitorPhoneDigits === fields.visitorPhoneDigits && chat.visitorPhoneLast4 === fields.visitorPhoneLast4) continue;
+      await ctx.db.patch(chat._id, fields);
+      written++;
+    }
+    if (!result.isDone) await ctx.scheduler.runAfter(0, internal.messaging.maintenance.fillChatPhoneSearch, { cursor: result.continueCursor });
+    return { checked: result.page.length, written, isDone: result.isDone };
   },
 });

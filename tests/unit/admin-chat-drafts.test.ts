@@ -26,6 +26,10 @@ const mocks = vi.hoisted(() => ({
   transcript: { results: [], status: "Exhausted", loadMore: () => {} },
   empty: [] as unknown[],
 }));
+function thrown<T>(value: T) {
+  if (value instanceof Error) throw value;
+  return value;
+}
 vi.mock("@clerk/tanstack-react-start", () => ({
   useAuth: () => ({ getToken: async () => "test-token", userId: mocks.userId }),
 }));
@@ -37,12 +41,17 @@ vi.mock("convex/react", () => ({
     if (args === "skip") return undefined;
     const name = getFunctionName(reference);
     if (name === "messaging/adminChat:listSessions") return mocks.listResult;
-    if (name === "messaging/adminChat:getSessionDetail") return mocks.details.get((args as { sessionId: string }).sessionId);
+    if (name === "messaging/adminChat:getSessionDetail") return thrown(mocks.details.get((args as { sessionId: string }).sessionId));
     return mocks.empty;
   },
-  useQueries: (requests: Record<string, unknown>) =>
-    Object.fromEntries(Object.keys(requests).map((key) => [key, key === "queue" ? undefined : mocks.listResult])),
-  usePaginatedQuery: () => mocks.transcript,
+  useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: { sessionId?: string } }>) =>
+    Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, key === "queue" ? undefined
+      : getFunctionName(request.query) === "messaging/adminChat:getSessionDetail" ? mocks.details.get(request.args.sessionId!) : mocks.listResult])),
+  // A chat that cannot be read fails both of its reads, as on the server.
+  usePaginatedQuery: (_query: unknown, args: { sessionId: string } | "skip") => {
+    if (args !== "skip") thrown(mocks.details.get(args.sessionId));
+    return mocks.transcript;
+  },
 }));
 vi.mock("@/components/admin/ConfirmDialog", () => ({
   useConfirm: () => mocks.confirm,
@@ -176,6 +185,22 @@ async function openRow(id: string) {
   await settle();
   expect(selected()).toBe(id);
 }
+
+describe("a chat that cannot be read (A04: 279)", () => {
+  it("keeps the list, says so in the chat's place, and lets staff try again or open another", async () => {
+    const good = mocks.details.get("session-a");
+    mocks.details.set("session-a", new Error("Server Error"));
+    await openChats();
+    expect(row("session-b")).not.toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("This chat couldn’t load.");
+    mocks.details.set("session-a", good);
+    await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Try again")!.click());
+    await settle();
+    expect(selected()).toBe("session-a");
+    await openRow("session-b");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+});
 
 describe("chat reply drafts", () => {
   it("keeps each chat's draft when switching chats, without asking, and marks its row", async () => {

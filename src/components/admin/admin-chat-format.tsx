@@ -2,11 +2,17 @@ import { Globe2, Mail, MessageCircle, MessageSquareText } from "lucide-react";
 import { staffDateTime } from "@/shared/format/dates";
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import { adminChatVisitorLabel } from "@/components/admin/admin-chat-labels";
-import type { AdminSession, SessionChannelFilter } from "@/components/admin/admin-chat-types";
+import type { AdminMessage, AdminSession, SessionChannelFilter } from "@/components/admin/admin-chat-types";
 import { cn } from "@/lib/utils";
 
 export function visitorLabel(session?: AdminSession | null) {
   return adminChatVisitorLabel(session);
+}
+
+/** The newest staff reply in a transcript (oldest first) that someone else sent. */
+export function latestColleagueReply(messages: readonly Pick<AdminMessage, "role" | "source" | "staff" | "timestamp">[]) {
+  const reply = messages.findLast((message) => message.role !== "user" && message.source !== undefined && !message.staff?.mine);
+  return reply && { at: reply.timestamp, name: reply.staff?.name ?? "Staff" };
 }
 
 export function relativeTime(timestamp?: number, now = Date.now()) {

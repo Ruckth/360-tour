@@ -60,6 +60,15 @@ it('gives the same words to the concierge when they were typed', async () => {
   expect(event.suggestion).toBeUndefined();
 });
 
+it('answers the massage, times and directions chips from records, with no AI call', async () => {
+  const { reply } = await web('Massage menu and prices', { suggestion: 'spa' });
+  expect(aiCalls).toBe(0);
+  const { page } = await t.query(api.services.publicServices.list, { query: 'massage', paginationOpts: { numItems: 5, cursor: null } });
+  expect(page.length).toBeGreaterThan(0);
+  for (const service of page) expect(reply).toContain(`- ${service.name}: `);
+  expect(reply).toContain('https://resort.example/services');
+});
+
 it('leaves a tapped question it cannot answer from records to the concierge', async () => {
   const { reply } = await web('How close is it to the beach and restaurants?', { suggestion: 'location' });
   expect(aiCalls).toBe(1);

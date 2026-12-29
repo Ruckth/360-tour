@@ -3,6 +3,8 @@ import { deskCustomerQuery } from '../auth/model';
 import { canSeeCustomerTags, hasOwnList, staffCustomerLens } from './private/customerAccess';
 import { openCustomer } from './private/customerScope';
 import { branchScope, readBalances, readTransactions, readUnpaidSummary, requireRowBranch, startOfDay } from './private/customerMoneyReads';
+import { readUnbilled } from './private/customerToPay';
+import { roundMoney } from '../shared/orderMath';
 import { isTimelineEvent, parseCursor, readTimeline } from './private/customerTimeline';
 import { paymentRow, readRowPayments, transactionKind, transactionRow } from './private/customerTransactions';
 
@@ -93,8 +95,8 @@ export const customerBalances = deskCustomerQuery({
 });
 
 /**
- * What the customer's open bills still owe, each priced as Checkout shows it (openBillDue): the
- * latest 20 open bills. Only bills Checkout would let staff take payment on as they stand are added
+ * What the customer still owes: their stays and visits on no bill yet, by name (readUnbilled), and
+ * their open bills, each priced as Checkout shows it (openBillDue): the latest 20 open bills. Only bills Checkout would let staff take payment on as they stand are added
  * up; one with a payment to check, rows to review, not checked, or in another currency is listed with
  * why, and counted in the flags.
  * Reads: one range of at most 21 bills and the commerce settings, then per bill its rows (at most
@@ -109,6 +111,11 @@ export const customerUnpaid = deskCustomerQuery({
 	handler: async (ctx, args) => {
 		await openCustomer(ctx, ctx.staff, 'due', args.customerId);
 		startOfDay(args.today);
-		return await readUnpaidSummary(ctx, args.customerId, ctx.staff, args.today);
+		const [summary, unbilled] = await Promise.all([readUnpaidSummary(ctx, args.customerId, ctx.staff, args.today), readUnbilled(ctx, args.customerId)]);
+		const baht = unbilled.items.filter(item => item.currency === 'THB');
+		return {
+			// The bills' own figures, as on the Money tab; `owed` is all of it in baht, bills, stays and visits.
+			...summary, unbilled: unbilled.items, moreUnbilled: unbilled.more, owed: roundMoney(baht.reduce((sum, item) => sum + item.owed, summary.total)),
+		};
 	}
 });

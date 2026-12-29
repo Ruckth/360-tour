@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   BookmarkPlus,
   Bot,
+  CalendarPlus,
   Clock3,
   Copy,
   Hand,
@@ -32,6 +33,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import {
   ChannelIcon,
   formatDateTime,
+  latestColleagueReply,
   relativeTime,
   truncate,
   visitorLabel,
@@ -51,6 +53,8 @@ import type {
 import { sourceLabel } from "@/components/admin/labels";
 import { TONES, type Tone } from "@/components/admin/status-tones";
 import { ChatCustomer } from "@/components/admin/customers/ChatCustomer";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import type { SendingReply } from "@/components/admin/useAdminReplyComposer";
 import { formatDateRange, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
@@ -154,6 +158,9 @@ function deliveryMeta(channel: AdminSession["channel"], event: DeliveryEvent) {
   };
 }
 
+/** How long a colleague's reply stays noted by the reply box. */
+const COLLEAGUE_NOTE_MS = 15 * 60_000;
+
 /** Who wrote a transcript message. Guests sit on the left; the AI and staff reply from the right. */
 function messageAuthor(message: AdminMessage) {
   if (message.role === "user") return "guest" as const;
@@ -235,6 +242,7 @@ export function AdminSessionDetail({
   onAddBusinessFact,
   actions,
   replyAction,
+  onBook,
   actionError,
   followUp,
   composerNotice,
@@ -273,6 +281,8 @@ export function AdminSessionDetail({
   actions?: ReactNode;
   /** Status action: on the metadata row on phones, beside the menu on wider screens. */
   replyAction?: ReactNode;
+  /** Set for staff who may book a stay. */
+  onBook?: () => void;
   actionError?: ReactNode;
   /** Set when the list beside this pane is empty: the pane says so instead of "choose one". */
   emptyList?: boolean;
@@ -296,6 +306,7 @@ export function AdminSessionDetail({
   const outgoing = sendingReply && !replyArrived(sendingReply, messages) ? sendingReply : null;
   const smsGuard = useSmsComposerGuard(selectedSession, replyDraft);
   const replyInputRef = useRef<HTMLTextAreaElement>(null);
+  const myEmail = useStaffAccess().email;
   const replyInsert = useReplyInsert({ inputRef: replyInputRef, draft: replyDraft, onDraftChange: onReplyDraftChange, max: MAX_ADMIN_REPLY_LENGTH });
 
   const requestOlderMessages = useCallback(() => {
@@ -392,6 +403,12 @@ export function AdminSessionDetail({
 
   const session = selectedSession;
   const guestName = visitorLabel(session);
+  const assignee = session.assignedAdminEmail && (session.assignedAdminEmail === myEmail ? "you" : session.assignedStaffName || session.assignedAdminEmail);
+  const colleague = latestColleagueReply(messages);
+  const answering = [
+    assignee ? `Assigned to ${assignee}` : null,
+    colleague && now - colleague.at < COLLEAGUE_NOTE_MS ? `${colleague.name} replied ${relativeTime(colleague.at, now)}` : null,
+  ].filter(Boolean).join(" · ");
   const windowClosesAt = replyWindow?.applies ? replyWindow.closesAt : undefined;
   const replyWindowClosed =
     replyWindow?.applies === true && (typeof windowClosesAt !== "number" || now > windowClosesAt);
@@ -435,6 +452,7 @@ export function AdminSessionDetail({
               {compact && onBack ? <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 -ml-1" aria-label="Back to chats" onClick={onBack}><ArrowLeft className="size-4" aria-hidden="true" /></Button> : null}
               <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold text-foreground">{guestName}</h2></div>
               <div className="ml-auto flex shrink-0 items-center gap-0 sm:gap-1">
+                {onBook ? <Button type="button" variant="outline" size="sm" className="h-9 pointer-coarse:h-11" aria-label="Book a stay" onClick={onBook}><CalendarPlus className="size-4" aria-hidden="true" />Book</Button> : null}
                 <SheetTrigger asChild><Button type="button" variant="ghost" size="icon" className="size-9 text-muted-foreground" aria-label="Chat details"><Info className="size-4" aria-hidden="true" /></Button></SheetTrigger>
                 <div className="hidden sm:block">{replyAction}</div>
                 {actions}
@@ -498,6 +516,8 @@ export function AdminSessionDetail({
               const author = messageAuthor(message);
               const fromGuest = author === "guest";
               const variant = fromGuest ? "received" : "sent";
+              const previous = messages[index - 1];
+              const sameSender = Boolean(previous) && messageAuthor(previous) === author && previous.staff?.name === message.staff?.name;
               return (
                 <ChatBubble
                   key={message._id}
@@ -506,8 +526,8 @@ export function AdminSessionDetail({
                   variant={variant}
                 >
                   <div className={cn("min-w-0", !fromGuest && "text-right")}>
-                    <span className={cn("mb-1 block truncate text-xs font-medium text-muted-foreground", index > 0 && messageAuthor(messages[index - 1]) === author && "sr-only")}>
-                      {author === "ai" ? "AI" : author === "staff" ? "Staff" : guestName}
+                    <span className={cn("mb-1 block truncate text-xs font-medium text-muted-foreground", sameSender && "sr-only")}>
+                      {author === "ai" ? "AI" : author === "staff" ? message.staff?.name ?? "Staff" : guestName}
                     </span>
                     <ChatBubbleMessage
                       // What the guest and replies said is content, not explanation (sentence budget).
@@ -593,6 +613,7 @@ export function AdminSessionDetail({
               void onSendReply();
             }}
           >
+            {answering ? <p data-testid="who-is-answering" className="mb-2 text-xs font-medium text-muted-foreground">{answering}</p> : null}
             {aiAssist?.(true)}
             {session.channel === "sms" ? (
               <SmsComposerBar session={session} draft={replyDraft} onDraftChange={onReplyDraftChange} config={smsGuard.config} />
@@ -688,9 +709,9 @@ export function AdminSessionDetail({
           </SheetDescription>
         </SheetHeader>
         <div className="grid gap-3 rounded-xl border border-border bg-card p-4">
-          {latestAnsweredMessageId && <AnswerEvidenceReview key={latestAnsweredMessageId} messageId={latestAnsweredMessageId} />}
+          {latestAnsweredMessageId && <InlineErrorBoundary key={latestAnsweredMessageId} message="Couldn’t load what the answer used."><AnswerEvidenceReview messageId={latestAnsweredMessageId} /></InlineErrorBoundary>}
           <ContactLine session={session} allowEmailLink={!replyWindowClosed || !!emailDraftHref} />
-          <ChatCustomer conversationId={session._id} />
+          <InlineErrorBoundary resetKey={session._id} message="Couldn’t load the customer."><ChatCustomer conversationId={session._id} /></InlineErrorBoundary>
           {linkedStay ? (
             <Link className="block text-sm underline" href={`/admin/hotel?booking=${encodeURIComponent(linkedStay.bookingId)}`}>
               Linked stay · {linkedStay.propertyName} · {linkedStay.checkIn} to {linkedStay.checkOut}

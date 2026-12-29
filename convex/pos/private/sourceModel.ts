@@ -5,6 +5,7 @@ import { activeOrderFor, insertOrder, linkedOpenOrder, openOrderCharging, type O
 import { openShopOrder, readRoomRoute, updateRoomRoute } from './stayPaymentRouting';
 import { paymentGet } from './paymentAttempt';
 import { type StaffActor } from '../../auth/model';
+import { samePerson } from './customerIds';
 import { requireSource } from './customerScope';
 import { ATTACH_SCAN, PAYABLE_LOOKUP_SCAN, ReadCtx, appointmentAttachable, attachTo, bookingClosedReason, bookingPayable, editableOrder, lastPaidOrder } from './orderModel';
 
@@ -149,7 +150,9 @@ export async function openSourceOrder(ctx: MutationCtx, source: OrderSource, act
 		// The booking's order (usually created with the booking). Opening it charges what the stay
 		// still owes, unless another open order already does (checked above).
 		const linked = await linkedOpenOrder(ctx, source);
-		if (linked) {
+		// A visit of the stay on somebody else's bill links that bill to the stay: the villa stays off it.
+		const others = linked?.implicitSourceLink && linked.customerId && !(booking.customerId && await samePerson(ctx, linked.customerId, booking.customerId));
+		if (linked && !others) {
 			const order = await editableOrder(ctx, linked._id, actor);
 			if (bookingPayable(booking)) await attachTo(ctx, order, source, actor);
 			return { orderId: order._id };

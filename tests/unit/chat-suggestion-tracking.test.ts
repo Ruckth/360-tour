@@ -27,7 +27,7 @@ function Harness({ sessionId }: { sessionId: Id<"conversations"> }) {
   return createElement("div", { "data-candidates": suggestions.length },
     visibleSuggestions.map((suggestion) => createElement("button", { key: suggestion.id }, suggestion.id)));
 }
-it("records all six initial chips from twelve candidates in valid five-chip batches", async () => {
+it("records all six initial chips from fifteen candidates in valid five-chip batches", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const t = createHarness(convexTest);
   const credentials = await t.mutation(api.messaging.chat.createSession, { channel: "web" });
@@ -44,7 +44,7 @@ it("records all six initial chips from twelve candidates in valid five-chip batc
       expect(rows).toHaveLength(6);
     });
   });
-  expect(node.firstElementChild?.getAttribute("data-candidates")).toBe("12");
+  expect(node.firstElementChild?.getAttribute("data-candidates")).toBe("15");
   expect(node.querySelectorAll("button")).toHaveLength(6);
   const tracked = await t.run((ctx) => ctx.db.query("chatStaticSuggestionInteractions").collect());
   expect(tracked).toHaveLength(6);

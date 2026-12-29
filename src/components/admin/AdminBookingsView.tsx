@@ -62,6 +62,7 @@ import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import { DateBlockDialog, type BlockTarget } from "./DateBlockDialog";
 import { IcalSourcesDialog } from "./IcalSourcesDialog";
 import { useNewShortcut } from "./use-new-shortcut";
+import { useOpenNewFromLink } from "./use-open-from-link";
 import { NewBookingDialog, type NewBookingPrefill } from "./NewBookingDialog";
 import { OtaRatesDialog } from "./OtaRatesDialog";
 import { StatusBadge } from "./StatusBadge";
@@ -69,9 +70,11 @@ import { sourceLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
 import {
   HOTEL_STATUSES,
+  OLDER_STAYS,
   balanceText,
   paidForPreview,
   displayDate,
+  stayBalance,
   hotelStatus,
   hotelStatusColor,
   notifyDefault,
@@ -80,6 +83,8 @@ import {
   stayConflicts,
   type AdminProperty,
 } from "./admin-bookings-shared";
+import { HeldShort } from "./HeldForGuest";
+import { StayNightPrices } from "./StayNightPrices";
 import {
   buildHotelCalendarEvents,
   isoDate,
@@ -99,6 +104,7 @@ const DEFAULT_CHECK_OUT = "11:00";
 // event transformation. `EventData` keeps its local name so the rest of the view is unchanged.
 type EventData = HotelEventData;
 
+type FoundBooking = Pick<AdminBooking, "_id" | "propertyId" | "status" | "checkIn">;
 export type Move = { booking: AdminBooking; propertyId: string; checkIn: string; checkOut: string };
 
 function initialRange() {
@@ -238,7 +244,7 @@ function HotelBookings() {
     setSelected({ id, initialAction });
   }
 
-  function openFromSearch(booking: AdminBooking) {
+  function openFromSearch(booking: FoundBooking) {
     if (villa !== "all" && villa !== booking.propertyId) setVilla("all");
     if (booking.status === "cancelled") setShowCancelled(true);
     openDetails(booking._id);
@@ -297,6 +303,7 @@ function HotelBookings() {
     setCreating({ propertyId: propertyId ?? villaFor(checkIn, checkOut), checkIn, checkOut });
   }
   const startNew = () => setCreating({ propertyId: villa !== "all" ? villa : undefined });
+  useOpenNewFromLink(Boolean(data), startNew);
   useNewShortcut(startNew, Boolean(data));
 
   return (
@@ -328,6 +335,7 @@ function HotelBookings() {
               <span className="grid min-w-0 text-xs leading-4">
                 <span className="truncate font-medium">{b.guestName}</span>
                 <span className="truncate font-normal">{villaName(b.propertyId)}</span>
+                {b.heldUntil ? <span className="truncate font-normal"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
               </span>
               {status === "pending" ? <span aria-hidden className="absolute inset-0 rounded-[inherit] border border-dashed border-current" /> : null}
             </span>;
@@ -344,9 +352,10 @@ function HotelBookings() {
                 <span className="truncate text-[15px] font-medium">{b.guestName}</span>
                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><span className="truncate">{villaName(b.propertyId)}</span><span className="shrink-0">· {phase}</span></span>
                 <span className="text-xs text-muted-foreground">{displayDate(b.checkIn)} → {displayDate(b.checkOut)}</span>
+                {b.heldUntil ? <span className="text-xs font-medium"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
               </span>
               <span className="grid max-w-[49%] grid-cols-[auto] justify-items-end gap-0.5 text-right sm:max-w-none sm:gap-1">
-                {b.owed > 0 && status !== "cancelled" ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(b.owed, b.currency)} due</span> : null}
+                {stayBalance(b) > 0 ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(stayBalance(b), b.currency)} due</span> : null}
                 <StatusBadge {...hotelStatus(status)} />
               </span>
             </span>;
@@ -771,6 +780,8 @@ export function MoveBookingDialog({
                 </span>
               </p>
               {price.kind === "changed" && price.note ? <p className="text-muted-foreground">{price.note}</p> : null}
+              {quote.status === "ready" ? <StayNightPrices nights={quote.quote.nights} currency={currency} /> : null}
+              {propertyId !== booking.propertyId ? <p className="text-muted-foreground">Every night at {property.name}’s rate now.</p> : null}
               {paid !== undefined && currency === booking.currency ? (
                 <p className="text-muted-foreground">
                   Guest paid {formatMoney(paid, booking.currency)}.{" "}
@@ -819,7 +830,7 @@ export function MoveBookingDialog({
 }
 
 /** Finds a booking by guest name, phone, email or confirmation code and jumps the calendar to it. */
-function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: AdminBooking) => void }) {
+export function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: FoundBooking) => void }) {
   const { goTo } = useEventCalendarNavigation();
   const [text, setText] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -831,11 +842,12 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
   const active = query.length >= 2 && text.trim() === query;
   const results = useQuery(api.bookings.admin.searchBookings, useForReach(active ? { query } : "skip"));
   const today = resortTodayIso();
-  const upcoming = results?.filter((row) => row.checkOut >= today).sort((a, b) => {
+  const shown = results?.stays;
+  const upcoming = shown?.filter((row) => row.checkOut >= today).sort((a, b) => {
     if (a.checkIn <= today && b.checkIn <= today) return b.checkIn.localeCompare(a.checkIn);
     return a.checkIn.localeCompare(b.checkIn);
   });
-  const past = results?.filter((row) => row.checkOut < today).sort((a, b) => b.checkOut.localeCompare(a.checkOut));
+  const past = shown?.filter((row) => row.checkOut < today).sort((a, b) => b.checkOut.localeCompare(a.checkOut));
   const villaName = (id: string) => properties.find((p) => p._id === id)?.name ?? "Villa";
   return (
     <AdminCalendarSearch label="Search bookings" placeholder="Guest, phone or code" value={text} onChange={setText} open={searchOpen} onOpenChange={setSearchOpen}>
@@ -843,7 +855,7 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
         <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 min-w-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
           {results === undefined ? (
             <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Searching…</p>
-          ) : results.length === 0 ? (
+          ) : results.stays.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">No bookings found.</p>
           ) : (
             ([["Current or upcoming", upcoming], ["Past", past]] as const).map(([label, rows]) => rows?.length ? (
@@ -879,6 +891,8 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
               </section>
             ) : null)
           )}
+          {results?.more ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Showing the first {results.stays.length}. Type more to narrow it.</p> : null}
+          {results?.older && results.stays.length < 3 ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{OLDER_STAYS}</p> : null}
         </div>
       ) : null}
     </AdminCalendarSearch>
