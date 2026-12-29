@@ -97,7 +97,7 @@ type Stay = {
   _id: Id<"bookings">; propertyId: Id<"properties">; guestName: string; guestPhone: string; guestEmail?: string;
   checkIn: string; checkOut: string; guests: number; total: number; status: "pending" | "confirmed" | "cancelled" | "completed";
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
-  heardFrom?: HeardFrom; attribution?: MarketingAttribution; heldUntil?: number; stayStatus?: "checked_in"; stillComingOn?: string;
+  heardFrom?: HeardFrom; attribution?: MarketingAttribution; heldUntil?: number; stayStatus?: "checked_in" | "checked_out"; stillComingOn?: string;
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
   _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
