@@ -69,13 +69,13 @@ export function SiteStayDetails({ stayId, site }: { stayId: Id<"icalStays">; sit
         </p>
       ) : null}
       {mayBook ? <SiteStayName key={stay.guestName} stayId={stayId} name={stay.guestName} /> : stay.guestName ? <p>Guest: {stay.guestName}</p> : null}
-      {stay.left ? <p>{site} no longer lists this stay.</p> : null}
+      {stay.left ? <p>{site} dropped this stay.</p> : null}
       {stay.opened ? <p role="status" className="font-medium">Opened by hand. To close these nights again, block the dates.</p> : mayBook ? (
         <div className="grid gap-2">
           <Button variant="outline" size="sm" className="justify-self-start" disabled={busy} onClick={async () => {
             if (await confirm({
               title: "Open these nights here?",
-              description: `${stay.left ? "" : `${site} still lists them. `}Check there first that nobody booked them. To close them again, block the dates.`,
+              description: `${stay.left ? "" : `${site} still lists them. `}Check there first that nobody booked them. To close them again, block the dates.${stay.joins ? ` ${site} may also close them again when a night next to them is booked.` : ""}`,
               confirmLabel: "Open the nights", destructive: !stay.left,
             })) await run(() => openStays({ stayIds: [stayId], onlyLeft: stay.left }));
           }}>Open the nights</Button>

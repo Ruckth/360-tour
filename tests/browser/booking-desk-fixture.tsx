@@ -101,7 +101,7 @@ const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "s
   revision: 1, source: "web", payments: fields.paid ?? [], ...fields,
 });
 const deposit = (id: string, amount: number, method: string, daysAgo: number): Payment => ({ _id: id, amount: bahtToSatang(amount), method, origin: method === "stripe" ? "online" : "manual", effectiveAt: now - daysAgo * DAY_MS });
-let otherSite = { id: "fxsite000001", site: "airbnb", start: day(5), end: day(8), title: "Reserved", link: "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01", left: false, opened: false, guestName: undefined as string | undefined };
+let otherSite = { id: "fxsite000001", site: "airbnb", start: day(5), end: day(8), title: "Reserved", link: "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01", left: false, opened: false, joins: false, guestName: undefined as string | undefined };
 const desk = {
   stays: [
     // Same ids as the checkout fixture backend: Anna's stay and its Hot stone appointment.

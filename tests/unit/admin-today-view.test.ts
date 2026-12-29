@@ -257,7 +257,7 @@ describe("other booking sites on Today", () => {
   it("says when a calendar suddenly lists nothing, and that the nights are still closed", async () => {
     const left = { ...airbnb, sourceId: "source-1", propertyId: "villa-1" };
     await show({ ...none, left: [{ ...left, keeps: "waits" }, { ...left, id: "stay-2", keeps: "waits" }] });
-    expect(section()!.textContent).toContain("Villa Fern: Airbnb no longer lists");
+    expect(section()!.textContent).toContain("Villa Fern: Airbnb dropped these stays: ");
     expect(section()!.textContent).toContain("after about 6 hours");
     await press("Open the nights");
     expect(mocks.saved).toEqual([["bookings/calendar/siteStays:openStays", { stayIds: ["stay-1", "stay-2"], onlyLeft: true }]]);
@@ -270,7 +270,7 @@ describe("other booking sites on Today", () => {
     await show({ ...none, left: [{ ...airbnb, sourceId: "source-1", propertyId: "villa-1", keeps: "tonight" }] });
     expect(section()!.textContent).toContain("Only tonight is still closed");
     await press("Guest is there");
-    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:guestStays", { stayId: "stay-1" }]]);
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:guestStays", { stayId: "stay-1", reason: "Airbnb guest" }]]);
   });
 
   it("opens Calendar links at the villa it names, and shows no button to someone who may not use it", async () => {

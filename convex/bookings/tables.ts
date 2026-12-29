@@ -481,8 +481,6 @@ export const bookingsTables = {
 		seenAt: v.number(),
 		/** The part that is only our own nights sent back, of the ranges a site lists; the rest is its guest's. */
 		ours: v.optional(v.array(v.object({ start: v.string(), end: v.string() }))),
-		/** It showed up as ours would not, so it may be a guest on nights of ours all the same. */
-		doubt: v.optional(v.literal(true)),
 		/** Overlapped something else when last looked at; Today looks again before it says so. */
 		clash: v.optional(v.literal(true)),
 		/** Overlaps staff said are no problem: the other side with its dates (private/siteStays pairKey). */
@@ -491,8 +489,6 @@ export const bookingsTables = {
 		left: v.optional(v.literal(true)),
 		leftAt: v.optional(v.number()),
 		keptUntil: v.optional(v.number()),
-		/** Staff said the guest is there although the calendar dropped the stay: every night stays closed. */
-		staying: v.optional(v.literal(true)),
 		/** Staff opened its nights although the site still lists them, until it lists other dates. */
 		open: v.optional(v.literal(true)),
 		/** Cancelled there; its nights are open again. Kept two weeks for Today. */
@@ -516,7 +512,7 @@ export const bookingsTables = {
 		readAt: v.optional(v.number()),
 		/** When `told` or our links last changed: the site's calendar is looked at again after that. */
 		changedAt: v.optional(v.number()),
-		told: v.array(v.object({ start: v.string(), end: v.string(), until: v.optional(v.number()), maybe: v.optional(v.literal(true)) }))
+		told: v.array(v.object({ start: v.string(), end: v.string(), since: v.optional(v.number()), until: v.optional(v.number()), maybe: v.optional(v.literal(true)) }))
 	}).index('by_propertyId_and_key', ['propertyId', 'key']),
 
 
@@ -552,6 +548,8 @@ export const bookingsTables = {
 		/** An imported night that is, or may be, our own sent back by the site (shared/siteStays Echo). */
 		echo: v.optional(v.union(v.literal('sure'), v.literal('unsure'), v.literal('again'))),
 		echoAt: v.optional(v.number()),
+		/** It showed up as our own would not, so a guest may have booked it there too. Stays with the night, however the site joins it later. */
+		doubt: v.optional(v.literal(true)),
 		dateBlockId: v.optional(v.id('dateBlocks'))
 	})
 		.index('by_property', ['propertyId'])

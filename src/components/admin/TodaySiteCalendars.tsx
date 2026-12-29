@@ -96,14 +96,14 @@ function LeftRow({ stays }: { stays: Left[] }) {
   return (
     <li className="grid gap-2 rounded-xl border border-amber-500/50 bg-amber-50/70 p-3 text-sm sm:p-4 dark:bg-amber-400/5">
       <p className="[overflow-wrap:anywhere]">
-        <span className="font-semibold">{villa}: {name} no longer lists {dates}{guest}.</span>{" "}
+        <span className="font-semibold">{villa}: {name} dropped {stays.length > 1 ? "these stays" : "this stay"}: {dates}{guest}.</span>{" "}
         {tonight ? "Is the guest there? Only tonight is still closed."
           : keeps === "all" ? "Its calendar is removed here, so these nights stay closed until you open them."
           : `Still closed here, in case it is a mistake. They open by themselves after about 6 hours if ${name} still says so.`}
       </p>
       {mayBook ? (
         <div className="flex flex-wrap gap-2">
-          {tonight ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => stay({ stayId: id }))}>Guest is there</Button> : null}
+          {tonight ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => stay({ stayId: id, reason: `${name} guest${stays[0].guestName ? `: ${stays[0].guestName}` : ""}` }))}>Guest is there</Button> : null}
           <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
             if (await confirm({ title: tonight ? "Open tonight?" : "Open these nights?", description: tonight ? "Only if nobody is staying." : `Check on ${name} first that nobody booked them.`, confirmLabel: tonight ? "Open tonight" : "Open the nights" })) await run(() => open({ stayIds: stays.map((one) => one.id), onlyLeft: true }));
           }}>{tonight ? "Nobody is there" : "Open the nights"}</Button>

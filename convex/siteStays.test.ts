@@ -171,18 +171,34 @@ describe('nights are never opened by mistake', () => {
 		expect((await today()).left).toEqual([]);
 	});
 
-	it('keeps all nights when staff say the guest is there', async () => {
-		const { admin, calendars, url, connect, read, nights, today } = await setup();
+	it('blocks all nights until check-out when staff say the guest is there, and tells the site that dropped the stay', async () => {
+		const { admin, t, siteReads, calendars, url, connect, read, nights, today } = await setup();
 		const source = await connect('booking_com');
 		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-05', '2030-01-09'), bookingClosed('2030-02-01', '2030-02-02')));
 		await read(source);
 		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-02-01', '2030-02-02')));
 		await read(source);
 		expect(await nights()).toEqual(['2030-01-05', '2030-02-01']);
-		await admin.mutation(api.bookings.calendar.siteStays.guestStays, { stayId: (await today()).left[0].id });
-		for (let hours = 0; hours < 48; hours += 8) { later(8); await read(source); }
-		expect(await nights()).toEqual(['2030-01-05', '2030-01-06', '2030-01-07', '2030-01-08', '2030-02-01']);
-		expect((await today()).left).toEqual([]);
+		await admin.mutation(api.bookings.calendar.siteStays.guestStays, { stayId: (await today()).left[0].id, reason: 'Booking.com guest: Dana' });
+		expect(await t.run(ctx => ctx.db.query('dateBlocks').collect())).toMatchObject([{ start: '2030-01-05', end: '2030-01-09', reason: 'Booking.com guest: Dana' }]);
+		expect(await siteReads('booking_com')).toEqual(['0105-0106', '0106-0107', '0107-0108', '0108-0109']);
+		later(8);
+		await read(source);
+		expect(await nights()).toEqual(['2030-02-01']);
+		expect(await today()).toMatchObject({ left: [], clashes: [] });
+	});
+
+	it('refuses the block, and changes nothing, when one of the nights is already booked here', async () => {
+		const { admin, calendars, url, connect, read, nights, today, book } = await setup();
+		const source = await connect('booking_com');
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-05', '2030-01-09'), bookingClosed('2030-02-01', '2030-02-02')));
+		await read(source);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-02-01', '2030-02-02')));
+		await read(source);
+		await book('2030-01-07', '2030-01-08');
+		await expect(admin.mutation(api.bookings.calendar.siteStays.guestStays, { stayId: (await today()).left[0].id, reason: 'Guest' })).rejects.toThrow();
+		expect(await nights()).toEqual(['2030-01-05', '2030-02-01']);
+		expect((await today()).left).toHaveLength(1);
 	});
 
 	it('opens a stay cancelled the evening before arrival after the six hours, but not the first night', async () => {

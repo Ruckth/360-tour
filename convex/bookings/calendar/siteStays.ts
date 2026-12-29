@@ -2,10 +2,14 @@ import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import { adminMutation, adminQuery, canAccessResortDesk, requireListed } from '../../auth/model';
 import { readOnce } from '../../lib/readBudget';
+import { stayDates } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
-import { guestDates, onlyTonight, siteLink } from '../../shared/siteStays';
+import { guestDates, isReservation, onlyTonight, siteLink } from '../../shared/siteStays';
 import { resortTodayIso } from '../../shared/time';
-import { dropSource, NEWS_MS, openNights, overlapping, pairKey, settle, type SiteStay, type Taken } from '../private/siteStays';
+import { createDateBlock } from '../private/dateBlockWrites';
+import { dropSource, markOverlapsOf, NEWS_MS, openNights, overlapping, pairKey, type SiteStay, type Taken } from '../private/siteStays';
+import { assertNoBookingOverlap } from '../private/stayOverlap';
+import { blockReason } from '../private/stays';
 
 /** Lines of each kind Today reads; it shows a few and says how many more there are. */
 const TODAY_ROWS = 50;
@@ -47,12 +51,11 @@ export const today = adminQuery({
 		}
 		const gone = await ctx.db.query('icalStays').withIndex('by_left_and_end', q => q.eq('left', true).gt('end', day)).take(TODAY_ROWS);
 		const removed = readOnce(async (id: Id<'icalSources'>) => Boolean((await ctx.db.get(id))?.removedAt));
-		const left = await Promise.all(gone.filter(stay => !stay.staying)
-			.map(async stay => ({
-				...stayShown(stay), sourceId: stay.sourceId, propertyId: stay.propertyId, villa: await villa(stay.propertyId),
-				/** What stays closed until staff say more: every night for now, for good, or only tonight. */
-				keeps: await removed(stay.sourceId) ? 'all' as const : onlyTonight(stay.site, stay, day, now) ? 'tonight' as const : 'waits' as const
-			})));
+		const left = await Promise.all(gone.map(async stay => ({
+			...stayShown(stay), sourceId: stay.sourceId, propertyId: stay.propertyId, villa: await villa(stay.propertyId),
+			/** What stays closed until staff say more: every night for now, for good, or only tonight. */
+			keeps: await removed(stay.sourceId) ? 'all' as const : onlyTonight(stay.site, stay, day, now) ? 'tonight' as const : 'waits' as const
+		})));
 		const silent = await Promise.all((await ctx.db.query('icalSources').take(200))
 			.filter(source => !source.deletingAt && !source.removedAt && source.lastSyncError && (source.lastSyncedAt ?? source._creationTime) < now - SILENT_MS)
 			.map(async source => ({ id: source._id, site: source.platform, propertyId: source.propertyId, villa: await villa(source.propertyId), since: source.lastSyncedAt ?? null })));
@@ -69,7 +72,7 @@ export const get = adminQuery({
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
 		const stay = await ctx.db.get(args.stayId);
-		return stay && !stay.goneAt ? { ...stayShown(stay), left: stay.left ?? false, opened: stay.open ?? false } : null;
+		return stay && !stay.goneAt ? { ...stayShown(stay), left: stay.left ?? false, opened: stay.open ?? false, /** Its site may list it as one range with its neighbours. */ joins: !stay.left && !isReservation(stay) } : null;
 	}
 });
 
@@ -107,7 +110,7 @@ export const allowOverlap = adminMutation({
 
 /** Opens the nights of these stays by hand. One its calendar still lists stays open until that calendar lists other dates. */
 export const openStays = adminMutation({
-	args: { stayIds: v.array(v.id('icalStays')), /** Only stays their calendar no longer lists. */ onlyLeft: v.boolean() },
+	args: { stayIds: v.array(v.id('icalStays')), /** Only stays their calendar dropped. */ onlyLeft: v.boolean() },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
 		const stays = (await Promise.all([...new Set(args.stayIds)].slice(0, TODAY_ROWS).map(id => ctx.db.get(id))))
@@ -121,15 +124,18 @@ export const openStays = adminMutation({
 	}
 });
 
-/** The guest is there although the calendar dropped the stay: all its nights stay closed until they leave. */
+/** The guest is there although the calendar dropped the stay: a date block of ours until check-out, so every site hears it. */
 export const guestStays = adminMutation({
-	args: { stayId: v.id('icalStays') },
+	args: { stayId: v.id('icalStays'), reason: v.string() },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
 		const stay = await ctx.db.get(args.stayId), source = stay && await ctx.db.get(stay.sourceId);
 		if (!stay?.left || !source) return null;
-		await ctx.db.patch(stay._id, { staying: true });
-		await settle(ctx, source, Date.now());
+		const { propertyId, end } = stay, start = resortTodayIso();
+		await assertNoBookingOverlap(ctx, propertyId, start, end);
+		await openNights(ctx, source, [stay], Date.now());
+		await createDateBlock(ctx, ctx.admin.email, { propertyId, start, end, reason: blockReason(args.reason) }, new Set(stayDates(start, end)));
+		await markOverlapsOf(ctx, { propertyId, checkIn: start, checkOut: end });
 		return null;
 	}
 });

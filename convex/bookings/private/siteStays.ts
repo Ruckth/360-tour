@@ -71,22 +71,24 @@ export async function nightsToTell(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'pr
 		if ((blocksNewBookings(booking) || pendingHolds(booking, now)) && booking.checkIn < to) bookings.push({ id: booking._id, start: booking.checkIn, end: booking.checkOut });
 	}
 	const own = new Set(key ? (await sourcesFor(ctx, propertyId, key)).map(source => source._id) : []);
-	const sold = new Map<Id<'icalSources'>, { sure: string[]; again: string[] }>(), ownAgain = new Set<string>();
+	const sold = new Map<Id<'icalSources'>, { sure: string[]; perhaps: string[] }>(), ownPerhaps = new Set<string>();
+	const perhaps = (row: Doc<'availability'>) => row.echo === 'again' || row.echo === 'unsure';
 	for await (const row of ctx.db.query('availability').withIndex('by_property_date', q => q.eq('propertyId', propertyId).gte('date', from).lt('date', to))) {
 		count(row);
 		if (row.status === 'available') continue;
 		if (row.source === 'manual') blocks.push({ id: row._id, date: row.date, ...(row.dateBlockId ? { block: row.dateBlockId } : {}) });
 		if (!key || !row.icalSourceId) continue;
-		if (own.has(row.icalSourceId)) { if (row.echo === 'again') ownAgain.add(row.date); continue; }
+		if (own.has(row.icalSourceId)) { if (perhaps(row)) ownPerhaps.add(row.date); continue; }
 		if (row.echo === 'sure') continue;
-		const nights = sold.get(row.icalSourceId) ?? { sure: [], again: [] };
-		nights[row.echo === 'again' ? 'again' : 'sure'].push(row.date);
+		const nights = sold.get(row.icalSourceId) ?? { sure: [], perhaps: [] };
+		nights[perhaps(row) ? 'perhaps' : 'sure'].push(row.date);
 		sold.set(row.icalSourceId, nights);
 	}
-	const imports = [...sold].flatMap(([id, { sure, again }]) => [
+	const taken = [...bookings, ...blocks.map(({ date }) => ({ start: date, end: addDays(date) }))];
+	const imports = [...sold].flatMap(([id, { sure, perhaps }]) => [
 		...nightRuns(sure).map(range => ({ id, ...range })),
-		// Two sites that each may have sold it since: telling them of each other would keep both closed for ever.
-		...nightRuns(again.filter(night => !ownAgain.has(night))).map(range => ({ id, ...range, maybe: true as const })),
+		// Two sites that each may have sold it, or only have it from us: telling them of each other would keep both closed for ever.
+		...nightRuns(perhaps.filter(night => !ownPerhaps.has(night) && !taken.some(range => range.start <= night && night < range.end))).map(range => ({ id, ...range, maybe: true as const })),
 	]);
 	return { bookings, blocks, imports };
 }
@@ -206,6 +208,7 @@ export async function settle(ctx: MutationCtx, source: Source, now: number) {
 	const today = resortTodayIso(), site = source.platform, stays = await liveStays(ctx, source._id, today), rows = await comingRows(ctx, source._id, today);
 	const { hears, echoOf } = await heardBy(ctx, source, now, today);
 	const before = new Map(rows.map(row => [row.date, row.echo])), since = new Map(rows.map(row => [row.date, row.echoAt ?? 0]));
+	const doubted = new Set(rows.filter(row => row.doubt).map(row => row.date));
 	/** Certainly a guest's: a reservation the site names, or a stay it listed as its own before it was gone. */
 	const reserved = new Set(stays.filter(stay => stay.left || isReservation(stay)).flatMap(stay => heldNights(site, stay, today, now)));
 	const listed = new Set(stays.flatMap(stay => heldNights(site, stay, today, now)));
@@ -216,28 +219,31 @@ export async function settle(ctx: MutationCtx, source: Source, now: number) {
 
 	const looked: SiteStay[] = [];
 	for (const stay of stays) {
-		const nights = heldNights(site, stay, today, now), sure = stay.left || isReservation(stay) ? [] : nights.filter(night => likelyOurs(wanted.get(night)));
-		const ours = sure.length ? nightRuns(sure) : undefined;
+		const nights = heldNights(site, stay, today, now), likely = stay.left || isReservation(stay) ? [] : nights.filter(night => likelyOurs(wanted.get(night)));
 		// Ours come whole, and not together with nights nobody told: then it may be a guest who booked before the site knew.
-		const fresh = nights.filter(night => !before.has(night)), freshOurs = fresh.filter(night => sure.includes(night));
-		const cut = (night: string) => hears(night).current && !listed.has(night);
-		const doubt = stay.doubt ?? (freshOurs.length && (freshOurs.length < fresh.length || (stay.start > today && cut(addDays(stay.start, -1))) || cut(stay.end)) ? true as const : undefined);
+		// A neighbour the site heard of later than this night may just not be shown yet.
+		const fresh = nights.filter(night => !before.has(night)), freshOurs = fresh.filter(night => likely.includes(night));
+		const cut = (night: string, beside: string) => hears(night).current && !listed.has(night) && hears(night).since <= hears(beside).since;
+		if (freshOurs.length && (freshOurs.length < fresh.length || (stay.start > today && cut(addDays(stay.start, -1), stay.start)) || cut(stay.end, addDays(stay.end, -1)))) {
+			for (const night of freshOurs) doubted.add(night);
+		}
+		const sure = likely.filter(night => !doubted.has(night)), ours = sure.length ? nightRuns(sure) : undefined;
 		// We took it for ours, and it stayed: a guest booked there since.
 		const sold = !stay.left && stay.ours?.some(range => nightsAhead(range, today).some(night => nights.includes(night) && !sure.includes(night))) && worthTelling(site, stay, today);
-		if (JSON.stringify(stay.ours) !== JSON.stringify(ours) || stay.doubt !== doubt) await ctx.db.patch(stay._id, { ours, doubt, ...(sold && !stay.news ? { news: 'new' as const, newsAt: now } : {}) });
-		looked.push({ ...stay, ours, doubt });
+		if (JSON.stringify(stay.ours) !== JSON.stringify(ours)) await ctx.db.patch(stay._id, { ours, ...(sold && !stay.news ? { news: 'new' as const, newsAt: now } : {}) });
+		looked.push({ ...stay, ours });
 	}
 	const conflicts = await markOverlaps(ctx, source, looked, now);
 
 	for (const row of rows) {
 		if (!wanted.has(row.date)) { await ctx.db.delete(row._id); continue; }
-		const echo = wanted.get(row.date);
-		if (row.echo !== echo) await ctx.db.patch(row._id, { echo, echoAt: echo ? now : undefined });
+		const echo = wanted.get(row.date), doubt = echo && doubted.has(row.date) ? true as const : undefined;
+		if (row.echo !== echo || row.doubt !== doubt) await ctx.db.patch(row._id, { echo, echoAt: !echo ? undefined : row.echo === echo ? row.echoAt : now, doubt });
 		wanted.delete(row.date);
 	}
 	for (const [date, echo] of wanted) {
 		await ctx.db.insert('availability', {
-			propertyId: source.propertyId, date, status: 'blocked', source: site as Doc<'availability'>['source'], icalSourceId: source._id, ...(echo ? { echo, echoAt: now } : {})
+			propertyId: source.propertyId, date, status: 'blocked', source: site as Doc<'availability'>['source'], icalSourceId: source._id, ...(echo ? { echo, echoAt: now, ...(doubted.has(date) ? { doubt: true as const } : {}) } : {})
 		});
 	}
 	return { blockedNights: listed.size, conflicts };
@@ -249,9 +255,9 @@ async function letGo(ctx: MutationCtx, site: string, stay: SiteStay, range: Rang
 	else await ctx.db.patch(stay._id, { ...range, goneAt: now, news: 'cancelled', newsAt: now, was: undefined, left: undefined, leftAt: undefined, keptUntil: undefined, clash: undefined });
 }
 
-const BACK = { left: undefined, leftAt: undefined, keptUntil: undefined, staying: undefined };
+const BACK = { left: undefined, leftAt: undefined, keptUntil: undefined };
 /** Everything known of a guest that no longer holds once another one has the nights. */
-const OTHER_GUEST = { ...BACK, guestName: undefined, accepted: undefined, open: undefined, doubt: undefined };
+const OTHER_GUEST = { ...BACK, guestName: undefined, accepted: undefined, open: undefined };
 
 /**
  * Applies one whole read of a calendar. Nights are closed at once, and opened only when that is certain: a calendar that
@@ -265,9 +271,18 @@ export async function applyRead(ctx: MutationCtx, source: Source, read: { stays:
 	if (feed.length > MAX_FEED_STAYS) refuse('refused', TOO_MANY_STAYS);
 	const baseline = source.appliedAt === undefined, quiet = baseline || source.lastSyncedAt === undefined;
 	const rows = new Map((await comingRows(ctx, source._id, today)).map(row => [row.date, row]));
+	if (baseline && rows.size && (await ctx.db.get(source.propertyId))?.icalExportToken) {
+		// Closed before we kept whose night it is, on nights of ours: the site may have them from our first link.
+		for (const night of rangesTold(await nightsToTell(ctx, source.propertyId, '')).flatMap(range => nightsAhead(range, today))) {
+			const row = rows.get(night);
+			if (!row || row.echo) continue;
+			await ctx.db.patch(row._id, { echo: 'unsure', echoAt: now });
+			rows.set(night, { ...row, echo: 'unsure' });
+		}
+	}
 	const { echoOf } = await heardBy(ctx, source, now, today);
 	/** Nights that are a guest's there, before and after this read. */
-	const guestBefore = (stay: Range) => nightsAhead(stay, today).filter(night => rows.has(night) && !likelyOurs(rows.get(night)!.echo));
+	const guestBefore = (stay: Range) => nightsAhead(stay, today).filter(night => rows.has(night) && !likelyOurs(rows.get(night)!.echo) && rows.get(night)!.echo !== 'unsure');
 	const guestAfter = (stay: FeedStay) => nightsAhead(stay, today).filter(night => isReservation(stay) || (rows.has(night) ? rows.get(night)!.echo === undefined : echoOf(night) === undefined));
 
 	let known = await liveStays(ctx, source._id, today);
@@ -299,7 +314,7 @@ export async function applyRead(ctx: MutationCtx, source: Source, read: { stays:
 		const other = was.link && seen.link && was.link !== seen.link;
 		const tell = !quiet && worthTelling(site, seen, today) && guestBefore(was).join() !== guestAfter(seen).join();
 		await ctx.db.patch(was._id, {
-			...(other ? OTHER_GUEST : BACK), start: seen.start, end: seen.end, title: seen.title, link: seen.link, seenAt: now, accepted: undefined, open: undefined, doubt: undefined,
+			...(other ? OTHER_GUEST : BACK), start: seen.start, end: seen.end, title: seen.title, link: seen.link, seenAt: now, accepted: undefined, open: undefined,
 			...(tell ? { news: 'moved' as const, newsAt: now, was: { start: was.start, end: was.end } } : {})
 		});
 	}
@@ -312,7 +327,7 @@ export async function applyRead(ctx: MutationCtx, source: Source, read: { stays:
 		if (!first || stay.open) { await ctx.db.delete(stay._id); continue; }
 		const range = { ...first, start: first.start === today ? stay.start : first.start };
 		const keptUntil = stay.uid !== undefined && unreadIds.has(stay.uid) ? now + SECOND_READ_MS : stay.leftAt === undefined ? (doubtful ? now + SECOND_READ_MS : now) : stay.keptUntil ?? now;
-		const keep = !(stay.uid && cancelled.has(stay.uid)) && (stay.staying || now < keptUntil || hasBegun(site, { ...stay, ...range }, today));
+		const keep = !(stay.uid && cancelled.has(stay.uid)) && (now < keptUntil || hasBegun(site, { ...stay, ...range }, today));
 		if (!keep) { await letGo(ctx, site, stay, range, today, now, quiet); continue; }
 		const kept = { ...range, left: true as const, leftAt: stay.leftAt ?? now, keptUntil };
 		await ctx.db.patch(stay._id, kept);
@@ -339,7 +354,7 @@ export async function isDue(ctx: ReadCtx, source: Source, stays: readonly SiteSt
 		|| Boolean(link && ((link.changedAt ?? 0) >= last || link.told.some(item => passed(item.until))));
 }
 
-/** Staff open nights by hand: of stays a calendar no longer lists for good, of others until the site lists other dates. */
+/** Staff open nights by hand: of stays a calendar dropped for good, of others until the site lists other dates. */
 export async function openNights(ctx: MutationCtx, source: Source, stays: readonly SiteStay[], now: number) {
 	for (const stay of stays) {
 		if (stay.left) await ctx.db.delete(stay._id);
