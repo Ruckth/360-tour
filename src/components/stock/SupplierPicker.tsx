@@ -168,6 +168,8 @@ export function SupplierPickerField({
                   <Label htmlFor="quick-sup-phone">Phone (optional)</Label>
                   <Input
                     id="quick-sup-phone"
+                    type="tel"
+                    autoComplete="off"
                     value={newPhone}
                     onChange={(event) => { setConfirmSimilar(false); setNewPhone(event.target.value); }}
                   />
@@ -639,7 +641,7 @@ function SupplierEditorSheet({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="sup-phone">Phone</Label>
-              <Input id="sup-phone" value={phone} onChange={(event) => { setConfirmSimilar(false); setPhone(event.target.value); }} />
+              <Input id="sup-phone" type="tel" autoComplete="off" value={phone} onChange={(event) => { setConfirmSimilar(false); setPhone(event.target.value); }} />
             </div>
           </div>
           <div className="grid gap-1.5">

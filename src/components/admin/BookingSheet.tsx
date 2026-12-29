@@ -371,7 +371,7 @@ function BookingDetails({
           <>
             <label className="grid gap-1 text-xs">
               Reason for early, late or out-of-order changes
-              <input className="rounded-md border bg-background px-2 py-1.5 text-sm" maxLength={500} value={stayReason} onChange={(event) => setStayReason(event.target.value)} />
+              <input className="rounded-md border bg-background px-2 py-1.5 text-sm max-md:text-base" maxLength={500} value={stayReason} onChange={(event) => setStayReason(event.target.value)} />
             </label>
             <div className="flex flex-wrap gap-2">
               {booking.stayStatus !== "checked_in" ? <Button size="sm" variant="outline" disabled={pending !== null} onClick={() => void act("checkin", () => recordStayStatus({ bookingId: booking._id, expectedRevision: booking.revision, status: "checked_in", reason: stayReason }), "Check-in recorded.")}>{booking.stayStatus === "checked_out" ? "Correct to checked in" : "Record check-in"}</Button> : null}
