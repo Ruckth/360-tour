@@ -820,7 +820,9 @@ describe("P3 stay pass on booking success", () => {
     expect(text("stay-pass-reference")).toBe("BK-7Q2M");
     const card = pass()!.textContent!;
     for (const part of ["Pool Villa", "From 14:00", "By 12:00", "2 nights", "Paid ฿20,000", "Jan 2030"]) expect(card).toContain(part);
-    expect(action(en.Stay.directions)?.getAttribute("href")).toMatch(/^https:\/\/www\.google\.com\/maps\/search\//);
+    // No Google Maps link is saved: the address is copied, and no map is linked.
+    expect(action(en.Stay.directions)).toBeFalsy();
+    expect(action(en.Nav.copyAddress)?.tagName).toBe("BUTTON");
     expect(action(en.Nav.contact)?.getAttribute("href")).toMatch(/^mailto:/);
     expect(action(en.Stay.addToCalendar)?.tagName).toBe("BUTTON");
     expect(action(en.Stay.passShare)?.tagName).toBe("BUTTON");
