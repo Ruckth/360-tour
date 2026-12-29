@@ -53,6 +53,7 @@ import { sourceLabel } from "@/components/admin/labels";
 import { TONES, type Tone } from "@/components/admin/status-tones";
 import { ChatCustomer } from "@/components/admin/customers/ChatCustomer";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import type { SendingReply } from "@/components/admin/useAdminReplyComposer";
 import { formatDateRange, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
@@ -703,9 +704,9 @@ export function AdminSessionDetail({
           </SheetDescription>
         </SheetHeader>
         <div className="grid gap-3 rounded-xl border border-border bg-card p-4">
-          {latestAnsweredMessageId && <AnswerEvidenceReview key={latestAnsweredMessageId} messageId={latestAnsweredMessageId} />}
+          {latestAnsweredMessageId && <InlineErrorBoundary key={latestAnsweredMessageId} message="Couldn’t load what the answer used."><AnswerEvidenceReview messageId={latestAnsweredMessageId} /></InlineErrorBoundary>}
           <ContactLine session={session} allowEmailLink={!replyWindowClosed || !!emailDraftHref} />
-          <ChatCustomer conversationId={session._id} />
+          <InlineErrorBoundary resetKey={session._id} message="Couldn’t load the customer."><ChatCustomer conversationId={session._id} /></InlineErrorBoundary>
           {linkedStay ? (
             <Link className="block text-sm underline" href={`/admin/hotel?booking=${encodeURIComponent(linkedStay.bookingId)}`}>
               Linked stay · {linkedStay.propertyName} · {linkedStay.checkIn} to {linkedStay.checkOut}

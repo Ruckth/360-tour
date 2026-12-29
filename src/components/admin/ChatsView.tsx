@@ -29,7 +29,8 @@ import { CheckCheck, ChevronRight, Filter, Search } from "lucide-react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { isChatSessionActive } from "convex/shared/chatPresence";
-import { useMutation, usePaginatedQuery, useQueries, useQuery } from "convex/react";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useMutation, usePaginatedQuery, useQueries } from "convex/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { RemovableBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -166,7 +167,8 @@ export function ChatsView() {
   );
   // Saved answers are retired: a guest question can seed a draft business fact instead.
   const [factTarget, setFactTarget] = useState<FactFormTarget | null>(null);
-  const factProperties = useQuery(api.catalog.properties.adminList, factTarget ? {} : "skip") as
+  // Read without throwing: a failure here must not replace the whole page.
+  const factProperties = useQueryStatus(api.catalog.properties.adminList, factTarget ? {} : "skip").data as
     | AdminFactProperty[]
     | undefined;
   const settleGuestMessageMutation = useMutation(api.messaging.adminChat.settleGuestMessage);
@@ -278,13 +280,18 @@ export function ChatsView() {
     });
     return () => { live = false; };
   }, [pageCursors, replacementCursors]);
-  const liveSessionDetail = useQuery(
+  // "Try again" drops the subscription for one tick, so the chat is read afresh.
+  const [rereading, setRereading] = useState(false);
+  const detailRead = useQueryStatus(
     api.messaging.adminChat.getSessionDetail,
-    selectedSessionId ? { sessionId: selectedSessionId } : "skip",
-  ) as SessionDetailResult | null | undefined;
+    selectedSessionId && !rereading ? { sessionId: selectedSessionId } : "skip",
+  );
+  const detailFailed = detailRead.status === "error";
+  const liveSessionDetail = detailRead.data as SessionDetailResult | null | undefined;
+  // A chat that cannot be read is not asked for its messages either: that read would replace the page.
   const transcriptPagination = usePaginatedQuery(
     api.messaging.adminChat.listTranscriptMessages,
-    selectedSessionId ? { sessionId: selectedSessionId } : "skip",
+    selectedSessionId && !rereading && !detailFailed ? { sessionId: selectedSessionId } : "skip",
     { initialNumItems: 10 },
   ) as TranscriptPaginationResult;
   const sessionDetail = useLatestDefined(liveSessionDetail, selectedSessionId ?? "none");
@@ -417,7 +424,19 @@ export function ChatsView() {
     onAddBusinessFact: (message: AdminMessage) => setFactTarget({ fromMessage: { question: message.content, propertySlug: selectedSession?.propertySlug } }),
   };
 
+  function rereadChat() {
+    setRereading(true);
+    window.setTimeout(() => setRereading(false), 0);
+  }
+
   function renderDetail(compact = false) {
+    if (detailFailed) return (
+      <div role="alert" className="grid content-start justify-items-start gap-3 p-4 text-sm">
+        <p className="text-destructive">This chat couldn’t load.</p>
+        <Button type="button" variant="outline" className="min-h-11" onClick={rereadChat}>Try again</Button>
+        {compact ? <Button type="button" variant="ghost" className="min-h-11" onClick={closeQueueSession}>Back to chats</Button> : null}
+      </div>
+    );
     const detail = (actions?: ReactNode, followUp?: ReactNode, actionError?: ReactNode, replyAction?: ReactNode, handoff?: ReactNode) => (
       <AdminSessionDetail
         key={selectedSession?._id ?? "none"}

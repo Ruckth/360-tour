@@ -523,3 +523,20 @@ it("keeps an earlier failed save's error when the manager prompt opens", { timeo
   await settle();
   expect(document.body.textContent).toContain("Thai massage is off today");
 });
+
+it("keeps the till when a side read fails: the payer says why, the order stays (A04: 279)", { timeout: 30_000 }, async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { backend, customerId } = await setup();
+  const broken = () => { throw new Error("Server Error"); };
+  backend.override(api.pos.customers.payerPreview, broken);
+  backend.override(api.pos.staffApprovals.forOrder, broken);
+  await showPage(backend, customerId);
+  await settle();
+  expect(byLabel("Customer for this sale")!.textContent).toContain("Couldn't load this customer");
+  await act(async () => tile().click());
+  await settle();
+  await settle();
+  expect(shown.orderId).not.toBeNull();
+  expect(tile().textContent).toContain("1 on the order");
+  expect(document.body.textContent).toContain("Manager requests couldn't load");
+});
