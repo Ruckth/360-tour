@@ -101,7 +101,7 @@ const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "s
   revision: 1, source: "web", payments: fields.paid ?? [], ...fields,
 });
 const deposit = (id: string, amount: number, method: string, daysAgo: number): Payment => ({ _id: id, amount: bahtToSatang(amount), method, origin: method === "stripe" ? "online" : "manual", effectiveAt: now - daysAgo * DAY_MS });
-let otherSite = { id: "fxsite000001", site: "airbnb", start: day(5), end: day(8), title: "Reserved", link: "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01", left: false, clash: false, guestName: undefined as string | undefined };
+let otherSite = { id: "fxsite000001", site: "airbnb", start: day(5), end: day(8), title: "Reserved", link: "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01", left: false, opened: false, guestName: undefined as string | undefined };
 const desk = {
   stays: [
     // Same ids as the checkout fixture backend: Anna's stay and its Hot stone appointment.
@@ -255,7 +255,7 @@ registerFixtureFunctions({
     "bookings/admin:listCalendarProperties": () => properties,
     "bookings/admin:listForAdmin": ({ from, to, propertyId }: { from: string; to: string; propertyId?: string }) => propertyId === heldVilla ? undefined : ({
       properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: [], complete: true,
-      blocks: !params.has("otherSites") ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })),
+      blocks: !params.has("otherSites") || otherSite.opened ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })),
       bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin),
     }),
     "bookings/calendar/siteStays:get": () => otherSite,
@@ -327,6 +327,11 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    "bookings/calendar/siteStays:openStays": (args: { stayIds: string[] }) => {
+      write("openStays", args);
+      otherSite = { ...otherSite, opened: true };
+      return { opened: 1 };
+    },
     "bookings/calendar/siteStays:setName": (args: { stayId: string; name: string }) => {
       write("setName", args);
       otherSite = { ...otherSite, guestName: args.name || undefined };

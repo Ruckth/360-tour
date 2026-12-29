@@ -28,10 +28,14 @@ const stay = (key: string, site: string, start: number, end: number, villa = "Se
 const link = "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01";
 const today = {
   clashes: [
-    { ...stay("s1", "airbnb", 5, 9), link, others: [{ kind: "booking", bookingId: id<"bookings">("b1"), name: "Mina Solberg", pending: false, start: day(7), end: day(12) }] },
-    { ...stay("s2", "booking_com", 20, 23, "Tideglass Pool Residence"), others: [{ kind: "block", name: "Pool repair", start: day(19), end: day(22) }] },
+    { ...stay("s1", "airbnb", 5, 9), link, others: [{ key: "b1", kind: "booking", bookingId: id<"bookings">("b1"), name: "Mina Solberg", pending: false, start: day(7), end: day(12) }] },
+    { ...stay("s2", "booking_com", 20, 23, "Tideglass Pool Residence"), others: [{ key: "k1", kind: "block", name: "Pool repair", start: day(19), end: day(22) }] },
   ],
-  left: [1, 2, 3, 4].map((n) => ({ ...stay(`l${n}`, "agoda", n * 10, n * 10 + 3), sourceId: id<"icalSources">("agoda"), leftAt: now })),
+  left: [
+    { ...stay("l0", "booking_com", -1, 3), sourceId: "booking", propertyId, keeps: "tonight" },
+    ...[1, 2, 3, 4].map((n) => ({ ...stay(`l${n}`, "agoda", n * 10, n * 10 + 3), sourceId: "agoda", propertyId, keeps: "waits" })),
+    { ...stay("l5", "expedia", 15, 18, "Tideglass Pool Residence"), sourceId: "expedia", propertyId, keeps: "all" },
+  ],
   silent: [{ id: id<"icalSources">("booking"), site: "booking_com", propertyId, villa: "Tideglass Pool Residence", since: now - 30 * HOUR }],
   news: [
     { ...stay("n1", "airbnb", 14, 18), link, what: "new" },
@@ -71,7 +75,8 @@ registerFixtureFunctions({
   },
   mutations: {
     "bookings/calendar/siteStays:allowOverlap": write("allowOverlap", drop(today.clashes)),
-    "bookings/calendar/siteStays:openLeft": write("openLeft", drop(today.left)),
+    "bookings/calendar/siteStays:openStays": write("openStays", drop(today.left)),
+    "bookings/calendar/siteStays:guestStays": write("guestStays", drop(today.left)),
     "bookings/calendar/siteStays:seen": write("seen", drop(today.news)),
     "bookings/calendar/siteStays:setName": write("setName", ({ stayId, name }) => { Object.assign(today.news.find((item) => item.id === stayId)!, { guestName: name }); return null; }),
     "bookings/calendar/siteStays:openRemoved": write("openRemoved", ({ sourceId }) => { sources = sources.filter((one) => one._id !== sourceId); return null; }),

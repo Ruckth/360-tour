@@ -246,20 +246,42 @@ describe("other booking sites on Today", () => {
   });
 
   it("shows two stays on the same nights with a way to both, until someone says it is fine", async () => {
-    await show({ ...none, clashes: [{ ...airbnb, others: [{ kind: "booking", bookingId: "b", name: "Mina Sol", pending: false, start: addDaysIso(today, 5), end: addDaysIso(today, 8) }] }] });
+    await show({ ...none, clashes: [{ ...airbnb, others: [{ key: "b x", kind: "booking", bookingId: "b", name: "Mina Sol", pending: false, start: addDaysIso(today, 5), end: addDaysIso(today, 8) }] }] });
     expect(section()!.textContent).toContain("Villa Fern: two stays on the same nights");
     expect(section()!.querySelector('a[href="/admin/hotel?booking=b"]')?.textContent).toBe("Mina Sol");
     expect(section()!.querySelector(`a[href="${airbnb.link}"]`)?.textContent).toBe("Open on Airbnb");
     await press("Not a problem");
-    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:allowOverlap", { stayId: "stay-1" }]]);
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:allowOverlap", { stayId: "stay-1", others: ["b x"] }]]);
   });
 
   it("says when a calendar suddenly lists nothing, and that the nights are still closed", async () => {
-    await show({ ...none, left: [{ ...airbnb, sourceId: "source-1", leftAt: 1 }, { ...airbnb, id: "stay-2", sourceId: "source-1", leftAt: 1 }] });
-    expect(section()!.textContent).toContain("Villa Fern: Airbnb suddenly lists nothing for");
-    expect(section()!.textContent).toContain("Still closed here");
+    const left = { ...airbnb, sourceId: "source-1", propertyId: "villa-1" };
+    await show({ ...none, left: [{ ...left, keeps: "waits" }, { ...left, id: "stay-2", keeps: "waits" }] });
+    expect(section()!.textContent).toContain("Villa Fern: Airbnb no longer lists");
+    expect(section()!.textContent).toContain("after about 6 hours");
     await press("Open the nights");
-    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:openLeft", { stayIds: ["stay-1", "stay-2"] }]]);
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:openStays", { stayIds: ["stay-1", "stay-2"], onlyLeft: true }]]);
+    await show({ ...none, left: [{ ...left, keeps: "all" }] });
+    expect(section()!.textContent).toContain("stay closed until you open them");
+    expect(section()!.textContent).not.toContain("by themselves");
+  });
+
+  it("asks whether a guest is there once only tonight is still closed", async () => {
+    await show({ ...none, left: [{ ...airbnb, sourceId: "source-1", propertyId: "villa-1", keeps: "tonight" }] });
+    expect(section()!.textContent).toContain("Only tonight is still closed");
+    await press("Guest is there");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:guestStays", { stayId: "stay-1" }]]);
+  });
+
+  it("opens Calendar links at the villa it names, and shows no button to someone who may not use it", async () => {
+    const desk = { ...staffAccessFor("cashier", undefined), ownList: true as const, customerPermissions: ["note" as const], companyScope: true };
+    const access = { ...desk, capabilities: { ...desk.capabilities, bookings: true, operations: true } };
+    await show({
+      ...none, news: [{ ...airbnb, what: "new" }], left: [{ ...airbnb, id: "stay-2", sourceId: "source-1", propertyId: "villa-1", keeps: "waits" }],
+      silent: [{ id: "source-2", site: "agoda", propertyId: "villa-2", villa: "Villa Moss", since: null }]
+    }, access);
+    expect(section()!.querySelector('a[href="/admin/hotel?panel=ota-calendars&villa=villa-2"]')?.textContent).toBe("Fix the link");
+    expect(section()!.querySelectorAll("button")).toHaveLength(0);
   });
 
   it("tells of new and moved bookings three at a time, each done by one tap", async () => {

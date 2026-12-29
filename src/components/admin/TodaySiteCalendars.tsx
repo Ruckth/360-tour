@@ -12,7 +12,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { stayRange } from "./admin-bookings-shared";
 import { useConfirm } from "./ConfirmDialog";
 import { sourceLabel } from "./labels";
-import { SiteStayName, useWork } from "./SiteStayDetails";
+import { SiteStayName, useMayBook, useWork } from "./SiteStayDetails";
 
 type Today = FunctionReturnType<typeof api.bookings.calendar.siteStays.today>;
 type Clash = Today["clashes"][number];
@@ -56,6 +56,7 @@ function ClashRow({ clash }: { clash: Clash }) {
   const allow = useMutation(api.bookings.calendar.siteStays.allowOverlap);
   const confirm = useConfirm();
   const { busy, error, run } = useWork("Could not save.");
+  const mayBook = useMayBook();
   const sides = sidesOf(clash);
   const what = clash.others.every((other) => other.kind === "block") ? `sold on ${sourceLabel(clash.site)}, but blocked here`
     : clash.others.some((other) => other.kind !== "block" && other.start === clash.start && other.end === clash.end) ? "same dates twice. One guest or two?" : "two stays on the same nights";
@@ -73,26 +74,41 @@ function ClashRow({ clash }: { clash: Clash }) {
       </ul>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {clash.link ? <a href={clash.link} target="_blank" rel="noreferrer" className={LINK}>Open on {sourceLabel(clash.site)}</a> : null}
-        <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
-          if (await confirm({ title: "Same guest, or no problem?", description: "This warning goes away until the dates change. The nights stay closed.", confirmLabel: "Hide warning" })) await run(() => allow({ stayId: clash.id }));
-        }}>Not a problem</Button>
+        {mayBook ? <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
+          if (await confirm({ title: "Same guest, or no problem?", description: "This warning goes away until the dates change. The nights stay closed.", confirmLabel: "Hide warning" })) await run(() => allow({ stayId: clash.id, others: clash.others.map((other) => other.key) }));
+        }}>Not a problem</Button> : null}
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </li>
   );
 }
 
-function LeftRow({ site, villa, stays }: { site: string; villa: string; stays: Today["left"] }) {
-  const open = useMutation(api.bookings.calendar.siteStays.openLeft);
+type Left = Today["left"][number];
+/** What a calendar dropped: one line for all it dropped at once, and one for each guest who may be in the villa now. */
+function LeftRow({ stays }: { stays: Left[] }) {
+  const open = useMutation(api.bookings.calendar.siteStays.openStays), stay = useMutation(api.bookings.calendar.siteStays.guestStays);
   const confirm = useConfirm();
-  const { busy, error, run } = useWork("Could not open the nights.");
-  const name = sourceLabel(site);
+  const { busy, error, run } = useWork("Could not change the nights.");
+  const mayBook = useMayBook();
+  const { site, villa, keeps, id } = stays[0], name = sourceLabel(site), tonight = keeps === "tonight";
+  const dates = `${stays.slice(0, 3).map(stayRange).join(", ")}${stays.length > 3 ? ` and ${stays.length - 3} more` : ""}`;
+  const guest = tonight && stays[0].guestName ? ` (${stays[0].guestName})` : "";
   return (
     <li className="grid gap-2 rounded-xl border border-amber-500/50 bg-amber-50/70 p-3 text-sm sm:p-4 dark:bg-amber-400/5">
-      <p><span className="font-semibold">{villa}: {name} suddenly lists nothing for {stays.slice(0, 3).map(stayRange).join(", ")}{stays.length > 3 ? ` and ${stays.length - 3} more` : ""}.</span> Still closed here, in case it is a mistake. They open by themselves after about 6 hours if {name} still says so.</p>
-      <Button variant="outline" size="sm" className="justify-self-start" disabled={busy} onClick={async () => {
-        if (await confirm({ title: "Open these nights?", description: `Check on ${name} first that nobody booked them.`, confirmLabel: "Open the nights" })) await run(() => open({ stayIds: stays.map((stay) => stay.id) }));
-      }}>Open the nights</Button>
+      <p className="[overflow-wrap:anywhere]">
+        <span className="font-semibold">{villa}: {name} no longer lists {dates}{guest}.</span>{" "}
+        {tonight ? "Is the guest there? Only tonight is still closed."
+          : keeps === "all" ? "Its calendar is removed here, so these nights stay closed until you open them."
+          : `Still closed here, in case it is a mistake. They open by themselves after about 6 hours if ${name} still says so.`}
+      </p>
+      {mayBook ? (
+        <div className="flex flex-wrap gap-2">
+          {tonight ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => stay({ stayId: id }))}>Guest is there</Button> : null}
+          <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
+            if (await confirm({ title: tonight ? "Open tonight?" : "Open these nights?", description: tonight ? "Only if nobody is staying." : `Check on ${name} first that nobody booked them.`, confirmLabel: tonight ? "Open tonight" : "Open the nights" })) await run(() => open({ stayIds: stays.map((one) => one.id), onlyLeft: true }));
+          }}>{tonight ? "Nobody is there" : "Open the nights"}</Button>
+        </div>
+      ) : null}
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     </li>
   );
@@ -100,6 +116,7 @@ function LeftRow({ site, villa, stays }: { site: string; villa: string; stays: T
 
 function NewsRow({ item, onDone, busy }: { item: Today["news"][number]; onDone: () => void; busy: boolean }) {
   const [naming, setNaming] = useState(false);
+  const mayBook = useMayBook();
   const what = item.what === "moved" ? `moved to ${stayRange(item)}` : `${item.what} ${stayRange(item)}`;
   return (
     <li className="grid gap-1 py-1">
@@ -111,8 +128,8 @@ function NewsRow({ item, onDone, busy }: { item: Today["news"][number]; onDone: 
         </p>
         <div className="flex items-center gap-x-4">
           {item.link ? <a href={item.link} target="_blank" rel="noreferrer" aria-label={`Open ${stayRange(item)} on ${sourceLabel(item.site)}`} className={LINK}>Open</a> : null}
-          {item.what !== "cancelled" && !naming ? <button type="button" className={LINK} onClick={() => setNaming(true)}>{item.guestName ? "Change name" : "Add name"}</button> : null}
-          <button type="button" className={LINK} disabled={busy} aria-label={`Done with ${sourceLabel(item.site)} ${stayRange(item)}`} onClick={onDone}>Done</button>
+          {mayBook && item.what !== "cancelled" && !naming ? <button type="button" className={LINK} onClick={() => setNaming(true)}>{item.guestName ? "Change name" : "Add name"}</button> : null}
+          {mayBook ? <button type="button" className={LINK} disabled={busy} aria-label={`Done with ${sourceLabel(item.site)} ${stayRange(item)}`} onClick={onDone}>Done</button> : null}
         </div>
       </div>
       {naming ? <SiteStayName stayId={item.id} name={item.guestName} onDone={() => setNaming(false)} /> : null}
@@ -124,6 +141,7 @@ function News({ news }: { news: Today["news"] }) {
   const seen = useMutation(api.bookings.calendar.siteStays.seen);
   const { busy, error, run } = useWork("Could not save.");
   const [all, setAll] = useState(false);
+  const mayBook = useMayBook();
   const shown = all ? news : news.slice(0, SHOWN);
   return (
     <div className="rounded-xl border border-border bg-card px-3 py-2 text-sm sm:px-4">
@@ -133,7 +151,7 @@ function News({ news }: { news: Today["news"] }) {
       {news.length > SHOWN ? (
         <div className="flex flex-wrap gap-x-4 border-t border-border">
           {!all ? <button type="button" className={LINK} onClick={() => setAll(true)}>Show {news.length - SHOWN} more</button> : null}
-          <button type="button" className={LINK} disabled={busy} onClick={() => void run(() => seen({ stayIds: news.map((item) => item.id) }))}>Done with all</button>
+          {mayBook ? <button type="button" className={LINK} disabled={busy} onClick={() => void run(() => seen({ stayIds: news.map((item) => item.id) }))}>Done with all</button> : null}
         </div>
       ) : null}
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
@@ -148,17 +166,20 @@ export function TodaySiteCalendars() {
   const { data } = useQueryStatus(api.bookings.calendar.siteStays.today, {});
   if (!data || !(data.clashes.length + data.left.length + data.silent.length + data.news.length)) return null;
   const left = new Map<string, Today["left"]>();
-  for (const stay of data.left) left.set(stay.sourceId, [...left.get(stay.sourceId) ?? [], stay]);
+  for (const stay of data.left) {
+    const key = stay.keeps === "tonight" ? stay.id : `${stay.sourceId} ${stay.keeps}`;
+    left.set(key, [...left.get(key) ?? [], stay]);
+  }
   return (
     <section aria-label="Other booking sites" className="grid gap-3">
       {data.clashes.length ? <List>{data.clashes.map((clash) => <ClashRow key={clash.id} clash={clash} />)}</List> : null}
       {left.size || data.silent.length ? (
         <List>
-          {[...left].map(([sourceId, stays]) => <LeftRow key={sourceId} site={stays[0].site} villa={stays[0].villa} stays={stays} />)}
+          {[...left].map(([key, stays]) => <LeftRow key={key} stays={stays} />)}
           {data.silent.map((source) => (
             <li key={source.id} className="flex flex-wrap items-center gap-x-4 rounded-xl border border-amber-500/50 bg-amber-50/70 px-3 py-1 text-sm sm:px-4 dark:bg-amber-400/5">
               <p className="min-w-40 flex-1"><span className="font-semibold">{source.villa}: we can’t read {sourceLabel(source.site)}.</span> New bookings there don’t close here{source.since ? ` since ${staffDateTime(source.since)}` : ""}.</p>
-              <Link href="/admin/hotel?panel=ota-calendars" className={LINK}>Fix the link</Link>
+              <Link href={`/admin/hotel?panel=ota-calendars&villa=${encodeURIComponent(source.propertyId)}` as AppHref} className={LINK}>Fix the link</Link>
             </li>
           ))}
         </List>

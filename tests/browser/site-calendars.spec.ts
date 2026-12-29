@@ -42,7 +42,11 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await section.getByRole("button", { name: "Not a problem" }).first().click();
     await page.getByRole("button", { name: "Hide warning" }).click();
     await expect(section.getByText("Sea Fern Villa: two stays on the same nights")).toHaveCount(0);
-    expect((await calls(page)).map((call) => call.name)).toEqual(["setName", "seen", "allowOverlap"]);
+
+    await expect(section.getByText("Its calendar is removed here", { exact: false })).toBeVisible();
+    await section.getByRole("button", { name: "Guest is there" }).click();
+    await expect(section.getByText("Is the guest there?", { exact: false })).toHaveCount(0);
+    expect((await calls(page)).map((call) => call.name)).toEqual(["setName", "seen", "allowOverlap", "guestStays"]);
   });
 
   test("Calendar links: each site has its state, its own link and what to look at", async ({ page }) => {
@@ -87,6 +91,13 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await dialog.getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("[data-slot=event-calendar-event]", { hasText: "Ada Quist" }).first()).toBeVisible();
     await shot(page, `calendar-${size}`, false);
+
+    // Its nights can be opened by hand, though the site still lists them.
+    await page.locator("[data-slot=event-calendar-event]", { hasText: "Ada Quist" }).first().click();
+    await dialog.getByRole("button", { name: "Open the nights" }).click();
+    await shot(page, `open-by-hand-${size}`, false);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Open the nights" }).click();
+    await expect(dialog.getByText("Opened by hand", { exact: false })).toBeVisible();
   });
 
   test("the New booking picker: passed days grey, today ringed, no phone needed", async ({ page }) => {

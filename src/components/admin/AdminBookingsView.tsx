@@ -147,7 +147,7 @@ function HotelBookings() {
   const [creating, setCreating] = useState<NewBookingPrefill | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const [managingCalendars, setManagingCalendars] = useState(false);
-  // `?panel=ota-calendars` (the setup checklist's link) opens Calendar links; closing clears it, so
+  // `?panel=ota-calendars` (the setup checklist's link; Today's adds `&villa=<id>`) opens Calendar links; closing clears it, so
   // Back still returns to where the link was followed.
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -164,6 +164,7 @@ function HotelBookings() {
     if (!searchParams.has(name)) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete(name);
+    if (name === "panel") params.delete("villa");
     // The booking sheet asks before it closes (the calendars panel holds no draft), so this never asks again.
     router.replace(params.size ? `/admin/hotel?${params}` : "/admin/hotel", { scroll: false, ignoreBlocker: true });
   }
@@ -579,7 +580,7 @@ function HotelBookings() {
         <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} />
       ) : null}
       {properties ? (
-        <IcalSourcesDialog open={calendarsOpen} onClose={closeCalendars} properties={properties} />
+        <IcalSourcesDialog open={calendarsOpen} onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
       ) : null}
       {properties ? (
         <OtaRatesDialog open={managingRates} onClose={() => setManagingRates(false)} properties={properties} />

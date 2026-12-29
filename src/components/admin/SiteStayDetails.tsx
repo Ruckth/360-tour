@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { useConfirm } from "./ConfirmDialog";
+import { useStaffAccess } from "./staff-access";
 
 /** Runs one action at a time and keeps what went wrong on screen. */
 export function useWork(fallback: string) {
@@ -22,6 +23,12 @@ export function useWork(fallback: string) {
     finally { setBusy(false); }
   };
   return { busy, error, run };
+}
+
+/** Whether this person may change stays, as the server asks: only people with their own list need the switch for it. */
+export function useMayBook() {
+  const { ownList, customerPermissions } = useStaffAccess();
+  return !ownList || !customerPermissions || customerPermissions.includes("book");
 }
 
 /** The guest's name, which the other site doesn't tell: typed once, shown on the calendar and on Today. */
@@ -45,10 +52,11 @@ export function SiteStayName({ stayId, name = "", onDone }: { stayId: Id<"icalSt
   );
 }
 
-/** What is known of a stay booked on another site: its reservation there, a name, and its nights once that site dropped it. */
+/** What is known of a stay booked on another site: its reservation there, a name, and a way to open its nights by hand. */
 export function SiteStayDetails({ stayId, site }: { stayId: Id<"icalStays">; site: string }) {
   const stay = useQuery(api.bookings.calendar.siteStays.get, { stayId });
-  const openLeft = useMutation(api.bookings.calendar.siteStays.openLeft);
+  const openStays = useMutation(api.bookings.calendar.siteStays.openStays);
+  const mayBook = useMayBook();
   const confirm = useConfirm();
   const { busy, error, run } = useWork("Could not open the nights.");
   if (!stay) return null;
@@ -60,12 +68,16 @@ export function SiteStayDetails({ stayId, site }: { stayId: Id<"icalStays">; sit
           {stay.link ? <a href={stay.link} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Open on {site}</a> : null}
         </p>
       ) : null}
-      <SiteStayName key={stay.guestName} stayId={stayId} name={stay.guestName} />
-      {stay.left ? (
-        <div className="grid gap-2 rounded-lg border border-amber-500/40 bg-amber-50/70 p-3 dark:bg-amber-400/5">
-          <p>{site} no longer lists this stay. The nights are still closed.</p>
+      {mayBook ? <SiteStayName key={stay.guestName} stayId={stayId} name={stay.guestName} /> : stay.guestName ? <p>Guest: {stay.guestName}</p> : null}
+      {stay.left ? <p>{site} no longer lists this stay.</p> : null}
+      {stay.opened ? <p role="status" className="font-medium">Opened by hand. To close these nights again, block the dates.</p> : mayBook ? (
+        <div className="grid gap-2">
           <Button variant="outline" size="sm" className="justify-self-start" disabled={busy} onClick={async () => {
-            if (await confirm({ title: "Open these nights?", description: `Check on ${site} first that nobody is staying.`, confirmLabel: "Open the nights" })) await run(() => openLeft({ stayIds: [stayId] }));
+            if (await confirm({
+              title: "Open these nights here?",
+              description: `${stay.left ? "" : `${site} still lists them. `}Check there first that nobody booked them. To close them again, block the dates.`,
+              confirmLabel: "Open the nights", destructive: !stay.left,
+            })) await run(() => openStays({ stayIds: [stayId], onlyLeft: stay.left }));
           }}>Open the nights</Button>
           {error ? <p role="alert" className="text-destructive">{error}</p> : null}
         </div>

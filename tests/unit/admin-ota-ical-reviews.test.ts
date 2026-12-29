@@ -45,7 +45,7 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: () => undefined }),
 }));
 
-import { IcalSourcesPanel } from "@/components/admin/IcalSourcesDialog";
+import { IcalSourcesDialog, IcalSourcesPanel } from "@/components/admin/IcalSourcesDialog";
 import { OtaRatesPanel } from "@/components/admin/OtaRatesDialog";
 import { GoogleReviewSettingsCard } from "@/components/admin/GoogleReviewSettings";
 
@@ -197,6 +197,11 @@ describe("calendar links of one villa", () => {
     expect(state.mutations).toEqual([]);
     await click("Open the nights");
     expect(state.mutations).toEqual([["bookings/calendar/siteStays:openRemoved", { sourceId: "source-1" }]]);
+  });
+
+  it("opens at the villa a link names", async () => {
+    await render(createElement(IcalSourcesDialog, { open: true, onClose: () => {}, properties: [{ _id: propertyId, name: "Villa Fern" }, { _id: "villa-9" as never, name: "Villa Moss" }], villa: "villa-9" }));
+    expect(document.querySelector('[aria-label="Villa"]')?.textContent).toBe("Villa Moss");
   });
 
   it("names the entry it could not read, and where to look", async () => {

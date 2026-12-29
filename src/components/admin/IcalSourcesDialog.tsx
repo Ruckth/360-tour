@@ -18,7 +18,7 @@ import { sourceLabel } from '@/components/admin/labels';
 import { errorText } from '@/shared/format/errors';
 import { staffDate, staffDateTime } from '@/shared/format/dates';
 import { resortMidnight } from 'convex/shared/time';
-import { useWork } from './SiteStayDetails';
+import { useMayBook, useWork } from './SiteStayDetails';
 
 type Property = { _id: Id<'properties'>; name: string };
 type Source = FunctionReturnType<typeof api.bookings.calendar.ical.listSources>[number];
@@ -29,11 +29,12 @@ const nightsText = (count: number) => `${count} ${count === 1 ? 'night' : 'night
 const readText = (result: Extract<SyncResult, { ok: true }>) =>
   `${nightsText(result.blockedNights)} closed here.${result.conflicts ? ` ${nightsText(result.conflicts)} overlap another stay: see Today.` : ''}`;
 
-export function IcalSourcesDialog({ open, onClose, properties }: { open: boolean; onClose: () => void; properties: Property[] }) {
+/** `villa`: the one a link asks for; the first otherwise. */
+export function IcalSourcesDialog({ open, onClose, properties, villa }: { open: boolean; onClose: () => void; properties: Property[]; villa?: string | null }) {
   const [propertyId, setPropertyId] = useState<Id<'properties'> | ''>('');
-  const selected = propertyId || properties[0]?._id;
+  const selected = propertyId || (properties.find(property => property._id === villa) ?? properties[0])?._id;
 
-  return <Dialog open={open} onOpenChange={value => { if (!value) onClose(); }}>
+  return <Dialog open={open} onOpenChange={value => { if (!value) { setPropertyId(''); onClose(); } }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader><DialogTitle>Calendar links</DialogTitle><DialogDescription>A night sold on one site closes on all of them.</DialogDescription></DialogHeader>
       <div className="grid gap-4 text-sm">
@@ -188,6 +189,7 @@ function SourceRow({ source, readAt, link, makeLink, onConnectAgain }: { source:
   const [icalUrl, setIcalUrl] = useState(source.icalUrl);
   const [message, setMessage] = useState('');
   const name = sourceLabel(source.platform);
+  const mayBook = useMayBook();
 
   async function read() {
     const result = await syncSource({ sourceId: source._id });
@@ -201,9 +203,9 @@ function SourceRow({ source, readAt, link, makeLink, onConnectAgain }: { source:
       <p><strong>{name}</strong> is removed. {nightsText(nights)} {nights === 1 ? 'is' : 'are'} still closed, in case guests booked there.</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={onConnectAgain}>Connect again</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+        {mayBook ? <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
           if (await confirm({ title: `Open ${nightsText(nights)}?`, description: `Check on ${name} first that nobody booked them.`, confirmLabel: 'Open the nights', destructive: true })) await run(() => openRemoved({ sourceId: source._id }));
-        }}>Open the nights</Button>
+        }}>Open the nights</Button> : null}
       </div>
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     </li>;
