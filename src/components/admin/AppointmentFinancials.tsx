@@ -25,9 +25,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { usualRefundMethod } from "./BookingRefundSource";
-import { REFUND_REASONS } from "./refund-summary";
+import { REFUND_REASONS, spreadRefund } from "./refund-summary";
 import { PaidBar } from "./PaidBar";
-import { spreadRefund } from "./RefundRows";
 import { visitRefundSources } from "./visit-refund";
 import { ReasonField } from "@/components/ui/reason-field";
 

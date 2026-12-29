@@ -2,6 +2,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { refundDueOn } from "convex/shared/commerce/settings";
 import { addDays } from "convex/shared/dates";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
+import { spreadRefund } from "@/components/admin/refund-summary";
 import { deviceKey, serverTillId } from "./pay-desk";
 import type { ApprovalId, OrderView, ReturnClaim, ReturnLotOptions, ReturnPart, ReturnPreview, ReturnRecord } from "./types";
 import type { DeskPart } from "./returnable-parts";
@@ -144,6 +145,15 @@ export type Payout = { method: NonNullable<ReturnPreview["external"]>["method"];
 /** How the money part goes back: as it was paid, one payout for each way (the server's own split). */
 export const payouts = (preview: Pick<ReturnPreview, "external"> & { externals?: readonly Payout[] }): readonly Payout[] =>
   preview.externals ?? (preview.external?.amount ? [preview.external] : []);
+
+/** How much of each payment goes back: by its own way first, and what goes back another way comes off the biggest left. */
+export function paidBack({ paid, ...preview }: Pick<ReturnPreview, "external" | "paid"> & { externals?: readonly Payout[] }) {
+  const ways = payouts(preview);
+  const own = new Map(paid.map(({ method, amount }) => [method, Math.min(amount, ways.find((way) => way.method === method)?.amount ?? 0)]));
+  const sum = (amounts: readonly number[]) => amounts.reduce((total, amount) => total + amount, 0);
+  const rest = spreadRefund(paid.map(({ method, amount }) => ({ key: method, left: amount - own.get(method)! })), sum(ways.map((way) => way.amount)) - sum([...own.values()]));
+  return new Map(paid.map(({ method }) => [method, own.get(method)! + (rest.get(method) ?? 0)]));
+}
 
 /** What is wrong with a split staff changed, or null: every payout more than ฿0, each way once, together exactly what is owed. */
 export function splitProblem(split: readonly { method: Payout["method"]; amount: number | null }[], owed: number): { kind: "amount" } | { kind: "same" } | { kind: "sum"; left: number } | null {

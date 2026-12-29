@@ -6,6 +6,7 @@ import { formatMoney } from "@/shared/format";
 import { MONEY_METHOD_LABELS, parseAmount, type RefundMethod } from "./admin-bookings-shared";
 import { PICK_REFUND_METHOD } from "./BookingRefundSource";
 import type { PaidPart } from "./PaidBar";
+import { spreadRefund } from "./refund-summary";
 
 /** One payment that can go back: what is left of it and how it came in. */
 export type RefundSource<Reference> = {
@@ -22,16 +23,6 @@ export type RefundSource<Reference> = {
 };
 
 export type RefundRow<Reference> = { source: RefundSource<Reference>; text: string; amount: number | null; method: RefundMethod | null; problem: string | null };
-
-/** `total` over the payments, the biggest first, never more than is left of one. */
-export function spreadRefund(sources: readonly { key: string; left: number }[], total: number) {
-  let rest = Math.max(0, total);
-  return new Map([...sources].sort((a, b) => b.left - a.left).map(({ key, left }) => {
-    const part = Math.min(left, rest);
-    rest -= part;
-    return [key, part];
-  }));
-}
 
 /**
  * The refund as staff put it together: a row for each payment, starting at `start` spread over them and at

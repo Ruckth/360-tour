@@ -3,7 +3,6 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import type { Id } from "convex/_generated/dataModel";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { PaidBar } from "@/components/admin/PaidBar";
-import { spreadRefund } from "@/components/admin/RefundRows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +22,7 @@ import { ReturnPayout, SheetActions, SheetBody } from "./ReturnPayout";
 import { returnableParts, returnRefusal, type DeskPart } from "./returnable-parts";
 import {
   chosenParts, coveredByWhole, destinations, freshChoice, freshInstruction, initialChoices, missingCondition, payouts, quoteDueAt, rememberRequest, rememberedRequest,
-  returnLotKey, returnsTillId, skippedTopUpRows, splitProblem, type Choice, type Choices, type Condition, type FreshInstruction, type Payout,
+  paidBack, returnLotKey, returnsTillId, skippedTopUpRows, splitProblem, type Choice, type Choices, type Condition, type FreshInstruction, type Payout,
 } from "./returns-desk";
 import { authorizeLabel, destinationText, methodName, returnRefusalText, returnsCopy } from "./returns-desk-copy";
 import { useReturn, useReturnActions, useReturnLots, useReturnRequestStatus } from "./commerce";
@@ -339,10 +338,10 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   );
 }
 
-/** What is left on the receipt by the way it was paid, and how much of each goes back: a split staff change moves the list under it, not the payments. */
-function returnBar({ paid, external }: ReturnPreview) {
-  const back = spreadRefund(paid.map(({ method, amount }) => ({ key: method, left: amount })), external?.amount ?? 0);
-  return paid.map(({ method, amount }) => ({ key: method, label: methodName(method), amount, back: back.get(method) ?? 0 }));
+/** What is left on the receipt by the way it was paid, and how much of each goes back. */
+function returnBar(preview: ReturnPreview) {
+  const back = paidBack(preview);
+  return preview.paid.map(({ method, amount }) => ({ key: method, label: methodName(method), amount, back: back.get(method) ?? 0 }));
 }
 
 function groupRows(parts: DeskPart[]) {
