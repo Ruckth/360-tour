@@ -7,14 +7,15 @@ import { IntlProvider } from "use-intl";
 import messages from "../../messages/en.json";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { NewBookingDialog } from "@/components/admin/NewBookingDialog";
+import ChatBooking from "@/components/admin/ChatBooking";
 import { todayGroups, TodayStrip } from "@/components/admin/TodayStrip";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
 
 const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn() }));
-const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn() }));
+const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn(), adminList: vi.fn(), chatBooking: vi.fn() }));
 // Availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
-const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }) }));
+const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }), query: vi.fn() }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: FunctionReference<"mutation">) => {
     if (getFunctionName(ref) === "marketing/report:noteCouponRefusal") return async () => null;
@@ -103,6 +104,26 @@ async function fillGuest() {
   await type("nb-email", "mia@example.com");
   await type("nb-name", "Mia");
 }
+
+describe("new booking from a chat (A04: 448)", () => {
+  it("opens with what the chat knows, saves the chat on the stay, and hands the summary back", async () => {
+    queries.adminList.mockReturnValue([villa, { ...villa, _id: "p3", slug: "garden-villa", name: "Garden Villa" }]);
+    queries.chatBooking.mockReturnValue({ locale: "th", summary: null });
+    client.query.mockResolvedValue({ locale: "th", summary: "Stay booked" });
+    const onBooked = vi.fn();
+    const session = { _id: "c1", channel: "whatsapp", propertySlug: "garden-villa", visitorName: "Mia", visitorContactHandle: "+66812345678" } as unknown as ComponentProps<typeof ChatBooking>["session"];
+    await render(createElement(ChatBooking, { session, onClose: vi.fn(), onBooked }));
+    expect((document.getElementById("nb-name") as HTMLInputElement).value).toBe("Mia");
+    expect((document.getElementById("nb-phone") as HTMLInputElement).value).toBe("+66812345678");
+    await type("test-check-in", "2026-11-20");
+    await type("test-check-out", "2026-11-22");
+    await submit();
+    expect(mutations.createBooking).toHaveBeenLastCalledWith(expect.objectContaining({ propertySlug: "garden-villa", guestName: "Mia", guestPhone: "+66812345678", guestLocale: "th", chatSessionId: "c1" }));
+    expect(onBooked).toHaveBeenCalledExactlyOnceWith("Stay booked");
+    // The form is gone once the stay is made, so it cannot be sent twice.
+    expect(document.querySelector("form")).toBeNull();
+  });
+});
 
 describe("new booking", () => {
   const props = (prefill: { propertyId?: string; checkIn: string; checkOut: string }, onCreated = vi.fn()) => ({

@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   BookmarkPlus,
   Bot,
+  CalendarPlus,
   Clock3,
   Copy,
   Hand,
@@ -241,6 +242,7 @@ export function AdminSessionDetail({
   onAddBusinessFact,
   actions,
   replyAction,
+  onBook,
   actionError,
   followUp,
   composerNotice,
@@ -279,6 +281,8 @@ export function AdminSessionDetail({
   actions?: ReactNode;
   /** Status action: on the metadata row on phones, beside the menu on wider screens. */
   replyAction?: ReactNode;
+  /** Set for staff who may book a stay. */
+  onBook?: () => void;
   actionError?: ReactNode;
   /** Set when the list beside this pane is empty: the pane says so instead of "choose one". */
   emptyList?: boolean;
@@ -448,6 +452,7 @@ export function AdminSessionDetail({
               {compact && onBack ? <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 -ml-1" aria-label="Back to chats" onClick={onBack}><ArrowLeft className="size-4" aria-hidden="true" /></Button> : null}
               <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold text-foreground">{guestName}</h2></div>
               <div className="ml-auto flex shrink-0 items-center gap-0 sm:gap-1">
+                {onBook ? <Button type="button" variant="outline" size="sm" className="h-9 pointer-coarse:h-11" aria-label="Book a stay" onClick={onBook}><CalendarPlus className="size-4" aria-hidden="true" />Book</Button> : null}
                 <SheetTrigger asChild><Button type="button" variant="ghost" size="icon" className="size-9 text-muted-foreground" aria-label="Chat details"><Info className="size-4" aria-hidden="true" /></Button></SheetTrigger>
                 <div className="hidden sm:block">{replyAction}</div>
                 {actions}

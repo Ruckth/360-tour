@@ -29,9 +29,11 @@ import { CheckCheck, ChevronRight, Filter, Search } from "lucide-react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { isChatSessionActive } from "convex/shared/chatPresence";
+import { Toast, useToast } from "@/components/ui/toast";
+import { useAdminNav } from "@/components/admin/staff-access";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useMutation, usePaginatedQuery, useQueries } from "convex/react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { RemovableBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -126,6 +128,9 @@ function useLatestDefined<T>(value: T | undefined, resetKey: string) {
   return next;
 }
 
+// Loaded when staff first press Book: the booking form is not part of reading chats.
+const ChatBooking = lazy(() => import("@/components/admin/ChatBooking"));
+
 type ToolDialog = "quality" | "sms" | "shortcuts";
 
 export function ChatsView() {
@@ -172,6 +177,9 @@ export function ChatsView() {
     | AdminFactProperty[]
     | undefined;
   const settleGuestMessageMutation = useMutation(api.messaging.adminChat.settleGuestMessage);
+  const canBook = useAdminNav().some((page) => page.href === "/admin/hotel");
+  const [booking, setBooking] = useState<AdminSession | null>(null);
+  const toast = useToast();
   // The ref guards repeat clicks and `e` before React commits; the state drives the buttons.
   const settlingRef = useRef(new Set<Id<"messages">>());
   const [settlingMessageIds, setSettlingMessageIds] = useState<ReadonlySet<Id<"messages">>>(() => new Set());
@@ -406,6 +414,7 @@ export function ChatsView() {
     now,
     selectedSession,
     replyDraft: reply.draft,
+    onBook: canBook && selectedSession ? () => setBooking(selectedSession) : undefined,
     onReplyDraftChange: reply.setDraft,
     onSendReply: sendAdminReply,
     replyPending: reply.pending,
@@ -1041,6 +1050,21 @@ export function ChatsView() {
           {renderDetail(true)}
         </DialogContent>
       </Dialog>
+      {booking ? (
+        <Suspense fallback={null}>
+          <ChatBooking
+            session={booking}
+            onClose={() => setBooking(null)}
+            onBooked={(summary) => {
+              setBooking(null);
+              // Offered, never sent: it waits in the reply box for staff to read.
+              if (summary && booking._id === selectedSessionId) reply.setDraft([reply.draft.trim(), summary].filter(Boolean).join("\n\n"));
+              toast.show(summary ? "Booked. The summary is in the reply box." : "Booked.");
+            }}
+          />
+        </Suspense>
+      ) : null}
+      <Toast {...toast} />
       <BusinessFactFormDialog
         target={factTarget}
         properties={factProperties ?? []}

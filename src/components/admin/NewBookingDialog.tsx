@@ -1,3 +1,4 @@
+import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { Switch } from "@/components/ui/switch";
@@ -45,7 +46,11 @@ import type { HeardFrom } from "convex/shared/heardFrom";
 import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
 import { HeardFromChips } from "./HeardFromChips";
 
-export type NewBookingPrefill = { propertyId?: string; checkIn?: string; checkOut?: string };
+export type NewBookingPrefill = {
+  propertyId?: string; checkIn?: string; checkOut?: string;
+  /** What a chat already knows about the guest. */
+  guestName?: string; guestPhone?: string; guestLocale?: MessageLanguage; heardFrom?: HeardFrom;
+};
 
 /** Debounced copy of a value, so typing doesn't fire a query per keystroke. */
 function useDebounced(value: string, ms = 250) {
@@ -60,12 +65,15 @@ function useDebounced(value: string, ms = 250) {
 export function NewBookingDialog({
   properties,
   prefill,
+  chatSessionId,
   onClose,
   onCreated,
   onBlockInstead,
 }: {
   properties: AdminProperty[];
   prefill?: NewBookingPrefill;
+  /** The chat this is booked from; the stay is linked to it. */
+  chatSessionId?: Id<"conversations">;
   onClose: () => void;
   onCreated: (id: Id<"bookings">) => void;
   onBlockInstead: (target: { propertyId: string; start: string; end: string }) => void;
@@ -82,12 +90,17 @@ export function NewBookingDialog({
     properties.find((p) => p.status === "active");
   const [propertySlug, setPropertySlug] = useState(initial?.slug ?? "");
   const [dates, setDates] = useState({ checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" });
-  const [guest, setGuest] = useState({ name: "", phone: "", email: "" });
+  const [prefilled] = useState(() => {
+    const phone = prefill?.guestPhone ?? "";
+    const e164 = phone ? normalizeGuestPhone(phone) : null;
+    return { guest: { name: prefill?.guestName ?? "", phone: e164 ?? "", email: "" }, phoneToCheck: e164 ? "" : phone, heardFrom: prefill?.heardFrom ?? null };
+  });
+  const [guest, setGuest] = useState(prefilled.guest);
   const [guests, setGuests] = useState("2");
-  const [language, setLanguage] = useNewGuestLanguage(guest);
+  const [language, setLanguage] = useNewGuestLanguage(guest, prefill?.guestLocale);
   const [pickedGuest, setPickedGuest] = useState("");
   const [phoneError, setPhoneError] = useState("");
-  const [phoneToCheck, setPhoneToCheck] = useState("");
+  const [phoneToCheck, setPhoneToCheck] = useState(prefilled.phoneToCheck);
   const [confirmed, setConfirmed] = useState(true);
   // null = follow the default for the dates (no email for a past stay); set once staff choose.
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
@@ -101,10 +114,10 @@ export function NewBookingDialog({
   /** createBooking refused the code (e.g. its last use went meanwhile). */
   const [couponError, setCouponError] = useState("");
   /** How the guest heard of us: optional, one tap. */
-  const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(null);
+  const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(prefilled.heardFrom);
 
   const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
-  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || Object.values(guest).some(Boolean) || guests !== "2" || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== null;
+  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || Boolean(guest.email) || guests !== "2" || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -198,6 +211,7 @@ export function NewBookingDialog({
         ...(couponToSend ? { couponCode: couponToSend } : {}),
         ...(heardFrom ? { heardFrom } : {}),
         guestLocale: language,
+        ...(chatSessionId ? { chatSessionId } : {}),
       });
       onCreated(id);
     } catch (err) {

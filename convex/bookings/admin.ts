@@ -22,6 +22,9 @@ import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks 
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { chatGuestDetails } from '../notifications/model';
+import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
+import { fill, formatMoney, stayDate } from './private/guestEmailLayout';
 import { withoutContactFields } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
 
@@ -508,5 +511,32 @@ export const stayAppointments = adminQuery({
 			};
 		}));
 		return { appointments: appointments.sort((a, b) => a.start - b.start), complete: rows.length <= MAX_STAY_APPOINTMENTS };
+	}
+});
+
+/**
+ * For booking from a chat: the language the guest writes in, and the newest stay tied to the chat worded for
+ * them, so staff can send it back. No name, contact or link: it goes into the reply box as it is.
+ */
+export const chatBooking = adminQuery({
+	args: { sessionId: v.id('conversations') },
+	handler: async (ctx, { sessionId }) => {
+		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
+		const chat = await chatGuestDetails(ctx, sessionId);
+		const stay = await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').first();
+		const villa = stay && await ctx.db.get(stay.propertyId);
+		if (!stay || !villa) return { locale: chat.locale, summary: null };
+		const locale = stay.guestLocale ?? chat.locale ?? 'en', copy = GUEST_EMAIL_COPY[locale];
+		return { locale: chat.locale, summary: [
+			...(stay.status === 'confirmed' ? [fill(copy.confirmed.lead, { villa: villa.name })] : []),
+			`${copy.villa}: ${villa.name}`,
+			`${copy.checkIn}: ${stayDate(stay.checkIn, locale)}`,
+			`${copy.checkOut}: ${stayDate(stay.checkOut, locale)}`,
+			`${copy.nights}: ${stay.nights}`,
+			`${copy.guests}: ${stay.guests}`,
+			// A ranged stay has no total until staff set it.
+			...(stay.total > 0 ? [`${copy.total}: ${formatMoney(stay.total, stay.currency)}`] : []),
+			...(stay.confirmationCode ? [stay.confirmationCode] : []),
+		].join('\n') };
 	}
 });
