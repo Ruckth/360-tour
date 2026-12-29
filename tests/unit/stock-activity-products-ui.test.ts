@@ -30,6 +30,8 @@ const mock = vi.hoisted(() => ({
   asking: false,
   waiting: { waiting: false, heldDelivery: false, requested: false, counting: false, unchecked: false },
   drafts: { unissued: false, unchecked: false },
+  params: new URLSearchParams(),
+  replace: vi.fn(),
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
@@ -60,10 +62,9 @@ vi.mock("convex/react", () => ({
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ current: { id: "branch_1", key: "beach", name: "Beach shop", slug: "beach", state: "active" }, branches: [] }),
 }));
-vi.mock("@/platform/navigation", () => {
-  const params = new URLSearchParams();
-  return { useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => params, usePageSearchParams: () => params, usePathname: () => "/admin/stock/activity" };
-});
+vi.mock("@/platform/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: mock.replace }), useSearchParams: () => mock.params, usePageSearchParams: () => mock.params, usePathname: () => "/admin/stock/activity",
+}));
 
 function mutation(ref: FunctionReference<"mutation">) {
   const name = getFunctionName(ref);
@@ -93,6 +94,8 @@ beforeEach(() => {
   mock.paginated.clear();
   mock.mutations.clear();
   mock.pageArgs = [];
+  mock.params = new URLSearchParams();
+  mock.replace.mockReset();
   mock.loadMore.mockReset();
   mock.read.mockReset();
   mock.preview = undefined;
@@ -313,6 +316,19 @@ describe("Products", () => {
     mock.paginated.set(nameOf(stock.listProducts), { results: [product], status: "Exhausted" });
     await render(createElement(StockProductsView));
   };
+
+  it("keeps the search and the tab in the URL, and reads them back after leaving", async () => {
+    mock.params = new URLSearchParams("q=post&tab=draft");
+    await show();
+    const box = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    expect(box.value).toBe("post");
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Draft");
+    await type(box, "card");
+    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card&tab=draft", { scroll: false, onlyWhileOn: "/admin/stock/products" });
+    const active = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Active")!;
+    await act(async () => { active.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); active.click(); });
+    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card", { scroll: false, onlyWhileOn: "/admin/stock/products" });
+  });
 
   it("archives an unused product without a question, and Undo restores it", async () => {
     mock.read.mockReturnValue(unused);
