@@ -59,6 +59,7 @@ import {
   couponUnavailableError,
 } from "@/lib/booking/coupon";
 import { useStayBlockedDates, useVillaBlockedMonths } from "@/lib/booking/use-blocked-dates";
+import { readStayDates, saveStayDates } from "@/lib/booking/stay-dates";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import {
   localizePropertyLike,
@@ -165,7 +166,7 @@ function LiveBookingFunnel({
   initialGuests = "",
   initialAdults = "",
   initialChildren = "",
-  initialProperty = "garden-suite",
+  initialProperty = "",
   initialCoupon = "",
   rows,
   bookingRules,
@@ -191,11 +192,15 @@ function LiveBookingFunnel({
   const convex = useConvex();
   const todayIso = todayIsoResort();
   const maxCheckIn = addDaysIso(todayIso, bookingRules.maxAdvanceDays);
-  const validArrival = isCalendarDate(initialCheckIn) && initialCheckIn >= todayIso && initialCheckIn <= maxCheckIn;
-  const startingCheckIn = validArrival ? initialCheckIn : "";
+  // A link without dates (the header's Book button) takes the ones picked earlier on this tab. This
+  // component only mounts in the browser.
+  const [kept] = useState(() => (initialCheckIn || initialCheckOut ? null : readStayDates()));
+  const arrival = initialCheckIn || kept?.checkIn || "";
+  const validArrival = isCalendarDate(arrival) && arrival >= todayIso && arrival <= maxCheckIn;
+  const startingCheckIn = validArrival ? arrival : "";
   const parsedInitialNights = Number(initialNights);
   const checkoutFromLink =
-    initialCheckOut ||
+    initialCheckOut || kept?.checkOut ||
     (Number.isInteger(parsedInitialNights) && parsedInitialNights >= bookingRules.minNights && parsedInitialNights <= MAX_STAY_NIGHTS
       ? addDaysIso(startingCheckIn, parsedInitialNights)
       : "");
@@ -215,7 +220,10 @@ function LiveBookingFunnel({
   const [datePickerMounted, setDatePickerMounted] = useState(false);
   const handleDatePickerReady = useCallback(() => setDatePickerMounted(true), []);
   const propertyList = useMemo(() => rows.map(row => localizePropertyLike({ ...row, id: row.slug, source: "live" as const }, messages, locale)), [rows, messages, locale]);
-  const [selectedId, setSelectedId] = useState(() => rows.some(row => row.slug === initialProperty) ? initialProperty : rows[0].slug);
+  const namedVilla = rows.some(row => row.slug === initialProperty);
+  const [selectedId, setSelectedId] = useState(() => namedVilla ? initialProperty : rows[0].slug);
+  // With no villa in the link and none tapped yet, a taken first villa gives way to a free one, once.
+  const [maySuggest, setMaySuggest] = useState(!namedVilla);
   const selectionPending = useRef(false);
   useEffect(() => {
     if (!selectionPending.current) return;
@@ -360,6 +368,13 @@ function LiveBookingFunnel({
     return ids;
   }, [stayBlockedByProperty, checkIn, checkOut, propertyList]);
 
+  if (maySuggest && step === "select" && stayBlockedByProperty) {
+    setMaySuggest(false);
+    const free = propertyList.filter((item) => availablePropertyIds.has(item.slug));
+    const suggestion = free.find((item) => item.maxGuests >= guests);
+    if (!availablePropertyIds.has(selectedId) && suggestion) setSelectedId(suggestion.slug);
+  }
+
   function isStayDateDisabled(date: Date) {
     const iso = dateToIso(date);
     return iso < todayIso || unknownMonths.has(monthOf(iso)) || isDateInIsoList(date, blockedDateSet);
@@ -372,6 +387,7 @@ function LiveBookingFunnel({
       return;
     }
     // The price warning ends only with a real change to the stay.
+    setMaySuggest(false);
     if (item.slug !== selectedId) setPriceRaise(null);
     if (item.slug !== selectedId) selectionPending.current = true;
     setSelectedId(item.slug);
@@ -387,6 +403,7 @@ function LiveBookingFunnel({
     setError("");
     setCheckIn(nextRange.checkIn);
     setCheckOut(nextRange.checkOut);
+    saveStayDates(nextRange);
     setDateWarning("");
   }
 

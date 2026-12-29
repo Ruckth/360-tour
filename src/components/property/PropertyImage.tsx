@@ -1,7 +1,6 @@
 import Image from "@/platform/image";
 import { useMemo, useState } from "react";
 import { ImageOff } from "lucide-react";
-import { resort } from "@/lib/data/resort-config";
 import { cn } from "@/lib/utils";
 
 export function PropertyImage({
@@ -30,7 +29,7 @@ export function PropertyImage({
   sizes?: string;
 }) {
   const candidates = useMemo(
-    () => Array.from(new Set([src, ...(images ?? []), ...fallbackImages, resort.heroImage].filter(Boolean) as string[])),
+    () => Array.from(new Set([src, ...(images ?? []), ...fallbackImages].filter(Boolean) as string[])),
     [fallbackImages, images, src],
   );
   const candidateKey = candidates.join("\u0000");

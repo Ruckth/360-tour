@@ -59,7 +59,8 @@ export function RoomDetailClient({ property, renderer = "three" }: {
   const setChatContext = chatContext?.setContext;
   const clearChatContext = chatContext?.clearContext;
   const resort = getLocalizedResort(usePublicMessages());
-  const images = property.images.length ? property.images : [resort.heroImage];
+  // No photo shows the plain placeholder, never a stock picture of somewhere else.
+  const images = property.images.length ? property.images : [""];
 
   useEffect(() => { if (!showTour) cancel(); }, [cancel, showTour]);
 
