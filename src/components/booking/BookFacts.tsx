@@ -1,4 +1,5 @@
 import { hasOwnCancellationPolicy } from "convex/shared/siteSettings";
+import { useHydrated } from "@tanstack/react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { useInitialContactFacts, useResortContact } from "@/components/global/ResortContact";
 import { formatPayMethodList, orderedPublicPayMethods } from "@/lib/booking/pay-methods";
@@ -23,8 +24,9 @@ export function BookFacts({ className }: { className?: string }) {
   const initial = useInitialContactFacts();
   const facts = useGuestFacts();
   const switches = useGuestSwitches();
+  const hydrated = useHydrated();
   const rule = (facts ? facts.policy.cancellationText : initial?.cancellationText)?.trim() ?? "";
-  const methods = orderedPublicPayMethods(switches?.paymentMethods ?? initial?.paymentMethods ?? [], locale);
+  const methods = orderedPublicPayMethods((hydrated ? switches?.paymentMethods : undefined) ?? initial?.paymentMethods ?? [], locale);
 
   return (
     <p data-testid="book-facts" className={cn("flex flex-wrap items-center justify-center gap-x-3 text-center text-xs text-muted-foreground", className)}>
