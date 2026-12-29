@@ -239,6 +239,10 @@ export function StockBalancesView() {
   const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
 
+  // A draft or an open request is already getting these, though neither counts as On order.
+  const waiting = useQuery(api.commerce.purchasingShortcuts.waitingItems,
+    branch && access?.directOrder && view === LOW_STOCK_VIEW ? { branchId: branch.id } : "skip");
+
   // Asked with the rows, which wait for both answers: the expired card and the All branches tab sit above them, and
   // arriving later would push a row down from under a tap. A failed read is settled too; the card says so itself.
   const lotsBranch = branch && mayRead && view !== COMPARE_VIEW ? branch.id : null;
@@ -458,8 +462,14 @@ export function StockBalancesView() {
   const moreLow = status !== "Exhausted" || unasked.length > requestAll.length;
   const nothingLeft = askedCount > 0 && requestAll.length === 0;
   const covered = view === LOW_STOCK_VIEW ? results.length - shortRows.length : 0;
-  const orderAll = shortRows.slice(0, STOCK_MAX_LINES);
-  const moreToOrder = status !== "Exhausted" || shortRows.length > orderAll.length;
+  const waitingFor = new Map((waiting ?? []).map((row) => [row.variantId, row]));
+  const held = shortRows.filter((row) => waitingFor.has(row.variantId));
+  // Nothing is offered until it is known what is already on its way.
+  const orderable = waiting === undefined ? [] : shortRows.filter((row) => !waitingFor.has(row.variantId));
+  const orderAll = orderable.slice(0, STOCK_MAX_LINES);
+  const moreToOrder = status !== "Exhausted" || orderable.length > orderAll.length;
+  const requestedHref = (requestId: string | undefined) =>
+    requestId === undefined ? undefined : `/admin/stock/purchasing/requests/${requestId}?returnTo=${encodedReturnTo}` as const;
 
   function countedMessage({ lines }: CountPosted, rows: readonly BalanceRow[]) {
     const [line] = lines;
@@ -629,7 +639,7 @@ export function StockBalancesView() {
               </Button>
             ) : null}
             {access.directOrder && orderAll.length > 0 && !filled.looking ? (
-              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(LowStockOrderSheet)} onClick={() => setOrderRows(orderAll)}>
+              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(LowStockOrderSheet)} onClick={() => setOrderRows([...orderAll, ...held].slice(0, STOCK_MAX_LINES))}>
                 <ShoppingCart aria-hidden className="size-4" />
                 {t(moreToOrder ? "orderThese" : "orderLow", { count: orderAll.length })}
               </Button>
@@ -671,12 +681,13 @@ export function StockBalancesView() {
             </div>
           </div>
 
-          {requests && !filled.looking && results.length > 0 && view === LOW_STOCK_VIEW && (moreLow || nothingLeft || covered > 0) ? (
+          {!filled.looking && results.length > 0 && view === LOW_STOCK_VIEW && ((requests && (moreLow || nothingLeft || covered > 0)) || held.length > 0) ? (
             <p className="text-xs text-muted-foreground">
               {[
-                moreLow && requestAll.length > 0 ? t("requestMore", { count: requestAll.length }) : "",
-                nothingLeft ? t("requestedAll", { count: askedCount }) : "",
-                covered > 0 ? t("covered", { count: covered }) : "",
+                requests && moreLow && requestAll.length > 0 ? t("requestMore", { count: requestAll.length }) : "",
+                requests && nothingLeft ? t("requestedAll", { count: askedCount }) : "",
+                requests && covered > 0 ? t("covered", { count: covered }) : "",
+                held.length > 0 ? t("held", { count: held.length }) : "",
               ].filter(Boolean).join(" ")}
             </p>
           ) : null}
@@ -847,6 +858,7 @@ export function StockBalancesView() {
                       onOpenCount={() => openBatch("count", [row], "Single item")}
                       canTransfer={branches.length > 1}
                       lowView={view === LOW_STOCK_VIEW}
+                      requestedHref={requestedHref(waitingFor.get(row.variantId)?.requestId)}
                       onOpenAdjust={(direction) => setAdjustTarget({ row, direction })}
                       onOpenReorder={() => setReorderTarget(row)}
                       onOpenMovements={() => setMovementsTarget(row)}

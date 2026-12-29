@@ -2445,7 +2445,8 @@
           "bins": "Bins",
           "reorderAt": "Reorder at {quantity}",
           "orderNow": "Order",
-          "requestNow": "Request"
+          "requestNow": "Request",
+          "requested": "Requested"
         },
         "movements": {
           "title": "On hand · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "{count, plural, one {Request # more} other {Request # more}}",
           "requestedAll": "{count, plural, one {# item requested. Nothing left to request here.} other {# items requested. Nothing left to request here.}}",
           "orderLow": "{count, plural, one {Order # low item} other {Order # low items}}",
-          "orderThese": "{count, plural, one {Order this low item} other {Order these # low items}}"
+          "orderThese": "{count, plural, one {Order this low item} other {Order these # low items}}",
+          "held": "{count, plural, one {# item is already on a draft order or requested.} other {# items are already on a draft order or requested.}}"
         },
         "lowOrder": {
           "title": "Order low items",
@@ -2586,7 +2588,9 @@
           "close": "Close",
           "saving": "Saving drafts",
           "save": "{count, plural, one {Save # draft} other {Save # drafts}}",
-          "failed": "The draft could not be saved."
+          "failed": "The draft could not be saved.",
+          "requested": "Requested",
+          "onOrder": "Already on order"
         }
       },
       "scan": {

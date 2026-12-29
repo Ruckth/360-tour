@@ -2445,7 +2445,8 @@
           "bins": "보관 위치",
           "reorderAt": "재주문점 {quantity}",
           "orderNow": "발주",
-          "requestNow": "요청"
+          "requestNow": "요청",
+          "requested": "요청됨"
         },
         "movements": {
           "title": "재고 · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "{count}개 더 요청",
           "requestedAll": "{count}개를 요청했습니다. 여기서 더 요청할 항목이 없습니다.",
           "orderLow": "{count, plural, other {부족 품목 #개 발주}}",
-          "orderThese": "{count, plural, other {지금 보이는 부족 품목 #개 발주}}"
+          "orderThese": "{count, plural, other {지금 보이는 부족 품목 #개 발주}}",
+          "held": "{count, plural, other {품목 #개는 이미 주문 초안에 있거나 요청되었습니다.}}"
         },
         "lowOrder": {
           "title": "부족 품목 발주",
@@ -2586,7 +2588,9 @@
           "close": "닫기",
           "saving": "초안 저장 중",
           "save": "{count, plural, other {초안 #개 저장}}",
-          "failed": "초안을 저장할 수 없습니다."
+          "failed": "초안을 저장할 수 없습니다.",
+          "requested": "요청됨",
+          "onOrder": "이미 주문됨"
         }
       },
       "scan": {

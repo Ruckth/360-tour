@@ -8,11 +8,12 @@ import type { StaffActor } from '../../auth/model';
 import type { PurchasePack } from '../../shared/commerce/stock';
 import { PURCHASING_MAX_LINES, PURCHASING_TEXT_LIMITS, type PurchasingResult, type ReceiptLotEvidence } from '../purchasingTables';
 import {
-  actorOf, availableApproval, expectRevision, fail, ISSUED_OPEN, otherHoldReplacement, purchasingAccess, quantity, readOrderLines, runOnce, type StockAccess,
+  actorOf, availableApproval, expectRevision, fail, ISSUED_OPEN, otherHoldReplacement, purchasingAccess, quantity, readOrderLines, readRequestLines, runOnce,
+  type StockAccess,
 } from './purchasingCore';
-import { amendOrder, directCommitment, issueOrder, saveOrderDraft } from './purchasingOrders';
+import { amendOrder, directCommitment, issueOrder, saveOrderDraft, type SaveOrderArgs } from './purchasingOrders';
 import { acceptHoldOnOrder, openLineForHold, receiveOrder } from './purchasingReceipts';
-import { stockRead } from './stockLedger';
+import { readIncomingUnits, readReorderPoint, readStockLevel, stockRead } from './stockLedger';
 
 // ---------- Last supplier and price ----------
 
@@ -65,26 +66,73 @@ export async function readLastPurchases(ctx: QueryCtx, staff: StaffActor, args: 
   return Promise.all(args.variantIds.map(async variantId => ({ variantId, ...await lastPurchase(ctx, args.branchId, variantId) })));
 }
 
-// ---------- Items already on a draft ----------
+// ---------- Items something is already coming for ----------
 
-/** The draft orders looked at, newest first: more than a branch keeps unsent. */
-const DRAFTS_CHECKED = 40;
+/** The draft orders and open requests of each kind looked at, newest first: more than a branch keeps unsettled. */
+const WAITING_CHECKED = 40;
+
+type Waiting = { variantId: Id<'productVariants'>; reference: string; orderId?: Id<'purchaseOrders'>; requestId?: Id<'purchaseRequests'> };
 
 /**
- * Items on an order that is still a draft or waiting for approval, with its reference. A draft doesn't count as On
- * order, so ordering low items again would otherwise buy them twice.
+ * Items on an order that is still a draft or waiting for approval, or on a sent request still to be approved or
+ * ordered. Neither counts as On order, so ordering low items again would buy them twice.
  */
-export async function readDraftedItems(ctx: QueryCtx, staff: StaffActor, { branchId }: { branchId: Id<'branches'> }) {
-  await purchasingAccess(ctx, staff, branchId, 'buyer');
+async function waitingItems(ctx: QueryCtx, branchId: Id<'branches'>) {
   const drafts = await stockRead(ctx, () => ctx.db.query('purchaseOrders').withIndex('by_branchId_and_phase_and_updatedAt', q =>
-    q.eq('branchId', branchId).eq('phase', 'draft')).order('desc').take(DRAFTS_CHECKED));
-  const items = new Map<Id<'productVariants'>, { variantId: Id<'productVariants'>; orderId: Id<'purchaseOrders'>; reference: string }>();
+    q.eq('branchId', branchId).eq('phase', 'draft')).order('desc').take(WAITING_CHECKED));
+  const items = new Map<Id<'productVariants'>, Waiting>();
   for (const order of drafts) {
     for (const line of await readOrderLines(ctx, order._id)) {
       if (!items.has(line.variantId)) items.set(line.variantId, { variantId: line.variantId, orderId: order._id, reference: order.reference });
     }
   }
-  return [...items.values()];
+  const sent = (status: 'awaiting_approval' | 'needs_changes') => stockRead(ctx, () => ctx.db.query('purchaseRequests')
+    .withIndex('by_branchId_and_status_and_updatedAt', q => q.eq('branchId', branchId).eq('status', status)).order('desc').take(WAITING_CHECKED));
+  const approved = stockRead(ctx, () => ctx.db.query('purchaseRequests').withIndex('by_branchId_and_status_and_fullyOrdered_and_updatedAt', q =>
+    q.eq('branchId', branchId).eq('status', 'approved').lt('fullyOrdered', true)).order('desc').take(WAITING_CHECKED));
+  for (const request of (await Promise.all([sent('awaiting_approval'), sent('needs_changes'), approved])).flat()) {
+    for (const line of await readRequestLines(ctx, request._id)) {
+      // An approved line with nothing left to order is on an order, or was not wanted.
+      if (items.has(line.variantId) || (line.requestStatus === 'approved' && availableApproval(line) === 0)) continue;
+      items.set(line.variantId, { variantId: line.variantId, requestId: request._id, reference: request.reference });
+    }
+  }
+  return items;
+}
+
+export async function readWaitingItems(ctx: QueryCtx, staff: StaffActor, { branchId }: { branchId: Id<'branches'> }) {
+  await purchasingAccess(ctx, staff, branchId, 'buyer');
+  return [...(await waitingItems(ctx, branchId)).values()];
+}
+
+async function itemLevel(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
+  const [level, onOrder, point] = await Promise.all([
+    readStockLevel(ctx, branchId, variantId), readIncomingUnits(ctx, branchId, variantId), readReorderPoint(ctx, branchId, variantId),
+  ]);
+  return { variantId, onHand: level?.onHand ?? 0, onOrder, ...(point?.quantity !== undefined ? { reorderPoint: point.quantity } : {}) };
+}
+
+/** What is on hand and on order now, for up to 50 items a buyer is about to order. */
+export async function readItemLevels(ctx: QueryCtx, staff: StaffActor, args: { branchId: Id<'branches'>; variantIds: Id<'productVariants'>[] }) {
+  await purchasingAccess(ctx, staff, args.branchId, 'buyer');
+  if (args.variantIds.length > PURCHASING_MAX_LINES) fail('TOO_MANY_LINES', `Ask for at most ${PURCHASING_MAX_LINES} items at a time.`);
+  return Promise.all(args.variantIds.map(variantId => itemLevel(ctx, args.branchId, variantId)));
+}
+
+/**
+ * A draft for items at or under their reorder point. It is refused when something is already coming for one of them,
+ * so two people ordering at once, or a draft issued while the list was open, don't buy it twice.
+ */
+export function saveLowStockDraft(ctx: MutationCtx, staff: StaffActor, args: Pick<SaveOrderArgs, 'branchId' | 'supplierId' | 'expectedDate' | 'lines' | 'operationKey'>) {
+  return saveOrderDraft(ctx, staff, args, async () => {
+    const waiting = await waitingItems(ctx, args.branchId);
+    for (const { variantId } of args.lines) {
+      const { onHand, onOrder, reorderPoint } = await itemLevel(ctx, args.branchId, variantId);
+      if (waiting.has(variantId) || (reorderPoint !== undefined && onHand + onOrder > reorderPoint)) {
+        fail('ALREADY_ORDERED', 'Some of these were just ordered or requested. Check the list and save again.');
+      }
+    }
+  });
 }
 
 // ---------- Held goods beyond the order ----------

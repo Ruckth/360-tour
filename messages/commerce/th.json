@@ -2445,7 +2445,8 @@
           "bins": "ช่องเก็บ",
           "reorderAt": "สั่งซื้อเมื่อเหลือ {quantity}",
           "orderNow": "สั่งซื้อ",
-          "requestNow": "ขอสินค้า"
+          "requestNow": "ขอสินค้า",
+          "requested": "ขอแล้ว"
         },
         "movements": {
           "title": "คงเหลือ · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "ขออีก {count} รายการ",
           "requestedAll": "ส่งคำขอแล้ว {count} รายการ ไม่เหลือรายการให้ขอที่นี่",
           "orderLow": "{count, plural, other {สั่งซื้อ # รายการที่เหลือน้อย}}",
-          "orderThese": "{count, plural, other {สั่งซื้อ # รายการที่เหลือน้อยเหล่านี้}}"
+          "orderThese": "{count, plural, other {สั่งซื้อ # รายการที่เหลือน้อยเหล่านี้}}",
+          "held": "{count, plural, other {# รายการอยู่ในร่างใบสั่งซื้อหรือขอไว้แล้ว}}"
         },
         "lowOrder": {
           "title": "สั่งซื้อรายการที่เหลือน้อย",
@@ -2586,7 +2588,9 @@
           "close": "ปิด",
           "saving": "กำลังบันทึกร่าง",
           "save": "{count, plural, other {บันทึกร่าง # ฉบับ}}",
-          "failed": "บันทึกร่างไม่สำเร็จ"
+          "failed": "บันทึกร่างไม่สำเร็จ",
+          "requested": "ขอแล้ว",
+          "onOrder": "สั่งซื้อไว้แล้ว"
         }
       },
       "scan": {

@@ -2445,7 +2445,8 @@
           "bins": "Lagerplätze",
           "reorderAt": "Nachbestellen bei {quantity}",
           "orderNow": "Bestellen",
-          "requestNow": "Anfordern"
+          "requestNow": "Anfordern",
+          "requested": "Angefordert"
         },
         "movements": {
           "title": "Auf Lager · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "{count} weitere anfordern",
           "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}",
           "orderLow": "{count, plural, one {# knappen Artikel bestellen} other {# knappe Artikel bestellen}}",
-          "orderThese": "{count, plural, one {Diesen knappen Artikel bestellen} other {Diese # knappen Artikel bestellen}}"
+          "orderThese": "{count, plural, one {Diesen knappen Artikel bestellen} other {Diese # knappen Artikel bestellen}}",
+          "held": "{count, plural, one {# Artikel steht schon in einem Bestellentwurf oder ist angefordert.} other {# Artikel stehen schon in Bestellentwürfen oder sind angefordert.}}"
         },
         "lowOrder": {
           "title": "Knappe Artikel bestellen",
@@ -2586,7 +2588,9 @@
           "close": "Schließen",
           "saving": "Entwürfe werden gespeichert",
           "save": "{count, plural, one {# Entwurf speichern} other {# Entwürfe speichern}}",
-          "failed": "Der Entwurf konnte nicht gespeichert werden."
+          "failed": "Der Entwurf konnte nicht gespeichert werden.",
+          "requested": "Angefordert",
+          "onOrder": "Schon bestellt"
         }
       },
       "scan": {

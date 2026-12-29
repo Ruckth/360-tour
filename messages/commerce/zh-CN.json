@@ -2445,7 +2445,8 @@
           "bins": "库位",
           "reorderAt": "补货点 {quantity}",
           "orderNow": "下单",
-          "requestNow": "申请"
+          "requestNow": "申请",
+          "requested": "已申请"
         },
         "movements": {
           "title": "现有 · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "再申请 {count} 项",
           "requestedAll": "已申请 {count} 项，这里没有可申请的了。",
           "orderLow": "{count, plural, other {订购 # 个低库存品项}}",
-          "orderThese": "{count, plural, other {订购这 # 个低库存品项}}"
+          "orderThese": "{count, plural, other {订购这 # 个低库存品项}}",
+          "held": "{count, plural, other {# 项商品已在订单草稿中或已申请。}}"
         },
         "lowOrder": {
           "title": "订购低库存品项",
@@ -2586,7 +2588,9 @@
           "close": "关闭",
           "saving": "正在保存草稿",
           "save": "{count, plural, other {保存 # 张草稿}}",
-          "failed": "无法保存草稿。"
+          "failed": "无法保存草稿。",
+          "requested": "已申请",
+          "onOrder": "已在订购中"
         }
       },
       "scan": {

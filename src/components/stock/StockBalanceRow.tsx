@@ -24,6 +24,7 @@ export function StockBalanceRow({
   access,
   canTransfer,
   lowView = false,
+  requestedHref,
   onToggleSelect,
   onOpenOpening,
   onOpenCount,
@@ -43,6 +44,8 @@ export function StockBalanceRow({
   canTransfer: boolean;
   /** On Low stock the row shows its reorder point and offers to order; writing off moves into the menu. */
   lowView?: boolean;
+  /** The open request for this item, which takes the place of Order. */
+  requestedHref?: AppHref;
   onToggleSelect: () => void;
   onOpenOpening: () => void;
   onOpenCount: () => void;
@@ -181,7 +184,12 @@ export function StockBalanceRow({
       </td>
       <td className="col-span-full pt-1 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-1.5 @2xl/balances:text-right @2xl/balances:align-middle">
         <div className="flex flex-wrap items-center gap-1.5 @2xl/balances:flex-nowrap @2xl/balances:justify-end">
-          {restock && row.hasBalance ? (
+          {restock === "order" && requestedHref ? (
+            <ButtonLink href={requestedHref} size="sm" variant="outline"
+              className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11">
+              {t("requested")}
+            </ButtonLink>
+          ) : restock && row.hasBalance ? (
             <Button type="button" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
               {...nearby(restock === "order" ? OrderEditorSheet : RequestEditorSheet)} onClick={() => onPurchasingAction(restock)}>
               {t(restock === "order" ? "orderNow" : "requestNow")}

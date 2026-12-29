@@ -1682,24 +1682,41 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
         expect(document.body.textContent).not.toContain("Order 1 low item");
       });
 
-      it("saves one draft for each supplier at the suggested quantity and issues nothing", async () => {
-        await load("view=low-stock", { buyer: true, directOrder: true }, [low("a", 2), low("b", 7), low("c", 1), low("d", 4)]);
+      type Held = { variantId: string; reference: string; orderId?: string; requestId?: string };
+      /** What the Order sheet reads, all from `state` as it is now. */
+      const answerOrdering = (state: { rows: ReturnType<typeof low>[]; suppliers: Record<string, string>; waiting: Held[]; onOrder: Record<string, number> }) => {
         const page = mockConvex.query.getMockImplementation()!;
-        const answers: Record<string, unknown> = {
-          [getFunctionName(api.commerce.purchasingShortcuts.lastPurchases)]: [
-            { variantId: "a", price: null, supplier: { id: "sup_1", name: "Island Supply" } },
-            { variantId: "b", price: null, supplier: { id: "sup_2", name: "Blue Coast" } },
-            { variantId: "c", price: null, supplier: null },
-            { variantId: "d", price: null, supplier: { id: "sup_1", name: "Island Supply" } },
-          ],
-          [getFunctionName(api.commerce.purchasingShortcuts.draftedItems)]: [{ variantId: "d", orderId: "po_old", reference: "PO-OLD" }],
-        };
-        mockConvex.query.mockImplementation((name, args) => answers[name] ?? page(name, args));
-        const save = getMutationSpy(api.commerce.purchasing.saveOrder).mockReset();
+        mockConvex.query.mockImplementation((name, args) => {
+          if (name === getFunctionName(api.commerce.purchasingShortcuts.lastPurchases)) {
+            return state.rows.map(({ variantId }) => ({
+              variantId, price: null,
+              supplier: state.suppliers[variantId] ? { id: state.suppliers[variantId], name: state.suppliers[variantId] } : null,
+            }));
+          }
+          if (name === getFunctionName(api.commerce.purchasingShortcuts.waitingItems)) return state.waiting;
+          if (name === getFunctionName(api.commerce.purchasingShortcuts.itemLevels)) {
+            return (args as { variantIds: string[] }).variantIds.map((variantId) => ({
+              variantId, onHand: state.rows.find((row) => row.variantId === variantId)!.onHand, onOrder: state.onOrder[variantId] ?? 0, reorderPoint: 10,
+            }));
+          }
+          return page(name, args);
+        });
+        return () => act(async () => root.render(wrap(createElement(StockBalancesView))));
+      };
+
+      it("saves one draft for each supplier at the suggested quantity and issues nothing", async () => {
+        const rows = [low("a", 2), low("b", 7), low("c", 1), low("d", 4)];
+        await load("view=low-stock", { buyer: true, directOrder: true }, rows);
+        answerOrdering({
+          rows, suppliers: { a: "sup_1", b: "sup_2", d: "sup_1" },
+          waiting: [{ variantId: "d", orderId: "po_old", reference: "PO-OLD" }], onOrder: {},
+        });
+        const save = getMutationSpy(api.commerce.purchasingShortcuts.saveLowStockOrder).mockReset();
         save.mockResolvedValueOnce({ id: "po_1", reference: "PO-1" }).mockResolvedValueOnce({ id: "po_2", reference: "PO-2" });
         const issue = getMutationSpy(api.commerce.purchasing.issuePurchaseOrder).mockReset();
 
-        await press("Order 4 low items");
+        await act(async () => root.render(wrap(createElement(StockBalancesView))));
+        await press("Order 3 low items");
         expect(dialog()).toContain("1 item with no supplier on record");
         expect(dialog()).toContain("Already on a draft order");
         expect(dialog()).toContain("PO-OLD");
@@ -1711,6 +1728,54 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
         ]);
         expect(issue).not.toHaveBeenCalled();
         expect(dialog()).toContain("Saved 2 drafts. Nothing has been sent.");
+      });
+
+      it("never offers again what it saved, and drops what a colleague's order now covers", async () => {
+        const rows = [low("a", 2), low("b", 7), low("c", 1)];
+        await load("view=low-stock", { buyer: true, directOrder: true }, rows);
+        const state = { rows, suppliers: { a: "sup_1", b: "sup_1" } as Record<string, string>, waiting: [] as Held[], onOrder: {} as Record<string, number> };
+        const rerender = answerOrdering(state);
+        const save = getMutationSpy(api.commerce.purchasingShortcuts.saveLowStockOrder).mockReset().mockResolvedValue({ id: "po_1", reference: "PO-1" });
+        await rerender();
+        await press("Order 3 low items");
+        await press("Save 1 draft");
+        expect(save).toHaveBeenCalledTimes(1);
+
+        // The draft is issued: it is no longer a draft, and its items are on order.
+        state.onOrder = { a: 9, b: 4 };
+        await rerender();
+        expect(dialog()).not.toContain("Low a");
+        expect(buttons().some((b) => /^Save \d/.test(b.textContent ?? ""))).toBe(false);
+
+        // Part of what is needed is on the way: only the rest is suggested. All of it on the way: nothing to save.
+        state.suppliers = { ...state.suppliers, c: "sup_2" };
+        state.onOrder = { ...state.onOrder, c: 4 };
+        await rerender();
+        expect(dialog()).toContain("Low c · 120 mL6");
+        state.onOrder = { ...state.onOrder, c: 12 };
+        await rerender();
+        expect(dialog()).toContain("Already on orderLow c");
+        expect(buttons().some((b) => /^Save \d/.test(b.textContent ?? ""))).toBe(false);
+      });
+
+      it("counts only what it will order, and says Requested where a request is open", async () => {
+        const rows = [low("a", 2), low("b", 3), low("c", 4)];
+        await load("view=low-stock", { buyer: true, directOrder: true }, rows);
+        const rerender = answerOrdering({
+          rows, suppliers: { a: "sup_1" }, onOrder: {},
+          waiting: [{ variantId: "b", requestId: "req_1", reference: "PR-1" }, { variantId: "c", orderId: "po_1", reference: "PO-1" }],
+        });
+        await rerender();
+        expect(document.body.textContent).toContain("2 items are already on a draft order or requested.");
+        const rowOf = (name: string) => [...document.querySelectorAll("tbody tr")].find((row) => row.textContent?.includes(name))!;
+        expect([...rowOf("Low b").querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Order");
+        expect([...rowOf("Low b").querySelectorAll("a")].find((a) => a.textContent === "Requested")?.getAttribute("href"))
+          .toContain("/admin/stock/purchasing/requests/req_1");
+        await press("Order 1 low item");
+        expect(dialog()).toContain("Low a · 120 mL9");
+        expect(dialog()).toContain("RequestedLow b");
+        expect(dialog()).toContain("PR-1");
+        expect(dialog()).toContain("Already on a draft order");
       });
     });
 

@@ -2445,7 +2445,8 @@
           "bins": "Emplacements",
           "reorderAt": "Recommander à {quantity}",
           "orderNow": "Commander",
-          "requestNow": "Demander"
+          "requestNow": "Demander",
+          "requested": "Demandé"
         },
         "movements": {
           "title": "En stock · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "Demander {count} de plus",
           "requestedAll": "{count, plural, one {# article demandé. Il ne reste rien à demander ici.} other {# articles demandés. Il ne reste rien à demander ici.}}",
           "orderLow": "{count, plural, one {Commander # article bas} other {Commander # articles bas}}",
-          "orderThese": "{count, plural, one {Commander cet article bas} other {Commander ces # articles bas}}"
+          "orderThese": "{count, plural, one {Commander cet article bas} other {Commander ces # articles bas}}",
+          "held": "{count, plural, one {# article est déjà dans un brouillon de commande ou demandé.} other {# articles sont déjà dans un brouillon de commande ou demandés.}}"
         },
         "lowOrder": {
           "title": "Commander les articles bas",
@@ -2586,7 +2588,9 @@
           "close": "Fermer",
           "saving": "Enregistrement des brouillons",
           "save": "{count, plural, one {Enregistrer # brouillon} other {Enregistrer # brouillons}}",
-          "failed": "Le brouillon n’a pas pu être enregistré."
+          "failed": "Le brouillon n’a pas pu être enregistré.",
+          "requested": "Demandé",
+          "onOrder": "Déjà commandé"
         }
       },
       "scan": {

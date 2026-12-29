@@ -18,26 +18,29 @@ import type { BalanceRow } from "./StockBalanceRow";
 import { createOperationKey, parseStockError } from "./stock-format";
 import { SupplierPickerField } from "./SupplierPicker";
 
-type Saved = { orderId: Id<"purchaseOrders">; reference: string; supplier: string; lines: number };
+type Saved = { orderId: Id<"purchaseOrders">; reference: string; supplier: string; variantIds: Id<"productVariants">[] };
 
 /**
  * The low items, one draft order for each supplier they were last bought from, at the suggested quantities. Saving
- * writes drafts only: each is opened, priced and issued on its own, so nothing is sent from here. Items already on a
- * draft are left out, and items with no supplier on record wait for the buyer to choose one.
+ * writes drafts only: each is opened, priced and issued on its own, so nothing is sent from here. What is on hand and on
+ * order is read live. Items on a draft or a request, items on order and items this list has saved are left out, and
+ * items with no supplier on record wait for the buyer to choose one.
  */
 export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, onClose }: {
   branchId: Id<"branches">;
-  /** The low items as they were when the sheet opened, at most 50. */
+  /** The low items listed when the sheet opened, at most 50. */
   items: BalanceRow[];
   canAddSupplier: boolean;
   returnTo: string;
   onClose: () => void;
 }) {
   const t = useTranslations("Commerce.stock.balances.lowOrder");
-  const saveOrder = useMutation(api.commerce.purchasing.saveOrder);
+  const saveOrder = useMutation(api.commerce.purchasingShortcuts.saveLowStockOrder);
   const [rows] = useState(items);
-  const last = useQuery(api.commerce.purchasingShortcuts.lastPurchases, { branchId, variantIds: rows.map((row) => row.variantId) });
-  const drafted = useQuery(api.commerce.purchasingShortcuts.draftedItems, { branchId });
+  const variantIds = rows.map((row) => row.variantId);
+  const last = useQuery(api.commerce.purchasingShortcuts.lastPurchases, { branchId, variantIds });
+  const waiting = useQuery(api.commerce.purchasingShortcuts.waitingItems, { branchId });
+  const levels = useQuery(api.commerce.purchasingShortcuts.itemLevels, { branchId, variantIds });
   const [chosen, setChosen] = useState<OrderSupplier | null>(null);
   const [saved, setSaved] = useState<Saved[]>([]);
   const [busy, setBusy] = useState(false);
@@ -45,9 +48,18 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
   // One key per draft's contents: a retry after a lost answer saves it once.
   const keys = useRef(new Map<string, string>());
 
-  const loading = last === undefined || drafted === undefined;
-  const draftOf = new Map((drafted ?? []).map((row) => [row.variantId, row]));
-  const open = loading ? [] : rows.filter((row) => !draftOf.has(row.variantId));
+  const loading = last === undefined || waiting === undefined || levels === undefined;
+  const waitingFor = new Map((waiting ?? []).map((row) => [row.variantId, row]));
+  const levelOf = new Map((levels ?? []).map((row) => [row.variantId, row]));
+  const mine = new Set(saved.flatMap((order) => order.variantIds));
+  const rest = loading ? [] : rows.filter((row) => !mine.has(row.variantId)).map((row): BalanceRow => ({ ...row, ...levelOf.get(row.variantId) }));
+  const drafted = rest.filter((row) => waitingFor.get(row.variantId)?.orderId);
+  const requested = rest.filter((row) => waitingFor.get(row.variantId)?.requestId);
+  const unheld = rest.filter((row) => !waitingFor.has(row.variantId));
+  const covered = (row: BalanceRow) => row.reorderPoint !== undefined && row.onHand + row.onOrder > row.reorderPoint;
+  const open = unheld.filter((row) => !covered(row));
+  // Covered by stock that has arrived, an item is simply not low any more.
+  const ordered = unheld.filter((row) => covered(row) && row.onOrder > 0);
   const supplierOf = new Map((last ?? []).map((row) => [row.variantId, lastSupplier([row]).supplier]));
   const unknown = open.filter((row) => !supplierOf.get(row.variantId));
   const groups = new Map<Id<"suppliers">, { supplier: OrderSupplier; rows: BalanceRow[] }>();
@@ -66,7 +78,7 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
   };
   const name = (row: BalanceRow) => `${row.productName} · ${row.label}`;
   const orderHref = (orderId: Id<"purchaseOrders">) => `/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(returnTo)}` as const;
-  const alreadyDrafted = rows.filter((row) => draftOf.has(row.variantId) && !saved.some((order) => order.orderId === draftOf.get(row.variantId)!.orderId));
+  const requestHref = (requestId: Id<"purchaseRequests">) => `/admin/stock/purchasing/requests/${requestId}?returnTo=${encodeURIComponent(returnTo)}` as const;
 
   async function save() {
     setBusy(true);
@@ -85,7 +97,10 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
         const operationKey = keys.current.get(text) ?? createOperationKey("po-low");
         keys.current.set(text, operationKey);
         const result = await saveOrder({ ...payload, operationKey });
-        const order = { orderId: result.id as Id<"purchaseOrders">, reference: result.reference ?? "", supplier: supplier.name, lines: lines.length };
+        const order = {
+          orderId: result.id as Id<"purchaseOrders">, reference: result.reference ?? "", supplier: supplier.name,
+          variantIds: lines.map((row) => row.variantId),
+        };
         setSaved((current) => [...current.filter((row) => row.orderId !== order.orderId), order]);
       }
     } catch (cause) {
@@ -102,6 +117,26 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
     </li>
   );
 
+  /** Items something else is already getting, each with a link to it. */
+  const held = (title: "alreadyDrafted" | "requested", list: BalanceRow[]) => list.length ? (
+    <section className="grid gap-1">
+      <h3 className="font-medium">{t(title)}</h3>
+      <ul className="grid">
+        {list.map((row) => {
+          const { orderId, requestId, reference } = waitingFor.get(row.variantId)!;
+          return (
+            <li key={row.variantId} className="flex items-center justify-between gap-3">
+              <span className="min-w-0 wrap-anywhere">{name(row)}</span>
+              <Link href={orderId ? orderHref(orderId) : requestHref(requestId!)} className="inline-flex min-h-11 shrink-0 items-center underline underline-offset-4">
+                {reference}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  ) : null;
+
   return (
     <EditorSheet
       open
@@ -116,7 +151,7 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
               {saved.map((order) => (
                 <li key={order.orderId}>
                   <Link href={orderHref(order.orderId)} className="inline-flex min-h-11 items-center underline underline-offset-4">
-                    {t("savedOrder", { reference: order.reference, supplier: order.supplier, count: order.lines })}
+                    {t("savedOrder", { reference: order.reference, supplier: order.supplier, count: order.variantIds.length })}
                   </Link>
                 </li>
               ))}
@@ -139,19 +174,12 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
                 {chosen ? null : <p className="text-muted-foreground">{t("leftOut")}</p>}
               </section>
             ) : null}
-            {alreadyDrafted.length ? (
+            {held("alreadyDrafted", drafted)}
+            {held("requested", requested)}
+            {ordered.length ? (
               <section className="grid gap-1">
-                <h3 className="font-medium">{t("alreadyDrafted")}</h3>
-                <ul className="grid">
-                  {alreadyDrafted.map((row) => (
-                    <li key={row.variantId} className="flex items-center justify-between gap-3">
-                      <span className="min-w-0 wrap-anywhere">{name(row)}</span>
-                      <Link href={orderHref(draftOf.get(row.variantId)!.orderId)} className="inline-flex min-h-11 shrink-0 items-center underline underline-offset-4">
-                        {draftOf.get(row.variantId)!.reference}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                <h3 className="font-medium">{t("onOrder")}</h3>
+                <ul className="grid gap-1">{ordered.map((row) => <li key={row.variantId} className="wrap-anywhere">{name(row)}</li>)}</ul>
               </section>
             ) : null}
           </>

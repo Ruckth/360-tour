@@ -2445,7 +2445,8 @@
           "bins": "保管場所",
           "reorderAt": "発注点 {quantity}",
           "orderNow": "発注",
-          "requestNow": "依頼"
+          "requestNow": "依頼",
+          "requested": "依頼済み"
         },
         "movements": {
           "title": "在庫 · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "残り{count}件を依頼",
           "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。",
           "orderLow": "{count, plural, other {在庫の少ない#件を発注}}",
-          "orderThese": "{count, plural, other {表示中の少ない#件を発注}}"
+          "orderThese": "{count, plural, other {表示中の少ない#件を発注}}",
+          "held": "{count, plural, other {#件の品目はすでに下書き注文にあるか、依頼済みです。}}"
         },
         "lowOrder": {
           "title": "少ない品目を発注",
@@ -2586,7 +2588,9 @@
           "close": "閉じる",
           "saving": "下書きを保存中",
           "save": "{count, plural, other {下書きを#件保存}}",
-          "failed": "下書きを保存できませんでした。"
+          "failed": "下書きを保存できませんでした。",
+          "requested": "依頼済み",
+          "onOrder": "注文済み"
         }
       },
       "scan": {

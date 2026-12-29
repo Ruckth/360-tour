@@ -2445,7 +2445,8 @@
           "bins": "Ubicaciones",
           "reorderAt": "Reponer en {quantity}",
           "orderNow": "Pedir",
-          "requestNow": "Solicitar"
+          "requestNow": "Solicitar",
+          "requested": "Solicitado"
         },
         "movements": {
           "title": "Disponible · {quantity}",
@@ -2572,7 +2573,8 @@
           "requestNext": "Solicitar {count} más",
           "requestedAll": "{count, plural, one {# artículo solicitado. No queda nada que solicitar aquí.} other {# artículos solicitados. No queda nada que solicitar aquí.}}",
           "orderLow": "{count, plural, one {Pedir # artículo bajo} other {Pedir # artículos bajos}}",
-          "orderThese": "{count, plural, one {Pedir este artículo bajo} other {Pedir estos # artículos bajos}}"
+          "orderThese": "{count, plural, one {Pedir este artículo bajo} other {Pedir estos # artículos bajos}}",
+          "held": "{count, plural, one {# artículo ya está en un borrador de pedido o solicitado.} other {# artículos ya están en un borrador de pedido o solicitados.}}"
         },
         "lowOrder": {
           "title": "Pedir artículos bajos",
@@ -2586,7 +2588,9 @@
           "close": "Cerrar",
           "saving": "Guardando borradores",
           "save": "{count, plural, one {Guardar # borrador} other {Guardar # borradores}}",
-          "failed": "No se pudo guardar el borrador."
+          "failed": "No se pudo guardar el borrador.",
+          "requested": "Solicitado",
+          "onOrder": "Ya pedido"
         }
       },
       "scan": {
