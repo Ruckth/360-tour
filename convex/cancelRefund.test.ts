@@ -178,6 +178,40 @@ describe('a guest who never came', () => {
   });
 });
 
+describe('a check-in or check-out tapped on the wrong stay', () => {
+  const record = api.bookings.commands.updateBooking.recordStayStatus, cancelStay = api.bookings.commands.cancelStay.cancelStay;
+
+  it.each(['checked_in', 'checked_out'] as const)('is taken back with a reason, and the stay can be cancelled again (%s)', async stayStatus => {
+    const s = await setup();
+    const bookingId = await s.stay({ stayStatus }, [TODAY, '2026-11-12']);
+    await expect(s.owner.mutation(cancelStay, { bookingId, expectedRevision: await s.revision(bookingId) })).rejects.toThrow();
+    const args = { bookingId, expectedRevision: await s.revision(bookingId), status: 'not_checked_in' as const };
+    await expect(s.owner.mutation(record, args)).rejects.toThrow('reason');
+    await s.owner.mutation(record, { ...args, reason: 'Tapped on the wrong stay' });
+    // The answer was lost and the button pressed again.
+    await s.owner.mutation(record, { ...args, reason: 'Tapped on the wrong stay' });
+    const after = await s.get(bookingId);
+    expect([after.stayStatus, after.revision]).toEqual([undefined, args.expectedRevision + 1]);
+    const { page } = await s.owner.query(api.bookings.admin.bookingHistory, { bookingId, paginationOpts: { numItems: 5, cursor: null } });
+    expect(page.filter(row => row.kind === 'stay_status_changed')).toMatchObject([{ actor: 'owner@example.com', reason: 'Tapped on the wrong stay', before: { stayStatus }, after: { stayStatus: null } }]);
+    await expect(s.owner.mutation(record, { ...args, expectedRevision: after.revision!, reason: 'Again' })).rejects.toThrow('not checked in');
+    await s.owner.mutation(cancelStay, { bookingId, expectedRevision: after.revision! });
+    expect((await s.get(bookingId)).status).toBe('cancelled');
+  });
+
+  it('can be a no-show the morning after, and a check-out by mistake goes back to checked in', async () => {
+    const s = await setup();
+    const bookingId = await s.stay({ stayStatus: 'checked_in' });
+    await expect(s.owner.mutation(cancelStay, { bookingId, expectedRevision: await s.revision(bookingId), noShow: true })).rejects.toThrow();
+    await s.owner.mutation(record, { bookingId, expectedRevision: await s.revision(bookingId), status: 'not_checked_in', reason: 'Tapped on the wrong stay' });
+    await s.owner.mutation(cancelStay, { bookingId, expectedRevision: await s.revision(bookingId), noShow: true });
+    expect(await s.get(bookingId)).toMatchObject({ status: 'cancelled', noShow: true });
+    const left = await s.stay({ stayStatus: 'checked_out' });
+    await s.owner.mutation(record, { bookingId: left, expectedRevision: await s.revision(left), status: 'checked_in', reason: 'Tapped on the wrong stay' });
+    expect((await s.get(left)).stayStatus).toBe('checked_in');
+  });
+});
+
 describe('a guest expected later than booked', () => {
   const stillComing = api.bookings.commands.updateBooking.stillComing;
   it('is off the did-not-arrive list for the day, in the history, and can still be a no-show', async () => {

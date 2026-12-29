@@ -27,6 +27,7 @@ const KIND_LABELS: Record<string, string> = {
   order_payment_amended: "Checkout receipt corrected",
   order_voided: "Checkout order voided, payment kept",
   refund_recorded: "Refund recorded",
+  stay_status_changed: "Check-in or check-out",
   still_coming: "Still coming",
   cancelled: "Cancelled",
   reopened: "Reopened",
@@ -38,7 +39,7 @@ const KIND_LABELS: Record<string, string> = {
 const FIELD_LABELS: Record<string, string> = {
   propertyId: "Villa", checkIn: "Check-in", checkOut: "Check-out", guests: "Guests", nights: "Nights",
   guestName: "Guest name", guestPhone: "Phone", guestEmail: "Email", subtotal: "Villa rate", discountAmount: "Direct discount",
-  total: "Total", currency: "Currency", priceOverride: "Custom price", status: "Status", paymentStatus: "Payment",
+  total: "Total", currency: "Currency", priceOverride: "Custom price", status: "Status", stayStatus: "Guest", paymentStatus: "Payment",
   paymentMethod: "First payment by", amountPaid: "Received (gross)", amountRefunded: "Refunded", paidAt: "Paid on",
   refundedAt: "Refunded on", adminNotes: "Notes", cancelledAt: "Cancelled on", cancelledBy: "Cancelled by",
   cancelReason: "Cancellation reason", confirmationCode: "Reference", guestEmailsOff: "Guest emails off",
@@ -56,6 +57,7 @@ const hotelLabels: Record<string, string> = STATUS_LABELS.hotelBooking;
 const paymentLabels: Record<string, string> = STATUS_LABELS.payment;
 
 function show(field: string, value: unknown, currency: string, villaName: (id: string) => string): string {
+  if (field === "stayStatus") return value === "checked_in" ? "Checked in" : value === "checked_out" ? "Checked out" : "Not checked in";
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") {

@@ -51,12 +51,13 @@ export const recordStayStatus = adminMutation({
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),
-		status: v.union(v.literal('checked_in'), v.literal('checked_out')),
+		/** `not_checked_in`: a check-in or check-out tapped by mistake is taken back. */
+		status: v.union(v.literal('checked_in'), v.literal('checked_out'), v.literal('not_checked_in')),
 		reason: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
-		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadBooking(ctx, args.bookingId), { stayStatus: args.status });
+		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadBooking(ctx, args.bookingId), { stayStatus: args.status === 'not_checked_in' ? undefined : args.status });
 		const { tokenIdentifier } = (await ctx.auth.getUserIdentity())!;
 		await recordStayStatusChange(ctx, args, { tokenIdentifier, email: ctx.admin.email });
 	}

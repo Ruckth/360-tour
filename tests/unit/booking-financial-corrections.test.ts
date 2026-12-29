@@ -1037,6 +1037,17 @@ describe("a stay that changes or leaves", () => {
   };
   const totalBox = () => document.querySelector('[data-testid="edit-booking-fields"]')?.textContent ?? "";
 
+  it("takes a check-in tapped by mistake back, with a reason", async () => {
+    await open(staying);
+    await click(button("Not checked in after all"));
+    expect(mutations.recordStayStatus).not.toHaveBeenCalled();
+    await click(button("Tapped on the wrong stay"));
+    await click(button("Take the check-in back"));
+    expect(mutations.recordStayStatus).toHaveBeenCalledExactlyOnceWith({ bookingId: "b1", expectedRevision: 7, status: "not_checked_in", reason: "Tapped on the wrong stay" });
+    await open({ ...staying, stayStatus: undefined } as BookingDetail);
+    expect(document.body.textContent).not.toContain("Not checked in after all");
+  });
+
   it("records an on-time, paid check-out in one press, and asks why only when the server would", async () => {
     await open(staying);
     expect(document.body.textContent).not.toContain("Reason for early");
