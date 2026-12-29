@@ -4,7 +4,7 @@ import { Resend } from 'resend';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { adminAction, adminMutation, adminQuery, canAccessResortDesk, internalMutation } from '../auth/model';
+import { adminAction, adminMutation, adminQuery, canAccessResortDesk, customerQuery, internalMutation } from '../auth/model';
 import { readEnv } from '../lib/env';
 import { enforceRateLimit } from '../messaging/model';
 import { reachReader } from '../pos/model';
@@ -15,10 +15,12 @@ import { messageLanguage } from '../shared/guestProfileOptions';
 import { fromResortClock } from '../shared/notifications/clock';
 import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
+import { requireCustomerSubject } from '../visits/model';
 import { DAY_MS, resortTodayIso } from '../shared/time';
 import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, stillRight, STUCK, subjectJobs } from './model';
 import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
+import { heardValidator, stayHears, visitHears } from './private/forChange';
 import { safely } from './private/safely';
 import { previewContent, sampleEmail } from './private/sample';
 import { settingsRow } from './private/settingsRow';
@@ -247,6 +249,40 @@ export const decideHeld = adminMutation({
 const anyMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
 
 /** One message as it would read, in one language, with an invented guest: no guest's data. */
+/** Before staff save a change to a stay: who would hear of it (private/forChange). */
+export const beforeStayChange = adminQuery({
+	args: { bookingId: v.id('bookings'), message: v.union(v.literal('confirmed'), v.literal('changed'), v.literal('cancelled')), email: v.optional(v.string()), phone: v.optional(v.string()) },
+	returns: heardValidator,
+	handler: async (ctx, { bookingId, message, ...contact }) => {
+		const stay = await ctx.db.get(bookingId);
+		return stay ? await stayHears(ctx, stay, message, contact) : null;
+	},
+});
+
+/** `start`: the time it would be moved to; null: cancelled. */
+const visitChange = { appointmentId: v.id('appointments'), start: v.union(v.number(), v.null()) };
+
+export const beforeVisitChange = adminQuery({
+	args: visitChange,
+	returns: heardValidator,
+	handler: async (ctx, { appointmentId, start }) => {
+		const appointment = await ctx.db.get(appointmentId);
+		return appointment ? await visitHears(ctx, appointment, start) : null;
+	},
+});
+
+/** The same on the customer page, for someone who may book there. */
+export const beforeCustomerVisitChange = customerQuery({
+	permission: 'book',
+	args: { customerId: v.id('customers'), ...visitChange },
+	returns: heardValidator,
+	handler: async (ctx, { customerId, appointmentId, start }) => {
+		const { customerIds } = await requireCustomerSubject(ctx, 'book', customerId);
+		const appointment = await ctx.db.get(appointmentId);
+		return appointment?.attendeeId && customerIds.includes(appointment.attendeeId) ? await visitHears(ctx, appointment, start) : null;
+	},
+});
+
 export const preview = adminQuery({
 	args: { message: anyMessage, locale: messageLanguage },
 	handler: async (ctx, { message, locale }) => await previewContent(ctx, message as StayMessage | AppointmentMessage, locale),

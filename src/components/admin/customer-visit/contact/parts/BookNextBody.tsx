@@ -7,6 +7,7 @@ import { useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { useForToday } from "@/components/admin/customers/use-for-today";
+import { CustomerVisitNews } from "@/components/admin/guest-news";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { Input } from "@/components/ui/input";
@@ -35,6 +36,9 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
   const [answers, setAnswers] = useState<IntakeAnswers>({});
   const [moving, setMoving] = useState<Coming | null>(null);
   const [cancelling, setCancelling] = useState<Coming | null>(null);
+  // Whether the move or cancellation being made is said to the guest.
+  const [tell, setTell] = useState(true);
+  const untold = tell ? {} : { tellGuest: false };
   const [done, setDone] = useState<Done | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -88,7 +92,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
   const paidNote = " Money already paid stays on the bill: handle it in the Money tab.";
   const take = (start: number, person: { id: Id<"staff">; name: string }) => run(async () => {
     if (moving) {
-      await move({ customerId, appointmentId: moving.appointmentId, expectedAppointmentRevision: moving.revision, start, staffId: person.id });
+      await move({ customerId, appointmentId: moving.appointmentId, expectedAppointmentRevision: moving.revision, start, staffId: person.id, ...untold });
       return { text: `Moved to ${when(start)} with ${person.name}.${moving.paid ? paidNote : ""}` };
     }
     const intake = known.intake && known.intake.fields.length ? { intakeRevision: known.intake.revision, intakeAnswers: answers } : {};
@@ -96,7 +100,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
     return { text: `Booked ${when(start)} with ${person.name}.`, undo: { appointmentId: result.appointmentId, revision: result.revision } };
   });
   const drop = (appointment: { appointmentId: Id<"appointments">; revision: number }, reason: string, text: string) => run(async () => {
-    await cancel({ customerId, appointmentId: appointment.appointmentId, expectedAppointmentRevision: appointment.revision, reason });
+    await cancel({ customerId, appointmentId: appointment.appointmentId, expectedAppointmentRevision: appointment.revision, reason, ...untold });
     return { text };
   });
 
@@ -120,6 +124,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
                 {cancelling?.appointmentId === item.appointmentId ? (
                   <div className="grid gap-2">
                     <p>Cancel this booking?{item.paid ? paidNote : ""}</p>
+                    <CustomerVisitNews customerId={customerId} appointmentId={item.appointmentId} start={null} tell={tell} onTell={setTell} />
                     <div className="flex flex-wrap gap-2">
                       <Button variant="destructive" className="min-h-11" disabled={busy} onClick={() => void drop(item, "Cancelled at the customer’s request", `Cancelled.${item.paid ? paidNote : ""}`)}>Yes, cancel it</Button>
                       <Button variant="ghost" className="min-h-11" onClick={() => setCancelling(null)}>Keep it</Button>
@@ -128,10 +133,10 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" className="min-h-11" aria-pressed={moving?.appointmentId === item.appointmentId}
-                      onClick={() => { setDone(null); setError(""); setMoving(moving?.appointmentId === item.appointmentId ? null : item); }}>
+                      onClick={() => { setDone(null); setError(""); setTell(true); setMoving(moving?.appointmentId === item.appointmentId ? null : item); }}>
                       {moving?.appointmentId === item.appointmentId ? "Keep the time" : "Move"}
                     </Button>
-                    <Button variant="ghost" className="min-h-11" onClick={() => { setDone(null); setMoving(null); setCancelling(item); }}>Cancel booking</Button>
+                    <Button variant="ghost" className="min-h-11" onClick={() => { setDone(null); setTell(true); setMoving(null); setCancelling(item); }}>Cancel booking</Button>
                   </div>
                 )}
               </li>
@@ -143,6 +148,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
       {!known.services.length ? <p className="text-sm">No service can be booked.</p> : (
         <section aria-label={moving ? "Choose a new time" : "New booking"} className="grid min-w-0 gap-3">
           <h3 className="text-sm font-semibold">{moving ? `Choose a new time for ${moving.what}` : "New booking"}</h3>
+          {moving ? <CustomerVisitNews customerId={customerId} appointmentId={moving.appointmentId} start={moving.start + 3_600_000} tell={tell} onTell={setTell} /> : null}
           {moving ? null : (
             <div className="grid gap-2">
               <div className="grid gap-1 text-sm">Service

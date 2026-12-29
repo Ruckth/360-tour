@@ -838,8 +838,9 @@ export function EditBookingDialog({
             ) : null}
           </div>
 
-          {guestFacing && (guestEmail.trim() || booking.contactHidden) ? (
-            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="this change" />
+          {guestFacing ? (
+            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="this change" none={null}
+              news={{ bookingId: booking._id, message: "changed", ...(booking.contactHidden ? {} : { email: guestEmail, phone: guestPhone }) }} />
           ) : null}
 
           {customProblem ? <p className={cn("text-sm text-destructive")}>{customProblem}</p> : null}

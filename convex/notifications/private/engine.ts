@@ -143,7 +143,7 @@ async function contactTime(ctx: QueryCtx, job: Job, now: number): Promise<number
 const isEvent = (message: Job['message']): message is StayEvent => message === 'confirmed' || message === 'changed' || message === 'cancelled';
 
 /** The app and this person's address on it, or a code for why it can't be used. */
-async function openApp(ctx: QueryCtx, app: App, job: Job, person: Person) {
+export async function openApp(ctx: QueryCtx, app: App, job: Job, person: Person) {
 	const adapter = ADAPTERS[app];
 	// A WhatsApp yes is a guest's: staff have none.
 	if (!adapter || (job.audience === 'staff' && app === 'whatsapp')) return { code: 'not_set_up' };

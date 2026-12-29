@@ -515,7 +515,7 @@ export async function noteKnown(ctx: MutationCtx, jobId: Id<'notificationJobs'>,
  * Has an appointment looked at, `wait` from now, if there is something to tell. One look waits for each at most:
  * another event before it goes only starts its wait again.
  */
-async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appointment: Appointment, now: number, wait: number, knew?: Told) {
+async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appointment: Appointment, now: number, wait: number, knew?: Told, quiet = false) {
 	const jobs = await subjectJobs(ctx, 'appointment', appointment._id), { news, refusal, sending } = await newsOf(ctx, appointment, now, { knew }), own = { id: appointment._id, who: guestMarks(appointment) };
 	// While a message is on its way nothing is settled: whatever comes of it, the look decides afterwards.
 	const what = news && news.start > now && (!refusal || sending) ? { message: news.message, version: String(news.start), last: news.start } : null;
@@ -524,7 +524,7 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 	const waiting = jobs.find((job) => isLook(job) && job.state !== 'held');
 	if (waiting) {
 		// Kept on the message that waits, which then has nothing left to say.
-		if (knew && !knew.on) await ctx.db.patch(waiting._id, { told: [...(waiting.told ?? []), knew] });
+		if (knew && (quiet || !knew.on)) await ctx.db.patch(waiting._id, { told: [...(waiting.told ?? []), knew] });
 		if (!wait) return;
 		const due = Math.min(now + wait, waiting.createdAt + GATHER_MAX_MS, soonest);
 		await ctx.db.patch(waiting._id, { ...what, due, nextAt: Math.min(due, waiting.nextAt) });
@@ -570,13 +570,27 @@ export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'app
 	if (!row?.on) return false;
 	const appointment = await ctx.db.get(appointmentId), now = Date.now();
 	if (!appointment) return true;
-	if (quiet && before && appointment.status === 'cancelled') {
-		await lookAt(ctx, row, appointment, now, GATHER_MS, { id: appointmentId, on: false, at: before.start, who: guestMarks(appointment), told: now });
+	const off = appointment.status === 'cancelled';
+	// Staff said not to tell: the guest counts as knowing. A move only when they know the time it had until now,
+	// else they would never hear of it.
+	if (quiet && before && (off || await knowsItsTime(ctx, row, before, now))) {
+		await lookAt(ctx, row, appointment, now, GATHER_MS, { id: appointmentId, on: !off, at: off ? before.start : appointment.start, who: guestMarks(appointment), told: now }, true);
 		return true;
 	}
-	// Booked before sending was on: the first change finds a guest who knows the start it had until now.
-	const first = before && isBooked(before) && !(await subjectJobs(ctx, 'appointment', appointmentId)).some((job) => isAppointmentNews(job.message) && job.createdAt >= row.since)
-		&& (await newsOf(ctx, before, now)).heard === null;
-	await lookAt(ctx, row, appointment, now, GATHER_MS, first ? { id: appointmentId, on: true, at: before.start, who: guestMarks(before), told: now } : undefined);
+	await lookAt(ctx, row, appointment, now, GATHER_MS, before && await knownFromBooking(ctx, row, before, now));
 	return true;
+}
+
+/** Booked before sending was on: the first change finds a guest who knows, from booking it, the start it had until now. */
+export async function knownFromBooking(ctx: Read, row: Doc<'notificationSettings'>, before: Appointment, now: number): Promise<Told | undefined> {
+	const told = !isBooked(before) || (await subjectJobs(ctx, 'appointment', before._id)).some((job) => isAppointmentNews(job.message) && job.createdAt >= row.since)
+		|| (await newsOf(ctx, before, now)).heard !== null;
+	return told ? undefined : { id: before._id, on: true, at: before.start, who: guestMarks(before), told: now };
+}
+
+/** Whether the guest has heard of this appointment as it is: nothing about it is still on its way to them. */
+export async function knowsItsTime(ctx: Read, row: Doc<'notificationSettings'>, appointment: Appointment, now: number): Promise<boolean> {
+	if (await knownFromBooking(ctx, row, appointment, now)) return true;
+	const { heard } = await newsOf(ctx, appointment, now);
+	return heard?.on === true && heard.start === appointment.start;
 }

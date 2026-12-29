@@ -803,7 +803,7 @@ export function MoveBookingDialog({
               ) : null}
               </>}
             </div>
-            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="the new dates" />
+            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="the new dates" news={{ bookingId: booking._id, message: "changed" }} />
           </div>
         )}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

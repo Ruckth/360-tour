@@ -15,6 +15,7 @@ import { appointmentGuestLabel } from "@/lib/staff-bookings";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { PaidBar } from "./PaidBar";
+import { VisitNews } from "./guest-news";
 import { RefundRows, useRefundRows } from "./RefundRows";
 import { useStaffAccess } from "./staff-access";
 import { visitRefundSources } from "./visit-refund";
@@ -42,6 +43,7 @@ export function CancelAppointmentDialog({
   const [key] = useState(() => newAttemptKey("cancel-visit"));
   const [reason, setReason] = useState("");
   const [choice, setChoice] = useState<"keep" | "back">("keep");
+  const [tell, setTell] = useState(true);
   const [attempt, setAttempt] = useState<Parameters<typeof cancel>[0] | null>(null);
   const [returning, setReturning] = useState<Id<"orders"> | null>(null);
   const data = useQuery(api.services.admin.getAppointmentFinancials, { appointmentId: original._id });
@@ -66,14 +68,15 @@ export function CancelAppointmentDialog({
       title={`Cancel ${serviceName} for ${appointmentGuestLabel(original)}?`}
       description={`${staffDate(original.start, { weekday: true })}, ${timeRange(original.start, original.end)}. ${staffName}'s time is free again.`}
       rows={[]}
-      footnote={<p>{refunding ? refund.stripe ? "Refund online payments in Stripe first. This only records it. " : "Give the money back yourself. This only records it. " : back ? `One more step: Return items opens next and gives ${session ? "the session back" : "back what was paid"}. ` : ""}The guest isn&apos;t told automatically.</p>}
+      footnote={refunding ? <p>{refund.stripe ? "Refund online payments in Stripe first. This only records it." : "Give the money back yourself. This only records it."}</p>
+        : back ? <p>One more step: Return items opens next and gives {session ? "the session back" : "back what was paid"}.</p> : null}
       confirmLabel={refunding ? `Cancel & record refund ${formatMoney(refund.total, currency)}` : back ? "Cancel & open Return items" : "Cancel appointment"}
       keepLabel="Keep appointment"
       destructive
       confirmDisabled={!attempt && (!data || (refunding && (!reason.trim() || !refund.ready)))}
       onConfirm={async () => {
         const args = attempt ?? {
-          appointmentId: original._id, expectedRevision: appointmentRevision(original), reason: reason.trim() || undefined,
+          appointmentId: original._id, expectedRevision: appointmentRevision(original), reason: reason.trim() || undefined, ...(tell ? {} : { tellGuest: false }),
           ...(refunding ? { refunds: refund.refunds({ reason: reason.trim(), effectiveAt: Date.now() }) } : {}),
         };
         if (refunding) setAttempt(args);
@@ -98,6 +101,7 @@ export function CancelAppointmentDialog({
         ) : null}
         {refunding ? <RefundRows id="visit-refund" refund={refund} currency={currency} /> : null}
         <ReasonField id="cancel-reason" label={refunding ? "Reason (required)" : "Reason (optional)"} required={refunding} chips={REASONS} maxLength={500} value={reason} onChange={setReason} />
+        <VisitNews appointmentId={original._id} start={null} tell={tell} onTell={setTell} off={<p className="text-sm text-muted-foreground">The guest isn&apos;t told automatically.</p>} />
         {original.rangeOffer ? <Disclosure label="Cancellation terms"><p className="whitespace-pre-wrap text-sm text-muted-foreground">{original.rangeOffer.cancellationPolicy}</p></Disclosure> : null}
       </fieldset>
     </ChangeConfirmDialog>

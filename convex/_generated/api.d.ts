@@ -466,6 +466,7 @@ import type * as notifications_private_copy_types from "../notifications/private
 import type * as notifications_private_copy_zhCN from "../notifications/private/copy/zhCN.js";
 import type * as notifications_private_engine from "../notifications/private/engine.js";
 import type * as notifications_private_erased from "../notifications/private/erased.js";
+import type * as notifications_private_forChange from "../notifications/private/forChange.js";
 import type * as notifications_private_handOver from "../notifications/private/handOver.js";
 import type * as notifications_private_line_guest from "../notifications/private/line/guest.js";
 import type * as notifications_private_line_links from "../notifications/private/line/links.js";
@@ -1523,6 +1524,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/copy/zhCN": typeof notifications_private_copy_zhCN;
   "notifications/private/engine": typeof notifications_private_engine;
   "notifications/private/erased": typeof notifications_private_erased;
+  "notifications/private/forChange": typeof notifications_private_forChange;
   "notifications/private/handOver": typeof notifications_private_handOver;
   "notifications/private/line/guest": typeof notifications_private_line_guest;
   "notifications/private/line/links": typeof notifications_private_line_links;

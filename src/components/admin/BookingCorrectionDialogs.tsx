@@ -215,7 +215,7 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
         ) : null}
       </Disclosure>
       <ReceivedAtField id="cancel-when" verb={noShow ? "Marked" : "Cancelled"} label={noShow ? "Marked as a no-show on" : refunding ? "Cancelled and refunded on" : "Cancelled on"} value={when} />
-      <NotifyGuestField id="cancel-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the cancellation" />
+      <NotifyGuestField id="cancel-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the cancellation" news={{ bookingId: booking._id, message: "cancelled" }} />
       </fieldset>
     </ChangeConfirmDialog>
   );
@@ -290,7 +290,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
           <p className="text-xs text-muted-foreground">Allowed only for stays that started in the past.</p>
         </div>
       ) : null}
-      {holds ? <NotifyGuestField id="reopen-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" /> : null}
+      {holds ? <NotifyGuestField id="reopen-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" news={{ bookingId: booking._id, message: "confirmed" }} /> : null}
       </>)}
     </ChangeConfirmDialog>
   );

@@ -465,7 +465,7 @@ export function RecordPaymentDialog({ booking, owed, onClose }: { booking: Booki
         <Input id="pay-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Slip number, who took it…" />
       </div>
       {firstConfirmation ? (
-        <NotifyGuestField id="pay-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" />
+        <NotifyGuestField id="pay-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" news={{ bookingId: booking._id, message: "confirmed" }} />
       ) : null}
     </ChangeConfirmDialog>
   );
