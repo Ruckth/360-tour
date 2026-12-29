@@ -707,7 +707,8 @@ describe('the gift slip', () => {
     const { orderId, voucherId, code } = await s.sell({ forWhom: { name: 'Aunt Dao' } });
     expect(await s.slip(voucherId, s.cashier)).toMatchObject({ code, amount: 1_000_00, name: 'Aunt Dao' });
     s.at(NOON + 86_400_000);
-    expect((await s.sheet(voucherId, s.cashier))!.slip).toBe(false);
+    expect(await s.sheet(voucherId, s.cashier)).toMatchObject({ slip: false, slipNeedsManager: true });
+    expect(await s.sheet(voucherId, s.manager)).not.toHaveProperty('slipNeedsManager');
     await expect(s.slip(voucherId, s.cashier)).rejects.toMatchObject(refusal('NEEDS_MANAGER'));
     expect((await s.slip(voucherId, s.manager)).code).toBe(code);
     const opened = (await s.owner.query(api.pos.orders.orderHistory, { orderId, paginationOpts: { numItems: 50, cursor: null } })).page.filter(row => row.kind === 'voucher_slip');

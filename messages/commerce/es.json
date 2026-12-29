@@ -160,6 +160,8 @@
       "shareToPhone": "Enviar al móvil",
       "print": "Imprimir",
       "showCodeAtCheckout": "Muestra este código en caja",
+      "notForStays": "No válido para estancias en habitación",
+      "slipNeedsManager": "Solo podías abrir este ticket el día en que se creó el código. Pide a un gerente que lo abra.",
       "newCodeFromReturn": "Nuevo vale {code} · {amount} · válido 90 días",
       "noExpiry": "Sin caducidad",
       "use": "Usar un vale",

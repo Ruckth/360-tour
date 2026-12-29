@@ -40,23 +40,27 @@ const STATE = { active: "statusActive", paused: "statusPaused", expired: "status
  * One sold gift voucher: what is left, until when, whose it is, its slip, and the changes this person may make. A change
  * that needs a manager is sent to one. The full code shows on the slip only.
  */
-export default function VoucherPanel({ voucherId, showSlip = false }: { voucherId: Id<"vouchers">; showSlip?: boolean }) {
+export default function VoucherPanel({ voucherId, showSlip = false, onSlipClosed }: {
+  voucherId: Id<"vouchers">; showSlip?: boolean;
+  /** The slip that `showSlip` opened was closed: this sheet was only its way in, so it closes too. */
+  onSlipClosed?: () => void;
+}) {
   const copy = useCommerceCopy();
   const { t, money, date } = copy;
   const voucher = useQuery(api.pos.vouchers.detail, { voucherId });
   const openSlip = useMutation(api.pos.vouchers.openSlip);
   const [editing, setEditing] = useState<Kind | null>(null);
-  const [slip, setSlip] = useState<{ data: GiftSlipData; note?: string } | null>(null);
+  const [slip, setSlip] = useState<{ data: GiftSlipData; note?: string; only?: boolean } | null>(null);
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  async function show(note?: string) {
+  async function show({ note, only }: { note?: string; only?: boolean } = {}) {
     if (opening) return;
     setOpening(true);
     setError("");
     try {
-      setSlip({ data: await openSlip({ voucherId }), note });
+      setSlip({ data: await openSlip({ voucherId }), note, only });
     } catch (failure) {
       setError(errorText(failure, t("vouchers.loadFailed")));
     } finally {
@@ -66,7 +70,7 @@ export default function VoucherPanel({ voucherId, showSlip = false }: { voucherI
   // Opened by "Gift slip" on a receipt: straight to the slip, once, when this person may still open it.
   const asked = useRef(showSlip);
   const slipReady = voucher?.slip ?? false;
-  const showNow = useEffectEvent(() => { void show(); });
+  const showNow = useEffectEvent(() => { void show({ only: true }); });
   useEffect(() => {
     if (!asked.current || !slipReady) return;
     asked.current = false;
@@ -96,11 +100,12 @@ export default function VoucherPanel({ voucherId, showSlip = false }: { voucherI
       </div>
       {notice ? <p role="status" className="text-sm font-medium">{notice}</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {voucher.slipNeedsManager ? <p className="text-sm text-muted-foreground">{t("vouchers.slipNeedsManager")}</p> : null}
       {edit ? (
         <EditForm key={edit.kind} voucher={voucher} edit={edit} onClose={() => setEditing(null)} onDone={(result) => {
           setEditing(null);
           setNotice(t(result === "sent" ? "edits.sentToManager" : "edits.applied"));
-          if (result === "applied" && edit.kind === "reissue") void show(t("vouchers.newSlip"));
+          if (result === "applied" && edit.kind === "reissue") void show({ note: t("vouchers.newSlip") });
         }} />
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -110,7 +115,7 @@ export default function VoucherPanel({ voucherId, showSlip = false }: { voucherI
           ))}
         </div>
       )}
-      {slip ? <GiftSlip slip={slip.data} note={slip.note} onClose={() => setSlip(null)} /> : null}
+      {slip ? <GiftSlip slip={slip.data} note={slip.note} onClose={() => { setSlip(null); if (slip.only) onSlipClosed?.(); }} /> : null}
     </section>
   );
 }

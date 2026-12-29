@@ -160,6 +160,8 @@
       "shareToPhone": "分享到手机",
       "print": "打印",
       "showCodeAtCheckout": "结账时请出示此券码",
+      "notForStays": "不可用于客房住宿",
+      "slipNeedsManager": "您只能在券码生成当天打开此凭条。请让经理打开。",
       "newCodeFromReturn": "新礼券 {code} · {amount} · 90 天有效",
       "noExpiry": "永久有效",
       "use": "使用礼券",

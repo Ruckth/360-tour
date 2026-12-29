@@ -160,6 +160,8 @@
       "shareToPhone": "Aufs Handy senden",
       "print": "Drucken",
       "showCodeAtCheckout": "Diesen Code an der Kasse vorzeigen",
+      "notForStays": "Nicht für Zimmeraufenthalte",
+      "slipNeedsManager": "Diesen Beleg konntest du nur am Tag öffnen, an dem der Code erstellt wurde. Bitte einen Manager, ihn zu öffnen.",
       "newCodeFromReturn": "Neuer Gutschein {code} · {amount} · 90 Tage gültig",
       "noExpiry": "Ohne Ablaufdatum",
       "use": "Gutschein einlösen",

@@ -26,7 +26,7 @@ function giftSlipText(slip: GiftSlipData, { t, money, date }: CommerceCopy) {
     slip.businessName, t("vouchers.giftSlipTitle"), t("vouchers.giftSlipValue", { amount: money(slip.amount) }), t("vouchers.giftSlipCode", { code: slip.code }),
     slip.name ? t("vouchers.giftSlipFor", { name: slip.name }) : null,
     slip.expiresAt === null ? t("vouchers.noExpiry") : t("vouchers.giftSlipExpires", { date: date(lastUsableAt(slip.expiresAt)) }),
-    slip.branchName ? t("vouchers.useAt", { branch: slip.branchName }) : null, t("vouchers.showCodeAtCheckout"),
+    slip.branchName ? t("vouchers.useAt", { branch: slip.branchName }) : null, t("vouchers.notForStays"), t("vouchers.showCodeAtCheckout"),
   ].filter(Boolean).join("\n");
 }
 
@@ -55,6 +55,7 @@ export function GiftSlip({ slip, note, onClose }: { slip: GiftSlipData; note?: s
           <p className="mt-2 font-mono text-lg font-semibold whitespace-nowrap" data-testid="gift-slip-code">{slip.code}</p>
           <p className="mt-2 text-sm">{slip.expiresAt === null ? t("vouchers.noExpiry") : t("vouchers.giftSlipExpires", { date: date(lastUsableAt(slip.expiresAt)) })}</p>
           {slip.branchName ? <p className="text-sm">{t("vouchers.useAt", { branch: slip.branchName })}</p> : null}
+          <p className="text-sm">{t("vouchers.notForStays")}</p>
           <p className="mt-2 text-xs">{t("vouchers.showCodeAtCheckout")}</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">

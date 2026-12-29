@@ -20,7 +20,7 @@ import type { Catalog, CatalogItem, CommerceCopy, OrderId } from "./types";
 import { StockKeyGuard } from "@/components/stock/scan/StockKeyGuard";
 import { useCheckoutActions } from "./checkout-actions";
 import { CatalogPane } from "./CatalogPane";
-import { TOUCH_TARGETS } from "./checkout-ui";
+import { CASHIER_MISSING, TOUCH_TARGETS } from "./checkout-ui";
 import { CheckoutDialogContent, CheckoutSheetContent } from "./CheckoutLayers";
 import { useLoadablePhoto } from "./CheckoutPhoto";
 import { CheckoutDraftProvider, useCheckoutDraft, useCheckoutDiscountNotice, useCheckoutDraftOrder, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
@@ -32,6 +32,7 @@ import { needsApproval, shownRequest } from "./staff-approvals";
 import { useOrderWrites } from "./useOrderWrites";
 import { useWaitingTaps, waitingBill } from "./waiting-items";
 import { useCommerceCopy } from "./commerce-copy";
+import { markJustPaid } from "./just-paid";
 import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
 
 const CheckoutGifts = lazy(() => import("./CheckoutGifts"));
@@ -250,9 +251,15 @@ function CheckoutContent({
   // With a gift voucher on the bill the cash amount is not the whole due: the order panel shows it.
   const quickCash = !cannotPay && !view?.order.enteredVouchers?.length && !membership?.stale && !membership?.merging && !busy && due > 0 && view?.order.state !== "discarded";
 
-  // A paid or void order opened by link goes straight to its receipt.
+  // A paid or void order opened by link goes straight to its receipt. One that was open here has just been paid.
+  const wasOpen = useRef<OrderId | null>(null);
   useEffect(() => {
-    if (settled && view) toReceipt(view.order._id);
+    if (!view) return;
+    if (!settled) wasOpen.current = view.order._id;
+    else {
+      if (view.order.state === "paid" && wasOpen.current === view.order._id) markJustPaid(view.order._id);
+      toReceipt(view.order._id);
+    }
   }, [settled, view, toReceipt]);
 
   // Rotation closes a clean phone sheet. A dirty editor stays visible until staff agree to
@@ -307,7 +314,7 @@ function CheckoutContent({
       key={orderId ?? `new-${saleId}`}
       view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy} waitingBill={waiting} onTap={track}
       branchId={preferredRetailBranchId} payerCredit={payerCredit} pendingMembershipPayer={pendingMembershipPayer} membership={membership} topUp={topUp} openTopUp={initialPay === "topUp"}
-      onPaid={toReceipt} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
+      onPaid={(id) => { markJustPaid(id); toReceipt(id); }} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
       discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }}
     />
   );
@@ -326,8 +333,7 @@ function CheckoutContent({
       ) : null}
     </div>
   );
-  // A cashier can't open older receipts; the server answers those as missing too.
-  const message = error || earlierError || notice || (missing ? (cashier ? "Not available." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
+  const message = error || earlierError || notice || (missing ? (cashier ? CASHIER_MISSING : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
 
   return (
     <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>

@@ -160,6 +160,8 @@
       "shareToPhone": "Invia al telefono",
       "print": "Stampa",
       "showCodeAtCheckout": "Mostra questo codice alla cassa",
+      "notForStays": "Non valido per i soggiorni in camera",
+      "slipNeedsManager": "Potevi aprire questo biglietto solo il giorno in cui è stato creato il codice. Chiedi a un responsabile di aprirlo.",
       "newCodeFromReturn": "Nuovo buono {code} · {amount} · valido 90 giorni",
       "noExpiry": "Senza scadenza",
       "use": "Usa un buono",

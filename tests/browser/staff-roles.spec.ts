@@ -34,7 +34,7 @@ test.describe("checkout order number lookup", () => {
     const lookup = dialog.getByRole("textbox", { name: "Order or receipt number" });
     await lookup.fill("1043");
     await lookup.press("Enter");
-    await expect(dialog.getByText("Not available. Check the number or pick an open order above.")).toBeVisible();
+    await expect(dialog.getByText("No open order or receipt from today has this number. Check it, or ask a manager for an older receipt.")).toBeVisible();
     await expect(dialog.getByRole("radio", { name: "Paid" })).toHaveCount(0);
   });
 });
@@ -124,7 +124,7 @@ test.describe("cashier checkout", () => {
     await expect(dialog.getByRole("list", { name: "Open orders" }).getByRole("button")).toHaveCount(2);
     await dialog.getByRole("textbox", { name: "Order or receipt number" }).fill("999");
     await dialog.getByRole("button", { name: "Go", exact: true }).click();
-    await expect(dialog.getByText("Not available. Check the number or pick an open order above.")).toBeVisible();
+    await expect(dialog.getByText("No open order or receipt from today has this number. Check it, or ask a manager for an older receipt.")).toBeVisible();
     await dialog.getByRole("textbox", { name: "Order or receipt number" }).fill("1042");
     await dialog.getByRole("button", { name: "Go", exact: true }).click();
     await expect(dialog).toHaveCount(0);

@@ -160,6 +160,8 @@
       "shareToPhone": "Envoyer sur le téléphone",
       "print": "Imprimer",
       "showCodeAtCheckout": "Présentez ce code en caisse",
+      "notForStays": "Non valable pour un séjour en chambre",
+      "slipNeedsManager": "Vous ne pouviez ouvrir ce ticket que le jour de création du code. Demandez à un responsable de l’ouvrir.",
       "newCodeFromReturn": "Nouveau bon {code} · {amount} · valable 90 jours",
       "noExpiry": "Sans date d’expiration",
       "use": "Utiliser un bon",

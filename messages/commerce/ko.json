@@ -160,6 +160,8 @@
       "shareToPhone": "휴대폰으로 공유",
       "print": "인쇄",
       "showCodeAtCheckout": "결제 시 이 코드를 보여주세요",
+      "notForStays": "객실 숙박에는 사용할 수 없음",
+      "slipNeedsManager": "이 전표는 코드를 만든 당일에만 열 수 있습니다. 매니저에게 열어 달라고 요청하세요.",
       "newCodeFromReturn": "새 상품권 {code} · {amount} · 90일간 유효",
       "noExpiry": "유효기간 없음",
       "use": "상품권 사용",

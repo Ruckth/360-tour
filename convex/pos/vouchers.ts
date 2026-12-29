@@ -205,6 +205,8 @@ export const detail = staffQuery({
     name: v.union(v.string(), v.null()), guest: v.union(v.null(), v.object({ customerId: v.id('customers'), name: v.string() })),
     /** What bringing it back would add as goodwill; 0 unless it ended. */
     lost: v.number(), slip: v.boolean(),
+    /** It has a slip, which only a manager may open now. */
+    slipNeedsManager: v.optional(v.literal(true)),
     edits: v.array(v.object({ kind: v.union(...EDITS.map(kind => v.literal(kind))), route })),
   })),
   handler: async (ctx, { voucherId }) => {
@@ -231,12 +233,13 @@ export const detail = staffQuery({
     }))).filter(edit => edit !== null);
     const state = ended ? 'expired' as const : stopped ? 'disabled' as const : voucher.pendingReturnId ? 'held' as const : voucher.pause ? 'paused' as const
       : voucher.paidBalance + voucher.goodwillBalance > 0 ? 'active' as const : 'usedUp' as const;
+    const hasSlip = live && voucher.paidBalance + voucher.goodwillBalance > 0 && !!code;
     return {
       voucherId: voucher._id, revision: voucher.revision, maskedCode: await voucherMask(ctx, voucher), branchName: branch?.name ?? '', state,
       faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt, pausedAt: voucher.pause?.startedAt ?? null,
       name, guest,
       lost: lost.paid + lost.goodwill,
-      slip: live && voucher.paidBalance + voucher.goodwillBalance > 0 && !!code && canOpenSlip(ctx.staff, code, now), edits,
+      slip: hasSlip && canOpenSlip(ctx.staff, code, now), ...(hasSlip && !canOpenSlip(ctx.staff, code, now) ? { slipNeedsManager: true as const } : {}), edits,
     };
   },
 });

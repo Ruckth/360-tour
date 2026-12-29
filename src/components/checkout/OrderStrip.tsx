@@ -576,7 +576,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders.</p>;
+  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
   return (
     <div className="grid gap-2">
       <ul ref={currentRow} className="max-h-[50dvh] divide-y divide-border overflow-y-auto" aria-label="Open orders">
@@ -661,7 +661,7 @@ function OrderLookupResult({ number, receipt, cashier, onOpen }: { number: numbe
     onOpen(found);
   }, [number, found, onOpen]);
   if (found === undefined) return <Spinner label="Finding order" />;
-  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "Not available. Check the number or pick an open order above." : "No order found. Check the number or browse by status."}</p>;
+  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "No open order or receipt from today has this number. Check it, or ask a manager for an older receipt." : "No order found. Check the number or browse by status."}</p>;
   return null;
 }
 
@@ -684,8 +684,8 @@ function useCurrentRowInView(currentRowLoaded: boolean) {
 }
 
 const FILTERS: Array<{ value: OrderFilter; label: string; empty: string }> = [
-  { value: "unpaid", label: "Unpaid", empty: "No unpaid orders." },
-  { value: "paid", label: "Paid", empty: "No paid orders yet." },
+  { value: "unpaid", label: "Unpaid", empty: "No unpaid orders. Close this and tap an item to start one." },
+  { value: "paid", label: "Paid", empty: "No paid orders yet. An order shows here once it is paid; open one still to pay under Unpaid." },
   { value: "returned", label: "Returned", empty: "No returned orders yet." },
   { value: "discarded", label: "Discarded", empty: "No discarded orders." },
   { value: "void", label: "Voided", empty: "No voided orders." },

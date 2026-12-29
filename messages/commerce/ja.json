@@ -160,6 +160,8 @@
       "shareToPhone": "スマートフォンに送る",
       "print": "印刷",
       "showCodeAtCheckout": "お会計時にこのコードをご提示ください",
+      "notForStays": "宿泊料金には使えません",
+      "slipNeedsManager": "このスリップを開けるのは、コードを発行した当日だけです。マネージャーに開いてもらってください。",
       "newCodeFromReturn": "新しいギフト券 {code} · {amount} · 90日間有効",
       "noExpiry": "有効期限なし",
       "use": "ギフト券を使う",
