@@ -284,9 +284,10 @@ registerFixtureFunctions({
     "bookings/admin:searchBookings": ({ query }: { query: string }) => {
       desk.stayReads += 1;
       const text = query.trim().toLowerCase();
-      return desk.stays.filter((s) =>
+      const stays = desk.stays.filter((s) =>
         [s.guestName, s.guestPhone, s.guestEmail, s.confirmationCode].some((value) => value?.toLowerCase().includes(text))
       ).map(toAdmin);
+      return { stays, more: false, older: false };
     },
     "pos/orders:ordersForBooking": (source: { bookingId?: string; appointmentId?: string }) => {
       const s = source.bookingId ? find(source.bookingId) : undefined;

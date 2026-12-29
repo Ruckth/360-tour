@@ -10,7 +10,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalMutation, eligibleChatAssignee, listChatAssignees, findStaffGrantByEmail, canAccessResortDesk, validStaffEmail, type QueryCtx } from '../auth/model';
 import { isChatSessionActive } from '../shared/chatPresence';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
-import { getAdminChatMessageCount, getAdminChatSortAt, normalizeAdminSearchText } from './adminChatMetadata';
+import { buildAdminSearchText, contactSearchText, getAdminChatMessageCount, getAdminChatSortAt, matchingLine, messageHoldsNumber, normalizeAdminSearchText, numberContactLine,
+	numberSearch, type NumberSearch } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { answerAccepted, assertNoPendingStaffSend, changeStaffOwnership, finishWithoutReply, inboxNeedsStaff, latestGuestId } from './inboxState';
@@ -24,6 +25,9 @@ const SEARCH_SESSION_LIMIT = 50;
 const SEARCH_MESSAGE_LIMIT = 100;
 
 const FUZZY_SCAN_LIMIT = 200;
+
+/** Chats read among those sharing the last four digits of a longer ending. */
+const ENDING_READ_LIMIT = 200;
 
 const FILTER_SOURCE_PAGE_SIZE = 100;
 
@@ -157,22 +161,23 @@ function boundedEditDistance(a: string, b: string, maxDistance: number) {
 	return previous[b.length];
 }
 
-function typoTolerantContactScore(query: string, searchText?: string) {
-	const haystack = normalizeAdminSearchText(searchText);
-	if (!query || !haystack) return 0;
-	if (haystack.includes(query)) return 70;
+function typoTolerantContactScore(query: string, contact: string) {
+	if (!query || !contact) return 0;
+	if (contact.includes(query)) return 70;
 
 	const queryTokens = query.split(' ').filter(Boolean);
-	const haystackTokens = haystack.split(' ').filter(Boolean);
-	if (queryTokens.length === 0 || haystackTokens.length === 0) return 0;
+	const contactTokens = contact.split(' ').filter(Boolean);
+	if (queryTokens.length === 0 || contactTokens.length === 0) return 0;
 
 	let matched = 0;
 	for (const queryToken of queryTokens) {
 		const maxDistance = queryToken.length >= 4 ? 2 : 1;
+		// Digits are never "nearly right": another number is another guest.
+		const exactOnly = /^\+?\d+$/.test(queryToken);
 		if (
-			haystackTokens.some((candidate) => {
-				if (candidate.includes(queryToken) || queryToken.includes(candidate)) return true;
-				if (Math.min(candidate.length, queryToken.length) < 4) return false;
+			contactTokens.some((candidate) => {
+				if (candidate.includes(queryToken)) return true;
+				if (exactOnly || Math.min(candidate.length, queryToken.length) < 4) return false;
 				return boundedEditDistance(queryToken, candidate, maxDistance) <= maxDistance;
 			})
 		) {
@@ -342,6 +347,9 @@ function adminSessionMetadata(session: Doc<'conversations'>) {
   delete metadata.lastMessagePreview;
   delete metadata.lastDeliveryStatus;
   delete metadata.lastActivityAt;
+  // Search storage only.
+  delete metadata.visitorPhoneDigits;
+  delete metadata.visitorPhoneLast4;
   // A row saved before the secret-link rule may hold a full address: staff see the same reduced form.
   const currentPath = recordedPagePath(session.currentPath);
   const referrer = recordedReferrer(session.referrer);
@@ -425,36 +433,33 @@ async function searchSessions(
 ) {
 	const normalizedQuery = normalizeAdminSearchText(options.query);
 	if (!normalizedQuery) {
-		return { sessions: [], continueCursor: null, isDone: true };
+		return { sessions: [], continueCursor: null, isDone: true, limited: false, older: false };
 	}
+
+	const number = numberSearch(options.query);
+	const reads = await searchCandidates(ctx, options.query, normalizedQuery, number);
 
 	const scored = new Map<Id<'conversations'>, number>();
 	const bump = (sessionId: Id<'conversations'>, score: number) => {
 		scored.set(sessionId, Math.max(scored.get(sessionId) ?? 0, score));
 	};
-
-	const [contactMatches, messageMatches, fuzzyCandidates] = await Promise.all([
-		ctx.db
-			.query('conversations')
-			.withSearchIndex('search_adminSearchText', (q) =>
-				q.search('adminSearchText', normalizedQuery)
-			)
-			.take(SEARCH_SESSION_LIMIT),
-		ctx.db
-			.query('messages')
-			.withSearchIndex('search_content', (q) => q.search('content', options.query))
-			.take(SEARCH_MESSAGE_LIMIT),
-		ctx.db
-			.query('conversations')
-			.withIndex('by_adminSortAt')
-			.order('desc')
-			.take(FUZZY_SCAN_LIMIT)
-	]);
-
-	for (const session of contactMatches) bump(session._id, 85);
-	for (const message of messageMatches) bump(message.sessionId, 75);
-	for (const session of fuzzyCandidates) {
-		const score = typoTolerantContactScore(normalizedQuery, session.adminSearchText);
+	// A number is answered by phone and contact fields alone, so it never brings up strangers.
+	// Digits a guest is called by count too ("Nok2538", "Room 204 guest").
+	const holds = (session: Doc<'conversations'>) => !number || numberContactLine(session, number) !== undefined
+		|| [session.visitorName, session.visitorUsername].some(value => value?.includes(number.digits));
+	for (const session of reads.indexed) bump(session._id, 90);
+	for (const session of reads.contacts) if (holds(session)) bump(session._id, 85);
+	const terms = number ? [number.digits, ...number.forms, number.digits.slice(-4)] : normalizedQuery.split(' ');
+	const lines = new Map<Id<'conversations'>, string>();
+	for (const message of reads.messages) {
+		if (number && !messageHoldsNumber(message.content, number)) continue;
+		bump(message.sessionId, 75);
+		if (!lines.has(message.sessionId)) lines.set(message.sessionId, matchingLine(message.content, terms));
+	}
+	for (const session of reads.newest) {
+		// Any part of what a newest chat is saved with finds it too: page, referrer, time zone, language.
+		const score = number ? (holds(session) ? 70 : 0)
+			: Math.max(typoTolerantContactScore(normalizedQuery, contactSearchText(session)), buildAdminSearchText(session).includes(normalizedQuery) ? 70 : 0);
 		if (score > 0) bump(session._id, score);
 	}
 
@@ -483,11 +488,72 @@ async function searchSessions(
 	const page = filtered.slice(offset, offset + PAGE_SIZE);
 	const nextOffset = offset + PAGE_SIZE;
 	const isDone = nextOffset >= filtered.length;
+	const rows = await decorateSessions(ctx, lookups, page, options.now);
 
 	return {
-		sessions: await decorateSessions(ctx, lookups, page, options.now),
+		sessions: rows.map((row, index) => {
+			const match = matchLine(page[index], normalizedQuery, number, lines.get(page[index]._id));
+			return match ? { ...row, match } : row;
+		}),
 		continueCursor: isDone ? null : searchCursor(nextOffset),
-		isDone
+		isDone,
+		limited: reads.limited,
+		older: reads.older
+	};
+}
+
+/** Why a chat was found, when its name alone doesn't say: the matching contact or message. */
+function matchLine(session: Doc<'conversations'>, query: string, number: NumberSearch | null, message: string | undefined) {
+	if (number) return numberContactLine(session, number) ?? message;
+	if (message) return message;
+	if (normalizeAdminSearchText(session.visitorName).includes(query)) return undefined;
+	return [session.visitorEmail, session.visitorPhone, session.visitorContactHandle].find(value => normalizeAdminSearchText(value).includes(query));
+}
+
+/**
+ * The bounded reads behind one search: the search indexes, the newest chats (typos and parts of a word or
+ * number) and, for a number, its own indexes, so an old chat is found as well as a new one.
+ */
+async function searchCandidates(ctx: QueryCtx, query: string, normalizedQuery: string, number: NumberSearch | null) {
+	let contactQuery = normalizedQuery, messageQuery = query;
+	if (number) {
+		const words = normalizedQuery.split(' ');
+		const long = words.filter(word => word.replace(/\D/g, '').length >= 4);
+		// Stored "+66…" text and messages typed with spaces are both reached.
+		const plus = number.forms.filter(form => /^66[1-9]/.test(form)).map(form => `+${form}`);
+		contactQuery = messageQuery = [...new Set([...(long.length ? long : words), ...number.forms, ...plus])].slice(0, 16).join(' ');
+	}
+	const digits = number?.digits ?? '';
+	const byDigits = (form: string) => ctx.db.query('conversations').withIndex('by_visitorPhoneDigits', q => q.eq('visitorPhoneDigits', form)).order('desc').take(PAGE_SIZE + 1);
+	const endingLimit = digits.length === 4 ? SEARCH_SESSION_LIMIT : ENDING_READ_LIMIT;
+
+	const [contacts, messages, newest, exact, ending] = await Promise.all([
+		ctx.db
+			.query('conversations')
+			.withSearchIndex('search_adminSearchText', (q) => q.search('adminSearchText', contactQuery))
+			.take(SEARCH_SESSION_LIMIT + 1),
+		ctx.db
+			.query('messages')
+			.withSearchIndex('search_content', (q) => q.search('content', messageQuery))
+			.take(SEARCH_MESSAGE_LIMIT + 1),
+		ctx.db
+			.query('conversations')
+			.withIndex('by_adminSortAt')
+			.order('desc')
+			.take(FUZZY_SCAN_LIMIT + 1),
+		Promise.all(digits.length >= 7 ? (number?.forms ?? []).map(byDigits) : []).then(rows => rows.flat()),
+		digits.length >= 4
+			? ctx.db.query('conversations').withIndex('by_visitorPhoneLast4', q => q.eq('visitorPhoneLast4', digits.slice(-4))).order('desc').take(endingLimit + 1)
+			: []
+	]);
+
+	return {
+		contacts: contacts.slice(0, SEARCH_SESSION_LIMIT),
+		messages: messages.slice(0, SEARCH_MESSAGE_LIMIT),
+		newest: newest.slice(0, FUZZY_SCAN_LIMIT),
+		older: newest.length > FUZZY_SCAN_LIMIT,
+		indexed: [...exact, ...ending.slice(0, endingLimit).filter(session => session.visitorPhoneDigits?.endsWith(digits))],
+		limited: contacts.length > SEARCH_SESSION_LIMIT || messages.length > SEARCH_MESSAGE_LIMIT || ending.length > endingLimit
 	};
 }
 
@@ -826,6 +892,28 @@ export const settleGuestMessage = adminMutation({
 	}
 });
 
+/** Send records read to name a transcript page's replies; older ones than these just say "Staff". */
+const SENDER_ATTEMPTS = 100;
+
+/**
+ * Who wrote each desk reply on this page. No message carries it: a reply's send record finished at the
+ * message's own time, so replies sent before this was shown are named too.
+ */
+async function replySenders(ctx: QueryCtx, sessionId: Id<'conversations'>, page: Doc<'messages'>[], reader: string) {
+	const senders = new Map<Id<'messages'>, { name: string; mine: boolean }>();
+	const replies = page.filter(message => message.source === 'admin');
+	if (!replies.length) return senders;
+	const attempts = await ctx.db.query('adminReplyAttempts').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).order('desc').take(SENDER_ATTEMPTS);
+	const sentAt = new Map(attempts.filter(attempt => attempt.status === 'sent').map(attempt => [attempt.completedAt, attempt.adminEmail]));
+	const emails = [...new Set(replies.flatMap(message => sentAt.get(message.timestamp) ?? []))];
+	const names = new Map(await Promise.all(emails.map(async email => [email, (await findStaffGrantByEmail(ctx, email))?.displayName ?? email.split('@')[0]] as const)));
+	for (const message of replies) {
+		const email = sentAt.get(message.timestamp);
+		if (email) senders.set(message._id, { name: names.get(email)!, mine: email.toLowerCase() === reader.toLowerCase() });
+	}
+	return senders;
+}
+
 export const listTranscriptMessages = adminQuery({
 	args: {
 		sessionId: v.id('conversations'),
@@ -841,8 +929,10 @@ export const listTranscriptMessages = adminQuery({
 			.withIndex('by_session', (q) => q.eq('sessionId', args.sessionId))
 			.order('desc')
 			.paginate(args.paginationOpts);
+		const senders = await replySenders(ctx, args.sessionId, found.page, ctx.admin.email);
 		return { ...found, page: await Promise.all(found.page.map(async ({ about, ...message }) => ({
-			...message, about: about && { message: about.message, at: about.at, asked: about.asked, booking: await aboutBooking(ctx, about) },
+			...message, staff: senders.get(message._id),
+			about: about && { message: about.message, at: about.at, asked: about.asked, booking: await aboutBooking(ctx, about) },
 		}))) };
 	}
 });

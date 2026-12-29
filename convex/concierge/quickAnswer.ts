@@ -21,10 +21,12 @@ export async function tappedAnswer(ctx: Pick<ActionCtx, 'runQuery'>, event: Doc<
   const locale = eventReplyLocale(event) ?? 'en';
   if (!question || needsConcierge(question, locale)) return null;
   const metrics = startTurnMetrics(event.eventKey || createTurnId(), event.channel), startedAt = Date.now();
-  const [villas, settings] = await Promise.all([ctx.runQuery(api.catalog.properties.list, {}), ctx.runQuery(internal.settings.settings.effective, {})]);
+  const [villas, settings, massages] = await Promise.all([ctx.runQuery(api.catalog.properties.list, {}), ctx.runQuery(internal.settings.settings.effective, {}),
+    // The five best matches, as the concierge's own service search gives; the link under them has the rest.
+    question === 'spa' ? ctx.runQuery(internal.services.publicServices.browseForChat, { query: 'massage', limit: 5 }) : undefined]);
   const onSite = event.channel === 'web';
   const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
-  const answer = quickAnswer(question, { villas, settings, locale, propertySlug: event.propertySlug, ...(onSite ? {} : { siteUrl }) });
+  const answer = quickAnswer(question, { villas, settings, locale, propertySlug: event.propertySlug, massages: massages?.services, pageUrl: siteUrl, ...(onSite ? {} : { siteUrl }) });
   if (!answer) return null;
   // Chat apps show the same villa cards the concierge's own price answer brings.
   const card = !onSite && question === 'totalPrice'

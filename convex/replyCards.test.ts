@@ -6,6 +6,20 @@ import { lineReplyMessages, richReplyFallback, whatsappReplyMessages } from './s
 const options = { siteUrl: 'https://resort.example', locale: 'en' };
 const make = (name: string, result: unknown) => replyCardFromTool({ name, args: {}, result: JSON.stringify(result) }, options);
 
+describe('chat card dates', () => {
+  it('prints stay and visit dates the way the booking email does, in the guest language', () => {
+    const stay = { property: 'Villa', guests: 2, checkIn: '2026-11-13', checkOut: '2026-11-16', total: 9000, currency: 'THB' };
+    const lines = (name: string, result: object, locale = 'en') => replyCardFromTool({ name, args: {}, result: JSON.stringify(result) }, { ...options, locale })?.items[0].lines ?? [];
+    for (const name of ['prepare_booking', 'preview_coupon']) {
+      expect(lines(name, stay)).toContain('Fri, Nov 13, 2026 → Mon, Nov 16, 2026');
+    }
+    expect(lines('find_available_villas', { checkIn: stay.checkIn, checkOut: stay.checkOut, properties: [{ name: 'Villa', slug: 'villa' }] })).toContain('Fri, Nov 13, 2026 → Mon, Nov 16, 2026');
+    expect(lines('prepare_booking', stay, 'de')).toContain('Fr., 13. Nov. 2026 → Mo., 16. Nov. 2026');
+    // A language the cards have no words for reads in English, dates too.
+    expect(lines('prepare_booking', stay, 'xx')).toContain('Fri, Nov 13, 2026 → Mon, Nov 16, 2026');
+  });
+});
+
 describe('chat prices', () => {
   it('prints baht with the ฿ symbol, thousands separators and no decimals for whole baht', () => {
     expect(chatMoney(1450, 'THB')).toBe('฿1,450');
@@ -177,7 +191,7 @@ describe('tool-grounded reply cards', () => {
     const item = { service: 'Massage', date: '2027-01-01', time: '10:00', durationMin: 60, price: 1500, currency: 'THB' };
     const card = make('prepare_service_booking', { items: [{ item: 1, ...item, guestName: 'Mom Private' }, { item: 2, ...item, time: '11:00', guestName: 'Dad Private' }], guestPhone: '+6612345678', currency: 'THB', total: 3000 });
     expect(card?.items.map(entry => entry.title)).toEqual(['1. Massage', '2. Massage']);
-    expect(card?.items[1].lines).toContain('2027-01-01 11:00');
+    expect(card?.items[1].lines).toContain('Fri, Jan 1, 2027 11:00');
     expect(card?.items.every(entry => entry.actions.length === 0)).toBe(true);
     expect(JSON.stringify(card)).not.toContain('Private');
     expect(JSON.stringify(card)).not.toContain('+661');

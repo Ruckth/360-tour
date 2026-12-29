@@ -383,6 +383,21 @@ describe('phone lookups', () => {
 		const matches = await owner.query(api.pos.customers.contactMatches, { phone: '', email: 'nobody' });
 		expect(matches).toEqual([]);
 	});
+
+	it("find a guest by the last digits in Checkout's and the attendee search, and say when there are more", async () => {
+		const { owner, cashier, create } = await setup();
+		const id = await create('Ending Guest', { phone: '+66 81 234 4821' });
+		for (const typed of ['4821', '44821', '34 4821']) {
+			expect((await owner.query(api.pos.customers.searchCustomers, { query: typed })).map(row => row._id), typed).toEqual([id]);
+		}
+		// As in the customer list, a cashier who types only digits sees no contact.
+		const [masked] = await cashier.query(api.pos.customers.searchCustomers, { query: '4821' });
+		expect(masked).toMatchObject({ _id: id, contact: { kind: 'phone', last4: '4821' } });
+		expect(JSON.stringify(masked)).not.toContain('812344821');
+		for (let index = 0; index < 25; index++) await create(`Common Name ${index}`);
+		// One past the 20 a picker shows: there are more.
+		expect(await owner.query(api.pos.customers.searchCustomers, { query: 'Common' })).toHaveLength(21);
+	});
 });
 
 async function voucher(ctx: MutationCtx, customerId: Id<'customers'>, fields: Partial<Doc<'vouchers'>>) {

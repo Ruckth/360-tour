@@ -62,6 +62,7 @@ import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import { DateBlockDialog, type BlockTarget } from "./DateBlockDialog";
 import { IcalSourcesDialog } from "./IcalSourcesDialog";
 import { useNewShortcut } from "./use-new-shortcut";
+import { useOpenNewFromLink } from "./use-open-from-link";
 import { NewBookingDialog, type NewBookingPrefill } from "./NewBookingDialog";
 import { OtaRatesDialog } from "./OtaRatesDialog";
 import { StatusBadge } from "./StatusBadge";
@@ -69,6 +70,7 @@ import { sourceLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
 import {
   HOTEL_STATUSES,
+  OLDER_STAYS,
   balanceText,
   paidForPreview,
   displayDate,
@@ -300,6 +302,7 @@ function HotelBookings() {
     setCreating({ propertyId: propertyId ?? villaFor(checkIn, checkOut), checkIn, checkOut });
   }
   const startNew = () => setCreating({ propertyId: villa !== "all" ? villa : undefined });
+  useOpenNewFromLink(Boolean(data), startNew);
   useNewShortcut(startNew, Boolean(data));
 
   return (
@@ -826,7 +829,7 @@ export function MoveBookingDialog({
 }
 
 /** Finds a booking by guest name, phone, email or confirmation code and jumps the calendar to it. */
-function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: FoundBooking) => void }) {
+export function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: FoundBooking) => void }) {
   const { goTo } = useEventCalendarNavigation();
   const [text, setText] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -838,11 +841,12 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
   const active = query.length >= 2 && text.trim() === query;
   const results = useQuery(api.bookings.admin.searchBookings, useForReach(active ? { query } : "skip"));
   const today = resortTodayIso();
-  const upcoming = results?.filter((row) => row.checkOut >= today).sort((a, b) => {
+  const shown = results?.stays;
+  const upcoming = shown?.filter((row) => row.checkOut >= today).sort((a, b) => {
     if (a.checkIn <= today && b.checkIn <= today) return b.checkIn.localeCompare(a.checkIn);
     return a.checkIn.localeCompare(b.checkIn);
   });
-  const past = results?.filter((row) => row.checkOut < today).sort((a, b) => b.checkOut.localeCompare(a.checkOut));
+  const past = shown?.filter((row) => row.checkOut < today).sort((a, b) => b.checkOut.localeCompare(a.checkOut));
   const villaName = (id: string) => properties.find((p) => p._id === id)?.name ?? "Villa";
   return (
     <AdminCalendarSearch label="Search bookings" placeholder="Guest, phone or code" value={text} onChange={setText} open={searchOpen} onOpenChange={setSearchOpen}>
@@ -850,7 +854,7 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
         <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 min-w-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
           {results === undefined ? (
             <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Searching…</p>
-          ) : results.length === 0 ? (
+          ) : results.stays.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">No bookings found.</p>
           ) : (
             ([["Current or upcoming", upcoming], ["Past", past]] as const).map(([label, rows]) => rows?.length ? (
@@ -886,6 +890,8 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
               </section>
             ) : null)
           )}
+          {results?.more ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Showing the first {results.stays.length}. Type more to narrow it.</p> : null}
+          {results?.older && results.stays.length < 3 ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{OLDER_STAYS}</p> : null}
         </div>
       ) : null}
     </AdminCalendarSearch>

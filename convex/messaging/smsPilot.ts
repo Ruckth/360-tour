@@ -15,7 +15,7 @@ import {
   smsConsentRecordSourceValidator,
   smsConsentStatusValidator,
 } from '../shared/sms';
-import { buildAdminSearchText } from './adminChatMetadata';
+import { adminSearchFields } from './adminChatMetadata';
 import { initialInboxProjection } from './inboxProjection';
 import { acceptStaffInbound, recordStaffInbound } from './staffIngress';
 import {
@@ -462,7 +462,7 @@ export const startSmsFollowUp = adminMutation({
       createdAt: now,
       messageCount: 0,
       adminSortAt: now,
-      adminSearchText: buildAdminSearchText(fields),
+      ...adminSearchFields(fields),
     });
     await ensureSmsThreadRef(ctx, phoneE164, consent.accountAddress, sessionId);
     return { sessionId, created: true as const };

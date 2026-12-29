@@ -180,6 +180,7 @@
       "validDays": "{days, plural, one {# Tag} other {# Tage}} gültig",
       "amountRule": "Geben Sie einen ganzen Betrag von {min} bis {max} ein.",
       "nameHint": "Namen eingeben oder unten einen Gast wählen.",
+      "moreMatches": "Weitere Treffer: mehr eingeben",
       "chooseGuest": "{name} wählen",
       "loading": "Gutscheine werden geladen…",
       "loadFailed": "Gutscheine wurden nicht geladen. Verbindung prüfen und erneut versuchen.",

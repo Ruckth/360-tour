@@ -1,4 +1,6 @@
 import { useQuery } from "convex/react";
+import { InlineErrorBoundary } from "./ErrorBoundary";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { api } from "convex/_generated/api";
 import { useForReach, useForToday } from "@/components/admin/customers/use-for-today";
 import { TONES } from "@/components/admin/status-tones";
@@ -62,6 +64,9 @@ type CheckoutViewProps = {
    * the order links them. Switching orders drops it; staff can clear it.
    */
   pendingPayer?: { customerId: string; onClear: () => void };
+  /** Admin search's "Find receipt": Orders opens at the number field, then `onFindStarted` drops the link. */
+  findReceipt?: boolean;
+  onFindStarted?: () => void;
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
@@ -81,6 +86,8 @@ function CheckoutContent({
   preferredRetailBranchId,
   ordersFilterScope,
   pendingPayer,
+  findReceipt,
+  onFindStarted,
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string; gifts: string }; refusalCopy?: CommerceCopy }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
@@ -89,8 +96,12 @@ function CheckoutContent({
   const view = useQuery(api.pos.orders.getOrder, useForReach(orderId ? { orderId, view: "checkout" as const } : "skip"));
   const actions = useCheckoutActions();
   const payerKey = orderId === null ? pendingPayer?.customerId ?? null : null;
-  const preview = useQuery(api.pos.customers.payerPreview, useForToday(payerKey ? { customerId: payerKey } : "skip"));
-  const payerPreview = payerKey ? preview : null;
+  // Side reads never throw here: a failure must not replace the till and the order on it.
+  const preview = useQueryStatus(api.pos.customers.payerPreview, useForToday(payerKey ? { customerId: payerKey } : "skip"));
+  // Said in the strip like any payer who can't be linked, and never blocks selling.
+  const payerPreview = !payerKey ? null : preview.status === "error"
+    ? { customerId: null, name: null, problem: "Couldn't load this customer. Reload the page to link them." }
+    : preview.data;
   // Only a payer who can be linked is sent; a refused one is shown in the strip and never blocks selling.
   // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
   const payerLoading = payerKey !== null && payerPreview === undefined;
@@ -220,7 +231,7 @@ function CheckoutContent({
   const settled = view && (view.order.state === "paid" || view.order.state === "void");
   const due = view?.totals.due ?? 0;
   // The phone bar offers exact cash once the order could be paid with it.
-  const { cannotPay, approvals, now } = usePayState(missing ? null : view);
+  const { cannotPay, approvals, approvalsFailed, now } = usePayState(missing ? null : view);
   useCheckoutDraftOrder(orderId, view, approvals);
   const request = shownRequest(approvals, now);
   const requestLabel = request?.status === "pending" ? "Request waiting" : "Request update";
@@ -300,13 +311,13 @@ function CheckoutContent({
     </div>
   );
   // A cashier can't open older receipts; the server answers those as missing too.
-  const message = error || earlierError || notice || (missing ? (cashier ? "Not available." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : "");
+  const message = error || earlierError || notice || (missing ? (cashier ? "Not available." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
 
   return (
     <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
-      {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
+      {discountNotice && discountNotice.orderId !== orderId ? <InlineErrorBoundary message="" resetKey={discountNotice.orderId} renderFallback={() => null}><DiscountNoticeTarget orderId={discountNotice.orderId} /></InlineErrorBoundary> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">

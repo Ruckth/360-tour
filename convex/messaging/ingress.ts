@@ -11,7 +11,7 @@ import { findSocialSession, whatsappPhoneOf } from './socialSession';
 import { inboundContent, inboundValidator, likeOnly, socialChannel, stickerOnly, type InboundEvent, type SocialChannel } from './channels/adapter';
 import { recordStaffEcho } from './channelEchoes';
 import { queueStaffAlert } from './staffRequests';
-import { buildAdminSearchText, patchSessionAfterMessages } from './adminChatMetadata';
+import { adminSearchFields, patchSessionAfterMessages } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
 import { quietDelay, signalTypingNow } from './burst';
@@ -44,7 +44,7 @@ async function resolveOrCreateSocialSession(
     // Existing unscoped rows acquire the signed account's resort going forward; an established property stays.
     Object.assign(patch, await accountPropertyPatch(ctx, session, channel, accountId));
     if (patch.visitorPhone || patch.visitorName) {
-      patch.adminSearchText = buildAdminSearchText({ ...session, ...patch });
+      Object.assign(patch, adminSearchFields({ ...session, ...patch }));
     }
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(session._id, patch);
@@ -67,7 +67,7 @@ async function resolveOrCreateSocialSession(
     createdAt: now,
     messageCount: 0,
     adminSortAt: now,
-    adminSearchText: buildAdminSearchText({
+    ...adminSearchFields({
       channel,
       visitorId,
       visitorName: profileName,
@@ -94,7 +94,7 @@ async function rotateWhatsAppUserId(ctx: MutationCtx, event: InboundEvent) {
     const phoneTaken = phone ? await byRecipient(phone) : null;
     const visitorPhone = phone && (!phoneTaken || phoneTaken._id === current._id) ? phone : undefined;
     await ctx.db.patch(current._id, { channelRecipientId: next,
-      ...(visitorPhone ? { visitorPhone, adminSearchText: buildAdminSearchText({ ...current, visitorPhone }) } : {}) });
+      ...(visitorPhone ? { visitorPhone, ...adminSearchFields({ ...current, visitorPhone }) } : {}) });
     return;
   }
   await ctx.db.patch(current._id, { inboxState: 'needs_staff', adminStatus: undefined, resolvedAt: undefined, archivedAt: undefined });

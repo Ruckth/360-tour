@@ -8,6 +8,7 @@ import { orderTitle } from '../shared/orderMath';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
+import { asciiPhoneText, looksLikePhone, phoneLookupDigits } from '../shared/phone';
 import type { Doc, Id } from '../_generated/dataModel';
 import { canAccessResortDesk, adminQuery } from '../auth/model';
 import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../shared/bookingMoney';
@@ -25,6 +26,9 @@ import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks 
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { chatGuestDetails } from '../notifications/model';
+import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
+import { fill, formatMoney, stayDate } from './private/guestEmailLayout';
 import { withoutContactFields } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
 
@@ -252,51 +256,73 @@ export const getForAdmin = adminQuery({
 	}
 });
 
+/** Stays a search shows; one more is returned when there are others, so the screen can say so. */
+const SEARCH_SHOWN = 20;
+/** Stays read among those sharing the last four digits of a longer ending. */
+const ENDING_READ = 200;
+
+/** How a number typed from its start may be stored: as typed, or in its local or country form. */
+function phonePrefixes(digits: string) {
+	return [...new Set([digits, digits.startsWith('0') ? `66${digits.slice(1)}` : digits.startsWith('66') ? `0${digits.slice(2)}` : `66${digits}`])];
+}
+
 /**
- * Guest search by name, phone, email or confirmation code. Exact phone (digits), email and code
- * matches come from indexes, so old bookings are found too; names also use a word-prefix search
- * index. Substring matches (part of a name, phone or email) cover only the newest bookings.
- * Someone with their own list finds a guest by phone or email only where they may see them.
+ * Guest search by name, phone, email or confirmation code, in two bounded reads side by side. Indexes
+ * find old stays too: a whole number in any shape, its last digits or its start; a whole email or its
+ * start; a code or its start; names by word, also a word's start. The newest stays are read as well, for
+ * any part of a name, email, code or number ("donald", "@example.org", middle digits); `older` says there
+ * are stays beyond them. Someone with their own list finds a guest by phone or email only where they may
+ * see them.
  */
 export const searchBookings = adminQuery({
 	args: { query: v.string(), ...seenOnArg },
 	handler: async (ctx, args) => {
-		if (!(await canAccessResortDesk(ctx, 'bookings'))) return [];
+		const nothing = { stays: [] as AdminBooking[], more: false, older: false };
+		if (!(await canAccessResortDesk(ctx, 'bookings'))) return nothing;
 		const raw = args.query.trim();
 		const text = raw.toLowerCase();
-		if (text.length < 2 || text.length > 100) return [];
-		const digits = text.replace(/\D/g, '');
-		const [byPhone, byEmail, byCode, byName, recent] = await Promise.all([
-			digits.length >= 3
-				? ctx.db.query('bookings').withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', digits)).order('desc').take(20)
-				: [],
-			text.includes('@')
-				? ctx.db.query('bookings').withIndex('by_guestEmailNormalized', (q) => q.eq('guestEmailNormalized', text)).order('desc').take(20)
-				: [],
-			ctx.db.query('bookings').withIndex('by_confirmationCode', (q) => q.eq('confirmationCode', raw.toUpperCase())).take(5),
-			ctx.db.query('bookings').withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(20),
-			ctx.db.query('bookings').order('desc').take(SEARCH_SCAN_LIMIT)
+		if (text.length < 2 || text.length > 100) return nothing;
+		// A number copied from a phone's contacts can carry hidden marks and unusual dashes.
+		const typed = asciiPhoneText(raw.replace(/\p{Cf}/gu, '')).trim();
+		const digits = typed.replace(/\D/g, '');
+		const phone = looksLikePhone(typed) && digits.length >= 3;
+		const read = SEARCH_SHOWN + 1;
+		const bookings = () => ctx.db.query('bookings');
+		const startsWith = (value: string) => [value, `${value}\uffff`] as const;
+		const whole = phone && phoneLookupDigits(typed).length ? phoneLookupDigits(typed) : digits.length >= 3 ? [digits] : [];
+		// A word alone is searched as a whole code only: its start would bring up every code.
+		const code = text.includes('@') ? null : raw.toUpperCase();
+		const [byPhone, byEnding, byStart, byEmail, byCode, byName, newest] = await Promise.all([
+			Promise.all(whole.map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', form)).order('desc').take(read))).then(rows => rows.flat()),
+			phone && digits.length >= 4 ? bookings().withIndex('by_guestPhoneLast4', (q) => q.eq('guestPhoneLast4', digits.slice(-4))).order('desc').take(digits.length === 4 ? read : ENDING_READ) : [],
+			phone ? Promise.all(phonePrefixes(digits).map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.gte('guestPhoneDigits', startsWith(form)[0]).lt('guestPhoneDigits', startsWith(form)[1])).take(read))).then(rows => rows.flat()) : [],
+			phone ? [] : bookings().withIndex('by_guestEmailNormalized', (q) => q.gte('guestEmailNormalized', startsWith(text)[0]).lt('guestEmailNormalized', startsWith(text)[1])).take(read),
+			!code ? [] : bookings().withIndex('by_confirmationCode', (q) => /[\d-]/.test(code) ? q.gte('confirmationCode', startsWith(code)[0]).lt('confirmationCode', startsWith(code)[1]) : q.eq('confirmationCode', code)).take(read),
+			bookings().withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(read),
+			bookings().order('desc').take(SEARCH_SCAN_LIMIT + 1)
 		]);
 		const newestFirst = (a: Doc<'bookings'>, b: Doc<'bookings'>) => b.createdAt - a.createdAt;
-		const substring = recent.filter(
+		const substring = newest.slice(0, SEARCH_SCAN_LIMIT).filter(
 			(b) =>
 				b.guestName.toLowerCase().includes(text) ||
 				(b.guestEmail ?? '').toLowerCase().includes(text) ||
 				(b.confirmationCode ?? '').toLowerCase().includes(text) ||
 				(digits.length >= 3 && b.guestPhone.replace(/\D/g, '').includes(digits))
 		);
-		// Exact matches first, then name and substring matches; newest first within each.
+		const exact = [...byPhone, ...byEmail.filter(b => b.guestEmailNormalized === text), ...byCode.filter(b => b.confirmationCode === code)];
+		const partial = [...byName, ...substring, ...byEnding.filter(b => b.guestPhoneDigits.endsWith(digits)), ...byStart, ...byEmail, ...byCode];
+		// Exact matches first, then name and part matches; newest first within each.
 		const merged = new Map<Id<'bookings'>, Doc<'bookings'>>();
-		for (const b of [...byPhone, ...byEmail, ...byCode].sort(newestFirst)) merged.set(b._id, b);
-		for (const b of [...byName, ...substring].sort(newestFirst)) merged.set(b._id, b);
+		for (const b of exact.sort(newestFirst)) merged.set(b._id, b);
+		for (const b of partial.sort(newestFirst)) merged.set(b._id, b);
 		const named = new Set([...byCode, ...byName].map(b => b._id));
 		const reach = reachReader(ctx, ctx.operationsAccess), results: AdminBooking[] = [];
 		for (const b of await withoutErasing(ctx, [...merged.values()], row => row.customerId)) {
-			if (results.length === 20) break;
+			if (results.length === read) break;
 			const contact = await reach.guestContact(b);
 			if (contact || named.has(b._id) || b.guestName.toLowerCase().includes(text) || (b.confirmationCode ?? '').toLowerCase().includes(text)) results.push(toAdminBooking(b, contact));
 		}
-		return results;
+		return { stays: results.slice(0, SEARCH_SHOWN), more: results.length > SEARCH_SHOWN, older: newest.length > SEARCH_SCAN_LIMIT };
 	}
 });
 
@@ -553,5 +579,32 @@ export const stayAppointments = adminQuery({
 			};
 		}));
 		return { appointments: appointments.sort((a, b) => a.start - b.start), spaDue, complete: rows.length <= MAX_STAY_APPOINTMENTS };
+	}
+});
+
+/**
+ * For booking from a chat: the language the guest writes in, and the newest stay tied to the chat worded for
+ * them, so staff can send it back. No name, contact or link: it goes into the reply box as it is.
+ */
+export const chatBooking = adminQuery({
+	args: { sessionId: v.id('conversations') },
+	handler: async (ctx, { sessionId }) => {
+		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
+		const chat = await chatGuestDetails(ctx, sessionId);
+		const stay = await ctx.db.query('bookings').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').first();
+		const villa = stay && await ctx.db.get(stay.propertyId);
+		if (!stay || !villa) return { locale: chat.locale, summary: null };
+		const locale = stay.guestLocale ?? chat.locale ?? 'en', copy = GUEST_EMAIL_COPY[locale];
+		return { locale: chat.locale, summary: [
+			...(stay.status === 'confirmed' ? [fill(copy.confirmed.lead, { villa: villa.name })] : []),
+			`${copy.villa}: ${villa.name}`,
+			`${copy.checkIn}: ${stayDate(stay.checkIn, locale)}`,
+			`${copy.checkOut}: ${stayDate(stay.checkOut, locale)}`,
+			`${copy.nights}: ${stay.nights}`,
+			`${copy.guests}: ${stay.guests}`,
+			// A ranged stay has no total until staff set it.
+			...(stay.total > 0 ? [`${copy.total}: ${formatMoney(stay.total, stay.currency)}`] : []),
+			...(stay.confirmationCode ? [stay.confirmationCode] : []),
+		].join('\n') };
 	}
 });
