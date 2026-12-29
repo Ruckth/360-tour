@@ -19,6 +19,8 @@ export type ApprovalView = {
   reason: string;
   requesterEmail: string;
   approverEmail?: string;
+  /** The manager who opened it first. */
+  seenByEmail?: string;
   status: ApprovalStatus;
   createdAt: number;
   expiresAt: number;

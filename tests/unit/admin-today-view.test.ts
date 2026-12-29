@@ -7,7 +7,7 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, sites: undefined as unknown, saved: [] as [string, unknown][] }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][] }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
@@ -19,6 +19,7 @@ function readMock(name: string, args: unknown) {
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
+  if (name === "bookings/transferChecks:waiting") return mocks.transfers;
   if (name === "bookings/calendar/siteStays:today") return mocks.sites;
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
   if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
@@ -54,6 +55,7 @@ beforeEach(() => {
   mocks.failSpa = false;
   mocks.spaAddOns = undefined;
   mocks.sites = undefined;
+  mocks.transfers = undefined;
   mocks.saved = [];
   host = document.createElement("div");
   document.body.append(host);
@@ -143,12 +145,25 @@ describe("Today home (D01)", () => {
     expect(count?.className).toContain("text-sm");
   });
 
+  it("lists sent transfers nobody answered, each opening its own check, with how long it waited", async () => {
+    const DAY = 86_400_000;
+    const row = (checkId: string, waited: number) => ({ checkId, guestName: "Mia", villa: "Sea Villa", amountMinor: 2_167_500, submittedAt: Date.now() - waited });
+    mocks.transfers = { count: 5, more: false, rows: [row("c1", 2 * DAY), row("c2", 2 * 3_600_000), row("c3", 60_000)] };
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView))));
+    expect(linkCount("/admin/transfers?check=c1")).toBe("Check the bank: ฿21,675 from Mia, Sea Villawaiting 2 days");
+    expect(linkCount("/admin/transfers?check=c2")).toContain("waiting 2 hours");
+    expect(host.querySelector('a[href="/admin/transfers?check=c1"]')!.className).toContain("destructive");
+    expect(host.querySelector('a[href="/admin/transfers?check=c2"]')!.className).not.toContain("destructive");
+    expect(linkCount("/admin/transfers")).toBe("2 more to check");
+  });
+
   it("links a cashier directly to Checkout with no queries for other desks", async () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView))));
     expect(host.querySelectorAll("a")).toHaveLength(1);
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
     expect(host.textContent).toContain("Use the navigation to open a workspace");
-    expect(mocks.calls).toHaveLength(0);
+    // A cashier answers guest transfers, so that is the one thing asked.
+    expect(new Set(mocks.calls.map(([name]) => name))).toEqual(new Set(["bookings/transferChecks:waiting"]));
   });
 
   it("refreshes its appointment date and stay range across Bangkok midnight", async () => {

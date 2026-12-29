@@ -9,7 +9,8 @@ import { RailBranchButton } from "@/components/admin/branch/BranchSwitcher";
 import { useAdminNav } from "@/components/admin/staff-access";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useWaitingChatsBadge, type WaitingBadge } from "@/components/admin/waiting-chats";
+import type { WaitingBadge } from "@/components/admin/waiting-chats";
+import { useWaitingBadges } from "@/components/admin/waiting-transfers";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
@@ -86,10 +87,10 @@ function PhoneTabBody({ icon: Icon, label, fullLabel, badge, current }: PhoneTab
 
 function SectionTab({ item, current }: { item: AdminNavItem; current: boolean }) {
   const label = item.shortLabel ?? item.label;
-  const waiting = useWaitingChatsBadge();
+  const waiting = useWaitingBadges();
   return (
     <Link href={item.href} aria-current={current ? "page" : undefined} title={item.label} className={phoneTab(current)}>
-      <PhoneTabBody icon={item.icon} label={label} fullLabel={item.label} badge={item.href === "/admin/chats" ? waiting : null} current={current} />
+      <PhoneTabBody icon={item.icon} label={label} fullLabel={item.label} badge={waiting[item.href] ?? null} current={current} />
     </Link>
   );
 }
@@ -132,7 +133,7 @@ function RailButton({ icon: Icon, label, onClick, toggle }: RailAction) {
 export function RailTiles({ first, onSearch, approvals }: { first: RailAction; onSearch: () => void; approvals: boolean }) {
   const current = adminNavItem(usePathname())?.href;
   const nav = useAdminNav();
-  const waiting = useWaitingChatsBadge();
+  const waiting = useWaitingBadges();
   return (
     <>
       <RailButton {...first} />
@@ -141,7 +142,7 @@ export function RailTiles({ first, onSearch, approvals }: { first: RailAction; o
       <div aria-hidden="true" className="my-1 h-px w-6 shrink-0 bg-sidebar-border" />
       {nav.map((item) => {
         const here = item.href === current;
-        const badge = item.href === "/admin/chats" ? waiting : null;
+        const badge = waiting[item.href];
         return (
           <RailTip key={item.href} label={item.label}>
             <Link href={item.href} aria-current={here ? "page" : undefined} className={railTile(here)}>
@@ -181,7 +182,7 @@ export function AdminRail() {
 /**
  * Phone navigation (below 768px): a bottom tab bar with Menu first, at the left, then the daily
  * sections. Menu lists every section, in the sidebar's order, with the search field and Approvals,
- * and is marked current on the pages it holds. While approvals wait, a bell floats above Menu: two
+ * and is marked current on the pages it holds. While approvals wait, or ran out unseen, a bell floats above Menu: two
  * taps to approve. It sits in its own 3.5rem row (AdminShell lifts bars pinned to the bottom by as
  * much), so it never covers the end of the page.
  */
@@ -193,7 +194,7 @@ export function AdminTabBar() {
   const approvals = useAdminApprovals();
   // Phones only: on iPads the rail holds the bell, and this bar is hidden.
   const phone = useIsMobile();
-  const waiting = phone && approvals?.state === "ready" && approvals.count > 0;
+  const waiting = phone && approvals?.state === "ready" && (approvals.count > 0 || approvals.missed > 0);
   // Menu's column and its bell share one width: both rows use the same padding, gap and grow rules,
   // and the bell row's filler holds the other tabs' share, gaps included.
   const total = sections.length + CURRENT_GROW;

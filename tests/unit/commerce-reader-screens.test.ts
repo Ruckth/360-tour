@@ -593,6 +593,64 @@ describe("Approvals", () => {
     expect([...asked]).toEqual(["older"]);
   });
 
+  /** Requests that ran out, as recentExpired answers them. */
+  const missedRow = (id: string, minutesAgo: number, patch: Record<string, unknown> = {}) => ({
+    _id: id, kind: "discount", label: "discount", orderId: "order1", orderTitle: "Order #1042", requesterEmail: "mint@example.com", createdAt: Date.now() - (minutesAgo + 5) * 60_000,
+    expiresAt: Date.now() - minutesAgo * 60_000, status: "expired", actionable: false, summary: { amount: 18000, percent: 1500 }, reason: "Regular guest", askedAgain: false, ...patch,
+  });
+  function withMissed(rows: unknown[]) {
+    const { backend } = paged(cannedCheckout("spa", "live"), () => pageOf([]));
+    backend.override(api.pos.staffApprovals.recentExpired, () => rows as never);
+    return backend;
+  }
+  const badge = () => document.querySelector("[data-approval-count]")?.textContent;
+
+  it("counts requests that ran out unseen until someone looks, and says who asked and for what", async () => {
+    window.localStorage.clear();
+    const backend = withMissed([missedRow("m1", 10), missedRow("m2", 20, { askedAgain: true }), missedRow("m3", 30, { kind: "adjustment", label: "grant", target: { targetType: "grant", targetId: "g1" }, summary: { adjustmentKind: "extend" } }), missedRow("m4", 26 * 60)]);
+    await render(backend, createElement(CheckoutStaffControls));
+    // One was asked again and one is more than a day old: neither needs anybody.
+    expect(badge()).toBe("2 missed");
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="approvals-button"]')!.click());
+    await until(() => document.querySelectorAll('[aria-label="Missed requests"] li').length === 4 && text().includes("asks to extend"));
+    const [first, again, target] = [...document.querySelectorAll('[aria-label="Missed requests"] li')].map((el) => el.textContent);
+    expect(first).toContain("Mint asks for a ฿180 discount (15%)");
+    expect(first).toContain("Regular guest");
+    expect(first).toContain("Ran out at");
+    expect(first).toContain("Order #1042");
+    expect(again).toContain("asked again");
+    expect(target).toContain("Mint asks to extend · Package sessions");
+    // Nothing here can be approved.
+    expect(buttons("Approve")).toHaveLength(0);
+    // Looked at: the count goes, the list stays.
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(badge()).toBeUndefined();
+  });
+
+  it("keeps the queue when the missed ones can't be read", async () => {
+    const backend = overCanned(cannedCheckout("spa", "live"));
+    backend.override(api.pos.staffApprovals.recentExpired, () => { throw new Error("down"); });
+    await openPanel(backend);
+    expect(badge()).toBe("3 waiting");
+  });
+
+  it("opens on the request a message links to and says so to the cashier, or says it ran out", async () => {
+    const seen: string[] = [];
+    const backend = overCanned(cannedCheckout("spa", "live"));
+    backend.override(api.pos.staffApprovals.markSeen, async (args) => { seen.push(args.requestId); return null; });
+    await render(backend, createElement(CheckoutStaffControls as (props: { linked?: string }) => ReactNode, { linked: "fxappr000001" }));
+    await until(() => items().length === 3 && seen.length > 0);
+    expect(items()[0].dataset.approvalSelected).toBe("true");
+    expect(seen).toEqual(["fxappr000001"]);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    const late = withMissed([missedRow("m1", 10)]);
+    late.override(api.pos.staffApprovals.queueStatus, () => "expired" as const);
+    await render(late, createElement(CheckoutStaffControls as (props: { linked?: string }) => ReactNode, { linked: "m1" }));
+    await until(() => text().includes("This request ran out."));
+    expect(text()).toContain("This request ran out. Ask Mint to send it again.");
+  });
+
   // Audit r2 blocker 2: a promoted cashier's own newer requests fill the first page.
   it("reads past a first page with nothing to approve and never says Nothing waiting while pages remain", async () => {
     const base = cannedCheckout("spa", "live");

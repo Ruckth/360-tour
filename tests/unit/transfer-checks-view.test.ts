@@ -47,8 +47,8 @@ const queue = (patch: Record<string, unknown> = {}) => ({ waiting: [], notSent: 
 let root: Root;
 let host: HTMLDivElement;
 let zone: string | undefined;
-const render = (role: "owner" | "cashier" = "owner") =>
-  act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor(role) }, createElement(TransferChecksView))));
+const render = (role: "owner" | "cashier" = "owner", linked?: string) =>
+  act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor(role) }, createElement(TransferChecksView, { linked }))));
 const button = (text: string) => [...host.querySelectorAll("button")].find(item => item.textContent === text);
 const click = (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
 const setInput = (el: HTMLInputElement, value: string) => act(async () => {
@@ -173,6 +173,59 @@ describe("staff guest transfers (W1a)", () => {
     });
     expect(host.textContent).toContain("Posts ฿21,675.00 to the stay as a bank transfer.");
     expect(host.textContent).toContain("Paid. Posted to the stay.");
+  });
+
+  it("records another amount as it arrived: part paid with what is left, or the extra to resolve, and the button names it", async () => {
+    state.queue = queue({ waiting: [row()] });
+    await render();
+    await click(button("Money found"));
+    await setInput(host.querySelector<HTMLInputElement>("#credit-check1")!, "FT 2611-1403-0001");
+    const amount = host.querySelector<HTMLInputElement>("#amount-check1")!;
+    await setInput(amount, "21000");
+    expect(host.textContent).toContain("฿675.00 less than asked. The stay is part paid and keeps its dates; ฿675.00 is left to pay.");
+    expect(button("Record ฿21,000.00 as part paid")?.disabled).toBe(false);
+    expect(button("Confirm payment")).toBeUndefined();
+    await submit(amount.form!);
+    expect(state.settle).toHaveBeenLastCalledWith(expect.objectContaining({ amountMinor: 2_100_000, otherAmount: true }));
+    expect(host.textContent).toContain("Part paid. ฿675.00 is left to pay.");
+    await setInput(amount, "22,000");
+    expect(host.textContent).toContain("฿325.00 more than asked. The stay is paid; the extra ฿325.00 goes to Money to resolve.");
+    expect(button("Record ฿22,000.00")).toBeDefined();
+    // Half typed or empty: nothing to record yet.
+    await setInput(amount, "");
+    expect(button("Confirm payment")?.disabled).toBe(true);
+  });
+
+  it("keeps a bill's transfer exact, and says what to do with another amount", async () => {
+    state.queue = queue({ waiting: [row({ obligation: "order", bookingId: null, orderId: "order1" })] });
+    await render();
+    await click(button("Money found"));
+    await setInput(host.querySelector<HTMLInputElement>("#credit-check1")!, "FT 2611-1403-0001");
+    await setInput(host.querySelector<HTMLInputElement>("#amount-check1")!, "21000");
+    expect(host.textContent).toContain("A bill needs the exact amount. Press Not found, then record this money under Recent.");
+    expect(button("Confirm and issue receipt")?.disabled).toBe(true);
+  });
+
+  it("says how long a sent transfer waits, marks one over a day, and opens on the one a link names", async () => {
+    const DAY = 86_400_000;
+    state.queue = queue({ waiting: [row({ submittedAt: NOW - 2 * DAY - 3_600_000 }), row({ checkId: "check2", submittedAt: NOW - 3 * 3_600_000 })] });
+    await render("owner", "check2");
+    const [old, fresh] = [...host.querySelectorAll("[data-check]")];
+    expect(old!.textContent).toContain("waiting 2 days");
+    expect(old!.querySelector("[data-waits-long]")).not.toBeNull();
+    // No clock closes it, so no time to check by.
+    expect(old!.textContent).not.toContain("check by");
+    expect(fresh!.textContent).toContain("waiting 3 hours");
+    expect(fresh!.querySelector("[data-waits-long]")).toBeNull();
+    expect([old!.hasAttribute("data-linked"), fresh!.hasAttribute("data-linked")]).toEqual([false, true]);
+    await render("owner", "check9");
+    expect(host.textContent).toContain("This transfer is answered. See Recent.");
+  });
+
+  it("shows a part paid stay with what is left now", async () => {
+    state.queue = queue({ recent: [row({ state: "confirmed", closedAt: NOW, owedMinor: 67_500, credit: { reference: "FT 1", amountMinor: 2_100_000, receivedAt: NOW, recordedAt: NOW, recordedBy: "desk@example.com" } })] });
+    await render();
+    expect(host.textContent).toContain("Part paid ฿21,000.00 · ฿675.00 left");
   });
 
   it("shows the till receipt when a bill's transfer is confirmed", async () => {
