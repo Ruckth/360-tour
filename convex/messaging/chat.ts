@@ -1,4 +1,5 @@
 import { callbackRequestLabel } from '../shared/handoffCopy';
+import { MAX_CHAT_MESSAGE_LENGTH } from '../shared/chatWriteGuard';
 import { initialInboxProjection, insertChannelEvent } from './inboxProjection';
 import { chatCreateSessionResult, chatTouchSessionResult, chatCloseSessionResult, chatCreateBrowserHandoffResult, chatClaimBrowserHandoffResult, chatIdentifyVisitorResult, chatGetSessionResult, chatGetMessagesResult, suggestionKeyValidator } from './validators';
 import { ConvexError, v } from 'convex/values';
@@ -419,7 +420,7 @@ export const sendMessage = guestMutation({
   handler: async (ctx, args) => {
     if (!/^[a-zA-Z0-9_-]{16,100}$/.test(args.clientMessageId)) refuse('refused', 'Invalid client message identifier');
     const content = args.content.trim();
-    if (!content || content.length > 2000) refuse('refused', 'Message must be between 1 and 2000 characters');
+    if (!content || content.length > MAX_CHAT_MESSAGE_LENGTH) refuse('refused', `Message must be between 1 and ${MAX_CHAT_MESSAGE_LENGTH} characters`);
     const eventKey = `${args.sessionId}:${args.clientMessageId}`;
     const prior = await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', q => q.eq('channel', 'web').eq('eventKey', eventKey)).unique();
     if (prior?.userMessageId) {

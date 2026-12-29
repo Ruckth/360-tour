@@ -1,5 +1,8 @@
 // invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 
+/** The longest message a website guest can send; the reply box stops there too. */
+export const MAX_CHAT_MESSAGE_LENGTH = 2000;
+
 /** Stable snapshot identity; the model never supplies or updates this value. */
 export function proposalIdentity(quote: object | undefined): string {
 	return quote ? JSON.stringify(Object.entries(quote).filter(([key]) => key !== 'bookingId' && key !== 'appointmentId').sort(([a], [b]) => a.localeCompare(b))) : '';

@@ -16,6 +16,7 @@ import { ChatInput } from "@/components/ui/chat/chat-input";
 import { Input, InputGroup } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { MAX_CHAT_MESSAGE_LENGTH } from "convex/shared/chatWriteGuard";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { ServiceAttendanceAccount } from "./useChatSession";
@@ -102,6 +103,9 @@ export function ChatComposer({
 }) {
   const t = useTranslations("Chat");
   const sendErrorId = useId();
+  const countId = useId();
+  // Quiet until the limit is close.
+  const count = input.length >= MAX_CHAT_MESSAGE_LENGTH * 0.9 ? `${input.length}/${MAX_CHAT_MESSAGE_LENGTH}` : null;
   return (
     <div
       data-testid="chat-footer"
@@ -265,7 +269,8 @@ export function ChatComposer({
           placeholder={t("askPlaceholder")}
           enterKeyHint="send"
           aria-label={t("askPlaceholder")}
-          aria-describedby={sendError ? sendErrorId : undefined}
+          aria-describedby={[sendError ? sendErrorId : "", count ? countId : ""].filter(Boolean).join(" ") || undefined}
+          maxLength={MAX_CHAT_MESSAGE_LENGTH}
           disabled={chatInputDisabled}
         />
         <Button
@@ -278,6 +283,7 @@ export function ChatComposer({
           <Send className="h-4 w-4" />
         </Button>
       </form>
+      {count && !hideMainComposer ? <p id={countId} className="text-right text-xs text-muted-foreground">{count}</p> : null}
       {sendError ? <div id={sendErrorId} role="alert" className="text-sm text-destructive">
         <p>{sendError}</p>
         <a href={`mailto:${contactEmail.trim()}?body=${encodeURIComponent(input)}`} className="underline underline-offset-2">{t("email")}</a>
