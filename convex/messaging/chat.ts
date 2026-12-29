@@ -383,7 +383,7 @@ export const getMessages = guestQuery({
 			.withIndex('by_session', (q) => q.eq('sessionId', args.sessionId))
 			.order('desc')
 			.take(args.limit ?? 100);
-		return recent.reverse().map(({ _id, _creationTime, sessionId, role, replyToMessageId, content, action, timestamp }) => ({ _id, _creationTime, sessionId, role, replyToMessageId, content, action, timestamp }));
+		return recent.reverse().map(({ _id, _creationTime, sessionId, role, replyToMessageId, content, action, payCard, timestamp }) => ({ _id, _creationTime, sessionId, role, replyToMessageId, content, action, ...(payCard ? { payCard } : {}), timestamp }));
 	}
 });
 

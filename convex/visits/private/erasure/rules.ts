@@ -123,7 +123,7 @@ export const ERASURE_RULES = {
   referralInviters: { ...byCustomer, erase: ['statusReason'], handled: ['code'] },
   affiliateCredits: { text: ['reason'], link: 'inviterCustomerId', second: ['payee.customerId'], parents: [['bookingId', 'bookings'], ['orderId', 'orders']], erase: ['deviceKey', 'snapshot.deviceKey'], handled: invite('snapshot.invite') },
 
-  messages: { ...byChat, erase: ['content'] },
+  messages: { ...byChat, erase: ['content', 'payCard'] },
   adminReplyAttempts: { ...byChat, erase: ['content', 'error'] },
   channelEvents: {
     parents: [['sessionId', 'conversations']], second: ['serviceAttendee.customerId'], contacts: [{ name: 'profileName', phone: ['recipientPhone'] }], channel: true, erase: EVENT_WORDS,
@@ -138,7 +138,7 @@ export const ERASURE_RULES = {
     contacts: [{ name: 'visitorName', phone: ['visitorPhone', 'visitorPhoneDigits', 'visitorPhoneLast4', 'smsConsent.phoneE164'], email: ['visitorEmail', 'emailFollowUpConsent.email'] }],
     name: ['pendingBookingQuote.guestName', 'pendingServiceQuote.guestName', 'pendingServiceQuotes.items[].guestName', 'confirmedServiceContact.guestName'],
     erase: [
-      ...EVENT_WORDS.map(path => `lastDeliveryStatus.${path}`), 'lastMessagePreview.content', 'emailThread.subject', 'emailThread.replyToken', 'channelRecipientId',
+      ...EVENT_WORDS.map(path => `lastDeliveryStatus.${path}`), 'lastMessagePreview.content', 'lastMessagePreview.payCard', 'emailThread.subject', 'emailThread.replyToken', 'channelRecipientId',
       'visitorUsername', 'visitorContactHandle', 'adminSearchText', 'visitorPhoneDigits', 'visitorPhoneLast4', 'staffTask', 'userAgent', 'referrer', 'inboxSendError',
       'pendingBookingQuote.guestPhone', 'confirmedServiceContact.guestPhone',
       ...['pendingServiceQuote', 'pendingServiceQuotes.items[]'].flatMap(at => ['guestPhone', ...QUOTE_WORDS].map(path => `${at}.${path}`)),

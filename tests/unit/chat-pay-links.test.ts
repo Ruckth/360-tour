@@ -1,0 +1,29 @@
+// @vitest-environment happy-dom
+import { act, createElement, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { expect, it, vi } from "vitest";
+import messages from "../../messages/en.json";
+import { ChatMessages } from "@/components/chat/ChatMessages";
+
+vi.mock("@/components/chat/ChatBookingCard", () => ({ ChatBookingCard: () => createElement("p", null, "booking form") }));
+
+it("makes this site's addresses tappable and shows the pay button (A04: 144)", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const own = `${window.location.origin}/booking/pay?appointmentId=a1&token=t1`;
+  await act(async () => root.render(createElement(IntlProvider, { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, createElement(ChatMessages, {
+    messages: [{ role: "assistant", content: `Pay here: ${own}. Not ours: https://elsewhere.example/pay`, payCard: [{ title: "Thai massage", lines: ["Pending payment"], label: "Pay now", url: own }] }],
+    resortName: "Resort", messageActionCards: [{ type: "booking", context: { hasBookingIntent: true, checkIn: "", checkOut: "" } }], latestAssistantIndex: 0, canShowMessageSuggestions: false,
+    visibleSuggestions: [], onSuggestionSelect: () => {}, chatInputDisabled: false, isTyping: false, initialPrompt: "", thinkingLabel: "", mode: "page",
+  }))));
+  const links = [...host.querySelectorAll("a")].filter((link) => link.getAttribute("href") === own);
+  expect(links.map((link) => link.textContent)).toEqual([own, "Pay now"]);
+  expect(host.querySelector('a[href*="elsewhere"]')).toBeNull();
+  expect(host.textContent).toContain(`${own}. Not ours: https://elsewhere.example/pay`);
+  // What can be paid is shown alone, without a second booking form under it.
+  expect(host.textContent).not.toContain("booking form");
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
+});

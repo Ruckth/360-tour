@@ -10,6 +10,18 @@ export type ReplyCardAction =
 export type ReplyCardItem = { title: string; lines: string[]; imageUrl?: string; actions: ReplyCardAction[]; hasDurationChoices?: true };
 export type ReplyCard = { kind: 'properties' | 'property' | 'quote' | 'booking' | 'services' | 'service'; items: ReplyCardItem[]; catalog?: { label: string; url: string } };
 export type ReplyToolTrace = { name: string; args: Record<string, unknown>; result: string };
+/** One thing to pay under a website reply, with the button chat apps get for it. */
+export type PayCardItem = { title: string; lines: string[]; label: string; url: string };
+
+/** The items of a booking or service card that have a pay link; the website draws its own cards for browsing. */
+export function payCardFor(card: ReplyCard | undefined): PayCardItem[] | undefined {
+  if (card?.kind !== 'booking' && card?.kind !== 'service') return;
+  const items = card.items.flatMap(({ title, lines, actions }) => {
+    const pay = actions.find(action => action.type === 'uri');
+    return pay?.type === 'uri' ? [{ title, lines, label: pay.label, url: pay.url }] : [];
+  });
+  return items.length ? items : undefined;
+}
 
 const copy = {
   en: ['Details', 'View villa', 'Check times', 'Confirm & pay', 'Pay now', 'per night', 'guests', 'bedrooms', 'Total', 'Not booked yet', 'Pending payment', 'Paid', 'Confirmed', 'Reply yes to confirm', 'Pay at resort', 'min', 'Deposit'],

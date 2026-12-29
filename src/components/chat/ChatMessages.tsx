@@ -9,6 +9,8 @@ import {
   ChatBubbleMessage,
 } from "@/components/ui/chat/chat-bubble";
 import { ChatMessageList } from "@/components/ui/chat/chat-message-list";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import type {
   ChatMessage,
   ChatMessageActionCard,
@@ -59,6 +61,42 @@ export function SuggestionChips({
   );
 }
 
+/** This site's own addresses become links; any other address stays as text. */
+function linked(text: string) {
+  return text.split(/(https?:\/\/[^\s<>"'()]+)/g).map((part, index) => {
+    if (index % 2 === 0) return part;
+    // A full stop or comma after an address belongs to the sentence.
+    const address = part.replace(/[.,!?;:。、]+$/, "");
+    if (URL.parse(address)?.origin !== window.location.origin) return part;
+    return (
+      <Fragment key={index}>
+        <a href={address} className="underline underline-offset-2 [overflow-wrap:anywhere]">{address}</a>
+        {part.slice(address.length)}
+      </Fragment>
+    );
+  });
+}
+
+/** What can be paid under a reply: the card chat apps get, with the same button. */
+function PayCard({ items }: { items: NonNullable<ChatMessage["payCard"]> }) {
+  return (
+    <div className="mt-2 grid gap-2">
+      {items.map((item) => (
+        <Card key={item.url} className="gap-2 p-3 text-sm">
+          <p className="font-semibold [overflow-wrap:anywhere]">{item.title}</p>
+          <ul className="text-xs text-muted-foreground">
+            {item.lines.map((line, index) => <li key={index}>{line}</li>)}
+          </ul>
+          {/* The pay page asks them to confirm; nothing is booked or charged by opening it. */}
+          <Button asChild className="min-h-11 w-full">
+            <a href={item.url}>{item.label}</a>
+          </Button>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 function renderMessage(content: string) {
   const lines = content.split("\n");
   return lines.map((line, lineIndex) => (
@@ -69,7 +107,7 @@ function renderMessage(content: string) {
             {part.slice(2, -2)}
           </strong>
         ) : (
-          <span key={`${part}-${partIndex}`}>{part}</span>
+          <span key={`${part}-${partIndex}`}>{linked(part)}</span>
         ),
       )}
       {lineIndex < lines.length - 1 ? <br /> : null}
@@ -162,9 +200,10 @@ export const ChatMessages = forwardRef<
         </div>
       ) : null}
       {messages.map((message, index) => {
-        const actionCard = messageActionCards[index] ?? { type: "none" };
+        // A reply with something to pay shows that, not a second booking form beside it.
+        const actionCard = message.payCard ? ({ type: "none" } as const) : messageActionCards[index] ?? { type: "none" };
         const hasActionCard =
-          message.role === "assistant" && actionCard.type !== "none";
+          message.role === "assistant" && (actionCard.type !== "none" || Boolean(message.payCard));
         return (
           <Fragment key={`${message.role}-${index}`}>
             <ChatBubble
@@ -185,6 +224,7 @@ export const ChatMessages = forwardRef<
                   {renderMessage(message.content)}
                 </ChatBubbleMessage>
                 {message.sending ? <SendingNote /> : null}
+                {message.payCard ? <PayCard items={message.payCard} /> : null}
                 {actionCard.type === "booking" ? (
                   <ChatBookingCard context={actionCard.context} />
                 ) : null}

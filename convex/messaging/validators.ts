@@ -8,6 +8,8 @@ const guestMessageFields = {
 		replyToMessageId: v.optional(v.id('messages')),
 		content: v.string(),
 		action: v.optional(v.union(v.literal('booking'), v.literal('tour'), v.literal('none'))),
+		/** Pay buttons under a website reply, from the booking tool's own result (shared/replyCards payCardFor). */
+		payCard: v.optional(v.array(v.object({ title: v.string(), lines: v.array(v.string()), label: v.string(), url: v.string() }))),
 		timestamp: v.number()
 	};
 
