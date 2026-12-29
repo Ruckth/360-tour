@@ -2064,13 +2064,15 @@
           "unknownTitle": "一部の品目は不明です",
           "unknown": "{count, plural, other {#件の品目}}は履歴から再現できないため、{date}の評価額は不明で合計に含まれません。",
           "unconfirmedTitle": "未確定の原価があります",
-          "unconfirmed": "{count, plural, other {#件の品目}}に未確定の原価があります。今入力した原価は今月に計上され、{date}は変わりません。",
+          "unconfirmed": "{count, plural, other {原価が確定していない品目が#件あります。}} 今入力した原価は今月に計上され、{date}の金額は変わりません。",
           "lines": "{count, plural, other {#品目}}",
           "inTransit": "輸送中: {amount}",
           "download": "CSVをダウンロード",
           "none": "{date}時点の在庫評価額はありません。",
           "notKnown": "不明",
-          "total": "合計評価額"
+          "total": "合計評価額",
+          "notFinal": "未確定",
+          "note": "備考"
         }
       },
       "costQuality": {

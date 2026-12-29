@@ -2064,13 +2064,15 @@
           "unknownTitle": "部分物品无法得知",
           "unknown": "{count, plural, other {# 件物品}}无法根据历史记录还原，因此 {date} 的价值未知，未计入合计。",
           "unconfirmedTitle": "部分成本尚未确认",
-          "unconfirmed": "{count, plural, other {# 件物品}}的成本仍待确认。现在录入的成本计入本月，不会改变 {date}。",
+          "unconfirmed": "{count, plural, other {有 # 项商品的成本尚未确定。}}现在录入的成本计入本月，不会改变 {date} 的数值。",
           "lines": "{count, plural, other {# 件物品}}",
           "inTransit": "在途：{amount}",
           "download": "下载 CSV",
           "none": "{date} 没有库存价值。",
           "notKnown": "未知",
-          "total": "总价值"
+          "total": "总价值",
+          "notFinal": "未确定",
+          "note": "备注"
         }
       },
       "costQuality": {

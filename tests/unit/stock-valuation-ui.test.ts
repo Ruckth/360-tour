@@ -259,11 +259,14 @@ describe("stock valuation view", () => {
       item("Towel", { quantity: 4, value: 40_000 }), item("Soap", { quantity: 9, value: 9_900, missingRows: 1 }),
       // Delivered for the first time after the month: nothing then.
       item("Robe", { quantity: 2, value: 50_000 }),
+      // Five came without a price and have all been sold since: nothing about it looks unfinished today.
+      item("Balm", { quantity: 0, value: 0 }),
     ]);
     mock.paginated.set(name(sv.sinceMonthPage), [
-      { branchId, variantId: "Towel", quantity: -6, value: -55_000, transit: 0, later: 0, rebuilt: false },
-      { branchId, variantId: "Robe", quantity: 2, value: 50_000, transit: 0, later: 0, rebuilt: false },
-      { branchId, variantId: "Soap", quantity: 0, value: 1_200, transit: 0, later: 1_200, rebuilt: false },
+      { branchId, variantId: "Towel", quantity: -6, value: -55_000, transit: 0, later: 0, rebuilt: false, unsure: false },
+      { branchId, variantId: "Robe", quantity: 2, value: 50_000, transit: 0, later: 0, rebuilt: false, unsure: false },
+      { branchId, variantId: "Soap", quantity: 0, value: 1_200, transit: 0, later: 1_200, rebuilt: false, unsure: true },
+      { branchId, variantId: "Balm", quantity: -5, value: 0, transit: 0, later: 0, rebuilt: false, unsure: true },
     ]);
     const last = shiftMonth(resortMonth(Date.now()), -1);
     await render(createElement(StockValuationView));
@@ -275,9 +278,9 @@ describe("stock valuation view", () => {
     // 40,000 + 55,000 for towels, 9,900 − 1,200 for soap, nothing for robes.
     expect(figures()[label][0]).toBe("฿1,037.00");
     expect(text()).toContain("฿12.00 of cost for goods from before");
-    expect(text()).toContain("1 item here still has a cost to confirm.");
+    expect(text()).toContain("2 items here have costs that aren't final.");
     expect(text()).not.toContain("Robe");
-    expect([...document.querySelectorAll("li")].map((row) => row.textContent)).toEqual(["Soap฿87.009 piece", "Towel฿950.0010 piece"]);
+    expect([...document.querySelectorAll("li")].map((row) => row.textContent)).toEqual(["Balm฿0.00Not final5 piece", "Soap฿87.00Not final9 piece", "Towel฿950.0010 piece"]);
     expect(button("Download CSV")).toBeDefined();
     // Today's counters are about now, so they leave the page for a past month.
     expect(text()).not.toContain("Items below zero");
@@ -293,7 +296,7 @@ describe("stock valuation view", () => {
       id: "seeded", branchId, branchName: "Beach shop", variantId: "seeded", itemLabel: "Old stock", quantity: 5, value: 0,
       estimatedQty: 0, missingQty: 5, estimatedRows: 0, missingRows: 1,
     }]);
-    mock.paginated.set(name(sv.sinceMonthPage), [{ branchId, variantId: "seeded", quantity: 0, value: 0, transit: 0, later: 0, rebuilt: true }]);
+    mock.paginated.set(name(sv.sinceMonthPage), [{ branchId, variantId: "seeded", quantity: 0, value: 0, transit: 0, later: 0, rebuilt: true, unsure: false }]);
     url.search = `month=${shiftMonth(resortMonth(Date.now()), -1)}`;
     await render(createElement(StockValuationView));
     expect(text()).toContain("2 items couldn't be rebuilt from history");

@@ -2064,13 +2064,15 @@
           "unknownTitle": "Some items aren't known",
           "unknown": "{count, plural, one {# item} other {# items}} couldn't be rebuilt from history, so the value on {date} isn't known and isn't in the total.",
           "unconfirmedTitle": "Some costs are not confirmed",
-          "unconfirmed": "{count, plural, one {# item here still has} other {# items here still have}} a cost to confirm. A cost entered now counts in this month and doesn't change {date}.",
+          "unconfirmed": "{count, plural, one {# item here has a cost that isn't final.} other {# items here have costs that aren't final.}} A cost entered now counts in this month and doesn't change {date}.",
           "lines": "{count, plural, one {# item} other {# items}}",
           "inTransit": "In transit: {amount}",
           "download": "Download CSV",
           "none": "No stock value on {date}.",
           "notKnown": "Not known",
-          "total": "Total value"
+          "total": "Total value",
+          "notFinal": "Not final",
+          "note": "Note"
         }
       },
       "costQuality": {

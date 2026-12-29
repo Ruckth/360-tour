@@ -2064,13 +2064,15 @@
           "unknownTitle": "Bei einigen Artikeln unbekannt",
           "unknown": "{count, plural, one {# Artikel ließ} other {# Artikel ließen}} sich nicht aus der Historie rekonstruieren. Der Wert am {date} ist unbekannt und nicht in der Summe.",
           "unconfirmedTitle": "Einige Kosten sind unbestätigt",
-          "unconfirmed": "Bei {count, plural, one {# Artikel} other {# Artikeln}} ist noch ein Preis zu bestätigen. Jetzt erfasste Kosten zählen im laufenden Monat und ändern den {date} nicht.",
+          "unconfirmed": "{count, plural, one {# Artikel hier hat noch keinen endgültigen Wert.} other {# Artikel hier haben noch keine endgültigen Werte.}} Ein jetzt erfasster Einstandspreis zählt in diesem Monat und ändert {date} nicht.",
           "lines": "{count, plural, one {# Artikel} other {# Artikel}}",
           "inTransit": "Unterwegs: {amount}",
           "download": "CSV herunterladen",
           "none": "Kein Bestandswert am {date}.",
           "notKnown": "Unbekannt",
-          "total": "Gesamtwert"
+          "total": "Gesamtwert",
+          "notFinal": "Nicht endgültig",
+          "note": "Hinweis"
         }
       },
       "costQuality": {

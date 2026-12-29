@@ -6,6 +6,8 @@ import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { resortMidnight } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { countBase, seedCountItem } from '../testing/stockCount.test-support';
+import { writeStockMovement } from './private/stockLedger';
 import { memoryStore, valueMovement } from './private/stockValuation';
 
 /*
@@ -216,4 +218,42 @@ it('pages a search instead of stopping at its first matches', async () => {
   const found = await all(cursor => fx.owner.query(sv.listItems, { branchId: fx.beach, search: 'towel', paginationOpts: { numItems: 25, cursor } }));
   expect(found.rows).toHaveLength(30);
   expect(found.pages).toBeGreaterThan(1);
+});
+
+/*
+ * A month-end figure is what each item holds now less the rows written since. Once units without a confirmed cost have
+ * gone, nothing about them shows today, so those rows have to say it.
+ */
+
+it.each(['fifo', 'average'] as const)('says which items gave up stock since December at a cost nobody had confirmed (%s)', async method => {
+  const { t, owner, branchId, drain } = await countBase();
+  const [unpriced, priced, costed, oversold] = await t.run(async ctx => {
+    const categoryId = await ctx.db.insert('productCategories', { name: 'Spa shop', sort: 0 });
+    return Promise.all(['Balm', 'Oil', 'Salt', 'Soap'].map(name => seedCountItem(ctx, branchId, categoryId, { name, sku: name })));
+  });
+  vi.setSystemTime(resortMidnight('2026-12-01'));
+  await owner.mutation(sv.start, { method, reason: 'Start valuation', settingsRevision: 0, key: 'start-valuation' });
+  await drain();
+  let keys = 0;
+  const move = (variantId: Id<'productVariants'>, delta: number, unitCost?: number) => t.run(ctx => writeStockMovement(ctx, {
+    branchId, variantId, delta, kind: delta > 0 ? 'purchase_receipt' : 'sale', sourceKey: `n${++keys}`, actor: 'till', allowNegative: true,
+    ...(unitCost === undefined ? {} : { cost: { value: delta * unitCost } }),
+  }));
+  vi.setSystemTime(resortMidnight('2026-12-10'));
+  await move(unpriced, 5);
+  await move(priced, 5, 100);
+  await move(costed, 5);
+  await move(oversold, 1, 100);
+
+  vi.setSystemTime(resortMidnight('2027-01-03'));
+  const row = await t.run(async ctx => (await ctx.db.query('stockValuationLayers').collect()).find(layer => layer.variantId === costed)!);
+  await owner.mutation(sv.enterCost, { branchId, layerId: row._id, unitCost: 100, per: 'unit', reason: 'The bill came' });
+  await move(unpriced, -5);
+  await move(priced, -2);
+  // Sold past what was there: the estimate for the missing unit says nothing about December.
+  await move(oversold, -3);
+
+  const since = await all(cursor => owner.query(sv.sinceMonthPage, { branchId, month: DECEMBER, paginationOpts: { numItems: 500, cursor } }));
+  const unsure = new Map(since.rows.map(item => [item.variantId, item.unsure]));
+  expect([unpriced, priced, costed, oversold].map(variantId => unsure.get(variantId))).toEqual([true, false, true, false]);
 });

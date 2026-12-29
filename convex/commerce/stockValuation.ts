@@ -143,12 +143,14 @@ export const sinceMonthPage = staffQuery({
     type Since = {
       branchId: Id<'branches'>; variantId: Id<'productVariants'>;
       quantity: number; value: number; transit: number; later: number; rebuilt: boolean;
+      /** Rows since then show that the figure for the month's end rests on a cost nobody had confirmed. */
+      unsure: boolean;
     };
     const items = new Map<string, Since>();
     for (const row of result.page) {
       if (!allBranches && (row.branchId !== branchId || row.scope === 'transit')) continue;
       const key = `${row.branchId}:${row.variantId}`;
-      const item = items.get(key) ?? { branchId: row.branchId, variantId: row.variantId, quantity: 0, value: 0, transit: 0, later: 0, rebuilt: false };
+      const item = items.get(key) ?? { branchId: row.branchId, variantId: row.variantId, quantity: 0, value: 0, transit: 0, later: 0, rebuilt: false, unsure: false };
       items.set(key, item);
       if (row.scope === 'transit') {
         item.transit += row.value;
@@ -157,10 +159,16 @@ export const sinceMonthPage = staffQuery({
       item.quantity += row.quantity;
       item.value += row.value;
       if (row.source === 'seed') item.rebuilt = true;
+      // Units taken at a missing or estimated cost leave no mark on the item today. A sale past the stock is not one:
+      // its estimate is for units that weren't there.
+      if (row.quantity < 0 && row.cost !== 'actual' && row.source !== 'deficit') item.unsure = true;
       const { linkedLayerId } = row;
       if ((row.source === 'revaluation' || row.source === 'correction') && linkedLayerId) {
         const fixed = await stockRead(ctx, () => ctx.db.get('stockValuationLayers', linkedLayerId));
-        if (fixed && fixed.createdAt < end) item.later += row.value;
+        if (fixed && fixed.createdAt < end) {
+          item.later += row.value;
+          item.unsure = true;
+        }
       }
     }
     return { ...result, page: [...items.values()] };

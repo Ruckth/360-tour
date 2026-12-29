@@ -2064,13 +2064,15 @@
           "unknownTitle": "Certains articles sont inconnus",
           "unknown": "{count, plural, one {# article n'a pas pu être reconstitué} other {# articles n'ont pas pu être reconstitués}} depuis l'historique : leur valeur au {date} est inconnue et absente du total.",
           "unconfirmedTitle": "Certains coûts ne sont pas confirmés",
-          "unconfirmed": "{count, plural, one {# article a encore} other {# articles ont encore}} un coût à confirmer. Un coût saisi maintenant compte ce mois-ci et ne change pas le {date}.",
+          "unconfirmed": "{count, plural, one {# article a un coût qui n'est pas définitif.} other {# articles ont des coûts qui ne sont pas définitifs.}} Un coût saisi maintenant compte dans ce mois et ne change pas le {date}.",
           "lines": "{count, plural, one {# article} other {# articles}}",
           "inTransit": "En transit : {amount}",
           "download": "Télécharger le CSV",
           "none": "Aucune valeur de stock au {date}.",
           "notKnown": "Inconnu",
-          "total": "Valeur totale"
+          "total": "Valeur totale",
+          "notFinal": "Non définitif",
+          "note": "Remarque"
         }
       },
       "costQuality": {

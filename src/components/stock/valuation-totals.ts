@@ -41,31 +41,40 @@ export function useValuationTotals(scope: ValuationScope) {
 export type ValuationTotals = ReturnType<typeof useValuationTotals>;
 type ItemNow = FunctionReturnType<typeof api.commerce.stockValuation.monthEndItemsPage>["page"][number];
 type Since = FunctionReturnType<typeof api.commerce.stockValuation.sinceMonthPage>["page"][number];
-/** An item's stock at the end of a month. `unknown`: its history starts after then, so it isn't in the total. */
-export type MonthEndItem = ItemNow & { unknown: boolean };
+/**
+ * An item's stock at the end of a month. `unknown`: its history starts after then, so it isn't in the total.
+ * `notFinal`: its value rests on a cost that is missing or estimated, now or when the stock later left.
+ */
+export type MonthEndItem = ItemNow & { unknown: boolean; notFinal: boolean };
 
 /** What each item held at the end of the month: what it holds now, less every value row written since. */
 export function valueAtMonthEnd(now: readonly ItemNow[], since: readonly Since[], transitNow: number) {
-  const after = new Map<string, { quantity: number; value: number; rebuilt: boolean }>();
+  const after = new Map<string, { quantity: number; value: number; rebuilt: boolean; unsure: boolean }>();
   let later = 0;
   let transit = transitNow;
   for (const row of since) {
     const key = `${row.branchId}:${row.variantId}`;
-    const item = after.get(key) ?? { quantity: 0, value: 0, rebuilt: false };
-    after.set(key, { quantity: item.quantity + row.quantity, value: item.value + row.value, rebuilt: item.rebuilt || row.rebuilt });
+    const item = after.get(key) ?? { quantity: 0, value: 0, rebuilt: false, unsure: false };
+    after.set(key, {
+      quantity: item.quantity + row.quantity, value: item.value + row.value,
+      rebuilt: item.rebuilt || row.rebuilt, unsure: item.unsure || row.unsure,
+    });
     later += row.later;
     transit -= row.transit;
   }
   const items: MonthEndItem[] = now.map((item) => {
     const change = after.get(`${item.branchId}:${item.variantId}`);
-    return { ...item, quantity: item.quantity - (change?.quantity ?? 0), value: item.value - (change?.value ?? 0), unknown: change?.rebuilt ?? false };
+    const quantity = item.quantity - (change?.quantity ?? 0);
+    const unknown = change?.rebuilt ?? false;
+    const notFinal = !unknown && ((change?.unsure ?? false) || (quantity > 0 && item.missingRows + item.estimatedRows > 0));
+    return { ...item, quantity, value: item.value - (change?.value ?? 0), unknown, notFinal };
   }).filter((item) => item.quantity !== 0 || item.value !== 0 || item.unknown)
     .sort((a, b) => a.itemLabel.localeCompare(b.itemLabel) || a.branchName.localeCompare(b.branchName));
   return {
     items, later, transit,
     value: items.reduce((sum, item) => item.unknown ? sum : sum + item.value, 0),
     unknown: items.filter((item) => item.unknown).length,
-    unconfirmed: items.filter((item) => !item.unknown && item.quantity > 0 && item.missingRows + item.estimatedRows > 0).length,
+    unconfirmed: items.filter((item) => item.notFinal).length,
   };
 }
 
