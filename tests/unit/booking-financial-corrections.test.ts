@@ -979,6 +979,19 @@ describe("a stay that changes or leaves", () => {
     expect(mutations.editBooking).toHaveBeenCalledWith(expect.objectContaining({ checkOut: "2026-10-29", priceOverride: { total: 5200000, reason: "Long stay" }, expectedPrice: { total: 5200000, currency: "THB" } }));
   });
 
+  it("starts a custom price at what the new nights cost, never at the old total", async () => {
+    queries.quoteBookingEdit.mockReturnValue(undefined);
+    await open(staying);
+    await click(button("+1 night"));
+    await click(document.getElementById("eb-custom"));
+    await type("eb-custom-reason", "Long stay");
+    expect((button("Save changes") as HTMLButtonElement).disabled).toBe(true);
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 3050000, discountAmount: 0, total: 3050000, currency: "THB", promotion: null, couponRemoved: false, repriced: true });
+    await open(staying);
+    expect((document.getElementById("eb-custom-total") as HTMLInputElement).value).toBe("30500");
+    expect((button("Save changes") as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("shows which nights keep their price and what the rate is now", async () => {
     queries.quoteBookingEdit.mockReturnValue({ subtotal: 3050000, discountAmount: 0, total: 3050000, currency: "THB", promotion: null, couponRemoved: false, repriced: true,
       nights: { groups: [{ nights: 2, total: 1700000, added: false }, { nights: 1, total: 1350000, added: true }], rateNow: 1350000 } });

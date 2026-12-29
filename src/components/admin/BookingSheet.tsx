@@ -641,7 +641,8 @@ export function EditBookingDialog({
   const sameCurrency = price.kind !== "changed" || price.currency === booking.currency;
   /** Save waits for the quote: staff confirm the price editBooking will actually write, and it refuses any other. */
   const expectedPrice = reviewedPrice(price);
-  const priceBlocked = !expectedPrice;
+  // A custom total nobody typed yet follows the quote, so it can't be saved while the quote is still on its way.
+  const priceBlocked = !expectedPrice || (custom && !original.priceOverride && typedTotal === null && quote.status === "loading");
   const paid = paidForPreview(booking);
   const balance = paid !== undefined && sameCurrency ? balanceText(newTotal, booking, booking.currency) : null;
   const archivedVilla = stayChanged && property?.status === "archived";
@@ -653,7 +654,7 @@ export function EditBookingDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!availability.canSubmit || saving || customProblem || !expectedPrice || (archivedVilla && !villaReason.trim())) return;
+    if (!availability.canSubmit || saving || customProblem || priceBlocked || (archivedVilla && !villaReason.trim())) return;
     setSaving(true);
     setError("");
     try {
