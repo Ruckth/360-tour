@@ -1,6 +1,8 @@
 import { CalendarPlus, MapPin } from "lucide-react";
+import { useResortContact } from "@/components/global/ResortContact";
 import { Button } from "@/components/ui/button";
-import { downloadStayCalendar, resortDirectionsHref } from "@/lib/stay-actions";
+import { mapsSearchHref } from "@/lib/contact-links";
+import { downloadStayCalendar } from "@/lib/stay-actions";
 import { formatDate, formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import type { TripStay } from "./TripPage";
@@ -13,6 +15,7 @@ export function TripStayCard({ view }: { view: TripStay }) {
   const t = useTranslations("Trip");
   const stayT = useTranslations("Stay");
   const locale = useLocale();
+  const { address } = useResortContact();
   const upcoming = view.stage === "before" || view.stage === "during";
 
   return (
@@ -41,9 +44,9 @@ export function TripStayCard({ view }: { view: TripStay }) {
       {upcoming ? (
         <div className="mt-4 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
           <Button asChild variant="outline" className="min-h-11">
-            <a href={resortDirectionsHref} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden className="size-4" />{stayT("directions")}</a>
+            <a href={mapsSearchHref(address)} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden className="size-4" />{stayT("directions")}</a>
           </Button>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => downloadStayCalendar(view, stayT)}>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => downloadStayCalendar(view, stayT, address)}>
             <CalendarPlus aria-hidden className="size-4" />{stayT("addToCalendar")}
           </Button>
         </div>

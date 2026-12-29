@@ -28,7 +28,8 @@
     "villasIntro": "Tres experiencias distintas, cada una con recorridos virtuales inmersivos de 360°.",
     "experience": "Experiencia",
     "amenitiesTitle": "Servicios del resort",
-    "amenitiesIntro": "Todo lo necesario para una estancia inolvidable, incluido en cada villa.",
+    "amenityFrom": "desde {price}",
+    "amenityPickup": "Recogida al llegar gratis desde {nights} noches",
     "location": "Ubicación",
     "locationCopy": "Situado en la ladera con vistas al golfo de Tailandia, {resortName} está a minutos de playas vírgenes, buceo de clase mundial y mercados locales vibrantes. Al entrar por nuestras puertas, el mundo queda atrás.",
     "beginStay": "Comience su estancia",
@@ -460,7 +461,6 @@
     "tagline": "Donde el océano encuentra la serenidad",
     "description": "Una colección boutique de villas de lujo en la ladera de Koh Samui, con vistas panorámicas al golfo de Tailandia, piscinas privadas y un servicio pausado que convierte la estancia en recuerdo.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Vue aérienne de Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Piscina infinita",
       "spaWellness": "Spa y bienestar",
@@ -1610,7 +1610,13 @@
     "paperAsk": "Si necesitas el correcto, pídelo en recepción.",
     "paperShow": "Ver los detalles",
     "paperHidden": "El contenido queda oculto hasta que toques.",
-    "paperKeep": "Este enlace funciona durante un año. Guarda un PDF para conservar el documento más tiempo."
+    "paperKeep": "Este enlace funciona durante un año. Guarda un PDF para conservar el documento más tiempo.",
+    "helpTitle": "¿Necesitas ayuda?",
+    "chat": "Chatear con nosotros",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Correo",
+    "call": "Llamar a {phone}"
   },
   "Invite": {
     "title": "Invitar a amigos",

@@ -28,7 +28,8 @@
     "villasIntro": "3つの個性ある滞在体験。すべてに没入型 360° バーチャルツアーがあります。",
     "experience": "体験",
     "amenitiesTitle": "リゾート設備",
-    "amenitiesIntro": "思い出に残る滞在に必要なものを、すべてのヴィラにご用意しています。",
+    "amenityFrom": "{price}から",
+    "amenityPickup": "{nights}泊以上で到着時の送迎無料",
     "location": "ロケーション",
     "locationCopy": "{resortName} はタイ湾を見渡す丘の上にあり、美しいビーチ、世界級のダイビングスポット、活気あるローカルマーケットまで数分です。敷地に入ると、日常の喧騒は自然と遠ざかります。",
     "beginStay": "滞在を始める",
@@ -460,7 +461,6 @@
     "tagline": "海と静けさが出会う場所",
     "description": "Koh Samui の丘に佇むブティック・ラグジュアリーヴィラ。タイ湾のパノラマビュー、プライベートプール、思い出に変わるゆったりしたサービスをご用意しています.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Koh Samui, Thailand 航拍景观",
     "amenities": {
       "infinityPool": "インフィニティプール",
       "spaWellness": "スパ＆ウェルネス",
@@ -1610,7 +1610,13 @@
     "paperAsk": "正しい書類が必要な場合は、フロントにお申し付けください。",
     "paperShow": "詳細を表示",
     "paperHidden": "内容はタップするまで表示されません。",
-    "paperKeep": "このリンクは1年間有効です。それ以降も保管するにはPDFを保存してください。"
+    "paperKeep": "このリンクは1年間有効です。それ以降も保管するにはPDFを保存してください。",
+    "helpTitle": "お困りですか？",
+    "chat": "チャットで相談",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "メール",
+    "call": "{phone} に電話"
   },
   "Invite": {
     "title": "友だちを招待",

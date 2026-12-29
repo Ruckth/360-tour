@@ -47,6 +47,12 @@
       "tr": "Muskel Rumpf",
       "rl": "Muskel rechtes Bein",
       "ll": "Muskel linkes Bein"
-    }
+    },
+    "helpTitle": "Brauchen Sie Hilfe?",
+    "chat": "Mit uns chatten",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "E-Mail",
+    "call": "{phone} anrufen"
   }
 }

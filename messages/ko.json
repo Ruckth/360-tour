@@ -28,7 +28,8 @@
     "villasIntro": "세 가지 특별한 경험, 각 빌라는 몰입형 360° 가상 투어를 제공합니다.",
     "experience": "경험",
     "amenitiesTitle": "리조트 편의시설",
-    "amenitiesIntro": "잊지 못할 숙박을 위해 필요한 모든 것이 모든 빌라에 포함되어 있습니다.",
+    "amenityFrom": "{price}부터",
+    "amenityPickup": "{nights}박 이상 시 도착 픽업 무료",
     "location": "위치",
     "locationCopy": "{resortName} 은 태국만을 내려다보는 언덕에 자리하며, 깨끗한 해변, 세계적인 다이빙 포인트, 활기찬 현지 시장까지 몇 분 거리입니다. 리조트 안으로 들어오면 바깥세상은 자연스럽게 멀어집니다.",
     "beginStay": "숙박 시작하기",
@@ -460,7 +461,6 @@
     "tagline": "바다와 고요함이 만나는 곳",
     "description": "Koh Samui 언덕 위의 부티크 럭셔리 빌라 컬렉션으로, 태국만 파노라마 전망, 프라이빗 풀, 기억에 남는 여유로운 서비스를 제공합니다.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Koh Samui, Thailand 항공 전망",
     "amenities": {
       "infinityPool": "인피니티 풀",
       "spaWellness": "스파 & 웰니스",
@@ -1610,7 +1610,13 @@
     "paperAsk": "올바른 문서가 필요하시면 프런트 데스크에 문의해 주세요.",
     "paperShow": "자세히 보기",
     "paperHidden": "내용은 누르기 전까지 표시되지 않습니다.",
-    "paperKeep": "이 링크는 1년 동안 사용할 수 있습니다. 더 오래 보관하려면 PDF로 저장하세요."
+    "paperKeep": "이 링크는 1년 동안 사용할 수 있습니다. 더 오래 보관하려면 PDF로 저장하세요.",
+    "helpTitle": "도움이 필요하신가요?",
+    "chat": "채팅 문의",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "이메일",
+    "call": "{phone} 전화하기"
   },
   "Invite": {
     "title": "친구 초대",

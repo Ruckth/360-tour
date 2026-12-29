@@ -116,10 +116,6 @@ export function withGuestPolicyFallback(messages: PublicMessages, english: Publi
   };
 }
 
-export function getLocationImageAlt(messages: PublicMessages) {
-  return messages.Resort.locationImageAlt;
-}
-
 type PropertyTranslation = {
   locale: string;
   tagline?: string;

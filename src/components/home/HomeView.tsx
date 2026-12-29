@@ -4,18 +4,22 @@ import { HomeHero } from "@/components/home/HomeHero";
 import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";
 import { LocationMapPreview } from "@/components/home/LocationMapPreview";
 import { VillaCard } from "@/components/home/VillaCard";
+import { useResortContact } from "@/components/global/ResortContact";
 import { ButtonLink } from "@/components/ui/button";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { buildEmailHref } from "@/lib/contact-links";
+import { experiencePriceSummary, resolveExperienceService, type ExperienceServicesMap } from "@/lib/data/experience-services";
 import {
   getLocalizedPropertyTagline,
   getLocalizedResort,
   getLocationBullets,
-  getLocationImageAlt,
   type PublicMessages,
 } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
 import { FREE_ARRIVAL_PICKUP_MIN_NIGHTS, maxDirectDiscount } from "convex/shared/guestPolicy";
+
+/** By amenity icon: the service list's slug that sells it (`AMENITY_SERVICE_SLUGS` reads them). */
+const SOLD_AMENITIES: Partial<Record<string, string>> = { car: "airport-transfer", heart: "private-yoga" };
 
 const amenityIcons = {
   waves: Waves,
@@ -60,15 +64,23 @@ export function HomeView({
   locale,
   messages,
   villas,
+  services,
 }: {
   locale: Locale;
   messages: PublicMessages;
   villas: PublicVilla[];
+  services?: ExperienceServicesMap;
 }) {
   const t = useTranslations("Home");
   const nav = useTranslations("Nav");
   const footer = useTranslations("Footer");
   const resort = getLocalizedResort(messages);
+  const contact = useResortContact();
+  /** What a tile may say about money: only what the service list says. */
+  function amenityPrice(icon: string) {
+    const resolved = resolveExperienceService({ serviceSlug: SOLD_AMENITIES[icon] ?? null }, services);
+    return resolved && experiencePriceSummary(resolved, locale, messages.Home.amenityFrom);
+  }
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
   const villaItems = villas.map((property) => ({
@@ -142,13 +154,11 @@ export function HomeView({
             <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
               {t("amenitiesTitle")}
             </h2>
-            <p className="mx-auto mt-4 max-w-lg text-sm text-muted-foreground md:text-base">
-              {t("amenitiesIntro")}
-            </p>
           </div>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
             {resort.amenities.map((amenity) => {
               const Icon = amenityIcons[amenity.icon as keyof typeof amenityIcons] ?? Sparkles;
+              const price = amenityPrice(amenity.icon);
               return (
                 <div
                   key={amenity.name}
@@ -160,6 +170,10 @@ export function HomeView({
                   <p className="mt-3 text-sm font-medium text-foreground">
                     {amenity.name}
                   </p>
+                  {price ? <p className="mt-1 text-sm text-muted-foreground tabular-nums">{price}</p> : null}
+                  {price && amenity.icon === "car" ? (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("amenityPickup", { nights: FREE_ARRIVAL_PICKUP_MIN_NIGHTS })}</p>
+                  ) : null}
                 </div>
               );
             })}
@@ -191,9 +205,7 @@ export function HomeView({
             </div>
             <LocationMapPreview
               resortName={resort.name}
-              location={resort.location}
-              address={resort.address}
-              imageAlt={getLocationImageAlt(messages)}
+              address={contact.address}
               openInMapsLabel={t("openInMaps")}
               showInteractiveMapLabel={t("showInteractiveMap")}
             />
@@ -217,7 +229,7 @@ export function HomeView({
               {nav("book")}
             </ButtonLink>
             <a
-              href={buildEmailHref(resort.contactEmail, enquiryBody, enquirySubject)}
+              href={buildEmailHref(contact.email, enquiryBody, enquirySubject)}
               className="inline-flex w-full items-center justify-center rounded-lg border border-white/25 px-8 py-3.5 text-sm font-semibold text-white transition hover:bg-white/10 sm:w-auto"
             >
               {t("contactUs")}

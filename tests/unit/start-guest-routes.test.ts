@@ -278,6 +278,20 @@ describe("guest server data", () => {
     expect(deps.setResponseHeader.mock.calls).toEqual([["x-shared-answer", "villas"]]);
   });
 
+  it("reads the services behind the amenity prices beside the villas, and keeps no page that lacks them", async () => {
+    const getCatalog = async () => ({ villas: [villa()] });
+    const deps = responseDeps();
+    const services = { "private-yoga": null };
+    expect(await loadStartHomeData("en", { ...deps, getCatalog, getServices: async () => services, isVillaUnavailableError: isUnavailable }))
+      .toEqual({ status: "ok", data: { villas: [villa()], services } });
+    expect(deps.setResponseHeader.mock.calls).toEqual([["x-shared-answer", "villas"]]);
+
+    const failed = responseDeps();
+    expect(await loadStartHomeData("en", { ...failed, getCatalog, getServices: async () => null, isVillaUnavailableError: isUnavailable }))
+      .toEqual({ status: "ok", data: { villas: [villa()] } });
+    expect(failed.setResponseHeader).not.toHaveBeenCalled();
+  });
+
   it("never offers saved villas from an outage for sharing", async () => {
     const deps = responseDeps();
     const getCatalog = async () => ({ villas: [], recovery: "read-error" });

@@ -1,4 +1,5 @@
 import { isLocale, type Locale } from "@/i18n/routing";
+import type { ContactFacts } from "@/lib/server/contact-facts";
 import { bypassesI18n } from "@/lib/i18n-exempt";
 import {
   isSecretMessageScope,
@@ -22,6 +23,8 @@ export type ShellLoaderData = {
   messages: ShellMessages;
   resort: string;
   site: string;
+  /** Settings' contact details for the first HTML; absent when they couldn't be read in time. */
+  contact?: ContactFacts | null;
 };
 
 const SECRET_ROUTE_SCOPES: Readonly<Record<string, SecretMessageScope>> = {

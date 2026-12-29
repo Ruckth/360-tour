@@ -1,5 +1,6 @@
 import { redirect, rootRouteId } from "@tanstack/react-router";
 import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routing";
+import type { ExperienceServicesMap } from "@/lib/data/experience-services";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import { firstParam, type PageSearch } from "@/lib/page-search";
 import { servicesQuery, type ServicesQuery } from "@/lib/services-query";
@@ -109,7 +110,7 @@ type ResponseDeps = {
   setResponseHeader: (name: string, value: string) => void;
 };
 
-type StartHomeData = { villas: PublicVilla[] };
+type StartHomeData = { villas: PublicVilla[]; services?: ExperienceServicesMap };
 export type StartHomeResult =
   | { status: "ok"; data: StartHomeData }
   | { status: "unavailable"; retryAfterSeconds: number }
@@ -123,13 +124,16 @@ export async function loadStartHomeData(
   locale: Locale,
   deps: ResponseDeps & {
     getCatalog: (locale: string) => Promise<{ villas: PublicVilla[]; recovery?: string }>;
+    /** The services behind the amenity tiles' prices; null when they couldn't be read. */
+    getServices?: () => Promise<ExperienceServicesMap | null>;
     isVillaUnavailableError: (error: unknown) => error is { retryAfterSeconds: number };
   },
 ): Promise<StartHomeResult> {
   try {
-    const catalog = await deps.getCatalog(locale);
-    if (!catalog.recovery) deps.setResponseHeader(SHARED_ANSWER_HEADER, "villas");
-    return { status: "ok", data: { villas: catalog.villas } };
+    const [catalog, services] = await Promise.all([deps.getCatalog(locale), deps.getServices?.()]);
+    // A page missing its prices is shown, not kept.
+    if (!catalog.recovery && services !== null) deps.setResponseHeader(SHARED_ANSWER_HEADER, "villas");
+    return { status: "ok", data: { villas: catalog.villas, ...(services ? { services } : {}) } };
   } catch (error) {
     deps.setResponseHeader("Cache-Control", "no-store");
     if (deps.isVillaUnavailableError(error)) {

@@ -28,7 +28,8 @@
     "villasIntro": "Drei besondere Erlebnisse, jeweils mit immersiven 360°-Rundgängen.",
     "experience": "Erlebnis",
     "amenitiesTitle": "Resort-Ausstattung",
-    "amenitiesIntro": "Alles, was Sie für einen unvergesslichen Aufenthalt brauchen, ist in jeder Villa enthalten.",
+    "amenityFrom": "ab {price}",
+    "amenityPickup": "Abholung bei Ankunft gratis ab {nights} Nächten",
     "location": "Lage",
     "locationCopy": "{resortName} liegt am Hang mit Blick auf den Golf von Thailand, nur wenige Minuten von unberührten Stränden, erstklassigen Tauchplätzen und lebhaften lokalen Märkten entfernt. Hinter unseren Toren bleibt die Welt draußen.",
     "beginStay": "Aufenthalt beginnen",
@@ -460,7 +461,6 @@
     "tagline": "Wo der Ozean auf Ruhe trifft",
     "description": "Eine Boutique-Kollektion von Luxusvillen am Hang von Koh Samui mit Panoramablick auf den Golf von Thailand, privaten Pools und einem unaufgeregten Service, der den Aufenthalt in Erinnerung verwandelt.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Luftaufnahme von Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Infinity-Pool",
       "spaWellness": "Spa & Wellness",
@@ -1610,7 +1610,13 @@
     "paperAsk": "Fragen Sie an der Rezeption nach dem richtigen Dokument.",
     "paperShow": "Details anzeigen",
     "paperHidden": "Wofür es ist, bleibt verborgen, bis Sie tippen.",
-    "paperKeep": "Dieser Link funktioniert ein Jahr lang. Speichern Sie ein PDF, um das Dokument länger aufzubewahren."
+    "paperKeep": "Dieser Link funktioniert ein Jahr lang. Speichern Sie ein PDF, um das Dokument länger aufzubewahren.",
+    "helpTitle": "Brauchen Sie Hilfe?",
+    "chat": "Mit uns chatten",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "E-Mail",
+    "call": "{phone} anrufen"
   },
   "Invite": {
     "title": "Freunde einladen",

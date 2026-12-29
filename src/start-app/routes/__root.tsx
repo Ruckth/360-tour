@@ -63,19 +63,24 @@ const loadShell = createServerFn({ method: "GET" })
         siteUrl: () => "",
       });
     }
-    const [content, { siteUrl }, { getCookie, getRequest, setResponseHeader }] = await Promise.all([
+    const [content, { siteUrl }, { getCookie, getRequest, setResponseHeader }, contact] = await Promise.all([
       import("@/lib/i18n/server-content"),
       import("@/lib/site-url"),
       import("@tanstack/react-start/server"),
+      import("@/lib/server/contact-facts").then((facts) => facts.getContactFacts()),
     ]);
     // Only sign-in pages read the visitor's cookie. In a document the page's own loader decides (shared-pages.ts).
-    if (!data.auth && isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "static");
-    return loadShellData(data, {
-      getCookie,
-      getSharedGuestMessages: content.getSharedGuestMessages,
-      getResortName: (locale) => content.getLocalizedResort(locale).name,
-      siteUrl,
-    });
+    // Without the contact details the answer is not kept.
+    if (!data.auth && contact && isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "settings");
+    return {
+      ...loadShellData(data, {
+        getCookie,
+        getSharedGuestMessages: content.getSharedGuestMessages,
+        getResortName: (locale) => content.getLocalizedResort(locale).name,
+        siteUrl,
+      }),
+      contact,
+    };
   });
 
 export const Route = createRootRoute({
@@ -195,7 +200,7 @@ function RootError({ reset }: ErrorComponentProps) {
 }
 
 function Site() {
-  const { locale, messages, publicShell } = Route.useLoaderData();
+  const { locale, messages, publicShell, contact } = Route.useLoaderData();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const convexUrl = import.meta.env.VITE_CONVEX_URL;
   if (!convexUrl) throw new Error("VITE_CONVEX_URL is required");
@@ -203,7 +208,7 @@ function Site() {
   const staff = useRouterState({ select: (state) => state.matches.some((match) => isStaffRoute(match.routeId)) });
   const page = publicShell ? (
     <Suspense fallback={null}>
-      <LazyPublicSiteShell><Outlet /></LazyPublicSiteShell>
+      <LazyPublicSiteShell contact={contact}><Outlet /></LazyPublicSiteShell>
     </Suspense>
   ) : pathname.startsWith("/admin") ? (
     <div className="min-h-dvh bg-background text-foreground"><Outlet /></div>

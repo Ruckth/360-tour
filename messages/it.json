@@ -28,7 +28,8 @@
     "villasIntro": "Tre esperienze diverse, ognuna con tour virtuali immersivi a 360°.",
     "experience": "Esperienza",
     "amenitiesTitle": "Servizi del resort",
-    "amenitiesIntro": "Tutto ciò che serve per un soggiorno indimenticabile, incluso in ogni villa.",
+    "amenityFrom": "da {price}",
+    "amenityPickup": "Transfer in arrivo gratis da {nights} notti",
     "location": "Posizione",
     "locationCopy": "Adagiato sulla collina con vista sul Golfo di Thailandia, {resortName} è a pochi minuti da spiagge incontaminate, immersioni di livello mondiale e mercati locali vivaci. Una volta varcati i nostri cancelli, il mondo resta fuori.",
     "beginStay": "Inizia il soggiorno",
@@ -460,7 +461,6 @@
     "tagline": "Dove l’oceano incontra la serenità",
     "description": "Una collezione boutique di ville di lusso sulle colline di Koh Samui, con viste panoramiche sul Golfo di Thailandia, piscine private e un servizio senza fretta che trasforma il soggiorno in ricordo.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Vue aérienne de Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Piscine à débordement",
       "spaWellness": "Spa & bien-être",
@@ -1610,7 +1610,13 @@
     "paperAsk": "Se ti serve quello corretto, chiedi alla reception.",
     "paperShow": "Mostra i dettagli",
     "paperHidden": "Il contenuto resta nascosto finché non tocchi.",
-    "paperKeep": "Questo link funziona per un anno. Salva un PDF per conservare il documento più a lungo."
+    "paperKeep": "Questo link funziona per un anno. Salva un PDF per conservare il documento più a lungo.",
+    "helpTitle": "Hai bisogno di aiuto?",
+    "chat": "Chatta con noi",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Email",
+    "call": "Chiama {phone}"
   },
   "Invite": {
     "title": "Invita amici",

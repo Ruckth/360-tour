@@ -47,6 +47,12 @@
       "tr": "Muscle du tronc",
       "rl": "Muscle de la jambe droite",
       "ll": "Muscle de la jambe gauche"
-    }
+    },
+    "helpTitle": "Besoin d'aide ?",
+    "chat": "Discuter avec nous",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "E-mail",
+    "call": "Appeler {phone}"
   }
 }
