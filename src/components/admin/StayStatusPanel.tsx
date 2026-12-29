@@ -11,7 +11,8 @@ import { useNow } from "@/lib/staff-bookings";
 import { formatMoney } from "@/shared/format";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
-import { displayDate } from "./admin-bookings-shared";
+import { BookedOnBill } from "./BookedOnBill";
+import { checkoutDue, displayDate } from "./admin-bookings-shared";
 import { DisabledReason } from "./DisabledReason";
 import { ReasonField } from "@/components/ui/reason-field";
 import { useStayCheckout } from "./stay-spa";
@@ -22,6 +23,8 @@ export type StayAtDesk = {
   currency: string; villaDue: number; spaDue: number; spaApart: number; spaBooked: number; checkoutLive: boolean;
   /** Unpaid visits up to today still booked. */
   unmarked: { _id: Id<"appointments">; serviceName: string; start: number; revision: number }[];
+  /** Visits still booked that Take payment's bill asks for: today's (`counted` in spaDue) and later ones staff put on it. */
+  stillBooked: { serviceName: string; start: number; due: number; counted: boolean }[];
 };
 
 const CHECKOUT_LIVE = "Wait for the guest's Stripe checkout to finish or expire.";
@@ -57,6 +60,8 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   const [error, setError] = useState("");
   // Not the visits still booked: those are asked about, and one later than now isn't charged at all.
   const spa = stay.spaDue - stay.spaBooked, due = stay.villaDue + spa;
+  // The bill asks for those too, so the button says all of it and names them.
+  const bill = checkoutDue(stay), toPay = bill - stay.stillBooked.reduce((sum, visit) => sum + visit.due, 0);
   const unmarked = stay.unmarked.filter((visit) => visit.start <= now);
   const reasonFor = (next: Status) => stayStatusReason(stay, next, today, due, unmarked.length > 0);
 
@@ -110,7 +115,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                 {why === "balance" ? <>
                   {stay.guestName} has not paid everything{spa > 0 ? <>: stay {formatMoney(stay.villaDue, stay.currency)}, spa {formatMoney(spa, stay.currency)}</> : null}.
                   {stay.spaApart > 0 ? <> {formatMoney(stay.spaApart, stay.currency)} of it is paid on the appointment.</> : null}
-                </> : why === "visit" ? `${unmarked.length === 1 ? "A spa visit is" : "Spa visits are"} still marked booked.` : why === null ? "Nothing is left to ask." : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
+                </> : why === "visit" ? `${unmarked.length === 1 ? "A spa visit is" : "Spa visits are"} still marked booked. Left like that, ${unmarked.length === 1 ? "it drops" : "they drop"} off the unpaid lists after the day.` : why === null ? "Nothing is left to ask." : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
                   : `Booked to leave ${displayDate(stay.checkOut)}. Say why it is recorded now.`}
               </DialogDescription>
             </DialogHeader>
@@ -130,7 +135,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                 ))}
               </ul>
             ) : null}
-            {why === "balance" && due > stay.spaApart ? (
+            {why === "balance" && toPay > 0 ? (<div className="grid gap-1.5">
               <DisabledReason reason={stay.checkoutLive && CHECKOUT_LIVE}>
                 <Button className="w-full" disabled={pending !== null || stay.checkoutLive} onClick={() => void run("pay", async () => {
                   if (beforeTakePayment && !(await beforeTakePayment())) return;
@@ -138,10 +143,11 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                   if (problems.length) setError(problems.join(" "));
                 })}>
                   {pending === "pay" ? <Spinner className="text-current" /> : null}
-                  Take payment
+                  Take payment{stay.stillBooked.length ? ` ${formatMoney(bill, stay.currency)}` : null}
                 </Button>
               </DisabledReason>
-            ) : null}
+              <BookedOnBill visits={stay.stillBooked} currency={stay.currency} />
+            </div>) : null}
             <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if ((reason.trim() || !why) && pending === null) void save(asking); }}>
               {why ? <ReasonField label={anyway ? "Or check out anyway. Why?" : "Reason"} chips={why === "balance" ? DEBT_REASONS : why === "visit" ? VISIT_REASONS : TIMING_REASONS[asking]} value={reason} onChange={setReason} maxLength={500} disabled={pending !== null} /> : null}
               {problem}

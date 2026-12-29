@@ -63,8 +63,14 @@ export function canBookStaySpa(booking: Pick<AdminBooking, "status" | "paymentSt
 /** What the guest still has to pay: the villa and the stay's spa, at what the bill asks (stayDue). Every "due" on these screens. */
 export const stayBalance = (booking: { villaDue: number; spaDue: number }) => booking.villaDue + booking.spaDue;
 
-/** Of that, what Take payment collects: a visit with a price range is paid on its appointment. */
-export const checkoutDue = (booking: { villaDue: number; spaDue: number; spaApart: number }) => stayBalance(booking) - booking.spaApart;
+/** Visits of another day staff put on the stay's bill: it asks for them, though nobody owes them yet. */
+export const bookedAhead = <T extends { due: number; counted: boolean }>(booking: { stillBooked?: readonly T[] }) => (booking.stillBooked ?? []).filter((visit) => !visit.counted);
+
+/** What Take payment's bill asks: the balance without a visit that is paid on its appointment, and with those booked ahead (BookedOnBill names them). */
+export function checkoutDue(booking: { villaDue: number; spaDue: number; spaApart: number; stillBooked?: readonly { due: number; counted: boolean }[] }) {
+  const owed = stayBalance(booking) - booking.spaApart;
+  return owed > 0 ? bookedAhead(booking).reduce((sum, visit) => sum + visit.due, owed) : 0;
+}
 
 /** What these stays still have to pay together, one amount per currency. */
 export function balanceTotals(bookings: readonly (Parameters<typeof stayBalance>[0] & { currency: string })[]) {

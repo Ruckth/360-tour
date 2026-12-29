@@ -22,6 +22,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
 import { useStayCheckout } from "./stay-spa";
+import { BookedOnBill } from "./BookedOnBill";
 import { cn } from "@/lib/utils";
 import { BookingPromotionLine } from "./BookingPromotion";
 import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
@@ -37,6 +38,7 @@ import {
   DESK_PAYMENT_METHODS,
   MONEY_METHOD_LABELS,
   PAYMENT_ORIGIN_LABELS,
+  bookedAhead,
   checkoutDue,
   newAttemptKey,
   parseAmount,
@@ -235,10 +237,11 @@ function LoadedBookingFinancials({
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <Button className="w-full sm:w-auto" disabled={booking.checkoutLive || opening} onClick={() => void takePayment()}>
                 {opening ? <Spinner className="text-current" /> : null}
-                Take payment
+                Take payment{bookedAhead(booking).length ? ` ${formatMoney(checkoutDue(booking), money.currency)}` : null}
               </Button>
             </DisabledReason>
           ) : null}
+          {checkoutDue(booking) > 0 ? <BookedOnBill visits={bookedAhead(booking)} currency={money.currency} /> : null}
           {canPay ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <span className="inline-flex w-full items-center justify-center gap-1 sm:w-auto"><Button variant="ghost" className="min-h-11 flex-none" disabled={booking.checkoutLive} onClick={() => setDialog({ kind: "pay" })}>

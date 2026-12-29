@@ -89,6 +89,7 @@ if (params.has("whatsappUpdates")) registerFixtureFunctions({
  *   custom  a price of ฿42,000 agreed for the whole stay
  *   owing   checked in, ฿27,000 of the villa and ฿2,400 of spa still to pay
  *   unmarked  checked in and paid, a massage of the day before still marked booked, one today for later
+ *   ahead   as owing, with ฿900 of the spa still booked for today and a facial of tomorrow on the open bill
  *   held    booked on the website and not paid, the dates are held until 12:32
  *   paying  the same with a payment the guest started
  *   final   a price range with its deposit paid, waiting for the final nightly rate
@@ -102,6 +103,9 @@ if (scenario) {
   const fields = {
     rate: {}, custom: { total: 4200000, subtotal: 4200000, money: { ...base, total: 4200000, gross: 4200000, net: 4200000 }, priceOverride: { total: 4200000, quotedTotal: 3400000, reason: "Long stay", by: "desk@example.com", at: 0 } },
     owing: { stayStatus: "checked_in", owed: 2700000, villaDue: 2700000, spaDue: 240000, paymentStatus: "pending", money: { ...base, gross: 700000, net: 700000, owed: 2700000 } },
+    ahead: { stayStatus: "checked_in", owed: 2700000, villaDue: 2700000, spaDue: 90000, spaBooked: 90000, paymentStatus: "pending", money: { ...base, gross: 700000, net: 700000, owed: 2700000 }, stillBooked: [
+      { _id: "later-id", serviceName: "Thai massage 60", start: Date.parse("2025-02-03T09:00:00Z"), due: 90000, counted: true }, { _id: "tomorrow-id", serviceName: "Facial 45", start: Date.parse("2025-02-04T03:00:00Z"), due: 120000, counted: false },
+    ] },
     unmarked: { stayStatus: "checked_in", spaDue: 150000, spaBooked: 150000, unmarked: [
       { _id: "appointment-id", serviceName: "Thai massage 60", start: Date.parse("2025-02-02T08:00:00Z"), revision: 0 }, { _id: "later-id", serviceName: "Facial 45", start: Date.parse("2025-02-03T09:00:00Z"), revision: 0 },
     ] },
@@ -111,7 +115,7 @@ if (scenario) {
   }[scenario]!;
   let stay = {
     _id: "booking-id", createdAt: 1737000000000, propertyId: "pool-id", guestName: "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com",
-    checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4, subtotal: 3400000, discountAmount: 0, total: 3400000, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [] as { _id: string }[], spaComplete: true, heldUntil: null as number | null, payingUntil: null as number | null,
+    checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4, subtotal: 3400000, discountAmount: 0, total: 3400000, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [] as { _id: string }[], stillBooked: [] as unknown[], spaComplete: true, heldUntil: null as number | null, payingUntil: null as number | null,
     currency: "THB", status: "confirmed", paymentStatus: "paid", amountPaid: base.net, source: "admin", propertyName: "Tideglass Pool Residence", hasStripePayment: false, checkoutLive: false,
     revision: 1, propertyStatus: "active", priceOverride: null as unknown, money: base, historical: true, guestEmailsOff: false, confirmationEmailed: true, notifyByDefault: false, adminNotes: "Late arrival",
     ...fields, ...("money" in fields && fields.money ? { amountPaid: fields.money.net } : {}),

@@ -76,6 +76,21 @@ for (const [name, viewport] of [["phone", PHONE], ["computer", COMPUTER]] as con
     await expect(page.locator("body")).toHaveAttribute("data-submission", /"status":"checked_out","reason":"Pays by bank transfer"/);
   });
 
+  test(`Take payment names a visit still booked that its bill asks for (${name})`, async ({ page }, info) => {
+    await open(page, "ahead", viewport);
+    const balance = page.getByRole("region", { name: "Balance due" });
+    await expect(balance).toContainText("฿27,900");
+    await expect(balance.getByRole("button", { name: "Take payment ฿29,100" })).toBeVisible();
+    await expect(balance.getByText("฿1,200 of it: Facial 45 4 Feb, still booked.")).toBeVisible();
+    await noSidewaysScroll(page);
+    await page.screenshot({ path: info.outputPath(`booked-ahead-${name}.png`) });
+    await page.getByRole("button", { name: "Record check-out" }).click();
+    const dialog = page.getByRole("dialog", { name: "฿27,000 still due" });
+    await expect(dialog.getByRole("button", { name: "Take payment ฿29,100" })).toBeVisible();
+    await expect(dialog.getByText("฿2,100 of it: Thai massage 60 3 Feb, Facial 45 4 Feb, still booked.")).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`booked-at-check-out-${name}.png`) });
+  });
+
   test(`check-out asks whether a visit still booked was done, both answers in place (${name})`, async ({ page }, info) => {
     await open(page, "unmarked", viewport);
     await page.getByRole("button", { name: "Record check-out" }).click();

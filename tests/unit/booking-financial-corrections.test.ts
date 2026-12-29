@@ -75,7 +75,7 @@ const booking = {
   guests: 2, nights: 2, total: 1700000, currency: "THB", status: "completed", paymentStatus: "paid", paymentMethod: "admin", amountPaid: 2550000,
   source: "admin", createdAt: 0, revision: 7, propertyName: "Pool Villa", propertyStatus: "active", reopenVillaBlocker: null, canOpenVilla: true, subtotal: 2000000, discountAmount: 300000,
   priceOverride: null, hasStripePayment: false, checkoutLive: false, money, historical: true, guestEmailsOff: false, notifyByDefault: false,
-  confirmationEmailed: true, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [], spaComplete: true, heldUntil: null, payingUntil: null,
+  confirmationEmailed: true, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [], stillBooked: [], spaComplete: true, heldUntil: null, payingUntil: null,
 } as unknown as BookingDetail;
 
 const cashPayment = {
@@ -949,6 +949,19 @@ describe("a stay that changes or leaves", () => {
     const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
     expect(dialog.querySelector("h2")?.textContent).toBe("฿700 still due");
     expect(dialog.textContent).not.toContain("Take payment");
+  });
+
+  it("names on Take payment, on the stay and at check-out, a visit still booked that the bill asks for", async () => {
+    const later = { serviceName: "Thai Massage", start: at("2026-10-29", "15:00"), due: 90000, counted: false }, now = { ...later, serviceName: "Facial", start: at(today, "16:00"), due: 70000, counted: true };
+    await open({ ...staying, villaDue: 400000, spaDue: 70000, spaBooked: 70000, stillBooked: [now, later], money: { ...paidMoney, owed: 400000 } } as unknown as BookingDetail);
+    expect(moneyBlock()).toEqual({ label: "Balance due", amount: "฿4,700" });
+    expect(button("Take payment ฿5,600")).toBeDefined();
+    expect(document.body.textContent).toContain("฿900 of it: Thai Massage 29 Oct, still booked.");
+    await click(button("Record check-out"));
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("฿4,000 still due");
+    expect(dialog.textContent).toContain("Take payment ฿5,600");
+    expect(dialog.textContent).toContain("฿1,600 of it: Facial 28 Oct, Thai Massage 29 Oct, still booked.");
   });
 
   it("offers the check-out on the paid receipt of a guest who is leaving, and nothing for one who isn't", async () => {

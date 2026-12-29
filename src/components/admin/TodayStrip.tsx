@@ -10,13 +10,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "@/platform/navigation";
 import { formatMoney } from "@/shared/format";
-import { balanceTotals, canEditBooking, checkoutDue, paymentText, stayBalance } from "./admin-bookings-shared";
+import { balanceTotals, bookedAhead, canEditBooking, checkoutDue, paymentText, stayBalance } from "./admin-bookings-shared";
 
 import { Button } from "@/components/ui/button";
 import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { useStayCheckout } from "./stay-spa";
+import { BookedOnBill } from "./BookedOnBill";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useStaffAccess } from "./staff-access";
@@ -147,6 +148,7 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
   return (
     <div className="grid justify-items-start">
       <Button size="sm" disabled={!ready || opening} onClick={() => void pay()}>{opening ? "Opening checkout…" : due > 0 ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}</Button>
+      {detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
       {detail?.spaComplete === false ? <p className="text-xs">Review linked appointments before collecting payment.</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}

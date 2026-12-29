@@ -15,6 +15,7 @@ import { DisabledReason } from "./DisabledReason";
 import { formatMoney } from "@/shared/format";
 import { useStayCheckout } from "./stay-spa";
 import { HeldForGuest } from "./HeldForGuest";
+import { BookedOnBill } from "./BookedOnBill";
 import {
   canBookStaySpa,
   canEditBooking,
@@ -22,6 +23,7 @@ import {
   displayDate,
   hotelStatus,
   payLink,
+  bookedAhead,
   checkoutDue,
   statusKey,
 } from "./admin-bookings-shared";
@@ -199,6 +201,7 @@ export function BookingQuickActions({
             ]}
           />
         </div>
+        {editable && detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
         {checkoutLive ? <p className="text-xs text-muted-foreground">{CHECKOUT_LIVE}</p> : null}
         {problems.length ? (
           <div role="alert" className="grid gap-1 text-sm text-destructive">
