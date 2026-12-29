@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import type { ApprovalRequest, OrderId, OrderLine, OrderView } from "./types";
 import { discountText } from "./discount-input";
 import { flushSync } from "react-dom";
@@ -13,6 +13,8 @@ type Drafts = {
   reconcile: (orderId: OrderId, view: OrderView | null, approvals?: ApprovalRequest[]) => void;
   paymentSubmitting: boolean;
   setPaymentSubmitting: Dispatch<SetStateAction<boolean>>;
+  /** A step of a payment is on its way to the server: the order must stay open until it answers. */
+  paymentSaving: RefObject<boolean>;
   listeners: Map<string, Set<() => void>>;
   discountNotice: DiscountNotice | null;
   setDiscountNotice: Dispatch<SetStateAction<DiscountNotice | null>>;
@@ -31,6 +33,7 @@ function DraftRegistry({ children }: { children: ReactNode }) {
   const [listeners] = useState(() => new Map<string, Set<() => void>>());
   const [discountNotice, setDiscountNotice] = useState<DiscountNotice | null>(null);
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const paymentSaving = useRef(false);
   const lineIds = useRef(new Map<string, Set<string>>());
   const validKey = useCallback((key: string) => {
     const [order, line, field] = key.split(":");
@@ -77,7 +80,7 @@ function DraftRegistry({ children }: { children: ReactNode }) {
     });
     return true;
   }, [askDiscard]);
-  const value = useMemo(() => ({ register, confirmDiscard, values, listeners, discountNotice, setDiscountNotice, validKey, reconcile, paymentSubmitting, setPaymentSubmitting }), [register, confirmDiscard, values, listeners, discountNotice, validKey, reconcile, paymentSubmitting]);
+  const value = useMemo(() => ({ register, confirmDiscard, values, listeners, discountNotice, setDiscountNotice, validKey, reconcile, paymentSubmitting, setPaymentSubmitting, paymentSaving }), [register, confirmDiscard, values, listeners, discountNotice, validKey, reconcile, paymentSubmitting]);
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;
 }
 
@@ -147,5 +150,6 @@ export function useCheckoutDraftOrder(orderId: OrderId | null, view: OrderView |
 export function useCheckoutPaymentSubmitting() {
   const drafts = useContext(DraftContext);
   if (!drafts) throw new Error("Checkout drafts need CheckoutDraftProvider.");
-  return { paymentSubmitting: drafts.paymentSubmitting, setPaymentSubmitting: drafts.setPaymentSubmitting };
+  const { paymentSubmitting, setPaymentSubmitting, paymentSaving } = drafts;
+  return { paymentSubmitting, setPaymentSubmitting, paymentSaving };
 }

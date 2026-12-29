@@ -26,6 +26,7 @@ import "@/app.css";
  *                          · range (Thai product review, deposit and fixed co-purchase)
  *                          · shop (a new bill, nothing on it yet, with six products for sale)
  *   net=600                every answer takes this long (slow-line.ts)
+ *   back=1                 the app's own history, so the phone's Back closes the order sheet as it does live
  *   role=cashier           sign in as a cashier (manager otherwise)
  */
 const params = new URLSearchParams(location.search);
@@ -33,6 +34,7 @@ const scenario = params.get("scenario") ?? "tea";
 const rangedProducts = scenario === "range";
 const role = params.get("role") === "cashier" ? "cashier" : "manager";
 const staff = { role, email: "ploy@example.com" } as const;
+if (params.has("back")) (await import("../../src/platform/navigation")).createGuardedHistory();
 // Seeds as a manager (custom items need no approval), then signs in as the requested role.
 const backend = await createFixtureBackend({ staff: { ...staff, role: "manager" } }, { key: "pay-desk-fixture" });
 Object.assign(window, { payDesk: backend });

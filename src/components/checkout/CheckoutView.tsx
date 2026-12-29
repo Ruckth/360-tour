@@ -109,7 +109,7 @@ function CheckoutContent({
   const emptyOrderAction = canStartMembershipSale
     ? topUp ? "Membership and credit" : "Sell a membership"
     : "Add credit for this guest";
-  const { paymentSubmitting } = useCheckoutPaymentSubmitting();
+  const { paymentSubmitting, paymentSaving } = useCheckoutPaymentSubmitting();
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -238,7 +238,7 @@ function CheckoutContent({
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 64rem)");
     const onChange = () => {
-      if (wide.matches && sheetOpen) {
+      if (wide.matches && sheetOpen && !paymentSaving.current) {
         void confirmDiscard().then((discard) => {
           if (!discard) return;
           setSheetOpen(false);
@@ -248,9 +248,11 @@ function CheckoutContent({
     };
     wide.addEventListener("change", onChange);
     return () => wide.removeEventListener("change", onChange);
-  }, [confirmDiscard, sheetOpen]);
+  }, [confirmDiscard, sheetOpen, paymentSaving]);
 
+  /** The order sheet's ×, Escape, a press outside it and the browser's Back. */
   async function closeSheet() {
+    if (paymentSaving.current) return;
     if (!await confirmDiscard()) return;
     setSheetOpen(false);
     setPayOnOpen(undefined);
