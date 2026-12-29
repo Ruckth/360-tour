@@ -342,6 +342,7 @@
     "allowEmailFollowUp": "可以就本次对话通过电子邮件联系我。",
     "sendRateLimited": "聊天已达到每小时消息上限。您的消息尚未发送。请稍后重试或通过电子邮件联系我们。",
     "sendFailed": "无法确认您的消息是否已发送。请重试，您的草稿已保存。",
+    "messageTooLong": "您的消息超出了 {over} 个字符。请缩短，或分两次发送。",
     "propertyTitle": "{propertyName} 礼宾",
     "open": "打开礼宾聊天",
     "close": "关闭聊天",

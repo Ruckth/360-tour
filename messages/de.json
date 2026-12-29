@@ -342,6 +342,7 @@
     "allowEmailFollowUp": "Kontaktieren Sie mich per E-Mail zu diesem Chat.",
     "sendRateLimited": "Das stündliche Nachrichtenlimit des Chats wurde erreicht. Ihre Nachricht wurde nicht gesendet. Versuchen Sie es später erneut oder kontaktieren Sie uns per E-Mail.",
     "sendFailed": "Wir konnten den Versand Ihrer Nachricht nicht bestätigen. Bitte versuchen Sie es erneut; Ihr Entwurf ist gespeichert.",
+    "messageTooLong": "Ihre Nachricht ist {over, plural, one {# Zeichen} other {# Zeichen}} zu lang. Kürzen Sie sie oder senden Sie sie in zwei Teilen.",
     "propertyTitle": "{propertyName} Concierge",
     "open": "Concierge-Chat öffnen",
     "close": "Chat schließen",

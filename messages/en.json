@@ -342,6 +342,7 @@
     "allowEmailFollowUp": "Email me about this chat.",
     "sendRateLimited": "Chat’s hourly message limit has been reached. Your message wasn’t sent. Please try again later or email us.",
     "sendFailed": "We couldn’t confirm your message was sent. Please try again; your draft is saved.",
+    "messageTooLong": "Your message is {over, plural, one {# character} other {# characters}} too long. Shorten it or send it in two parts.",
     "propertyTitle": "{propertyName} concierge",
     "open": "Open concierge chat",
     "close": "Close chat",
