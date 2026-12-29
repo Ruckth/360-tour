@@ -1,9 +1,11 @@
 import type { Id } from "convex/_generated/dataModel";
 import { eligibleGoodwill } from "convex/shared/membership";
+import { lastUsableAt } from "convex/shared/commerce/validity";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
-import { Wallet } from "lucide-react";
+import { Gift, Wallet } from "lucide-react";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
+import { staffDate } from "@/shared/format/dates";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +66,29 @@ export function UseCredit({ view, credit, first, blocked, use, onUseChange, disa
       <Wallet aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 grow basis-36">Use credit · <span className="tabular-nums">{formatMoney(usable)}</span> available</span>
       {use ? <span className="ml-auto font-sans tabular-nums">−{formatMoney(applied)}</span> : null}
+    </label>
+  );
+}
+
+/**
+ * The guest's own invite rewards, offered like Use credit and never used by themselves. `reward`: what this bill could
+ * take of them (`available`) and what it takes now (`used`).
+ */
+export function UseReward({ view, reward, use, onUseChange, disabled }: {
+  view: OrderView;
+  reward: { available: number; used: number; endsAt: number | null };
+  use: boolean;
+  onUseChange: (use: boolean) => void;
+  disabled?: boolean;
+}) {
+  if (reward.available <= 0 || view.totals.due <= 0 || !eligibleGoodwill(view.lines)) return null;
+  return (
+    <label data-testid="use-reward" className={cn("mb-2 flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border px-2 py-1.5 text-sm", disabled && "opacity-50")}>
+      <input type="checkbox" className="size-5" checked={use} disabled={disabled} onChange={(event) => onUseChange(event.target.checked)} />
+      <Gift aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 grow basis-36">Use invite credit · <span className="tabular-nums">{formatMoney(reward.available)}</span> available
+        {reward.endsAt === null ? null : <span className="block text-xs text-muted-foreground">Until {staffDate(lastUsableAt(reward.endsAt))}</span>}</span>
+      {use && reward.used ? <span className="ml-auto font-sans tabular-nums">−{formatMoney(reward.used)}</span> : null}
     </label>
   );
 }

@@ -120,8 +120,17 @@ function CheckoutContent({
   const emptyOrderAction = canStartMembershipSale
     ? topUp ? "Membership and credit" : "Sell a membership"
     : "Add credit for this guest";
-  const { paymentSubmitting, paymentSaving } = useCheckoutPaymentSubmitting();
-  const [error, setError] = useState("");
+  const { paymentSubmitting, paymentSaving, paymentWaiting } = useCheckoutPaymentSubmitting();
+  const [shownError, setShownError] = useState<{ message: string; code?: string }>({ message: "" });
+  const error = shownError.message;
+  const setError = useCallback((message: string, code?: string) => setShownError((now) => now.message === message && now.code === code ? now : { message, code }), []);
+  // "Resolve the payment in progress" is about that payment: it goes when the payment does.
+  const paying = Boolean(view?.paymentAttempt);
+  const [wasPaying, setWasPaying] = useState(paying);
+  if (wasPaying !== paying) {
+    setWasPaying(paying);
+    if (!paying && shownError.code === "payment_in_progress") setShownError({ message: "" });
+  }
   const [earlierError, setEarlierError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
   const narrow = useIsMobile(1024);
@@ -207,7 +216,7 @@ function CheckoutContent({
       switchTo(next);
       return true;
     },
-    [switchTo, confirmDiscard],
+    [switchTo, confirmDiscard, setError],
   );
 
   // Paying and then seeing the order turn paid both lead to the receipt; go there once.
@@ -268,6 +277,9 @@ function CheckoutContent({
     setSheetOpen(false);
     setPayOnOpen(undefined);
   }
+
+  /** While a part waits for its answer, only the answer (or Back) leaves it: not a tap beside the sheet, nor Escape. */
+  const keepWaitingPart = (event: Event) => { if (paymentWaiting.current) event.preventDefault(); };
 
   const discountAlert = discountNotice ? (
     <div role="alert" className={cn("flex flex-wrap items-center gap-2 border-b px-4 py-3 text-sm", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
@@ -387,7 +399,7 @@ function CheckoutContent({
             </button>
           ) : null}
         </div>
-        <CheckoutSheetContent side="bottom" showCloseButton={false} className="h-auto max-h-[94dvh] gap-0 rounded-t-2xl border-border/80 bg-card p-0">
+        <CheckoutSheetContent side="bottom" showCloseButton={false} onInteractOutside={keepWaitingPart} onEscapeKeyDown={keepWaitingPart} className="h-auto max-h-[94dvh] gap-0 rounded-t-2xl border-border/80 bg-card p-0">
           <div aria-hidden className="mx-auto mt-2 h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/30" />
           <SheetTitle className="sr-only">{title}</SheetTitle>
           <SheetDescription className="sr-only">Items, totals and payment</SheetDescription>

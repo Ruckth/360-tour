@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type FocusEvent, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +36,8 @@ import type { VoucherPart } from "./OrderVoucher";
 
 const { t, money } = payCopy;
 type Mode = ExternalMethod | "split" | "none";
+/** The parts whose instruction this live tab was given, with their setter. */
+export type ArmedParts = readonly [ReadonlySet<string>, Dispatch<SetStateAction<ReadonlySet<string>>>];
 const NO_VOUCHERS: readonly VoucherPart[] = [];
 const ROW: (ExternalMethod | "split")[] = ["cash", "promptpay", "card", "transfer", "split"];
 
@@ -54,7 +56,7 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
   } catch { /* The server keeps the last saved tender. */ }
 }
 
-export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHERS, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, savingRef, onOpenOrder }: {
+export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHERS, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, savingRef, waitingRef, armed, onOpenOrder }: {
   mode: Mode;
   view: OrderView;
   /** What each gift voucher entered on the order pays; the rest is credit, then the tender. */
@@ -68,6 +70,10 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
   onSubmittingChange?: (submitting: boolean) => void;
   /** True while a step is on its way to the server, not while the terminal or the guest is waited for. */
   savingRef?: RefObject<boolean>;
+  /** True while a fresh instruction shows: a stray tap outside must not put it away. */
+  waitingRef?: RefObject<boolean>;
+  /** The parts this tab armed, kept by the page: the sheet closed and opened again shows the same instruction. A reload forgets them. */
+  armed?: ArmedParts;
   onOpenOrder?: (orderId: OrderId) => void;
 }) {
   const actions = usePayActions();
@@ -85,7 +91,8 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [retry, setRetry] = useState<(() => void) | null>(null);
-  const [armedHere, setArmedHere] = useState<ReadonlySet<string>>(() => new Set());
+  const ownArmed = useState<ReadonlySet<string>>(() => new Set());
+  const [armedHere, setArmedHere] = armed ?? ownArmed;
   // The part this panel is arming right now: until the server answers it shows neither a fresh
   // instruction nor Check previous payment.
   const [arming, setArming] = useState<string | null>(null);
@@ -145,6 +152,11 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
     savingRef.current = saving;
     return () => { savingRef.current = false; };
   }, [savingRef, saving]);
+  useLayoutEffect(() => {
+    if (!waitingRef) return;
+    waitingRef.current = instructing;
+    return () => { waitingRef.current = false; };
+  }, [waitingRef, instructing]);
 
   // Leaving with nothing taken releases the order for the other tills (best effort; the panel
   // reopens the same attempt if this answer is lost).
@@ -279,6 +291,20 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
     });
   }
 
+  // The guest wants one more thing, or something else: only while the one part that is out is all there is. Money
+  // recorded as taken, a part nobody is sure about and a recovery each have their own way on.
+  const changeable = attempt?.status === "collecting" && attempt.legs.every((leg) => leg.state === "planned" || leg.state === "declined" || (step?.kind === "instruct" && leg.key === step.leg.key));
+  /** Not taken, exactly as its own button records it, then the bill again. */
+  async function changeOrder(leg: PaymentLeg) {
+    if (!attempt) return;
+    await run(async () => {
+      await actions.recordLeg({ ...ref(attempt), legKey: leg.key, direction: leg.direction, outcome: "notTaken" });
+      try { sessionStorage.removeItem(cashDraftKey(attempt, leg)); } catch { /* Storage is optional. */ }
+      await actions.cancelAttempt(ref(attempt));
+      if (mounted.current) onBack();
+    });
+  }
+
   // Everything is taken: settle, once per attempt. A lost answer retries the same settle.
   const settled = useRef<string | null>(null);
   useEffect(() => {
@@ -406,9 +432,10 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
       ) : roomFirst ? <Notice title={t("pay.payRoomFirst")}><p>{t("pay.payRoomFirstHint")}</p></Notice> : elsewhere && attempt && refusal?.code === "SERVER" && refusal.reason === "in_progress_elsewhere" ? null : <ProblemNotice problem={problem} />}
 
       {ownInstruction ? (
-        <Instruction key={step.leg.key} leg={step.leg} busy={busy} onTendered={saveCashTendered} onRecord={(outcome, extra) => void record(step.leg, outcome, extra)} />
+        <Instruction key={step.leg.key} leg={step.leg} draft={attempt ? readCashDraft(attempt, step.leg) : undefined} busy={busy} onChangeOrder={changeable ? () => void changeOrder(step.leg) : undefined} onTendered={saveCashTendered} onRecord={(outcome, extra) => void record(step.leg, outcome, extra)} />
       ) : mode === "split" && !loadingAttempt && (step === null || step.kind === "plan" || step.kind === "instruct") ? (
         <SplitParts attempt={attempt} tenderSlots={tenderSlots} armedHere={armedHere} remaining={remaining} busy={busy || !connected || stockLocked} nextKey={nextKey} onTendered={saveCashTendered}
+          draftOf={(leg) => attempt ? readCashDraft(attempt, leg) : undefined} onChangeOrder={changeable ? (leg) => void changeOrder(leg) : undefined}
           onCharge={(plan, key) => void run(() => charge(plan, key))} onRecord={(leg, outcome, extra) => void record(leg, outcome, extra)} />
       ) : step?.kind === "settle" ? (
         <p role="status" className="text-sm text-muted-foreground">{t("pay.saving")}</p>
@@ -461,6 +488,24 @@ const CONFIRM_BAR = "@min-[18rem]:sticky @min-[18rem]:bottom-0 @min-[18rem]:z-10
 
 /** "Charge ฿4,900 on the terminal": shown only after the part is armed. Confirm, or Not taken. */
 type TenderEntry = { onTendered: (leg: PaymentLeg, tendered: number | null) => void };
+type InstructionProps = TenderEntry & {
+  leg: PaymentLeg; busy: boolean; onRecord: (outcome: LegOutcome, extra?: { received?: number }) => void;
+  /** The cash typed before the sheet was closed. */
+  draft?: number | null;
+  /** Records Not taken and opens the bill again; absent once any money was recorded. */
+  onChangeOrder?: () => void;
+};
+
+/** Not taken, and beside it the way back to the bill. */
+function NotTaken({ leg, busy, onRecord, onChangeOrder }: Pick<InstructionProps, "leg" | "busy" | "onRecord" | "onChangeOrder">) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" className="h-auto min-h-12 flex-[1_1_8rem] whitespace-normal bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{leg.direction === "giveBack" ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
+      {/* A card may have been charged, a transfer sent: there the button says what it records. */}
+      {onChangeOrder ? <Button variant="outline" className="h-auto min-h-12 flex-[1_1_8rem] whitespace-normal bg-transparent" disabled={busy} onClick={onChangeOrder}>{t(leg.method === "cash" ? "pay.addOrChange" : "pay.notTakenChange")}</Button> : null}
+    </div>
+  );
+}
 
 function CheckoutStockHold({ until }: { until: number }) {
   const now = useNow(5_000);
@@ -482,12 +527,13 @@ function ConfirmButton({ busy, disabled, onConfirm, children, ref }: { busy: boo
   );
 }
 
-function Instruction({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: PaymentLeg; busy: boolean; onRecord: (outcome: LegOutcome, extra?: { received?: number }) => void }) {
+function Instruction(props: InstructionProps) {
+  const { leg, busy, onRecord } = props;
   const cash = leg.method === "cash";
   const confirm = useRef<HTMLButtonElement>(null);
   // Once the part is armed (the button is enabled), Confirm takes focus.
   useEffect(() => { if (!cash && !busy) confirm.current?.focus({ preventScroll: true }); }, [cash, busy]);
-  if (cash) return <CashParts leg={leg} busy={busy} onRecord={onRecord} onTendered={onTendered} />;
+  if (cash) return <CashParts {...props} />;
   return (
     <section data-testid="pay-instruction" className="grid gap-3">
       <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
@@ -495,17 +541,20 @@ function Instruction({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: P
         <ConfirmButton ref={confirm} busy={busy} onConfirm={() => onRecord("taken")}>
           {leg.direction === "giveBack" ? t("pay.givenBack") : t("pay.confirmAmount", { amount: money(leg.amount) })}
         </ConfirmButton>
-        <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{leg.direction === "giveBack" ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
+        <NotTaken {...props} />
       </div>
     </section>
   );
 }
 
 /** "Collect ฿600 cash", what was handed over, the change, then "Confirm · ฿600 cash received". */
-function CashParts({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: PaymentLeg; busy: boolean; onRecord: (outcome: LegOutcome, extra?: { received?: number }) => void }) {
+function CashParts(props: InstructionProps) {
+  const { leg, busy, draft, onTendered, onRecord } = props;
   const id = useId();
-  const [received, setReceived] = useState(() => amountInput(String(satangToBaht(leg.amount))));
+  const [received, setReceived] = useState(() => amountInput(String(satangToBaht(draft ?? leg.amount))));
   const input = useRef<HTMLInputElement>(null);
+  // With a keyboard the amount is typed at once. On a touch screen it would open the keyboard over the notes.
+  useEffect(() => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) input.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     const viewport = window.visualViewport;
     const reveal = () => { if (document.activeElement === input.current) input.current?.scrollIntoView({ block: "center" }); };
@@ -550,7 +599,7 @@ function CashParts({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: Pay
         <ConfirmButton busy={busy} disabled={!giveBack && value < leg.amount} onConfirm={() => onRecord("taken", giveBack ? {} : { received: value })}>
           {giveBack ? t("pay.givenBack") : value < leg.amount ? t("pay.short", { amount: money(leg.amount - value) }) : t("buttons.confirmCashReceived", { amount: money(leg.amount) })}
         </ConfirmButton>
-        <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{giveBack ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
+        <NotTaken {...props} />
       </div>
     </section>
   );
@@ -563,7 +612,8 @@ type Part = { method: ExternalMethod; amount: string; key: string | null };
  * part never changes; the untouched rest stays editable. The last part takes whatever is left.
  * A part marked Not taken comes back editable under a new key.
  */
-function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey, onCharge, onTendered, onRecord }: TenderEntry & {
+function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey, draftOf, onCharge, onTendered, onRecord, onChangeOrder }: TenderEntry & {
+  draftOf: (leg: PaymentLeg) => number | null | undefined; onChangeOrder?: (leg: PaymentLeg) => void;
   attempt: PaymentAttemptView | null; tenderSlots: number; armedHere: ReadonlySet<string>; remaining: number; busy: boolean; nextKey: () => string;
   onCharge: (plan: PayLegPlan[], legKey: string) => void; onRecord: (leg: PaymentLeg, outcome: LegOutcome, extra?: { received?: number }) => void;
 }) {
@@ -609,7 +659,7 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
               {leg.state === "taken" ? <Check aria-hidden className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" /> : null}
               {t("pay.part", { n: index + 1 })} · {leg.state === "taken" ? t("pay.partTaken", { method: methodName(leg.method), amount: money(leg.amount) }) : `${methodName(leg.method)} ${money(leg.amount)}`}
             </h3>
-            {leg === instructed ? <Instruction leg={leg} busy={busy} onTendered={onTendered} onRecord={(outcome, extra) => onRecord(leg, outcome, extra)} /> : null}
+            {leg === instructed ? <Instruction leg={leg} draft={draftOf(leg)} busy={busy} onChangeOrder={onChangeOrder ? () => onChangeOrder(leg) : undefined} onTendered={onTendered} onRecord={(outcome, extra) => onRecord(leg, outcome, extra)} /> : null}
           </li>
         ))}
         {remaining > 0 ? open.map((part, index) => {

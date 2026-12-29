@@ -21,24 +21,34 @@ type OnOrder = NonNullable<FunctionReturnType<typeof api.pos.vouchers.onOrder>>;
 export type VoucherPart = { voucherId: Id<"vouchers">; paid: number; goodwill: number };
 type OrderVouchers = OnOrder & {
   parts: VoucherPart[]; total: number; goodwill: number;
+  /** The guest's invite credit: what this bill could use of it beside its vouchers, and what of `total` it pays once staff chose it. */
+  reward: { available: number; used: number; endsAt: number | null };
   /** A voucher is on the bill but its balance isn't here yet: payment waits, so nobody pays the whole amount another way. */
   loading: boolean;
   /** Vouchers are in use here, or one is on the bill: the bill shows "Use a voucher". */
   shown: boolean;
 };
 
-const NONE: OrderVouchers = { offered: false, max: 0, block: null, vouchers: [], parts: [], total: 0, goodwill: 0, loading: false, shown: false };
+const NONE: OrderVouchers = { offered: false, max: 0, block: null, vouchers: [], parts: [], total: 0, goodwill: 0, reward: { available: 0, used: 0, endsAt: null }, loading: false, shown: false };
 
-/** The gift vouchers entered on an open bill and what each pays: in the order they were entered, as much as the bill needs. */
-export function useOrderVouchers(view: OrderView | null | undefined): OrderVouchers {
+const sum = (parts: readonly VoucherPart[]) => parts.reduce((total, part) => total + part.paid + part.goodwill, 0);
+
+/**
+ * The gift vouchers entered on an open bill and what each pays: in the order they were entered, as much as the bill
+ * needs. `useReward`: staff chose the guest's invite credit, which then pays after the vouchers, in the places they leave.
+ */
+export function useOrderVouchers(view: OrderView | null | undefined, useReward: boolean): OrderVouchers {
   const open = view?.order.state === "unpaid" && view.lines.length > 0;
   const answer = useQuery(api.pos.vouchers.onOrder, open ? { orderId: view.order._id } : "skip");
   if (!open) return NONE;
   if (!answer) return { ...NONE, loading: Boolean(view.order.enteredVouchers?.length) };
-  const parts = answer.block ? [] : voucherUse(answer.vouchers.filter((voucher) => !voucher.problem), view.totals.due, eligibleGoodwill(view.lines));
+  const entered = answer.vouchers.filter((voucher) => !voucher.problem);
+  const rewards = answer.block ? [] : (answer.rewards ?? []).slice(0, Math.max(0, answer.max - entered.length));
+  const parts = answer.block ? [] : voucherUse([...entered, ...(useReward ? rewards : [])], view.totals.due, eligibleGoodwill(view.lines));
   return {
     ...answer, parts, loading: false, shown: answer.vouchers.length > 0 || (answer.offered && view.totals.due > 0),
-    total: parts.reduce((sum, part) => sum + part.paid + part.goodwill, 0), goodwill: parts.reduce((sum, part) => sum + part.goodwill, 0),
+    reward: { available: sum(rewards), used: sum(parts.filter((part) => rewards.some((reward) => reward.voucherId === part.voucherId))), endsAt: rewards[0]?.expiresAt ?? null },
+    total: sum(parts), goodwill: parts.reduce((total, part) => total + part.goodwill, 0),
   };
 }
 

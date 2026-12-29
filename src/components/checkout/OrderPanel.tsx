@@ -9,7 +9,7 @@ import { COMMERCE_LIMITS } from "convex/shared/commerce/caps";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { CreditOff, UseVoucher, useOrderVouchers } from "./OrderVoucher";
 import { useOrderSessions } from "./order-sessions";
-import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
+import { AddCredit, UseCredit, UseReward, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
@@ -50,6 +50,7 @@ const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({
 const FinancialHistory = lazy(() => import("./FinancialHistory").then((module) => ({ default: module.FinancialHistory })));
 const RecollectionTakeBack = lazy(() => import("./RecollectionTakeBack").then((module) => ({ default: module.RecollectionTakeBack })));
 
+const NONE_ARMED: ReadonlySet<string> = new Set();
 const EMPTY_LINES: OrderLine[] = [];
 const EMPTY_TOTALS: OrderTotals = { subtotal: 0, discount: 0, coupon: 0, total: 0, vat: 0, deposit: 0, due: 0 };
 
@@ -140,7 +141,9 @@ export function OrderPanel({
   const [reviewRestore, setReviewRestore] = useState(false);
   const [restorePending, setRestorePending] = useState(false);
   const [couponOpen, setCouponOpen] = useState(false);
-  const { paymentSubmitting, setPaymentSubmitting, paymentSaving } = useCheckoutPaymentSubmitting();
+  const { paymentSubmitting, setPaymentSubmitting, paymentSaving, paymentWaiting } = useCheckoutPaymentSubmitting();
+  // Kept by the page, so the sheet closed and opened again in this tab comes back to the same instruction.
+  const armed = useCheckoutDraftState<ReadonlySet<string>>(`${view?.order._id ?? "new"}:armed`, NONE_ARMED);
   const lines = view?.lines ?? EMPTY_LINES;
   const editingLine = lines.some((line) => line._id === expanded);
   const totals = view?.totals ?? EMPTY_TOTALS;
@@ -156,7 +159,12 @@ export function OrderPanel({
   const [creditFor, setCreditFor] = useState<string | null>(null);
   if (creditFor !== null && creditFor !== creditKey) setCreditFor(null);
   // Gift vouchers entered on the bill pay first, then credit, then the tender.
-  const vouchers = useOrderVouchers(view);
+  // The guest's invite credit joins them once staff tick it, for this order and this guest.
+  const rewardKey = orderId && view?.order.customerId ? `${orderId}:${view.order.customerId}` : null;
+  const [rewardFor, setRewardFor] = useState<string | null>(null);
+  if (rewardFor !== null && rewardFor !== rewardKey) setRewardFor(null);
+  const useReward = rewardKey !== null && rewardFor === rewardKey;
+  const vouchers = useOrderVouchers(view, useReward);
   const creditFits = vouchers.parts.length < COMMERCE_LIMITS.sale.distinctFundingVouchers;
   const credit = creditFits && creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
     ? creditAmounts(payerCredit, view, vouchers)
@@ -358,7 +366,7 @@ export function OrderPanel({
       ) : null}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} savingRef={paymentSaving} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
+          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} savingRef={paymentSaving} waitingRef={paymentWaiting} armed={armed} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
         <>
@@ -461,6 +469,7 @@ export function OrderPanel({
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
               {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
+              {view && !payDesk ? <UseReward view={view} reward={vouchers.reward} use={useReward} disabled={payLocked} onUseChange={(use) => setRewardFor(use ? rewardKey : null)} /> : null}
               {view && payerCredit && !payDesk ? <>
                 <UseCredit view={view} credit={payerCredit} first={vouchers} blocked={creditFits ? undefined : <CreditOff />} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
                   onUseChange={(use) => setCreditFor(use ? creditKey : null)} />
@@ -469,7 +478,7 @@ export function OrderPanel({
               {payDesk && view ? payNotice : lines.length && totals.due === 0 ? (
                 <CloseNothingDue view={view!} disabled={payLocked} onPaid={onPaid} onReview={() => { void openPayment("none"); }} />
               ) : funded > 0 && rest <= 0 ? (
-                <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("none"); }}>Pay {formatMoney(totals.due)} with {[vouchers.total ? "voucher" : "", creditUsed ? "credit" : ""].filter(Boolean).join(" and ")}</Button>
+                <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("none"); }}>Pay {formatMoney(totals.due)} with {[vouchers.total > vouchers.reward.used ? "voucher" : "", vouchers.reward.used ? "invite credit" : "", creditUsed ? "credit" : ""].filter(Boolean).join(" and ")}</Button>
               ) : (
                 <>
                   <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
