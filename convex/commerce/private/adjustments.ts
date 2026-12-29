@@ -326,12 +326,17 @@ type CatalogueTarget = Extract<AdjustmentTarget, { targetType: 'service' | 'prop
 export function catalogueRevision(target: CatalogueTarget, record: { revision?: number }, expectedRevision?: number) {
   const currentRevision = record.revision ?? 0;
   if (expectedRevision !== undefined && expectedRevision !== currentRevision) {
-    throw new ConvexError({
-      code: 'STALE_ADJUSTMENT_REVISION', message: 'This record changed. Review the edit again.',
-      ...target, expectedRevision, currentRevision,
-    });
+    staleRecord(target, { expectedRevision, currentRevision });
   }
   return currentRevision;
+}
+
+/** The refusal staff editors recognise: someone else saved first. */
+export function staleRecord(target: CatalogueTarget, details: { expectedRevision?: number; currentRevision?: number } = {}): never {
+  throw new ConvexError({
+    code: 'STALE_ADJUSTMENT_REVISION', message: 'This record changed. Review the edit again.',
+    ...target, ...details,
+  });
 }
 
 /** Keep catalogue saves compatible with old callers and large pre-existing field values. */

@@ -48,6 +48,7 @@ export function toPublicProperty(property: Doc<'properties'> | null) {
 		directDiscountPercent: property.directDiscountPercent,
 		translations: property.translations,
 		contentEditedAt: property.contentEditedAt,
+		englishEditedAt: property.englishEditedAt,
 		status: property.status,
 	};
 }

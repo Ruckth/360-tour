@@ -23,7 +23,7 @@ async function setup() {
   const t = convexTest(schema, modules);
   const admin = await asTestOwner(t, { email: 'villa-cache-admin@example.com', emailVerified: true });
   const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Old Villa' });
-  await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 15_000, status: 'active' });
+  await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 15_000, images: ['/villa.webp'], status: 'active' });
   return { t, admin, propertyId };
 }
 

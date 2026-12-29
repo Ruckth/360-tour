@@ -173,7 +173,7 @@ function RoomCard({
       {rooms.length > 1 ? (
         <Disclosure label="More" hint="exact hotspot positions">
           <div>
-            <RoomHotspotList key={JSON.stringify(room.hotspots)} room={room} rooms={rooms} />
+            <RoomHotspotList key={room._id} room={room} rooms={rooms} />
           </div>
         </Disclosure>
       ) : null}

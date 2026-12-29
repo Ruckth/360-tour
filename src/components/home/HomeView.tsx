@@ -13,6 +13,7 @@ import {
   getLocalizedPropertyTagline,
   getLocalizedResort,
   getLocationBullets,
+  usesBundledCopy,
   type PublicMessages,
 } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
@@ -86,7 +87,7 @@ export function HomeView({
   const villaItems = villas.map((property) => ({
     property,
     // Decorative bundled line; dropped once an admin rewrites the villa copy.
-    storyTagline: property.contentEditedAt ? undefined : getLocalizedPropertyTagline(property.id, messages),
+    storyTagline: usesBundledCopy(property, locale) ? getLocalizedPropertyTagline(property.id, messages) : undefined,
   }));
   const highlights = resortHighlights(villas, messages.Resort.highlights);
   const locationBullets = getLocationBullets(messages);

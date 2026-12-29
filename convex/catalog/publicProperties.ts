@@ -30,7 +30,8 @@ function publicVilla(property: Doc<'properties'>) {
 		tourRoomIds: property.tourRoomIds,
 		directDiscountPercent: property.directDiscountPercent,
 		translations: property.translations ?? [],
-		contentEditedAt: property.contentEditedAt ?? null
+		contentEditedAt: property.contentEditedAt ?? null,
+		englishEditedAt: property.englishEditedAt ?? null
 	};
 }
 

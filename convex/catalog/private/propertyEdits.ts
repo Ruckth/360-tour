@@ -16,7 +16,7 @@ export function propertyImageUrl(value: string) {
 type Property = Doc<'properties'>;
 type PropertyPatch = Partial<Pick<Property,
   'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'rangedPrice' | 'currency' | 'maxGuests' | 'deskExtraGuests' | 'bedrooms' |
-  'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor' | 'staffReplyHours'
+  'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor' | 'staffReplyHours' | 'translations'
 >>;
 
 async function preparePropertyEdit(ctx: MutationCtx, before: Property, patch: PropertyPatch, actor: string) {
@@ -27,7 +27,7 @@ async function preparePropertyEdit(ctx: MutationCtx, before: Property, patch: Pr
         field => patch[field] !== undefined && patch[field] !== before[field],
       ) || (patch.amenities !== undefined && patch.amenities.join('\n') !== before.amenities.join('\n'));
       const changes = {
-        ...patch, revision: revisionAfter, ...(contentChanged ? { contentEditedAt: recordedAt } : {}),
+        ...patch, revision: revisionAfter, ...(contentChanged ? { englishEditedAt: recordedAt } : {}),
       };
       // Property, configuration history and its discovery index.
       reserveWrites(ctx, 3);

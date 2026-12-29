@@ -11,6 +11,7 @@ import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './priv
 import { propertyRooms, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
 import { refuse } from '../shared/refuse';
+import { publishBlocker } from '../shared/villaPublish';
 import { configurationWriter, appendRecordHistory } from '../audit/model';
 
 const otaPlatform = v.union(v.literal('booking_com'), v.literal('agoda'), v.literal('airbnb'), v.literal('expedia'));
@@ -225,7 +226,11 @@ export const update = adminMutation({
 		if (args.directDiscountPercent !== undefined) {
 			changes.directDiscountPercent = amount(args.directDiscountPercent, 'Direct discount', { integer: true, max: 10000 });
 		}
-		if (args.status !== undefined) changes.status = args.status;
+		if (args.status !== undefined) {
+			changes.status = args.status;
+			const blocker = args.status === 'active' && existing.status !== 'active' ? publishBlocker({ ...existing, ...changes }) : null;
+			if (blocker) refuse('refused', blocker);
+		}
 		await savePropertyEdit(ctx, existing, changes, admin.email, expectedRevision);
 	}
 });

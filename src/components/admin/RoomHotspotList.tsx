@@ -7,6 +7,8 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HOTSPOT_RADIUS, SPHERE_RADIUS } from "@/lib/tour-geometry";
+import { mergeHotspots, sameHotspots } from "convex/shared/hotspots";
+import { ConflictNotice } from "./ConflictNotice";
 import { SaveBar, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
@@ -14,36 +16,41 @@ type Draft = { id?: string; label: string; targetRoomSlug: string; position: [st
 
 const AXES = ["x", "y", "z"] as const;
 
+const toDrafts = (hotspots: Room["hotspots"]): Draft[] =>
+  hotspots.map(({ id, label, targetRoomSlug, position }) => ({
+    id,
+    label,
+    targetRoomSlug,
+    position: [0, 1, 2].map((axis) => String(position[axis] ?? 0)) as Draft["position"],
+  }));
+const toArrows = (drafts: Draft[]) =>
+  drafts.map(({ id, label, targetRoomSlug, position }) => ({ id: id!, label, targetRoomSlug, position: position.map(Number) }));
+
 /** Hotspots as an editable list with exact positions; the visual editor is `HotspotEditorDialog`. */
 export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) {
   const setHotspots = useMutation(api.catalog.adminProperties.setHotspots);
   const save = useSaver();
   const targets = rooms.filter((other) => other._id !== room._id);
-  const [drafts, setDrafts] = useState<Draft[]>(() =>
-    room.hotspots.map(({ id, label, targetRoomSlug, position }) => ({
-      id,
-      label,
-      targetRoomSlug,
-      position: [0, 1, 2].map((axis) => String(position[axis] ?? 0)) as Draft["position"],
-    })),
-  );
+  // `base` is what these drafts were started from; `saved` marks them as stored, so they follow again.
+  const [{ base, drafts, saved }, setState] = useState(() => ({ base: room.hotspots, drafts: toDrafts(room.hotspots), saved: false }));
+  const setDrafts = (next: (current: Draft[]) => Draft[]) => setState((current) => ({ ...current, drafts: next(current.drafts), saved: false }));
+  const moved = !sameHotspots(base, room.hotspots);
+  const untouched = saved || sameHotspots(toArrows(drafts), base);
+  // Adjusted while rendering: untouched drafts show the colleague's arrows at once.
+  if (moved && untouched) setState({ base: room.hotspots, drafts: toDrafts(room.hotspots), saved: false });
 
   const change = (index: number, patch: Partial<Draft>) =>
     setDrafts((current) => current.map((draft, i) => (i === index ? { ...draft, ...patch } : draft)));
 
+  const reload = () =>
+    setState({ base: room.hotspots, drafts: toDrafts(mergeHotspots(base, toArrows(drafts), room.hotspots)), saved: false });
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    void save.run(() =>
-      setHotspots({
-        roomId: room._id,
-        hotspots: drafts.map(({ id, label, targetRoomSlug, position }) => ({
-          id,
-          label,
-          targetRoomSlug,
-          position: position.map(Number),
-        })),
-      }),
-    );
+    void save.run(async () => {
+      await setHotspots({ roomId: room._id, hotspots: toArrows(drafts).map((arrow) => ({ ...arrow, id: arrow.id || undefined })), expected: base });
+      setState((current) => ({ ...current, saved: true }));
+    });
   }
 
   if (!targets.length) {
@@ -56,6 +63,7 @@ export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) 
         Position is x, y, z from the viewer, with y pointing up; hotspots placed visually sit {HOTSPOT_RADIUS} away, inside the
         panorama sphere (radius {SPHERE_RADIUS}).
       </p>
+      {moved && !untouched && !save.saving ? <ConflictNotice onReload={reload}>Someone else changed these arrows.</ConflictNotice> : null}
       {drafts.map((draft, index) => (
         <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_repeat(3,5rem)_auto] sm:items-center">
           <Input aria-label="Hotspot label" placeholder="Label, e.g. Pool" value={draft.label} onChange={(event) => change(index, { label: event.target.value })} required />
