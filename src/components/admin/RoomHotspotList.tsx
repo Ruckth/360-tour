@@ -31,25 +31,28 @@ export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) 
   const setHotspots = useMutation(api.catalog.adminProperties.setHotspots);
   const save = useSaver();
   const targets = rooms.filter((other) => other._id !== room._id);
-  // `base` is what these drafts were started from; `saved` marks them as stored, so they follow again.
-  const [{ base, drafts, saved }, setState] = useState(() => ({ base: room.hotspots, drafts: toDrafts(room.hotspots), saved: false }));
-  const setDrafts = (next: (current: Draft[]) => Draft[]) => setState((current) => ({ ...current, drafts: next(current.drafts), saved: false }));
+  // `base` is what these drafts were started from. Once somebody types, the list is theirs until it is saved or reloaded.
+  const [{ base, drafts, touched, adopt }, setState] = useState(() => ({ base: room.hotspots, drafts: toDrafts(room.hotspots), touched: false, adopt: false }));
+  const setDrafts = (next: (current: Draft[]) => Draft[]) => setState((current) => ({ ...current, drafts: next(current.drafts), touched: true }));
   const moved = !sameHotspots(base, room.hotspots);
-  const untouched = saved || sameHotspots(toArrows(drafts), base);
   // Adjusted while rendering: untouched drafts show the colleague's arrows at once.
-  if (moved && untouched) setState({ base: room.hotspots, drafts: toDrafts(room.hotspots), saved: false });
+  if (moved && !touched) setState({ base: room.hotspots, drafts: toDrafts(room.hotspots), touched: false, adopt: false });
+  // Typed during a save: what was just stored is what these drafts now start from.
+  else if (adopt) setState((current) => ({ ...current, base: room.hotspots, adopt: false }));
 
   const change = (index: number, patch: Partial<Draft>) =>
     setDrafts((current) => current.map((draft, i) => (i === index ? { ...draft, ...patch } : draft)));
 
-  const reload = () =>
-    setState({ base: room.hotspots, drafts: toDrafts(mergeHotspots(base, toArrows(drafts), room.hotspots)), saved: false });
+  function reload() {
+    const merged = mergeHotspots(base, toArrows(drafts), room.hotspots);
+    setState({ base: room.hotspots, drafts: toDrafts(merged), touched: !sameHotspots(merged, room.hotspots), adopt: false });
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     void save.run(async () => {
       await setHotspots({ roomId: room._id, hotspots: toArrows(drafts).map((arrow) => ({ ...arrow, id: arrow.id || undefined })), expected: base });
-      setState((current) => ({ ...current, saved: true }));
+      setState((current) => ({ ...current, touched: current.drafts !== drafts, adopt: current.drafts !== drafts }));
     });
   }
 
@@ -63,7 +66,7 @@ export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) 
         Position is x, y, z from the viewer, with y pointing up; hotspots placed visually sit {HOTSPOT_RADIUS} away, inside the
         panorama sphere (radius {SPHERE_RADIUS}).
       </p>
-      {moved && !untouched && !save.saving ? <ConflictNotice onReload={reload}>Someone else changed these arrows.</ConflictNotice> : null}
+      {moved && touched && !save.saving ? <ConflictNotice onReload={reload}>Someone else changed these arrows.</ConflictNotice> : null}
       {drafts.map((draft, index) => (
         <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_repeat(3,5rem)_auto] sm:items-center">
           <Input aria-label="Hotspot label" placeholder="Label, e.g. Pool" value={draft.label} onChange={(event) => change(index, { label: event.target.value })} required />
