@@ -16,6 +16,8 @@ import { scanOverlappingBookings, scanOverlappingDateBlocks } from './stayOverla
 export const MAX_FEED_STAYS = 500;
 /** Rows of one calendar handled in one transaction: at most one per night ahead, with room for older data. */
 const MAX_SOURCE_ROWS = 1000;
+/** This many guests gone from a calendar in one read is more likely a fault there than so many cancellations. */
+const MANY_GONE = 3;
 const DAY_MS = 86_400_000;
 /** A guest's cancelled stay is listed on Today, and kept, this long. */
 export const NEWS_MS = 14 * DAY_MS;
@@ -184,7 +186,7 @@ async function letGo(ctx: MutationCtx, site: string, stay: SiteStay, today: stri
 
 /**
  * Applies one whole read of a calendar. Nights are closed at once, and opened only when that is certain: a calendar that
- * suddenly lists nothing, has an event we can't read, or is a new address with nothing in common keeps its nights until a
+ * suddenly lists nothing or far less, has an event we can't read, or is a new address with nothing in common keeps its nights until a
  * read at least SECOND_READ_MS later says the same, or staff open them. A guest who may be there now stays closed.
  */
 export async function applyRead(ctx: MutationCtx, source: Source, read: { stays: FeedStay[]; skipped: SkippedEvent[]; cancelled: string[] }, now: number) {
@@ -199,7 +201,8 @@ export async function applyRead(ctx: MutationCtx, source: Source, read: { stays:
 	const unread = read.skipped.filter(event => event.why !== 'repeats');
 	const unreadIds = new Set(unread.map(event => event.uid).filter(Boolean)), cancelled = new Set(read.cancelled);
 	const newAddress = source.lastSyncedAt === undefined && !same.length && !moved.length;
-	const doubtful = !listed.size || unread.length > 0 || newAddress;
+	const guestsGone = gone.filter(stay => !stay.echo && mayBeGuest(site, stay) && !(stay.uid && cancelled.has(stay.uid)));
+	const doubtful = !listed.size || unread.length > 0 || newAddress || guestsGone.length >= MANY_GONE;
 
 	for (const { was, now: seen } of same) {
 		// Sites cut off the nights that passed; the stay still began when it did.

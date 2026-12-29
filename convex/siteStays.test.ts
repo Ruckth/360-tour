@@ -100,6 +100,21 @@ describe('nights are never opened by mistake', () => {
 		expect(await today()).toMatchObject({ left: [], news: [] });
 	});
 
+	it('keeps them when several guests vanish from a calendar in one read, though it still lists another', async () => {
+		const { calendars, url, connect, read, nights, today } = await setup();
+		const source = await connect('airbnb');
+		const [first, ...rest] = [10, 13, 16, 19].map(day => airbnbReserved(`2030-01-${day}`, `2030-01-${day + 2}`, `G${day}`));
+		calendars.set(url('airbnb'), airbnb(first, ...rest));
+		await read(source);
+		calendars.set(url('airbnb'), airbnb(first));
+		await read(source);
+		expect(await nights()).toHaveLength(8);
+		expect((await today()).left).toHaveLength(3);
+		later(6.5);
+		await read(source);
+		expect(await nights()).toEqual(['2030-01-10', '2030-01-11']);
+	});
+
 	it('opens one cancelled stay at once while others stay listed', async () => {
 		const { calendars, url, connect, read, nights } = await setup();
 		const source = await connect('airbnb');
