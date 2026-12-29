@@ -3,8 +3,9 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { handleIcalExport } from './bookings/model';
+import { handleIcalExport, writeBooking } from './bookings/model';
 import schema from './schema';
+import { addDays } from './shared/dates';
 import { addTestDateBlock } from './testing/dateBlocks.test-support';
 import { airbnb, airbnbClosed, airbnbReserved, bookingClosed, bookingCom, odd } from './testing/siteCalendars.test-support';
 import { asTestOwner } from './testing/staff.test-support';
@@ -91,11 +92,11 @@ describe('nights are never opened by mistake', () => {
 		const stayIds = (await today()).left.map(stay => stay.id);
 		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-01-10', '2030-01-12')));
 		await read(source);
-		expect(await admin.mutation(api.bookings.calendar.siteStays.openLeft, { stayIds })).toEqual({ opened: 0 });
+		expect(await admin.mutation(api.bookings.calendar.siteStays.openStays, { stayIds, onlyLeft: true })).toEqual({ opened: 0 });
 		expect(await nights()).toHaveLength(2);
 		calendars.set(url('airbnb'), airbnb());
 		await read(source);
-		expect(await admin.mutation(api.bookings.calendar.siteStays.openLeft, { stayIds })).toEqual({ opened: 1 });
+		expect(await admin.mutation(api.bookings.calendar.siteStays.openStays, { stayIds, onlyLeft: true })).toEqual({ opened: 1 });
 		expect(await nights()).toEqual([]);
 		expect(await today()).toMatchObject({ left: [], news: [] });
 	});
@@ -150,20 +151,93 @@ describe('nights are never opened by mistake', () => {
 		expect(await nights()).toEqual(['2030-01-06', '2030-01-07', '2030-02-01']);
 	});
 
-	it('keeps tonight closed for a guest who is there when the site drops the stay on arrival', async () => {
-		const { admin, t, calendars, url, connect, read, nights, today } = await setup();
+	it('keeps only tonight closed when the site drops a stay that began, and asks until staff say so', async () => {
+		const { admin, calendars, url, connect, read, nights, today } = await setup();
 		const source = await connect('booking_com');
 		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-05', '2030-01-08'), bookingClosed('2030-02-01', '2030-02-02')));
 		await read(source);
 		later(24);
 		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-02-01', '2030-02-02')));
 		await read(source);
+		expect(await nights()).toEqual(['2030-01-05', '2030-01-06', '2030-02-01']);
+		expect((await today()).left).toMatchObject([{ start: '2030-01-05', end: '2030-01-08', keeps: 'tonight' }]);
+		// The next night is only closed once it is tonight.
+		later(24);
+		await read(source);
 		expect(await nights()).toEqual(['2030-01-05', '2030-01-06', '2030-01-07', '2030-02-01']);
-		// Ordinary, so not on Today; staff can still open it from the calendar.
+		const [stay] = (await today()).left;
+		await admin.mutation(api.bookings.calendar.siteStays.openStays, { stayIds: [stay.id], onlyLeft: true });
+		expect(await nights()).toEqual(['2030-01-05', '2030-01-06', '2030-02-01']);
 		expect((await today()).left).toEqual([]);
-		const stay = (await t.run(ctx => ctx.db.query('icalStays').collect())).find(row => row.left)!;
-		await admin.mutation(api.bookings.calendar.siteStays.openLeft, { stayIds: [stay._id] });
+	});
+
+	it('keeps all nights when staff say the guest is there', async () => {
+		const { admin, calendars, url, connect, read, nights, today } = await setup();
+		const source = await connect('booking_com');
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-05', '2030-01-09'), bookingClosed('2030-02-01', '2030-02-02')));
+		await read(source);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-02-01', '2030-02-02')));
+		await read(source);
 		expect(await nights()).toEqual(['2030-01-05', '2030-02-01']);
+		await admin.mutation(api.bookings.calendar.siteStays.guestStays, { stayId: (await today()).left[0].id });
+		for (let hours = 0; hours < 48; hours += 8) { later(8); await read(source); }
+		expect(await nights()).toEqual(['2030-01-05', '2030-01-06', '2030-01-07', '2030-01-08', '2030-02-01']);
+		expect((await today()).left).toEqual([]);
+	});
+
+	it('opens a stay cancelled the evening before arrival after the six hours, but not the first night', async () => {
+		const { calendars, url, connect, readAll, nights, today } = await setup();
+		await connect('airbnb');
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-01-06', '2030-01-12')));
+		await readAll();
+		// 20:00 at the resort.
+		vi.setSystemTime(new Date('2030-01-05T13:00:00Z'));
+		calendars.set(url('airbnb'), airbnb());
+		await readAll();
+		expect(await nights()).toHaveLength(6);
+		for (let half = 0; half < 14; half++) { later(0.5); await readAll(); }
+		expect(await nights()).toEqual(['2030-01-06']);
+		expect((await today()).left).toMatchObject([{ keeps: 'tonight' }]);
+	});
+
+	it('doubts a read that drops the last two guests, though a closed range is left', async () => {
+		const { calendars, url, connect, readAll, nights } = await setup();
+		await connect('airbnb');
+		const season = airbnbClosed('2030-06-01', '2030-06-03');
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-02-10', '2030-02-12', 'A'), airbnbReserved('2030-02-20', '2030-02-22', 'B'), season));
+		await readAll();
+		later(1);
+		calendars.set(url('airbnb'), airbnb(season));
+		await readAll();
+		expect(await nights()).toHaveLength(6);
+		later(6);
+		await readAll();
+		expect(await nights()).toEqual(['2030-06-01', '2030-06-02']);
+	});
+
+	it('opens nights by hand that a calendar still lists, until it lists other dates', async () => {
+		const { admin, t, calendars, url, connect, read, nights, today } = await setup();
+		const source = await connect('booking_com');
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-10', '2030-01-12'), bookingClosed('2030-02-01', '2030-02-02')));
+		await read(source);
+		const stay = (await t.run(ctx => ctx.db.query('icalStays').collect())).find(row => row.start === '2030-01-10')!;
+		await admin.mutation(api.bookings.calendar.siteStays.openStays, { stayIds: [stay._id], onlyLeft: false });
+		later(1);
+		await read(source);
+		expect(await nights()).toEqual(['2030-02-01']);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-10', '2030-01-13'), bookingClosed('2030-02-01', '2030-02-02')));
+		await read(source);
+		expect(await nights()).toEqual(['2030-01-10', '2030-01-11', '2030-01-12', '2030-02-01']);
+		expect((await today()).left).toEqual([]);
+	});
+
+	it('says why a calendar with too many stays changed nothing', async () => {
+		const { admin, propertyId, calendars, url, connect, read, nights } = await setup();
+		const source = await connect('booking_com'), day = (n: number) => addDays('2030-01-06', n % 390);
+		calendars.set(url('booking_com'), bookingCom(...Array.from({ length: 501 }, (_, n) => bookingClosed(day(n), addDays(day(n)), `e${n}`))));
+		expect(await read(source)).toMatchObject({ ok: false });
+		expect(await nights()).toEqual([]);
+		expect((await admin.query(api.bookings.calendar.ical.listSources, { propertyId }))[0].lastSyncError).toContain('more than 500 stays');
 	});
 
 	it('keeps the nights of a removed calendar, and opens them only once its new address was read', async () => {
@@ -209,6 +283,20 @@ describe('nights are never opened by mistake', () => {
 		later(7);
 		await readAll();
 		expect(await nights(source)).toEqual(['2030-01-03']);
+	});
+
+	it('counts nights from before this release when the first read now lacks most of them', async () => {
+		const { t, propertyId, calendars, url, readAll, nights } = await setup();
+		await t.run(async ctx => {
+			const icalSourceId = await ctx.db.insert('icalSources', { propertyId, platform: 'airbnb', icalUrl: url('airbnb'), lastSyncedAt: Date.now() - HOUR });
+			for (const month of ['02', '03', '04', '05']) for (const day of ['10', '11']) await ctx.db.insert('availability', { propertyId, date: `2030-${month}-${day}`, status: 'blocked', source: 'airbnb', icalSourceId });
+		});
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-02-10', '2030-02-12')));
+		await readAll();
+		expect(await nights()).toHaveLength(8);
+		later(6);
+		await readAll();
+		expect(await nights()).toEqual(['2030-02-10', '2030-02-11']);
 	});
 });
 
@@ -306,18 +394,107 @@ describe('our own nights, listed back to us', () => {
 		await expect(book('2030-01-12', '2030-01-13')).rejects.toThrow();
 	});
 
-	it('are known without a false warning when a site already used our first link before this release', async () => {
-		const { t, propertyId, calendars, url, readAll, today, book } = await setup();
-		await t.run(ctx => ctx.db.patch(propertyId, { icalExportToken: 'old-token' }));
-		await book('2030-01-10', '2030-01-13');
-		await t.run(ctx => ctx.db.insert('icalSources', { propertyId, platform: 'booking_com', icalUrl: url('booking_com'), lastSyncedAt: Date.now() - HOUR }));
+	it('are told to nobody when a site joins them with a guest of its own', async () => {
+		const { admin, calendars, url, connect, read, nights, today, siteReads, book } = await setup();
+		const [a, b] = [await connect('airbnb'), await connect('booking_com')];
+		calendars.set(url('airbnb'), airbnb());
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-13', '2030-01-15')));
+		await read(a); await read(b);
+		const bookingId = await book('2030-01-10', '2030-01-13', false);
+		await siteReads('booking_com');
+		later(1);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-10', '2030-01-15')));
+		await read(b);
+		expect((await today()).clashes).toEqual([]);
+		await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'confirm' });
+		await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'cancel' });
+		// Only the guest's nights go to the other site.
+		expect(await siteReads('airbnb')).toEqual(['0113-0115']);
+		await siteReads('booking_com');
+		later(1);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-13', '2030-01-15')));
+		await read(b);
+		expect(await nights()).toEqual(['2030-01-13', '2030-01-14']);
+	});
+
+	it('are never kept or called suddenly gone when they leave a calendar', async () => {
+		const { admin, calendars, url, connect, read, nights, today, siteReads, book } = await setup();
+		const source = await connect('booking_com');
+		calendars.set(url('booking_com'), bookingCom());
+		await read(source);
+		const bookingId = await book('2030-01-05', '2030-01-13');
+		await siteReads('booking_com');
+		later(1);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-05', '2030-01-13')));
+		await read(source);
+		await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'cancel' });
+		await siteReads('booking_com');
+		later(1);
+		calendars.set(url('booking_com'), bookingCom());
+		await read(source);
+		expect(await nights()).toEqual([]);
+		expect(await today()).toMatchObject({ left: [], news: [], clashes: [] });
+	});
+
+	it('are a guest there when they stay long after the site heard that they are open', async () => {
+		const { admin, calendars, url, connect, readAll, today, siteReads, book } = await setup();
+		await connect('booking_com'); await connect('airbnb');
+		calendars.set(url('airbnb'), airbnb());
+		calendars.set(url('booking_com'), bookingCom());
+		await readAll();
+		const bookingId = await book('2030-01-10', '2030-01-13');
+		await siteReads('booking_com');
+		later(1);
 		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-10', '2030-01-13')));
 		await readAll();
-		expect((await today()).clashes).toEqual([]);
-		// Nobody read the first link for a day, so the site can't have it from us.
-		later(25);
+		await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'cancel' });
+		await siteReads('booking_com');
+		later(2);
 		await readAll();
+		// Told to the other site at once, on Today when it is certain.
+		expect(await siteReads('airbnb')).toEqual(['0110-0113']);
+		expect((await today()).news).toEqual([]);
+		for (let hours = 0; hours < 20; hours++) { later(1); await readAll(); }
+		expect((await today()).news).toMatchObject([{ what: 'new', site: 'booking_com', start: '2030-01-10', end: '2030-01-13' }]);
+	});
+
+	it('stay ours for a week after staff change all links, though the site has not read its new one', async () => {
+		const { admin, propertyId, calendars, url, connect, readAll, today, siteReads, book } = await setup();
+		await connect('booking_com');
+		calendars.set(url('booking_com'), bookingCom());
+		await readAll();
+		await book('2030-02-10', '2030-02-13');
+		await siteReads('booking_com');
+		later(1);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-02-10', '2030-02-13')));
+		await readAll();
+		await admin.mutation(api.bookings.calendar.ical.rotateExportToken, { propertyId });
+		expect((await admin.query(api.bookings.calendar.ical.linkReads, { propertyId })).find(read => read.key === 'booking_com')?.readAt).toBeUndefined();
+		for (let days = 0; days < 6; days++) { later(24); await readAll(); }
+		expect((await today()).clashes).toEqual([]);
+		for (let days = 0; days < 3; days++) { later(24); await readAll(); }
 		expect((await today()).clashes).toHaveLength(1);
+	});
+
+	it('are a question on Today until the site has read its own link', async () => {
+		const { admin, t, propertyId, calendars, url, readAll, read, today, siteReads, book } = await setup();
+		await t.run(ctx => ctx.db.patch(propertyId, { icalExportToken: 'old-token' }));
+		const bookingId = await book('2030-01-10', '2030-01-13', false);
+		await book('2030-02-10', '2030-02-13');
+		await t.run(ctx => ctx.db.insert('icalSources', { propertyId, platform: 'booking_com', icalUrl: url('booking_com'), lastSyncedAt: Date.now() - HOUR }));
+		await siteReads(null);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-10', '2030-01-13'), bookingClosed('2030-02-10', '2030-02-13')));
+		await readAll();
+		expect((await today()).clashes).toHaveLength(2);
+		// It doesn't stop the desk.
+		await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'confirm' });
+		const source = (await t.run(ctx => ctx.db.query('icalSources').collect()))[0]._id;
+		const { sources } = await admin.query(api.bookings.calendar.ical.listSources, { propertyId }).then(list => ({ sources: list }));
+		expect(sources[0].linkKey ?? 'booking_com').toBe('booking_com');
+		later(1);
+		await siteReads('booking_com');
+		await read(source);
+		expect((await today()).clashes).toEqual([]);
 	});
 });
 
@@ -332,9 +509,85 @@ describe('Today', () => {
 		await read(b);
 		const { clashes } = await today();
 		expect(clashes).toMatchObject([{ villa: 'Garden', site: 'airbnb', start: '2030-01-12', end: '2030-01-15', others: [{ kind: 'booking', bookingId, name: 'Desk Guest', start: '2030-01-10', end: '2030-01-13' }] }]);
-		await admin.mutation(api.bookings.calendar.siteStays.allowOverlap, { stayId: clashes[0].id });
+		await admin.mutation(api.bookings.calendar.siteStays.allowOverlap, { stayId: clashes[0].id, others: clashes[0].others.map(other => other.key) });
 		await read(a);
 		expect((await today()).clashes).toEqual([]);
+	});
+
+	it('asks again when another guest shares the night, or the dates change', async () => {
+		const { admin, calendars, url, connect, read, today, book } = await setup();
+		const [a, b] = [await connect('airbnb'), await connect('booking_com')];
+		await book('2030-01-10', '2030-01-13');
+		calendars.set(url('airbnb'), airbnb());
+		calendars.set(url('booking_com'), bookingCom());
+		await read(a); await read(b);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-12', '2030-01-14')));
+		await read(b);
+		const [clash] = (await today()).clashes;
+		await admin.mutation(api.bookings.calendar.siteStays.allowOverlap, { stayId: clash.id, others: clash.others.map(other => other.key) });
+		later(1);
+		await read(b);
+		expect((await today()).clashes).toEqual([]);
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-01-13', '2030-01-15')));
+		await read(a);
+		// Only the new pair is asked about.
+		expect((await today()).clashes).toMatchObject([{ site: 'airbnb', others: [{ kind: 'site', site: 'booking_com' }] }]);
+		calendars.set(url('booking_com'), bookingCom(bookingClosed('2030-01-11', '2030-01-14')));
+		await read(b);
+		expect((await today()).clashes.find(item => item.site === 'booking_com')).toMatchObject({ start: '2030-01-11', others: [{ kind: 'booking' }, { kind: 'site' }] });
+	});
+
+	it('warns as soon as a stay is confirmed, and when a calendar says nothing new', async () => {
+		const { admin, t, calendars, url, connect, readAll, today, book } = await setup();
+		await connect('airbnb');
+		calendars.set(url('airbnb'), airbnb());
+		await readAll();
+		const online = async (checkIn: string, checkOut: string) => {
+			const id = await book(checkIn, checkOut, false);
+			await t.run(ctx => ctx.db.patch(id, { source: 'web', unpaidHoldExpiresAt: Date.now() + HOUR }));
+			return id;
+		};
+		const [first, second] = [await online('2030-02-10', '2030-02-13'), await online('2030-03-10', '2030-03-13')];
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-02-11', '2030-02-14', 'A'), airbnbReserved('2030-03-11', '2030-03-14', 'B')));
+		await readAll();
+		expect((await today()).clashes).toEqual([]);
+		await t.run(async ctx => { await writeBooking(ctx, (await ctx.db.get(first))!, { status: 'confirmed' }, { actor: 'test', kind: 'confirmed' }); });
+		expect((await today()).clashes).toMatchObject([{ start: '2030-02-11' }]);
+		// Paid some other way: the next read finds it, though the calendar is the same.
+		await t.run(ctx => ctx.db.patch(second, { status: 'confirmed' }));
+		later(0.5);
+		await readAll();
+		expect((await today()).clashes).toHaveLength(2);
+		await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId: second, action: 'cancel' });
+		expect((await today()).clashes).toHaveLength(1);
+	});
+
+	it('says that a removed calendar keeps its nights until staff open them', async () => {
+		const { admin, propertyId, calendars, url, connect, read, readAll, nights, today } = await setup();
+		const source = await connect('airbnb');
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-02-10', '2030-02-12')));
+		await read(source);
+		calendars.set(url('airbnb'), airbnb());
+		await read(source);
+		expect((await today()).left).toMatchObject([{ keeps: 'waits' }]);
+		await admin.mutation(api.bookings.calendar.ical.removeSource, { sourceId: source });
+		later(48);
+		await readAll();
+		expect(await nights()).toHaveLength(2);
+		expect((await today()).left).toMatchObject([{ keeps: 'all', propertyId }]);
+	});
+
+	it('never moves a typed name to another reservation', async () => {
+		const { admin, calendars, url, connect, read, today, t } = await setup();
+		const source = await connect('airbnb');
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-02-10', '2030-02-12', 'A'), airbnbReserved('2030-03-10', '2030-03-12', 'K')));
+		await read(source);
+		const stay = (await t.run(ctx => ctx.db.query('icalStays').collect())).find(row => row.start === '2030-02-10')!;
+		await admin.mutation(api.bookings.calendar.siteStays.setName, { stayId: stay._id, name: 'Dana' });
+		calendars.set(url('airbnb'), airbnb(airbnbReserved('2030-02-10', '2030-02-12', 'B'), airbnbReserved('2030-03-10', '2030-03-12', 'K')));
+		await read(source);
+		expect((await today()).news).toMatchObject([{ what: 'new', start: '2030-02-10' }]);
+		expect((await t.run(ctx => ctx.db.query('icalStays').collect())).map(row => row.guestName)).toEqual([undefined, undefined]);
 	});
 
 	it('shows two sites that sold the same night as one line', async () => {

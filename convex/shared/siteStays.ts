@@ -11,15 +11,28 @@ export const siteValidator = v.union(v.literal('airbnb'), v.literal('booking_com
 export const NIGHTS_AHEAD = 400;
 /** Nights that suddenly left a calendar open again only when a later read, at least this long after, still lacks them. */
 export const SECOND_READ_MS = 6 * 60 * 60_000;
+/** After reading our link a site needs a while before its own calendar shows it. */
+const CATCH_UP_MS = 60 * 60_000;
+/** A slow one needs up to this long; until then a night it still lists, or only now shows, may just be old news. */
+const SLOW_SITE_MS = 12 * 60 * 60_000;
 /** Longer closed ranges are a season, not a guest, unless the site calls them a reservation. */
 const LONGEST_STAY = 90;
 
 export type Range = { start: string; end: string };
 /**
- * What a site was told through our link, and since when. `until` is set once a later read of the link no longer had it:
- * the site needs a while to open those nights again.
+ * Nights a site was told through our link. `until` is set once a later read of the link no longer had them: until then
+ * the site may still list them because of us, and a slow one some hours longer. `maybe`: told only because another site might have a guest (`again`).
  */
-export type Told = Range & { since: number; until?: number };
+export type Told = Range & { until?: number; maybe?: true };
+/**
+ * Why a site lists a night, decided per night when it first does; sites may join neighbours into one range.
+ * - none: it had the night before it could hear of it from us, so it is its own.
+ * - `sure`: it was already told this night through its own link. Never passed on, or two sites keep it closed for ever.
+ * - `unsure`: only the first link told it, and nobody knows who reads that one.
+ * - `again`: it was told this night, but lists it after hearing it is open: it is slow, or sold it since. Others are
+ *   told, and after SLOW_SITE_MS it is its own.
+ */
+export type Echo = 'sure' | 'unsure' | 'again';
 type Known = Range & Pick<FeedStay, 'uid' | 'title' | 'link'>;
 
 const later = (a: string, b: string) => a > b ? a : b;
@@ -33,7 +46,7 @@ export function nightsAhead(range: Range, today: string): string[] {
 }
 
 /** The site itself says this is a reservation: with a link to it, or with the guest's name ("Reserved - Dana"). */
-const isReservation = (stay: Known) => Boolean(stay.link) || /^reserved\s*[-:]\s*\S/i.test(stay.title ?? '');
+export const isReservation = (stay: Known) => Boolean(stay.link) || /^reserved\s*[-:]\s*\S/i.test(stay.title ?? '');
 
 /** Airbnb and Expedia name what is only closed; there it is never a guest. Elsewhere a closed range may be one, unless it is a whole season. */
 export function mayBeGuest(site: string, stay: Known): boolean {
@@ -50,35 +63,55 @@ export const worthTelling = (site: string, stay: Known, today: string) =>
 export const hasBegun = (site: string, stay: Known, today: string) =>
   stay.start <= today && mayBeGuest(site, stay);
 
-/** Whether these nights are exactly one or more ranges the site was told before they showed up in its calendar. */
-function wasTold(range: Range, seenAt: number, told: readonly Told[], today: string): boolean {
-  const { start, end } = fromToday(range, today);
-  const known = told.filter(item => item.since <= seenAt).map(item => fromToday(item, today)).filter(item => item.end > item.start);
-  if (!known.some(item => item.start === start) || !known.some(item => item.end === end)) return false;
-  let reached = start;
-  for (const item of known.sort((a, b) => a.start.localeCompare(b.start))) if (item.start <= reached) reached = later(reached, item.end);
-  return reached >= end;
+type Kept = Known & { ours?: Range[]; doubt?: boolean; left?: boolean; keptUntil?: number; staying?: boolean; open?: boolean };
+const within = (ranges: readonly Range[] | undefined, night: string) => Boolean(ranges?.some(range => range.start <= night && night < range.end));
+
+/** A stay its calendar dropped once it began: somebody may be there tonight, the nights after are open. */
+export const onlyTonight = (site: string, stay: Kept, today: string, now: number) =>
+  Boolean(stay.left && !stay.staying && now >= (stay.keptUntil ?? 0) && hasBegun(site, stay, today));
+
+/** The nights a stay keeps closed here, from today on. */
+export function heldNights(site: string, stay: Kept, today: string, now: number): string[] {
+  if (stay.open) return [];
+  const nights = nightsAhead(stay, today);
+  return onlyTonight(site, stay, today, now) ? nights.filter(night => night === today) : nights;
 }
 
-/**
- * Which stays are our own nights, sent back by a site that read our link. Only what lines up with what we told that
- * site, and showed up after it could know: a guest it booked inside, across or before our nights is never one of these.
- * A site may cut one range into pieces, so neighbours are looked at together too.
- */
-export function echoes<T extends Known & { seenAt: number }>(site: string, stays: readonly T[], told: readonly Told[], today: string): Set<T> {
-  const found = new Set<T>();
-  let run: T[] = [];
-  const close = () => {
-    if (run.length > 1 && wasTold({ start: run[0].start, end: run[run.length - 1].end }, Math.min(...run.map(stay => stay.seenAt)), told, today)) for (const stay of run) found.add(stay);
-    run = [];
-  };
-  for (const stay of stays.filter(item => !isReservation(item)).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))) {
-    if (wasTold(stay, stay.seenAt, told, today)) found.add(stay);
-    if (run.length && run[run.length - 1].end !== stay.start) close();
-    run.push(stay);
+/** Those a guest of that site may be there for: not ours coming back, unless it showed up in a way that ours would not (`doubt`). */
+export const guestNights = (site: string, stay: Kept, today: string, now: number): string[] =>
+  mayBeGuest(site, stay) ? heldNights(site, stay, today, now).filter(night => stay.doubt || !within(stay.ours, night)) : [];
+
+/** What staff read as the guest's dates when a site joined them with nights of ours. */
+export function guestDates(stay: Kept, today: string): Range {
+  const nights = stay.ours && !stay.doubt ? nightsAhead(stay, today).filter(night => !within(stay.ours, night)) : [];
+  if (!nights.length) return { start: stay.start, end: stay.end };
+  // Began before today: sites cut off what passed, so keep the first day we know.
+  return { start: nights[0] === today ? stay.start : nights[0], end: addDays(nights[nights.length - 1]) };
+}
+
+/** Not a guest's as far as we know: ours, or a site that may just be late in showing that it is open. */
+export const likelyOurs = (echo: Echo | undefined) => echo === 'sure' || echo === 'again';
+
+type Hears = { current: boolean; maybe: boolean; ending: boolean; /** Ended a few hours ago: a slow site may show it only now. */ ended: boolean };
+/** What a site knows of each night from us, at this moment. */
+export function hearing(told: readonly Told[], today: string, now: number): (night: string) => Hears {
+  const nights = new Map<string, Hears>();
+  for (const item of told) {
+    const until = item.until ?? Infinity;
+    if (until + SLOW_SITE_MS <= now) continue;
+    for (const night of nightsAhead(item, today)) nights.set(night, { current: until === Infinity, maybe: item.maybe === true, ending: until !== Infinity && until > now, ended: until <= now });
   }
-  close();
-  return found;
+  return night => nights.get(night) ?? { current: false, maybe: false, ending: false, ended: false };
+}
+
+/** Whose night it is when a site lists it for the first time. `first`: what the first link told, while the site has not read its own. */
+export const firstEcho = (hears: Hears, first: boolean): Echo | undefined => hears.current || hears.ending ? 'sure' : hears.ended ? 'again' : first ? 'unsure' : undefined;
+/** And at a later read. `waited`: how long it was that already. */
+export function nextEcho(was: Echo | undefined, hears: Hears, waited: number): Echo | undefined {
+  if (was === 'sure') return hears.current || hears.ending ? 'sure' : 'again';
+  if (was !== 'again') return was;
+  // Somebody else certainly has the night now, and this site was told.
+  return hears.current && !hears.maybe ? 'sure' : waited < SLOW_SITE_MS ? 'again' : undefined;
 }
 
 /** What changed between the stays we have and the ones a calendar lists now. */
@@ -117,14 +150,23 @@ export function nightRuns(nights: readonly string[]): Range[] {
   return runs;
 }
 
-/** What we told a site, brought up to date by a new read of our link. A range it no longer has stays for a while. */
-export function toldNow(before: readonly Told[], sent: readonly Range[], now: number, since: (range: Range) => number | undefined): Told[] {
-  const key = ({ start, end }: Range) => `${start} ${end}`;
-  const old = new Map(before.map(item => [key(item), item])), current = new Set(sent.map(key));
-  return [
-    ...sent.map(({ start, end }) => ({ start, end, since: old.get(key({ start, end }))?.since ?? since({ start, end }) ?? now })),
-    ...before.filter(item => !current.has(key(item)) && (item.until ?? now + SECOND_READ_MS) > now).map(item => ({ ...item, until: item.until ?? now + SECOND_READ_MS })),
-  ];
+/** What we told a site, brought up to date by a new read of our link: night by night, kept as ranges. */
+export function toldNow(before: readonly Told[], sent: readonly (Range & { maybe?: true })[], now: number, today: string): Told[] {
+  const nights = new Map<string, Omit<Told, keyof Range>>();
+  for (const { until, maybe, ...range } of before) {
+    const ends = until ?? now + (maybe ? SECOND_READ_MS : CATCH_UP_MS);
+    if (ends + SLOW_SITE_MS > now) for (const night of nightsAhead(range, today)) nights.set(night, { until: ends, ...(maybe ? { maybe } : {}) });
+  }
+  for (const sure of [false, true]) for (const range of sent) if (sure === !range.maybe) {
+    for (const night of nightsAhead(range, today)) nights.set(night, range.maybe ? { maybe: true } : {});
+  }
+  const told: Told[] = [];
+  for (const night of [...nights.keys()].sort()) {
+    const as = nights.get(night)!, last = told[told.length - 1];
+    if (last?.end === night && last.until === as.until && last.maybe === as.maybe) last.end = addDays(night);
+    else told.push({ start: night, end: addDays(night), ...as });
+  }
+  return told;
 }
 
 const HOSTS: Record<Site, RegExp | null> = {

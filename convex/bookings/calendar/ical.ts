@@ -8,10 +8,10 @@ import { maintenancePaused } from '../../lib/maintenance';
 import { addDays } from '../../shared/dates';
 import { assertSafeIcalUrl, readCalendar } from '../../shared/ical';
 import { refuse } from '../../shared/refuse';
-import { linkKeyOf, nextLinkKey, NIGHTS_AHEAD, SECOND_READ_MS, siteValidator, type Site } from '../../shared/siteStays';
+import { linkKeyOf, nextLinkKey, NIGHTS_AHEAD, siteValidator, type Site } from '../../shared/siteStays';
 import { resortTodayIso } from '../../shared/time';
 import { assertValidIsoDate } from '../../shared/validation';
-import { applyRead, comingNights, dropSource, keyFor, liveStays, nightsToTell, rangesTold, recordLinkRead } from '../private/siteStays';
+import { applyRead, comingNights, dropOurs, dropSource, isDue, keyFor, liveStays, markOverlaps, MAX_FEED_STAYS, nightsToTell, rangesTold, recordLinkRead, TOO_MANY_STAYS } from '../private/siteStays';
 
 const MAX_FEED_BYTES = 1_000_000;
 /** Events that could not be read, named on screen; the count of the rest is not worth a longer row. */
@@ -127,6 +127,7 @@ export const removeSource = adminMutation({
       await dropSource(ctx, args.sourceId);
       return { closedNights: 0 };
     }
+    await dropOurs(ctx, args.sourceId);
     await ctx.db.patch(args.sourceId, { removedAt: Date.now(), syncTicket: (source.syncTicket ?? 0) + 1 });
     return { closedNights: nights.length };
   },
@@ -139,8 +140,8 @@ export const rotateExportToken = adminMutation({
     if (!property) refuse('not_found', 'Property not found');
     const token = crypto.randomUUID();
     await ctx.db.patch(args.propertyId, { icalExportToken: token });
-    // A villa's first link: no site has heard anything yet.
-    if (!property.icalExportToken) await ctx.db.insert('icalLinkReads', { propertyId: args.propertyId, key: '', told: [] });
+    // Nobody has read the new links yet; what each site heard before still explains what it lists.
+    for (const read of await ctx.db.query('icalLinkReads').withIndex('by_propertyId_and_key', q => q.eq('propertyId', args.propertyId)).take(MAX_SOURCES)) await ctx.db.patch(read._id, { readAt: undefined, changedAt: Date.now() });
     return token;
   },
 });
@@ -165,7 +166,7 @@ export const getExport = internalQuery({
 
 /** Written down before a site gets its answer, so nights it sends back are known as ours. */
 export const recordRead = internalMutation({
-  args: { propertyId: v.id('properties'), key: v.string(), told: v.array(v.object({ start: v.string(), end: v.string() })) },
+  args: { propertyId: v.id('properties'), key: v.string(), told: v.array(v.object({ start: v.string(), end: v.string(), maybe: v.optional(v.literal(true)) })) },
   handler: async (ctx, args) => {
     await recordLinkRead(ctx, args.propertyId, args.key, args.told, Date.now());
     return null;
@@ -203,8 +204,8 @@ const skippedValidator = v.object({
 });
 
 /**
- * Applies a fetched calendar. A read that says the same as the last one only notes the time: everything is applied again
- * a few times a day, on "Read now", and once kept nights may open.
+ * Applies a fetched calendar. A read that says the same as the last one only notes the time and looks for new overlaps:
+ * everything is applied again a few times a day, on "Read now", and once kept nights may open.
  */
 export const applySource = internalMutation({
   args: {
@@ -216,9 +217,12 @@ export const applySource = internalMutation({
     const source = await sourceForTicket(ctx, args.sourceId, args.ticket);
     if (!source) return null;
     const now = Date.now(), seen = { lastSyncedAt: now, lastSyncError: undefined };
-    if (!args.manual && args.hash && args.hash === source.feedHash && source.lastSyncedAt !== undefined && now - (source.appliedAt ?? 0) < SECOND_READ_MS) {
-      await ctx.db.patch(source._id, seen);
-      return { unchanged: true, blockedNights: 0, conflicts: 0 };
+    if (!args.manual && args.hash && args.hash === source.feedHash && source.lastSyncedAt !== undefined) {
+      const known = await liveStays(ctx, source._id, resortTodayIso());
+      if (!await isDue(ctx, source, known, now)) {
+        await ctx.db.patch(source._id, seen);
+        return { unchanged: true, blockedNights: 0, conflicts: await markOverlaps(ctx, source, known, now) };
+      }
     }
     for (const { start, end } of stays) {
       assertValidIsoDate(start, 'Feed date');
@@ -283,6 +287,7 @@ async function syncSourceFeed(ctx: ActionCtx, sourceId: Id<'icalSources'>, manua
     const read = parse(await fetchCalendar(assertSafeIcalUrl(started.icalUrl)));
     const today = resortTodayIso(), last = addDays(today, NIGHTS_AHEAD);
     const stays = read.stays.filter(stay => stay.end > today && stay.start < last);
+    if (stays.length > MAX_FEED_STAYS) throw new ReadFailed(TOO_MANY_STAYS);
     // An odd event about nights that passed is nobody's business any more.
     const skipped = read.skipped.filter(event => !event.date || event.date >= today).slice(0, 50);
     const applied: { blockedNights: number; conflicts: number } | null = await ctx.runMutation(internal.bookings.calendar.ical.applySource, {

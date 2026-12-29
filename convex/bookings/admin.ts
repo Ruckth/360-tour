@@ -17,7 +17,7 @@ import { stayFinancials } from './private/stayCorrections';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
-import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
+import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
@@ -146,7 +146,7 @@ export const listForAdmin = adminQuery({
 				}
 				if (row.status === 'available' || row.bookingId || row.dateBlockId) continue;
 				// Our own stay or block, closed there because we told that site: it is on the calendar already.
-				if (row.echo && ours.some(range => range.start <= row.date && row.date < range.end)) continue;
+				if (isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end)) continue;
 				imported.push(row);
 			}
 			// Which stay each night belongs to, so two guests in a row are two bars with their own names.

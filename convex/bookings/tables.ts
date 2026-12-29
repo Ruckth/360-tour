@@ -479,15 +479,22 @@ export const bookingsTables = {
 		guestName: v.optional(v.string()),
 		/** When these dates were first seen in the calendar. */
 		seenAt: v.number(),
-		/** Our own nights, sent back by a site that read our link. */
-		echo: v.optional(v.literal(true)),
+		/** The part that is only our own nights sent back, of the ranges a site lists; the rest is its guest's. */
+		ours: v.optional(v.array(v.object({ start: v.string(), end: v.string() }))),
+		/** It showed up as ours would not, so it may be a guest on nights of ours all the same. */
+		doubt: v.optional(v.literal(true)),
 		/** Overlapped something else when last looked at; Today looks again before it says so. */
 		clash: v.optional(v.literal(true)),
-		/** Staff said the overlap is one and the same guest. */
-		sameGuest: v.optional(v.literal(true)),
-		/** Suddenly not in the calendar any more, since `leftAt`; its nights are kept (shared/siteStays SECOND_READ_MS). */
+		/** Overlaps staff said are no problem: the other side with its dates (private/siteStays pairKey). */
+		accepted: v.optional(v.array(v.string())),
+		/** Suddenly not in the calendar any more, since `leftAt`. All its nights are kept until `keptUntil`, then only tonight. */
 		left: v.optional(v.literal(true)),
 		leftAt: v.optional(v.number()),
+		keptUntil: v.optional(v.number()),
+		/** Staff said the guest is there although the calendar dropped the stay: every night stays closed. */
+		staying: v.optional(v.literal(true)),
+		/** Staff opened its nights although the site still lists them, until it lists other dates. */
+		open: v.optional(v.literal(true)),
 		/** Cancelled there; its nights are open again. Kept two weeks for Today. */
 		goneAt: v.optional(v.number()),
 		/** A line on Today until staff press Done. */
@@ -507,7 +514,9 @@ export const bookingsTables = {
 		propertyId: v.id('properties'),
 		key: v.string(),
 		readAt: v.optional(v.number()),
-		told: v.array(v.object({ start: v.string(), end: v.string(), since: v.number(), until: v.optional(v.number()) }))
+		/** When `told` or our links last changed: the site's calendar is looked at again after that. */
+		changedAt: v.optional(v.number()),
+		told: v.array(v.object({ start: v.string(), end: v.string(), until: v.optional(v.number()), maybe: v.optional(v.literal(true)) }))
 	}).index('by_propertyId_and_key', ['propertyId', 'key']),
 
 
@@ -540,8 +549,9 @@ export const bookingsTables = {
 		),
 		bookingId: v.optional(v.id('bookings')),
 		icalSourceId: v.optional(v.id('icalSources')),
-		/** An imported night that is only our own, sent back by the site: other sites are not told, and it never stops its own booking. */
-		echo: v.optional(v.literal(true)),
+		/** An imported night that is, or may be, our own sent back by the site (shared/siteStays Echo). */
+		echo: v.optional(v.union(v.literal('sure'), v.literal('unsure'), v.literal('again'))),
+		echoAt: v.optional(v.number()),
 		dateBlockId: v.optional(v.id('dateBlocks'))
 	})
 		.index('by_property', ['propertyId'])

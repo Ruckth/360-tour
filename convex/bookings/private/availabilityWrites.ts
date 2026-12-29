@@ -2,7 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget } from '../../lib/readBudget';
-import { assertNoBookingOverlap, MAX_ROWS_PER_NIGHT, NIGHT_ROWS_ERROR, nightRows, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, toldFor } from './stayOverlap';
+import { assertNoBookingOverlap, isOurs, MAX_ROWS_PER_NIGHT, NIGHT_ROWS_ERROR, nightRows, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, toldFor } from './stayOverlap';
 import { refuse } from '../../shared/refuse';
 
 type Stay = Pick<Doc<'bookings'>, 'propertyId' | 'checkIn' | 'checkOut'>;
@@ -18,7 +18,7 @@ const MAX_BLOCK_ROWS = 366;
  *
  * An OTA feed keeps its row on a night it overlaps (the conflict is reported on the feed), so a
  * booking re-holding a night it already held (`heldNights`, or a row it still owns) keeps it. A night
- * that is only our own coming back (`echo`) doesn't stop the stay it came from (`toldFor`).
+ * that is only our own coming back (`isOurs`) doesn't stop the stay it came from (`toldFor`).
  */
 export async function blockBookingDates(
 	ctx: MutationCtx,
@@ -36,7 +36,7 @@ export async function blockBookingDates(
 		let free: Doc<'availability'> | null = null;
 		let feed = false;
 		for (const row of await nightRows(ctx, booking.propertyId, date)) {
-			if (row.echo && (told ??= toldFor(await ctx.db.get(bookingId))).has(date)) continue;
+			if (isOurs(row) && (told ??= toldFor(await ctx.db.get(bookingId))).has(date)) continue;
 			if (row.bookingId === bookingId) own = row;
 			else if (row.status === 'available') free ??= row;
 			else if (row.bookingId !== undefined) refuse('refused', STAY_TAKEN_ERROR);

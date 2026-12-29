@@ -1,33 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { compareStays, echoes, hasBegun, linkKeyOf, mayBeGuest, nextLinkKey, nightRuns, nightsAhead, siteLink, toldNow, worthTelling } from './siteStays';
+import {
+  compareStays, firstEcho, guestDates, guestNights, hasBegun, hearing, heldNights, linkKeyOf, mayBeGuest, nextEcho, nextLinkKey, nightRuns, nightsAhead, siteLink, toldNow, worthTelling
+} from './siteStays';
 
 const today = '2030-01-05';
 const stay = (start: string, end: string, more: { uid?: string; title?: string; link?: string; seenAt?: number } = {}) => ({ start, end, seenAt: 100, ...more });
-const told = (start: string, end: string, since = 50) => ({ start, end, since });
-const found = (site: string, stays: ReturnType<typeof stay>[], list: ReturnType<typeof told>[]) => [...echoes(site, stays, list, today)].map(item => `${item.start} ${item.end}`);
+const hour = 3_600_000;
 
-describe('our own nights, sent back', () => {
-  it('knows them when they are what the site was told before', () => {
-    expect(found('booking_com', [stay('2030-01-10', '2030-01-13', { title: 'CLOSED - Not available' })], [told('2030-01-10', '2030-01-13')])).toEqual(['2030-01-10 2030-01-13']);
+describe('whose night it is', () => {
+  const at = (told: Parameters<typeof hearing>[0], now = 0) => hearing(told, today, now)('2030-01-10');
+  const range = { start: '2030-01-10', end: '2030-01-12' };
+  it('is ours when the site was told before it first lists the night, else its own', () => {
+    expect(firstEcho(at([range]), false)).toBe('sure');
+    expect(firstEcho(at([]), false)).toBeUndefined();
+    // Only the first link told it, and nobody knows who reads that.
+    expect(firstEcho(at([]), true)).toBe('unsure');
   });
-  it('is never a guest booked before the site could know, inside our nights, or across their edge', () => {
-    const list = [told('2030-01-10', '2030-01-13')];
-    expect(found('booking_com', [stay('2030-01-10', '2030-01-13', { seenAt: 40 })], list)).toEqual([]);
-    expect(found('booking_com', [stay('2030-01-10', '2030-01-12')], list)).toEqual([]);
-    expect(found('booking_com', [stay('2030-01-11', '2030-01-13')], list)).toEqual([]);
-    expect(found('booking_com', [stay('2030-01-10', '2030-01-14')], list)).toEqual([]);
+  it('is perhaps sold there when it stays after the site heard that it is open', () => {
+    expect(nextEcho('sure', at([range]), 0)).toBe('sure');
+    expect(nextEcho('sure', at([{ ...range, until: hour }]), 0)).toBe('sure');
+    const heard = at([{ ...range, until: hour }], 2 * hour);
+    expect(nextEcho('sure', heard, 0)).toBe('again');
+    expect(nextEcho('again', heard, 11 * hour)).toBe('again');
+    expect(nextEcho('again', heard, 12 * hour)).toBeUndefined();
+    // A slow site shows it only after we took it back.
+    expect(firstEcho(heard, false)).toBe('again');
   });
-  it('is never a reservation the site names itself', () => {
-    const list = [told('2030-01-10', '2030-01-13')];
-    expect(found('airbnb', [stay('2030-01-10', '2030-01-13', { title: 'Reserved', link: 'https://www.airbnb.com/hosting/reservations/details/X' })], list)).toEqual([]);
-    expect(found('expedia', [stay('2030-01-10', '2030-01-13', { title: 'Reserved - Dana' })], list)).toEqual([]);
-  });
-  it('knows neighbours joined into one, one cut into pieces, and a stay that already began', () => {
-    expect(found('agoda', [stay('2030-01-10', '2030-01-15')], [told('2030-01-10', '2030-01-13'), told('2030-01-13', '2030-01-15')])).toEqual(['2030-01-10 2030-01-15']);
-    expect(found('agoda', [stay('2030-01-10', '2030-01-11'), stay('2030-01-11', '2030-01-13')], [told('2030-01-10', '2030-01-13')])).toHaveLength(2);
-    expect(found('agoda', [stay('2030-01-05', '2030-01-08')], [told('2030-01-02', '2030-01-08')])).toEqual(['2030-01-05 2030-01-08']);
-    // A gap between two of ours is not ours.
-    expect(found('agoda', [stay('2030-01-10', '2030-01-15')], [told('2030-01-10', '2030-01-12'), told('2030-01-13', '2030-01-15')])).toEqual([]);
+  it('never changes once the site had it first', () => {
+    expect(nextEcho(undefined, at([range]), 0)).toBeUndefined();
   });
 });
 
@@ -68,14 +68,30 @@ it('counts nights from today to a good year ahead', () => {
   expect(nightRuns(['2030-01-03', '2030-01-01', '2030-01-02', '2030-01-06'])).toEqual([{ start: '2030-01-01', end: '2030-01-04' }, { start: '2030-01-06', end: '2030-01-07' }]);
 });
 
-it('remembers what a site was told for six hours after it changed', () => {
-  const hour = 3_600_000;
-  const first = toldNow([], [{ start: '2030-01-10', end: '2030-01-12' }], 0, () => undefined);
-  expect(first).toEqual([{ start: '2030-01-10', end: '2030-01-12', since: 0 }]);
-  const second = toldNow(first, [], hour, () => undefined);
-  expect(second).toEqual([{ start: '2030-01-10', end: '2030-01-12', since: 0, until: 7 * hour }]);
-  expect(toldNow(second, [], 8 * hour, () => undefined)).toEqual([]);
-  expect(toldNow(second, [{ start: '2030-01-10', end: '2030-01-12' }], 2 * hour, () => undefined)).toEqual(first);
+it('keeps every night of a dropped stay for the wait, then only tonight', () => {
+  const dropped = { ...stay('2030-01-04', '2030-01-08'), left: true, keptUntil: 6 * hour };
+  expect(heldNights('agoda', dropped, today, 0)).toHaveLength(3);
+  expect(heldNights('agoda', dropped, today, 6 * hour)).toEqual([today]);
+  expect(heldNights('agoda', { ...dropped, staying: true }, today, 6 * hour)).toHaveLength(3);
+  expect(heldNights('agoda', { ...dropped, open: true }, today, 0)).toEqual([]);
+});
+
+it('reads the guest\'s own dates out of a range joined with ours', () => {
+  const joined = { ...stay('2030-01-10', '2030-01-15'), ours: [{ start: '2030-01-10', end: '2030-01-13' }] };
+  expect(guestDates(joined, today)).toEqual({ start: '2030-01-13', end: '2030-01-15' });
+  expect(guestNights('agoda', joined, today, 0)).toEqual(['2030-01-13', '2030-01-14']);
+  expect(guestNights('agoda', { ...joined, doubt: true }, today, 0)).toHaveLength(5);
+});
+
+it('remembers what a site was told night by night, and since when it is open', () => {
+  const night = { start: '2030-01-10', end: '2030-01-12' }, next = { start: '2030-01-12', end: '2030-01-13' };
+  // Neighbours are kept as one range.
+  expect(toldNow([], [night, next], 0, today)).toEqual([{ start: '2030-01-10', end: '2030-01-13' }]);
+  const ended = toldNow([{ start: '2030-01-10', end: '2030-01-13' }], [next], hour, today);
+  expect(ended).toEqual([{ ...night, until: 2 * hour }, next]);
+  expect(toldNow(ended, [next], 13 * hour, today)).toEqual([{ ...night, until: 2 * hour }, next]);
+  expect(toldNow(ended, [next], 14 * hour, today)).toEqual([next]);
+  expect(toldNow(ended, [night, next], 3 * hour, today)).toEqual([{ start: '2030-01-10', end: '2030-01-13' }]);
 });
 
 it('gives each site its own place in our links', () => {

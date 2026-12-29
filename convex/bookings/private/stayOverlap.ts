@@ -124,8 +124,11 @@ export async function assertNoBookingOverlap(
 	if (overlapping.some(conflicts)) refuse('refused', STAY_TAKEN_ERROR);
 }
 
+/** An imported night that is, or may be, our own sent back; one sold there since (`again`) is not. */
+export const isOurs = (row: Pick<Doc<'availability'>, 'echo'>) => row.echo === 'sure' || row.echo === 'unsure';
+
 /**
- * Nights other sites were told about for this stay. One of them closing such a night (`availability.echo`) says nothing
+ * Nights other sites were told about for this stay. One of them closing such a night (`isOurs`) says nothing
  * new, so it never stops the stay itself from being confirmed, paid or shortened. A cancelled stay has none.
  */
 export function toldFor(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut'> | null): ReadonlySet<string> {
@@ -158,7 +161,7 @@ export async function findBlockingNight(
 		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
 		if (!budget.document(row)) throw new ReadBudgetExceeded();
 		if (row.status === 'available') continue;
-		if (ignoreBookingId && (row.bookingId === ignoreBookingId || (row.echo && told.has(row.date)))) continue;
+		if (ignoreBookingId && (row.bookingId === ignoreBookingId || (isOurs(row) && told.has(row.date)))) continue;
 		return row;
 	}
 	return null;

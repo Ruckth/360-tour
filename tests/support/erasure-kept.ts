@@ -53,7 +53,7 @@ export const KEPT: Record<string, string> = {
   bookingRefunds: 'currency providerChargeId providerRefundId providerEventId recordedBy idempotencyKey',
   stripeRefundCharges: 'chargeId paymentIntentId currency eventId',
   icalSources: 'platform icalUrl lastSyncError linkKey feedHash skipped[].date',
-  icalStays: 'site start end was.start was.end',
+  icalStays: 'site start end was.start was.end ours[].start ours[].end accepted[]',
   icalLinkReads: 'key told[].start told[].end',
   dateBlocks: 'start end',
   availability: 'date',
