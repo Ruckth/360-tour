@@ -23,6 +23,7 @@ vi.mock("convex/react", () => ({
     return name === "services/admin:listStaff" ? state.staff : name === "services/admin:listServices" ? [] : undefined;
   },
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
   useAction: () => vi.fn(),
   useConvex: () => ({}),
