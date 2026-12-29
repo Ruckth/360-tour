@@ -2,6 +2,7 @@ import { chatCouponSummary } from './chatCouponCopy';
 import { chatMoney } from './conciergeCopy';
 import { allowedImageUrl, PRODUCTION_MEDIA_HOST } from './imageUrls';
 import { clipText } from './clipText';
+import { stayDate } from './dates';
 
 /** Presentation data comes only from successful tool results, never model prose. */
 export type ReplyCardAction =
@@ -156,6 +157,8 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
   const labels = copy[options.locale as keyof typeof copy] ?? copy.en;
   const [details, view, times, confirm, pay, night, guests, bedrooms, total, proposal, pending, paid, confirmed, yes, atResort, minutes, depositLabel] = labels;
   const items: ReplyCardItem[] = [];
+  const day = (iso: unknown) => stayDate(str(iso), options.locale && options.locale in copy ? options.locale : 'en');
+  const stayLine = (from: unknown, to: unknown) => `${day(from)} → ${day(to)}`;
   const add = (title: unknown, lines: string[], actions: Array<ReplyCardAction | undefined>, photo?: unknown, presentation?: Pick<ReplyCardItem, 'hasDurationChoices'>) => {
     if (!str(title)) return;
     const photoUrl = image(photo, options.siteUrl, options.mediaHost);
@@ -187,7 +190,7 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
       for (const p of rows(result.properties)) {
         const range = roomRangeLines(p.range, p.currency, depositLabel);
         const price = range?.price ?? money(p.directTotal, p.currency);
-        add(p.name, [`${str(result.checkIn)} → ${str(result.checkOut)}`, price ? `${total}: ${price}` : '', range?.deposit ?? '', range?.conditions ?? '', typeof p.maxGuests === 'number' ? `${p.maxGuests} ${guests}` : '', typeof p.bedrooms === 'number' ? `${p.bedrooms} ${bedrooms}` : ''],
+        add(p.name, [stayLine(result.checkIn, result.checkOut), price ? `${total}: ${price}` : '', range?.deposit ?? '', range?.conditions ?? '', typeof p.maxGuests === 'number' ? `${p.maxGuests} ${guests}` : '', typeof p.bedrooms === 'number' ? `${p.bedrooms} ${bedrooms}` : ''],
           [cardBrowseAction('property', str(p.slug), details, options.locale), uri(view, `/rooms/${encodeURIComponent(str(p.slug))}`)], p.imageUrl);
       }
       break;
@@ -233,13 +236,13 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
       const amount = money(result.total, result.currency);
       if (!amount || !str(result.checkIn) || !str(result.checkOut)) return;
       add(result.property, [preparing ? proposal : result.status === 'paid' ? paid : pending,
-        `${str(result.checkIn)} → ${str(result.checkOut)}`, `${result.guests} ${guests}`, `${total}: ${amount}`, chatCouponSummary(result.coupon, result.currency, options.locale), str(result.confirmationCode)],
+        stayLine(result.checkIn, result.checkOut), `${result.guests} ${guests}`, `${total}: ${amount}`, chatCouponSummary(result.coupon, result.currency, options.locale), str(result.confirmationCode)],
         [preparing ? uri(confirm, str(result.confirmUrl)) : result.status === 'pending_payment' ? uri(pay, str(result.paymentUrl)) : undefined]);
       break;
     }
     case 'preview_coupon': {
       kind = 'quote';
-      add(result.property, [`${str(result.checkIn)} → ${str(result.checkOut)}`, chatCouponSummary(result.coupon, result.currency, options.locale), `${total}: ${money(result.total, result.currency)}`, proposal], [uri(details, str(result.bookingUrl))]);
+      add(result.property, [stayLine(result.checkIn, result.checkOut), chatCouponSummary(result.coupon, result.currency, options.locale), `${total}: ${money(result.total, result.currency)}`, proposal], [uri(details, str(result.bookingUrl))]);
       break;
     }
     case 'calculate_price': {
@@ -272,7 +275,7 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
             title,
             [
               preparing ? proposal : item.status === 'deposit_paid' ? paid : pending,
-              `${str(item.date)} ${str(item.time)}`,
+              `${day(item.date)} ${str(item.time)}`,
               duration,
               `${amount} · ${depositLabel}: ${deposit}`,
               str(item.conditions),
@@ -281,7 +284,7 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
             [paymentAction],
           );
         } else {
-          add(title, [preparing ? proposal : confirmed, `${str(item.date)} ${str(item.time)}`, duration, `${total}: ${amount}`, atResort,
+          add(title, [preparing ? proposal : confirmed, `${day(item.date)} ${str(item.time)}`, duration, `${total}: ${amount}`, atResort,
             preparing ? yes : str(item.confirmationCode)], []);
         }
       }

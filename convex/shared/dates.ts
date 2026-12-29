@@ -13,6 +13,17 @@ export function calendarIntlLocale(locale: string) {
 			: locale;
 }
 
+/** A stay date (`2027-01-12`) the way the guest's pages, emails and chat cards show it; the date as given if it cannot be formatted. */
+export function stayDate(iso: string, locale: string): string {
+	const date = new Date(`${iso}T00:00:00Z`);
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(date.getTime())) return iso;
+	try {
+		return new Intl.DateTimeFormat(calendarIntlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+	} catch {
+		return iso;
+	}
+}
+
 export function isIsoDate(s: string): boolean {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
 	const [y, m, d] = s.split('-').map((n) => Number(n));
