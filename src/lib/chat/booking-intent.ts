@@ -131,16 +131,71 @@ const MONTH_DAY_RANGE = new RegExp(
  * only as a number of nights: on its own it is also "refund" and "tonight". Check-in and check-out are
  * not here: they are asked about far more often than booked by (CHECK_IN_ON below takes them with a date).
  */
-const BOOKING_WORDS = /\b(?:book(?:ing|ed)?s?|reserv(?:e|ed|ation)s?|availab(?:le|ility)|dates|nights)\b|จอง|ว่าง|วันที่|\d\s*คืน(?!เงิน)/i;
+const BOOKING_WORDS = /\b(?:book(?:ing|ed)?s?|reserv(?:e|ed|ation)s?|availab(?:le|ility)|dates|nights)\b|จอง|ว่าง|วันที่|(?:\d|หนึ่ง|สอง|สาม|สี่|ห้า)\s*คืน(?!เงิน)/i;
 /** "Check in 30 October": the words name a stay only together with a date. */
 const CHECK_IN_ON = new RegExp(
   String.raw`(?:check[ -]?(?:in|out)|เช็[คก](?:อิน|เอา))[^?？]{0,20}?(?:\b\d{1,2}\s*(?:${MONTH_PATTERN})|\b(?:${MONTH_PATTERN})\s*\d{1,2}|\d{4}-\d{2}-\d{2})`,
   "iu",
 );
 /** Money back, cancelling and "what time": each has its own answer, in every language we speak. */
-const ASKS_ABOUT_RULES = /what time|กี่โมง|refund|money back|cancel|คืนเงิน|เงินคืน|ยกเลิก|rückerstatt|erstattet|storn|reembols|devuelv|devol|rembours|annul|rimbors|disdi|возврат|вернут|верните|отмен|返金|払い戻|キャンセル|退款|退钱|取消|환불|취소|वापस|रिफंड|रद्द/i;
-/** Something else that is booked: a treatment, a car, a table. */
-const BOOKS_SOMETHING_ELSE = /massage|\bspa\b|\btreatment|\bfacial\b|\byoga\b|\btransfer\b|\btaxi\b|\btable\b|masaje|massaggio|массаж|マッサージ|スパ|按摩|水疗|마사지|스파|मसाज|स्पा|นวด|สปา|โยคะ|รถรับส่ง|จองโต๊ะ/i;
+const ASKS_ABOUT_RULES = /what time|กี่โมง|refund|money back|cancel|คืนเงิน|เงินคืน|ยกเลิก|rückerstatt|erstattet|storn|reembols|devuelv|devol|rembours|annul|rimbors|disdi|возврат|вернут|верните|отмен|返金|払い戻|キャンセル|退款|退钱|退订|取消|환불|취소|वापस|रिफंड|रद्द/i;
+/** Something else that is asked for or booked: a treatment, a car, a table, a meal. */
+const BOOKS_SOMETHING_ELSE = /massage|\bspa\b|\btreatment|\bfacial\b|\bscrub\b|aromatherapy|haircut|\byoga\b|\btransfer\b|\btaxi\b|\bscooter|\bmotorbike|\bbikes?\b|parking|\bwi-?fi\b|\bboat\b|\btable\b|\bbreakfast\b|\blunch\b|\bdinner\b|late check|masaje|massaggi|массаж|マッサージ|スパ|按摩|水疗|마사지|스파|मसाज|स्पा|นวด|สปา|โยคะ|รถรับส่ง|สนามบิน|ที่จอดรถ|ทัวร์|ร้านอาหาร|อาหารเช้า|จองโต๊ะ/i;
+
+/**
+ * A wish for a villa, a room or some nights, in each language we speak: it gets the villa form whatever
+ * else the message mentions. `verbLast` marks languages where "cancel" follows what is cancelled, and
+ * `onADate` the "free on the 13th?" shapes, which name no villa and so yield to anything named before them.
+ */
+const STAY_WISHES: readonly { words: RegExp; verbLast?: true; onADate?: true }[] = [
+  { words: /\b(?:book|reserve|rent)\b[^.?!\n]{0,40}?\b(?:villas?|rooms?|suites?|residences?|bungalows?|house)\b/iu },
+  { words: /\b(?:villas?|rooms?|suites?|residences?)\s+(?:(?:is|are)\s+)?(?:still\s+)?(?:available|free)\b|\b(?:available|free)\s+(?:villas?|rooms?)\b|\b(?:have|any)\s+(?:(?:a|an|any|free)\s+)?(?:villas?|rooms?)\b[^.?!\n]{0,20}?(?:\d|tonight|tomorrow|weekend|next|avail)/iu },
+  { words: /\bavailab\w*\s+(?:on|from)\s+(?:the\s+)?\d/iu, onADate: true },
+  { words: /(?:จอง|เช่า|พัก)[^?\n]{0,14}?(?:วิลล่า|วิลลา|ห้อง(?!อาหาร|น้ำ|ประชุม|นวด)|บ้านพัก|ที่พัก)|(?:วิลล่า|วิลลา|ห้อง(?!อาหาร|น้ำ|ประชุม|นวด)|บ้านพัก)[^?\n]{0,14}?ว่าง/u },
+  { words: /ว่าง\s*(?:ช่วง)?(?:วันที่|คืนนี้)/u, onADate: true },
+  { words: /(?:villa|zimmer|haus|suite)\b[^.?!\n]{0,40}?(?:buchen|reservieren|mieten|frei\b|verfügbar)|\b(?:buche|reserviere|miete)\b[^.?!\n]{0,30}?(?:villa|zimmer|haus|suite)/iu },
+  { words: /(?:reservar|alquilar)[^.?!\n]{0,30}?(?:villa|habitaci[oó]n|casa|suite)|(?:villa|habitaci[oó]n)\s+(?:libre|disponible)/iu },
+  { words: /(?:réserver|louer)[^.?!\n]{0,30}?(?:villa|chambre|maison|suite)|(?:villa|chambre)\s+(?:libre|disponible)/iu },
+  { words: /(?:prenotare|affittare)[^.?!\n]{0,30}?(?:villa|camera|stanza|casa|suite)|(?:villa|camera|stanza)\s+(?:libera|disponibile)/iu },
+  { words: /(?:заброни|бронир|снять|арендова)[^.?!\n]{0,30}?(?:вилл|номер|комнат|дом)|(?:вилл|номер|комнат)[^.?!\n]{0,30}?(?:свободн|заброни)/iu },
+  { words: /(?:ヴィラ|ビラ|部屋|客室)[^。？！\n]{0,20}?(?:予約|空[いき]|泊まり)/u, verbLast: true },
+  { words: /(?:预订|预定|订|訂|租)[^。？！\n]{0,8}?(?:别墅|別墅|房间|房間|客房|房)|(?:别墅|別墅|房间|房間|客房)[^。？！\n]{0,8}?(?:预订|预定|订|有空|空房)/u },
+  { words: /(?:빌라|객실|방(?=[을은이에\s]))[^.?!\n]{0,20}?(?:예약|비어|빈)/u, verbLast: true },
+  { words: /(?:विला|कमर[ाे])[^।.?!\n]{0,25}?(?:बुक|आरक्षि|खाली|उपलब्ध)/u, verbLast: true },
+];
+/** A number of nights together with a word for booking or staying. */
+const NIGHTS = /(?:\d+|\b(?:one|two|three|four|five)\b|หนึ่ง|สอง|สาม|สี่|ห้า)\s*(?:nights?\b|คืน(?!เงิน)|nächte|noches|nuits|notti|ноч|泊|晚|박|रात)/iu;
+const BOOK_OR_STAY = /\b(?:book|reserve|stay)\b|จอง|พัก|buchen|bleiben|reservar|quedar|réserver|rester|prenot|soggiorn|брон|остаться|予約|泊まり|预订|预定|订|住|예약|숙박|बुक|रुक/iu;
+/** "In my room", "from the villa": where something else happens, not what is wanted. */
+const PLACE_BEFORE = /(?:\b(?:in|at|to|from|for|im|ins|aufs?|en|dans|au|nella|nel|alla)\s+(?:(?:my|the|our|a|your|meine[mn]?|dem|das|mi|la|el|ma|mon)\s+)?(?:[\p{L}-]+\s+)?|(?:^|\s)(?:à|в)\s+(?:(?:ma|la|мой|наш|свой)\s+)?|ใน|ที่|在|到)$/iu;
+const PLACE_AFTER = /^(?:で|에서|\s*में)/u;
+const PLACE_WORD = /villas?|rooms?|suites?|residences?|วิลล่า|วิลลา|ห้อง|บ้านพัก|zimmer|habitaci[oó]n|chambres?|camer[ae]|stanz[ae]|вилл\p{L}*|номер\p{L}*|комнат\p{L}*|ヴィラ|ビラ|部屋|客室|别墅|別墅|房间|房間|客房|房|빌라|객실|방|विला|कमर[ाे]/iu;
+
+/** Sentences, and Thai questions, which end in a word and a space rather than a mark. */
+const sentences = (text: string) => text.split(/(?<=[.?!])\s+|(?<=[。？！])|\n|;|(?<=ไหม|มั้ย|ครับ|ค่ะ|คะ)\s+/u);
+
+function sentenceAsksForStay(sentence: string, villas: ChatVillaRef[] | undefined) {
+  const somethingElse = BOOKS_SOMETHING_ELSE.test(sentence);
+  const wished = (match: RegExpExecArray | null, verbLast?: boolean, onADate?: boolean) => {
+    if (!match) return false;
+    const before = sentence.slice(0, match.index);
+    // "Cancel my villa booking" wishes for no villa.
+    if (ASKS_ABOUT_RULES.test(before) || ASKS_ABOUT_RULES.test(match[0])) return false;
+    if (verbLast && ASKS_ABOUT_RULES.test(sentence.slice(match.index + match[0].length, match.index + match[0].length + 10))) return false;
+    if (!somethingElse) return true;
+    if (onADate) return !BOOKS_SOMETHING_ELSE.test(before);
+    const place = PLACE_WORD.exec(match[0]);
+    if (!place) return true;
+    const at = match.index + place.index;
+    return !PLACE_BEFORE.test(sentence.slice(0, at)) && !PLACE_AFTER.test(sentence.slice(at + place[0].length));
+  };
+  if (STAY_WISHES.some(({ words, verbLast, onADate }) => wished(words.exec(sentence), verbLast, onADate))) return true;
+  if (!BOOK_OR_STAY.test(sentence)) return false;
+  // A villa of ours by name is as good as the word "villa".
+  return wished(NIGHTS.exec(sentence)) || Boolean(inferChatPropertySlug(sentence, undefined, villas)) && !somethingElse && !ASKS_ABOUT_RULES.test(sentence);
+}
+
+const asksForStay = (text: string, villas?: ChatVillaRef[]) => sentences(text).some((sentence) => sentenceAsksForStay(sentence, villas));
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -323,8 +378,11 @@ export function inferChatGuestCount(text: string) {
   return undefined;
 }
 
+/** Booking words that no other subject in the same message explains. */
+const asksToBook = (text: string) => (BOOKING_WORDS.test(text) || CHECK_IN_ON.test(text)) && !ASKS_ABOUT_RULES.test(text) && !BOOKS_SOMETHING_ELSE.test(text);
+
 export function hasChatBookingIntent(text: string) {
-  return (BOOKING_WORDS.test(text) || CHECK_IN_ON.test(text)) && !ASKS_ABOUT_RULES.test(text) && !BOOKS_SOMETHING_ELSE.test(text);
+  return asksForStay(text) || asksToBook(text);
 }
 
 export function extractChatBookingContext({
@@ -340,7 +398,8 @@ export function extractChatBookingContext({
   const hasDates = Boolean(range.checkIn && range.checkOut);
   // What the guest asked decides: an answer that mentions booking must not bring up the form.
   const asked = latestUserMessage || latestAssistantMessage;
-  const hasBookingIntent = hasDates || (hasChatBookingIntent(combined) && !ASKS_ABOUT_RULES.test(asked) && !BOOKS_SOMETHING_ELSE.test(asked));
+  const hasBookingIntent = hasDates || asksForStay(asked, villas)
+    || (asksToBook(combined) && !ASKS_ABOUT_RULES.test(asked) && !BOOKS_SOMETHING_ELSE.test(asked));
 
   return {
     hasBookingIntent,
