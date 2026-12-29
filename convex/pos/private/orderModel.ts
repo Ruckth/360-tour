@@ -627,15 +627,6 @@ export async function orderSourceRefs(ctx: ReadCtx, order: Order, lines: Array<P
 	return refs;
 }
 
-/** An order's stay and appointment rows, without reading its other rows. */
-export async function sourceRows(ctx: ReadCtx, orderId: Id<'orders'>) {
-	const [stays, appointments] = await Promise.all([
-		ctx.db.query('orderLines').withIndex('by_orderId_and_kind', (q) => q.eq('orderId', orderId).eq('kind', 'booking')).take(MAX_LINES),
-		ctx.db.query('orderLines').withIndex('by_orderId_and_kind', (q) => q.eq('orderId', orderId).eq('kind', 'appointment')).take(MAX_LINES)
-	]);
-	return [...stays, ...appointments].sort((a, b) => a._creationTime - b._creationTime);
-}
-
 export async function customerName(ctx: ReadCtx, order: Order) {
 	if (order.amendedCustomer !== undefined) return order.amendedCustomer?.name;
 	if (order.customerSnapshot) return order.customerSnapshot.name;
