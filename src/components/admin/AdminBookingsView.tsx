@@ -10,6 +10,7 @@ import { addDays, endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-
 import { Check, CircleDashed, Clock, Ban, PlusIcon, XIcon } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { EventCalendar, useEventCalendarNavigation } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
@@ -144,6 +145,7 @@ function HotelBookings() {
   const [selected, setSelected] = useState<{ id: Id<"bookings">; initialAction?: BookingSheetAction } | null>(null);
   const agendaBookingTrigger = useRef<HTMLElement | null>(null);
   const [quick, setQuick] = useState<QuickTarget | null>(null);
+  const quickOpener = useRef<Element | null>(null);
   const [creating, setCreating] = useState<NewBookingPrefill | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const [managingCalendars, setManagingCalendars] = useState(false);
@@ -287,8 +289,17 @@ function HotelBookings() {
   }
 
   function openQuick(booking: AdminBooking, element: Element) {
+    quickOpener.current = element;
     const { left, top, width, height } = element.getBoundingClientRect();
     setQuick({ booking, rect: { left, top, width, height } });
+  }
+
+  /** Focus goes back to the stay before a dialog opens from its card, so that dialog gives it back there too. */
+  function closeQuick() {
+    // The card goes first: its ⋯ menu would take the focus back.
+    flushSync(() => setQuick(null));
+    if (quickOpener.current instanceof HTMLElement) quickOpener.current.focus({ preventScroll: true });
+    quickOpener.current = null;
   }
 
   function openNew(checkIn: string, checkOut: string, propertyId?: string) {
@@ -544,7 +555,7 @@ function HotelBookings() {
           key={quick.booking._id}
           target={quick}
           villaName={villaName(quick.booking.propertyId)}
-          onClose={() => setQuick(null)}
+          onClose={closeQuick}
           onOpenDetails={() => openDetails(quick.booking._id)}
           onAction={quickAction}
           onNotice={report}

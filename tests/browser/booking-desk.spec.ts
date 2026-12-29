@@ -172,6 +172,30 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(page.getByRole("menu", { name: "More stay actions" }).getByRole("menuitem")).toHaveText(["Record payment…", "Copy reference", "Cancel stay"]);
     });
 
+    test("the keyboard is back on the stay when its card closes, and when Book spa, Details or a payment opened from it does", async ({ page }) => {
+      await openDeskWithMonthView(page);
+      const stay = chip(page, "Maya Lin");
+      const card = popover(page, "Maya Lin");
+      const back = async (opened: Locator) => {
+        await expect(opened).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(opened).toHaveCount(0);
+        await expect(stay).toBeFocused();
+      };
+      await stay.focus();
+      await page.keyboard.press("Enter");
+      await back(card);
+      for (const name of ["Book spa", "Details"]) {
+        await page.keyboard.press("Enter");
+        await card.getByRole("button", { name }).press("Enter");
+        await back(page.getByRole("dialog", { name: name === "Book spa" ? "Book spa" : "Maya Lin", exact: true }));
+      }
+      await page.keyboard.press("Enter");
+      await card.getByRole("button", { name: "More stay actions" }).press("Enter");
+      await page.getByRole("menuitem", { name: "Record payment…" }).press("Enter");
+      await back(page.getByRole("dialog", { name: "Record a payment taken elsewhere" }));
+    });
+
     test("already paid from the calendar: 4 taps, its own dialog, same revision and one attempt key", async ({ page }) => {
       await openDeskWithMonthView(page);
       const t = new Taps(page);
