@@ -65,7 +65,7 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	// blocked for now (a pending approval, a payment to check, not checked) or a read was cut short.
 	let balanceSettled = false;
 	let expiringSettled = false;
-	let nextStay: string | null = null;
+	let nextDebt: string | null = null;
 
 	try {
 		const { bills, more, reads } = await readUnpaid(ctx, customerId, systemActor(), today);
@@ -85,7 +85,7 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 		const unbilled = await readUnbilled(ctx, customerId, now);
 		const debts = unbilled.items.filter(item => item.currency === 'THB');
 		if (unbilled.more) partial = true;
-		nextStay = unbilled.nextOn;
+		nextDebt = unbilled.nextOn;
 		if (debts.length) {
 			facts.balanceLabel = debts[0].title;
 			if (!facts.balanceFrom || debts[0].from < facts.balanceFrom) facts.balanceFrom = debts[0].from;
@@ -136,7 +136,7 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	// Outreach due now, from the source records; its date changes join the row's refresh day.
 	const outreach = await deriveOutreach(ctx, customer, today);
 	Object.assign(facts, { channels: outreach.channels, outreachItems: outreach.items.length ? outreach.items : undefined });
-	const refreshOn = [facts.refreshOn, outreach.refreshOn, nextStay].filter((date): date is string => Boolean(date)).sort()[0];
+	const refreshOn = [facts.refreshOn, outreach.refreshOn, nextDebt].filter((date): date is string => Boolean(date)).sort()[0];
 	if (refreshOn) facts.refreshOn = refreshOn;
 	const tasks = await openTasks(ctx, customerId, outreach.items);
 	for (const entry of tasks.outreach) {

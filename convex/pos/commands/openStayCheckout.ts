@@ -1,16 +1,13 @@
 import { v, ConvexError } from 'convex/values';
-import type { Id } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { requireCustomerFeature, staffMutation, type StaffActor } from '../../auth/model';
-import { readCommerceSettings } from '../../commerce/model';
-import { membershipsOn } from '../../shared/membership';
-import { unpaidStaySpa } from '../../shared/stayMoney';
-import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../../bookings/model';
+import { readStayAppointments, stayDue, MAX_STAY_APPOINTMENTS } from '../../bookings/model';
+import { resortDateLabel, resortTodayIso } from '../../shared/time';
 import { paymentGet } from '../private/paymentAttempt';
 import { openShopOrder } from '../private/stayPaymentRouting';
 import { openOrderCharging } from '../private/orderLinks';
 import { reachReader, requireReach } from '../private/customerScope';
-import { stayMember } from '../private/stayMember';
 import { putPayer } from '../private/putPayer';
 import { openSourceOrder } from '../private/sourceModel';
 import { editableOrder, attachTo, appointmentAttachable } from '../private/orderModel';
@@ -39,10 +36,22 @@ export const openStayCheckout = staffMutation({
 /** The stay's own guest when that gives them their member price, so the bill asks what "Balance due" says. */
 async function memberOnStay(ctx: MutationCtx, bookingId: Id<'bookings'>, actor: StaffActor) {
 	const booking = await ctx.db.get(bookingId);
-	if (!booking?.customerId || !membershipsOn(await readCommerceSettings(ctx))) return undefined;
-	const { unpaid } = unpaidStaySpa(await readStayAppointments(ctx, bookingId), booking.currency);
-	const member = await stayMember(ctx, booking, unpaid);
-	return member && await reachReader(ctx, actor).customer(member.customerId) ? member.customerId : undefined;
+	const payer = booking && (await stayDue(ctx, booking)).payer;
+	return payer && await reachReader(ctx, actor).customer(payer) ? payer : undefined;
+}
+
+/** Why a visit of the stay doesn't go on its bill now, by the rule "Balance due" counts with; null when it does. */
+async function leftOut(ctx: MutationCtx, booking: Doc<'bookings'>, rows: Doc<'appointments'>[]) {
+	const { byVisit, elsewhere } = await stayDue(ctx, booking, { rows });
+	return async (visit: Doc<'appointments'>) => {
+		if (elsewhere.has(visit._id)) return "On another customer's bill.";
+		if (byVisit.has(visit._id)) return visit.rangeOffer ? 'Paid on the appointment.' : null;
+		if (visit.status !== 'booked' || visit.currency !== booking.currency || !appointmentAttachable(visit)) return null;
+		// Already on the bill from its own day: the bill asks for it, so staff say what happened first.
+		return visit.start < Date.now() && await openOrderCharging(ctx, { appointmentId: visit._id })
+			? `${visit.serviceNameSnapshot ?? 'A visit'} on ${resortDateLabel(resortTodayIso(visit.start))} is on this bill but still booked. Mark it done or no-show first.`
+			: 'Booked for another day.';
+	};
 }
 
 async function openStay(ctx: MutationCtx, bookingId: Id<'bookings'>, actor: StaffActor) {
@@ -53,11 +62,17 @@ async function openStay(ctx: MutationCtx, bookingId: Id<'bookings'>, actor: Staf
 		const opened = await openSourceOrder(ctx, { bookingId }, actor);
 		const added: Id<'appointments'>[] = [];
 		const skipped: Array<{ appointmentId: Id<'appointments'>; reason: string }> = [];
+		const why = await leftOut(ctx, (await ctx.db.get(bookingId))!, appointments);
     if ('roomOrderId' in opened) {
       const route = { roomOrderId: opened.roomOrderId, shopOrderId: opened.shopOrderId };
       let shop = await openShopOrder(ctx, bookingId, route, actor.email, false);
       for (const appointment of appointments) {
         const source = { appointmentId: appointment._id };
+        const out = await why(appointment);
+        if (out) {
+          skipped.push({ ...source, reason: out });
+          continue;
+        }
         if (await openOrderCharging(ctx, source)) continue;
         if (!appointmentAttachable(appointment)) {
           skipped.push({ ...source, reason: 'This appointment has nothing left to pay' });
@@ -80,7 +95,7 @@ async function openStay(ctx: MutationCtx, bookingId: Id<'bookings'>, actor: Staf
     if (current && paymentLocked(current)) return { orderId: opened.orderId, added, skipped };
     const order = await editableOrder(ctx, opened.orderId, actor);
 		for (const appointment of appointments) {
-			const reason = await attachTo(ctx, order, { appointmentId: appointment._id }, actor, true);
+			const reason = await why(appointment) ?? await attachTo(ctx, order, { appointmentId: appointment._id }, actor, true);
 			if (reason) skipped.push({ appointmentId: appointment._id, reason });
 			else added.push(appointment._id);
 		}

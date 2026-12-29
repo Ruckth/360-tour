@@ -151,10 +151,11 @@ export const listForAdmin = adminQuery({
 
 		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
 		const rows = await Promise.all(bookings.map(async booking => {
-			const due = budget.range() ? await stayDue(ctx, booking, member) : null;
+			// Its visits, and the bill its villa is on.
+			const due = budget.range() && budget.range() ? await stayDue(ctx, booking, { on: member }) : null;
 			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
 			if (!due?.complete) complete = false;
-			return { ...toAdminBooking(booking, await reach.guestContact(booking)), spaDue: due?.spa ?? 0 };
+			return { ...toAdminBooking(booking, await reach.guestContact(booking)), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0 };
 		}));
 		return {
 			properties,
@@ -182,11 +183,18 @@ export const getForAdmin = adminQuery({
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
 		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
-		const { spa: spaDue, complete: spaComplete } = await stayDue(ctx, booking);
+		const due = await stayDue(ctx, booking);
+		const unmarked = await Promise.all(due.unmarked.map(async visit => ({
+			_id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start, revision: visit.revision ?? 0,
+		})));
 		return {
 			...toAdminBooking(booking, contact),
-			/** The stay's spa still to pay, at what Checkout asks. spaComplete is false when it has more visits than one read takes. */
-			spaDue, spaComplete,
+			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). spaComplete is false when it has more visits than one read takes. */
+			villaDue: due.villa, spaDue: due.spa, spaComplete: due.complete,
+			/** Of spaDue: taken on the appointment itself, and still booked for today, which check-out asks about instead. */
+			spaApart: due.apart, spaBooked: due.booked,
+			/** Unpaid visits up to today still booked: check-out asks whether they were done or a no-show. */
+			unmarked,
 			/** Set when its nights don't all cost the same: each run of nights at one price, first night first. */
 			nightPrices: booking.nightPrices,
 			...(reviewableRange ? { reviewableRange, rangedReviewComplete: Boolean(booking.rangeReview) } : {}),
@@ -456,16 +464,16 @@ export const quoteStayFinal = adminQuery({
 /** When dates a guest is still paying for online are free again: null when something else has them, or nothing does. */
 export const datesHeldUntil = adminQuery({
 	args: { propertyId: v.id('properties'), checkIn: v.string(), checkOut: v.string(), excludeBookingId: v.optional(v.id('bookings')) },
-	returns: v.union(v.number(), v.null()),
+	returns: v.union(v.object({ until: v.number(), payingUntil: v.union(v.number(), v.null()) }), v.null()),
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
 		assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
 		const { bookings } = await scanOverlappingBookings(ctx, args.propertyId, args.checkIn, args.checkOut);
 		const others = bookings.filter(booking => booking._id !== args.excludeBookingId && booking.status !== 'cancelled');
-		const until = others.map(unpaidHoldUntil);
-		if (!until.length || until.includes(null)) return null;
+		const holds = others.map(booking => ({ until: unpaidHoldUntil(booking), payingUntil: checkoutExpiresAt(booking) || null })).sort((a, b) => (b.until ?? 0) - (a.until ?? 0));
+		if (!holds.length || holds.some(hold => hold.until === null)) return null;
 		const night = (await scanOverlappingDateBlocks(ctx, args.propertyId, args.checkIn, args.checkOut)).blocks.length;
-		return night ? null : Math.max(...until as number[]);
+		return night ? null : { until: holds[0].until!, payingUntil: holds[0].payingUntil };
 	}
 });
 
@@ -524,18 +532,18 @@ export const bookingHistory = adminQuery({
 
 /** Appointments belonging to this stay, including paid/cancelled rows and their active order. */
 export const stayAppointments = adminQuery({
-	args: { bookingId: v.id('bookings') },
+	args: { bookingId: v.id('bookings'), ...seenOnArg },
 	handler: async (ctx, { bookingId }) => {
 		const booking = await loadBooking(ctx, bookingId);
 		const rows = await readStayAppointments(ctx, bookingId);
-		const { spa: spaDue, byVisit } = await stayDue(ctx, booking, undefined, rows);
+		const { spa: spaDue, byVisit } = await stayDue(ctx, booking, { rows });
 		const appointments = await Promise.all(rows.slice(0, MAX_STAY_APPOINTMENTS).map(async (appointment) => {
 			const order = await activeOrderFor(ctx, { appointmentId: appointment._id });
 			const serviceName = appointment.serviceNameSnapshot ?? (await ctx.db.get(appointment.serviceId))?.name ?? 'Spa';
 			return {
 				_id: appointment._id, serviceName, start: appointment.start, price: appointment.price,
 				currency: appointment.currency, status: appointment.status, paymentStatus: appointment.paymentStatus,
-				/** What Checkout asks for it now (a member pays less); 0 when nothing is left to take. */
+				/** What it still costs (a member pays less); 0 when nothing is owed for it now. */
 				due: byVisit.get(appointment._id) ?? 0,
 				onOrder: order ? { _id: order._id, title: orderTitle(order.orderNumber) } : null
 			};

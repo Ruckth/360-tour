@@ -30,7 +30,10 @@ export async function recordStayStatusChange(ctx: MutationCtx, { bookingId, expe
 	const now = Date.now();
 	const today = resortTodayIso(now);
 	if (!note) {
-		const why = stayStatusReason(booking, status, today, status === 'checked_out' ? (await stayDue(ctx, booking)).due : 0);
+		const leaving = status === 'checked_out' ? await stayDue(ctx, booking, { now }) : null;
+		// A visit still booked is asked about, never charged: one that has started by now, and none later.
+		const why = stayStatusReason(booking, status, today, leaving ? leaving.due - leaving.booked : 0, leaving?.unmarked.some(visit => visit.start <= now));
+		if (why === 'visit') refuse('visit_unmarked', 'A spa visit of this stay is still booked. Mark it done or no-show, or give a reason to check out anyway.');
 		if (why === 'balance') refuse('balance_due', 'This guest still owes money. Take the payment, or give a reason to check out anyway.');
 		if (why) refuse('refused', 'Enter a reason for an early, late or out-of-order transition.');
 	}

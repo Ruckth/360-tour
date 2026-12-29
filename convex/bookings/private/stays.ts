@@ -214,8 +214,9 @@ function bookingRow(booking: Doc<'bookings'>) {
 		/** Send it back with a correction so a change made meanwhile is not overwritten. */
 		revision: bookingRevision(booking),
 		...(booking.stayStatus ? { stayStatus: booking.stayStatus } : {}),
-		/** The guest is paying online: when the nights are free again if they don't. */
+		/** An unpaid online booking keeps its nights until then. `payingUntil`: the guest really started a payment, open until then. */
 		heldUntil: unpaidHoldUntil(booking),
+		payingUntil: checkoutExpiresAt(booking) || null,
 		/** "Book spa" from a stay starts in its language. */
 		...(booking.guestLocale ? { guestLocale: booking.guestLocale } : {})
 	};

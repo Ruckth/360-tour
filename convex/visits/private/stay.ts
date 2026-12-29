@@ -71,14 +71,14 @@ export async function stayRegistration(ctx: QueryCtx, subject: VisitSubject) {
 
 /** What the stay has to pay now: the booking page's "Balance due" (stay owed and unpaid spa) and a price-range deposit. */
 async function amountsNow(ctx: QueryCtx, booking: Doc<'bookings'>) {
-  const { spa, due, complete } = await stayDue(ctx, booking);
+  const { villa, spa, due, apart, complete } = await stayDue(ctx, booking);
   const money = stayMoney(booking);
   const cancelled = booking.status === 'cancelled';
   const failed = !cancelled && booking.paymentStatus === 'failed';
   const chargeable = !cancelled && !failed;
   const pending = chargeable && Boolean(booking.rangeOffer) && !booking.rangeFinal;
   return {
-    money, cancelled, failed, chargeable, spa, pending, due,
+    money, cancelled, failed, villa, spa, pending, due, apart,
     deposit: pending ? checkoutBalance(booking) : 0, complete,
   };
 }
@@ -92,16 +92,16 @@ export async function stayHasToCollect(ctx: QueryCtx, booking: Doc<'bookings'>):
 /** The booking page's figures for a stay, for the Balance card. */
 export async function stayBalance(ctx: QueryCtx, subject: VisitSubject) {
   const booking = stayOf(subject);
-  const { money, cancelled, failed, chargeable, spa, pending, due, deposit, complete } = await amountsNow(ctx, booking);
+  const { money, cancelled, failed, villa, spa, pending, due, apart, deposit, complete } = await amountsNow(ctx, booking);
   const state = cancelled ? 'cancelled' as const : failed ? 'failed' as const
     : pending ? money.net > 0 ? 'deposit_paid' as const : 'deposit' as const
       : due > 0 ? 'due' as const : money.credit > 0 ? 'credit' as const : 'paid' as const;
   const amounts = { cancelled: money.net, failed: money.owed, deposit, deposit_paid: money.net, due, credit: money.credit, paid: money.net };
   return {
     bookingId: booking._id, currency: money.currency, state, amount: amounts[state],
-    total: money.total, paid: money.net, stayOwed: chargeable ? money.owed : 0, spa,
-    /** Checkout opens the stay with its unpaid spa; it refuses a stay with more appointments than it can read. */
-    collect: due > 0 && complete ? due : null,
+    total: money.total, paid: money.net, stayOwed: villa, spa,
+    /** What Checkout takes for the stay and its spa; it refuses a stay with more appointments than it can read. */
+    collect: due > apart && complete ? due - apart : null,
     /** Money on its way: a bank transfer waiting to be checked, or an online payment running. */
     locked: booking.activeTransferCheckId ? 'transfer' as const : checkoutExpiresAt(booking) > Date.now() ? 'online' as const : null,
   };

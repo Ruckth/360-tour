@@ -8,6 +8,7 @@ import { attemptKey, cleanReason, effectiveTime } from '../../shared/bookingMone
 import { demoCode } from '../../shared/codes';
 import { MANUAL_PAYMENT_METHODS } from '../../shared/financeValidators';
 import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, keepEntryCorrection, keepVisitPayment, keepVisitRefund, markOrderValueStale, openOrderCharging, receiptPaidBy } from '../../pos/model';
+import { appointmentMoney } from '../../shared/appointmentMoney';
 import { lineNet, roundMoney } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { syncAffiliateCredit } from '../../marketing/model';
@@ -15,6 +16,8 @@ import { assertFresh, recordAppointmentChange, type AppointmentPatch } from './a
 import { currentServiceDepositOffer } from './serviceCatalog';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
 import { refuse } from '../../shared/refuse';
+
+export { appointmentMoney };
 
 type Appointment = Doc<'appointments'>;
 
@@ -27,39 +30,6 @@ export function fullyRefundedAppointment(a: Appointment, netAfter: number) {
   const settledAtZero = a.rangeFinal && a.price === 0 && a.paymentStatus === 'paid'
     && a.status !== 'cancelled' && a.status !== 'no_show';
   return netAfter === 0 && !settledAtZero;
-}
-
-export function appointmentMoney(a: Appointment) {
-  const gross = a.amountPaid ?? 0;
-  const refunded = a.amountRefunded ?? 0;
-  const net = roundMoney(gross - refunded);
-  const closed = a.status === 'cancelled' || a.status === 'no_show' || a.paymentStatus === 'refunded';
-  if (a.rangeOffer) {
-    if (!a.rangeFinal) {
-      return {
-        gross,
-        refunded,
-        net,
-        // Unknown final price stays out of collectible balances until finalized.
-        owed: 0,
-        depositDue: !closed && !a.coverage && gross === 0 ? a.rangeOffer.dueNow : 0,
-        surplus: 0,
-        pendingFinalPrice: !closed && !a.coverage,
-      };
-    }
-    const owed = closed || a.paymentStatus === 'paid' ? 0 : Math.max(0, roundMoney(a.price - net));
-    const surplus = closed ? 0 : Math.max(0, roundMoney(net - a.price));
-    return { gross, refunded, net, owed, depositDue: 0, surplus, pendingFinalPrice: false };
-  }
-  return {
-    gross,
-    refunded,
-    net,
-    owed: a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' ? a.price : 0,
-    depositDue: 0,
-    surplus: 0,
-    pendingFinalPrice: false,
-  };
 }
 
 async function rows(ctx: ReadCtx, a: Appointment) {

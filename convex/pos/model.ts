@@ -25,6 +25,7 @@ export { issueReferralCredit, revokeReferralCredit } from './private/referralCre
 export { guestOwnerIds, linkedGuest } from './private/guestSession';
 export { activeMemberships } from './private/membershipStanding';
 export { stayMember } from './private/stayMember';
+export { villaDue, visitDue } from './private/sourceDue';
 // One customer with every profile merged into them, for records that keep the id they were written with.
 export { CUSTOMER_ID_LIMIT, customerIdSet, customerProfiles, keptProfile, samePerson } from './private/customerIds';
 export { billsOwedBy } from './private/billOwners';
