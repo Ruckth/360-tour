@@ -240,6 +240,22 @@ describe('using a session', () => {
     expect((await s.visitRow(bills[1].appointmentId)).coverage).toBeUndefined();
   });
 
+  it('shows no card instruction for the last session while another bill with it is being paid', async () => {
+    const s = await packageDesk();
+    const mia = await s.guest('Mia');
+    const { grantId } = await s.sellPackage(mia, { price: 1_000_00, contents: [{ kind: 'session', units: 1, serviceIds: [s.services.thai], durationMins: [60] }] });
+    const bills = [await s.visitBill(await s.visit(mia)), await s.visitBill(await s.visit(mia))];
+    for (const { orderId, lineId } of bills) {
+      await s.use(lineId, grantId);
+      await s.owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Spa oil', price: 100_00 } });
+    }
+    const [first, second] = [await s.start(bills[0].orderId), await s.start(bills[1].orderId)];
+    expect(await s.arm(first)).toMatchObject({ status: 'instruct' });
+    expect(await s.arm(second)).toMatchObject({ status: 'refused', code: 'benefit_in_use', message: expect.stringContaining('another bill') });
+    await s.record(first, 'declined');
+    expect(await s.arm(second)).toMatchObject({ status: 'instruct' });
+  });
+
   it('is for the services and lengths sold, at the branch that sold it, for its own guest', async () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia'), noi = await s.guest('Noi');

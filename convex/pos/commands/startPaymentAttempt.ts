@@ -15,6 +15,7 @@ import {
   checkoutPaymentSettings, ownsPaymentAttempt, paymentError, paymentGet, paymentLoadArgs, paymentOperator, paymentOrder,
   paymentPlanArgs, paymentRefusal, paymentTabArgs, readAttemptByKey,
 } from '../private/paymentAttempt';
+import { assertBenefitsFree } from '../private/benefitClaims';
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart } from '../private/paymentReview';
 import { assertNoOnlinePayment } from '../private/orderPaymentClaim';
@@ -104,6 +105,7 @@ export const startPaymentAttempt = staffMutation({
         order: credited, lines, appointment, settings, planning: true, actor: ctx.staff, vouchers: args.vouchers, tenders: args.legs, now,
         ...(args.credit?.amount ? { credit: { amount: args.credit.amount } } : {}),
       });
+      await assertBenefitsFree(ctx, order._id, sale, now);
       if (sale.credit) reviewedRequest.credit = sale.credit;
       const fields = {
         orderId: order._id, key, fingerprint: `${fingerprint}:${sale.catalogFingerprint}`, reviewedRequest,

@@ -75,6 +75,15 @@ export async function voucherDesk() {
       vouchers, legs: rest > 0 ? [{ key: `card-${keys}`, method: 'card' as const, amount: rest }] : [],
     });
   };
+  type Started = Awaited<ReturnType<typeof start>>;
+  const own = (started: Started) => {
+    if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+    return { attempt: { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId, tabKey }, legKey: started.attempt.legs[0]?.key };
+  };
+  /** The steps of one payment by hand, for two that overlap: the card part's instruction, its outcome, the end. */
+  const arm = (started: Started, who: Staff = owner) => who.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { ...own(started).attempt, load: { tillId, deviceKey }, legKey: own(started).legKey });
+  const record = (started: Started, outcome: 'taken' | 'declined', who: Staff = owner) => who.mutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg, { ...own(started).attempt, legKey: own(started).legKey, outcome });
+  const settle = (started: Started, who: Staff = owner) => who.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, own(started).attempt);
   /** Pays the bill with these vouchers and the rest by card. */
   const pay = async (orderId: Id<'orders'>, vouchers?: Parameters<typeof start>[1], who: Staff = owner) => {
     const started = await start(orderId, vouchers, who);
@@ -117,7 +126,7 @@ export async function voucherDesk() {
   });
   const at = (time: number) => { vi.setSystemTime(time); };
   return {
-    t, owner, manager, cashier, branches, tillId, view, guest, bill, voucher, codeOf, entries, start, pay, sell, enter, change, returnLine, voidBill, cashierMay, selling, at,
+    t, owner, manager, cashier, branches, tillId, view, guest, bill, voucher, codeOf, entries, start, arm, record, settle, pay, sell, enter, change, returnLine, voidBill, cashierMay, selling, at,
     sheet: (voucherId: Id<'vouchers'>, who: Staff = owner) => who.query(detail, { voucherId }),
     slip: (voucherId: Id<'vouchers'>, who: Staff = owner) => who.mutation(openSlip, { voucherId }),
     lookUp: (code: string, who: Staff = owner) => who.mutation(find, { code }),
