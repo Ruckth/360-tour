@@ -10,6 +10,7 @@ import { appendRecordHistory, settingsSnapshot } from '../audit/model';
 import { aiOverview } from './aiProviders';
 import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
 import { scheduleContactPagesInvalidation } from '../catalog/model';
+import { realPictures } from '../shared/pictures';
 
 const text = v.optional(v.string());
 
@@ -396,7 +397,7 @@ export const setupChecklist = adminQuery({
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),
-			villaReady: active.some((p) => p.images.length > 0 && p.pricePerNight > 0),
+			villaReady: active.some((p) => realPictures(p.images).length > 0 && p.pricePerNight > 0),
 			icalSynced: sources.some((s) => s.lastSyncedAt !== undefined && !s.lastSyncError),
 			profileSaved: row !== null,
 			ownCancellationPolicy: hasOwnCancellationPolicy(mergeSiteSettings(row).cancellationPolicy),

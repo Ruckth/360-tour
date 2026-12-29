@@ -1,6 +1,5 @@
 import Image from "@/platform/image";
 import { useMemo, useState } from "react";
-import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function PropertyImage({
@@ -8,6 +7,7 @@ export function PropertyImage({
   images,
   fallbackImages = [],
   alt,
+  name = alt,
   className,
   imgClassName,
   priority,
@@ -19,6 +19,8 @@ export function PropertyImage({
   images?: string[];
   fallbackImages?: string[];
   alt: string;
+  /** Whose picture it is, written on the card that stands in when there is none. */
+  name?: string;
   className?: string;
   imgClassName?: string;
   priority?: boolean;
@@ -62,9 +64,10 @@ export function PropertyImage({
           }
         />
       ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
-          <ImageOff className="h-6 w-6" />
-          <span className="text-xs font-medium">{alt}</span>
+        // No photo: a calm card with the resort's mark and whose it is. Small boxes keep the mark only.
+        <div className="@container flex h-full w-full flex-col items-center justify-center gap-2 bg-muted p-2 text-center">
+          <Image src="/favicon.svg" alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg @max-[5rem]:size-8" />
+          {name ? <span className="line-clamp-2 font-serif text-base font-medium text-foreground @max-[7rem]:sr-only">{name}</span> : null}
         </div>
       )}
     </div>

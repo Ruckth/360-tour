@@ -132,6 +132,7 @@ export function RoomDetailClient({ property, renderer = "three" }: {
                   src={images[galleryIndex]}
                   fallbackImages={images}
                   alt={images[galleryIndex] ? `${property.name} photo ${galleryIndex + 1}` : property.name}
+                  name={property.name}
                   priority
                   occluded={galleryStart === "covered" && galleryIndex === 0}
                   sizes="(min-width: 1024px) 760px, 100vw"
