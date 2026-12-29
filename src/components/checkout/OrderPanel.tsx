@@ -37,6 +37,7 @@ import { loadAttempts, useConnected, usePaymentAttempt, usePayMode } from "./pay
 import { resumeMode } from "./pay-desk";
 import { shownRequest } from "./staff-approvals";
 import { headerDue } from "./order-due";
+import { useSellableLimits } from "./use-sellable-limits";
 import type { Run } from "./useOrderWrites";
 import { NOTHING_WAITING, type AddingRow, type TrackTap, type WaitingBill } from "./waiting-items";
 import { CheckoutPhoto } from "./CheckoutPhoto";
@@ -152,6 +153,7 @@ export function OrderPanel({
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, waitingBill.count);
   const sessionFor = useOrderSessions(view, branchId);
+  const mostOf = useSellableLimits(view);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
   // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
   // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
@@ -390,6 +392,7 @@ export function OrderPanel({
                     line={line}
                     waitingQty={waitingBill.steps.get(line._id)}
                     onTap={onTap}
+                    most={mostOf(line)}
                     canEditProductQuantity={Boolean(view?.order.stockBranchId && !recollection)}
                     catalog={catalog}
                     sellers={view?.sellers}
