@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import en from "../../messages/en.json" with { type: "json" };
 
 /*
  * Back closes the top panel and nothing else (panel-back-fixture.tsx): the real sheet, dialog, router and browser
@@ -12,11 +13,11 @@ test.use({ viewport: { width: 390, height: 844 } });
 /** History: Start, Hotel, then `path`. */
 async function open(page: Page, path = "/desk") {
   // The app's own addresses serve the fixture, so refresh and opening a link are the browser's own.
-  await page.route(/\/(start|hotel|desk|menu)(\?.*)?$/, async (route) => route.fulfill({ response: await route.fetch({ url: new URL(FIXTURE, route.request().url()).href }) }));
+  await page.route(/\/(start|hotel|desk|menu|experiences)(\?.*)?$/, async (route) => route.fulfill({ response: await route.fetch({ url: new URL(FIXTURE, route.request().url()).href }) }));
   await page.goto("/start");
   await expect(heading(page)).toHaveText("Start");
   for (const href of ["/hotel", path]) await page.evaluate((to) => (window as unknown as AppWindow).app.router.navigate({ href: to }), href);
-  await expect(heading(page)).toHaveText(path === "/menu" ? "Menu" : "Desk");
+  await expect(heading(page)).toHaveText(path === "/menu" ? "Menu" : path === "/experiences" ? en.Experiences.title : "Desk");
 }
 const heading = (page: Page) => page.locator("main h1");
 const panel = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
@@ -305,6 +306,17 @@ for (const browserKeys of [true, false]) {
       await back(page);
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await at(page, "/menu");
+      await noDeadStep(page);
+    });
+
+    test("the guest site's Experiences: Back closes the details popup", async ({ page }) => {
+      await open(page, "/experiences");
+      const row = page.getByRole("button", { name: en.Experiences.items.wellness.title });
+      await row.click();
+      await expect(panel(page, en.Experiences.items.wellness.title)).toBeVisible();
+      await back(page);
+      await expect(row).toBeInViewport();
+      await at(page, "/experiences");
       await noDeadStep(page);
     });
 

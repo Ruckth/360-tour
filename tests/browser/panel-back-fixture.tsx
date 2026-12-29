@@ -1,8 +1,9 @@
 // Back closes the top panel: the real sheet, dialog and confirm question on the real TanStack router, guarded
-// browser history and leave guard, under StrictMode. The pages are made up; the app's own need a backend.
+// browser history and leave guard, under StrictMode. The staff pages are made up; the app's own need a backend.
 import { StrictMode, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider, useRouterState } from "@tanstack/react-router";
+import { ExperiencesView } from "@/components/experiences/ExperiencesView";
 import { ConfirmProvider, useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -13,6 +14,7 @@ import type { Href } from "@/platform/href";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 // The real module, by path: "@/platform/navigation" is the fixtures' mock.
 import { createGuardedHistory, goBack, pageSettled, useNavigationBlocker, usePageSearchParams, useRouter } from "../../src/platform/navigation";
+import en from "../../messages/en.json";
 import "@/app.css";
 
 let dirty = false;
@@ -153,6 +155,8 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: "/hotel", component: Page }),
   createRoute({ getParentRoute: () => root, path: "/desk", component: Desk }),
   createRoute({ getParentRoute: () => root, path: "/menu", component: Menu }),
+  // The guest page itself: on a phone each experience opens its details in a popup.
+  createRoute({ getParentRoute: () => root, path: "/experiences", component: () => <main><ExperiencesView locale="en" publicMessages={en} /></main> }),
 ];
 
 // The app's paths, in this page's document: a spec serves this same document for them, so refresh works.
