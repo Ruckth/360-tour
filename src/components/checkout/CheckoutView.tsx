@@ -62,6 +62,9 @@ type CheckoutViewProps = {
    * the order links them. Switching orders drops it; staff can clear it.
    */
   pendingPayer?: { customerId: string; onClear: () => void };
+  /** Admin search's "Find receipt": Orders opens at the number field, then `onFindStarted` drops the link. */
+  findReceipt?: boolean;
+  onFindStarted?: () => void;
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
@@ -81,6 +84,8 @@ function CheckoutContent({
   preferredRetailBranchId,
   ordersFilterScope,
   pendingPayer,
+  findReceipt,
+  onFindStarted,
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string; gifts: string }; refusalCopy?: CommerceCopy }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
@@ -306,7 +311,7 @@ function CheckoutContent({
     <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">

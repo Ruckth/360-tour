@@ -20,6 +20,7 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phoneText";
 import { Failure } from "./customer-parts";
+import { useOpenNewFromLink } from "@/components/admin/use-open-from-link";
 import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type ChaseFilter, type DirectorySort, type ValueView } from "./customer-ui";
 import { allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
 import { CustomerSearch } from "./CustomerSearch";
@@ -160,6 +161,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const canSearch = !chase && !review && (!view || archived);
   const [query, setQuery] = useState(restored?.search ?? "");
   const [creating, setCreating] = useState<string | null>(null);
+  useOpenNewFromLink(addCustomer, () => setCreating(""));
   // Under two characters is no search, here as on the server.
   const typed = canSearch && query.trim().length >= 2 ? query.trim() : "";
   const debouncedSearch = useDebounced(typed);

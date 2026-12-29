@@ -30,6 +30,9 @@ function CheckoutPage() {
   const ordersFilterScope = sessionId && userId ? JSON.stringify([sessionId, userId, workingBranch?.id ?? null]) : undefined;
   const params = useSearchParams();
   const source = parseCheckoutSource(params);
+  // ?find=receipt (admin search) opens Orders at the number field, once.
+  const findReceipt = params.get("find") === "receipt";
+  const onFindStarted = useCallback(() => router.replace("/admin/checkout", { ignoreBlocker: true, onlyWhileOn: "/admin/checkout" }), [router]);
   const { openOrderFor } = useCheckoutActions();
   // The refused link's message, shown only while that link is the page's URL.
   const [openError, setOpenError] = useState<{ target: string; message: string } | null>(null);
@@ -87,6 +90,8 @@ function CheckoutPage() {
         } : display.error ? display.retry : undefined}
         notice={source.kind === "invalid" ? source.reason : linkFailed ? openError.message : (display.error ?? undefined)}
         customerDisplay={{ orderId: shownOrder }}
+        findReceipt={findReceipt}
+        onFindStarted={onFindStarted}
         // ?customer=: the new sale's payer, linked by its first item; nothing is written before that.
         pendingPayer={source.kind === "customer" ? { customerId: source.id, onClear: () => router.replace("/admin/checkout") } : undefined}
       />
