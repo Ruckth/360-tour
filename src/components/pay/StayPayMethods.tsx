@@ -145,11 +145,11 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, acce
           <HostedPayChoice key="promptpay" bookingId={bookingId} accessToken={accessToken} locale={locale} acceptedTerms={acceptedTerms}
             selected={rail === "promptpay"} onChoose={() => setRail("promptpay")} onTermsChanged={onTermsChanged} disabled={cardBusy || starting} />
         ) : item === "card" ? (
-          <Button key="card" type="button" variant={rail === "card" ? "default" : "outline"} className="h-auto justify-start py-3" disabled={cardBusy} onClick={() => { setRail("card"); onPayByCard(); }}>
+          <Button key="card" type="button" variant={rail === "card" ? "default" : "outline"} className="h-auto justify-start whitespace-normal py-3" disabled={cardBusy} onClick={() => { setRail("card"); onPayByCard(); }}>
             <CreditCard aria-hidden /><span className="text-left"><span className="block">{t("card")}</span><span className="block text-xs font-normal opacity-80">{t("cardHint")}</span></span>
           </Button>
         ) : (
-          <Button key="transfer" type="button" variant={rail === "transfer" ? "default" : "outline"} className="h-auto justify-start py-3" disabled={cardBusy || starting} onClick={chooseTransfer}>
+          <Button key="transfer" type="button" variant={rail === "transfer" ? "default" : "outline"} className="h-auto justify-start whitespace-normal py-3" disabled={cardBusy || starting} onClick={chooseTransfer}>
             <Landmark aria-hidden /><span className="text-left"><span className="block">{t("transfer")}</span><span className="block text-xs font-normal opacity-80">{t("transferHint")}</span></span>
           </Button>
         ))}

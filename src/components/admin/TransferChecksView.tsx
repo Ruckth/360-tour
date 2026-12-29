@@ -334,7 +334,7 @@ function RecentRow({ row, canRecord }: { row: Row; canRecord: boolean }) {
     <li className="space-y-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {row.state === "confirmed"
             ? <Badge variant="secondary">{row.credit && row.credit.amountMinor < row.amountMinor
               ? `Part paid ${baht(row.credit.amountMinor)}${row.owedMinor ? ` · ${baht(row.owedMinor)} left` : ""}`
