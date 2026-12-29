@@ -53,6 +53,8 @@ describe('chat search by phone number', { timeout: 30_000 }, () => {
     for (const query of ['4821', '0812344821', '081 234 4821', '081-234-4821', '+66 81 234 4821', '44821']) {
       expect(await ids(admin, query), query).toEqual([old]);
     }
+    // Part of a word is only looked for among the newest chats, and the search says so.
+    expect(await search(admin, 'ues')).toMatchObject({ sessions: [], older: true });
   });
 
   it('finds a chat saved before the change the old way, and at any age once filled', async () => {

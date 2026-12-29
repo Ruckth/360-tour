@@ -391,13 +391,15 @@ describe('booking search by part of a number', () => {
 	it('finds a stay by the last digits or local number behind 1,000 newer ones', { timeout: 30_000 }, async () => {
 		const { t, admin, propertyId } = await setup();
 		const old = await t.mutation(api.bookings.bookings.create, {
-			...guest, guestName: 'Old Guest', guestPhone: '+66 81 234 4821', propertySlug: 'villa', checkIn: '2030-01-03', checkOut: '2030-01-04'
+			...guest, guestName: 'Ronald Sample', guestPhone: '+66 81 234 4821', propertySlug: 'villa', checkIn: '2030-01-03', checkOut: '2030-01-04'
 		});
 		await insertMany(t, 1000, () => [propertyId, '2029-01-01', '2029-01-02', 'cancelled']);
 		await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {});
 		for (const query of ['4821', '44821', '2344821', '0812344821', '081 234 4821', '+66812344821', '66 81 234']) {
 			expect(await found(admin, query), query).toContain(old.bookingId);
 		}
+		// Its middle of a name is beyond the newest 1,000, and the search says so.
+		expect(await admin.query(api.bookings.admin.searchBookings, { query: 'onald' })).toEqual({ stays: [], more: false, older: true });
 	});
 
 	it('still finds stays saved before the change the old way, until they are filled', async () => {
@@ -411,8 +413,8 @@ describe('booking search by part of a number', () => {
 		await t.finishAllScheduledFunctions(vi.runAllTimers);
 		expect((await t.run((ctx) => ctx.db.get(id)))?.guestPhoneLast4).toBe('4821');
 		expect(await found(admin, '4821')).toEqual([id]);
-		// Filled stays are no longer read one by one: the middle of a name finds nothing, its start does.
-		expect(await found(admin, 'ues')).toEqual([]);
+		// Filled or not, any part of a name finds a recent stay.
+		expect(await found(admin, 'ues')).toEqual([id]);
 		expect(await found(admin, 'Old Gu')).toEqual([id]);
 		expect(await t.mutation(internal.bookings.maintenance.fillGuestPhoneEndings, {})).toMatchObject({ written: 0 });
 	});
@@ -424,10 +426,11 @@ describe('booking search by part of a number', () => {
 		expect(await found(admin, 'conf-2026-old')).toEqual([id]);
 	});
 
-	it('returns one row past what is shown when there are more, so the screen can say so', async () => {
+	it('shows twenty and says when there are more', async () => {
 		const { t, admin, propertyId } = await setup();
 		for (let index = 0; index < 25; index++) await book(t, propertyId, { guestPhone: '+66812344821', guestPhoneLast4: '4821' });
-		expect(await found(admin, '4821')).toHaveLength(21);
+		const result = await admin.query(api.bookings.admin.searchBookings, { query: '4821' });
+		expect([result.stays.length, result.more, result.older]).toEqual([20, true, false]);
 	});
 
 	it('keeps the last four of a new or corrected booking', async () => {

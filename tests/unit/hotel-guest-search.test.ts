@@ -3,11 +3,14 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const found = vi.hoisted(() => ({ count: 0 }));
+const found = vi.hoisted(() => ({ count: 0, older: false }));
 vi.mock("convex/react", () => ({
-  useQuery: (_ref: unknown, args: unknown) => args === "skip" ? undefined : Array.from({ length: found.count }, (_, i) => ({
-    _id: `stay${i}`, guestName: `Guest ${i}`, propertyId: "p1", checkIn: "2030-01-01", checkOut: "2030-01-03", status: "confirmed", paymentStatus: "paid",
-  })),
+  useQuery: (_ref: unknown, args: unknown) => args === "skip" ? undefined : {
+    more: found.count > 20, older: found.older,
+    stays: Array.from({ length: Math.min(found.count, 20) }, (_, i) => ({
+      _id: `stay${i}`, guestName: `Guest ${i}`, propertyId: "p1", checkIn: "2030-01-01", checkOut: "2030-01-03", status: "confirmed", paymentStatus: "paid",
+    })),
+  },
 }));
 vi.mock("@/components/reui/event-calendar/event-calendar", async (original) => ({
   ...await original<typeof import("@/components/reui/event-calendar/event-calendar")>(),
@@ -40,6 +43,10 @@ describe("Hotel booking search (A04: 118)", () => {
     await search("44821", 20);
     expect(host.querySelectorAll("li")).toHaveLength(20);
     expect(host.textContent).not.toContain("Showing the first");
+    found.older = true;
+    await search("344821", 0);
+    expect(host.textContent).toContain("No bookings found.");
+    expect(host.textContent).toContain("Older stays are found only by the start of a name or email, a code or a phone number.");
     await act(async () => root.unmount());
     host.remove();
   });
