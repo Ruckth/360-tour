@@ -1,3 +1,4 @@
+import { useStayDates, villaBookingPath } from "@/lib/booking/stay-dates";
 import { calculateStayRange } from "convex/shared/stayRange";
 import type { MouseEventHandler } from "react";
 
@@ -5,6 +6,7 @@ import Link from "@/platform/link";
 import { useHydrated } from "@tanstack/react-router";
 import { Check, Globe2, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
+import { BookFacts } from "@/components/booking/BookFacts";
 import { OtaRateComparison, useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
@@ -30,6 +32,7 @@ export function PriceComparison({
   const pricingT = useTranslations("Pricing");
   const propertyId = property.id;
   const comparison = useOtaComparison(propertyId);
+  const dates = useStayDates();
   // The same perk rules as everywhere (W11): late check-out and the all-in claim need the live facts.
   const facts = useGuestFacts();
   const benefits = getLocalizedDirectBenefits(usePublicMessages(), { checkOutLocal: facts?.policy.checkOutLocal, allInRates: facts?.allInRates });
@@ -91,7 +94,7 @@ export function PriceComparison({
       </div>
       <div className="mt-5 grid gap-2">
         <Link
-          href={localizeHref(`/booking?unit=${propertyId}`, locale)}
+          href={localizeHref(villaBookingPath(propertyId, dates), locale)}
           className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
         >
           {t("bookDirect")}
@@ -113,6 +116,7 @@ export function PriceComparison({
           </Button>
         ) : null}
       </div>
+      <BookFacts className="mt-2" />
     </aside>
   );
 }

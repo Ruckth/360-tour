@@ -103,18 +103,16 @@ it('keeps unsaved villa details and web address across tabs and clears them for 
   expect(field('#pr-slug').value).toBe('another-villa');
 });
 
-it.each([
-  ['#pr-name', 'Villa'],
-  ['#pr-slug', 'villa'],
-])('only shows Saved for the submitted value in %s', async (selector, initial) => {
+it.each(['#pr-name', '#pr-slug'])('only shows Saved for the submitted value in %s', async (selector) => {
   await render(createElement(AdminPropertyEditor, { propertyId: 'villa' }));
   const input = document.querySelector<HTMLInputElement>(selector)!;
   const form = input.form!;
   const status = () => form.querySelector('[role="status"]')?.textContent;
 
-  state.save.mockResolvedValueOnce(initial);
+  // Nothing changed, so nothing is sent: an old value can't be written back.
   await submit(form);
   expect(status()).toBe('Saved');
+  expect(state.save).not.toHaveBeenCalled();
   await setValue(input, 'first-draft');
   expect(status()).toBeUndefined();
 

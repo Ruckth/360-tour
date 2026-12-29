@@ -9,8 +9,13 @@ import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
 import { aiOverview } from './aiProviders';
 import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { scheduleContactPagesInvalidation } from '../catalog/model';
+import { realPictures } from '../shared/pictures';
 
 const text = v.optional(v.string());
+
+/** What every guest page's first view shows from these settings; its cached copies are cleared when this changes. */
+const publicContacts = (s: EffectiveSettings) => JSON.stringify([s.businessName, s.contactEmail, s.contactPhone, s.whatsapp, s.lineId, s.lineUrl, s.address, s.mapsUrl, guestPolicyFrom(s).cancellationText]);
 
 export const get = adminQuery({
 	args: {},
@@ -56,6 +61,7 @@ export const publicProfile = publicQuery({
 			lineId: s.lineId,
 			lineUrl: s.lineUrl,
 			address: s.address,
+			mapsUrl: s.mapsUrl,
 			currency: s.currency,
 			timezone: s.timezone,
 			checkInTime: s.checkInTime,
@@ -86,6 +92,7 @@ export const update = staffMutation({
 				lineId: text,
 				lineUrl: text,
 				address: text,
+				mapsUrl: text,
 				currency: text,
 				timezone: text,
 				checkInTime: text,
@@ -128,7 +135,9 @@ export const update = staffMutation({
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
 		await bumpPolicyRevision(ctx, before);
-		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: admin.email, kind: 'updated', before: settingsSnapshot(before), after: settingsSnapshot(await getEffectiveSettings(ctx)),
+		const after = await getEffectiveSettings(ctx);
+		if (publicContacts(before) !== publicContacts(after)) await scheduleContactPagesInvalidation(ctx);
+		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: admin.email, kind: 'updated', before: settingsSnapshot(before), after: settingsSnapshot(after),
 		 ...(ai?.extraInstructions !== undefined && ai.extraInstructions !== before.ai.extraInstructions ? { reason: 'AI instructions changed; instruction text is excluded from history.' } : {}) });
 		return null;
 	}
@@ -155,6 +164,8 @@ export const restore = staffMutation({
 		const source = saved as Record<string, unknown>;
 		const business: Record<string, string> = {};
 		for (const field of BUSINESS_FIELDS) {
+			// Snapshots from before the map link keep the current one.
+			if (field === 'mapsUrl' && source[field] === undefined) continue;
 			if (typeof source[field] !== 'string') refuse('refused', 'Incomplete settings snapshot');
 			business[field] = source[field];
 		}
@@ -227,6 +238,7 @@ export const restore = staffMutation({
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
 		await bumpPolicyRevision(ctx, current);
+		if (publicContacts(current) !== publicContacts(await getEffectiveSettings(ctx))) await scheduleContactPagesInvalidation(ctx);
 		await appendRecordHistory(ctx, {
 			entityType: 'settings',
 			entityId: 'default',
@@ -382,15 +394,19 @@ export const setupChecklist = adminQuery({
 			channelsReplied[channel] = await replied(channel);
 		}
 		const { guest, planning } = aiOverview();
+		const row = await getSiteSettingsRow(ctx);
 		return {
 			/** Why the AI cannot answer guests, or their planning questions; null when it can. */
 			aiProblem: guest.problem ?? planning?.problem ?? null,
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),
-			villaReady: active.some((p) => p.images.length > 0 && p.pricePerNight > 0),
+			villaReady: active.some((p) => realPictures(p.images).length > 0 && p.pricePerNight > 0),
 			icalSynced: sources.some((s) => s.lastSyncedAt !== undefined && !s.lastSyncError),
-			profileSaved: (await getSiteSettingsRow(ctx)) !== null,
+			profileSaved: row !== null,
+			ownCancellationPolicy: hasOwnCancellationPolicy(mergeSiteSettings(row).cancellationPolicy),
+			reviewsLink: Boolean(row?.googleReviews?.readUrl),
+			mapsLink: Boolean(row?.mapsUrl),
 			channelsReplied,
       channelConfig: Object.fromEntries((['line','facebook','instagram','whatsapp'] as const).map(channel => {
         const prefix = channel.toUpperCase();

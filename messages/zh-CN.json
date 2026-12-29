@@ -18,7 +18,9 @@
     "book": "预订",
     "language": "语言",
     "services": "服务",
-    "account": "我的账户"
+    "account": "我的账户",
+    "copyAddress": "复制地址",
+    "addressCopied": "地址已复制"
   },
   "Home": {
     "welcome": "欢迎",
@@ -28,15 +30,15 @@
     "villasIntro": "三种独特体验，每一处都配有沉浸式 360° 虚拟导览。",
     "experience": "体验",
     "amenitiesTitle": "度假村设施",
-    "amenitiesIntro": "每间别墅都包含难忘假期所需的一切。",
+    "amenityFrom": "{price} 起",
+    "amenityPickup": "住 {nights} 晚及以上，免费接机",
     "location": "位置",
     "locationCopy": "{resortName} 坐落在俯瞰泰国湾的山坡上，距离纯净海滩、世界级潜水点和热闹本地市场仅数分钟路程。进入我们的院落后，喧嚣便自然退去。",
     "beginStay": "开启您的入住",
     "readyTitle": "准备体验 {resortName} 吗？",
     "contactUs": "联系我们",
     "viewVillas": "查看别墅",
-    "openInMaps": "在 Google 地图中打开",
-    "showInteractiveMap": "显示交互式地图"
+    "openInMaps": "在 Google 地图中打开"
   },
   "Experiences": {
     "eyebrow": "体验",
@@ -138,7 +140,8 @@
     "loadErrorDetail": "目前无法加载此别墅，请重试。",
     "tryAgain": "重试",
     "pageUnavailableTitle": "页面暂时不可用",
-    "pageUnavailableDetail": "请重试。"
+    "pageUnavailableDetail": "请重试。",
+    "pageTitle": "{name} — 苏梅岛别墅"
   },
   "Booking": {
     "confirmAndPay": "确认并付款",
@@ -462,7 +465,6 @@
     "tagline": "海洋与宁静相遇之处",
     "description": "Auralis Cove Retreat 是 Koh Samui 山坡上的精品豪华别墅系列，拥有泰国湾全景、私人泳池，以及让假期成为回忆的从容服务。",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Koh Samui, Thailand 航拍景观",
     "amenities": {
       "infinityPool": "无边泳池",
       "spaWellness": "水疗与康养",
@@ -684,6 +686,12 @@
       "none": "您预订时未设定取消条款。付款前请咨询我们的团队。",
       "unavailable": "此预订保存的取消条款无法在此显示。请咨询我们的团队。",
       "noPolicySet": "此预订未设定取消政策。"
+    },
+    "payBy": "支持{methods}支付",
+    "payWith": {
+      "card": "银行卡",
+      "promptpay": "泰国二维码（PromptPay）",
+      "transfer": "银行转账"
     }
   },
   "ServiceCatalog": {
@@ -1615,7 +1623,13 @@
     "paperAsk": "如需正确的单据，请联系前台。",
     "paperShow": "查看明细",
     "paperHidden": "点按之前不会显示具体项目。",
-    "paperKeep": "此链接有效期为一年。如需保存更久，请存为 PDF。"
+    "paperKeep": "此链接有效期为一年。如需保存更久，请存为 PDF。",
+    "helpTitle": "需要帮助？",
+    "chat": "在线咨询",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "电子邮件",
+    "call": "致电 {phone}"
   },
   "Invite": {
     "title": "邀请好友",

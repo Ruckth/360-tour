@@ -24,6 +24,7 @@ import {
   validateRoomSearch,
   type StartRoomServerResult,
 } from "../guest/room-route";
+import { resortFactsFrom } from "../guest/guest-route";
 
 export const loadStartRoomServerFn = createServerFn({ method: "GET" })
   .validator(validateRoomInput)
@@ -97,7 +98,7 @@ export const Route = createFileRoute("/{-$locale}/rooms/$id")({
     return result.data;
   },
   // A missing villa keeps the root's localized title and is never indexed.
-  head: ({ loaderData, match }) => (isRouteNotFound(match) ? { meta: [NOINDEX_META] } : buildRoomHead(loaderData, match?.search)),
+  head: ({ loaderData, match, matches }) => (isRouteNotFound(match) ? { meta: [NOINDEX_META] } : buildRoomHead(loaderData, match?.search, resortFactsFrom(matches))),
   headers: ({ loaderData }) => buildRoomHeaders(loaderData),
   component: StartRoomRouteComponent,
   notFoundComponent: StartRoomRouteNotFound,

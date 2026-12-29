@@ -47,6 +47,12 @@
       "tr": "Muscolo del tronco",
       "rl": "Muscolo della gamba destra",
       "ll": "Muscolo della gamba sinistra"
-    }
+    },
+    "helpTitle": "Hai bisogno di aiuto?",
+    "chat": "Chatta con noi",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Email",
+    "call": "Chiama {phone}"
   }
 }

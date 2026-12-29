@@ -47,6 +47,12 @@
       "tr": "躯干肌肉",
       "rl": "右腿肌肉",
       "ll": "左腿肌肉"
-    }
+    },
+    "helpTitle": "需要帮助？",
+    "chat": "在线咨询",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "电子邮件",
+    "call": "致电 {phone}"
   }
 }

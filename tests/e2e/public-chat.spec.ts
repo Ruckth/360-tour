@@ -166,7 +166,8 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
 
   // A tapped question is answered from current records, without the AI.
   await expect(messages.getByText("We are at:")).toBeVisible();
-  await expect(messages.getByRole("link", { name: "google.com/maps" })).toBeVisible();
+  // No Google Maps link is saved here, and a search by the address is never offered instead.
+  await expect(messages.getByRole("link", { name: /maps/i })).toHaveCount(0);
   await page.getByRole("button", { name: /Restart chat/i }).click();
   // G22: a non-empty conversation asks before it is discarded.
   await page.getByRole("button", { name: "Start a new chat", exact: true }).click();

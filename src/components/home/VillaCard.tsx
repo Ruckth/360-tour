@@ -10,7 +10,8 @@ import { useTourOpener } from "@/lib/interaction/use-modal-focus";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { resort } from "@/lib/data/resort-config";
+import { nightsBetweenIso } from "@/lib/booking/dates";
+import { useStayDates, villaBookingPath } from "@/lib/booking/stay-dates";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import { type PublicVilla } from "@/lib/villas";
 import { formatMoney, formatMoneyRange } from "@/shared/format";
@@ -38,9 +39,12 @@ function shouldRenderGalleryImage(imageIndex: number, activeIndex: number, total
 export function VillaCard({
   property,
   storyTagline,
+  booked = false,
 }: {
   property: PublicVilla;
   storyTagline?: string;
+  /** Taken on at least one of the guest's chosen nights. */
+  booked?: boolean;
 }) {
   const hydrated = useHydrated();
   const t = useTranslations("Villa");
@@ -53,19 +57,24 @@ export function VillaCard({
   const [showTour, setShowTour] = useState(false);
   const rememberTourOpener = useTourOpener(showTour);
   const { begin, cancel, finish } = useTourOpenTiming(false);
-  const images = property.images.length ? property.images : [resort.heroImage];
+  // No photo shows the plain placeholder, never a stock picture of somewhere else.
+  const images = property.images.length ? property.images : [""];
   const hasMultiple = images.length > 1;
-  const range = property.rangedPrice && calculateStayRange(property.rangedPrice, property, 1);
+  const bookingT = useTranslations("Booking");
+  const dates = useStayDates();
+  // With both dates picked the card shows the whole stay; otherwise one night.
+  const nights = dates.checkOut ? nightsBetweenIso(dates.checkIn, dates.checkOut) : 0;
+  const range = property.rangedPrice && calculateStayRange(property.rangedPrice, property, nights || 1);
   const directQuote = calculateDirectQuote(
     {
       pricePerNight: property.pricePerNight,
       directDiscountPercent: property.directDiscountPercent,
       currency: property.currency,
     },
-    1,
+    nights || 1,
   );
   const hasDirectDiscount =
-    !range && property.directDiscountPercent > 0 && directQuote.directTotal < property.pricePerNight;
+    !range && property.directDiscountPercent > 0 && directQuote.directTotal < directQuote.subtotal;
 
   function goTo(next: number) {
     setIndex(clampIndex(next, images.length));
@@ -96,7 +105,8 @@ export function VillaCard({
                 <PropertyImage
                   src={src}
                   fallbackImages={images}
-                  alt={`${property.name} photo ${imageIndex + 1}`}
+                  alt={src ? `${property.name} photo ${imageIndex + 1}` : property.name}
+                  name={property.name}
                   imgClassName="transition-transform duration-700 group-hover:scale-105"
                   sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw"
                 />
@@ -109,10 +119,11 @@ export function VillaCard({
           data-testid="villa-card-rate"
           className="absolute inset-x-3 bottom-3 ml-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5 rounded-lg bg-navy/90 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm md:text-sm"
         >
+          {booked ? <span>{bookingT("legendBooked")}</span> : <>
           {hasDirectDiscount ? (
             <span className="flex flex-wrap gap-x-1 text-[10px] font-normal text-white/75 md:text-xs">
               <span>{pricingT("standardRate")}</span>
-              <s>{formatMoney(property.pricePerNight, property.currency, { locale })}</s>
+              <s>{formatMoney(directQuote.subtotal, property.currency, { locale })}</s>
             </span>
           ) : null}
           <span className="flex flex-wrap items-baseline gap-x-1">
@@ -120,8 +131,9 @@ export function VillaCard({
               <span className="text-[10px] font-medium text-gold-light">{t("directRate")}</span>
             ) : null}
             {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, property.currency, { locale }) : formatMoney(directQuote.directTotal, property.currency, { locale })}
-            <span className="text-[10px] font-normal text-white/75 md:text-xs">{t("perNight")}</span>
+            <span className="text-[10px] font-normal text-white/75 md:text-xs">{nights ? pricingT("forNights", { count: nights }) : t("perNight")}</span>
           </span>
+          </>}
         </div>
 
         {hasMultiple ? (
@@ -198,7 +210,7 @@ export function VillaCard({
 
         <div className="mt-5 flex flex-wrap gap-2">
           <ButtonLink
-            href={localizeHref(`/booking?unit=${encodeURIComponent(property.id)}`, locale)}
+            href={localizeHref(villaBookingPath(property.id, dates), locale)}
             className="min-h-11 flex-1"
           >
             {t("bookDirect")}

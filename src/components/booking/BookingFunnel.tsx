@@ -65,6 +65,7 @@ import {
   couponUnavailableError,
 } from "@/lib/booking/coupon";
 import { useStayBlockedDates, useVillaBlockedMonths } from "@/lib/booking/use-blocked-dates";
+import { readStayDates, saveStayDates } from "@/lib/booking/stay-dates";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import {
   localizePropertyLike,
@@ -173,7 +174,7 @@ function LiveBookingFunnel({
   initialGuests = "",
   initialAdults = "",
   initialChildren = "",
-  initialProperty = "garden-suite",
+  initialProperty = "",
   initialCoupon = "",
   rows,
   bookingRules,
@@ -203,14 +204,17 @@ function LiveBookingFunnel({
   const [{ stay: keptStay, contact: keptContact }] = useState(() => readDraft(visit));
   // Typed next to an account: it waits for that account (useAccountDetails).
   const keptGuest = keptContact?.account ? undefined : keptContact?.guest;
-  const linkCheckIn = keptStay?.checkIn ?? initialCheckIn;
   const todayIso = todayIsoResort();
   const maxCheckIn = addDaysIso(todayIso, bookingRules.maxAdvanceDays);
-  const validArrival = isCalendarDate(linkCheckIn) && linkCheckIn >= todayIso && linkCheckIn <= maxCheckIn;
-  const startingCheckIn = validArrival ? linkCheckIn : "";
+  // A link without dates (the header's Book button) takes the ones picked earlier on this tab. This
+  // component only mounts in the browser.
+  const [picked] = useState(() => (keptStay || initialCheckIn || initialCheckOut ? null : readStayDates()));
+  const arrival = keptStay ? keptStay.checkIn : initialCheckIn || picked?.checkIn || "";
+  const validArrival = isCalendarDate(arrival) && arrival >= todayIso && arrival <= maxCheckIn;
+  const startingCheckIn = validArrival ? arrival : "";
   const parsedInitialNights = Number(initialNights);
   const checkoutFromLink = keptStay ? keptStay.checkOut :
-    initialCheckOut ||
+    initialCheckOut || picked?.checkOut ||
     (Number.isInteger(parsedInitialNights) && parsedInitialNights >= bookingRules.minNights && parsedInitialNights <= MAX_STAY_NIGHTS
       ? addDaysIso(startingCheckIn, parsedInitialNights)
       : "");
@@ -229,7 +233,10 @@ function LiveBookingFunnel({
   const [datePickerMounted, setDatePickerMounted] = useState(false);
   const handleDatePickerReady = useCallback(() => setDatePickerMounted(true), []);
   const propertyList = useMemo(() => rows.map(row => localizePropertyLike({ ...row, id: row.slug, source: "live" as const }, messages, locale)), [rows, messages, locale]);
-  const [selectedId, setSelectedId] = useState(() => keptStay?.property ?? (rows.some(row => row.slug === initialProperty) ? initialProperty : rows[0].slug));
+  const namedVilla = rows.some(row => row.slug === initialProperty);
+  const [selectedId, setSelectedId] = useState(() => keptStay?.property ?? (namedVilla ? initialProperty : rows[0].slug));
+  // With no villa in the link or from before a refresh, and none tapped yet, a taken first villa gives way to a free one, once.
+  const [maySuggest, setMaySuggest] = useState(!namedVilla && !keptStay);
   const selectionPending = useRef(false);
   useEffect(() => {
     if (!selectionPending.current) return;
@@ -386,6 +393,13 @@ function LiveBookingFunnel({
     return ids;
   }, [stayBlockedByProperty, checkIn, checkOut, propertyList]);
 
+  if (maySuggest && step === "select" && stayBlockedByProperty) {
+    setMaySuggest(false);
+    const free = propertyList.filter((item) => availablePropertyIds.has(item.slug));
+    const suggestion = free.find((item) => item.maxGuests >= guests);
+    if (!availablePropertyIds.has(selectedId) && suggestion) setSelectedId(suggestion.slug);
+  }
+
   function isStayDateDisabled(date: Date) {
     const iso = dateToIso(date);
     return iso < todayIso || unknownMonths.has(monthOf(iso)) || isDateInIsoList(date, blockedDateSet);
@@ -398,6 +412,7 @@ function LiveBookingFunnel({
       return;
     }
     // The price warning ends only with a real change to the stay.
+    setMaySuggest(false);
     if (item.slug !== selectedId) setPriceRaise(null);
     if (item.slug !== selectedId) selectionPending.current = true;
     setSelectedId(item.slug);
@@ -413,6 +428,7 @@ function LiveBookingFunnel({
     setError("");
     setCheckIn(nextRange.checkIn);
     setCheckOut(nextRange.checkOut);
+    saveStayDates(nextRange);
     setDateWarning("");
   }
 

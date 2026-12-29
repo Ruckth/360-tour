@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { resort } from "@/lib/data/resort-config";
+import { useResortContact } from "@/components/global/ResortContact";
 import { useAuth, useClerk } from "@clerk/tanstack-react-start";
 import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
@@ -34,6 +35,7 @@ function GateInner({ children }: { children: (account: Extract<GuestAccount, { s
 
 function Unlinked({ account }: { account: UnlinkedAccount }) {
   const t = useTranslations("Account");
+  const { email: contactEmail } = useResortContact();
   const locale = useLocale();
   const claim = useMutation(api.pos.guestAccount.claim);
   const [pending, setPending] = useState(false);
@@ -74,7 +76,7 @@ function Unlinked({ account }: { account: UnlinkedAccount }) {
           <Button asChild className="min-h-11"><Link href={localizeHref("/booking", locale)}>{t("bookFirstStay")}</Link></Button>
         ) : null}
         {shown.reason === "email_unverified" ? <ManageSignIn /> : (
-          <Button asChild variant="outline" className="min-h-11"><a href={`mailto:${resort.contactEmail}`}>{t("contactResort")}</a></Button>
+          <Button asChild variant="outline" className="min-h-11"><a href={`mailto:${contactEmail}`}>{t("contactResort")}</a></Button>
         )}
       </div>
     </div>

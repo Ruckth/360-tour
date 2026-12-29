@@ -16,6 +16,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { errorCode } from "@/lib/account/account-format";
 import { formatDate } from "@/shared/format";
 import { resort } from "@/lib/data/resort-config";
+import { useResortContact } from "@/components/global/ResortContact";
 import { useLocale, useTranslations } from "use-intl";
 import { fieldClass, LoadingBlock, Notice, SectionTitle } from "./AccountParts";
 
@@ -189,6 +190,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
 /** A complete download of the account's own data, and a deletion request the resort answers. */
 export function YourDataSection() {
   const t = useTranslations("AccountSelfService");
+  const { email: contactEmail } = useResortContact();
   return (
     <section aria-labelledby="st-data" className="grid max-w-xl content-start gap-4">
       <SectionTitle id="st-data">{t("data.title")}</SectionTitle>
@@ -196,7 +198,7 @@ export function YourDataSection() {
       <DeletionRequest />
       <p className="text-sm text-foreground">
         {t("data.questions")}{" "}
-        <a className="font-semibold text-primary hover:underline" href={`mailto:${resort.contactEmail}`}>{resort.contactEmail}</a>
+        <a className="font-semibold text-primary hover:underline" href={`mailto:${contactEmail}`}>{contactEmail}</a>
       </p>
     </section>
   );

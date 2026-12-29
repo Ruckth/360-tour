@@ -18,7 +18,9 @@
     "book": "Reservar",
     "language": "Idioma",
     "services": "Servicios",
-    "account": "Mi cuenta"
+    "account": "Mi cuenta",
+    "copyAddress": "Copiar dirección",
+    "addressCopied": "Dirección copiada"
   },
   "Home": {
     "welcome": "Bienvenido",
@@ -28,15 +30,15 @@
     "villasIntro": "Tres experiencias distintas, cada una con recorridos virtuales inmersivos de 360°.",
     "experience": "Experiencia",
     "amenitiesTitle": "Servicios del resort",
-    "amenitiesIntro": "Todo lo necesario para una estancia inolvidable, incluido en cada villa.",
+    "amenityFrom": "desde {price}",
+    "amenityPickup": "Recogida al llegar gratis desde {nights} noches",
     "location": "Ubicación",
     "locationCopy": "Situado en la ladera con vistas al golfo de Tailandia, {resortName} está a minutos de playas vírgenes, buceo de clase mundial y mercados locales vibrantes. Al entrar por nuestras puertas, el mundo queda atrás.",
     "beginStay": "Comience su estancia",
     "readyTitle": "¿Listo para vivir {resortName}?",
     "contactUs": "Contáctenos",
     "viewVillas": "Ver villas",
-    "openInMaps": "Abrir en Google Maps",
-    "showInteractiveMap": "Mostrar mapa interactivo"
+    "openInMaps": "Abrir en Google Maps"
   },
   "Experiences": {
     "eyebrow": "Experiencias",
@@ -138,7 +140,8 @@
     "loadErrorDetail": "No pudimos cargar esta villa en este momento. Inténtalo de nuevo.",
     "tryAgain": "Intentar de nuevo",
     "pageUnavailableTitle": "Página no disponible temporalmente",
-    "pageUnavailableDetail": "Inténtalo de nuevo."
+    "pageUnavailableDetail": "Inténtalo de nuevo.",
+    "pageTitle": "{name} — villa en Koh Samui"
   },
   "Booking": {
     "confirmAndPay": "Confirmar y pagar",
@@ -462,7 +465,6 @@
     "tagline": "Donde el océano encuentra la serenidad",
     "description": "Una colección boutique de villas de lujo en la ladera de Koh Samui, con vistas panorámicas al golfo de Tailandia, piscinas privadas y un servicio pausado que convierte la estancia en recuerdo.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Vue aérienne de Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Piscina infinita",
       "spaWellness": "Spa y bienestar",
@@ -684,6 +686,12 @@
       "none": "No había condiciones de cancelación cuando reservaste. Consulta a nuestro equipo antes de pagar.",
       "unavailable": "Las condiciones de cancelación guardadas con esta reserva no se pueden mostrar aquí. Consulta a nuestro equipo.",
       "noPolicySet": "No se estableció ninguna política de cancelación para esta reserva."
+    },
+    "payBy": "Paga con {methods}",
+    "payWith": {
+      "card": "tarjeta",
+      "promptpay": "QR tailandés (PromptPay)",
+      "transfer": "transferencia bancaria"
     }
   },
   "ServiceCatalog": {
@@ -1615,7 +1623,13 @@
     "paperAsk": "Si necesitas el correcto, pídelo en recepción.",
     "paperShow": "Ver los detalles",
     "paperHidden": "El contenido queda oculto hasta que toques.",
-    "paperKeep": "Este enlace funciona durante un año. Guarda un PDF para conservar el documento más tiempo."
+    "paperKeep": "Este enlace funciona durante un año. Guarda un PDF para conservar el documento más tiempo.",
+    "helpTitle": "¿Necesitas ayuda?",
+    "chat": "Chatear con nosotros",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Correo",
+    "call": "Llamar a {phone}"
   },
   "Invite": {
     "title": "Invitar a amigos",

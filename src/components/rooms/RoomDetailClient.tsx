@@ -59,7 +59,8 @@ export function RoomDetailClient({ property, renderer = "three" }: {
   const setChatContext = chatContext?.setContext;
   const clearChatContext = chatContext?.clearContext;
   const resort = getLocalizedResort(usePublicMessages());
-  const images = property.images.length ? property.images : [resort.heroImage];
+  // No photo shows the plain placeholder, never a stock picture of somewhere else.
+  const images = property.images.length ? property.images : [""];
 
   useEffect(() => { if (!showTour) cancel(); }, [cancel, showTour]);
 
@@ -130,7 +131,8 @@ export function RoomDetailClient({ property, renderer = "three" }: {
                 <PropertyImage
                   src={images[galleryIndex]}
                   fallbackImages={images}
-                  alt={`${property.name} photo ${galleryIndex + 1}`}
+                  alt={images[galleryIndex] ? `${property.name} photo ${galleryIndex + 1}` : property.name}
+                  name={property.name}
                   priority
                   occluded={galleryStart === "covered" && galleryIndex === 0}
                   sizes="(min-width: 1024px) 760px, 100vw"

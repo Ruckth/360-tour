@@ -180,6 +180,7 @@ describe("HotspotEditorDialog keyboard selection/repositioning and loading/error
     expect(state.setHotspots).toHaveBeenCalledWith({
       roomId: living._id,
       hotspots: [expect.objectContaining({ id: "h1", position: anglesToHotspotPosition(45, 10) })],
+      expected: living.hotspots,
     });
   });
 
@@ -265,6 +266,7 @@ describe("HotspotEditorDialog keyboard selection/repositioning and loading/error
           position: anglesToHotspotPosition(10, 85),
         }),
       ],
+      expected: living.hotspots,
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });

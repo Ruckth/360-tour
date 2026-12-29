@@ -73,11 +73,66 @@ describe('villa create, slug and delete', () => {
 		expect((await t.run((ctx) => ctx.db.get(propertyId)))?.slug).toBe('first-villa');
 	});
 
+	it('publishes only a villa with a price and a photo, whichever way it is published', async () => {
+		const { t, admin } = await setup();
+		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
+		const publish = () => admin.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'active' });
+		await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 500000 });
+		await expect(publish()).rejects.toThrow('photo');
+		await expect(admin.mutation(api.catalog.properties.update, { propertyId, status: 'active' })).rejects.toThrow('photo');
+		expect((await t.run((ctx) => ctx.db.get(propertyId)))?.status).toBe('draft');
+		await admin.mutation(api.catalog.properties.update, { propertyId, images: ['/villa.webp'] });
+		await publish();
+		expect((await t.run((ctx) => ctx.db.get(propertyId)))?.status).toBe('active');
+	});
+
+	it('leaves a villa that is already live alone when it has no photo', async () => {
+		const { t, admin } = await setup();
+		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
+		await t.run((ctx) => ctx.db.patch(propertyId, { status: 'active', pricePerNight: 500000 }));
+		await admin.mutation(api.catalog.properties.update, { propertyId, tagline: 'By the sea', status: 'active' });
+		await admin.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'active' });
+		expect((await t.run((ctx) => ctx.db.get(propertyId)))?.status).toBe('active');
+	});
+
+	it('saves one language at a time and refuses to overwrite a colleague', async () => {
+		const { t, admin } = await setup();
+		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
+		const blank = { tagline: '', description: '', amenities: [] as string[] };
+		const save = (locale: 'th' | 'ja', tagline: string, expected = blank) =>
+			admin.mutation(api.catalog.adminProperties.setTranslation, { propertyId, locale, ...blank, tagline, expected });
+		await save('th', 'ริมทะเล');
+		await save('ja', '海辺');
+		await expect(save('th', 'อื่น')).rejects.toThrow('STALE_ADJUSTMENT_REVISION');
+		expect((await t.run((ctx) => ctx.db.get(propertyId)))?.translations).toEqual([
+			{ locale: 'th', tagline: 'ริมทะเล' }, { locale: 'ja', tagline: '海辺' },
+		]);
+		await save('th', '', { ...blank, tagline: 'ริมทะเล' });
+		expect((await t.run((ctx) => ctx.db.get(propertyId)))?.translations).toEqual([{ locale: 'ja', tagline: '海辺' }]);
+	});
+
+	it('refuses to replace hotspots that changed since the editor opened', async () => {
+		const { t, admin } = await setup();
+		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
+		await admin.mutation(api.catalog.adminProperties.createRoom, { propertyId, name: 'Living', imagePath: '/living.webp' });
+		await admin.mutation(api.catalog.adminProperties.createRoom, { propertyId, name: 'Pool', imagePath: '/pool.webp' });
+		const living = () => t.run(async (ctx) => (await ctx.db.query('tourScenes').collect()).find((room) => room.slug === 'living')!);
+		const roomId = (await living())._id;
+		const arrow = (label: string) => ({ label, targetRoomSlug: 'pool', position: [0, 0, -4] });
+		await admin.mutation(api.catalog.adminProperties.setHotspots, { roomId, hotspots: [arrow('Theirs')], expected: [] });
+		await expect(admin.mutation(api.catalog.adminProperties.setHotspots, { roomId, hotspots: [arrow('Mine')], expected: [] }))
+			.rejects.toThrow('STALE_ADJUSTMENT_REVISION');
+		const stored = (await living()).hotspots;
+		expect(stored.map((hotspot) => hotspot.label)).toEqual(['Theirs']);
+		await admin.mutation(api.catalog.adminProperties.setHotspots, { roomId, hotspots: [arrow('Mine')], expected: stored });
+		expect((await living()).hotspots.map((hotspot) => hotspot.label)).toEqual(['Mine']);
+	});
+
 	it('publishes only priced villas and archives or restores them', async () => {
 		const { t, admin } = await setup();
 		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
 		await expect(admin.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'active' })).rejects.toThrow('price');
-		await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 500000 });
+		await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 500000, images: ['/villa.webp'] });
 		await admin.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'active' });
 		expect(await t.query(api.catalog.properties.list, {})).toHaveLength(1);
 		await admin.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'archived' });
@@ -90,7 +145,7 @@ describe('villa create, slug and delete', () => {
 		await admin.mutation(api.catalog.adminProperties.createRoom, { propertyId, name: 'Living', imagePath: '/living.webp' });
 		await admin.mutation(api.catalog.properties.upsertOtaRate, { propertyId, platform: 'agoda', nightlyRate: 900000 });
 
-		await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 10000 });
+		await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 10000, images: ['/villa.webp'] });
 		await admin.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'active' });
 		await expect(admin.mutation(api.catalog.adminProperties.deleteDraft, { propertyId })).rejects.toThrow('Only draft');
 		await admin.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'draft' });

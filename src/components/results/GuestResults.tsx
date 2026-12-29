@@ -5,6 +5,7 @@ import { FileDown, Link2Off } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { decimalsOf, exactDifference } from "convex/shared/healthResults";
 import { createTranslator } from "use-intl";
+import { ResortHelpLinks } from "@/components/global/ResortHelpLinks";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Locale } from "@/i18n/routing";
@@ -45,11 +46,17 @@ export function GuestResults({ token, locale, messages }: { token: string; local
       {view === undefined ? (
         <div role="status" className="grid gap-3"><span className="sr-only">{t("loading")}</span><Skeleton className="h-8 w-2/3" /><Skeleton className="h-40 w-full" /></div>
       ) : view.state === "unavailable" || state === "unavailable" ? (
+        <>
         <section className="rounded-2xl border border-border bg-card p-6 text-center">
           <Link2Off aria-hidden className="mx-auto size-7 text-gold" />
           <h1 className="mt-4 font-serif text-2xl font-semibold">{t("unavailableTitle")}</h1>
           <p className="mt-3 text-sm text-muted-foreground">{t("unavailableCopy")}</p>
         </section>
+        <ResortHelpLinks
+          testId="results-help-links"
+          words={(phone) => ({ title: t("helpTitle"), chat: t("chat"), whatsapp: t("whatsapp"), line: t("line"), email: t("email"), call: t("call", { phone }) })}
+        />
+        </>
       ) : (
         <>
           <style>{PRINT_CSS}</style>

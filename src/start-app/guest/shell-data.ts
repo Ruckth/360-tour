@@ -1,4 +1,5 @@
 import { isLocale, type Locale } from "@/i18n/routing";
+import type { ContactFacts } from "@/lib/server/contact-facts";
 import { bypassesI18n } from "@/lib/i18n-exempt";
 import {
   isSecretMessageScope,
@@ -7,6 +8,7 @@ import {
 } from "@/lib/i18n/route-messages";
 import { secretRouteTemplate } from "./secret-route";
 import { pathLocale } from "../request-locale";
+import { SHARED_ANSWER_HEADER, SHARED_HELD_HEADER } from "../shared-pages";
 
 export type ShellRequest = {
   locale: Locale;
@@ -22,6 +24,8 @@ export type ShellLoaderData = {
   messages: ShellMessages;
   resort: string;
   site: string;
+  /** Settings' contact details for the first HTML; absent when they couldn't be read in time. */
+  contact?: ContactFacts | null;
 };
 
 const SECRET_ROUTE_SCOPES: Readonly<Record<string, SecretMessageScope>> = {
@@ -114,4 +118,13 @@ export function loadShellData(data: ShellRequest, deps: ShellLoaderDeps): ShellL
     resort: deps.getResortName(resolvedLocale),
     site: deps.siteUrl(),
   };
+}
+
+/**
+ * A page built without the contacts Settings has now is never shared, whatever its own loader says. With
+ * them, the shell's own data call may be; a document is marked by its page, and a sign-in page never.
+ */
+export function markShellAnswer({ auth }: Pick<ShellRequest, "auth">, current: boolean, rpc: boolean, setResponseHeader: (name: string, value: string) => void) {
+  if (!current) setResponseHeader(SHARED_HELD_HEADER, "contacts");
+  else if (!auth && rpc) setResponseHeader(SHARED_ANSWER_HEADER, "settings");
 }

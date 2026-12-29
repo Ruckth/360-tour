@@ -4,8 +4,6 @@ export const resort = {
 	description:
 		'A boutique collection of luxury villas perched on the hillside of Koh Samui, offering panoramic Gulf of Thailand views, private pools, and the kind of unhurried service that turns a stay into a memory.',
 	location: 'Koh Samui, Thailand',
-	heroImage:
-		'https://images.unsplash.com/photo-1540541338287-41700207dee6?w=1920&h=1080&fit=crop',
 	currency: 'THB',
 	currencySymbol: '฿',
 	contactEmail: 'rugbykritsakorn@gmail.com',
