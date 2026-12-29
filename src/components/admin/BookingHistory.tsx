@@ -29,6 +29,7 @@ const KIND_LABELS: Record<string, string> = {
   refund_recorded: "Refund recorded",
   stay_status_changed: "Check-in or check-out",
   still_coming: "Still coming",
+  fee_added: "No-show fee added",
   cancelled: "Cancelled",
   reopened: "Reopened",
   terms_accepted: "Guest agreed to the booking terms",

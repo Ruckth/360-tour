@@ -480,3 +480,52 @@ describe('a no-show fee after a deposit', () => {
     await expect(s.owner.mutation(addFee, { appointmentId: visit, kind: 'no_show', amount: 1 })).rejects.toThrow('The deposit covers the whole price, so no fee can be added.');
   });
 });
+
+describe('a no-show fee for a villa', () => {
+  const addFee = api.pos.commands.addStayFee.addStayFee;
+  async function missed(more: Partial<Doc<'bookings'>> = {}) {
+    const s = await setup();
+    const bookingId = await s.stay(more);
+    const fee = (amount: number, idempotencyKey = 'stay-fee-0001') => s.owner.mutation(addFee, { bookingId, amount, idempotencyKey });
+    const noShowStay = async () => s.owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: await s.revision(bookingId), noShow: true, notifyGuest: false });
+    return { ...s, bookingId, fee, noShowStay };
+  }
+
+  it('names the guest and the stay on its bill, and charges once however often the button is tapped', async () => {
+    const s = await missed({ amountPaid: 4000, customerLink: { source: 'staff', at: 1, by: 'owner@example.com' } });
+    await expect(s.fee(5000)).rejects.toThrow('no-show');
+    await s.noShowStay();
+    await expect(s.fee(6001)).rejects.toThrow('at most');
+    const { orderId, replayed } = await s.fee(5000);
+    expect(replayed).toBe(false);
+    // The answer was lost: the same tap again, and a colleague on another screen.
+    expect(await s.fee(5000)).toEqual({ orderId, replayed: true });
+    expect(await s.fee(5000, 'stay-fee-0002')).toEqual({ orderId, replayed: true });
+    await expect(s.fee(4000)).rejects.toThrow('different');
+    await expect(s.fee(4000, 'stay-fee-0003')).rejects.toThrow('already');
+    expect(await s.t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(1);
+    const bill = await s.order(orderId);
+    expect(bill.customer?.name).toBe('Example Customer');
+    expect(bill.tripStay).toMatchObject({ bookingId: s.bookingId, guestName: 'Guest' });
+    expect(bill.lines).toMatchObject([{ name: 'No-show fee · Villa', detail: '2026-11-09 → 2026-11-12 · VISIT · no-show', net: 5000, fee: { kind: 'no_show' } }]);
+    expect(bill.totals.due).toBe(5000);
+    const { page } = await s.owner.query(api.bookings.admin.bookingHistory, { bookingId: s.bookingId, paginationOpts: { numItems: 1, cursor: null } });
+    expect(page[0]).toMatchObject({ kind: 'fee_added', actor: 'owner@example.com', after: { amount: 5000, orderId } });
+    // Paid like any bill; the stay is still a no-show with its own money.
+    await takePayment(s.owner, { orderId, idempotencyKey: 'pay-the-fee-1', expectedRevision: bill.order.revision!, expectedDue: 5000, expectedCustomerRevision: 0, tenders: [{ method: 'cash', amount: 5000 }] });
+    expect(await s.get(s.bookingId)).toMatchObject({ status: 'cancelled', noShow: true, amountPaid: 4000 });
+    await expect(s.fee(1000, 'stay-fee-0004')).rejects.toThrow('already');
+  });
+
+  it('can be added again after the bill was discarded, also for a guest without a profile', async () => {
+    const s = await missed({ customerId: undefined });
+    await s.noShowStay();
+    const { orderId } = await s.fee(5000);
+    expect((await s.order(orderId)).tripStay?.guestName).toBe('Guest');
+    await s.owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId, expectedRevision: (await s.get(orderId)).revision!, idempotencyKey: 'discard-the-fee' });
+    const again = await s.fee(3000, 'stay-fee-0002');
+    expect(again.orderId).not.toBe(orderId);
+    // The first bill can't come back next to it.
+    await expect(s.owner.mutation(api.pos.commands.restoreOrder.restoreOrder, { orderId, expectedRevision: (await s.get(orderId)).revision!, idempotencyKey: 'restore-the-fee' })).rejects.toThrow('No-show fee · Villa is now on Order #2');
+  });
+});

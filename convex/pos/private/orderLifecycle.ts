@@ -86,6 +86,18 @@ export async function liveFees(ctx: ReadCtx, appointmentId: Id<'appointments'>, 
 	return live;
 }
 
+/** The no-show fee asked for a stay that still counts, as `liveFees`. Its bill refers to the stay (`tripBookingId`). */
+export async function stayFee(ctx: ReadCtx, bookingId: Id<'bookings'>, exceptOrderId?: Id<'orders'>) {
+	const bills = await ctx.db.query('orders').withIndex('by_tripBookingId_and_status', (q) => q.eq('tripBookingId', bookingId)).take(FEE_SCAN + 1);
+	if (bills.length > FEE_SCAN) throw new ConvexError('This stay has too many bills to check. Contact support.');
+	for (const order of bills) {
+		if (order._id === exceptOrderId || order.status === 'discarded' || order.voidUnreceived) continue;
+		const line = (await orderLines(ctx, order._id)).find((row) => row.fee && !row.feeAppointmentId);
+		if (line) return { order, line };
+	}
+	return null;
+}
+
 /** Why another fee row for the appointment rules this one out, or null. */
 export function otherFeeMessage(other: { order: Doc<'orders'> } | undefined) {
 	if (!other) return null;

@@ -71,7 +71,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await dialog.getByRole("button", { name: "Mark as no-show" }).click();
       await expect(dialog).toHaveCount(0);
       expect(await calls(page, "cancelStay")).toMatchObject([{ noShow: true }]);
-      expect(await calls(page, "addItem")).toEqual([]);
+      expect(await calls(page, "addStayFee")).toEqual([]);
     });
 
     test("a guest who is here leaves early instead of being cancelled", async ({ page }) => {

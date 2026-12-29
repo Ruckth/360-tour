@@ -97,12 +97,12 @@ export function VisitsToCancel({ list }: { list: ReturnType<typeof useVisitsToCa
  */
 export function CancelStayDialog({ booking, noShow = false, onClose }: { booking: BookingDetail; noShow?: boolean; onClose: () => void }) {
   const cancelStay = useMutation(api.bookings.commands.cancelStay.cancelStay);
-  const addItem = useMutation(api.pos.commands.addItem.addItem);
+  const addStayFee = useMutation(api.pos.commands.addStayFee.addStayFee);
   const router = useRouter();
   const { capabilities } = useStaffAccess();
   const { money } = booking;
   const paid = money.net > 0;
-  const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund") }));
+  const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund"), feeKey: newAttemptKey("no-show-fee") }));
   const [choice, setChoice] = useState<"keep" | "refund">("keep");
   const [rangeCancellation, setRangeCancellation] = useState<"guest" | "resort">("guest");
   const data = useQuery(api.bookings.admin.bookingFinancials, paid ? { bookingId: booking._id } : "skip");
@@ -161,7 +161,7 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
         }
         if (!charging || !fee) return;
         setCancelled(true);
-        const { orderId } = await addItem({ item: { kind: "extra", name: `No-show fee · ${booking.propertyName} · ${displayDate(booking.checkIn)}`, price: fee } });
+        const { orderId } = await addStayFee({ bookingId: booking._id, amount: fee, idempotencyKey: reviewed.feeKey });
         router.push(orderPath(orderId));
       }}
       onClose={onClose}

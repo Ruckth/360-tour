@@ -509,6 +509,7 @@ import type * as pos_catalog from "../pos/catalog.js";
 import type * as pos_checkoutCredit from "../pos/checkoutCredit.js";
 import type * as pos_commands_addAppointmentFee from "../pos/commands/addAppointmentFee.js";
 import type * as pos_commands_addItem from "../pos/commands/addItem.js";
+import type * as pos_commands_addStayFee from "../pos/commands/addStayFee.js";
 import type * as pos_commands_adjust from "../pos/commands/adjust.js";
 import type * as pos_commands_amendOrderPayment from "../pos/commands/amendOrderPayment.js";
 import type * as pos_commands_applyOrderCoupon from "../pos/commands/applyOrderCoupon.js";
@@ -1558,6 +1559,7 @@ declare const fullApi: ApiFromModules<{
   "pos/checkoutCredit": typeof pos_checkoutCredit;
   "pos/commands/addAppointmentFee": typeof pos_commands_addAppointmentFee;
   "pos/commands/addItem": typeof pos_commands_addItem;
+  "pos/commands/addStayFee": typeof pos_commands_addStayFee;
   "pos/commands/adjust": typeof pos_commands_adjust;
   "pos/commands/amendOrderPayment": typeof pos_commands_amendOrderPayment;
   "pos/commands/applyOrderCoupon": typeof pos_commands_applyOrderCoupon;

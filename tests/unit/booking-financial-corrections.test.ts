@@ -40,7 +40,7 @@ const mutations = vi.hoisted(() => ({
   unlinkGuestCustomer: vi.fn(),
   undoGuestLinkChange: vi.fn(),
   setHeardFrom: vi.fn(),
-  addItem: vi.fn(),
+  addStayFee: vi.fn(),
 }));
 const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(), quoteStayFinal: vi.fn(), datesHeldUntil: vi.fn(),
   stayAppointments: vi.fn(() => ({ appointments: [] as object[], spaDue: 0, complete: true })),
@@ -503,12 +503,12 @@ describe("cancel and reopen", () => {
     expect(button("Charge nothing")?.getAttribute("data-state")).toBe("on");
     await click(button("Mark as no-show"));
     expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ noShow: true }));
-    expect(mutations.addItem).not.toHaveBeenCalled();
+    expect(mutations.addStayFee).not.toHaveBeenCalled();
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
 
     mutations.cancelStay.mockClear();
-    mutations.addItem.mockRejectedValueOnce(new Error("Response lost")).mockResolvedValue({ orderId: "order123" });
+    mutations.addStayFee.mockRejectedValueOnce(new Error("Response lost")).mockResolvedValue({ orderId: "order123" });
     await render(manager(createElement(CancelStayDialog, { booking: missed, noShow: true, onClose: vi.fn() })));
     await click(button("Charge a fee"));
     expect(document.querySelector('[role="dialog"] .text-destructive')).toBeNull();
@@ -519,7 +519,10 @@ describe("cancel and reopen", () => {
     // The stay is a no-show already: only the fee is tried again.
     await click(button("Add the fee again"));
     expect(mutations.cancelStay).toHaveBeenCalledTimes(1);
-    expect(mutations.addItem).toHaveBeenLastCalledWith({ item: { kind: "extra", name: "No-show fee · Pool Villa · Tue 27 Oct", price: 500000 } });
+    // The same attempt both times, so a fee whose answer was lost is found again, not charged twice.
+    const [first, again] = mutations.addStayFee.mock.calls;
+    expect(again).toEqual(first);
+    expect(first).toEqual([{ bookingId: "b1", amount: 500000, idempotencyKey: expect.any(String) }]);
     expect(navigation.push).toHaveBeenCalledWith("/admin/checkout?order=order123");
   });
 
