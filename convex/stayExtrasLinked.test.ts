@@ -46,6 +46,11 @@ describe('breakfast sold with "Link to a stay"', () => {
     const desk = await s.person('desk', ['bookings', 'money'], { role: 'manager' });
     const seen = [await desk.query(api.bookings.admin.getForAdmin, { bookingId: stay }), (await desk.query(api.bookings.admin.listForAdmin, { from: TODAY, to: '2026-11-11', bookingsOnly: true, includeRecordedStays: true })).bookings[0]];
     for (const { extras } of seen as { extras: object[] }[]) { expect(extras).toMatchObject([{ name: 'Breakfast', elsewhere: 'payer' }]); expect(JSON.stringify(extras)).not.toMatch(/Partner|nuts/); }
+    // Someone who opens only today's guests reads the note of this one, and no name of a payer who isn't here today.
+    const todayOnly = await s.person('today-only', ['bookings', 'money', 'book'], { role: 'manager' });
+    const [mine] = (await todayOnly.query(api.bookings.admin.getForAdmin, { bookingId: stay }))!.extras;
+    expect(mine).toMatchObject({ note: 'No nuts', elsewhere: 'payer' });
+    expect(mine).not.toHaveProperty('payer');
     await s.pay(orderId);
     expect((await s.detail(stay)).extras).toMatchObject([{ paid: true, payer: 'Example Partner', amount: 50100 }]);
     // Nothing more comes to a cancelled stay; what was paid for it stays.
