@@ -41,6 +41,18 @@ async function setup(more: Partial<Doc<'bookings'>> = {}) {
 }
 
 describe('extras count in Balance due', () => {
+  it('names the bill\'s own stay to the till, so breakfast starts at guests × mornings without linking', async () => {
+    const s = await setup({ guests: 3, nights: 2 });
+    const orderId = await s.open();
+    expect((await s.order(orderId)).ownStay).toMatchObject({ bookingId: s.bookingId, guests: 3, nights: 2, checkIn: '2026-11-08' });
+    // A bill that only names the stay has it as `tripStay`; a paid bill sells nothing more.
+    const linked = await s.linked();
+    expect(await s.order(linked)).toMatchObject({ ownStay: null, tripStay: { bookingId: s.bookingId } });
+    await s.owner.mutation(commands.addItem.addItem, { orderId, item: { kind: 'stay_addon', stayAddOnId: s.breakfast, qty: 6 } });
+    await s.pay(orderId);
+    expect((await s.order(orderId)).ownStay).toBeNull();
+  });
+
   it('on a separate bill for the stay: owed, asked about at check-out, and never part of Take payment', async () => {
     const s = await setup();
     const orderId = await s.linked();

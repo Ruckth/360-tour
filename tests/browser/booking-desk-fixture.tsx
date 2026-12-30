@@ -276,7 +276,11 @@ registerFixtureFunctions({
     "bookings/admin:listForAdmin": ({ from, to, propertyId }: { from: string; to: string; propertyId?: string }) => propertyId === heldVilla ? undefined : ({
       properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: [], complete: true,
       blocks: !params.has("otherSites") || otherSite.opened ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })),
-      bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin),
+      // `?extras`: Ken arrives today with breakfast to pay and a pick-up already paid.
+      bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin).map((row) => !params.has("extras") || row.guestName !== "Ken Tanaka" ? row : { ...row, extrasDue: 140000, extras: [
+        { lineId: "breakfast" as Id<"orderLines">, orderId: "bill-12" as Id<"orders">, order: "Order #12", name: "Breakfast", qty: 4, amount: 140000, paid: false, note: "One guest has a nut allergy", detail: undefined, date: undefined, time: undefined, flight: undefined },
+        { lineId: "pickup" as Id<"orderLines">, orderId: "bill-11" as Id<"orders">, order: "Order #11", name: "Airport pick-up", qty: 1, amount: 90000, paid: true, detail: undefined, date: row.checkIn, time: "14:30", flight: "XY 208", note: undefined },
+      ] }),
     }),
     "bookings/calendar/siteStays:get": () => otherSite,
     "bookings/admin:stayAppointments": ({ bookingId }: { bookingId: string }) => ({

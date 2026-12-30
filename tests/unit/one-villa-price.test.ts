@@ -23,7 +23,7 @@ const { BookingPriceSummary } = await import("@/components/booking/BookingPriceS
 const { VillaSelector } = await import("@/components/booking/VillaSelector");
 
 const villa = { _id: "v", slug: "villa", name: "Villa", tagline: "", images: [], pricePerNight: 850000, directDiscountPercent: 1500, currency: "THB", maxGuests: 2 } as unknown as BookingProperty;
-const intl = { locale: "en", messages: en, timeZone: "Asia/Bangkok" } as ComponentProps<typeof IntlProvider>;
+const intl = { locale: "en", messages: en, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
 const text = (element: ReactElement) => renderToStaticMarkup(createElement(IntlProvider, intl, element))
   .replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const summary = (props: Partial<Parameters<typeof BookingPriceSummary>[0]>) => text(createElement(BookingPriceSummary, {

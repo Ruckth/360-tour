@@ -125,6 +125,7 @@ export function StayAddOnSheet({
   orderId,
   lines,
   tripStay,
+  ownStay,
   tripStayAddOnUsed,
   onAdd,
   onClose,
@@ -133,6 +134,8 @@ export function StayAddOnSheet({
   orderId: OrderId | null;
   lines: readonly OrderLine[];
   tripStay: TripStay | null;
+  /** The stay the bill itself is for: nothing to link. */
+  ownStay: TripStay | null;
   tripStayAddOnUsed?: readonly { stayAddOnId: string; qty: number }[];
   onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
   onClose: () => void;
@@ -155,9 +158,9 @@ export function StayAddOnSheet({
     [],
   );
 
-  const activeStay = tripStay ?? pickedStay;
-  const needed = stayAddOnQuantity(addOn.chargeUnit, activeStay), qty = picked ?? needed.qty;
-  const isRide = isRideAddOn(addOn.name), rideDate = ride.date ?? activeStay?.checkIn ?? "";
+  const activeStay = tripStay ?? pickedStay, stay = activeStay ?? ownStay;
+  const needed = stayAddOnQuantity(addOn.chargeUnit, stay), qty = picked ?? needed.qty;
+  const isRide = isRideAddOn(addOn.name), rideDate = ride.date ?? stay?.checkIn ?? "";
   const onOrderQty = stayAddOnQtyOnOrder(lines, addOn._id);
   const otherUsageSource =
     activeStay && tripStay && activeStay.bookingId === tripStay.bookingId
@@ -241,20 +244,20 @@ export function StayAddOnSheet({
             <p className="text-xs text-muted-foreground">{addOn.description}</p>
           ) : null}
 
-          {activeStay ? (
+          {stay ? (
             <div className="flex items-start justify-between gap-2 rounded-xl border border-border/80 bg-muted/30 p-3 text-xs">
               <div className="min-w-0">
                 <p className="font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">For stay</p>
-                <p className="font-semibold text-foreground">{activeStay.name}</p>
+                <p className="font-semibold text-foreground">{stay.name}</p>
                 <p className="text-muted-foreground [overflow-wrap:anywhere]">
-                  {activeStay.checkIn} → {activeStay.checkOut} · {activeStay.nights} {activeStay.nights === 1 ? "night" : "nights"}
-                  {activeStay.confirmationCode ? ` · ${activeStay.confirmationCode}` : ""}
+                  {stay.checkIn} → {stay.checkOut} · {stay.nights} {stay.nights === 1 ? "night" : "nights"}
+                  {stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}
                 </p>
                 <p className="mt-0.5 text-muted-foreground">
                   Owed with the stay until it is paid.
                 </p>
               </div>
-              {!tripStay ? (
+              {pickedStay && !tripStay ? (
                 <Button
                   type="button"
                   size="icon"

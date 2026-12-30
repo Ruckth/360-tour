@@ -144,6 +144,7 @@ export function CatalogPane({
   onAdd,
   orderId = null,
   tripStay = null,
+  ownStay = null,
   tripStayAddOnUsed,
   disabled = false,
   saleId = 0,
@@ -161,6 +162,7 @@ export function CatalogPane({
   onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
   orderId?: OrderId | null;
   tripStay?: TripStay | null;
+  ownStay?: TripStay | null;
   tripStayAddOnUsed?: readonly { stayAddOnId: string; qty: number }[];
   /** Tiles, extras and products can't be used right now (the payer is loading; the strip says so). */
   disabled?: boolean;
@@ -377,6 +379,7 @@ export function CatalogPane({
             orderId={orderId}
             lines={lines}
             tripStay={tripStay}
+            ownStay={ownStay}
             tripStayAddOnUsed={tripStayAddOnUsed}
             onAdd={onAdd}
             onClose={() => setSheetAddOn(null)}

@@ -31,6 +31,7 @@ import "@/app.css";
  *                coupon-paid     DCNT-SPA-500 paid by card, on the receipt
  *                unscheduled     Somchai's Thai massage 90 with no date or time, unpaid
  *                unscheduled-paid  the same, paid by cash, on the receipt (his appointment still unlinked)
+ *                stay-extras     Anna's stay with a massage and its hot stones, and breakfast and a pick-up to add
  *                catalog-duration  empty order with two lengths for Foot spa
  */
 const params = new URLSearchParams(location.search);
@@ -86,6 +87,19 @@ async function seed() {
     });
   }
   if (scenario.startsWith("coupon-")) return couponSeed();
+  if (scenario === "stay-extras") {
+    const extra = { description: "", currency: "THB", vatProfile: "standard", noticeHours: 24, limit: { kind: "none" }, propertyScope: "all", propertyIds: [], requiresConfirmation: false, questionPreferences: {}, status: "active", revision: 0, createdAt: 0, updatedAt: 0 };
+    await backend.insertFixtureRows([
+      { alias: "fxsvcadd001", table: "serviceAddOns", fields: { name: "Hot stones", price: 30025, currency: "THB", durationMin: 15, categories: [], serviceIds: [], status: "active", createdAt: 0, updatedAt: 0 } },
+      { alias: "fxstayadd01", table: "stayAddOns", fields: { ...extra, name: "Breakfast", price: 35000, chargeUnit: "per_guest_per_morning" } },
+      { alias: "fxstayadd02", table: "stayAddOns", fields: { ...extra, name: "Airport pick-up", price: 90000, chargeUnit: "per_stay" } },
+    ]);
+    const appointmentId = "fxappt000002" as Id<"appointments">;
+    await backend.patchFixtureRow("appointments", appointmentId, { addOns: [{ addOnId: "fxsvcadd001", name: "Hot stones", minutes: 15, price: 30025 }] });
+    ({ orderId } = await actions.openOrderFor({ bookingId: "fxbkg000001" as Id<"bookings"> }));
+    await actions.attach({ orderId, appointmentId });
+    return orderId;
+  }
   if (params.get("scenario") === "fee") {
     return (await actions.addAppointmentFee({ appointmentId: "fxappt000002" as Id<"appointments">, kind: "no_show", amount: 50000, reason: "Guest did not attend" })).orderId;
   }

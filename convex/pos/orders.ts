@@ -245,6 +245,9 @@ export const getOrder = staffQuery({
 			order.tripBookingId ? tripStayView(ctx, order.tripBookingId, reads) : null,
 			open && order.tripBookingId ? stayAddOnUsedByStay(ctx, order.tripBookingId, { excludeOrderId: order._id, metered: true }) : null,
 		]);
+		// The stay an open bill is for or charges, when it is one stay. Its rows were read for the header above.
+		const charged = new Set(order.bookingId ? [order.bookingId] : lines.flatMap((line) => line.bookingId ?? []));
+		const ownStay = open && !order.tripBookingId && charged.size === 1 ? await tripStayView(ctx, [...charged][0], reads) : null;
 		const sources = await Promise.all(allSources.map(async source => {
 			const row = source.kind === 'booking' ? await reads.booking(source.id as Id<'bookings'>) : await reads.appointment(source.id as Id<'appointments'>);
 			return !row || await reach.guestContact(row) ? source : { ...source, guestPhone: undefined, guestEmail: undefined };
@@ -359,6 +362,8 @@ export const getOrder = staffQuery({
 			sources,
 			/** Stay referenced by `orders.tripBookingId` (separate sale that never charges the stay, D2). */
 			tripStay,
+			/** The stay this open bill is for: what the till counts breakfasts and nights from. */
+			ownStay,
 			/** Stay add-on quantities already on other active/paid orders for `tripStay` (while this order is open). */
 			...(open && tripStay ? { tripStayAddOnUsed } : {}),
 			...(sessionGuests.length ? { sessionGuests } : {}),
