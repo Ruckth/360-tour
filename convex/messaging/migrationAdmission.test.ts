@@ -2,11 +2,11 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { internal } from '../_generated/api';
-import { createHarness } from '../testing/harness';
+import { createHarness, createChatHarness } from '../testing/harness';
 import { chatLimiter, consumeChatAdmission } from './chatAdmission';
 import { HOUR } from '@convex-dev/rate-limiter';
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T06:00:00Z')); });
+beforeEach(async () => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T06:00:00Z')); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 async function queue(t: ReturnType<typeof createHarness>, eventKey: string, channel: 'line' | 'whatsapp' = 'line') {
@@ -15,7 +15,7 @@ async function queue(t: ReturnType<typeof createHarness>, eventKey: string, chan
 }
 
 it.each(['processing', 'received'] as const)('retires an unfinished pre-Phase 2 %s event without replaying it or blocking the next turn', async status => {
-  const t = createHarness(convexTest), old = await queue(t, 'old');
+  const t = await createChatHarness(convexTest), old = await queue(t, 'old');
   await t.run(ctx => ctx.db.patch(old._id, { arrivedAt: undefined, status, nextAttemptAt: undefined, replyToken: undefined }));
   vi.setSystemTime(Date.now() + 1);
   const next = await queue(t, 'new');
@@ -28,14 +28,14 @@ it.each(['processing', 'received'] as const)('retires an unfinished pre-Phase 2 
 });
 
 it('retires pre-Phase 2 events with no conversation instead of repeatedly recovering them', async () => {
-  const t = createHarness(convexTest), old = await queue(t, 'old');
+  const t = await createChatHarness(convexTest), old = await queue(t, 'old');
   await t.run(ctx => ctx.db.patch(old._id, { arrivedAt: undefined, sessionId: undefined, status: 'processing' }));
   expect(await t.mutation(internal.messaging.worker.claim, { eventId: old._id, token: 'unused' })).toBeNull();
   expect((await t.run(ctx => ctx.db.get(old._id)))?.status).toBe('failed');
 });
 
 it('keeps a recent unlinked staff reply in chronological context when the transcript is bounded', async () => {
-  const t = createHarness(convexTest), first = await queue(t, 'first');
+  const t = await createChatHarness(convexTest), first = await queue(t, 'first');
   vi.setSystemTime(Date.now() + 1);
   await t.run(ctx => ctx.db.insert('messages', { sessionId: first.sessionId!, role: 'assistant', content: 'Staff clarified the arrival time.', timestamp: Date.now() }));
   vi.setSystemTime(Date.now() + 1);
@@ -48,7 +48,7 @@ it.each([
   { budget: 'session', channel: 'line' }, { budget: 'global', channel: 'line' },
   { budget: 'session', channel: 'whatsapp' }, { budget: 'global', channel: 'whatsapp' },
 ] as const)('ends $channel $budget admission refusal without sticky AI pause and resumes after the limit window', async ({ budget, channel }) => {
-  const t = createHarness(convexTest), event = await queue(t, 'limited', channel);
+  const t = await createChatHarness(convexTest), event = await queue(t, 'limited', channel);
   if (budget === 'session') {
     for (let i = 0; i < 20; i++) await t.run(ctx => consumeChatAdmission(ctx, event.sessionId!));
   } else {

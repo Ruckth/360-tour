@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import { runTurnHandler, type ConciergeReply } from '../concierge/model';
 import { HOLDING_REPLY_COUNT, holdingReply } from '../shared/holdingReplyCopy';
-import { createHarness, guestSession } from '../testing/harness';
+import { guestSession, createChatHarness } from '../testing/harness';
 import { adapters } from './channels';
 import { HOLDING_REPLY_DELAY_MS, HOLDING_REPLY_TIMEOUT_MS } from './worker';
 
@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 async function queued(channel: 'facebook' | 'instagram' | 'whatsapp' | 'line' | 'web' = 'facebook', eventTimestamp = Date.now()) {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   if (channel === 'web') {
     const guest = await guestSession(t);
     await t.mutation(api.messaging.chat.sendMessage, { ...guest, clientMessageId: crypto.randomUUID(), content: question });

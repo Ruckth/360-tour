@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { asAdmin, createHarness } from '../testing/harness';
+import { asAdmin, createHarness, createChatHarness } from '../testing/harness';
 import { adapters } from './channels';
 import { inboundContent, type InboundEvent } from './channels/adapter';
 import type { Id } from '../_generated/dataModel';
@@ -107,7 +107,7 @@ describe('P1-2 non-text inbound', () => {
   });
 
   it('logs media without text for staff with no AI turn, and keeps the reply window open', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const sent = now() - 60_000;
     await accept(t, 'whatsapp', [{ eventKey: 'message:w-1', eventType: 'message', recipient: 'guest-1', accountId: 'wa-1', eventTimestamp: sent,
       attachments: [{ type: 'image', mediaId: 'media-1', mimeType: 'image/jpeg' }] }]);
@@ -125,7 +125,7 @@ describe('P1-2 non-text inbound', () => {
   });
 
   it('answers media with a caption normally; expiring CDN links stay out of the turn text', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'instagram', [{ eventKey: 'message:i-1', eventType: 'message', recipient: 'guest-1', accountId: 'ig-1', eventTimestamp: now(),
       messageText: 'Is this villa free?', attachments: [{ type: 'story_reply', url: 'https://cdn.example/s2' }] }]);
     const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(5));
@@ -141,7 +141,7 @@ describe('P1-2 non-text inbound', () => {
   });
 
   it('keeps a 👍 sticker in the transcript without reopening a resolved chat', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'facebook', [{ eventKey: 'message:g-1', eventType: 'message', recipient: 'guest-1', accountId: 'page-1', messageText: 'Thanks!', eventTimestamp: now() }]);
     const [first] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
     await t.run(ctx => ctx.db.patch(first.sessionId!, { inboxState: 'done', inboxReason: 'answered', adminStatus: 'resolved' }));
@@ -157,7 +157,7 @@ describe('P1-2 non-text inbound', () => {
   const words = (key: string, text: string): InboundEvent => ({ eventKey: key, eventType: 'message', recipient: 'guest-1', accountId: 'wa-1', eventTimestamp: now(), messageText: text });
 
   it('keeps a photo with staff while the AI keeps answering the texts that follow it', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [photo('message:p-1')]);
     const photoMessage = (await t.run(ctx => ctx.db.query('messages').take(1)))[0];
     const textTurn = async (key: string, text: string) => {
@@ -184,7 +184,7 @@ describe('P1-2 non-text inbound', () => {
   });
 
   it('lets staff resume or resolve a chat that holds a photo', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [photo('message:p-1')]);
     const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
     await t.run(ctx => changeStaffOwnership(ctx, event.sessionId!, 'staff@example.com', { paused: false }));
@@ -209,7 +209,7 @@ describe('P1-2 non-text inbound', () => {
       await t.run(ctx => staffNeeded(ctx, sessionId));
     }],
   ] as const)('clears the photo marker on %s', async (_label, act) => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [photo('message:p-1')]);
     const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
     expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.staffAttentionMessageId).toBeDefined();
@@ -218,7 +218,7 @@ describe('P1-2 non-text inbound', () => {
   });
 
   it('keeps another sticker opening a chat with staff', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [{ eventKey: 'message:s-1', eventType: 'message', recipient: 'guest-1', accountId: 'wa-1', eventTimestamp: now(), attachments: [{ type: 'sticker', mediaId: 'wa-sticker-1' }] }]);
     const [session] = await t.run(ctx => ctx.db.query('conversations').take(5));
     expect(session).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'staff_reply', staffAttentionMessageId: session.latestGuestMessageId });
@@ -226,7 +226,7 @@ describe('P1-2 non-text inbound', () => {
   });
 
   it('does not open a chat for a 👍 alone', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'facebook', await adapters.facebook.normalize(page([guestMessage({ mid: 'like-only', attachments: [{ type: 'sticker', payload: { sticker_id: 369239263222822 } }] })])));
     const [session] = await t.run(ctx => ctx.db.query('conversations').take(5));
     expect(session).toMatchObject({ inboxState: 'done', inboxReason: 'no_reply_needed', adminStatus: 'resolved', resolvedAt: now() });
@@ -239,7 +239,7 @@ describe('P1-2 non-text inbound', () => {
   });
 
   it('keeps media that arrives during an AI turn waiting for staff', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [words('message:t-1', 'Can I pay by transfer?')]);
     const [textEvent] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
     const commit = await runTurn(t, textEvent._id);
@@ -256,7 +256,7 @@ describe('P1-1 Messenger standby', () => {
   it('logs a standby guest message without an AI turn', async () => {
     const events = await adapters.facebook.normalize({ object: 'page', entry: [{ id: 'page-1', standby: [guestMessage({ mid: 's-1', text: 'Hello?' })] }] });
     expect(events[0]).toMatchObject({ eventType: 'message', standby: true, messageText: 'Hello?' });
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'facebook', events);
     expect((await t.run(ctx => ctx.db.query('messages').take(5))).map(m => m.content)).toEqual(['Hello?']);
     const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(5));
@@ -276,7 +276,7 @@ describe('P1-1 Messenger standby', () => {
     expect(events.map(e => [e.eventType, e.standby ?? false, e.transportNoise ?? false])).toEqual([
       ['message', true, false], ['echo', false, false], ['unsupported', false, true],
     ]);
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'facebook', events);
     const messages = await t.run(ctx => ctx.db.query('messages').collect());
     expect(messages.map(m => m.source ?? m.role)).toEqual(['user', 'staff_native']);
@@ -320,7 +320,7 @@ describe('P1-1 native staff echoes', () => {
   });
 
   async function guestThread(channel: 'facebook' | 'instagram' | 'whatsapp' = 'facebook') {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, channel, [{ eventKey: 'message:g-1', eventType: 'message', recipient: 'guest-1', accountId: 'page-1', messageText: 'Do you have a pool?', eventTimestamp: now() }]);
     const event = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
     return { t, event, sessionId: event.sessionId! };
@@ -497,7 +497,7 @@ describe('P1-1 native staff echoes', () => {
   });
 
   it('ignores an echo for a guest with no conversation', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'facebook', [echo('e-orphan', 'Hello', { appId: '263902037430900' })]);
     expect(await t.run(ctx => ctx.db.query('conversations').take(5))).toHaveLength(0);
     expect(await t.run(ctx => ctx.db.query('messages').take(5))).toHaveLength(0);
@@ -505,7 +505,7 @@ describe('P1-1 native staff echoes', () => {
 
   it('records a WhatsApp Business app echo without the Instagram text heuristics', async () => {
     vi.stubEnv('META_APP_ID', '1517776481860111');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [{ eventKey: 'message:w-1', eventType: 'message', recipient: 'TH.123', accountId: 'wa-1', messageText: 'Hi', eventTimestamp: now() }]);
     const [first] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
     await runTurn(t, first._id, 'Hello from reception');
@@ -527,7 +527,7 @@ describe('P1-5 WhatsApp BSUID rotation', () => {
   });
 
   it('moves the thread to the new ID within the same business number', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [text('message:a', 'TH.old')]);
     await accept(t, 'whatsapp', await adapters.whatsapp.normalize(rotation('TH.old', 'TH.new')));
     await accept(t, 'whatsapp', [text('message:b', 'TH.new')]);
@@ -539,7 +539,7 @@ describe('P1-5 WhatsApp BSUID rotation', () => {
   });
 
   it('never merges into a thread that already owns the new ID and alerts staff instead', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [text('message:a', 'TH.old'), text('message:b', 'TH.new')]);
     const before = await t.run(ctx => ctx.db.query('conversations').take(5));
     await t.run(ctx => ctx.db.patch(before[0]._id, { inboxState: 'done', adminStatus: 'resolved' }));
@@ -554,7 +554,7 @@ describe('P1-5 WhatsApp BSUID rotation', () => {
   });
 
   it('rebinds on a number change that carries both IDs and takes the new phone', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await accept(t, 'whatsapp', [text('message:a', 'TH.old')]);
     const events = await adapters.whatsapp.normalize(wa({ messages: [{ id: 'sys-2', timestamp: waSeconds(), type: 'system',
       system: { body: 'Narin changed from 66810000000 to 66820000000', type: 'user_changed_number', wa_id: '66820000000', user_id: 'TH.new', previous_user_id: 'TH.old' } }] }));

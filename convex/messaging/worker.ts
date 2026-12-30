@@ -21,6 +21,7 @@ import { startLineLoadingIndicator } from './channels/line';
 import { startMetaTypingIndicator } from './channels/metaSignals';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
+import { channelAiOn } from '../settings/model';
 import { recordProviderMessages } from './deliveryStatus';
 import type { ConciergeReply } from '../concierge/model';
 import { payCardFor, type ReplyCard } from '../shared/replyCards';
@@ -89,17 +90,20 @@ export const claim = internalMutation({
       await scheduleNext(ctx, event.sessionId);
       return null;
     }
-    if (session?.aiPaused && event.responseText && (event.providerRequests ?? 0) > 0) {
+    // Switched to “Staff only” since the line came in: the same as staff having taken the chat.
+    const staffOnly = !await channelAiOn(ctx, event.channel), held = staffOnly || !!session?.aiPaused;
+    if (held && event.responseText && (event.providerRequests ?? 0) > 0) {
       await reconcile(ctx, event, 'An earlier provider request for this reply may have been accepted. Check provider history before replying.');
       return null;
     }
-    if (session?.aiPaused && event.responseText) {
+    if (held && event.responseText) {
       await withhold(ctx, event);
       return null;
     }
-    if (!session || session.aiPaused) {
+    if (!session || held) {
       // The whole burst is dropped together, so a resume can never answer older lines without the newest.
       for (const line of [...folded, event]) await patchChannelEvent(ctx, line._id, { status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
+      if (session && staffOnly && session.inboxReason === 'answering') await ctx.db.patch(session._id, { inboxState: 'needs_staff', inboxReason: 'staff_reply' });
       await scheduleNext(ctx, event.sessionId);
       return null;
     }

@@ -4,7 +4,7 @@ import { internal } from '../_generated/api';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 import type { transferAccountValidator } from './validators';
 import type { EffectiveSettings } from '../shared/siteSettings';
-import { mergeSiteSettings } from '../shared/siteSettings';
+import { mergeSiteSettings, CHAT_APPS } from '../shared/siteSettings';
 import { guestPolicyFrom, type GuestPolicy } from '../shared/guestPolicy';
 
 export async function getSiteSettingsRow(ctx: QueryCtx) {
@@ -12,6 +12,12 @@ export async function getSiteSettingsRow(ctx: QueryCtx) {
 		.query('siteSettings')
 		.withIndex('by_key', (q) => q.eq('key', 'default'))
 		.unique();
+}
+
+/** Whether the AI answers on this chat app. Not switched on: staff only. The website chat is not one of them. */
+export async function channelAiOn(ctx: QueryCtx, channel: string): Promise<boolean> {
+	const app = CHAT_APPS.find((known) => known === channel);
+	return !app || (await getSiteSettingsRow(ctx))?.channelAi?.[app] === true;
 }
 
 export async function getEffectiveSettings(ctx: QueryCtx): Promise<EffectiveSettings> {

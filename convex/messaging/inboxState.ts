@@ -39,8 +39,8 @@ export async function guestReceived(
   ctx: MutationCtx,
   sessionId: Id<"conversations">,
   messageId: Id<"messages">,
-  /** `attention`: media only staff can act on; `handoff`: another app owns the thread (Messenger standby). */
-  staffOnly: false | "attention" | "handoff" = false,
+  /** `attention`: media only staff can act on; `handoff`: another app owns the thread (Messenger standby); `staff`: the AI is off for this chat app. */
+  staffOnly: false | "attention" | "handoff" | "staff" = false,
 ) {
   const session = await ctx.db.get(sessionId);
   if (!session || session.latestGuestMessageId === messageId) return;

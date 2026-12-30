@@ -65,6 +65,22 @@ describe('off, staff get exactly what they always got', () => {
 	}, 60_000);
 });
 
+describe('a chat app set to staff only', () => {
+	it('tells the chosen people when a chat starts to wait, once, and nobody while notifications are off', async () => {
+		for (const [row, jobs] of [[{ on: false }, 0], [{}, 1]] as const) {
+			const world = await staffResort(row);
+			await world.link('mali', 'Umali');
+			await world.choose({ help: ['mali'] });
+			if (row.on === false) await world.t.run(async (ctx) => { const settings = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(settings._id, { on: false }); });
+			await world.admin.mutation(api.settings.settings.setChannelAi, { channel: 'line', ai: false });
+			await world.says('Uguest', 'Is there a gym?');
+			await world.says('Uguest', 'And a sauna?');
+			expect((await world.staffJobs()).length).toBe(jobs);
+			closeResort(); openResort(); lineEnv(); vi.stubEnv('STAFF_LINE_USER_ID', 'Ushared');
+		}
+	}, 60_000);
+});
+
 describe('Link LINE', () => {
 	it('a code links one chat once, is answered once, and is neither chat nor stored', async () => {
 		const world = await staffResort({}), { says, code, links, replies, refs, t } = world;

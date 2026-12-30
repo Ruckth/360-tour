@@ -1,3 +1,4 @@
+import { channelAiOn } from '../settings/model';
 import { deleteSessionChildrenBatch } from './sessionDeletion';
 import { readChatQuality } from './chatQuality';
 import { readChatLinkedStay } from '../bookings/model';
@@ -848,6 +849,8 @@ export const getSessionDetail = adminQuery({
 		return {
 			session: {
 				...adminSessionMetadata(session),
+				// A chat app set to “Staff only”: the chat says so and offers no way to hand it to the AI.
+				...(await channelAiOn(ctx, session.channel) ? {} : { aiOff: true }),
 				...(smsConsent ? { smsConsent } : {}),
 				...(emailFollowUpAddress ? { emailFollowUpAddress } : {}),
         assignedStaffName: assignedGrant?.displayName ?? undefined,
@@ -985,6 +988,7 @@ export const setAiPaused = adminMutation({
 			refuse('refused', 'AI state changed. Review the current state.');
 		}
 		if (args.expectedPaused !== undefined && args.paused) await assertNoPendingStaffSend(ctx, session);
+		if (!args.paused && !await channelAiOn(ctx, session.channel)) refuse('refused', 'The AI is off for this chat app. Turn it on under Settings, Channels.');
 		await changeStaffOwnership(ctx, args.sessionId, email, { paused: args.paused });
 		return null;
 	}

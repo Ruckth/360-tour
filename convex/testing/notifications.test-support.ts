@@ -79,6 +79,7 @@ export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationT
 	await t.run(async (ctx) => {
 		await seedTestBranch(ctx);
 		await ctx.db.insert('siteSettings', {
+			channelAi: { line: true, whatsapp: true, facebook: true, instagram: true },
 			key: 'default', businessName: 'Sample Resort', address: '1 Sample Road', contactEmail: 'stay@example.com', contactPhone: '+66 81 000 0000',
 			updatedAt: start, updatedByEmail: 'desk@example.com',
 		});
