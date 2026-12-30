@@ -212,7 +212,7 @@ export async function pastShiftEnd(ctx: ReadCtx, staff: Doc<'staff'>, start: num
 	const shift = mergeRanges(days.flatMap(({ date, plan }) => planWorking(date, plan))).find(([from, to]) => from <= start && start < to);
 	if (!shift || until <= shift[1]) return null;
 	const turnaround = end <= shift[1] ? `, before the ${Math.round((until - end) / 60_000)} min turnaround is over` : '';
-	return { problem: `${staff.name}’s shift ends at ${resortTime24(shift[1])}${turnaround}.`, shiftDay: resortLocalParts(shift[1] - 1).date };
+	return { problem: `${staff.name}’s shift ends at ${resortTime24(shift[1])}${turnaround}.`, shiftDay: resortLocalParts(shift[1]).date };
 }
 
 export type RailBlock = { start: number; end: number; label: string };

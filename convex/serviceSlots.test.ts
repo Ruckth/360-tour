@@ -382,19 +382,19 @@ describe('the Day rail and the ways out of a clash', () => {
 });
 
 describe('a time that runs past the therapist’s shift', () => {
-	it('says when the shift ends, before saving and on saving, on the day whose hours to change', async () => {
+	it('says when the shift ends, before saving and on saving, and names the day whose hours are missing', async () => {
 		const { t, admin, staffIds: [mali], serviceId, booking } = await setup();
 		await t.run((ctx) => ctx.db.insert('staffDays', { staffId: mali, date, shifts: [{ start: '15:00', end: '24:00' }], breaks: [], updatedAt: Date.now() }));
 		const preview = (start: number, appointmentId?: Id<'appointments'>) => admin.query(api.services.admin.previewAppointmentTime, { serviceId, staffId: mali, start, ...(appointmentId ? { appointmentId } : {}) });
 		const create = (start: number) => admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, staffId: mali, start });
 		// The service itself runs past midnight: the next day has no 00:00 shift.
-		expect(await preview(at('23:30'))).toMatchObject({ problem: 'Mali’s shift ends at 00:00.', shiftDay: date });
+		expect(await preview(at('23:30'))).toMatchObject({ problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-09-26' });
 		await expect(create(at('23:30'))).rejects.toThrow('Mali’s shift ends at 00:00.');
 		// The massage fits and its turnaround doesn't.
-		expect(await preview(at('23:00'))).toMatchObject({ problem: 'Mali’s shift ends at 00:00, before the 30 min turnaround is over.', shiftDay: date });
+		expect(await preview(at('23:00'))).toMatchObject({ problem: 'Mali’s shift ends at 00:00, before the 30 min turnaround is over.', shiftDay: '2026-09-26' });
 		// Moving a booking there says the same, in the preview and on saving.
 		const made = await create(at('20:00'));
-		expect(await preview(at('23:30'), made.appointmentId)).toMatchObject({ problem: 'Mali’s shift ends at 00:00.', shiftDay: date });
+		expect(await preview(at('23:30'), made.appointmentId)).toMatchObject({ problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-09-26' });
 		await expect(admin.mutation(api.services.commands.rescheduleAppointment.rescheduleAppointment, {
 			appointmentId: made.appointmentId, expectedRevision: 0, staffId: mali, start: at('23:30'),
 		})).rejects.toThrow('Mali’s shift ends at 00:00.');
@@ -404,5 +404,8 @@ describe('a time that runs past the therapist’s shift', () => {
 		await t.run((ctx) => ctx.db.insert('staffDays', { staffId: mali, date: '2026-09-26', shifts: [{ start: '00:00', end: '02:00' }], breaks: [], updatedAt: Date.now() }));
 		expect(await preview(at('23:30'))).toMatchObject({ problem: null });
 		await expect(create(at('23:30'))).resolves.toMatchObject({ staffId: mali });
+		// A shift that ends before midnight is missing hours on its own day.
+		await t.run(async (ctx) => ctx.db.insert('staffDays', { staffId: mali, date: '2026-09-28', shifts: [{ start: '15:00', end: '22:00' }], breaks: [], updatedAt: Date.now() }));
+		expect(await preview(localDateTimeUtc('2026-09-28', '21:30'))).toMatchObject({ problem: 'Mali’s shift ends at 22:00.', shiftDay: '2026-09-28' });
 	});
 });

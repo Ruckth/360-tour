@@ -476,7 +476,7 @@ it("booking again for a guest whose language was only noticed: nobody chose one 
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rebookedFromId: rebook._id, guestLocale: 'en' }));
 });
 
-const pastShift = { warnings: [], needsReason: false, problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-11-01' };
+const pastShift = { warnings: [], needsReason: false, problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-11-02' };
 const withShiftEnd = (open = ['14:00']) => mocks.query.mockImplementation((name: string, args: { start?: number }) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff]
   : name.endsWith(':findOpenSlots') ? open.map(slotAt) : name.endsWith(':findNextOpenSlot') ? undefined : name.endsWith(':previewAppointmentTime') && args.start === slotAt('23:30').start ? pastShift : { warnings: [], needsReason: false, problem: null });
 const hoursLink = () => [...document.querySelectorAll('a')].find(a => a.textContent === 'Mali’s hours that day (new tab)');
@@ -486,7 +486,7 @@ it("says before saving that a time picked on the calendar runs past the shift, w
   withShiftEnd();
   await fromCalendar();
   expect(document.body.textContent).toContain('Mali’s shift ends at 00:00. No open times after that. Showing the first open time.');
-  expect(hoursLink()?.getAttribute('href')).toBe('/admin/staff/roster?date=2026-11-01&staff=staff1');
+  expect(hoursLink()?.getAttribute('href')).toBe('/admin/staff/roster?date=2026-11-02&staff=staff1');
   expect(hoursLink()?.getAttribute('target')).toBe('_blank');
 });
 
