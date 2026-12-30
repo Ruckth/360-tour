@@ -12,11 +12,11 @@ const catalogItem = { name: v.string(), currency: v.string(), imageUrl: v.option
 
 export const stableCatalogResult = v.object({
   services: v.array(v.object({
-    _id: v.id('services'), ...catalogItem, ...catalogPrice, category: v.string(), description: v.string(),
+    _id: v.id('services'), ...catalogItem, ...catalogPrice, category: v.string(),
     durationMin: v.number(), options: v.array(v.object({ durationMin: v.number(), ...catalogPrice })), staffIds: v.array(v.id('staff')),
   })),
   rooms: v.array(v.object({
-    _id: v.id('properties'), ...catalogItem, ...catalogPrice, fullPrice: v.optional(v.number()), tagline: v.string(), maxGuests: v.number(),
+    _id: v.id('properties'), ...catalogItem, ...catalogPrice, fullPrice: v.optional(v.number()), maxGuests: v.number(),
   })),
   stayAddOns: v.array(v.object({
     _id: v.id('stayAddOns'), ...catalogItem, currency: v.literal('THB'), description: v.string(), price: v.number(),
