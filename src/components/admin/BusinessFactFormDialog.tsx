@@ -1,6 +1,7 @@
 import { api } from "convex/_generated/api";
 import { useMutation } from "convex/react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,6 +31,7 @@ import {
 import { STATUS_LABELS } from "@/components/admin/labels";
 import type { Id } from "convex/_generated/dataModel";
 import { errorText } from "@/shared/format/errors";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 
 /**
  * What the fact dialog edits: an existing fact, a new fact prefilled from a missing-information
@@ -82,13 +84,20 @@ export function BusinessFactFormDialog({
   onClose: () => void;
   onSaved?: () => void;
 }) {
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(typed && target !== null);
+  const close = async () => {
+    if (!(await confirmDiscard())) return;
+    flushSync(() => setTyped(false));
+    onClose();
+  };
   return (
-    <Dialog open={target !== null} onOpenChange={(isOpen) => !isOpen && onClose()}>
+    <Dialog open={target !== null} onOpenChange={(isOpen) => { if (!isOpen) void close(); }}>
       {/* Beside the page from iPad up, so the conversation it comes from stays readable. */}
       <DialogContent panel className="max-h-[90dvh] max-w-2xl overflow-y-auto md:w-[32rem]">
         {/* Mounted per open, so the form state starts fresh each time. */}
         {target ? (
-          <FactForm target={target} properties={properties} onClose={onClose} onSaved={onSaved} />
+          <FactForm target={target} properties={properties} onTyped={setTyped} onCancel={() => void close()} onClose={onClose} onSaved={onSaved} />
         ) : null}
       </DialogContent>
     </Dialog>
@@ -98,15 +107,20 @@ export function BusinessFactFormDialog({
 function FactForm({
   target,
   properties,
+  onTyped,
+  onCancel,
   onClose,
   onSaved,
 }: {
   target: FactFormTarget;
   properties: readonly AdminFactProperty[];
+  onTyped: (typed: boolean) => void;
+  onCancel: () => void;
   onClose: () => void;
   onSaved?: () => void;
 }) {
-  const [form, setForm] = useState<FactFormValues>(() => initialValues(target));
+  const [opened] = useState(() => initialValues(target));
+  const [form, setForm] = useState<FactFormValues>(opened);
   // A fact started from a chat applies to that chat's villa until staff choose otherwise. The
   // property list loads after the form opens, so the slug is matched once it arrives.
   const [scopedFromChat, setScopedFromChat] = useState(false);
@@ -118,6 +132,12 @@ function FactForm({
     setScopedFromChat(true);
     setForm((current) => (current.propertyId ? current : { ...current, propertyId: chatProperty._id }));
   }
+  // The villa a chat filled in by itself is not typing.
+  const typed = (Object.keys(form) as (keyof FactFormValues)[]).some((key) => (key !== "propertyId" || scopeChosen) && form[key] !== opened[key]);
+  useEffect(() => {
+    onTyped(typed);
+    return () => onTyped(false);
+  }, [typed, onTyped]);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const save = useMutation(api.concierge.businessFacts.adminSave);
@@ -169,6 +189,7 @@ function FactForm({
         propertyId: payload.propertyId,
         status: payload.status,
       });
+      flushSync(() => onTyped(false));
       onSaved?.();
       onClose();
     } catch (error) {
@@ -305,7 +326,7 @@ function FactForm({
 
         {/* On phones Save sits at the top of the form, where the keyboard can't cover it. */}
         <DialogFooter className="max-md:order-first max-md:flex-row max-md:justify-end">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>

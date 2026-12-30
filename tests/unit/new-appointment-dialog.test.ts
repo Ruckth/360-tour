@@ -10,6 +10,8 @@ import messages from '../../messages/en.json';
 import { appointmentQuestionCatalog } from "convex/shared/intakeCatalog";
 import { NewAppointmentDialog } from '@/components/admin/NewAppointmentDialog';
 const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn(), addOns: [] as unknown[] }));
+// The leave question has its own tests (leave-questions.test.ts); nothing here closes with typed work.
+vi.mock("@/hooks/use-unsaved-guard", () => ({ useUnsavedGuard: () => ({ confirmDiscard: async () => true }) }));
 vi.mock('convex/react', () => ({
   useMutation: () => mocks.create,
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : getFunctionName(ref).endsWith(':bookingFields') ? mockIntake

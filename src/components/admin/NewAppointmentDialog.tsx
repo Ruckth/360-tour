@@ -10,6 +10,8 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { BedDouble, Shuffle } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
@@ -236,6 +238,12 @@ export function NewAppointmentDialog({
   const intakeKey = `${serviceId}:${intake?.revision}`;
   const [intakeDraft, setIntakeDraft] = useState<{ key: string; answers: IntakeAnswers }>();
   const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : {};
+  // Only what was typed is worth a question on the way out; a tap on a chip is one tap to redo.
+  const [booked, setBooked] = useState(false);
+  const typed = !booked && (guestName.trim() !== (rebook?.guestName ?? "").trim() || contact.phone !== (rebook?.guestPhone ?? "") || contact.email !== (rebook?.guestEmail ?? "")
+    || Boolean(historicalReason.trim()) || Object.values(intakeAnswers).some((answer) => answer !== "" && answer !== false));
+  const { confirmDiscard } = useUnsavedGuard(typed);
+  const close = async () => { if (!submitting.current && await confirmDiscard()) onClose(); };
   // Chips or the typed time, never both: earlier days and "Other time…" type it.
   const typedTime = date < today || otherTime || (start !== null && start < now);
   const chooseStart = (next: number, isStruck = false) => {
@@ -281,6 +289,8 @@ export function NewAppointmentDialog({
         guestLocale: language,
       });
       rememberService(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
+      // Booked: nothing is lost by leaving, so where the page goes next is not asked about.
+      flushSync(() => setBooked(true));
       onCreated(result.appointmentId, selectedSlot.start);
     } catch (err) {
       if (!typedTime) chooseStart(selectedSlot.start);
@@ -340,7 +350,7 @@ export function NewAppointmentDialog({
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !submitting.current) onClose();
+        if (!next) void close();
       }}
     >
       <DialogContent
