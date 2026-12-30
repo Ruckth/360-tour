@@ -287,7 +287,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
     state?.key !== key &&
     !again &&
     !failed;
-  const lastStamp = state?.lastSuccess?.scope === stampScope ? staffDateTime(state.lastSuccess.asOf) : again ? staffDateTime(again.asOf) : null;
+  const lastStamp = again ? staffDateTime(again.asOf) : state?.lastSuccess?.scope === stampScope ? staffDateTime(state.lastSuccess.asOf) : null;
   const group = detailPage ? additional : overview;
   // Keep the previous render mounted for a correction draft while a new scope loads,
   // but hide its figures until the snapshot and applied scope match again.

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { ConvexProvider, type ConvexReactClient } from "convex/react";
+import { ConvexProvider, ConvexReactClient, usePaginatedQuery } from "convex/react";
 import { makeFunctionReference, type PaginationOptions, type PaginationResult } from "convex/server";
-import { act, createElement, useEffect, type ReactNode } from "react";
+import { act, Component, createElement, useEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { firstPage } from "@/shared/convex/first-page";
@@ -78,6 +78,11 @@ let drawn: string[];
 const settle = (ms = 1) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const answer = (day: string, value: unknown) => act(async () => PretendSocket.last.answer(day, { value }));
 const days = () => [...PretendSocket.last.live().values()];
+const adds = () => PretendSocket.last.changes().filter((change) => change.type === "Add");
+/** The server's answer to one question, by its number: `answer` takes the oldest that is open for the day. */
+const update = (queryId: number, result: { value: unknown } | { errorMessage: string }) => act(async () => PretendSocket.last.transition([
+  { type: "value" in result ? "QueryUpdated" : "QueryFailed", queryId, ...result, logLines: [], journal: null },
+]));
 
 function Page({ day }: { day: string }) {
   drawn.push(useKeptQuery(get, { day }) ?? "loading");
@@ -301,8 +306,77 @@ it("starts a paged list again when its place in the data is gone", async () => {
   await act(async () => PretendSocket.last.answer("24 Dec", { errorMessage: "InvalidCursor: the data moved" }));
   await settle();
   expect(drawn.at(-1)).toBe("loading");
-  await answer("24 Dec", page("Cy"));
+  // A question of its own: the first one has only the old error to give.
+  expect(adds()).toHaveLength(2);
+  await update(adds()[1]!.queryId, { value: page("Cy") });
   expect(drawn.at(-1)).toBe("Cy");
+});
+
+/*
+ * What a list on screen does when the server fails or refuses it. The same steps on Convex's own client, which is how
+ * the app's must behave.
+ */
+class Caught extends Component<{ children?: ReactNode }, { error?: Error }> {
+  override state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  override render() {
+    if (!this.state.error) return this.props.children;
+    drawn.push(`failed: ${this.state.error.message}`);
+    return null;
+  }
+}
+let more: (count: number) => void;
+function PlainList({ day }: { day: string }) {
+  const { results, status, loadMore } = usePaginatedQuery(list, { day }, { initialNumItems: 10 });
+  useEffect(() => { more = loadMore; });
+  drawn.push(`${status}: ${results.join()}`);
+  return null;
+}
+for (const [name, Client] of [["Convex's client", ConvexReactClient], ["the app's client", SharedPagesClient]] as const) {
+  const open = async (key = "first") => {
+    await act(async () => root.render(createElement(ConvexProvider, { client }, createElement(Caught, { key }, createElement(PlainList, { day: "24 Dec" })))));
+    await settle();
+  };
+  const start = async () => {
+    client = new Client("https://desk.convex.cloud", { webSocketConstructor: PretendSocket as never, logger: false });
+    await open();
+  };
+  it(`${name}: a list the server refuses says so, and trying again asks again`, async () => {
+    await start();
+    await update(adds()[0]!.queryId, { errorMessage: "No access" });
+    expect(drawn.at(-1)).toContain("No access");
+    await open("again");
+    expect(drawn.at(-1)).toBe("LoadingFirstPage: ");
+    expect(adds()).toHaveLength(2);
+    await update(adds()[1]!.queryId, { value: page("Ann") });
+    expect(drawn.at(-1)).toBe("CanLoadMore: Ann");
+  });
+  it(`${name}: a list on screen whose next answer fails says so`, async () => {
+    await start();
+    await update(adds()[0]!.queryId, { value: page("Ann") });
+    await update(adds()[0]!.queryId, { errorMessage: "Too many rows" });
+    expect(drawn.at(-1)).toContain("Too many rows");
+  });
+  it(`${name}: "Load more" that fails says so`, async () => {
+    await start();
+    await update(adds()[0]!.queryId, { value: page("Ann") });
+    await act(async () => more(10));
+    await settle();
+    await update(adds()[1]!.queryId, { errorMessage: "Too many rows" });
+    expect(drawn.at(-1)).toContain("Too many rows");
+  });
+}
+
+it("remembers how a list was asked only while it is on screen", async () => {
+  const asked = (client as unknown as { asked: Map<string, unknown> }).asked;
+  for (const day of ["22 Dec", "23 Dec", "24 Dec"]) {
+    await show(createElement(ListPage, { day }));
+    await settle();
+    await answer(day, page(day));
+  }
+  expect(asked.size).toBe(1);
+  await show(null);
+  expect(asked.size).toBe(0);
 });
 
 it("asks early for the page about to open, once, and lets go when nobody comes", async () => {

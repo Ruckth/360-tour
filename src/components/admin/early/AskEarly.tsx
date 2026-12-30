@@ -84,7 +84,7 @@ export function AskEarly() {
       if (!item) readied.current = person;
       if (!item || document.hidden) return;
       router.prefetch(item.href);
-      void questions().then(({ askPage }) => askPage(client, askBefore(KEEP_MS), item.href, who), () => {});
+      void questions().then(({ askPage }) => askPage(client, askBefore(KEEP_MS), item.href, who, true), () => {});
       next = whenIdle(ready);
     };
     const settled = setTimeout(() => { next = whenIdle(ready); }, SETTLE_MS);

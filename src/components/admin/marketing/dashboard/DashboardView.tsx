@@ -445,7 +445,7 @@ export function DashboardView({
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span role="status" className="inline-flex items-center gap-1.5 font-medium text-foreground">
           <span aria-hidden className={cn("size-1.5 rounded-full", busy ? "motion-safe:animate-pulse bg-amber-500" : "bg-emerald-500")} />
-          {older ? loadingOther : busy ? "Updating… · showing previous figures" : `Updated ${staffDateTime(report.asOf)}`}
+          {older ? loadingOther : busy ? `Updating… · showing figures from ${staffDateTime(report.asOf)}` : `Updated ${staffDateTime(report.asOf)}`}
         </span>
         {/* The day a sale counts on here, since Profitability and Staff pay can put it in another month. */}
         <span>{report.basis === "cash" ? "Money by day paid" : "Stays by day booked, other sales by day paid"}</span>

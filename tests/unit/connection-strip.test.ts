@@ -67,6 +67,53 @@ it("gives a phone out of a pocket its seconds from when somebody looks", async (
   expect(words()).toBe("No connection. Showing what loaded at 14:05.");
 });
 
+it("says from when the page is after a sleep, when the device ran nothing and learns only then that the line went", async () => {
+  await draw();
+  await wait(60_000);
+  // 14:06: into a pocket. 16:06: awake, and the timers run before the browser says the line is gone.
+  vi.setSystemTime(Date.UTC(2026, 11, 23, 9, 6));
+  await wait(15_000);
+  await line({ isWebSocketConnected: false });
+  await wait(4_100);
+  expect(words()).toBe("No connection. Showing what loaded at 14:06.");
+  // Back for a moment: the page is read again, so a new loss counts from then.
+  await line({ isWebSocketConnected: true });
+  await line({ isWebSocketConnected: false });
+  await wait(4_100);
+  expect(words()).toBe("No connection. Showing what loaded at 16:06.");
+});
+
+it("trusts a line that lives on after a sleep", async () => {
+  await draw();
+  vi.setSystemTime(Date.UTC(2026, 11, 23, 9, 5));
+  await wait(120_000);
+  await line({ isWebSocketConnected: false });
+  await wait(4_100);
+  expect(words()).toBe("No connection. Showing what loaded at 16:07.");
+});
+
+it("names the day once it is no longer today, in the words of the reader", async () => {
+  await draw();
+  await line({ isWebSocketConnected: false });
+  await wait(4_100);
+  // 23:59, then past midnight at the resort.
+  vi.setSystemTime(Date.UTC(2026, 11, 23, 16, 59));
+  await wait(120_000);
+  expect(words()).toBe("No connection. Showing what loaded at 23 Dec, 14:05.");
+  await draw(true);
+  expect(words()).toContain(" ธ.ค., ");
+});
+
+it("says that a save waits on a page that never got its first connection", async () => {
+  state.client = { savesWaiting: 1 };
+  await line({ hasEverConnected: false, isWebSocketConnected: false, inflightMutations: 1 });
+  await wait(4_100);
+  expect(words()).toBe("No connection. Not saved yet, keep this page open.");
+  state.client = { savesWaiting: 0 };
+  await line({ inflightMutations: 0 });
+  expect(words()).toBeNull();
+});
+
 it("says a save waits only while one does", async () => {
   state.client = { savesWaiting: 0 };
   // Something the app sends by itself is on its way: nothing a person would miss.
@@ -93,10 +140,11 @@ it("counts what a person saved until the server answers, and nothing the app sen
   const client = new SharedPagesClient("https://desk.convex.cloud", { logger: false });
   const send = (name: string) => client.mutation(makeFunctionReference<"mutation", Record<string, never>, null>(name), {}).catch(() => null);
   void send("pos/displays:heartbeat");
+  void send("pos/displays:showOrder");
   expect(client.savesWaiting).toBe(0);
   const saved = send("bookings/commands/updateNotes:updateNotes"), refused = send("bookings/commands/updateNotes:updateNotes");
   expect(client.savesWaiting).toBe(2);
-  answers[1]!(); answers[2]!(true);
+  answers[2]!(); answers[3]!(true);
   await Promise.all([saved, refused]);
   expect(client.savesWaiting).toBe(0);
 });

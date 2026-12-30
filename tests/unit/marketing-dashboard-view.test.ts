@@ -582,7 +582,7 @@ describe("dashboard view", () => {
 
   it("exposes refresh progress alongside previous figures", () => {
     render({ status: "ready", report: dashboardReport(), refreshing: true });
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("Updating… · showing previous figures");
+    expect(document.querySelector('[role="status"]')?.textContent).toMatch(/^Updating… · showing figures from .+\d\d:\d\d$/);
     expect(document.querySelector('[aria-label="Report results"]')?.getAttribute("aria-busy")).toBe("true");
     render(ready());
     expect(document.querySelector('[role="status"]')?.textContent).toContain("Updated");

@@ -22,13 +22,14 @@ type Client = Pick<ConvexReactClient, "prewarmQuery" | "watchQuery">;
  * theirs, so the server has nobody to refuse; and leaves no trace: no write, nothing that goes on record as opened, no
  * report that is counted on request (tests/browser/ask-early.spec.ts checks all three, person by person).
  */
-export function askPage(client: Client, ask: AskEarly, href: string, who: Who) {
+/** `idle`: nobody is about to open it yet, so what every sale changes is left for the tap. */
+export function askPage(client: Client, ask: AskEarly, href: string, who: Who, idle = false) {
   const { pathname, searchParams } = new URL(href, "http://admin.local");
   const { access, branchId } = who;
   if (adminAccessRedirect(pathname, searchParams.get("tab"), access) !== null) return;
   // A link into a page (one booking, a filter, a tab) opens on something else than its menu link does.
   const plain = searchParams.size === 0;
-  if (pathname === "/admin/today") return askToday(ask, who);
+  if (pathname === "/admin/today") return askToday(ask, who, idle);
   if (pathname === "/admin/chats" && plain) return askChats(ask);
   if (pathname === "/admin/hotel" && plain) return askHotel(ask, who);
   if (pathname === "/admin/staff/calendar" && plain) return askSpa(ask, who);
@@ -42,7 +43,7 @@ function askChats(ask: AskEarly) {
   ask(api.messaging.adminChat.listSessions, { paginationOpts: { numItems: CHATS_PAGE, cursor: null }, status, adminStatus, empty, channel });
 }
 
-function askToday(ask: AskEarly, { access, branchId }: Who) {
+function askToday(ask: AskEarly, { access, branchId }: Who, idle: boolean) {
   const today = resortTodayIso(), start = resortMidnight(today), { capabilities } = access;
   if (canOpenResortDesk(access, "bookings")) {
     ask(api.bookings.admin.listForAdmin, todayBookingArgs(today));
@@ -53,7 +54,7 @@ function askToday(ask: AskEarly, { access, branchId }: Who) {
   if (capabilities.checkout) ask(api.pos.commands.returnItems.toPay, {});
   if (branchId && (capabilities.operations || capabilities.stock)) {
     ask(api.commerce.stockToday.summary, { branchId, today });
-    if (access.stockBranchIds?.includes(branchId)) ask(api.commerce.stockToday.lowStock, { branchId });
+    if (!idle && access.stockBranchIds?.includes(branchId)) ask(api.commerce.stockToday.lowStock, { branchId });
   }
   if (capabilities.marketing) ask(api.marketing.touchpoints.todayLine, { today });
 }

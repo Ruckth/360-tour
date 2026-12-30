@@ -49,7 +49,7 @@ export function FileViewer({ customerId, files, fileId, permissions, onShow, onC
       <DialogContent
         showCloseButton={false}
         onCloseAutoFocus={event => { const target = returnFocus?.(); if (target) { event.preventDefault(); target.focus(); } }}
-        className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 rounded-none border-0 p-0 max-md:max-h-dvh max-md:rounded-none max-md:pb-0"
+        className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 rounded-none border-0 p-0 pt-(--strip) max-md:max-h-dvh max-md:rounded-none max-md:pb-0"
         onKeyDown={event => { if (event.key === "ArrowLeft") step(-1); if (event.key === "ArrowRight") step(1); }}
       >
         <DialogTitle className="sr-only">{fileTitle(file)}, {fileDay(file.takenAt)}</DialogTitle>

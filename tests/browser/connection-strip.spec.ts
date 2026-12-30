@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 /*
  * The line at the top that says there is no connection (global/ConnectionStrip), on the real pages: one line, never on a
- * button, and the page makes room for that one row and no more.
+ * button, and the page makes room for that line and no more.
  */
+const LANGS = ["en", "th", "de", "es", "fr", "hi", "it", "ja", "ko", "ru", "zh-CN"];
 type Fixture = { fixtureLine: (next: { isWebSocketConnected?: boolean; inflightMutations?: number }) => void };
 const line = (page: Page, isWebSocketConnected: boolean, inflightMutations = 0) => page.evaluate((next) => (window as unknown as Fixture).fixtureLine(next), { isWebSocketConnected, inflightMutations });
 const strip = (page: Page) => page.locator("[data-connection-strip]");
@@ -62,6 +64,71 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["tablet
     expect(wrong).toEqual([]);
   });
 }
+
+/** How far the page's first words are below the header, and what the line and the header take at the top. */
+const top = (page: Page) => page.evaluate(() => {
+  const header = document.querySelector("header")!, under = document.querySelector("[data-connection-strip]"), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let first = Infinity;
+  while (walker.nextNode()) {
+    const parent = walker.currentNode.parentElement!;
+    if (!walker.currentNode.textContent!.trim() || header.contains(parent) || parent.closest(".sr-only, script, style, [data-connection-strip]") || !parent.checkVisibility()) continue;
+    const range = document.createRange();
+    range.selectNodeContents(walker.currentNode);
+    const box = range.getBoundingClientRect();
+    if (box.width > 1 && box.height > 1) first = Math.min(first, box.top);
+  }
+  const bar = header.getBoundingClientRect();
+  return { gap: Math.round(first - bar.bottom), header: Math.round(bar.top), line: Math.round(under?.getBoundingClientRect().height ?? 0), room: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--strip")) };
+});
+
+test("small phone: the guest header and page start below the line in every language, however many rows it takes", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/tests/browser/guest-booking.html?header&path=/booking");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const rows: number[] = [], at = async (width: number) => {
+    await page.setViewportSize({ width, height: 700 });
+    await page.waitForTimeout(200);
+    return top(page);
+  };
+  const before = { 320: await at(320), 390: await at(390) };
+  await line(page, false, 1);
+  await expect(strip(page)).toBeVisible({ timeout: 8_000 });
+  for (const lang of LANGS) {
+    const words = (JSON.parse(readFileSync(`messages/${lang}.json`, "utf8")) as { Connection: { saving: string; shown: string } }).Connection;
+    for (const text of [words.saving, words.shown.replace("{time}", "23 Dec, 14:05")]) {
+      await strip(page).evaluate((node, next) => { node.lang = next.lang; node.textContent = next.text; }, { lang, text });
+      for (const width of [390, 320] as const) {
+        const after = await at(width);
+        expect(after, `${lang} at ${width} px: ${text}`).toEqual({ ...before[width], line: after.line, header: after.line, room: after.line });
+        rows.push(after.line / 20);
+      }
+    }
+  }
+  // Some take one row and some two: the point of this test.
+  expect([Math.min(...rows), Math.max(...rows)]).toEqual([1, 2]);
+});
+
+test("phone: a view that fills the screen starts below the line", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/tests/browser/${STOCK}${encodeURIComponent("/admin/stock/balances")}`);
+  await page.getByRole("button", { name: "Count mode" }).click({ timeout: 60_000 });
+  await expect(page.getByRole("dialog", { name: /^Count mode/ })).toBeVisible();
+  await line(page, false, 1);
+  await expect(strip(page)).toBeVisible({ timeout: 8_000 });
+  expect(await covered(page)).toEqual([]);
+  const title = await page.getByRole("dialog", { name: /^Count mode/ }).getByRole("heading").first().boundingBox();
+  expect(title!.y).toBeGreaterThanOrEqual(20);
+  // Chats has no line in its fixture, so only the room is made here.
+  await page.goto("/tests/browser/chats.html?path=/admin/chats");
+  await page.locator("[data-fixture-ready]").waitFor();
+  await page.getByText("Anna M", { exact: false }).first().click();
+  const chat = page.getByTestId("admin-chat-detail-dialog"), first = () => chat.locator("button").first().boundingBox();
+  await expect(chat).toBeVisible();
+  await page.waitForTimeout(300);
+  const before = await first();
+  await page.evaluate(() => document.documentElement.style.setProperty("--strip", "20px"));
+  expect((await first())!.y).toBe(before!.y + 20);
+});
 
 test("phone: says what waits, in the guest's words, and a tap goes through", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

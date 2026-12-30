@@ -77,3 +77,21 @@ it("shows the last report on return while it is read again, for the same dates a
   await render(true, "finance@example.com");
   expect(shown()).toBeNull();
 });
+
+it("gives a kept report its own time, not that of the report read last", async () => {
+  const at = (name: string, minute: number) => ({ ...report(name), asOf: Date.UTC(2026, 11, 1, 3, minute) });
+  const stamp = () => [...document.querySelectorAll('[role="status"]')].map((node) => node.textContent).find((text) => /Updated|Refreshed/.test(text ?? ""));
+  mocked.report.mockResolvedValue(at("All services", 5));
+  await render();
+  const own = stamp();
+  expect(own).toContain("10:05");
+  mocked.search += "&category=spa";
+  mocked.report.mockResolvedValue(at("Spa only", 30));
+  await render();
+  expect(stamp()).toContain("10:30");
+  mocked.search = "from=2026-11-01&to=2026-11-30";
+  mocked.report.mockReturnValue(new Promise(() => {}));
+  await render();
+  expect(shown()).toBe("All services");
+  expect(stamp()).toBe(own);
+});
