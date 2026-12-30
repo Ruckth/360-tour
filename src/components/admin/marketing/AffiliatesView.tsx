@@ -4,7 +4,7 @@ import { formatMoney } from "@/shared/format";
 
 import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
@@ -28,7 +28,6 @@ import {
   useNotice,
 } from "./MarketingBits";
 import { useConfirm } from "../ConfirmDialog";
-import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
 import { SearchBox } from "../admin-bulk";
 import { CampaignPicker } from "./CampaignPicker";
 import { errorText } from "@/shared/format/errors";
@@ -126,12 +125,11 @@ export function AffiliatesView({
 }) {
   const confirm = useConfirm();
   const sheet = useEditorSheet<{ partner?: AffiliateRow }>();
-  // Opened by the page address rather than a button here, so it keeps its own unsaved-changes guard.
+  // Opened by the page address rather than a button here, so closing it changes the address too.
   const adding = Boolean(newPartner?.open) && canManage && sheet.editing === null;
-  const addingDirty = useRef(false);
   async function closeAdding(saved: boolean) {
-    if (!saved && addingDirty.current && !(await confirm(DISCARD_CHANGES))) return;
-    addingDirty.current = false;
+    if (saved) sheet.done();
+    else if (!(await sheet.close())) return;
     newPartner?.onClose();
   }
   const { notice, show, clear } = useNotice();
@@ -352,7 +350,7 @@ export function AffiliatesView({
             actions={actions}
             portalEnabled={portalEnabled}
             partnerTypes={partnerTypes}
-            onDirtyChange={adding ? (dirty) => { addingDirty.current = dirty; } : sheet.setDirty}
+            onDirtyChange={sheet.setDirty}
             onCancel={() => void (adding ? closeAdding(false) : sheet.close())}
             onDone={() => {
               if (adding) void closeAdding(true);

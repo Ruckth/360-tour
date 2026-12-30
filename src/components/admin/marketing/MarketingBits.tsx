@@ -1,5 +1,7 @@
 import { Check, CircleAlert, CircleCheck, Copy, Info, MoreHorizontal, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -189,28 +191,21 @@ export function countTabs<T extends string>(tabs: readonly { value: T; label: st
   }));
 }
 
-const DISCARD_CHANGES: ConfirmOptions = {
-  title: "Discard your changes?",
-  description: "Edits that aren’t saved are lost.",
-  confirmLabel: "Discard",
-  cancelLabel: "Keep editing",
-  destructive: true,
-};
-
 /**
  * Open/close state for an editor sheet. Each open gets a fresh key (so the editor remounts with its
  * starting values); closing asks first while the editor reports unsaved edits through `setDirty`.
  */
 export function useEditorSheet<T extends object>() {
-  const confirm = useConfirm();
   const [editing, setEditing] = useState<(T & { key: number }) | null>(null);
-  const dirty = useRef(false);
-  const setDirty = useCallback((value: boolean) => {
-    dirty.current = value;
-  }, []);
+  const [dirty, setDirty] = useState(false);
+  // The one guard: X, Escape and Back ask here, and a link elsewhere asks before it leaves.
+  const { confirmDiscard } = useUnsavedGuard(dirty);
   function done() {
-    dirty.current = false;
-    setEditing(null);
+    // Committed at once, so a page change made right after a save is not asked about.
+    flushSync(() => {
+      setDirty(false);
+      setEditing(null);
+    });
   }
   return {
     editing,
@@ -218,9 +213,11 @@ export function useEditorSheet<T extends object>() {
     open: (value: T) => setEditing({ ...value, key: nextEditorKey() }),
     /** After a save: closes without asking. */
     done,
+    /** False when the person chose to keep editing. */
     async close() {
-      if (dirty.current && !(await confirm(DISCARD_CHANGES))) return;
+      if (!(await confirmDiscard())) return false;
       done();
+      return true;
     },
   };
 }

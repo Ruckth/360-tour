@@ -10,6 +10,7 @@ import { AffiliatesView } from "@/components/admin/marketing/AffiliatesView";
 import { CampaignEditor } from "@/components/admin/marketing/CampaignsView";
 import { LinkEditor } from "@/components/admin/marketing/LinkEditor";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { unsafeHref } from "@/platform/href";
 import { act } from "../support/checkout-act";
 import { button, clashNotice, field, settle, submit, tap, twoPeople, type } from "../support/two-people";
@@ -308,6 +309,8 @@ describe("the partner editor", () => {
   it("keeps a colleague's contact while I write notes", async () => {
     const { id, saved, stored } = await partner();
     await type("Notes", "Pays wee");
+    // A link away from the page asks too, not only the sheet's own ways out.
+    expect(hasDirtyUnsavedGuard()).toBe(true);
     await desk.colleagueSaves(saveAffiliate, { ...saved, id, contactEmail: "new@example.com" });
     await type("Notes", "Pays weekly");
     await submit();
