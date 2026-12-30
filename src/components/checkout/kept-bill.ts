@@ -7,7 +7,7 @@ import { serverTillId, session } from "./pay-desk";
  */
 
 const KEY = "checkout.bill";
-export const BILL_IDLE_MS = 30 * 60_000;
+const BILL_IDLE_MS = 30 * 60_000;
 /** Touches are noted at most this often. */
 const NOTE_EVERY_MS = 10_000;
 
