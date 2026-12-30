@@ -10,7 +10,7 @@ import type { ReportDoc } from '../../shared/reportSources';
 import { visitCost } from '../../shared/serviceAddOns';
 import { addOnsNet } from '../../shared/staffPay/metrics';
 import { includedServiceVat, revenueRemaining, serviceReceiptShares } from '../../shared/serviceVat';
-import { resortTodayIso as dayOf } from '../../shared/time';
+import { resortDateTime, resortTodayIso as dayOf } from '../../shared/time';
 import { packageTimeline, type ProfitEvent } from './profitPackages';
 import { profitReceiptReader } from './profitReceipt';
 
@@ -51,15 +51,15 @@ export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Doc<'appointm
   return money.events.reduce((sum, event) => sum + event.revenue, money.earned);
 }
 
-/** Money given back on the bill rows of the visit's add-ons, each as it reverses their revenue and tax. */
+/** Money given back on the bill rows of the visit's add-ons, each as it reverses their revenue and tax, on its business day as the bill's reports have it. */
 async function addOnRefundEvents(ctx: QueryCtx, visit: Visit): Promise<ProfitEvent[]> {
   const rows: ReportDoc<'orderLines'>[] = await readRangeWithinBudget(ctx, ctx.db.query('orderLines').withIndex('by_addOnAppointmentId', q => q.eq('addOnAppointmentId', visit._id)));
   const refunds: ReportDoc<'orderRefunds'>[] = (await Promise.all(rows.map(row => readRangeWithinBudget(ctx, ctx.db.query('orderRefunds').withIndex('by_lineId', q => q.eq('lineId', row._id)))))).flat();
   let given = 0;
-  return refunds.sort((a, b) => a._creationTime - b._creationTime).map(refund => {
+  return refunds.sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a._creationTime - b._creationTime).map(refund => {
     const before = addOnsNet({ ...visit, addOnsRefunded: given });
     given += refund.amount;
-    return { id: refund._id, at: refund._creationTime, revenue: addOnsNet({ ...visit, addOnsRefunded: given }) - before, kind: 'Refund' };
+    return { id: refund._id, at: resortDateTime(refund.businessDate, '12:00'), revenue: addOnsNet({ ...visit, addOnsRefunded: given }) - before, kind: 'Refund' };
   });
 }
 

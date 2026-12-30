@@ -30,8 +30,7 @@ export type StayBills = Awaited<ReturnType<typeof stayBills>>;
  * The unpaid extras of a stay: `taken` is the bill Take payment opens (`room`, which charges the villa, else the
  * stay's own newest one), `apart` the others. A separate bill somebody else pays is theirs. A leaf for stayDue.
  */
-export async function openStayExtras(ctx: QueryCtx | MutationCtx, booking: Doc<'bookings'>, room: Doc<'orders'> | null, read?: StayBills) {
-	const { bills: all, complete } = read ?? await stayBills(ctx, booking._id);
+export async function openStayExtras(ctx: QueryCtx | MutationCtx, booking: Doc<'bookings'>, room: Doc<'orders'> | null, { bills: all, complete }: StayBills) {
 	const bills = all.filter(({ order }) => order.status === 'draft');
 	const others = async ({ customerId }: Doc<'orders'>) => Boolean(customerId && !(booking.customerId && await samePerson(ctx, customerId, booking.customerId)));
 	const own = bills.filter(({ order }) => order.bookingId === booking._id).sort((a, b) => b.order._creationTime - a.order._creationTime)[0];
