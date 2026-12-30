@@ -30,6 +30,11 @@ const sheet: { toggle?: (open: boolean) => void } = {};
 const text = () => document.body.textContent ?? "";
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => (item.getAttribute("aria-label") ?? item.textContent?.trim()) === name);
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await vi.advanceTimersByTimeAsync(50); }); };
+/** Until code that loads on first use shows this. */
+const shown = async (selector: string) => {
+  for (let i = 0; i < 20 && !document.querySelector(selector); i++) { await act(() => vi.dynamicImportSettled()); await settle(); }
+  expect(document.querySelector(selector), `${selector} in: ${text()}`).toBeTruthy();
+};
 const tap = async (name: string) => {
   await settle();
   for (let i = 0; i < 20 && !button(name); i++) { await act(() => vi.dynamicImportSettled()); await settle(); }
@@ -89,6 +94,7 @@ describe("a payment part that waits", () => {
     const orderId = await desk.order([{ name: "Spa oil", price: 60000 }]);
     await show(orderId);
     await tap("Cash ฿600");
+    await shown('[data-testid="pay-instruction"] input');
     await typeInto(cash(), "1000");
     await settle();
     await reopen();
@@ -191,8 +197,7 @@ describe("a guest's invite credit", () => {
     });
     await desk.refresh();
     await show(orderId);
-    // The row's code loads once there is credit to offer.
-    await vi.waitFor(async () => { await act(async () => {}); expect(document.querySelector('[data-testid="use-reward"]')).toBeTruthy(); }, { timeout: 10_000 });
+    await shown('[data-testid="use-reward"]');
     const offer = document.querySelector('[data-testid="use-reward"]')!;
     expect(offer.textContent).toContain("Use invite credit · ฿200 available");
     expect(offer.textContent).toContain("Until 26 Jan");
