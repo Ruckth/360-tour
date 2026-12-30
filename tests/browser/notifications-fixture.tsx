@@ -82,7 +82,7 @@ const server = {
 };
 const crowded = () => {
   const made = configFrom(undefined, site.bookingRules);
-  made.messages.trip.times = [{ id: "first", n: 3, unit: "day", at: "09:00" }];
+  made.messages.trip = { ...made.messages.trip, on: true, times: [{ id: "first", n: 3, unit: "day", at: "09:00" }] };
   return made;
 };
 /* WhatsApp: our real texts, on a Meta that only this page knows. */
@@ -96,7 +96,7 @@ const whatsapp = {
   states: ALL_TEXTS.map(({ id, language }) => {
     const text: Text = TEXTS[id];
     if (stage === "some") return id === "stay_confirmed" && language === "en" ? { state: "approved" as TextState, code: null as string | null } : language === "de" ? { state: "refused" as TextState, code: "promotional" } : { state: "waiting" as TextState, code: null };
-    if (stage === "nottaken" && id === "stay_after" && language !== "en") return { state: "refused" as TextState, code: NOT_TAKEN };
+    if (stage === "nottaken" && id === "stay_after" && (language === "de" || language === "fr")) return { state: "refused" as TextState, code: NOT_TAKEN };
     if (stage === "refused" && id === "stay_after" && language === "de") return { state: "refused" as TextState, code: "promotional" as string | null };
     if (stage === "refused" && id === "stay_leave" && language === "fr") return { state: "changed" as TextState, code: null };
     if (stage === "sitemissing" && (text.button === "trip" || text.button === "pay")) return { state: "no_site" as TextState, code: null };

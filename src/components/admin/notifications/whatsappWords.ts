@@ -154,7 +154,7 @@ export function setupWords({ code, on, paused, allowed, language, texts }: Stand
 /** The question before anything goes to Meta. */
 export const askQuestion = (texts: number) => ({
   title: `Send ${count(texts, "text")} to Meta?`,
-  description: "Meta checks them, up to 24 hours. Nothing goes to a guest. Let someone who speaks German and French read those texts first: changing one later means a new check.",
+  description: "Meta checks them, up to 24 hours. Nothing goes to a guest. Let someone who speaks German, French and Thai read those texts first: changing one later means a new check.",
   confirmLabel: `Send ${count(texts, "text")}`,
   cancelLabel: "Not now",
 });
