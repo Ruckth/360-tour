@@ -33,7 +33,7 @@ const detailsResult = v.object({
   bookingId: v.id('bookings'), propertyId: v.id('properties'), place: v.string(), reference: v.string(), checkIn: v.string(), checkOut: v.string(), nights: v.number(), guests: v.number(),
   status: v.union(v.literal('booked'), v.literal('checked_in'), v.literal('checked_out'), v.literal('cancelled')),
   /** For `handKey`. */
-  bookingRevision: v.number(), needsReason: v.boolean(),
+  bookingRevision: v.number(),
   /** This person may open the booking's own edit (change villa or dates). */
   canEdit: v.boolean(),
   /** The transfer booked with the stay; null when there is none. */

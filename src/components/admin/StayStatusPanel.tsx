@@ -74,7 +74,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   // The bill asks for those too, so the button says all of it and names them.
   const bill = checkoutDue(stay), toPay = bill - stay.stillBooked.reduce((sum, visit) => sum + visit.due, 0);
   const unmarked = stay.unmarked.filter((visit) => visit.start <= now);
-  const reasonFor = (next: Status) => next === "not_checked_in" ? "timing" : stayStatusReason(stay, next, today, due, unmarked.length > 0, lateDay);
+  const reasonFor = (next: Status) => next === "not_checked_in" ? "timing" : stayStatusReason(stay, next, { today, lateDay }, due, unmarked.length > 0);
 
   async function run(what: NonNullable<typeof pending>, work: () => Promise<void>) {
     setPending(what);

@@ -79,12 +79,12 @@ it.each([
   ["checked_in", "2027-01-01", "2026-12-31", null],
   ["checked_in", "2027-01-01", "2027-01-01", "timing"],
 ] as const)("%s on %s, hotel day %s → %s", (next, today, lateDay, reason) => {
-  expect(stayStatusReason({ checkIn: "2026-12-31", checkOut: "2027-01-03" }, next, today, 0, false, lateDay)).toBe(reason);
+  expect(stayStatusReason({ checkIn: "2026-12-31", checkOut: "2027-01-03" }, next, { today, lateDay })).toBe(reason);
 });
 
 it("still takes today’s guest without a reason after midnight, and asks about a late check-out", () => {
-  expect(stayStatusReason({ checkIn: "2027-01-01", checkOut: "2027-01-03" }, "checked_in", "2027-01-01", 0, false, "2026-12-31")).toBeNull();
-  expect(stayStatusReason({ stayStatus: "checked_in", checkIn: "2026-12-30", checkOut: "2026-12-31" }, "checked_out", "2027-01-01", 0, false, "2026-12-31")).toBe("timing");
+  expect(stayStatusReason({ checkIn: "2027-01-01", checkOut: "2027-01-03" }, "checked_in", { today: "2027-01-01", lateDay: "2026-12-31" })).toBeNull();
+  expect(stayStatusReason({ stayStatus: "checked_in", checkIn: "2026-12-30", checkOut: "2026-12-31" }, "checked_out", { today: "2027-01-01", lateDay: "2026-12-31" })).toBe("timing");
 });
 
 const lists = (groups: ReturnType<typeof todayGroups>) => ({ notArrived: names(groups.notArrived), arriving: names(groups.arriving), leaving: names(groups.leaving) });
