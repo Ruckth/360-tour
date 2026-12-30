@@ -5,7 +5,7 @@ import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { visitLines } from './marketing/private/profitRows';
 import { visitNet } from './shared/staffPay/metrics';
-import { feeCap } from './shared/appointmentMoney';
+import { appointmentMoney, feeCap } from './shared/appointmentMoney';
 import { visitCost, visitReceived } from './shared/serviceAddOns';
 import { NOON, TODAY, visitWorld } from './testing/customerVisit.test-support';
 import { takePayment, type Sale } from './testing/takePayment.test-support';
@@ -267,4 +267,19 @@ describe('on the appointment itself', () => {
     const undone = await s.read(id);
     expect([undone.paymentStatus, visitCost(undone), undone.addOnsPaid]).toEqual(['unpaid', BOTH, undefined]);
   });
+});
+
+it('a price-range visit\'s page in the guest\'s account says what is left of the lowest price, then of the final one', async () => {
+  const s = await setup(), LOWEST = 120000, DEPOSIT = 50000, FINAL = 150000;
+  const rangeOffer: Doc<'appointments'>['rangeOffer'] = { version: 'v', serviceId: s.massage, serviceSlug: 'm', serviceName: 'Massage', durationMin: 60, start: 1, currency: 'THB', minimum: LOWEST, maximum: 200000, deposit: DEPOSIT, dueNow: DEPOSIT, conditions: '', cancellationPolicy: '' };
+  const id = await s.visit({ addOns: undefined, price: LOWEST, rangeOffer });
+  const after = async (more: Partial<Doc<'appointments'>>) => { await s.t.run(ctx => ctx.db.patch(id, more)); return (await s.account(id)).owed; };
+  expect(await after({})).toBe(LOWEST);
+  expect(await after({ amountPaid: DEPOSIT })).toBe(LOWEST - DEPOSIT);
+  // Staff take nothing more until the final price is set.
+  expect(appointmentMoney(await s.read(id))).toMatchObject({ owed: 0, pendingFinalPrice: true });
+  for (const status of ['cancelled', 'no_show'] as const) expect(await after({ status })).toBe(0);
+  expect(await after({ status: 'completed', price: FINAL, rangeFinal: { price: FINAL, condition: 'As agreed', by: 'owner@example.com', at: NOON } })).toBe(FINAL - DEPOSIT);
+  expect(await after({ amountPaid: FINAL, paymentStatus: 'paid' })).toBe(0);
+  expect(await after({ amountRefunded: FINAL, paymentStatus: 'refunded' })).toBe(0);
 });

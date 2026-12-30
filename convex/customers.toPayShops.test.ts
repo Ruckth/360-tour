@@ -48,9 +48,10 @@ async function oracle(s: Shop) {
     const shown = [...lists].flatMap(([id, list]) => [...list.bills.map(row => ({ ...row, shared: false, whole: row.due })), ...list.otherBills].filter(row => row._id === order._id).map(row => ({ id, row })));
     const label = `bill ${order.orderNumber}`;
     const rowOwner = (line: Doc<'orderLines'>) => line.appointmentId ? visitOwner(line.appointmentId) : line.feeAppointmentId ? visitOwner(line.feeAppointmentId) : line.bookingId ? stayOwner(line.bookingId) : undefined;
-    const links = [order.bookingId && stayOwner(order.bookingId), order.tripBookingId && stayOwner(order.tripBookingId), order.appointmentId && visitOwner(order.appointmentId)];
-    const linked = Boolean(order.bookingId || order.tripBookingId || order.appointmentId);
-    const goods = linked ? links[order.bookingId ? 0 : order.tripBookingId ? 1 : 2] : lines.filter(rowSource).map(rowOwner)[0];
+    // Goods go with a stay on the bill (a living one first), as in Balance due, else with its visit.
+    const stays = [order.bookingId, order.tripBookingId, ...lines.map(line => line.bookingId)].filter(id => id !== undefined);
+    const stay = stays.find(id => all.bookings.some(row => row._id === id && row.status !== 'cancelled' && row.paymentStatus !== 'failed')) ?? stays[0];
+    const goods = stay ? stayOwner(stay) : order.appointmentId ? visitOwner(order.appointmentId) : lines.filter(rowSource).map(rowOwner)[0];
     const owner = (line: Doc<'orderLines'>) => order.customerId ? kept(order.customerId) : rowSource(line) ? rowOwner(line) : goods;
     const owners = new Set(lines.filter(line => receiptTotals(order, [line]).due !== 0).map(owner).filter(id => id !== undefined));
     if (asked === 0) continue;
