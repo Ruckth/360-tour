@@ -3,7 +3,7 @@ import { MAX_MONEY } from "convex/shared/money";
 import { BARCODE_MAX_LENGTH, normalizeBarcode, sameBarcode } from "convex/shared/commerce/barcode";
 
 /** One line of a pasted product list. `problem` leaves it out until it is fixed in the text. */
-export type PastedProduct = { line: number; name: string; price: number; priceText: string; category: string; barcode: string; problem?: string };
+type PastedProduct = { line: number; name: string; price: number; priceText: string; category: string; barcode: string; problem?: string };
 /** `without` is the same text with those lines taken out, its headings kept. */
 export type PastedList = { products: PastedProduct[]; without: (lines: ReadonlySet<number>) => string };
 
