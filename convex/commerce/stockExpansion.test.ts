@@ -993,6 +993,6 @@ it('sells and lists a lot through its last day, and as expired the next, without
   expect(await balances()).toMatchObject({ onHand: 3, sellable: 0, expired: 3 });
   expect(await counts()).toMatchObject({ expired: 1, week: 0 });
   expect(await listed('expired')).toEqual([['EVE', true, false]]);
-  await expect(sale('new-year-sale')).rejects.toThrow('insufficient sellable stock');
+  await expect(sale('new-year-sale')).rejects.toThrow('Not enough of this item left');
   expect((await t.run(ctx => ctx.db.query('stockLots').collect())).map(lot => lot.expiresAt)).toEqual([resortMidnight('2026-12-31')]);
 });
