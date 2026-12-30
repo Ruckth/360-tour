@@ -73,14 +73,15 @@ export function AskEarly() {
   const page = usePagePathname();
   // Nothing runs beside a payment: not while the till or a receipt is open.
   const atTill = /^\/admin\/(checkout|receipt)(\/|$)/.test(page);
-  const readied = useRef<Who | null>(null);
+  // For whom that is done, by what it says: the account is a new object each time it is read again.
+  const readied = useRef(""), person = useMemo(() => JSON.stringify(who), [who]);
   useEffect(() => {
-    if (!on || !tabBar || atTill || readied.current === who || sparesData()) return;
+    if (!on || !tabBar || atTill || readied.current === person || sparesData()) return;
     let next = () => {};
     const pages = adminTabBarFor(nav).filter(({ href }) => href !== page);
     const ready = () => {
       const item = pages.shift();
-      if (!item) readied.current = who;
+      if (!item) readied.current = person;
       if (!item || document.hidden) return;
       router.prefetch(item.href);
       void questions().then(({ askPage }) => askPage(client, askBefore(KEEP_MS), item.href, who), () => {});
@@ -88,6 +89,6 @@ export function AskEarly() {
     };
     const settled = setTimeout(() => { next = whenIdle(ready); }, SETTLE_MS);
     return () => { clearTimeout(settled); next(); };
-  }, [on, tabBar, atTill, page, nav, who, client, askBefore, router]);
+  }, [on, tabBar, atTill, page, nav, who, person, client, askBefore, router]);
   return null;
 }

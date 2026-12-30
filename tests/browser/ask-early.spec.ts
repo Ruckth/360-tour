@@ -127,6 +127,24 @@ test.describe("a phone that is idle", () => {
     expect(await refused(page)).toEqual([]);
   });
 
+  test("does not ask for them again after a while at the till, though the account was read again", async ({ page }) => {
+    await page.clock.install();
+    await page.goto(`/tests/browser/${VISIT}as=owner&net=20&path=/admin/today`);
+    await page.waitForFunction(() => (window as unknown as Fixture).fixtureReads?.length > 0, undefined, { timeout: 60_000 });
+    // Answers come over a real line, so the clock waits for them a little.
+    const pass = async (seconds: number) => { for (let at = 0; at < seconds; at++) { await page.clock.runFor(1_000); await page.waitForTimeout(20); } };
+    await pass(12);
+    expect(await names(page)).toEqual(expect.arrayContaining([CHATS, CATALOG]));
+    await page.evaluate(() => (window as unknown as Fixture).fixtureRouter.push("/admin/checkout"));
+    // Nothing of the first time is held any more.
+    await pass(130);
+    expect(await openNow(page)).not.toContain(CHATS);
+    await startReads(page);
+    await page.evaluate(() => (window as unknown as Fixture).fixtureRouter.push("/admin/today"));
+    await pass(12);
+    expect(await names(page)).not.toContain(CHATS);
+  });
+
   for (const [what, connection] of [["a phone that saves data", { saveData: true }], ["a slow line", { effectiveType: "2g" }]] as const) {
     test(`${what} asks for nothing nobody asked for`, async ({ page }) => {
       await page.addInitScript((value) => Object.defineProperty(navigator, "connection", { value }), connection);
