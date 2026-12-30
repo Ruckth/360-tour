@@ -25,8 +25,11 @@ class FakeViewer {
     this.scenes = { ...config.scenes };
     this.scene = config.default.firstScene;
     ({ yaw: this.yaw, pitch: this.pitch, hfov: this.hfov } = config.default);
-    const canvas = document.createElement("canvas");
-    container.append(canvas, this.hotspotHost);
+    // The library makes its box a Tab stop and drags on this layer.
+    container.tabIndex = 0;
+    const canvas = document.createElement("canvas"), drag = document.createElement("div");
+    drag.className = "pnlm-dragfix";
+    container.append(canvas, drag, this.hotspotHost);
     viewers.push(this);
   }
   /** The file behind the local address the scene was given. */
@@ -60,6 +63,9 @@ class FakeViewer {
   getYaw() { return this.yaw; }
   getPitch() { return this.pitch; }
   getHfov() { return this.hfov; }
+  getConfig() { return this; }
+  setYaw(yaw: number) { this.yaw = yaw; return this; }
+  setPitch(pitch: number) { this.pitch = pitch; return this; }
   setHfov() { return this; }
   setHfovBounds() { return this; }
   resize() {}
@@ -401,4 +407,34 @@ it("prefetches likely next rooms only once the scene accepts input, and destroys
   expect(viewer.destroyed).toBe(true);
   expect(revoked).toEqual([`blob:${LIVING}`]);
   root = createRoot(host);
+});
+
+it("a drag turns the view both ways once it is ready, never while the viewer is locked", async () => {
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, value: 810 });
+  HTMLElement.prototype.setPointerCapture ??= () => {};
+  const drag = async () => {
+    const layer = host.querySelector(".pnlm-dragfix")!;
+    for (const [type, x, y] of [["pointerdown", 100, 100], ["pointermove", 50, 90], ["pointerup", 50, 90]] as const) {
+      layer.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: x, clientY: y }));
+    }
+    await new Promise((done) => setTimeout(done, 1000));
+  };
+  try {
+    await drag();
+    expect(last()).toMatchObject({ yaw: -90, pitch: 0 });
+    await act(async () => last().finish());
+    await drag();
+    expect(last().yaw).toBeCloseTo(-80, 1);
+    expect(last().pitch).toBeCloseTo(-2, 1);
+    await render({ inputLocked: true });
+    await drag();
+    expect(last().yaw).toBeCloseTo(-80, 1);
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+  }
+}, 15_000);
+
+it("the picture is no Tab stop: it has no name and keys do nothing there", () => {
+  expect(last().container.hasAttribute("tabindex")).toBe(false);
+  expect(host.querySelectorAll("[tabindex='0']")).toHaveLength(0);
 });

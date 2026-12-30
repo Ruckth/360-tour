@@ -4,6 +4,7 @@ import type { TourCanvas, TourSceneStatus } from "@/components/tour/TourCanvas";
 import type { PanoramaDetailRequest, PanoramaDetailStatus } from "@/components/tour/useTourTextures";
 import type { Room } from "@/lib/data/rooms";
 import { markTourBench, tourBench } from "@/lib/tour/bench";
+import { lookAround } from "@/lib/tour/look-around";
 import { choosePanoramaWidth, panoramaRendition, TOUR_CANVAS_DPR } from "@/lib/tour/panoramas";
 import { INITIAL_VIEW, pannellumView, tourHfov } from "@/lib/tour/pannellum-view";
 import { nextRoomPrefetchOrder } from "@/lib/tour/texture-cache";
@@ -25,6 +26,10 @@ type PannellumViewer = {
   getYaw(): number;
   getPitch(): number;
   getHfov(): number;
+  /** The library's own live settings: a changed pitch shows with the next picture. */
+  getConfig(): { pitch: number };
+  setPitch(pitch: number, animated: false): PannellumViewer;
+  setYaw(yaw: number, animated: false): PannellumViewer;
   setHfov(hfov: number, animated: false): PannellumViewer;
   setHfovBounds(bounds: [number, number]): PannellumViewer;
   resize(): void;
@@ -87,6 +92,8 @@ function sceneConfig(scene: Scene, picture: string, latest: { current: Pannellum
   return {
     type: "equirectangular",
     panorama: picture,
+    // Every picture here is a full 2:1 one. A camera's own 360 notes would tilt the original away from its copies.
+    ignoreGPanoXMP: true,
     hotSpots: scene.room.hotspots.filter((hotspot) => activeIds.has(hotspot.targetRoomId)).map((hotspot) => ({
       id: hotspot.id,
       ...pannellumView(hotspot.position),
@@ -343,7 +350,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
           doubleClickZoom: false,
           keyboardZoom: false,
           disableKeyboardCtrl: true,
-          // Look-around matches the existing renderer: drag only, no zoom.
+          // Look-around matches the existing renderer: drag only, no zoom, and its speed (`lookAround`).
+          draggable: false,
           hfov,
           minHfov: hfov,
           maxHfov: hfov,
@@ -361,6 +369,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
         host.remove();
         throw error;
       }
+      // The library makes its box a Tab stop, for keys that are off here: nothing to do there, and no name.
+      host.removeAttribute("tabindex");
       instance = { viewer, host };
       viewerRef.current = viewer;
 
@@ -474,6 +484,16 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
       fallback();
     }
 
+    const stopLooking = lookAround(container, ".pnlm-dragfix", (yaw, pitch) => {
+      const viewer = viewerRef.current;
+      if (!viewer || loadingRef.current || recoveringRef.current || latest.current.inputLocked) return;
+      // Each setter draws at once: draw one picture for both directions.
+      if (yaw) {
+        viewer.getConfig().pitch += pitch;
+        viewer.setYaw(viewer.getYaw() + yaw, false);
+      } else viewer.setPitch(viewer.getPitch() + pitch, false);
+    });
+
     const resize = new ResizeObserver(() => {
       const viewer = viewerRef.current;
       if (!viewer || recoveringRef.current) return;
@@ -487,6 +507,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     return () => {
       disposed = true;
       window.clearTimeout(restoreTimer);
+      stopLooking();
       resize.disconnect();
       container.removeEventListener("webglcontextlost", onContextLost, true);
       container.removeEventListener("webglcontextrestored", onContextRestored, true);
@@ -589,6 +610,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
       className={[
         // Pannellum draws its own load and error boxes; the viewer shows the tour's.
         "[&_.pnlm-load-box]:!hidden [&_.pnlm-error-msg]:!hidden [&_.pnlm-about-msg]:!hidden",
+        "[&_.pnlm-dragfix]:cursor-grab [&_.pnlm-dragfix]:touch-none [&_.pnlm-dragfix]:active:cursor-grabbing",
         // Drag stops while locked; hotspot buttons still receive clicks and the viewer decides.
         inputLocked && "[&_.pnlm-dragfix]:pointer-events-none",
       ].filter(Boolean).join(" ")}
