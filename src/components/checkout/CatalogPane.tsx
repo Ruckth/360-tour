@@ -35,6 +35,8 @@ type Tile = {
   group: string;
   meta: string;
   price: number;
+  /** A villa night sold at the direct price: what it costs without it, struck through. */
+  fullPrice?: number;
   rangedPrice?: ServiceOption["rangedPrice"];
   currency: string;
   imageUrl?: string;
@@ -95,7 +97,7 @@ function catalogTiles(catalog: Catalog, tripStay: TripStay | null) {
   })));
   const rooms: Tile[] = catalog.rooms.map((r) => ({
     key: `room:${r._id}`, kind: "room", name: r.name, group: "Villas", meta: r.rangedPrice ? "Book a stay to collect the nightly deposit" : `per night · up to ${r.maxGuests} guests`,
-    price: r.price, rangedPrice: r.rangedPrice, currency: r.currency, imageUrl: r.imageUrl, item: { kind: "room", propertyId: r._id },
+    price: r.price, fullPrice: r.fullPrice, rangedPrice: r.rangedPrice, currency: r.currency, imageUrl: r.imageUrl, item: { kind: "room", propertyId: r._id },
   }));
   const stayAddOnTiles: Tile[] = (catalog.stayAddOns ?? []).map((addOn) => ({
     key: `stay_addon:${addOn._id}`,
@@ -142,6 +144,7 @@ export function CatalogPane({
   onAdd,
   orderId = null,
   tripStay = null,
+  ownStay = null,
   tripStayAddOnUsed,
   disabled = false,
   saleId = 0,
@@ -159,6 +162,7 @@ export function CatalogPane({
   onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
   orderId?: OrderId | null;
   tripStay?: TripStay | null;
+  ownStay?: TripStay | null;
   tripStayAddOnUsed?: readonly { stayAddOnId: string; qty: number }[];
   /** Tiles, extras and products can't be used right now (the payer is loading; the strip says so). */
   disabled?: boolean;
@@ -375,6 +379,7 @@ export function CatalogPane({
             orderId={orderId}
             lines={lines}
             tripStay={tripStay}
+            ownStay={ownStay}
             tripStayAddOnUsed={tripStayAddOnUsed}
             onAdd={onAdd}
             onClose={() => setSheetAddOn(null)}
@@ -445,7 +450,7 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
         <span className="flex min-w-0 flex-col">
           <span className="line-clamp-2 text-[15px] leading-snug font-medium [overflow-wrap:anywhere]">{tile.name}</span>
           <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">{tile.meta}</span>
-          <span className="mt-0.5 text-[15px] leading-snug font-semibold font-sans tabular-nums">{price}</span>
+          <span className="mt-0.5 text-[15px] leading-snug font-semibold font-sans tabular-nums">{price}{tile.fullPrice ? <s className="ms-1.5 text-xs font-normal text-muted-foreground"><span className="sr-only">instead of </span>{format(tile.fullPrice)}</s> : null}</span>
         </span>
         {/* Gold fill on hover takes accent-foreground: primary-foreground is cream in light mode. */}
         <span className="grid size-9 shrink-0 place-items-center rounded-full border border-gold/70 text-gold-text transition group-hover:border-accent group-hover:bg-accent group-hover:text-accent-foreground motion-reduce:transition-none">

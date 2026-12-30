@@ -34,7 +34,7 @@ export const finalizeStayRange = adminMutation({
     assertNoLiveCheckout(booking);
     await assertNotOnOpenOrder(ctx, { bookingId: booking._id }, 'This stay');
 
-    const { code, quote, priorCoupon, coupon, invite, discount, total } = await planStayFinal(ctx, booking, offer, args.rate);
+    const { code, notUsed, quote, priorCoupon, coupon, invite, discount, total } = await planStayFinal(ctx, booking, offer, args.rate);
     let promotion = priorCoupon?.pricing.promotion;
     if (priorCoupon) await repriceCouponBooking(ctx, priorCoupon);
     if (coupon && discount) {
@@ -45,7 +45,7 @@ export const finalizeStayRange = adminMutation({
     const settled = netPaid >= total;
     const now = Date.now();
     const updated = await writeBooking(ctx, booking, {
-      rangeFinal: { rate: args.rate, condition, by: ctx.admin.email, at: now, couponApplied: code ? Boolean(promotion) : undefined },
+      rangeFinal: { rate: args.rate, condition, by: ctx.admin.email, at: now, couponApplied: code ? Boolean(promotion) : undefined, couponNotUsed: notUsed },
       subtotal: quote.subtotal, discountAmount: quote.subtotal - total, total, promotion,
       ...(settled ? { paymentStatus: 'paid' as const, paidAt: now, receiptNumber: booking.receiptNumber ?? demoCode('REC', booking._id) } : {}),
     }, { actor: ctx.admin.email, kind: 'range_finalized', reason: condition });

@@ -24,6 +24,9 @@ export function stayMoney(booking: Booking) {
 	};
 }
 
+/** Whether a stay can owe anything: not once it is cancelled, nor while its payment failed. */
+export const stayTakesMoney = (booking: Booking) => booking.status !== 'cancelled' && booking.paymentStatus !== 'failed';
+
 /** What a live stay with a fixed price holds and still owes, when it has some of both; null otherwise. */
 export function partPaid(booking: Booking): { received: number; left: number } | null {
 	const { net: received, owed: left } = stayMoney(booking);

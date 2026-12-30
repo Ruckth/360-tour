@@ -39,16 +39,46 @@ async function expectStillPoster(page: Page) {
 test.describe("server-rendered hero", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("shows and prioritizes the first poster before hydration", async ({ page }) => {
+  test("shows and prioritizes the first still picture before hydration", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     const hero = page.getByTestId("home-hero");
-    const firstVideo = hero.locator("video").first();
-    await expect(firstVideo).toHaveAttribute("poster", /images\.unsplash\.com/);
-    await expect(firstVideo.locator("xpath=../..")).toHaveCSS("opacity", "1");
-    const highPriorityImages = await page.locator('head link[rel="preload"][as="image"][fetchpriority="high"]')
-      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-    expect(highPriorityImages).toContain(await firstVideo.getAttribute("poster"));
+    const picture = hero.locator("img").first();
+    await expect(picture).toHaveAttribute("fetchpriority", "high");
+    await expect.poll(() => picture.evaluate((node: HTMLImageElement) => node.currentSrc)).toContain("/tour/hero/v2/left-wide.webp");
+    await expect(picture.locator("xpath=../..")).toHaveCSS("opacity", "1");
     await expect(hero.locator("video source")).toHaveCount(0);
+  });
+});
+
+test("a phone shows the still pictures and never asks for a video", async ({ page }) => {
+  const videoRequests = trackVideoRequests(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  await page.goto("/");
+  const hero = page.getByTestId("home-hero");
+  await expect(hero).toHaveAttribute("data-hero-motion", "full");
+  const picture = hero.locator("img").first();
+  await expect.poll(() => picture.evaluate((node: HTMLImageElement) => node.currentSrc)).toContain("/tour/hero/v2/left-phone.webp");
+  await page.clock.runFor(7_500);
+  await expect(hero).toHaveAttribute("data-hero-step", "1");
+  await page.clock.runFor(7_500);
+  await expect(hero.locator("video source")).toHaveCount(0);
+  expect(videoRequests).toEqual([]);
+});
+
+test.describe("a phone held sideways", () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  test("asks for no video either", async ({ page }) => {
+    const videoRequests = trackVideoRequests(page);
+    await page.clock.install();
+    await page.goto("/");
+    const hero = page.getByTestId("home-hero");
+    await expect(hero).toHaveAttribute("data-hero-motion", "full");
+    // Past the wait before a video may start, and into the next picture.
+    await page.clock.runFor(8_000);
+    await expect(hero).toHaveAttribute("data-hero-step", "1");
+    await expect(hero.locator("video source")).toHaveCount(0);
+    expect(videoRequests).toEqual([]);
   });
 });
 

@@ -3,7 +3,7 @@ import { keptRead } from "./kept-read";
 import { readPublicService } from "./services";
 
 /** The services a home amenity tile takes its price from; a price is never written in the code. */
-export const AMENITY_SERVICE_SLUGS = { airportTransfer: "airport-transfer", yogaMeditation: "private-yoga" } as const;
+const AMENITY_SERVICE_SLUGS = { airportTransfer: "airport-transfer", yogaMeditation: "private-yoga" } as const;
 
 /** Null when any read failed: the tiles then show no price and the page is not kept. */
 export const getAmenityServices = keptRead<ExperienceServicesMap>(async () => {

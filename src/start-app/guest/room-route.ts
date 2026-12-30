@@ -13,7 +13,8 @@ const MAX_ROOM_SLUG_LENGTH = 200;
 const SAFE_SLUG_PATTERN = /^[^\s/\\?#\u0000-\u001f]+$/;
 const FALLBACK_RESORT_TITLE = "Auralis Cove Retreat";
 
-export type StartRoomSearch = { tour?: "1"; tourRenderer?: "pannellum" };
+/** `tourRenderer=three` opens the older, heavier viewer: for comparing, and the retry after both failed to load. */
+export type StartRoomSearch = { tour?: "1"; tourRenderer?: "three" };
 export type StartRoomInput = { slug: string; locale: Locale };
 
 /**
@@ -54,8 +55,7 @@ export type StartRoomLoaderData = {
   /** Route-scoped namespaces (`Rooms`, `Tour*`) loaded for this villa page. */
   messages?: ShellMessages;
   tourModulePreloads?: readonly string[];
-  tourModulePreloadRenderer?: "pannellum";
-  pannellumAvailable?: true;
+  tourModulePreloadRenderer?: "three";
   /** Present only when Preview cache header diagnostics are enabled. */
   cacheHeader?: string;
 };
@@ -190,12 +190,12 @@ export function resolveRoomLocale(rawLocale: string | undefined): StartRoomLocal
 export function validateRoomSearch(search: Record<string, unknown>): StartRoomSearch {
   return {
     ...(search.tour === "1" && { tour: "1" }),
-    ...(search.tourRenderer === "pannellum" && { tourRenderer: "pannellum" }),
+    ...(search.tourRenderer === "three" && { tourRenderer: "three" }),
   };
 }
 
-export function roomTourRenderer(available: true | undefined, search: StartRoomSearch): TourRenderer {
-  return available && search.tourRenderer === "pannellum" ? "pannellum" : "three";
+export function roomTourRenderer(search: StartRoomSearch): TourRenderer {
+  return search.tourRenderer ?? "pannellum";
 }
 
 export function validateRoomInput(input: unknown): StartRoomInput {
@@ -297,8 +297,8 @@ export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, searc
     meta.push({ "script:ld+json": villaStructuredData(loaderData.villa, facts, roomMeta.canonicalUrl, image) });
   }
 
-  const requestedRenderer = roomTourRenderer(loaderData.pannellumAvailable, search ?? {});
-  const preloads = search?.tour === "1" && requestedRenderer === (loaderData.tourModulePreloadRenderer ?? "three")
+  const requestedRenderer = roomTourRenderer(search ?? {});
+  const preloads = search?.tour === "1" && requestedRenderer === (loaderData.tourModulePreloadRenderer ?? "pannellum")
     ? loaderData.tourModulePreloads
     : undefined;
 
@@ -415,14 +415,8 @@ export async function loadStartRoomData(
   const expectedPath = localizeHref(`/rooms/${encodeURIComponent(slug)}`, locale);
   const [tour, ...duplicate] = url.searchParams.getAll("tour");
   const directTour = request.method === "GET" && url.pathname === expectedPath && tour === "1" && duplicate.length === 0;
-  const env = deps.env ?? process.env;
-  const localTrial = !env.VERCEL_ENV && env.START_PANNELLUM_TRIAL === "1" &&
-    (url.hostname === "localhost" || url.hostname === "127.0.0.1");
-  const pannellumAvailable = !read.recovery && slug === "pool-villa" && (env.VERCEL_ENV === "preview" || localTrial)
-    ? true
-    : undefined;
   const [tourRenderer, ...additionalRenderers] = url.searchParams.getAll("tourRenderer");
-  const renderer = roomTourRenderer(pannellumAvailable, validateRoomSearch({
+  const renderer = roomTourRenderer(validateRoomSearch({
     tourRenderer: additionalRenderers.length === 0 ? tourRenderer : undefined,
   }));
   const tourModulePreloads = directTour && !read.recovery
@@ -445,9 +439,8 @@ export async function loadStartRoomData(
       loadingLabel: villaCopy.loadingVilla,
       ...(tourModulePreloads?.length ? {
         tourModulePreloads,
-        ...(renderer === "pannellum" && { tourModulePreloadRenderer: renderer }),
+        ...(renderer === "three" && { tourModulePreloadRenderer: renderer }),
       } : {}),
-      ...(pannellumAvailable ? { pannellumAvailable } : {}),
       ...(cacheHeader ? { cacheHeader } : {}),
     },
   };

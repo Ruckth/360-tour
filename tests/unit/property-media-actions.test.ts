@@ -15,7 +15,6 @@ import { createHarness } from '../../convex/testing/harness';
 import {
   assertSignedPutUrl,
   deriveMediaKeys,
-  detectImageContentType,
 } from '../../convex/catalog/propertyMediaActions';
 
 const createTest = () => createHarness(convexTest);
@@ -44,14 +43,21 @@ const finishAction = makeFunctionReference<
   string
 >('catalog/propertyMediaActions:finish');
 
-const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
-const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
-const WEBP_BYTES = new Uint8Array([
-  0x52, 0x49, 0x46, 0x46, // RIFF
-  0x18, 0x00, 0x00, 0x00, // size
-  0x57, 0x45, 0x42, 0x50, // WEBP
-  0x56, 0x50, 0x38, 0x4c, // VP8L
-  0x0c, 0x00, 0x00, 0x00,
+// The smallest whole pictures, 16 × 8 pixels.
+const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
+const JPEG_BYTES = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe0, 0, 16, ...ascii('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0,
+  0xff, 0xc0, 0, 11, 8, 0, 8, 0, 16, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 1, 2, 3, 0xff, 0xd9,
+]);
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0, 0, 0, 13, ...ascii('IHDR'), 0, 0, 0, 16, 0, 0, 0, 8, 8, 2, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0, 0, ...ascii('IEND'), 0xae, 0x42, 0x60, 0x82,
+]);
+const WEBP_BYTES = new Uint8Array([...ascii('RIFF'), 18, 0, 0, 0, ...ascii('WEBPVP8L'), 5, 0, 0, 0, 0x2f, 15, 0xc0, 1, 0, 0]);
+/** The same JPEG as a camera writes it: with an Exif block that points to a place. */
+const PLACED_JPEG_BYTES = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe1, 0, 34, ...ascii('Exif\0\0II'), 42, 0, 8, 0, 0, 0, 1, 0, 0x25, 0x88, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+  ...JPEG_BYTES.slice(2),
 ]);
 
 interface StoredObject {
@@ -304,7 +310,7 @@ class FakeR2Server {
         return;
       }
 
-      // GetObject (range + if-match)
+      // GetObject (if-match)
       if (req.method === 'GET') {
         const stored = this.objects.get(objectPath);
         if (!stored) {
@@ -324,28 +330,6 @@ class FakeR2Server {
           res.writeHead(412, { 'content-type': 'application/xml' });
           res.end('<Error><Code>PreconditionFailed</Code></Error>');
           return;
-        }
-        const range = req.headers.range;
-        if (typeof range === 'string') {
-          const match = /^bytes=(\d+)-(\d+)$/.exec(range);
-          if (match) {
-            const start = Number(match[1]);
-            const end = Math.min(Number(match[2]), current.body.byteLength - 1);
-            if (start >= current.body.byteLength) {
-              res.writeHead(416);
-              res.end();
-              return;
-            }
-            const slice = current.body.subarray(start, end + 1);
-            res.writeHead(206, {
-              etag: current.etag,
-              'content-type': current.contentType,
-              'content-length': String(slice.byteLength),
-              'content-range': `bytes ${start}-${end}/${current.body.byteLength}`,
-            });
-            res.end(slice);
-            return;
-          }
         }
         res.writeHead(200, {
           etag: current.etag,
@@ -444,15 +428,6 @@ describe('property media pure helpers', () => {
     expect(() =>
       deriveMediaKeys({ _id: recId, propertyId: propId, kind: 'photo', contentType: 'image/gif' }),
     ).toThrow('Images must be JPEG, PNG or WebP');
-  });
-
-  it('detects JPEG, PNG, and WebP magic bytes and rejects other payloads', () => {
-    expect(detectImageContentType(JPEG_BYTES)).toBe('image/jpeg');
-    expect(detectImageContentType(PNG_BYTES)).toBe('image/png');
-    expect(detectImageContentType(WEBP_BYTES)).toBe('image/webp');
-    expect(detectImageContentType(new TextEncoder().encode('<html>not an image</html>'))).toBeNull();
-    expect(detectImageContentType(new Uint8Array([0xff, 0xd8]))).toBeNull();
-    expect(detectImageContentType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]))).toBeNull();
   });
 
   it('rejects presigned URLs with missing signed headers or AWS default checksum parameters', () => {
@@ -607,9 +582,10 @@ describe('propertyMediaActions start and finish', () => {
       expect(copyReq?.headers['x-amz-copy-source-if-match']).toBeTruthy();
       expect(Object.keys(copyReq?.headers ?? {}).filter((h) => h.includes('checksum'))).toEqual([]);
 
-      // Verify GetObject requested bounded byte prefix with If-Match
+      // Verify GetObject read the whole staged picture once, with If-Match
       const getReq = r2.requests.find((r) => r.method === 'GET');
-      expect(getReq?.headers.range).toBe('bytes=0-31');
+      expect(r2.requests.filter((r) => r.method === 'GET')).toHaveLength(1);
+      expect(getReq?.headers.range).toBeUndefined();
       expect(getReq?.headers['if-match']).toBeTruthy();
 
       // Retry after completion returns identical URL without hitting R2 again
@@ -742,6 +718,16 @@ describe('propertyMediaActions start and finish', () => {
       'Upload changed during verification',
     );
     expect(r2.objects.has(`${PUBLIC_BUCKET}/${mutatedKeys.publicKey}`)).toBe(false);
+  });
+
+  it.each(['photo', 'panorama'] as const)('publishes no %s that still says where it was taken', async (kind) => {
+    const t = createTest();
+    const propertyId = await seedProperty(t);
+    const admin = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'https://test.clerk.dev|owner-1' });
+    const { receiptId, uploadUrl } = (await admin.action(startAction, { propertyId, kind, contentType: 'image/jpeg', size: PLACED_JPEG_BYTES.length }))!;
+    await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', 'If-None-Match': '*' }, body: PLACED_JPEG_BYTES });
+    await expect(admin.action(finishAction, { receiptId })).rejects.toThrow('where or when it was taken');
+    expect([...r2.objects.keys()].filter((key) => key.startsWith(PUBLIC_BUCKET))).toEqual([]);
   });
 
   it('rejects expired unpinned receipts and enforces receipt ownership', async () => {

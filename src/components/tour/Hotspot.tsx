@@ -1,6 +1,7 @@
 import { Html } from "@react-three/drei";
 import { MoveRight } from "lucide-react";
 import type { MouseEvent, PointerEvent } from "react";
+import { arrowInScene, type HotspotPosition } from "@/lib/tour-geometry";
 import { cn } from "@/lib/utils";
 
 export function Hotspot({
@@ -10,14 +11,15 @@ export function Hotspot({
   onPointerDown,
   selected,
 }: {
-  position: [number, number, number];
+  /** As saved; it is placed in the scene here. */
+  position: HotspotPosition;
   label: string;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   onPointerDown?: (event: PointerEvent<HTMLButtonElement>) => void;
   selected?: boolean;
 }) {
   return (
-    <Html position={position} center>
+    <Html position={arrowInScene(position)} center>
       <button
         type="button"
         data-testid="tour-hotspot"

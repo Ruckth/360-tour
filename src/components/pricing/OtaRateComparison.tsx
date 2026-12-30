@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ExternalLink } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
-import { calculateDirectQuote } from "convex/shared/pricing";
+import { maxSavings } from "convex/shared/pricing";
 import { useQuery } from "convex/react";
 import { cn } from "@/lib/utils";
 import { formatDate, formatMoney } from "@/shared/format";
@@ -24,23 +24,22 @@ export function useOtaComparison(slug: string) {
 }
 
 /**
- * Direct price vs the OTA rates the owner has entered, all in the villa's `currency`. Shows stay
- * totals when `nights` is known, otherwise one night. Renders nothing without real rates — we
+ * Direct price vs the OTA rates the owner has entered, all in the villa's `currency`. `directTotal` is
+ * the price the page shows beside it, coupon included, so the two are never different numbers. Shows
+ * stay totals when `nights` is known, otherwise one night. Renders nothing without real rates — we
  * never invent OTA prices.
  */
 export function OtaRateComparison({
   rates,
   currency,
-  pricePerNight,
-  discountPercent,
+  directTotal,
   nights,
   showLinks = false,
   className,
 }: {
   rates: OtaRate[];
   currency: string;
-  pricePerNight: number;
-  discountPercent: number;
+  directTotal: number;
   nights?: number;
   showLinks?: boolean;
   className?: string;
@@ -51,14 +50,13 @@ export function OtaRateComparison({
 
   const money = (amount: number) => formatMoney(amount, currency, { locale });
   const stayNights = nights && nights > 0 ? nights : 1;
-  const directTotal = calculateDirectQuote({ pricePerNight: pricePerNight, directDiscountPercent: discountPercent, currency: currency }, stayNights).directTotal;
   const rows = rates
     .map((rate) => {
       const total = rate.nightlyRate * stayNights;
       return { ...rate, total, savings: total - directTotal };
     })
     .sort((a, b) => b.total - a.total);
-  const bestSavings = Math.max(0, ...rows.map((row) => row.savings));
+  const bestSavings = maxSavings(directTotal, rows.map((row) => row.total));
   const checkedAt = formatDate(
     Math.min(...rates.map((rate) => rate.updatedAt)),
     { locale },

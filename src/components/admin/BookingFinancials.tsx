@@ -26,6 +26,8 @@ import { useStayCheckout } from "./stay-spa";
 import { BookedOnBill } from "./BookedOnBill";
 import { cn } from "@/lib/utils";
 import { BookingPromotionLine } from "./BookingPromotion";
+import { couponProblemMessage } from "./marketing/marketing-format";
+import type { CouponNotUsed } from "convex/shared/stayRange";
 import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
 import { DisabledReason } from "./DisabledReason";
 import { EffectiveTimeFields, MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
@@ -42,6 +44,7 @@ import {
   PAYMENT_ORIGIN_LABELS,
   bookedAhead,
   checkoutDue,
+  dueParts,
   newAttemptKey,
   parseAmount,
   staffLabel,
@@ -136,7 +139,7 @@ function LoadedBookingFinancials({
     if (done) setNotice(done);
   };
   // Comes with the booking itself, so the balance never shows the stay alone first.
-  const spaTotal = booking.spaDue, due = stayBalance(booking);
+  const due = stayBalance(booking), parts = due > 0 ? dueParts({ stay: booking.villaDue, spa: booking.spaDue, extras: booking.extrasDue }, money.currency) : null;
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
@@ -214,6 +217,7 @@ function LoadedBookingFinancials({
             <p key="direct">Direct discount −{formatMoney(line.amount, booking.currency)}</p>
           ),
         )}
+        {booking.rangeFinal?.couponNotUsed && booking.rangeOffer?.couponCode ? <p><RangeCouponLine code={booking.rangeOffer.couponCode} amount={0} notUsed={booking.rangeFinal.couponNotUsed} currency={booking.currency} /></p> : null}
         {booking.rangeFinal ? <p>Pricing condition: {booking.rangeFinal.condition}</p> : null}
         {booking.priceOverride ? <p>Custom price (villa rate {formatMoney(booking.priceOverride.quotedTotal, booking.currency)}): {booking.priceOverride.reason}</p> : null}</>}
       </div>
@@ -226,12 +230,10 @@ function LoadedBookingFinancials({
         <div data-sentence-budget="ignore">
           <h3 id="booking-payments" className="text-xs font-medium text-muted-foreground">{headline.label}</h3>
           <p className="font-sans text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatMoney(headline.amount, money.currency)}</p>
-          {spaTotal > 0 && due > 0 ? (
-            <p className="font-sans text-[13px] tabular-nums text-muted-foreground">
-              Stay {formatMoney(booking.villaDue, money.currency)} · Spa {formatMoney(spaTotal, money.currency)}
-            </p>
-          ) : null}
+          {parts ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{parts}</p> : null}
           {booking.spaApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.spaApart, money.currency)} of it is paid on the appointment</p> : null}
+          {booking.extrasApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.extrasApart, money.currency)} of it is on a separate bill, under Extras</p> : null}
+          {booking.dueComplete === false ? <p className="text-sm text-destructive">There may be more to pay: too many visits or open bills to count them all.</p> : null}
           {money.refunded > 0 ? <p className="text-xs text-muted-foreground">Refunded {formatMoney(money.refunded, money.currency)}</p> : null}
         </div>
         {booking.rangeOffer && booking.rangedReviewComplete && money.net > 0 && booking.status === "confirmed" && depositDue === 0 && booking.paymentStatus !== "paid" ? <FinalizeStayPrice booking={booking} /> : null}
@@ -394,7 +396,7 @@ function FinalizeStayPrice({ booking }: { booking: BookingDetail }) {
         setSaving(false);
       }
     }}>
-      <StayRangeSummary offer={offer} className="text-sm" />
+      <StayRangeSummary offer={{ ...offer, couponCode: undefined }} className="text-sm" />
       <Label htmlFor="stay-final-rate">Final nightly rate ({offer.currency})</Label>
       <Input id="stay-final-rate" inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} aria-describedby="stay-final-sum" required />
       <FinalPriceLine bookingId={booking._id} rate={parseAmount(rate)} minimum={offer.minimum} maximum={offer.maximum} currency={offer.currency} />
@@ -404,6 +406,12 @@ function FinalizeStayPrice({ booking }: { booking: BookingDetail }) {
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </form>
   );
+}
+
+/** What the guest's code did to a final price: "Code STAY20: −฿2,400", or why it took nothing off. */
+function RangeCouponLine({ code, amount, notUsed, currency }: { code: string; amount: number; notUsed?: CouponNotUsed; currency: string }) {
+  if (!notUsed) return <>Code {code}: −{formatMoney(amount, currency)}</>;
+  return <>Code {code} not applied: {notUsed.code === "direct_better" ? "the direct discount is higher" : couponProblemMessage(notUsed)}</>;
 }
 
 /** The whole sum behind the nightly rate being typed, as the server will save it: "฿10,000 × 3 − ฿3,000 off = ฿27,000 · paid ฿6,000 · due ฿21,000". */
@@ -417,8 +425,9 @@ function FinalPriceLine({ bookingId, rate, minimum, maximum, currency }: { booki
       {rate !== null && !inRange ? <span className="text-destructive">Between {money(minimum)} and {money(maximum)} a night.</span>
         : inRange && result.status === "error" ? <span className="text-destructive">{errorText(result.error, "Couldn’t work out the total.")}</span>
         : sum ? <>
-          {money(rate!)} × {sum.nights} {sum.discount > 0 ? <>− {money(sum.discount)} {sum.code ?? "discount"} </> : null}= <strong className="font-semibold">{money(sum.total)}</strong>
+          {money(rate!)} × {sum.nights} {sum.discount > 0 ? <>− {money(sum.discount)} discount </> : null}= <strong className="font-semibold">{money(sum.total)}</strong>
           {" · "}paid {money(sum.paid)}{" · "}{sum.credit > 0 ? `${money(sum.credit)} to give back` : `due ${money(sum.due)}`}
+          {sum.coupon ? <span className="block text-muted-foreground"><RangeCouponLine code={sum.coupon.code} amount={sum.coupon.amount} notUsed={sum.coupon.notUsed} currency={currency} /></span> : null}
         </> : inRange ? <span className="text-muted-foreground">Working out the total…</span> : null}
     </p>
   );

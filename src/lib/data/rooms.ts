@@ -1,3 +1,5 @@
+import type { LighterPictures } from "@/lib/tour/panoramas";
+
 export interface Hotspot {
 	id: string;
 	position: [number, number, number];
@@ -9,6 +11,8 @@ export interface Room {
 	id: string;
 	name: string;
 	imagePath: string;
+	/** Lighter copies of an uploaded picture; see `panoramaRendition`. */
+	lighter?: LighterPictures;
 	hotspots: Hotspot[];
 }
 

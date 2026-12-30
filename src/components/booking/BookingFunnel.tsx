@@ -271,7 +271,8 @@ function LiveBookingFunnel({
   // The guest agrees to one terms version and policy revision (hold and times, from Settings); if
   // either changes while the page is open, the box clears and the new hold and times are shown.
   const terms = useQuery(api.bookings.bookings.getBookingTerms, {});
-  const policy = useGuestFacts()?.policy;
+  const facts = useGuestFacts();
+  const policy = facts?.policy;
   const [agreed, setAgreed] = useState<{ version: string; revision?: number } | null>(null);
   const policyMoved = agreed?.revision !== undefined && policy !== undefined && agreed.revision !== policy.policyRevision;
   const termsAgreed = Boolean(terms) && agreed?.version === terms?.version && !policyMoved;
@@ -345,7 +346,6 @@ function LiveBookingFunnel({
     checkIn,
     checkOut,
     nights,
-    isRange: Boolean(range),
     quote,
     setError,
     setPriceRaise,
@@ -355,7 +355,7 @@ function LiveBookingFunnel({
   const priceNotice = priceRaise && step === "info"
     ? {
         code: priceRaise.code,
-        text: `${priceRaise.detail ? `${priceRaise.detail}. ` : ""}${couponT("totalChanged", { total: couponCopy.format.money(price.total) })}`,
+        text: [priceRaise.detail && `${priceRaise.detail}.`, !range && couponT("totalChanged", { total: couponCopy.format.money(price.total) })].filter(Boolean).join(" "),
       }
     : null;
   const infoValid = isValidGuestInfo(guestName, guestEmail, guestPhoneValue ?? "");
@@ -501,7 +501,7 @@ function LiveBookingFunnel({
         return;
       }
       retry = beginGuestRetry(range?.dueNow ?? price.total);
-      couponSent = range ? activeCouponCode || undefined : couponCodeToSend(activeCouponCode, phase);
+      couponSent = couponCodeToSend(activeCouponCode, phase);
       const result = await convex.mutation(api.bookings.bookings.create, {
         retryCredential: retry.credential, quotedTotal: range?.dueNow ?? price.total,
         propertySlug: property.slug,
@@ -663,20 +663,22 @@ function LiveBookingFunnel({
                 checkOut={checkOut}
                 onChangeStay={() => goTo("select")}
                 price={
-                  range ? <StayRangeSummary offer={{ ...range, couponCode: activeCouponCode, cancellationPolicy: terms?.cancellationPolicy }} /> : <PriceLines
+                  range ? <StayRangeSummary offer={{ ...range, cancellationPolicy: terms?.cancellationPolicy }} /> : <PriceLines
                     currency={property.currency}
                     priceLabel={`${couponCopy.format.money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
                     subtotal={price.subtotal}
                     note={couponNote}
                     lines={price.lines}
                     total={price.total}
+                    taxIncluded={facts?.allInRates}
                   />
                 }
                 coupon={
                   <CouponField
                     code={activeCouponCode}
                     source={couponSource}
-                    phase={range ? { kind: "none" } : phase}
+                    phase={phase}
+                    priceLater={Boolean(range)}
                     draft={couponDraft}
                     open={couponOpen}
                     entryError={couponEntryError}

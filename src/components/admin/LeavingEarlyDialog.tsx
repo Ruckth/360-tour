@@ -22,7 +22,7 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 const REASONS = ["Changed plans", "Unwell", "Travel problem", "Not happy"];
 
 /** The first day a stay under way can end on: today, but never without a night. */
-export const earliestCheckOut = (stay: { checkIn: string }, today: string) => {
+const earliestCheckOut = (stay: { checkIn: string }, today: string) => {
   const oneNight = addDaysIso(stay.checkIn, 1);
   return oneNight > today ? oneNight : today;
 };

@@ -5,6 +5,7 @@ import { assertStayPrice, type BookingPatch } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
 import { evaluateOffer } from '../../shared/offers';
 import { calculateDirectQuote } from '../../shared/pricing';
+import { couponNotUsed } from '../../shared/stayRange';
 import { refuse } from '../../shared/refuse';
 import { stayMoney } from '../../shared/stayMoney';
 import { resortTodayIso } from '../../shared/time';
@@ -13,7 +14,8 @@ import { reviseStayRangeOffer } from './stayRange';
 /**
  * What a ranged stay costs at this nightly rate, with its direct discount or its coupon. Read-only: staff see it
  * while they type the rate and finalizeStayRange saves the same figures. `coupon` and `discount` only when the
- * code on the offer applies.
+ * code on the offer applies; `notUsed` says why it doesn't, for staff and the guest. The code was checked when the stay
+ * was booked, so its booking dates count from that day: one that ended since is still taken off.
  */
 export async function planStayFinal(ctx: QueryCtx | MutationCtx, booking: Doc<'bookings'>, offer: NonNullable<Doc<'bookings'>['rangeOffer']>, rate: number) {
   const quote = calculateDirectQuote({ ...offer, pricePerNight: rate }, offer.nights);
@@ -27,19 +29,19 @@ export async function planStayFinal(ctx: QueryCtx | MutationCtx, booking: Doc<'b
   const discount = coupon && rules ? evaluateOffer({
     lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: offer.propertySlug,
       checkIn: offer.checkIn, checkOut: offer.checkOut, nights: offer.nights, amount: quote.subtotal }],
-    directDiscountPercent: offer.directDiscountPercent, today: resortTodayIso(),
+    directDiscountPercent: offer.directDiscountPercent, today: resortTodayIso(booking.createdAt), currency: offer.currency,
     coupon: { ...rules, code: coupon.code, version: coupon.currentVersion, status: coupon.status,
       used: coupon.used, discountGranted: coupon.discountGranted, held: coupon.held, heldDiscount: coupon.heldDiscount },
   }) : undefined;
-  // A friend offer this guest can't use (their own code, not a first visit, already used) is left off, like any invalid code.
   const inviteRefused = invite && rules && discount?.couponStatus === 'applied' ? await inviteProblem(ctx, {
     invite, version: rules, exclude: { bookingId: booking._id },
     guest: { customerId: booking.customerId, emailNormalized: booking.guestEmailNormalized, phoneDigits: booking.guestPhoneDigits },
   }) : null;
   const couponApplies = discount?.couponStatus === 'applied' && !inviteRefused;
   const applied = couponApplies ? discount : undefined;
+  const notUsed = !code ? undefined : priorCoupon ? priorCoupon.notUsed : inviteRefused ?? (discount ? couponNotUsed(discount) : { code: 'not_found' as const });
   return {
-    code, quote, priorCoupon, invite, coupon: applied ? coupon : null, discount: applied,
+    code, notUsed, quote, priorCoupon, invite, coupon: applied ? coupon : null, discount: applied,
     total: priorCoupon?.pricing.total ?? applied?.total ?? quote.directTotal,
   };
 }

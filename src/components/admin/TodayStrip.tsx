@@ -18,6 +18,7 @@ import { errorText } from "@/shared/format/errors";
 import { useStayCheckout } from "./stay-spa";
 import { todayBookingArgs } from "./calendar-days";
 import { BookedOnBill } from "./BookedOnBill";
+import { ArrivalExtras } from "./StayExtras";
 import { lazySheet } from "./lazy-sheet";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
@@ -137,6 +138,7 @@ export function TodayStrip({ villaName, oneVilla = false, onOpen }: {
               title={<span className={cn("block", visitOn ? "wrap-anywhere" : "truncate")}>{booking.guestName}</span>}
               subtitle={<span className={cn("block", !visitOn && "truncate")}>
                 {villaName(booking.propertyId)} · {stayBalance(booking) > 0 ? <span className="font-medium text-foreground tabular-nums">{formatMoney(stayBalance(booking), booking.currency)} due</span> : paymentText(booking)} · {rowState(booking, open, today)}
+                {open === "arriving" ? <ArrivalExtras extras={booking.extras} /> : null}
               </span>}
               trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: booking.checkOut < today ? booking.checkOut : today }) }} off={null}>
                 {(href, customerId) => <span className="flex items-center gap-2">
@@ -208,7 +210,7 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const due = checkoutDue(detail ?? booking);
-  const ready = detail && canEditBooking(detail) && due > 0 && !detail.checkoutLive && detail.spaComplete;
+  const ready = detail && canEditBooking(detail) && due > 0 && !detail.checkoutLive && detail.dueComplete;
   async function pay() {
     if (!ready || busy.current) return;
     busy.current = true;
@@ -228,7 +230,7 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
       <Button size="sm" disabled={!ready || opening} onClick={() => void pay()}>{opening ? "Opening checkout…" : due > 0 ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}</Button>
       {detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
-      {detail?.spaComplete === false ? <p className="text-xs">Review linked appointments before collecting payment.</p> : null}
+      {detail?.dueComplete === false ? <p className="text-xs">Too many visits or open bills to count them all. Look at them before taking payment.</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     </div>
   );

@@ -4,7 +4,8 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { uploadProblem, type UploadKind } from "convex/shared/imageUploads";
 import { useRef } from "react";
-import { useImageUpload } from "./property-form";
+import { cleanPicture } from "@/lib/pictures/shrink";
+import { useImageUpload, type Uploaded } from "./property-form";
 
 async function putImage(url: string, file: File) {
   // Both responses can be lost even when the first write committed. Finalization checks R2.
@@ -26,8 +27,10 @@ export function usePropertyMediaUpload(propertyId: Id<"properties">, enabled: bo
   const start = useAction(api.catalog.propertyMediaActions.start);
   const finish = useAction(api.catalog.propertyMediaActions.finish);
   const pending = useRef(new WeakMap<File, Pending>());
-  return async (file: File, kind: UploadKind): Promise<string> => {
-    const previous = pending.current.get(file);
+  return async (picked: File, kind: UploadKind): Promise<Uploaded> => {
+    // Guests get this very file: only the picture goes up, never where or when it was taken.
+    const file = await cleanPicture(picked);
+    const previous = pending.current.get(picked);
     let receipt = previous?.propertyId === propertyId && previous.kind === kind ? previous.receipt : null;
     if (!receipt && !enabled) return legacyUpload(file, kind);
     const problem = uploadProblem(kind, file.type, file.size);
@@ -36,7 +39,7 @@ export function usePropertyMediaUpload(propertyId: Id<"properties">, enabled: bo
     for (let attempt = 0; ; attempt++) {
       receipt ??= await start({ propertyId, kind, contentType: file.type, size: file.size });
       if (!receipt) return legacyUpload(file, kind);
-      pending.current.set(file, { receipt, propertyId, kind });
+      pending.current.set(picked, { receipt, propertyId, kind });
       await putImage(receipt.uploadUrl, file);
       const args = { receiptId: receipt.receiptId };
       try {
@@ -44,11 +47,11 @@ export function usePropertyMediaUpload(propertyId: Id<"properties">, enabled: bo
           if (error instanceof ConvexError) throw error;
           return finish(args);
         });
-        pending.current.delete(file);
-        return url;
+        pending.current.delete(picked);
+        return { url };
       } catch (error) {
         if (!(error instanceof ConvexError) || error.data?.code !== "UPLOAD_EXPIRED") throw error;
-        pending.current.delete(file);
+        pending.current.delete(picked);
         if (attempt > 0) throw new Error("Upload expired. Select the image again.");
         receipt = null;
       }

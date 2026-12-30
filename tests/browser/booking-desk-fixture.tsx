@@ -153,7 +153,7 @@ const sumOf = (rows: readonly { price: number }[]) => rows.reduce((sum, a) => su
 const spaDue = (s: Stay) => sumOf(spaRows(s));
 const toAdmin = (s: Stay): AdminBooking => ({
   _id: s._id, propertyId: s.propertyId, guestName: s.guestName, guestPhone: s.guestPhone, guestEmail: s.guestEmail,
-  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, villaDue: money(s).owed, spaDue: spaDue(s), spaApart: 0, heldUntil: s.heldUntil ?? null, payingUntil: s.heldUntil ?? null,
+  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, villaDue: money(s).owed, spaDue: spaDue(s), extrasDue: 0, extrasApart: 0, spaApart: 0, heldUntil: s.heldUntil ?? null, payingUntil: s.heldUntil ?? null,
   promotion: undefined, currency: "THB", status: s.status, paymentStatus: paymentStatus(s), paymentMethod: undefined,
   amountPaid: paidOf(s), amountRefunded: 0, source: s.source, chatSessionId: undefined,
   confirmationCode: s.confirmationCode, createdAt: now - 30 * DAY_MS, revision: s.revision,
@@ -161,7 +161,7 @@ const toAdmin = (s: Stay): AdminBooking => ({
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
-  ...toAdmin(s), spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
+  ...toAdmin(s), extras: [], dueComplete: true, spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
   stillBooked: spaRows(s).filter((a) => a.status === "booked").map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, due: a.price, counted: true })),
   unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,
@@ -278,7 +278,11 @@ registerFixtureFunctions({
     "bookings/admin:listForAdmin": ({ from, to, propertyId }: { from: string; to: string; propertyId?: string }) => propertyId === heldVilla ? undefined : ({
       properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: [], complete: true,
       blocks: !params.has("otherSites") || otherSite.opened ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })),
-      bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin),
+      // `?extras`: Ken arrives today with breakfast to pay and a pick-up already paid.
+      bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin).map((row) => !params.has("extras") || row.guestName !== "Ken Tanaka" ? row : { ...row, extrasDue: 140000, extras: [
+        { lineId: "breakfast" as Id<"orderLines">, orderId: "bill-12" as Id<"orders">, order: "Order #12", name: "Breakfast", qty: 4, amount: 140000, paid: false, note: "One guest has a nut allergy", detail: undefined, date: undefined, time: undefined, flight: undefined },
+        { lineId: "pickup" as Id<"orderLines">, orderId: "bill-11" as Id<"orders">, order: "Order #11", name: "Airport pick-up", qty: 1, amount: 90000, paid: true, detail: undefined, date: row.checkIn, time: "14:30", flight: "XY 208", note: undefined },
+      ] }),
     }),
     "bookings/calendar/siteStays:get": () => otherSite,
     "bookings/admin:stayAppointments": ({ bookingId }: { bookingId: string }) => ({

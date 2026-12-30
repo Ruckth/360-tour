@@ -11,6 +11,7 @@ import { matchesStayIdentity } from './guestSession';
 import { readProgram } from './loyaltyQueue';
 import { recordAt } from '../../audit/model';
 import { serviceCompletion, stayCompletion } from './saleCompletion';
+import { visitReceived } from '../../shared/serviceAddOns';
 
 /**
  * The points ledger (shared/loyalty for the rules). Every change is an entry in `pointsEntries` and
@@ -232,7 +233,7 @@ export async function stayTarget(ctx: QueryCtx, booking: Doc<'bookings'>, today:
 export async function serviceTarget(ctx: QueryCtx, appointment: Doc<'appointments'>, now: number): Promise<SourceTarget> {
 	return {
 		sourceKey: `service:${appointment._id}`, label: appointment.serviceNameSnapshot, customerId: await owner(ctx, appointment.attendeeId),
-		amount: Math.max(0, appointment.amountPaid - appointment.amountRefunded), currency: appointment.currency, appointmentId: appointment._id, bookingId: appointment.bookingId,
+		amount: Math.max(0, visitReceived(appointment).net), currency: appointment.currency, appointmentId: appointment._id, bookingId: appointment.bookingId,
 		...serviceCompletion(appointment, now),
 	};
 }

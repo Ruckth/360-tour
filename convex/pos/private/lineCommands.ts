@@ -6,6 +6,7 @@ import type { Infer } from 'convex/values';
 import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
 import { STAY_ADD_ON_CHARGE_UNIT_LABELS, sumStayAddOnQuantities } from '../../shared/stayAddOns';
+import { shownPrice } from '../../shared/pricing';
 import { refuse } from '../../shared/refuse';
 import { assertServicePrice, resolveServiceOption } from '../../services/model';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -15,7 +16,7 @@ import { appendBookingHistory } from '../../bookings/model';
 import { syncOrderCouponRedemption } from '../../marketing/model';
 import { orderLineLinks } from './lineLinks';
 import { readOrderProjection } from './orderLifecycle';
-import { orderLines, sourceRows } from './orderLines';
+import { deleteVisitRow, orderLines, sourceRows } from './orderLines';
 import { assertRetailQuantity, requireRetailBranch, retailError } from './retailStock';
 import { readOrderStockDemand } from './stockDemand';
 import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, lineAfterStaffDiscount, retailRangeDiscountAllowed, roundMoney } from '../../shared/orderMath';
@@ -24,7 +25,7 @@ import { markOrderValueStale } from './customerValueQueue';
 import { markBillChaseStale } from './customerChaseQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
 import { type StaffActor } from '../../auth/model';
-import { ATTACHED_PRICE, assertNoPackages, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
+import { ATTACHED_PRICE, assertNoPackages, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, visitAddOnLines, visitRowCurrent, voidOrderArgs } from './orderModel';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 import { requireSource } from './customerScope';
 import { orderAllows } from './orderStates';
@@ -92,7 +93,7 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			if (property.rangedPrice) throw new ConvexError('Create a stay booking to review the nightly range and collect its deposit.');
 			assertBaht(property.currency, property.name);
 			await assertNoPackages(ctx, order._id);
-			line = { kind: 'room', propertyId: property._id, name: property.name, detail: 'per night', unitPrice: property.pricePerNight, currency: CURRENCY, qty: 1 };
+			line = { kind: 'room', propertyId: property._id, name: property.name, detail: 'per night', unitPrice: shownPrice(property).price, currency: CURRENCY, qty: 1 };
 		} else if (item.kind === 'stay_addon') {
 			const addOn = await ctx.db.get(item.stayAddOnId);
 			if (!addOn || addOn.status !== 'active') throw new ConvexError('This stay add-on is no longer offered');
@@ -101,7 +102,9 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			if (!Number.isSafeInteger(qty) || qty < 1 || qty > MAX_QTY) {
 				throw new ConvexError(`Quantity must be a whole number between 1 and ${MAX_QTY}`);
 			}
-			const note = cleanText(item.note, 'Note', 120);
+			const note = cleanText(item.note, 'Note', 120), flight = cleanText(item.flight, 'Flight', 20);
+			const planned = changeSchedule({}, { date: item.date, time: item.time });
+			if ('problem' in planned) throw new ConvexError(planned.problem);
 			if (item.tripBookingId) {
 				if (order.guestSource && order.tripBookingId !== item.tripBookingId) {
 					refuse('guest_source_stay_locked', 'This guest order is fixed to its stay and cannot be relinked.');
@@ -132,6 +135,8 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 				name: addOn.name,
 				detail: unitLabel,
 				...(note ? { staffNote: note } : {}),
+				...(flight ? { flight } : {}),
+				...(planned.schedule.date || planned.schedule.time ? { schedule: planned.schedule } : {}),
 				unitPrice: addOn.price,
 				catalogUnitPrice: addOn.price,
 				currency: CURRENCY,
@@ -326,6 +331,33 @@ export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typ
 		await refreshOrder(ctx, order._id);
 }
 
+/** Makes the add-on rows of a visit on this bill what the visit has now: missing ones added, prices followed, others taken off. */
+async function updateAddOnRows(ctx: MutationCtx, admin: StaffActor, line: Line, appointment: Doc<'appointments'>, at: number) {
+	const rows = (await orderLines(ctx, line.orderId)).filter(row => row.addOnAppointmentId === appointment._id);
+	const wanted = await visitAddOnLines(ctx, appointment);
+	const audit = (lineId: Id<'orderLines'>, kind: 'source_updated' | 'source_removed', prices: { fromPrice?: number; toPrice?: number }, note: string) =>
+		ctx.db.insert('orderAudit', { orderId: line.orderId, lineId, at, actor: admin.email, kind, ...prices, note });
+	for (const row of rows) {
+		if (wanted.some(addOn => addOn.serviceAddOnId === row.serviceAddOnId)) continue;
+		await ctx.db.delete(row._id);
+		await audit(row._id, 'source_removed', { fromPrice: row.unitPrice }, `${row.name}: taken off the appointment`);
+	}
+	const missing = wanted.filter(addOn => !rows.some(row => row.serviceAddOnId === addOn.serviceAddOnId));
+	if (missing.length) await assertRoom(ctx, line.orderId, missing.length);
+	for (const addOn of missing) {
+		const id = await ctx.db.insert('orderLines', { orderId: line.orderId, ...addOn, createdAt: at });
+		await audit(id, 'source_updated', { toPrice: addOn.unitPrice }, `${addOn.name} added`);
+	}
+	for (const addOn of wanted) {
+		const row = rows.find(row => row.serviceAddOnId === addOn.serviceAddOnId);
+		if (!row || row.unitPrice === addOn.unitPrice && row.name === addOn.name && row.detail === addOn.detail && row.currency === addOn.currency) continue;
+		if (row.unitPrice !== addOn.unitPrice) await requireCashierAction(ctx, admin, 'customPrice');
+		await assertCashierDiscount(ctx, admin, { ...row, ...addOn });
+		await ctx.db.patch(row._id, addOn);
+		await audit(row._id, 'source_updated', { fromPrice: row.unitPrice, toPrice: addOn.unitPrice }, addOn.name);
+	}
+}
+
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeUpdateSourceLine(ctx: MutationCtx, args: Infer<typeof updateSourceLineArgs>, admin: StaffActor) {
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
@@ -338,12 +370,18 @@ export async function executeUpdateSourceLine(ctx: MutationCtx, args: Infer<type
 		const at = Date.now();
 		if (issue.kind === 'settled' || issue.kind === 'gone') {
 			assertNoActivePayment(order);
-			await ctx.db.delete(line._id);
+			await deleteVisitRow(ctx, line);
 			await ctx.db.insert('orderAudit', { orderId: order._id, lineId: line._id, at, actor: admin.email, kind: 'source_removed', fromPrice: line.unitPrice, note: `${line.name}: ${issue.message}` });
 			await refreshOrder(ctx, order._id);
 			return { result: 'removed' as const };
 		}
 		let fresh: LineFields;
+		if (line.addOnAppointmentId) {
+			const appointment = (await ctx.db.get(line.addOnAppointmentId))!;
+			await updateAddOnRows(ctx, admin, line, appointment, at);
+			await refreshOrder(ctx, order._id);
+			return { result: 'updated' as const };
+		}
 		if (line.bookingId) {
 			const booking = (await ctx.db.get(line.bookingId))!;
 			assertBaht(booking.currency, 'This booking');
@@ -351,6 +389,12 @@ export async function executeUpdateSourceLine(ctx: MutationCtx, args: Infer<type
 		} else {
 			const appointment = (await ctx.db.get(line.appointmentId!))!;
 			assertBaht(appointment.currency, 'This appointment');
+			await updateAddOnRows(ctx, admin, line, appointment, at);
+			// Only its add-ons changed: its own row, and a package session on it, stay as they are.
+			if (visitRowCurrent(line, appointment)) {
+				await refreshOrder(ctx, order._id);
+				return { result: 'updated' as const };
+			}
 			fresh = await appointmentLine(ctx, appointment);
 		}
 		// The visit changed, so whether the package covers it is asked again: the row costs its price until then.

@@ -1,7 +1,7 @@
 import { useStayDates, villaBookingPath } from "@/lib/booking/stay-dates";
 import type { RangedPrice } from "convex/shared/rangedPrice";
 import { calculateStayRange } from "convex/shared/stayRange";
-import { calculateDirectQuote } from "convex/shared/pricing";
+import { shownPrice } from "convex/shared/pricing";
 import Link from "@/platform/link";
 import { MessageCircle } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
@@ -40,14 +40,7 @@ export function MobileStickyBar({
   const range = effectiveRange && calculateStayRange(effectiveRange, { currency: effectiveCurrency, directDiscountPercent: effectiveDiscount }, 1);
   const directRate =
     effectivePrice !== undefined
-      ? calculateDirectQuote(
-          {
-            pricePerNight: effectivePrice,
-            directDiscountPercent: effectiveDiscount,
-            currency: effectiveCurrency,
-          },
-          1,
-        ).directTotal
+      ? shownPrice({ pricePerNight: effectivePrice, directDiscountPercent: effectiveDiscount, currency: effectiveCurrency }).price
       : null;
 
   const chatHref = useChatHref(propertyId);

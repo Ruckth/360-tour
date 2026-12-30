@@ -7,7 +7,7 @@ import { paidWays } from "./BookingRefundSource";
 import type { RefundSource } from "./RefundRows";
 
 type Finance = Pick<FunctionReturnType<typeof api.services.admin.getAppointmentFinancials>, "orders" | "payments">;
-export type VisitRefundReference = { orderId: Id<"orders"> } | { paymentId: Id<"appointmentPayments"> };
+type VisitRefundReference = { orderId: Id<"orders"> } | { paymentId: Id<"appointmentPayments"> };
 
 /**
  * What was paid for a visit as refund rows: its bill by the way each part was paid, and payments recorded on it.

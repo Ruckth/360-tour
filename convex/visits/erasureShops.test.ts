@@ -94,7 +94,7 @@ async function shop(seed: number) {
     },
     async () => {
       const on = pick('orders'), link = chance(0.3) ? one<Owner>('her', 'petra') : null;
-      if (on) await add('orderLines', link ?? on.owner, { orderId: on.id, ...(link ? { 'coverage.attendeeId': idOf(link) } : {}), ...one({ kind: 'service', name: 'Massage' }, { kind: 'extra', name: words() }), unitPrice: 700, staffNote: words() }, on);
+      if (on) await add('orderLines', link ?? on.owner, { orderId: on.id, ...(link ? { 'coverage.attendeeId': idOf(link) } : {}), ...one({ kind: 'service', name: 'Massage' }, { kind: 'extra', name: words() }), unitPrice: 700, staffNote: words(), flight: words() }, on);
     },
     async () => {
       const on = pick('orders'), side = one<Exclude<Owner, null>>('her', 'petra');

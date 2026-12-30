@@ -22,7 +22,7 @@ export type RefundSource<Reference> = {
   reference: Reference;
 };
 
-export type RefundRow<Reference> = { source: RefundSource<Reference>; text: string; amount: number | null; method: RefundMethod | null; problem: string | null };
+type RefundRow<Reference> = { source: RefundSource<Reference>; text: string; amount: number | null; method: RefundMethod | null; problem: string | null };
 
 /**
  * The refund as staff put it together: a row for each payment, starting at `start` spread over them and at

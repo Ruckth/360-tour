@@ -237,7 +237,7 @@ describe('transactions', () => {
 		const seeded = await s.t.run(async ctx => {
 			const bookingId = await s.stay(ctx, mia, resortDay(1), { checkOut: resortDay(4), nights: 3, subtotal: 3000000, total: 3000000, amountPaid: 1000000, confirmationCode: 'CONF-MIA' });
 			await s.stayPayment(ctx, bookingId, 1000000);
-			const start = Date.now() + 3 * 3_600_000;
+			const start = resortMidnight(resortDay(0)) + 12 * 3_600_000; // Today, whatever the time: a booked visit is owed on its own day only.
 			const appointmentId = await s.visit(ctx, start + 3_600_000, { reportCustomerId: mia, status: 'booked', amountPaid: 20000 });
 			await s.visitPayment(ctx, appointmentId, 20000);
 			return { bookingId, appointmentId };

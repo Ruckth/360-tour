@@ -107,7 +107,7 @@ export const Route = createFileRoute("/{-$locale}/rooms/$id")({
 
 function StartRoomRouteComponent() {
   const data = Route.useLoaderData();
-  const renderer = roomTourRenderer(data.pannellumAvailable, Route.useSearch());
+  const renderer = roomTourRenderer(Route.useSearch());
   return (
     <RouteMessages messages={data.messages ?? {}}>
       <Suspense fallback={<div className="min-h-screen px-5 py-24">{data.loadingLabel}</div>}>

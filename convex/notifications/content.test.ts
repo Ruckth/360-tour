@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { internal } from '../_generated/api';
+import { GUEST_EMAIL_COPY } from '../bookings/model';
 import type { Doc, Id } from '../_generated/dataModel';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
 import { STAY_MESSAGES, type StayMessage } from '../shared/notifications/types';
@@ -43,6 +44,17 @@ describe.each(MESSAGE_LANGUAGES)('in %s', (guestLocale) => {
 			else expect((await email(world, english, message)).subject, message).not.toBe(mail.subject);
 		}
 		expect((await email(world, stay, 'pay')).text).toContain((await email(world, stay, 'pay')).values.amountDue);
+	});
+
+	it('the final price of a stay with a price range says so when the code took nothing off, and nothing else does', async () => {
+		const world = await resort({}), final = { rate: 1_000_000, condition: 'Low season', by: 'desk@example.com', at: at(0, '12:00') };
+		const priced = (rangeFinal: Doc<'bookings'>['rangeFinal']) => world.book({ status: 'confirmed', guestLocale, amountPaid: 500_000, accessToken: 'pay-token', rangeOffer: { ...rangeOffer, couponCode: 'SPA10' }, rangeFinal });
+		const [expired, better, used] = [await priced({ ...final, couponNotUsed: { code: 'sold_out' } }), await priced({ ...final, couponNotUsed: { code: 'direct_better' } }), await priced({ ...final, couponApplied: true })];
+		const lines = Object.values(GUEST_EMAIL_COPY[guestLocale].codeNotUsed).map((line) => line.replace('{code}', 'SPA10'));
+		const said = async (bookingId: Id<'bookings'>, message: StayMessage) => { const { text } = await email(world, bookingId, message); return lines.map((line) => text.includes(line)); };
+		expect([await said(expired, 'changed'), await said(better, 'changed'), await said(used, 'changed')]).toEqual([[true, false], [false, true], [false, false]]);
+		// Paid in full by the deposit, the final price is told by the confirmation.
+		expect([await said(better, 'confirmed'), await said(better, 'arrive')]).toEqual([[false, true], [false, false]]);
 	});
 
 	it('the check-out message gives the free late check-out that the Terms promise, and none when the usual time is that late', async () => {

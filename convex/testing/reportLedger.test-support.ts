@@ -15,7 +15,7 @@ import { reportsOn } from './reports.test-support';
  * Random ledgers written straight into the tables, in every shape the schema allows and code can write: both VAT
  * versions, ranged products and their pick-ups, voucher tenders and refunds, returns paid out on other days, corrected
  * tenders and days, pending refunds, stay money on bills, money in another currency, voided bills; delivered visits paid
- * before, on or after the day, by a package, taken off it and paid again, with every kind of cost; bills with a visit a package pays for; fees; merged customers. Then one watched
+ * before, on or after the day, by a package, taken off it and paid again, with every kind of cost, and with add-ons not paid yet, paid with it or on rows of a bill and given back there; bills with a visit a package pays for; fees; merged customers. Then one watched
  * field of one row is changed or a row deleted, again and again: the stored rows must follow every one of them.
  */
 const FIRST = '2026-10-05', LAST = 80;
@@ -39,6 +39,7 @@ async function names(ctx: MutationCtx, stubs: Map<string, string>) {
     services, schedules, customers, campaigns, coupons, links, properties: [await add('properties', { slug: 'a', name: 'A' }), await add('properties', { slug: 'b', name: 'B' })],
     staff: [await add('staff', { name: 'One' }), await add('staff', { name: 'Two' })],
     voucher: await add('vouchers', {}), plan: await add('membershipPlans', { name: 'Gold' }), chat: await add('conversations', {}), returned: await add('orderReturns', {}), session: await add('sessionGrants', { ownerId: customers[0] }), service: services[0]!,
+    addOn: await add('serviceAddOns', { name: 'Hot stones' }), /** The visit of an add-on's row that nothing else is about. */ quiet: await add('appointments', { amountPaid: 0 }),
   };
 }
 type Names = Awaited<ReturnType<typeof names>> & { stubs: Map<string, string>; /** Visits that led to a stay; one can lead to two. */ shared: { id: Id<'marketingSessions'>; startedAt: number }[]; /** What a package visit is made from, which nothing changes once it is sold or used. */ fixed: Set<string> };
@@ -66,6 +67,19 @@ async function delivery(ctx: MutationCtx, r: Random, n: Names) {
   const paid = async (appointmentId: Id<'appointments'>, amount: number, at: number) => {
     for (const part of parts(amount, 2)) await add('appointmentPayments', { appointmentId, amount: part, currency, method: pick(['cash', 'card']), status: 'recorded', effectiveAt: at, recordedAt: at });
   };
+  const extra = () => ({ addOns: parts(int(100, 60_000), 2).map(price => ({ addOnId: n.addOn, name: 'Hot stones', minutes: 15, price })) });
+  /** Add-ons paid on rows of their own; the visit notes what they took and gave back in the same command, so nothing changes the rows alone. */
+  const billed = async (id: Id<'appointments'>) => {
+    const sold = extra(), billDay = dayAt(), at = time(billDay), total = sold.addOns.reduce((sum, item) => sum + item.price, 0), orderId = await add('orders', { status: 'paid', currency, total, orderNumber: 1, paidAt: at, createdAt: at, updatedAt: at });
+    await add('orderPayments', { orderId, method: 'cash', amount: total, createdAt: at });
+    let refunded = 0;
+    for (const { name, price } of sold.addOns) {
+      const lineId = await add('orderLines', { orderId, kind: 'appointment', addOnAppointmentId: id, name, unitPrice: price, qty: 1, currency, saleSnapshot: snapshotOf(shares(price)) });
+      n.fixed.add(lineId);
+      if (chance(0.4)) for (const amount of parts(int(1, price), 2)) { n.fixed.add(await add('orderRefunds', { orderId, lineId, method: 'cash', amount, currency, businessDate: iso(dayAt(billDay)) })); refunded += amount; }
+    }
+    await ctx.db.patch(id, { ...sold, paymentStatus: 'paid', addOnsBilled: total, ...(chance(0.7) ? { addOnsVat: int(0, Math.floor(total / 10)) } : {}), ...(refunded ? { addOnsRefunded: refunded } : {}) });
+  };
   if (currency === 'THB' && chance(0.3)) {
     // Bought with something else on the bill; then used, now and then taken off the visit, used again, or paid for after all.
     const units = int(1, 5), content = (contentKey: string, paidShare: number) => ({ contentKey, label: contentKey, units, vatProfile: 'standard', ...shares(paidShare, chance(0.8) ? paidShare : 0) });
@@ -91,6 +105,7 @@ async function delivery(ctx: MutationCtx, r: Random, n: Names) {
       }
     }
     await ctx.db.patch(id, { coverage: { useId, grantId } });
+    if (chance(0.3)) await billed(id);
     return;
   }
   if (chance(0.15)) {
@@ -102,10 +117,13 @@ async function delivery(ctx: MutationCtx, r: Random, n: Names) {
     }
     return;
   }
-  const ranged = chance(0.2), final = chance(0.7), got = chance(0.8) ? ranged ? int(1, price * 2) : price : 0, at = time(dayAt());
-  const id = await visit({ amountPaid: got, ...(got ? { paidAt: at, ...(chance(0.5) ? { paidBy: 'x', receiptVatShare: int(0, Math.floor(price / 10)) } : {}) } : {}), ...(ranged ? { 'rangeOffer.currency': currency, ...(final ? { 'rangeFinal.total': price } : {}) } : {}) });
+  const ranged = chance(0.2), final = chance(0.7), at = time(dayAt());
+  // Paid on the visit itself, in one payment with its massage.
+  const withIt = !ranged && chance(0.2) ? extra() : null, more = withIt?.addOns.reduce((sum, item) => sum + item.price, 0) ?? 0, got = chance(0.8) ? ranged ? int(1, price * 2) : price + more : 0;
+  const id = await visit({ amountPaid: got, ...(got && !ranged ? { paymentStatus: 'paid' } : {}), ...(withIt ? { ...withIt, ...(got ? { addOnsPaid: more } : {}) } : {}), ...(got ? { paidAt: at, ...(chance(0.5) ? { paidBy: 'x', receiptVatShare: int(0, Math.floor(price / 10)) } : {}) } : {}), ...(ranged ? { 'rangeOffer.currency': currency, ...(final ? { 'rangeFinal.total': price } : {}) } : {}) });
   if (!got) return;
   await paid(id, got, at);
+  if (!ranged && !withIt && currency === 'THB' && chance(0.25)) await billed(id);
   if (!chance(0.4)) return;
   // What is on its way back is in the visit's sum too. A sum above its rows is money given back before they were kept.
   const back = int(1, got), rows = parts(back, 3), old = rows.length > 1 && chance(0.3) ? rows.pop()! : 0, on = time(dayAt(day));
@@ -142,7 +160,7 @@ async function sale(ctx: MutationCtx, r: Random, n: Names) {
       await add('bookingPayments', { bookingId, amount, currency, method: pick(['cash', 'transfer', 'stripe']), origin: pick(['manual', 'online']), status: chance(0.85) ? 'recorded' : 'cancelled', effectiveAt: on, recordedAt: on });
     }
     if (!await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).filter(q => q.eq(q.field('status'), 'recorded')).first()) await add('bookingPayments', { bookingId, amount: total, currency, method: 'cash', origin: 'manual', status: 'recorded', effectiveAt: at, recordedAt: at });
-    if (chance(0.4)) await add('bookingRefunds', { bookingId, method: pick(['cash', 'transfer']), ...back(day, int(1, total)), paymentId: (await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).first())!._id });
+    if (chance(0.7)) await add('bookingRefunds', { bookingId, method: pick(['cash', 'transfer']), ...back(day, int(1, total)), paymentId: (await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).first())!._id });
     return;
   }
   const visit = async (more: Record<string, unknown>) => add('appointments', { serviceId: n.service, staffId: n.staff[0], guestName: `Guest ${int(1, 99)}`, serviceNameSnapshot: 'Massage', currency, amountPaid: 0, amountRefunded: 0, createdAt: at, ...(chance(0.3) ? { bookingId: await stay({ amountPaid: 0, currency: 'THB' }) } : {}), ...more });
@@ -174,7 +192,7 @@ async function sale(ctx: MutationCtx, r: Random, n: Names) {
     const share = int(0, price * qty), snapshot = snapshotOf({ ...shares(share, chance(0.7) ? share : 0), goodwillDiscounts: chance(0.2) ? [{ voucherId: n.voucher, amount: int(0, 500) }] : [] });
     const sourceLineId = pickUp ? await add('orderLines', { orderId: await add('orders', { status: 'draft', currency, createdAt: at, updatedAt: at }), kind: 'product', name: 'Deposit', unitPrice: price, qty, currency }) : undefined;
     const lineId = await add('orderLines', { orderId, kind: type, name: `Item ${int(1, 99)}`, unitPrice: price, catalogUnitPrice: price, qty, currency, createdAt: at,
-      ...(vatVersion || chance(0.5) ? { saleSnapshot: snapshot } : {}), ...(chance(0.3) ? { discount: { type: 'percent', value: int(1, 5000) } } : {}), ...(chance(0.2) ? { couponDiscount: int(1, 100) } : {}), ...(chance(0.1) ? { 'priceOverride.price': int(1, price) } : {}), ...(type === 'extra' && chance(0.4) ? { membershipPlanId: n.plan } : {}), ...(chance(0.05) ? { appointmentId: n.stubs.get('appointments') } : {}), ...(chance(0.2) ? { 'memberDiscount.percent': int(1, 100) } : {}),
+      ...(vatVersion || chance(0.5) ? { saleSnapshot: snapshot } : {}), ...(chance(0.3) ? { discount: { type: 'percent', value: int(1, 5000) } } : {}), ...(chance(0.2) ? { couponDiscount: int(1, 100) } : {}), ...(chance(0.1) ? { 'priceOverride.price': int(1, price) } : {}), ...(type === 'extra' && chance(0.4) ? { membershipPlanId: n.plan } : {}), ...(chance(0.05) ? { appointmentId: n.stubs.get('appointments') } : chance(0.05) ? { addOnAppointmentId: n.quiet } : {}), ...(chance(0.2) ? { 'memberDiscount.percent': int(1, 100) } : {}),
       ...(ranged ? { 'retailRange.quantity': qty, ...(sourceLineId ? { 'retailRange.sourceLineId': sourceLineId } : {}) } : {}), ...(chance(0.2) ? { deposit: int(0, price) } : {}),
       // Now and then a package paid earlier for the visit on the row: its VAT is then worked out by itself.
       ...(type === 'service' && price % 3 === 0 ? { coverage: { grantId: n.session, attendeeId: n.customers[0], priceBefore: price } } : {}),
@@ -275,12 +293,12 @@ export function ledgers(modules: Record<string, () => Promise<unknown>>, seeds: 
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: resortDateTime(addDays(FIRST, LAST + 1), '12:00') }); vi.stubEnv('STAFF_PAY_ENABLED', 'true'); vi.spyOn(console, 'error').mockImplementation(() => {}); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
   it.each(seeds)('random ledgers read the same as before, and every change to them is followed (seed %i)', { timeout: 120_000 }, async seed => {
-    const r = random(20261228 + seed), t = await reportsOn(convexTest(schema, modules)), stubs = new Map<string, string>(), n = { ...await t.run(ctx => names(ctx, stubs)), stubs, shared: [], fixed: new Set<string>() };
-    for (let made = 1; made <= 24; made++) {
+    const r = random(20261228 + seed), t = await reportsOn(convexTest(schema, modules)), stubs = new Map<string, string>(), made = await t.run(ctx => names(ctx, stubs)), n = { ...made, stubs, shared: [], fixed: new Set<string>([made.quiet]) };
+    for (let count = 1; count <= 24; count++) {
       await t.run(ctx => sale(ctx, r, n));
       for (let visit = 0; visit < 2; visit++) await t.run(ctx => delivery(ctx, r, n));
-      if (made % 8) continue;
-      const where = `seed ${seed}, sale ${made}`;
+      if (count % 8) continue;
+      const where = `seed ${seed}, sale ${count}`;
       late += (await expectStoredRows(t, where)).length;
       sales += await expectSameReports(t, where, rangesOf(r, FIRST, LAST));
       const found = await expectSameProfit(t, where, rangesOf(r, FIRST, LAST));
@@ -292,7 +310,7 @@ export function ledgers(modules: Record<string, () => Promise<unknown>>, seeds: 
       if (table === 'orderLines' || table === 'bookings') expect(count).toBeGreaterThan(10);
       await expectStoredRows(t, `seed ${seed}, fields of ${table} that are not watched`);
     }
-    for (let step = 1; step <= 60; step++) {
+    for (let step = 1; step <= 75; step++) {
       // What the schema refuses changes nothing.
       const what = await t.run(ctx => change(ctx, r, n, changed)).catch((error: Error) => { if (!error.message.includes('Validator')) throw error; return null; });
       if (what) await expectStoredRows(t, `seed ${seed}, change ${step}, ${what}`);

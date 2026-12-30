@@ -340,7 +340,7 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
     const panelText = document.body.textContent ?? "";
     expect(document.querySelector('[data-testid="linked-trip-stay"]')?.textContent).toContain("CONF-2026-4KD7QM");
     expect(panelText).toContain("Sat 16 Jan");
-    expect(panelText).toContain("unchanged");
+    expect(panelText).toContain("Nights still to pay");
     expect(panelText).toContain("VAT 7% included");
     expect(panelText).toContain("VAT exempt");
     // Vouchers are in use here: the button is off, with the reason, and never hidden.

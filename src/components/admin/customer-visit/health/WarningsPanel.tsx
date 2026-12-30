@@ -3,7 +3,7 @@ import type { Id } from "convex/_generated/dataModel";
 import type { CustomerPermission } from "convex/shared/customerPermissions";
 import { resortTodayIso } from "convex/shared/time";
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -86,7 +86,8 @@ function AddWarning({ customerId, doctor, onTyped }: { customerId: Id<"customers
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const typed = Boolean(text.trim() || detail.trim() || until || rule !== "none");
-  useEffect(() => { onTyped(typed); }, [typed, onTyped]);
+  // Before anything else can be pressed: Escape right after typing asks too.
+  useLayoutEffect(() => { onTyped(typed); }, [typed, onTyped]);
   const key = useOperationKey();
   /** A warning saved before may be written again. */
   const saved = useRef(0);

@@ -208,8 +208,6 @@ jobs:
           restore-keys: |
             convex-${{ runner.os }}-${{ runner.arch }}-
       - name: Build and run ${{ matrix.project }} with fresh local Convex
-        env:
-          START_PANNELLUM_TRIAL: "1"
         run: bun run test:e2e -- bun run playwright test --project=${{ matrix.project }}
       - name: Confirm the committed route tree matches the Start build
         if: matrix.check_routes

@@ -63,8 +63,8 @@ export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) 
   return (
     <form onSubmit={submit} className="grid gap-3 rounded-lg bg-muted/40 p-3">
       <p className="text-xs text-muted-foreground">
-        Position is x, y, z from the viewer, with y pointing up; hotspots placed visually sit {HOTSPOT_RADIUS} away, inside the
-        panorama sphere (radius {SPHERE_RADIUS}).
+        Position is x, y, z from the viewer: y points up, and in the first view x grows to the left. Hotspots placed
+        visually sit {HOTSPOT_RADIUS} away, inside the panorama sphere (radius {SPHERE_RADIUS}).
       </p>
       {moved && touched && !save.saving ? <ConflictNotice onReload={reload}>Someone else changed these arrows.</ConflictNotice> : null}
       {drafts.map((draft, index) => (

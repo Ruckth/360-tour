@@ -43,6 +43,7 @@ import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/ch
 import { flags } from '../lib/env';
 import { isSellerLine } from '../shared/staffPay/lines';
 import { lotExpired } from '../shared/commerce/stock';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 
 const RECEIPT_REFUNDS = 50;
 
@@ -244,6 +245,10 @@ export const getOrder = staffQuery({
 			order.tripBookingId ? tripStayView(ctx, order.tripBookingId, reads) : null,
 			open && order.tripBookingId ? stayAddOnUsedByStay(ctx, order.tripBookingId, { excludeOrderId: order._id, metered: true }) : null,
 		]);
+		// The stay an open bill is for or charges, when it is one stay. Its rows were read for the header above.
+		// A link one of its visits made doesn't settle it when the bill charges another stay's villa.
+		const charged = new Set([...order.bookingId ? [order.bookingId] : [], ...order.bookingId && !order.implicitSourceLink ? [] : lines.flatMap((line) => line.bookingId ?? [])]);
+		const ownStay = open && !order.tripBookingId && charged.size === 1 ? await tripStayView(ctx, [...charged][0], reads) : null;
 		const sources = await Promise.all(allSources.map(async source => {
 			const row = source.kind === 'booking' ? await reads.booking(source.id as Id<'bookings'>) : await reads.appointment(source.id as Id<'appointments'>);
 			return !row || await reach.guestContact(row) ? source : { ...source, guestPhone: undefined, guestEmail: undefined };
@@ -358,6 +363,8 @@ export const getOrder = staffQuery({
 			sources,
 			/** Stay referenced by `orders.tripBookingId` (separate sale that never charges the stay, D2). */
 			tripStay,
+			/** The stay this open bill is for: what the till counts breakfasts and nights from. */
+			ownStay,
 			/** Stay add-on quantities already on other active/paid orders for `tripStay` (while this order is open). */
 			...(open && tripStay ? { tripStayAddOnUsed } : {}),
 			...(sessionGuests.length ? { sessionGuests } : {}),
@@ -507,11 +514,9 @@ export const ordersForBooking = staffQuery({
 		} else {
 			const appointment = await ctx.db.get(source.appointmentId);
 			if (!appointment) return null;
-			total = appointment.price;
-			const money = appointmentMoney(appointment);
-			paid = money.net;
-			refunded = money.refunded;
-			owed = appointmentAttachable(appointment) ? money.owed : 0;
+			total = visitCost(appointment);
+			({ net: paid, refunded } = visitReceived(appointment));
+			owed = appointmentAttachable(appointment) ? appointmentMoney(appointment).owed : 0;
 			refunds = await ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).order('desc').take(MAX_STAY_ROWS + 1);
 			// An appointment that is part of a stay continues on the stay's open order.
 			if (!active && appointment.bookingId) active = await activeOrderFor(ctx, { bookingId: appointment.bookingId });

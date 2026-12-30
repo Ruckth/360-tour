@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
-import { bookedNights, keepBookedNights } from './shared/pricing';
+import { bookedNights, keepBookedNights, shownPrice } from './shared/pricing';
 import { addDays } from './shared/dates';
 import { resortTodayIso } from './shared/time';
 import { asTestOwner } from './testing/staff.test-support';
@@ -106,6 +106,19 @@ describe('nights already booked keep their price', () => {
 		await expect(s.quote(id, 10, 15)).rejects.toThrow(/Enter the price for the new stay/);
 		expect((await s.move(id, 10, 14, { priceOverride: null })).total).toBe(1980000);
 	});
+});
+
+it('a villa costs its direct price on the booking, the pay page, in Edit booking and at the till', async () => {
+	const s = await setup(), guest = { guestName: 'Mia', guestEmail: 'mia@example.com', guestPhone: '+66811112222', guests: 2 };
+	const price = async (id: Id<'properties'>, nights: number) => shownPrice((await s.t.run(ctx => ctx.db.get(id)))!, nights).price;
+	const { bookingId, accessToken } = await s.t.mutation(api.bookings.bookings.create, { ...guest, propertySlug: 'ocean', checkIn: day(10), checkOut: day(13) });
+	const paid = await s.t.query(api.bookings.bookings.getById, { id: bookingId, accessToken });
+	expect([await price(s.propertyId, 3), paid!.total, paid!.amountDue]).toEqual([1215000, 1215000, 1215000]);
+	// Moved to the other villa: what Edit booking quotes, and each night's rate, are that villa's direct price.
+	expect((await s.quote(bookingId, 10, 13, 'garden')).total).toBe(await price(s.other, 3));
+	expect((await s.quote(bookingId, 10, 14)).nights?.rateNow).toBe(await price(s.propertyId, 1));
+	const { orderId } = await s.owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'room', propertyId: s.propertyId } });
+	expect((await s.owner.query(api.pos.orders.getOrder, { orderId }))!.totals.due).toBe(await price(s.propertyId, 1));
 });
 
 describe('groups of nights', () => {

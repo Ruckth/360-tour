@@ -143,7 +143,49 @@ test("a guest paying on the website is said, with when the dates are free again"
 test("the final nightly rate shows its whole sum before it is saved", async ({ page }, info) => {
   await open(page, "final");
   await page.getByLabel("Final nightly rate (THB)").fill("10000");
-  await expect(page.locator("#stay-final-sum")).toHaveText("฿10,000 × 4 − ฿4,000 discount = ฿36,000 · paid ฿6,000 · due ฿30,000");
+  await expect(page.locator("#stay-final-sum")).toHaveText("฿10,000 × 4 − ฿4,200 discount = ฿35,800 · paid ฿6,000 · due ฿29,800Code STAY4200: −฿4,200");
   await page.locator("#stay-final-sum").scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("final-rate-phone.png") });
+  // Above ฿10,500 the direct price saves more: the code gives nothing, and staff read why before they save.
+  await page.getByLabel("Final nightly rate (THB)").fill("11000");
+  await expect(page.locator("#stay-final-sum")).toContainText("Code STAY4200 not applied: the direct discount is higher");
+  await noSidewaysScroll(page);
+  await page.screenshot({ path: info.outputPath("final-rate-code-not-applied-phone.png") });
 });
+
+for (const [name, viewport] of [["phone", PHONE], ["computer", COMPUTER]] as const) {
+  test(`extras of the stay are on its sheet and in what it owes (${name})`, async ({ page }, info) => {
+    await open(page, "extras", viewport);
+    const extras = page.getByRole("region", { name: "Extras" });
+    await expect(extras).toContainText("Breakfast × 8");
+    await expect(extras).toContainText("One guest has a nut allergy");
+    await expect(extras).toContainText("30 Jan, 14:30 · XY 208");
+    await expect(extras.getByRole("listitem").filter({ hasText: "Breakfast" }).getByRole("link", { name: "Not paid · Order #12" })).toHaveAttribute("href", /order=bill-12/);
+    // Balance due is what the unpaid rows with an amount add up to: a company's dinner has none and says who pays.
+    await expect(page.getByRole("region", { name: "Balance due" })).toContainText("฿1,950");
+    const row = (text: string) => extras.getByRole("listitem").filter({ hasText: text });
+    await expect(row("Beach dinner × 2")).toContainText("To be paid by Example Travel Company · Order #13");
+    await expect(row("Beach dinner × 2")).not.toContainText("฿");
+    // Owed by the stay, on a bill in another name: staff read whose.
+    await expect(row("Flowers")).toContainText("฿200");
+    await expect(row("Flowers")).toContainText("Not paid, on the bill of Example Travel Company · Order #14");
+    await expect(row("For another stay")).toContainText("฿350");
+    await expect(row("For another stay")).toContainText("Not paid · Order #12");
+    await noSidewaysScroll(page);
+    await extras.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`stay-extras-${name}.png`) });
+  });
+
+  test(`a stay with too many bills to count says so, and check-out asks first (${name})`, async ({ page }, info) => {
+    await open(page, "many", viewport);
+    await expect(page.getByText("There may be more to pay: too many visits or open bills to count them all.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Extras" })).toContainText("Too many bills to show all extras here.");
+    await page.getByRole("button", { name: "Record check-out" }).click();
+    const dialog = page.getByRole("dialog", { name: "Record check-out" });
+    await expect(dialog).toContainText("This stay may still owe money");
+    await expect(dialog.getByRole("button", { name: "Orders checked, nothing owed" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Check out anyway" })).toBeDisabled();
+    await noSidewaysScroll(page);
+    await page.screenshot({ path: info.outputPath(`check-out-not-counted-${name}.png`) });
+  });
+}

@@ -30,7 +30,7 @@ const isComputerText = (error: Error) => !error.message || error instanceof Type
  * ("Could not save.") gets "Try again." A failed write saved nothing, so trying again is safe. English
  * staff sentences only; guest texts carry their next step in every language.
  */
-export function withNextStep(sentence: string) {
+function withNextStep(sentence: string) {
   const text = sentence.trim();
   if (!/^(?:Could(?:n['’]t| not)|Unable to|(?:That|The|This) .+ (?:didn['’]t|could(?:n['’]t| not))) /.test(`${text} `) || /[.!?;]\s|\bagain\b/.test(text)) return sentence;
   return `${text.replace(/\.$/, "")}. Try again.`;
@@ -45,7 +45,7 @@ const NOT_DONE = /^(?:Could(?:n['’]t| not)|Unable to|Not |Nothing |Something w
  * A screen's sentence when the answer got lost. What was asked may have been sent, paid or saved all the same, so the
  * next step is to look first. A screen that says so in its own words ("Check the conversation before…") keeps them.
  */
-export function withCheckFirst(sentence: string) {
+function withCheckFirst(sentence: string) {
   const text = sentence.trim();
   if (/\bcheck\b[^.]*\b(?:before|first)\b/i.test(text)) return sentence;
   if (ONLY_READS.test(text) || !NOT_DONE.test(text)) return withNextStep(sentence);

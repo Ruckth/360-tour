@@ -76,7 +76,7 @@ export const withFilters = (href: AppHref, filters: UrlFilters | undefined): App
 export const filtersKey = (filters: UrlFilters | undefined) => filterSearch(filters);
 
 /** The month (1-12) a birthday choice means on `today`. */
-export const birthdayMonth = (choice: true | "next", today: string) => (Number(today.slice(5, 7)) - (choice === "next" ? 0 : 1)) % 12 + 1;
+const birthdayMonth = (choice: true | "next", today: string) => (Number(today.slice(5, 7)) - (choice === "next" ? 0 : 1)) % 12 + 1;
 export const birthdayLabel = (choice: true | "next", today: string) => `Birthday in ${monthNameLong(birthdayMonth(choice, today), "en-GB")}`;
 
 /** What the server is asked for, the birthday as a month counted from `today`. Undefined when nothing is set. */

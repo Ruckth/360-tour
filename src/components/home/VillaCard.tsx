@@ -1,5 +1,5 @@
 import { calculateStayRange } from "convex/shared/stayRange";
-import { calculateDirectQuote } from 'convex/shared/pricing';
+import { shownPrice } from 'convex/shared/pricing';
 
 import { ClientOnly, useHydrated } from "@tanstack/react-router";
 import Link from "@/platform/link";
@@ -65,16 +65,8 @@ export function VillaCard({
   // With both dates picked the card shows the whole stay; otherwise one night.
   const nights = dates.checkOut ? nightsBetweenIso(dates.checkIn, dates.checkOut) : 0;
   const range = property.rangedPrice && calculateStayRange(property.rangedPrice, property, nights || 1);
-  const directQuote = calculateDirectQuote(
-    {
-      pricePerNight: property.pricePerNight,
-      directDiscountPercent: property.directDiscountPercent,
-      currency: property.currency,
-    },
-    nights || 1,
-  );
-  const hasDirectDiscount =
-    !range && property.directDiscountPercent > 0 && directQuote.directTotal < directQuote.subtotal;
+  const { price, fullPrice } = shownPrice(property, nights || 1);
+  const hasDirectDiscount = !range && fullPrice !== undefined;
 
   function goTo(next: number) {
     setIndex(clampIndex(next, images.length));
@@ -123,14 +115,14 @@ export function VillaCard({
           {hasDirectDiscount ? (
             <span className="flex flex-wrap gap-x-1 text-[10px] font-normal text-white/75 md:text-xs">
               <span>{pricingT("standardRate")}</span>
-              <s>{formatMoney(directQuote.subtotal, property.currency, { locale })}</s>
+              <s>{formatMoney(fullPrice, property.currency, { locale })}</s>
             </span>
           ) : null}
           <span className="flex flex-wrap items-baseline gap-x-1">
             {hasDirectDiscount ? (
               <span className="text-[10px] font-medium text-gold-light">{t("directRate")}</span>
             ) : null}
-            {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, property.currency, { locale }) : formatMoney(directQuote.directTotal, property.currency, { locale })}
+            {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, property.currency, { locale }) : formatMoney(price, property.currency, { locale })}
             <span className="text-[10px] font-normal text-white/75 md:text-xs">{nights ? pricingT("forNights", { count: nights }) : t("perNight")}</span>
           </span>
           </>}

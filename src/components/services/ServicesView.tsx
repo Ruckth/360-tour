@@ -134,7 +134,7 @@ export function ServicesView({
               <article
                 key={service.slug}
                 id={anchor}
-                className="scroll-mt-24 overflow-hidden rounded-xl border border-border bg-card"
+                className="scroll-mt-28 overflow-hidden rounded-xl border border-border bg-card"
               >
                 {service.imageUrl && allowedImageUrl(service.imageUrl) && (
                   <div className="relative aspect-[16/10] bg-muted">

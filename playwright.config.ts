@@ -25,7 +25,7 @@ const anonSpecs = [
   "service-catalog",
   "shared-pages",
   "tour-loading",
-  "tour-renderer-trial",
+  "tour-renderer",
   "villa-tour",
 ].map((name) => `**/${name}.spec.ts`);
 

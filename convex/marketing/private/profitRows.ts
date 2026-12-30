@@ -7,8 +7,10 @@ import { prepaidVatBase } from '../../shared/tenderProjection';
 import type { StoredProfitLine } from '../../shared/profitability';
 import { refuse } from '../../shared/refuse';
 import type { ReportDoc } from '../../shared/reportSources';
+import { visitCost } from '../../shared/serviceAddOns';
+import { addOnsNet } from '../../shared/staffPay/metrics';
 import { includedServiceVat, revenueRemaining, serviceReceiptShares } from '../../shared/serviceVat';
-import { resortTodayIso as dayOf } from '../../shared/time';
+import { resortDateTime, resortTodayIso as dayOf } from '../../shared/time';
 import { packageTimeline, type ProfitEvent } from './profitPackages';
 import { profitReceiptReader } from './profitReceipt';
 
@@ -28,11 +30,12 @@ async function visitEarnings(ctx: QueryCtx, visit: Visit) {
   const receipt = profitReceiptReader(ctx);
   const timeline = await packageTimeline(ctx, visit, receipt);
   if (!timeline && visit.rangeOffer && !visit.rangeFinal) return null;
-  const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
+  const charged = visitCost(visit) - (visit.addOnsBilled ?? 0);
+  const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(charged);
   return {
-    covered: timeline !== null, earned: timeline?.earned ?? visit.price - tax,
+    covered: timeline !== null, earned: (timeline?.earned ?? charged - tax) + addOnsNet({ ...visit, addOnsRefunded: 0 }),
     paidAt: timeline ? timeline.paidAt : visit.amountPaid > 0 ? visit.paidAt : undefined,
-    events: [...timeline?.events ?? [], ...(visit.amountRefunded > 0 ? await refundEvents(ctx, visit, tax) : [])],
+    events: [...timeline?.events ?? [], ...(visit.amountRefunded > 0 ? await refundEvents(ctx, visit, charged, tax) : []), ...(visit.addOnsRefunded ? await addOnRefundEvents(ctx, visit) : [])],
   };
 }
 
@@ -48,7 +51,19 @@ export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Doc<'appointm
   return money.events.reduce((sum, event) => sum + event.revenue, money.earned);
 }
 
-async function refundEvents(ctx: QueryCtx, visit: Visit, tax: number): Promise<ProfitEvent[]> {
+/** Money given back on the bill rows of the visit's add-ons, each as it reverses their revenue and tax, on its business day as the bill's reports have it. */
+async function addOnRefundEvents(ctx: QueryCtx, visit: Visit): Promise<ProfitEvent[]> {
+  const rows: ReportDoc<'orderLines'>[] = await readRangeWithinBudget(ctx, ctx.db.query('orderLines').withIndex('by_addOnAppointmentId', q => q.eq('addOnAppointmentId', visit._id)));
+  const refunds: ReportDoc<'orderRefunds'>[] = (await Promise.all(rows.map(row => readRangeWithinBudget(ctx, ctx.db.query('orderRefunds').withIndex('by_lineId', q => q.eq('lineId', row._id)))))).flat();
+  let given = 0;
+  return refunds.sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a._creationTime - b._creationTime).map(refund => {
+    const before = addOnsNet({ ...visit, addOnsRefunded: given });
+    given += refund.amount;
+    return { id: refund._id, at: resortDateTime(refund.businessDate, '12:00'), revenue: addOnsNet({ ...visit, addOnsRefunded: given }) - before, kind: 'Refund' };
+  });
+}
+
+async function refundEvents(ctx: QueryCtx, visit: Visit, charged: number, tax: number): Promise<ProfitEvent[]> {
   const refunds: ReportDoc<'appointmentRefunds'>[] = await readRangeWithinBudget(ctx, ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', visit._id)));
   const events = refunds.filter(row => row.status !== 'pending').map(row => ({ id: String(row._id), at: row.effectiveAt, amount: row.amount }));
   // Pending provider refunds already reserve money in the appointment rollup.
@@ -56,8 +71,8 @@ async function refundEvents(ctx: QueryCtx, visit: Visit, tax: number): Promise<P
   if (unitemized > 0) events.push({ id: 'unitemized-refund-' + visit._id, at: visit.refundedAt ?? visit.end, amount: unitemized });
   events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   // Money collected above the final price is refundable surplus, outside earned revenue and VAT.
-  let balance = visit.rangeFinal ? Math.max(visit.price, visit.amountPaid) : visit.price;
-  const remaining = (value: number) => revenueRemaining(visit.rangeFinal ? Math.max(0, Math.min(visit.price, value)) : value, visit.price, tax);
+  let balance = visit.rangeFinal ? Math.max(charged, visit.amountPaid) : charged;
+  const remaining = (value: number) => revenueRemaining(visit.rangeFinal ? Math.max(0, Math.min(charged, value)) : value, charged, tax);
   return events.map(event => {
     const revenue = remaining(balance - event.amount) - remaining(balance);
     balance -= event.amount;

@@ -4,6 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useStayCheckout } from "@/components/admin/stay-spa";
+import { dueParts } from "@/components/admin/admin-bookings-shared";
 import { BookedOnBill } from "@/components/admin/BookedOnBill";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -30,6 +31,7 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
   const [problems, setProblems] = useState<string[]>([]);
   if (!balance) return <SkeletonRows label="Loading balance" rows={2} />;
   const money = (value: number) => formatMoney(value, balance.currency);
+  const parts = balance.state === "due" ? dueParts({ stay: balance.stayOwed, spa: balance.spa, extras: balance.extras }, balance.currency) : null;
 
   async function collect() {
     if (opening || !balance) return;
@@ -52,7 +54,9 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
         <p className="text-xs text-muted-foreground">{HEADLINE[balance.state]}</p>
         <p className="text-3xl font-semibold tabular-nums [overflow-wrap:anywhere]">{money(balance.amount)}</p>
         {balance.state === "due" ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.paid)} of {money(balance.total)} paid for the stay.</p> : null}
-        {balance.spa > 0 && balance.state === "due" ? <p className="text-sm text-muted-foreground tabular-nums">Stay {money(balance.stayOwed)} · Spa {money(balance.spa)}</p> : null}
+        {parts ? <p className="text-sm text-muted-foreground tabular-nums">{parts}</p> : null}
+        {balance.state === "due" && balance.extrasApart > 0 ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.extrasApart)} of it is on a separate bill.</p> : null}
+        {balance.complete === false ? <p className="text-sm text-destructive">There may be more to pay: too many visits or open bills to count them all.</p> : null}
       </div>
       {balance.collect !== null ? (
         <Button className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>

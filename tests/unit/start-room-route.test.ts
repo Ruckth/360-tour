@@ -177,12 +177,12 @@ describe("start room server orchestration (loadStartRoomData)", () => {
   });
 
   it.each([
-    ["preview", "pool-villa", "tourRenderer=pannellum", undefined, "pannellum"],
-    ["preview", "pool-villa", "tourRenderer=pannellum&tourRenderer=pannellum", undefined, "three"],
-    ["preview", "garden-suite", "tourRenderer=pannellum", undefined, "three"],
-    ["production", "pool-villa", "tourRenderer=pannellum", undefined, "three"],
-    ["preview", "pool-villa", "tourRenderer=pannellum", "backoff", null],
-  ] as const)("limits the renderer trial to the eligible room in Preview (%s %s %s %s)", async (
+    ["production", "pool-villa", "", undefined, "pannellum"],
+    ["preview", "garden-suite", "", undefined, "pannellum"],
+    ["production", "pool-villa", "tourRenderer=three", undefined, "three"],
+    ["production", "pool-villa", "tourRenderer=three&tourRenderer=three", undefined, "pannellum"],
+    ["production", "pool-villa", "", "backoff", null],
+  ] as const)("preloads the lighter viewer unless the address asks for the other (%s %s %s %s)", async (
     vercelEnv, slug, search, recovery, selected,
   ) => {
     const getTourModulePreloads = vi.fn(async (renderer: "three" | "pannellum") => [`/assets/${renderer}.js`]);
@@ -205,32 +205,10 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     });
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
-    expect(result.data.pannellumAvailable).toBe(vercelEnv === "preview" && slug === "pool-villa" && !recovery ? true : undefined);
     expect(getTourModulePreloads.mock.calls).toEqual(selected ? [[selected]] : []);
     expect(result.data.tourModulePreloads).toEqual(selected ? [`/assets/${selected}.js`] : undefined);
-  });
-
-  it.each([
-    ["http://localhost:3100", undefined, true],
-    ["http://localhost:3100", "production", false],
-    ["https://tour.helpgueststay.com", undefined, false],
-  ] as const)("limits the local trial switch to loopback (%s %s)", async (origin, vercelEnv, enabled) => {
-    const getTourModulePreloads = vi.fn(async (renderer: "three" | "pannellum") => [`/assets/${renderer}.js`]);
-    const result = await loadStartRoomData({ slug: "pool-villa", locale: "en" }, {
-      getStartVilla: async () => ({ page: { villa: sampleVilla }, cache: "hit" }),
-      villaCacheHeader: mockVillaCacheHeader,
-      isVillaUnavailableError: (error): error is MockVillaUnavailableError => error instanceof MockVillaUnavailableError,
-      getLocalizedResort,
-      getPublicMessages,
-      siteUrl: () => origin,
-      getRequest: () => new Request(`${origin}/rooms/pool-villa?tour=1&tourRenderer=pannellum`),
-      getTourModulePreloads,
-      setResponseStatus: vi.fn(),
-      setResponseHeader: vi.fn(),
-      env: { VERCEL_ENV: vercelEnv, START_PANNELLUM_TRIAL: "1" },
-    });
-    expect(result.status).toBe("ok");
-    expect(getTourModulePreloads).toHaveBeenCalledExactlyOnceWith(enabled ? "pannellum" : "three");
+    const head = buildRoomHead(result.data, { tour: "1", ...(selected === "three" && { tourRenderer: "three" }) });
+    expect(head.links?.filter((link) => link.rel === "modulepreload").map((link) => link.href)).toEqual(selected ? [`/assets/${selected}.js`] : []);
   });
 
   it("reads getStartVilla once, falls back to resort description and the plain link card, and hides x-villa-cache in production", async () => {

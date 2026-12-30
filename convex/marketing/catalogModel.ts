@@ -5,6 +5,7 @@ import { isIsoDate, nightsBetween } from '../shared/dates';
 import { resortTodayIso } from '../shared/time';
 import { validateMarketingSlug } from '../shared/marketingSlugs';
 import { MAX_QUOTE_SUBTOTAL, evaluateOffer, normalizeCouponCode, type CouponRules, type OfferResult, type QuoteLine } from '../shared/offers';
+import { evaluateRangeCoupon } from '../shared/stayRange';
 import { readBranch } from '../branches/model';
 import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
 import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
@@ -214,13 +215,16 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 	const lines: QuoteLine[] = [];
 	let directDiscountPercent = 0;
 	let currency: string | undefined;
+	let range: Doc<'properties'>['rangedPrice'];
 	if (hasStay) {
 		if (!checkIn || !checkOut || !isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn) {
 			throw new ConvexError({ code: 'invalid_stay_dates', message: 'Invalid stay dates. Choose a valid check-out date after check-in.' });
 		}
 		const property = propertySlug && await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', propertySlug)).unique();
 		if (!property || (!adminTest && property.status !== 'active')) throw new ConvexError({ code: 'property_not_found', message: 'Property not found. Choose an available villa.' });
-		if (property.rangedPrice) throw new ConvexError({ code: 'ranged_stay_price', message: 'This stay has a price range. The coupon is evaluated when staff set the final rate.' });
+		// Guests and New booking check a code before the rate is known; a staff test asks for one price, which there isn't.
+		if (property.rangedPrice && adminTest) throw new ConvexError({ code: 'ranged_stay_price', message: 'This stay has a price range. The coupon is evaluated when staff set the final rate.' });
+		range = property.rangedPrice;
 		const nights = nightsBetween(checkIn, checkOut);
 		const amount = property.pricePerNight * nights;
 		if (!Number.isSafeInteger(amount) || amount < 0) {
@@ -260,7 +264,11 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 			held: coupon?.held, heldDiscount: coupon?.heldDiscount,
 		}
 		: undefined;
-	const result = evaluateOffer({ lines, directDiscountPercent, today: resortTodayIso(), coupon: testedRules, currency });
+	const evaluate = (rate?: number) => evaluateOffer({
+		lines: rate === undefined ? lines : lines.map(line => line.kind === 'accommodation' ? { ...line, amount: rate * line.nights } : line),
+		directDiscountPercent, today: resortTodayIso(), coupon: testedRules, currency,
+	});
+	const result = range ? evaluateRangeCoupon(range, evaluate) : evaluate();
 	return code && !testedRules ? { ...result, couponStatus: 'invalid', problem: { code: 'not_found' } } : result;
 }
 

@@ -12,7 +12,7 @@ import { executeOrderRefund, refundState } from './orderRefunds';
 import { manualReduction, type StaffActor } from '../../auth/model';
 import { type ApprovalPayload } from '../../shared/staffTypes';
 import { assertRetailRangeAdjustment, executeAddItem, executeAttach, executeOverrideLinePrice, executeUpdateLine, executeUpdateSourceLine, executeVoidOrder, stackableOrderLine } from './lineCommands';
-import { ATTACHED_PRICE, FEE_FIXED, Line, Order, ReadCtx, appointmentLine, assertRoom, bookingLine, cleanText, isSourceRow, oneSource, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
+import { ATTACHED_PRICE, FEE_FIXED, Line, Order, ReadCtx, appointmentLine, assertRoom, bookingLine, cleanText, isSourceRow, oneSource, orderCouponUnavailable, quoteOrderCoupon, sourceIssue, visitAddOnLines } from './orderModel';
 import { linkableRow } from './paidLinkModel';
 import { executeLinkPaidLine, executeUnlinkPaidLine } from './paidLinks';
 import { assertNoOpenReturn, assertNoSessionPaid } from './returnGuards';
@@ -59,8 +59,17 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
     if (!isSourceRow(line) || line.fee) throw new ConvexError('Only a booking or appointment row can be repriced');
     const issue = await sourceIssue(ctx, line);
     if (issue?.kind !== 'changed') throw new ConvexError('This source has no price update to approve');
-    const fresh = line.bookingId ? await bookingLine(ctx, (await ctx.db.get(line.bookingId))!) : await appointmentLine(ctx, (await ctx.db.get(line.appointmentId!))!);
+    const visit = line.bookingId ? null : (await ctx.db.get((line.appointmentId ?? line.addOnAppointmentId)!))!;
+    const addOns = visit ? await visitAddOnLines(ctx, visit) : [];
+    const fresh = !visit ? await bookingLine(ctx, (await ctx.db.get(line.bookingId!))!) : line.appointmentId ? await appointmentLine(ctx, visit) : addOns.find(addOn => addOn.serviceAddOnId === line.serviceAddOnId);
     next = { ...line, ...fresh };
+    // Updating a visit's row, or an add-on's, brings all its add-ons along.
+    const held = visit ? lines.filter(row => row.addOnAppointmentId === visit._id) : [];
+    const now = (id: string) => { const row = held.find(row => row._id === id); return row && { addOn: addOns.find(addOn => addOn.serviceAddOnId === row.serviceAddOnId) }; };
+    proposed = [
+     ...proposed.flatMap(row => { const change = now(row._id); return !change ? [row] : change.addOn ? [{ ...row, ...change.addOn }] : []; }),
+     ...addOns.filter(addOn => !held.some(row => row.serviceAddOnId === addOn.serviceAddOnId)).map((addOn, index) => ({ ...addOn, _id: `proposed${index}` })),
+    ];
    }
    const reduction = manualReduction(next);
    amount = reduction.reductionSatang;
@@ -83,6 +92,7 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
    await requireSource(ctx, staff, order, source);
    const fresh = 'bookingId' in source ? await bookingLine(ctx, await requireBooking(ctx, source.bookingId)) : await appointmentLine(ctx, await requireAppointment(ctx, source.appointmentId));
    proposed.push({ ...fresh, _id: 'proposed' });
+   if ('appointmentId' in source) proposed.push(...(await visitAddOnLines(ctx, await requireAppointment(ctx, source.appointmentId))).map((addOn, index) => ({ ...addOn, _id: `proposed${index}` })));
    const reduction = manualReduction(fresh);
    amount = reduction.reductionSatang;
    percent = reduction.percent;

@@ -31,7 +31,7 @@ import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
 import { PartyCount, PartyList, PartySpine } from "@/components/admin/PartyList";
 import { partiesOf, type Party } from "@/lib/admin/parties";
-import { appointmentTotalPrice } from "convex/shared/serviceAddOns";
+import { visitCost } from "convex/shared/serviceAddOns";
 import { addDaysIso } from "convex/shared/dates";
 import { formatMoney } from "@/shared/format";
 import { useNewShortcut } from "@/components/admin/use-new-shortcut";
@@ -934,7 +934,7 @@ function owesWords(a: Appointment) {
   if (a.paymentStatus !== "unpaid") return a.paymentStatus === "paid" ? "Paid" : "Refunded";
   if (a.coverage) return "Package";
   if (a.bookingId) return "On the stay bill";
-  return a.rangeOffer || a.amountPaid > 0 ? "Unpaid" : `${formatMoney(appointmentTotalPrice(a), a.currency)} unpaid`;
+  return a.rangeOffer || a.amountPaid > 0 ? "Unpaid" : `${formatMoney(visitCost(a), a.currency)} unpaid`;
 }
 
 function scopeLabel(range: { from: number; to: number }) {

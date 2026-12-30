@@ -179,6 +179,18 @@ export async function recordReturnDestination(
   return { refundId, replayed: false };
 }
 
+/**
+ * Money back on the bill row of a visit's add-on, kept on the visit too. The massage stays as paid as it was.
+ * A visit that is no longer paid (its session came back) has forgotten what its add-ons took.
+ */
+export async function recordAddOnRefund(ctx: MutationCtx, line: Pick<Line, 'addOnAppointmentId' | 'name'>, amount: number, entry: { actor: string; reason: string; effectiveAt: number }, returnId?: Id<'orderReturns'>) {
+  const visit = line.addOnAppointmentId ? await readOne(ctx, () => ctx.db.get(line.addOnAppointmentId!)) : null;
+  if (!visit || visit.addOnsBilled === undefined) return;
+  reserveWrites(ctx, 2);
+  await recordAppointmentChange(ctx, visit, { addOnsRefunded: (visit.addOnsRefunded ?? 0) + amount, financialRevision: (visit.financialRevision ?? 0) + 1 },
+    { ...entry, kind: 'payment', details: [{ field: 'addOns', from: line.name, to: null }, { field: 'refundAmount', from: null, to: amount }] }, returnId);
+}
+
 async function restoreVisit(
   ctx: MutationCtx, row: OrderReturn, visit: Visit, restore: NonNullable<VisitReturn['restore']>, actor: string, now: number,
 ) {

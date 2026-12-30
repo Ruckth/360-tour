@@ -48,7 +48,7 @@ type Since = FunctionReturnType<typeof api.commerce.stockValuation.sinceMonthPag
 export type MonthEndItem = ItemNow & { unknown: boolean; notFinal: boolean };
 
 /** What each item held at the end of the month: what it holds now, less every value row written since. */
-export function valueAtMonthEnd(now: readonly ItemNow[], since: readonly Since[], transitNow: number) {
+function valueAtMonthEnd(now: readonly ItemNow[], since: readonly Since[], transitNow: number) {
   const after = new Map<string, { quantity: number; value: number; rebuilt: boolean; unsure: boolean }>();
   let later = 0;
   let transit = transitNow;

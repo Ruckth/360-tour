@@ -90,7 +90,7 @@ export async function orderFingerprint(
     currentOrder ?? read(() => ctx.db.get(orderId)), read(() => orderLines(ctx, orderId)), read(() => orderLineLinks(ctx, orderId)),
   ]);
   const bookingIds = new Set(lines.flatMap(line => line.bookingId ? [line.bookingId] : []));
-  const appointmentIds = new Set(lines.flatMap(line => line.appointmentId ? [line.appointmentId] : []));
+  const appointmentIds = new Set(lines.flatMap(line => line.appointmentId ?? line.addOnAppointmentId ?? []));
   for (const line of lines) if (line.feeAppointmentId) appointmentIds.add(line.feeAppointmentId);
   for (const link of links) {
     if (link.bookingId) bookingIds.add(link.bookingId);

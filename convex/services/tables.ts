@@ -267,6 +267,16 @@ export const servicesTables = {
 		reportCustomerId: v.optional(v.id('customers')),
 		actualCosts: v.optional(v.object({ staff: v.number(), materials: v.number(), tools: v.number(), version: v.number() })),
 		receiptVatShare: v.optional(v.number()),
+		/** Of `amountPaid`: the add-ons, when all of it was taken on the appointment itself. */
+		addOnsPaid: v.optional(v.number()),
+		/**
+		 * What the add-ons' own rows on its bill took, what of that went back, and its VAT: money beside `amountPaid`,
+		 * which is the massage's. Missing on a visit paid before add-ons were charged, which never owes them
+		 * (shared/serviceAddOns visitCost).
+		 */
+		addOnsBilled: v.optional(v.number()),
+		addOnsRefunded: v.optional(v.number()),
+		addOnsVat: v.optional(v.number()),
 		costScheduleId: v.optional(v.id('serviceCostSchedules')),
 		restoredCoverageAt: v.optional(v.number()),
 		coverage: v.optional(v.object({ grantId: v.id('sessionGrants'), useId: v.id('sessionUses'), priceBefore: v.optional(v.number()) })),
@@ -289,7 +299,7 @@ export const servicesTables = {
 		serviceDurationMin: v.optional(v.number()),
 		/**
 		 * Spa add-ons as sold (name, extra minutes, integer satang), so later catalogue edits don't change
-		 * the booking. `price` stays the service price; shared/serviceAddOns appointmentTotalPrice adds these.
+		 * the booking. `price` stays the service price; shared/serviceAddOns visitCost adds these.
 		 * `end` covers the service and these minutes; the turnaround follows. Missing means none.
 		 */
 		addOns: v.optional(v.array(v.object({

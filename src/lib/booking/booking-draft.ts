@@ -13,7 +13,7 @@ import type { GuestPhoneDraft } from "./guest-phone";
 const KEPT_MS = 2 * 60 * 60 * 1000;
 
 export type DraftStay = { property: string; checkIn: string; checkOut: string; adults: number; children: number };
-export type DraftGuest = { name: string; email: string; phone: GuestPhoneDraft };
+type DraftGuest = { name: string; email: string; phone: GuestPhoneDraft };
 /** The contact as typed. `account`: they were signed in (`accountTag`), and only that account gets it back. */
 export type DraftContact = { guest: DraftGuest; account?: string };
 

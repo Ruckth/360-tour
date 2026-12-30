@@ -32,6 +32,12 @@ export function calculateDirectQuote(
 	};
 }
 
+/** The one price every page and the till show for a villa: the direct price, with the full one to strike through only when it is higher. */
+export function shownPrice(property: Parameters<typeof calculateDirectQuote>[0], nights = 1): { price: number; fullPrice?: number } {
+	const { directTotal, subtotal, discountAmount } = calculateDirectQuote(property, nights);
+	return { price: directTotal, ...(discountAmount > 0 ? { fullPrice: subtotal } : {}) };
+}
+
 /** Nights priced together: what they cost at the nightly rate, and the discount taken off them. */
 export type NightPrice = { nights: number; subtotal: number; discount: number };
 

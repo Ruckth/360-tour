@@ -93,6 +93,19 @@ export async function openLineCharging(ctx: ReadCtx, source: OrderSource, except
 	return null;
 }
 
+/** The rows a bill has for this visit's add-ons; only a visit with add-ons is looked up. */
+export async function addOnRows(ctx: ReadCtx, orderId: Id<'orders'>, visit: Pick<Doc<'appointments'>, '_id' | 'addOns'>) {
+	if (!visit.addOns?.length) return [];
+	const rows = await ctx.db.query('orderLines').withIndex('by_addOnAppointmentId', (q) => q.eq('addOnAppointmentId', visit._id)).order('desc').take(MAX_SOURCE_LINES);
+	return rows.filter((row) => row.orderId === orderId);
+}
+
+/** The open order charging this visit, with its row and those of its add-ons. */
+export async function openVisitCharging(ctx: ReadCtx, visit: Doc<'appointments'>) {
+	const open = await openLineCharging(ctx, { appointmentId: visit._id });
+	return open && { ...open, addOns: await addOnRows(ctx, open.order._id, visit) };
+}
+
 /**
  * Takes a stay or visit that will not happen off the unpaid bill it is on, in the same transaction. A bill somebody is
  * paying keeps its rows; the till then asks for the row to be removed before it takes money (sourceIssue).

@@ -34,8 +34,20 @@ export const appointmentAddOnsMinutes = (appointment: WithAddOns) => sum((appoin
 /** The add-ons' money as sold, in satang. */
 export const appointmentAddOnsTotal = (appointment: WithAddOns) => sum((appointment.addOns ?? []).map(addOn => addOn.price));
 
-/** What the visit is worth: the service price (`appointment.price`) plus its add-ons as sold (D7). */
-export const appointmentTotalPrice = (appointment: WithAddOns & { price: number }) => appointment.price + appointmentAddOnsTotal(appointment);
+type Costed = WithAddOns & { price: number; paymentStatus: 'unpaid' | 'paid' | 'refunded'; addOnsPaid?: number; addOnsBilled?: number };
+
+/**
+ * What a visit costs, its add-ons with it: the one answer for every screen, bill, paper, message and report.
+ * Unpaid, that is the service price and its add-ons as sold. Once paid it is what was charged, so a visit paid
+ * before add-ons were charged costs what it was paid and never owes them.
+ */
+export const visitCost = (visit: Costed) => visit.price + (visit.paymentStatus === 'unpaid' ? appointmentAddOnsTotal(visit) : (visit.addOnsPaid ?? 0) + (visit.addOnsBilled ?? 0));
+
+/** Money taken for a visit and its add-ons, what of it went back, and what is left. */
+export function visitReceived(visit: { amountPaid?: number; amountRefunded?: number; addOnsBilled?: number; addOnsRefunded?: number }) {
+	const gross = (visit.amountPaid ?? 0) + (visit.addOnsBilled ?? 0), refunded = (visit.amountRefunded ?? 0) + (visit.addOnsRefunded ?? 0);
+	return { gross, refunded, net: gross - refunded };
+}
 
 /** "Hot stones, Aroma oil upgrade", or null for none: how history and receipts name the add-ons. */
 const addOnNames = (addOns: readonly AppointmentAddOn[]) => addOns.length ? addOns.map(addOn => addOn.name).join(', ') : null;

@@ -11,12 +11,12 @@ import { lineNet, lineVatBase } from '../shared/orderMath';
 import type { CustomerHistory, DirectCosts, ProfitLine } from '../shared/profitability';
 import { refuse } from '../shared/refuse';
 import { includedServiceVat, revenueRemaining, serviceReceiptShares, sessionWorth } from '../shared/serviceVat';
-import { resortTodayIso } from '../shared/time';
+import { resortDateTime, resortTodayIso } from '../shared/time';
 
 /**
  * The Profitability report's reader before it had stored rows: it works everything out again from every visit up to the
  * last day, a page at a time. Kept as it was, only to compare the new reader with (reportCompare.test-support); what
- * nothing here uses is left out.
+ * nothing here uses is left out. It knew no add-ons: `sold` and `addOnMoney` add them, written apart from the app's own rule.
  */
 
 function profitReceiptReader(ctx: QueryCtx) {
@@ -238,7 +238,21 @@ async function profitVisitPage(
   return { ...await projectVisitFinance(ctx, start, end, visits, counted), cursor: isDone ? null : continueCursor };
 }
 
+/** The massage with the add-ons that were, or will be, paid in the same payment. */
+const sold = (visit: Visit) => visit.price + (visit.paymentStatus === 'unpaid' ? (visit.addOns ?? []).reduce((sum, item) => sum + item.price, 0) : visit.addOnsPaid ?? 0);
+
+/** Add-ons paid on rows of their own: what they earned without VAT, and what each refund of a row took back. */
+async function addOnMoney(ctx: QueryCtx, visit: Visit) {
+  const gross = visit.addOnsBilled ?? 0, vat = visit.addOnsVat ?? includedServiceVat(gross), net = (kept: number) => revenueRemaining(Math.max(0, kept), gross, vat);
+  const refunds = [];
+  if (visit.addOnsRefunded) for (const line of await ctx.db.query('orderLines').collect()) if (line.addOnAppointmentId === visit._id) refunds.push(...await ctx.db.query('orderRefunds').withIndex('by_lineId', (q) => q.eq('lineId', line._id)).collect());
+  refunds.sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a._creationTime - b._creationTime);
+  let kept = gross;
+  return { earned: net(gross), events: refunds.map(row => { const before = net(kept); kept -= row.amount; return { id: String(row._id), at: resortDateTime(row.businessDate, '12:00'), revenue: net(kept) - before }; }) };
+}
+
 async function visitRefundRevenue(ctx: QueryCtx, visit: Visit, tax: number) {
+  const price = sold(visit);
   const refunds = await readRangeWithinBudget(ctx, ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', (q) => q.eq('appointmentId', visit._id)));
   const events = refunds.filter(row => row.status !== 'pending').map(row => ({
     id: String(row._id), at: row.effectiveAt, amount: row.amount,
@@ -248,10 +262,10 @@ async function visitRefundRevenue(ctx: QueryCtx, visit: Visit, tax: number) {
   if (unitemized > 0) events.push({ id: 'unitemized-refund-' + visit._id, at: visit.refundedAt ?? visit.end, amount: unitemized });
   events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   // Money collected above the final price is refundable surplus, outside earned revenue and VAT.
-  let balance = visit.rangeFinal ? Math.max(visit.price, visit.amountPaid) : visit.price;
+  let balance = visit.rangeFinal ? Math.max(price, visit.amountPaid) : price;
   const remaining = (value: number) => revenueRemaining(
-    visit.rangeFinal ? Math.max(0, Math.min(visit.price, value)) : value,
-    visit.price,
+    visit.rangeFinal ? Math.max(0, Math.min(price, value)) : value,
+    price,
     tax,
   );
   return events.map(event => {
@@ -373,8 +387,9 @@ async function projectVisitFinance(
     const day = resortTodayIso(visit.end);
     const timeline = await packageTimeline(ctx, visit, receipt, counted);
     if (!timeline && visit.rangeOffer && !visit.rangeFinal) continue;
-    const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
-    const earned = timeline?.earned ?? visit.price - tax;
+    const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(sold(visit));
+    const addOns = await addOnMoney(ctx, visit);
+    const earned = (timeline?.earned ?? sold(visit) - tax) + addOns.earned;
     const paidAt = timeline ? timeline.paidAt : visit.amountPaid > 0 ? visit.paidAt : undefined;
     const attendee = visit.attendeeId ?? visit.reportCustomerId;
     const customerId = attendee ? (await canonical(attendee))._id : null;
@@ -447,8 +462,7 @@ async function projectVisitFinance(
           cost: (await directCosts(visit, day)) ? zeroCosts : null,
         });
     }
-    if (visit.amountRefunded <= 0) continue;
-    for (const { id, at: refundedAt, revenue } of await visitRefundRevenue(ctx, visit, tax)) {
+    for (const { id, at: refundedAt, revenue } of [...visit.amountRefunded > 0 ? await visitRefundRevenue(ctx, visit, tax) : [], ...addOns.events]) {
       const at = Math.max(visit.end, refundedAt);
       if (at >= end || !revenue) continue;
       if (history) history.lifetime += revenue;

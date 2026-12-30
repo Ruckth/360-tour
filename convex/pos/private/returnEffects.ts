@@ -1,7 +1,7 @@
 // invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { recordReturnDestination, releaseReturn, reserveReturn } from '../../services/model';
+import { recordAddOnRefund, recordReturnDestination, releaseReturn, reserveReturn } from '../../services/model';
 import type { StaffActor } from '../../auth/model';
 import { writeStockMovement, insertVoucherCode } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
@@ -141,6 +141,7 @@ export async function writeReturnMirrors(
     await ctx.db.insert('orderRefunds', destination.method === 'voucher'
       ? { ...base, method: 'voucher', voucherId: destination.voucherId! }
       : { ...base, method: destination.method });
+    await recordAddOnRefund(ctx, item.line, amount, { actor: actor.email, reason: row.reason, effectiveAt: now }, row._id);
   }
 }
 
