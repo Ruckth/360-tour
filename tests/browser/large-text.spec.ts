@@ -32,10 +32,11 @@ test("staff calendar: New appointment", async ({ page }) => {
   await acrossTheScreen(button(page, "New appointment"));
 });
 
-test("hotel calendar: the choice of view", async ({ page }) => {
-  await open(page, "booking-desk.html", (page) => page.getByRole("combobox", { name: "Calendar view" }));
+test("hotel calendar: the ⋯ menu with the views, and New booking", async ({ page }) => {
+  await open(page, "booking-desk.html", (page) => button(page, "More calendar tools"));
   await noSideways(page);
-  await acrossTheScreen(page.getByRole("combobox", { name: "Calendar view" }));
+  await acrossTheScreen(button(page, "More calendar tools"));
+  await acrossTheScreen(button(page, "New booking"));
 });
 
 test("a visit: the main button of the step", async ({ page }) => {
