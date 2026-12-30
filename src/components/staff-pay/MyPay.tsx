@@ -17,10 +17,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { StatStrip } from "@/components/ui/stat";
 import { metricText, monthToDateText } from "@/lib/staff-pay/format";
 import { cn } from "@/lib/utils";
+import { useAskAlongside, type AskEarly } from "@/shared/convex/kept-queries";
 import { formatDate } from "@/shared/format/dates";
 import { SALE_TYPE_ICON } from "./sale-types";
 
 type Summary = FunctionReturnType<typeof api.services.pay.me.summary>;
+
+/** Asked with "is it on for me?": the server gives it only to the person themselves, and only while it is on. */
+const askSummary = (ask: AskEarly) => ask(api.services.pay.me.summary, {});
 
 /**
  * My pay: the signed-in person's own level, pay so far, last month, commission by sale type, rates, road to the next
@@ -29,6 +33,7 @@ type Summary = FunctionReturnType<typeof api.services.pay.me.summary>;
  */
 export function MyPay() {
   const available = useQuery(api.services.pay.me.available, {});
+  useAskAlongside(askSummary);
   if (available === undefined) return <LoadingBlock label="Loading My pay" />;
   if (!available) {
     return (
