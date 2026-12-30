@@ -6,6 +6,7 @@ import { normalizeGuestPhone } from '../../shared/phone';
 import { cleanLineId, isPartnerType, partnerLocale } from '../../shared/partnerPayout';
 import { flags } from '../../lib/env';
 import { programmeAt } from '../private/programme';
+import { refuseOlderSave } from '../../shared/refuse';
 
 export const saveAffiliate = marketingMutation({
   permission: "partners",
@@ -30,10 +31,12 @@ export const saveAffiliate = marketingMutation({
      * status with Pause and Activate (setAffiliateStatus).
      */
     active: v.optional(v.boolean()),
+    /** The `updatedAt` the form was opened with; a save over a newer one is refused. */
+    expectedUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const actor = ctx.marketing;
-    const { id, active, ...input } = args;
+    const { id, active, expectedUpdatedAt, ...input } = args;
     if (id && active !== undefined)
       throw new ConvexError("Pause or activate an existing partner from its card");
     const slug = input.slug.trim().toLowerCase();
@@ -103,12 +106,21 @@ export const saveAffiliate = marketingMutation({
       partnerType,
       contactPhone,
       lineId,
+      // Named even when empty: a key left out of a patch keeps the old value, so these could not be cleared.
       locale: input.locale,
+      startsOn: input.startsOn || undefined,
+      endsOn: input.endsOn || undefined,
+      notes: input.notes || undefined,
       updatedAt: Date.now(),
       updatedByEmail: actor.email,
     };
     if (old && id) {
-      await ctx.db.patch(id, fields);
+      // Nothing differs from what is stored (a lost answer sent again): no write and no refusal.
+      const same = Object.entries(fields).every(([key, value]) => key === 'updatedAt' || key === 'updatedByEmail'
+        || JSON.stringify(value ?? null) === JSON.stringify(old[key as keyof typeof old] ?? null));
+      if (same) return id;
+      refuseOlderSave(old.updatedAt, expectedUpdatedAt);
+      await ctx.db.patch(id, { ...fields, updatedAt: Math.max(fields.updatedAt, old.updatedAt + 1) });
       if (old.canonicalLinkId)
         await ctx.db.patch(old.canonicalLinkId, {
           name,

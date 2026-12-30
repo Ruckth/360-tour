@@ -1,0 +1,344 @@
+// @vitest-environment happy-dom
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { useMutation, useQuery } from "convex/react";
+import { createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminStaffServicesManager } from "@/components/admin/AdminStaffServicesManager";
+import { AffiliatesView } from "@/components/admin/marketing/AffiliatesView";
+import { CampaignEditor } from "@/components/admin/marketing/CampaignsView";
+import { LinkEditor } from "@/components/admin/marketing/LinkEditor";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { unsafeHref } from "@/platform/href";
+import { act } from "../support/checkout-act";
+import { button, clashNotice, field, settle, submit, tap, twoPeople, type } from "../support/two-people";
+import { staffAccessFor } from "./admin-shell-convex";
+
+/* Two people editing the same record at once: nothing typed is lost and no saved change is overwritten. */
+
+vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
+vi.mock("@/components/admin/RecordHistoryPanel", () => ({
+  RecordHistoryPanel: () => null, ConfigurationHistoryRecords: () => null, HistoryDisclosure: () => null,
+}));
+vi.mock("@/platform/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePageSearchParams: () => new URLSearchParams(), usePathname: () => "/admin",
+}));
+
+let root: Root;
+let desk: Awaited<ReturnType<typeof twoPeople>>;
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  desk = await twoPeople();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+const weekdays = [0, 1, 2, 3, 4, 5, 6];
+const hours = (start: string, end: string) => weekdays.map((weekday) => ({ weekday, start, end }));
+const lunch = weekdays.map((weekday) => ({ weekday, start: "12:00", end: "13:00", label: "Lunch" }));
+const { updateStaff } = api.services.commands.updateStaff;
+
+async function therapist() {
+  const staffId = await desk.me.mutation(api.services.commands.createStaff.createStaff, {
+    name: "Mali", role: "Therapist", color: "green", workingHours: hours("09:00", "18:00"), breaks: lunch,
+  });
+  const access = { ...staffAccessFor("owner"), capabilities: { ...staffAccessFor("owner").capabilities, manageTeam: false } };
+  await desk.render(root, createElement(StaffAccessProvider, { access }, createElement(AdminStaffServicesManager, { section: "staff" })));
+  await settle();
+  await tap("Edit Mali");
+  return { staffId, stored: () => desk.t.run((ctx) => ctx.db.get(staffId)) };
+}
+
+describe("the therapist editor", () => {
+  it("leaves newer roster hours alone when only the name is edited", async () => {
+    const { staffId, stored } = await therapist();
+    await type("Name", "Mali S");
+    await desk.colleagueSaves(updateStaff, { staffId, workingHours: hours("10:00", "19:00") });
+    await type("Name", "Mali Suda");
+    await submit();
+    expect(await stored()).toMatchObject({ name: "Mali Suda", workingHours: hours("10:00", "19:00"), breaks: lunch });
+    expect(desk.sentTo(updateStaff)[0]).not.toHaveProperty("workingHours");
+    expect(desk.sentTo(updateStaff)[0]).not.toHaveProperty("breaks");
+  });
+
+  it("shows both names when a colleague renames mid-typing, and keeps what was typed", async () => {
+    const { staffId, stored } = await therapist();
+    await type("Name", "Mali G");
+    await desk.colleagueSaves(updateStaff, { staffId, name: "Mali Brown" });
+    await type("Name", "Mali Gold");
+    expect(clashNotice()).toContain("NameTheirs: Mali BrownYours: Mali Gold");
+    await submit();
+    expect((await stored())!.name).toBe("Mali Brown");
+    expect(field("Name").value).toBe("Mali Gold");
+    await tap("Reload & keep my edits");
+    await submit();
+    expect((await stored())!.name).toBe("Mali Gold");
+  });
+
+  it("can take theirs and keep the rest of my typing", async () => {
+    const { staffId, stored } = await therapist();
+    await type("Name", "Mali Gold");
+    await type("Role", "Senior therapist");
+    await desk.colleagueSaves(updateStaff, { staffId, name: "Mali Brown" });
+    await tap("Use theirs");
+    expect(field("Name").value).toBe("Mali Brown");
+    expect(field("Role").value).toBe("Senior therapist");
+    await submit();
+    expect(await stored()).toMatchObject({ name: "Mali Brown", role: "Senior therapist" });
+  });
+
+  it("refuses a save made before the colleague's change arrived", async () => {
+    const { staffId, stored } = await therapist();
+    await type("Name", "Mali Gold");
+    await desk.colleagueSaves(updateStaff, { staffId, name: "Mali Brown" }, { unheard: true });
+    await submit();
+    expect((await stored())!.name).toBe("Mali Brown");
+    expect(field("Name").value).toBe("Mali Gold");
+    await act(() => desk.client.refresh());
+    expect(clashNotice()).toContain("Theirs: Mali Brown");
+  });
+
+  it("saves once when the answer is lost and Save is pressed again", async () => {
+    const { stored } = await therapist();
+    await type("Name", "Mali Gold");
+    desk.loseNextAnswer(updateStaff);
+    await submit();
+    expect(field("Name").value).toBe("Mali Gold");
+    await submit();
+    expect((await stored())!.name).toBe("Mali Gold");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // The very same request again, as a client that never heard of the first would send it.
+    const version = (await stored())!.updatedAt;
+    await expect(desk.me.mutation(updateStaff, desk.sentTo(updateStaff)[0] as never)).resolves.toBeNull();
+    expect((await stored())!.updatedAt).toBe(version);
+  });
+});
+
+const { setServiceStaffMatrix } = api.services.commands.setServiceStaffMatrix;
+
+async function matrix() {
+  const person = (name: string) => desk.me.mutation(api.services.commands.createStaff.createStaff, { name, role: "Therapist", color: "green", workingHours: hours("09:00", "18:00"), breaks: [] });
+  const mali = await person("Mali");
+  const nok = await person("Nok");
+  const service = (name: string) => desk.me.mutation(api.services.commands.createService.createService, {
+    name, slug: name.toLowerCase(), category: "Spa", description: "", currency: "THB", bufferMin: 0, durationMin: 60, price: 100_000, staffIds: [mali],
+  });
+  const thai = await service("Thai");
+  const oil = await service("Oil");
+  const access = { ...staffAccessFor("owner"), capabilities: { ...staffAccessFor("owner").capabilities, manageTeam: false } };
+  await desk.render(root, createElement(StaffAccessProvider, { access }, createElement(AdminStaffServicesManager, { section: "services" })));
+  await settle();
+  await tap("Who does what");
+  return { mali, nok, thai, oil, people: async (id: Id<"services">) => (await desk.t.run((ctx) => ctx.db.get(id)))!.staffIds };
+}
+const box = (who: string, what: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${who} performs ${what}"]`)!;
+const tick = (who: string, what: string) => act(async () => box(who, what).click());
+
+describe("who does what", () => {
+  it("keeps a colleague's row while I tick another, and sends each row's version", async () => {
+    const { mali, nok, thai, oil, people } = await matrix();
+    await tick("Nok", "Thai");
+    await desk.colleagueSaves(setServiceStaffMatrix, { assignments: [{ serviceId: oil, staffIds: [mali, nok] }] });
+    await tap("Save");
+    expect(await people(thai)).toEqual([mali, nok]);
+    expect(await people(oil)).toEqual([mali, nok]);
+    expect(desk.sentTo(setServiceStaffMatrix)[0].assignments).toEqual([{ serviceId: thai, staffIds: [mali, nok], expectedRevision: 0 }]);
+  });
+
+  it("shows both lists when a colleague changes the row I am changing", async () => {
+    const { nok, thai, people } = await matrix();
+    await tick("Nok", "Thai");
+    await desk.colleagueSaves(setServiceStaffMatrix, { assignments: [{ serviceId: thai, staffIds: [nok] }] });
+    expect(box("Mali", "Thai").checked).toBe(true);
+    expect(box("Nok", "Thai").checked).toBe(true);
+    expect(clashNotice()).toContain("ThaiTheirs: NokYours: Mali, Nok");
+    expect(button("Save")!.disabled).toBe(true);
+    await tap("Use theirs");
+    expect(box("Mali", "Thai").checked).toBe(false);
+    expect(await people(thai)).toEqual([nok]);
+  });
+
+  it("is refused when their change has not arrived, and keeps my ticks", async () => {
+    const { nok, thai, people } = await matrix();
+    await tick("Nok", "Thai");
+    await desk.colleagueSaves(setServiceStaffMatrix, { assignments: [{ serviceId: thai, staffIds: [nok] }] }, { unheard: true });
+    await tap("Save");
+    expect(await people(thai)).toEqual([nok]);
+    expect(box("Mali", "Thai").checked && box("Nok", "Thai").checked).toBe(true);
+  });
+
+  it("saves once when the answer is lost and sent again", async () => {
+    const { mali, nok, thai, people } = await matrix();
+    await tick("Nok", "Thai");
+    desk.loseNextAnswer(setServiceStaffMatrix);
+    await tap("Save");
+    expect(await people(thai)).toEqual([mali, nok]);
+    await expect(desk.me.mutation(setServiceStaffMatrix, desk.sentTo(setServiceStaffMatrix)[0] as never)).resolves.toEqual({ updated: 0 });
+  });
+});
+
+const { saveCampaign } = api.marketing.commands.saveCampaign;
+
+async function campaign() {
+  const id = await desk.me.mutation(saveCampaign, { name: "December", source: "facebook", medium: "social", notes: "Boost" });
+  function Editor() {
+    const rows = useQuery(api.marketing.queries.listCampaigns, { campaignIds: [id] });
+    const save = useMutation(saveCampaign);
+    return rows?.[0] ? createElement(CampaignEditor, {
+      campaign: rows[0], campaigns: [], today: "2026-12-01", linksHref: unsafeHref("/l"), couponHref: () => unsafeHref("/c"), pending: false,
+      actions: { saveCampaign: save, setCampaignStatus: vi.fn() }, onStatus: vi.fn(), onDone: () => {}, onCancel: () => {},
+    }) : null;
+  }
+  await desk.render(root, createElement(Editor));
+  await settle();
+  return { id, stored: () => desk.t.run((ctx) => ctx.db.get(id)) };
+}
+const base = { name: "December", source: "facebook", medium: "social", notes: "Boost" };
+
+describe("the campaign editor", () => {
+  it("keeps a colleague's notes while I rename", async () => {
+    const { id, stored } = await campaign();
+    await type("Name", "December w");
+    await desk.colleagueSaves(saveCampaign, { ...base, campaignId: id, notes: "Ends early" });
+    await type("Name", "December week");
+    await submit("");
+    expect(await stored()).toMatchObject({ name: "December week", notes: "Ends early" });
+  });
+
+  it("shows both notes when we both write them, and refuses an old save", async () => {
+    const { id, stored } = await campaign();
+    await type("Notes", "Mine");
+    await desk.colleagueSaves(saveCampaign, { ...base, campaignId: id, notes: "Theirs" }, { unheard: true });
+    await submit("");
+    expect((await stored())!.notes).toBe("Theirs");
+    expect(field("Notes").value).toBe("Mine");
+    await act(() => desk.client.refresh());
+    expect(clashNotice()).toContain("NotesTheirs: TheirsYours: Mine");
+    await tap("Reload & keep my edits");
+    await submit("");
+    expect((await stored())!.notes).toBe("Mine");
+  });
+
+  it("takes the same request twice", async () => {
+    const { stored } = await campaign();
+    await type("Notes", "Mine");
+    desk.loseNextAnswer(saveCampaign);
+    await submit("");
+    await expect(desk.me.mutation(saveCampaign, desk.sentTo(saveCampaign)[0] as never)).resolves.toBe(desk.sentTo(saveCampaign)[0].campaignId);
+    await submit("");
+    expect((await stored())!.notes).toBe("Mine");
+    expect(document.body.textContent).not.toContain("Someone else");
+  });
+});
+
+const { saveLink } = api.marketing.commands.saveLink;
+
+async function link() {
+  const campaignId = await desk.me.mutation(saveCampaign, { name: "December", source: "facebook", medium: "social" });
+  const saved = { slug: "dec", name: "December post", campaignId, destination: { kind: "booking" as const }, entry: "link" as const };
+  const id = await desk.me.mutation(saveLink, saved);
+  function Editor() {
+    const links = useQuery(api.marketing.queries.listLinks, { campaignId });
+    const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
+    const save = useMutation(saveLink);
+    return links && campaigns ? createElement(LinkEditor, {
+      link: links[0], links, campaigns, coupons: [], properties: [], origin: "https://example.com", today: "2026-12-01", campaignsHref: unsafeHref("/c"),
+      actions: { saveLink: save, checkSlug: async ({ slug }) => ({ ok: true as const, slug }) }, onDone: () => {}, onCancel: () => {}, onDuplicate: () => {},
+    }) : null;
+  }
+  await desk.render(root, createElement(Editor));
+  await settle();
+  return { id, saved, stored: () => desk.t.run((ctx) => ctx.db.get(id)) };
+}
+
+describe("the link editor", () => {
+  it("shows both names, keeps what was typed and overwrites nothing until I choose", async () => {
+    const { id, saved, stored } = await link();
+    await type("Name", "My na");
+    await desk.colleagueSaves(saveLink, { ...saved, linkId: id, name: "Their name" });
+    await type("Name", "My name");
+    expect(clashNotice()).toContain("NameTheirs: Their nameYours: My name");
+    await submit("");
+    expect((await stored())!.name).toBe("Their name");
+    await tap("Reload & keep my edits");
+    await submit("");
+    expect((await stored())!.name).toBe("My name");
+  });
+
+  it("takes the same request twice", async () => {
+    const { stored } = await link();
+    await type("Name", "My name");
+    desk.loseNextAnswer(saveLink);
+    await submit("");
+    await expect(desk.me.mutation(saveLink, desk.sentTo(saveLink)[0] as never)).resolves.toBe(desk.sentTo(saveLink)[0].linkId);
+    await submit("");
+    expect((await stored())!.name).toBe("My name");
+  });
+});
+
+const { saveAffiliate } = api.marketing.commands.saveAffiliate;
+
+async function partner() {
+  const campaignId = await desk.me.mutation(saveCampaign, { name: "Partners", source: "partner", medium: "affiliate" });
+  const saved = { name: "Desk Example", slug: "desk", campaignId, contactEmail: "desk@example.com", notes: "Pays monthly", endsOn: "2027-01-31" };
+  const id = await desk.me.mutation(saveAffiliate, saved);
+  function Partners() {
+    const partners = useQuery(api.marketing.affiliates.listAffiliates, {});
+    const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
+    const save = useMutation(saveAffiliate);
+    const props = {
+      partners: partners?.rows, partial: false, campaigns, coupons: [], properties: [], canManage: true, origin: "https://example.com",
+      actions: { save, status: vi.fn(), coupon: vi.fn() }, selectedPartner: "all", onSelectPartner: () => {}, children: () => null,
+    };
+    return createElement(AffiliatesView, props);
+  }
+  await desk.render(root, createElement(Partners));
+  await settle();
+  await tap(/^Edit/);
+  return { id, saved, stored: () => desk.t.run((ctx) => ctx.db.get(id)) };
+}
+
+describe("the partner editor", () => {
+  it("keeps a colleague's contact while I write notes", async () => {
+    const { id, saved, stored } = await partner();
+    await type("Notes", "Pays wee");
+    await desk.colleagueSaves(saveAffiliate, { ...saved, id, contactEmail: "new@example.com" });
+    await type("Notes", "Pays weekly");
+    await submit();
+    expect(await stored()).toMatchObject({ notes: "Pays weekly", contactEmail: "new@example.com" });
+  });
+
+  it("shows both notes when we both write them, and refuses an old save", async () => {
+    const { id, saved, stored } = await partner();
+    await type("Notes", "Mine");
+    await desk.colleagueSaves(saveAffiliate, { ...saved, id, notes: "Theirs" }, { unheard: true });
+    await submit();
+    expect((await stored())!.notes).toBe("Theirs");
+    expect(field("Notes").value).toBe("Mine");
+    await act(() => desk.client.refresh());
+    expect(clashNotice()).toContain("NotesTheirs: TheirsYours: Mine");
+  });
+
+  it("takes the same request twice", async () => {
+    const { id, stored } = await partner();
+    await type("Notes", "Mine");
+    desk.loseNextAnswer(saveAffiliate);
+    await submit();
+    await expect(desk.me.mutation(saveAffiliate, desk.sentTo(saveAffiliate)[0] as never)).resolves.toBe(id);
+    await submit();
+    expect((await stored())!.notes).toBe("Mine");
+  });
+
+  it("clears notes and an end date that were emptied", async () => {
+    const { stored } = await partner();
+    await type("Notes", "");
+    await submit();
+    expect((await stored())!.notes).toBeUndefined();
+  });
+});

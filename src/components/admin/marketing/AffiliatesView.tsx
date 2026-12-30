@@ -19,6 +19,7 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   Callout,
   CopyButton,
+  EditorClash,
   EditorSheet,
   NoticeBar,
   SheetForm,
@@ -365,6 +366,11 @@ export function AffiliatesView({
   );
 }
 
+const PARTNER_FIELD_LABELS = {
+  name: "Partner name", slug: "Link name", campaignId: "Campaign", contactEmail: "Contact email", startsOn: "Starts", endsOn: "Ends",
+  notes: "Notes", propertySlugs: "Eligible properties", partnerType: "Partner type", contactPhone: "Phone", lineId: "LINE ID", locale: "Portal language",
+};
+
 function PartnerEditor({
   partner,
   campaigns,
@@ -404,6 +410,7 @@ function PartnerEditor({
       locale: (partner?.locale ?? "") as PartnerLocale | "",
     }),
     onDirtyChange,
+    partner && { version: partner.updatedAt },
   );
   const { form, set } = editor;
   // The link name follows the partner name until someone types in it; a saved partner's is permanent.
@@ -477,6 +484,7 @@ function PartnerEditor({
           async () => {
             await actions.save({
               ...form,
+              ...(partner ? { expectedUpdatedAt: editor.version } : {}),
               id: partner?._id,
               campaignId: form.campaignId as Id<"marketingCampaigns">,
               contactEmail: form.contactEmail || undefined,
@@ -494,6 +502,13 @@ function PartnerEditor({
         );
       }}
     >
+      <EditorClash editor={editor} labels={PARTNER_FIELD_LABELS} say={(key, values) => {
+        if (key === "campaignId") return campaigns.find((item) => item._id === values.campaignId)?.name ?? "another campaign";
+        if (key === "partnerType") return partnerTypes.find((type) => type.value === values.partnerType)?.label ?? values.partnerType;
+        if (key === "locale") return values.locale ? PARTNER_LOCALE_LABELS[values.locale] : "not set";
+        if (key === "propertySlugs") return values.propertySlugs.map((slug) => properties.find((item) => item.slug === slug)?.name ?? slug).join(", ") || "every property";
+        return String(values[key]);
+      }} />
       {editor.submitted && validation && (
         <p role="alert" className="text-sm text-destructive">
           {validation}

@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { CampaignPicker } from "./CampaignPicker";
 import { CreateSheetForm, type CreateMode } from "./CreateSheetForm";
-import { Callout, ChoiceGroup, CopyButton, CouponChip, FactList, FieldError, FieldHint, SheetForm, useEditorForm } from "./MarketingBits";
+import { Callout, ChoiceGroup, CopyButton, CouponChip, EditorClash, FactList, FieldError, FieldHint, SheetForm, useEditorForm } from "./MarketingBits";
 import { copyWhenSaved, defaultCampaignId, fallbackSlug, freeSlug, guessChannel, rememberCampaign, rememberedCampaign, settleWithin, slugFromName } from "./link-quick";
 import { reservedMarketingSlugs } from "convex/shared/marketingSlugs";
 import {
@@ -62,6 +62,11 @@ type Form = {
   locale: string;
   couponId: string;
   entry: LinkEntry;
+};
+
+const FORM_LABELS: Partial<Record<keyof Form, string>> = {
+  name: "Name", slug: "Short link", campaignId: "Campaign", placement: "Placement", destKind: "Opens",
+  villa: "Villa", locale: "Language", couponId: "Coupon", entry: "Type",
 };
 
 const AUTO_LOCALE = "auto";
@@ -188,7 +193,8 @@ export function LinkEditor({
   const id = useId();
   // A name with no Latin letters (say, Thai) still gets a short slug, made once per form.
   const [spare] = useState(() => fallbackSlug());
-  const { form, set, submitted, saving, saveError, submit } = useEditorForm<Form>(() => initialForm(link, preset, campaigns, links, spare), onDirtyChange);
+  const editor = useEditorForm<Form>(() => initialForm(link, preset, campaigns, links, spare), onDirtyChange, link && { version: link.updatedAt });
+  const { form, set, submitted, saving, saveError, submit } = editor;
   const [more, setMore] = useState(false);
   const focusOnOpen = useRef<string | null>(null);
   const [mode, setMode] = useState<CreateMode>("draft");
@@ -244,6 +250,15 @@ export function LinkEditor({
   const usableCoupons = coupons.filter((coupon) => coupon.status !== "archived" || coupon._id === form.couponId);
   const coupon = coupons.find((item) => item._id === form.couponId);
   const villaName = (slug: string) => properties.find((property) => property.slug === slug)?.name ?? slug;
+  const sayLink = (key: keyof Form, values: Form) => {
+    if (key === "campaignId") return campaigns.find((item) => item._id === values.campaignId)?.name ?? "another campaign";
+    if (key === "couponId") return coupons.find((item) => item._id === values.couponId)?.code ?? "no coupon";
+    if (key === "villa") return values.villa ? villaName(values.villa) : "any villa";
+    if (key === "locale") return values.locale === AUTO_LOCALE ? "guest’s language" : localeLabel(values.locale);
+    if (key === "entry") return values.entry === "qr" ? "QR card" : "Digital link";
+    if (key === "destKind") return DESTINATION_LABELS[values.destKind].label;
+    return String(values[key]);
+  };
   // Guests only see active villas; a link to any other villa can't go live (backend: villa_not_public).
   const villa = form.destKind === "villa" || form.destKind === "booking" ? properties.find((property) => property.slug === form.villa) : undefined;
   const villaHidden = villa !== undefined && villa.status !== "active";
@@ -294,6 +309,7 @@ export function LinkEditor({
         ...(affiliateId ? { affiliateId } : {}),
         ...(live ? { publish: true } : {}),
         ...(live && startsCampaign ? { startCampaign: true } : {}),
+        ...(link ? { expectedUpdatedAt: editor.version } : {}),
       });
       // Started inside the click, so the browser lets it write once the save is done.
       const copying = live ? copyWhenSaved(url.full, saved) : null;
@@ -331,6 +347,7 @@ export function LinkEditor({
     <>
       {!canEdit ? <p className="text-sm text-muted-foreground">Read-only. {canonicalPartnerLink || link?.affiliateId ? "Partner links are managed from Affiliates." : access.capabilities.draft ? "Your role can edit drafts only." : "Your role can inspect link details."}</p> : null}
       {preset?.from?.affiliateId && !access.capabilities.partners ? <p className="text-sm text-muted-foreground">This copy is an ordinary tracking link. Its partner association is not copied.</p> : null}
+      {canEdit ? <EditorClash editor={editor} labels={FORM_LABELS} say={sayLink} /> : null}
       <fieldset disabled={!canEdit} className="grid min-w-0 gap-5">
       <div className="grid gap-2">
         <Label htmlFor={`${id}-name`}>Name</Label>

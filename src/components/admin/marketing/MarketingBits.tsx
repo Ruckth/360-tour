@@ -9,6 +9,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { useConfirm, type ConfirmOptions } from "../ConfirmDialog";
+import { ConflictNotice, showClash } from "../ConflictNotice";
+import { useLiveDraft } from "../use-live-draft";
 import { TONES } from "../status-tones";
 import { errorText } from "@/shared/format/errors";
 
@@ -261,17 +263,26 @@ export function EditorSheet({
   );
 }
 
+/** How a field compares: spaces at the ends don't count, nor the order of ticked choices. */
+const sameValue = (_: unknown, value: unknown) => Array.isArray(value) ? [...value].sort().join() : String(value).trim();
+
 /**
  * Form state for a sheet editor: the values, unsaved-edit reporting, and a submit that shows field
  * errors (focusing the first) or saves, keeping a failed save's message for the footer.
+ *
+ * With `saved` the form edits a record colleagues can change (`useLiveDraft`): `initial` reads it as it is
+ * now, fields nobody typed in follow it, `clash` lists those a colleague also changed, and `version` is what
+ * the save must send.
  */
-export function useEditorForm<F extends object>(initial: () => F, onDirtyChange?: (dirty: boolean) => void) {
+export function useEditorForm<F extends object>(initial: () => F, onDirtyChange?: (dirty: boolean) => void, saved?: { version: number }) {
   const [start] = useState(initial);
-  const [form, setForm] = useState<F>(start);
+  const live = saved ? initial() : start;
+  const fields = useLiveDraft<F>(live, saved?.version ?? 0, sameValue);
+  const form = fields.draft;
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const dirty = JSON.stringify(form) !== JSON.stringify(start);
+  const dirty = fields.mine.length > 0;
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -291,10 +302,31 @@ export function useEditorForm<F extends object>(initial: () => F, onDirtyChange?
     } catch (error) {
       setSaveError(errorText(error, fallback));
       setSaving(false);
+      showClash();
     }
   }
-  const set = <K extends keyof F>(key: K, value: F[K]) => setForm((current) => ({ ...current, [key]: value }));
-  return { form, set, submitted, saving, saveError, submit };
+  return {
+    form, set: fields.set, submitted, saving, saveError, submit, live, version: fields.revision,
+    // While saving, what arrives is this save itself.
+    clash: saving ? [] : fields.clash,
+    keepMine: () => { setSaveError(""); fields.keepMine(); },
+    takeTheirs: () => { setSaveError(""); fields.takeTheirs(); },
+  };
+}
+
+/** The fields a colleague changed too, with both values: staff choose which stay. */
+export function EditorClash<F extends object>({ editor, labels, say = (key, values) => String(values[key]) }: {
+  editor: { clash: (keyof F)[]; live: F; form: F; keepMine: () => void; takeTheirs: () => void };
+  labels: Partial<Record<keyof F, string>>;
+  say?: (key: keyof F, values: F) => string;
+}) {
+  if (!editor.clash.length) return null;
+  return (
+    <ConflictNotice onReload={editor.keepMine} onTakeTheirs={editor.takeTheirs}
+      differences={editor.clash.map((key) => ({ label: labels[key] ?? String(key), theirs: say(key, editor.live), mine: say(key, editor.form) }))}>
+      Someone else changed this while you were editing. Choose which to keep.
+    </ConflictNotice>
+  );
 }
 
 // On a phone the two share the row, but neither gets narrower than its words (a touch screen's 44 px minimum would let
