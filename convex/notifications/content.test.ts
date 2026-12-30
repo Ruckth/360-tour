@@ -52,6 +52,11 @@ describe.each(MESSAGE_LANGUAGES)('in %s', (guestLocale) => {
 		expect([late.text.includes('14:00'), late.text.includes(promise), late.values.lateCheckOutTime]).toEqual([true, false, '']);
 	});
 
+	it.each(['confirmed', 'changed'] as const)('the %s message says when the door opens and closes, and where it is', async (message) => {
+		const world = await resort({}), { text } = await email(world, await world.book({ status: 'confirmed', guestLocale: 'en' }), message);
+		for (const line of ['Check-in is from 14:00 on Fri, Nov 13, 2026.', 'Check-out is by 11:00 on Mon, Nov 16, 2026.', 'Address: 1 Sample Road', 'Contact: +66 81 000 0000 · stay@example.com']) expect(text).toContain(line);
+	});
+
 	/** The words of every email about these stays, sent the way the app sends them today or by the engine. */
 	const words = async (engine: boolean) => {
 		const { t, book, confirm, cancel, edit, settle, mails } = await resort(engine ? {} : undefined);

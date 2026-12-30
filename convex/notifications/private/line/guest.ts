@@ -102,10 +102,11 @@ export function lineText(message: Job['message'], content: Content): string {
 	const { locale, subject, blocks, values, link } = content, own = STAY_COPY[locale], lines = [subject];
 	if (values.checkIn) {
 		lines.push(`${values.villa} · ${values.checkIn} – ${values.checkOut}`);
-		if (message === 'before' || message === 'arrive') lines.push(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
-		if (message === 'leave') lines.push(fill(own.leave.lead, { time: values.checkOutTime, date: values.checkOut }));
+		const booked = message === 'confirmed' || message === 'changed';
+		if (booked || message === 'before' || message === 'arrive') lines.push(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
+		if (booked || message === 'leave') lines.push(fill(own.leave.lead, { time: values.checkOutTime, date: values.checkOut }));
 		if (message === 'leave' && values.lateCheckOutTime) lines.push(fill(own.leave.late, { time: values.lateCheckOutTime }));
-		if (message === 'arrive') lines.push(...[[own.arrive.address, values.address], [own.arrive.contact, values.contact]].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`));
+		if (booked || message === 'arrive') lines.push(...[[own.arrive.address, values.address], [own.arrive.contact, values.contact]].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`));
 		if (values.money) lines.push(values.money, ...((values.amountPaid || message === 'receipt') && values.payLink ? [external(values.payLink)] : []));
 		if (message === 'pay' && values.amountDue) lines.push(fill(own.pay.lead, { amount: values.amountDue, villa: values.villa }), ...(values.payLink ? [external(values.payLink)] : []));
 		if (message === 'before' && values.arrivalCard) lines.push(own.card.text, external(values.arrivalCard));

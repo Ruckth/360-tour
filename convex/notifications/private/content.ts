@@ -38,6 +38,8 @@ export async function stayContent(
 	const settings = given.settings ?? await getEffectiveSettings(ctx);
 	const facts = await stayEmailFacts(ctx, stay, settings, { kind: message in TODAY ? TODAY[message as keyof typeof TODAY] : 'pre_arrival', locale, tripLink: link });
 	const { money, say, text, hi, details, trip, help, copy } = stayEmailParts(locale, facts), checkIn = stayDate(stay.checkIn, locale), checkOut = stayDate(stay.checkOut, locale);
+	const checkInLine = text(own.checkIn, { time: times.checkInLocal, date: checkIn });
+	const contact = [settings.contactPhone, settings.contactEmail].map((part) => part.trim()).filter(Boolean).join(' · '), address = settings.address.trim();
 	const owes = stayOwes(stay), payLink = owes > 0 ? stayPayUrl(stay, locale) : null;
 	const held = message === 'confirmed' || message === 'changed' || message === 'cancelled' || message === 'arrive' || message === 'receipt' ? guestMoney(stay) : null;
 	const moneyRows: [string, string][] = !held ? []
@@ -46,11 +48,12 @@ export async function stayContent(
 	const moneyBlock: EmailBlock[] = moneyRows.length ? [{ type: 'rows', rows: moneyRows }] : [];
 	// The booking emails show them where today's have their own two; a price still open keeps its own rows.
 	if (held) facts.moneyRows = moneyRows;
-	const contact = [settings.contactPhone, settings.contactEmail].map((part) => part.trim()).filter(Boolean).join(' · '), address = settings.address.trim();
+	const whereRows: [string, string][] = ([[own.arrive.address, address], [own.arrive.contact, contact]] satisfies [string, string][]).filter(([, value]) => value);
+	const where: EmailBlock[] = whereRows.length ? [{ type: 'rows', rows: whereRows }] : [];
+	if (message === 'confirmed' || message === 'changed') facts.underDates = [checkInLine, text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...where];
 	const button = (label: string, href: string): EmailBlock => ({ type: 'button', label, href });
 	// Every stay in the app is a direct booking.
 	const late = directLateCheckout(times.checkOutLocal);
-	const checkInLine = text(own.checkIn, { time: times.checkInLocal, date: checkIn });
 	// By the guest's own language: whose Thai is their first doesn't need a card to come home.
 	const card = person.locale === 'th' ? [] : [text(own.card.text), button(own.card.button, ARRIVAL_CARD)];
 	const flightLine = flight ? [text(own.flight[flight])] : [];
@@ -65,7 +68,7 @@ export async function stayContent(
 		before: () => written(copy.preArrival, [text(copy.preArrival.lead), details(false), checkInLine, ...flightLine, ...card]),
 		arrive: () => written(own.arrive, [
 			text(own.arrive.lead), checkInLine,
-			{ type: 'rows', rows: ([[own.arrive.address, address], [own.arrive.contact, contact]] satisfies [string, string][]).filter(([, value]) => value) },
+			...where,
 			...moneyBlock,
 		]),
 		receipt: () => written(own.receipt, [text(own.receipt.lead), ...moneyBlock, ...(payLink ? [button(own.pay.button, payLink)] : [])]),
