@@ -184,7 +184,7 @@ export function StayStatusPanel({ stay, beforeTakePayment, onNoShow, children }:
     <section className="grid gap-2 rounded-lg border border-border p-3" aria-label="Guest stay status">
       <p className="text-sm font-medium">{stay.stayStatus === "checked_in" ? "Checked in" : stay.stayStatus === "checked_out" ? "Checked out" : "Scheduled · attendance unrecorded"}</p>
       {children}
-      {stay.status === "confirmed" ? <div className="flex flex-wrap items-center gap-2"><StayStatusButtons stay={stay} beforeTakePayment={beforeTakePayment} onDone={setNotice} />{onNoShow ? <Button size="sm" variant="outline" disabled={stay.checkoutLive} onClick={onNoShow}>Cancel as no-show</Button> : null}</div> : null}
+      {stay.status === "confirmed" ? <div className="flex flex-wrap items-center gap-2"><StayStatusButtons stay={stay} className="max-md:min-h-11" beforeTakePayment={beforeTakePayment} onDone={setNotice} />{onNoShow ? <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={stay.checkoutLive} onClick={onNoShow}>Cancel as no-show</Button> : null}</div> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
     </section>
   );
