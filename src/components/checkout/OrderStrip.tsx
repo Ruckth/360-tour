@@ -29,7 +29,7 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
-import { CustomerDetails } from "./CustomerDetails";
+import LoadFailed, { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { useCustomerLens } from "@/components/admin/customers/use-customer-lens";
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
@@ -38,6 +38,13 @@ type Panel = "customer" | "booking" | "orders" | "display" | null;
 
 /** The customer quick view (Customers redesign PR 6), loaded when first opened so Checkout's bundle doesn't carry the profile. */
 const CustomerQuickView = lazy(() => import("@/components/admin/customers/CustomerQuickView").then((module) => ({ default: module.CustomerQuickView })));
+
+/** "View / edit", so Checkout's bundle doesn't carry it. Fetched when the customer window opens, so a tap doesn't wait. */
+const CustomerDetails = lazyPart(() => import("./CustomerDetails"), "CustomerDetails", {
+  waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="outline" onClick={onBack}>Back to customers</Button></>,
+  failed: ({ onBack }, failure) => <><DetailsHeader /><LoadFailed {...failure} close={onBack} /></>,
+});
+const DetailsHeader = () => <DialogHeader><DialogTitle>Customer details</DialogTitle><DialogDescription>Correct this profile without creating a duplicate.</DialogDescription></DialogHeader>;
 
 /**
  * The order on screen: its number (or "New order", on narrow screens only; wide ones show it in
@@ -57,6 +64,7 @@ export function OrderStrip({
   saleId = 0,
   findReceipt = false,
   onFindStarted,
+  onFindClosed,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -74,6 +82,7 @@ export function OrderStrip({
   /** Open Orders at the number field (admin search's "Find receipt"). */
   findReceipt?: boolean;
   onFindStarted?: () => void;
+  onFindClosed?: () => void;
 }) {
   const actions = useCheckoutActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -244,7 +253,7 @@ export function OrderStrip({
           showTrigger: !phone,
           onCloseAutoFocus: phone ? focusMore : undefined,
         }} /> : null}
-        <Dialog open={panel === "orders"} onOpenChange={(open) => { if (!ordersPending) changePanel(open ? "orders" : null); }}>
+        <Dialog open={panel === "orders"} onOpenChange={(open) => { if (ordersPending) return; changePanel(open ? "orders" : null); if (!open && lookingUp) onFindClosed?.(); }}>
           <DialogTrigger asChild>
             {phone ? (
               <Button variant="outline" size="icon" className="size-11" aria-label="Orders">
@@ -350,6 +359,7 @@ function CustomerPicker({
   const source = view?.source ?? null;
   // The order view gives cashiers contact cards only: no profiles, history or archive.
   const cashier = useStaffAccess().role === "cashier";
+  useEffect(() => { if (!cashier) CustomerDetails.preload(); }, [cashier]);
 
   async function pick(customerId: CustomerId) {
     if (linking) return;
@@ -376,7 +386,7 @@ function CustomerPicker({
           <CustomerLabel customer={current} />
           <div className="flex flex-wrap items-center gap-2">
             {lens?.quickView ? <Button ref={quickButton} variant="outline" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
-            {cashier ? null : <Button variant="outline" size="sm" onClick={() => setProfileId(current._id)}>View / edit</Button>}
+            {cashier ? null : <Button variant="outline" size="sm" onPointerEnter={CustomerDetails.preload} onFocus={CustomerDetails.preload} onClick={() => setProfileId(current._id)}>View / edit</Button>}
             <Button variant="outline" size="sm" onClick={onUnlink}>
               <X aria-hidden className="size-3.5" /> Remove
             </Button>
@@ -576,7 +586,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders.</p>;
+  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
   return (
     <div className="grid gap-2">
       <ul ref={currentRow} className="max-h-[50dvh] divide-y divide-border overflow-y-auto" aria-label="Open orders">
@@ -661,7 +671,7 @@ function OrderLookupResult({ number, receipt, cashier, onOpen }: { number: numbe
     onOpen(found);
   }, [number, found, onOpen]);
   if (found === undefined) return <Spinner label="Finding order" />;
-  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "No open order or receipt from today has that number. For an earlier day’s receipt, ask a manager to open it." : "No order found. Check the number or browse by status."}</p>;
+  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "No open order or receipt from today has this number. Check it, or ask a manager for an older receipt." : "No order found. Check the number or browse by status."}</p>;
   return null;
 }
 
@@ -684,8 +694,8 @@ function useCurrentRowInView(currentRowLoaded: boolean) {
 }
 
 const FILTERS: Array<{ value: OrderFilter; label: string; empty: string }> = [
-  { value: "unpaid", label: "Unpaid", empty: "No unpaid orders." },
-  { value: "paid", label: "Paid", empty: "No paid orders yet." },
+  { value: "unpaid", label: "Unpaid", empty: "No unpaid orders. Close this and tap an item to start one." },
+  { value: "paid", label: "Paid", empty: "No paid orders yet. An order shows here once it is paid; open one still to pay under Unpaid." },
   { value: "returned", label: "Returned", empty: "No returned orders yet." },
   { value: "discarded", label: "Discarded", empty: "No discarded orders." },
   { value: "void", label: "Voided", empty: "No voided orders." },

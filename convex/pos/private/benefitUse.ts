@@ -13,7 +13,7 @@ export function voucherSpendable(voucher: Doc<'vouchers'>, now: number) {
 /**
  * Whether this bill may spend the voucher: staff entered its code here, and that is still its code. Its id
  * alone never spends it (receipts show ids), and a new code takes the old one off every open bill. An invite
- * reward has no code to enter.
+ * reward has no code to enter: payment asks for its own guest instead (referralCredit `assertOwnReward`).
  */
 export function voucherEntered(order: Pick<Doc<'orders'>, 'enteredVouchers'>, voucher: Doc<'vouchers'>) {
   return !voucher.activeCodeId || !!order.enteredVouchers?.some(entry => entry.voucherId === voucher._id && entry.codeId === voucher.activeCodeId);

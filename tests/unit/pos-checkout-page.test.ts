@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminCheckoutPage from "@/components/checkout/AdminCheckoutPage";
+import { forgetBill } from "@/components/checkout/kept-bill";
 
 const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), notice: undefined as string | undefined, orderId: null as string | null, retry: undefined as (() => void) | undefined, payer: undefined as { customerId: string; onClear: () => void } | undefined }));
 const openOrderFor = vi.hoisted(() => vi.fn());
@@ -42,6 +43,7 @@ const show = (query: string) =>
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  forgetBill();
   nav.replace.mockReset();
   openOrderFor.mockReset();
   showOnDisplay.mockReset();
@@ -135,6 +137,8 @@ it("reopens the same booking after leaving and ignores the earlier attempt", asy
 it("shows the order on screen on the customer display, and nothing for a new order", async () => {
   await show("order=k17orderaa0001");
   expect(showOnDisplay).toHaveBeenLastCalledWith("k17orderaa0001");
+  // New order, by hand; without it plain Checkout stays on the bill (pos-kept-bill.test.ts).
+  forgetBill();
   await show("");
   expect(showOnDisplay).toHaveBeenLastCalledWith(null);
 });

@@ -3,7 +3,8 @@ import { ConvexError, v } from 'convex/values';
 import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
 import { BOOKING_RULE_DEFAULTS, BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, publicBookingRules, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
-import { getEffectiveSettings, getSiteSettingsRow } from './model';
+import { cardReadiness, guestStripeKey } from '../bookings/model';
+import { getEffectiveSettings, getSiteSettingsRow, readGuestPayments } from './model';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
@@ -42,7 +43,11 @@ export const get = adminQuery({
 /** Settings for server-side code (actions such as emails and the AI concierge). */
 export const effective = internalQuery({
 	args: {},
-	handler: async (ctx): Promise<EffectiveSettings> => await getEffectiveSettings(ctx)
+	handler: async (ctx): Promise<EffectiveSettings & { cardForGuests: boolean }> => ({
+		...(await getEffectiveSettings(ctx)),
+		/** Whether the chat may speak of paying by card: only once every guest is offered it. */
+		cardForGuests: cardReadiness(await readGuestPayments(ctx), await guestStripeKey()) === 'on',
+	})
 });
 
 /** Non-sensitive profile fields, the guest policy (times, cancellation text, hold) and the guest switches; safe for any visitor. */

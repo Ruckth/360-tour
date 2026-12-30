@@ -10,6 +10,9 @@ import { writeBooking } from './bookings/private/money';
 import { createBookingRecord } from './bookings/private/bookingWrites';
 import { takePayment } from './testing/takePayment.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const email = 'admin@example.com';
 const NOW = Date.parse('2026-11-07T10:00:00Z');

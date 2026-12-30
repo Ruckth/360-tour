@@ -175,7 +175,7 @@ export async function yieldTransferToCard(ctx: MutationCtx, booking: Doc<'bookin
   if (!booking.activeTransferCheckId) return booking;
   const check = await ctx.db.get(booking.activeTransferCheckId);
   if (check?.state === 'submitted') {
-    transferError('transfer_waiting', 'We are checking your bank transfer. Card payment opens again if we cannot find it.');
+    transferError('transfer_waiting', 'We are checking your bank transfer. Other methods open again if we cannot find it.');
   }
   if (check) await closeTransferCheck(ctx, check, 'card_chosen', 'system:guest');
   if (!check || check.state !== 'reserved') await ctx.db.patch(booking._id, { activeTransferCheckId: undefined });

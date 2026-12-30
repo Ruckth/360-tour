@@ -17,9 +17,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useCountBump } from "@/hooks/use-count-bump";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { Catalog, CatalogItem, CommerceCopy, OrderId } from "./types";
+import { StockKeyGuard } from "@/components/stock/scan/StockKeyGuard";
 import { useCheckoutActions } from "./checkout-actions";
 import { CatalogPane } from "./CatalogPane";
-import { TOUCH_TARGETS } from "./checkout-ui";
+import { CASHIER_MISSING, TOUCH_TARGETS } from "./checkout-ui";
 import { CheckoutDialogContent, CheckoutSheetContent } from "./CheckoutLayers";
 import { useLoadablePhoto } from "./CheckoutPhoto";
 import { CheckoutDraftProvider, useCheckoutDraft, useCheckoutDiscountNotice, useCheckoutDraftOrder, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
@@ -31,6 +32,7 @@ import { needsApproval, shownRequest } from "./staff-approvals";
 import { useOrderWrites } from "./useOrderWrites";
 import { useWaitingTaps, waitingBill } from "./waiting-items";
 import { useCommerceCopy } from "./commerce-copy";
+import { markJustPaid } from "./just-paid";
 import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
 
 const CheckoutGifts = lazy(() => import("./CheckoutGifts"));
@@ -43,7 +45,8 @@ const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
  * preview render the same UI.
  */
 export function CheckoutView(props: CheckoutViewProps) {
-  return <CheckoutDraftProvider>{props.retail ? <RetailCheckoutContent {...props} /> : <CheckoutContent {...props} />}</CheckoutDraftProvider>;
+  // A tapped tile keeps the focus, so a scanner's Enter would press it again: the guard Stock has stops that.
+  return <StockKeyGuard enterSubmits><CheckoutDraftProvider>{props.retail ? <RetailCheckoutContent {...props} /> : <CheckoutContent {...props} />}</CheckoutDraftProvider></StockKeyGuard>;
 }
 
 type CheckoutViewProps = {
@@ -67,6 +70,10 @@ type CheckoutViewProps = {
   /** Admin search's "Find receipt": Orders opens at the number field, then `onFindStarted` drops the link. */
   findReceipt?: boolean;
   onFindStarted?: () => void;
+  /** That search was closed without opening an order. */
+  onFindClosed?: () => void;
+  /** The order on screen, once the server says it is unpaid; null for any other, and while that isn't known. */
+  onUnpaid?: (orderId: OrderId | null) => void;
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
@@ -88,6 +95,8 @@ function CheckoutContent({
   pendingPayer,
   findReceipt,
   onFindStarted,
+  onFindClosed,
+  onUnpaid,
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string; gifts: string }; refusalCopy?: CommerceCopy }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
@@ -120,8 +129,17 @@ function CheckoutContent({
   const emptyOrderAction = canStartMembershipSale
     ? topUp ? "Membership and credit" : "Sell a membership"
     : "Add credit for this guest";
-  const { paymentSubmitting, paymentSaving } = useCheckoutPaymentSubmitting();
-  const [error, setError] = useState("");
+  const { paymentSubmitting, paymentSaving, paymentWaiting } = useCheckoutPaymentSubmitting();
+  const [shownError, setShownError] = useState<{ message: string; code?: string }>({ message: "" });
+  const error = shownError.message;
+  const setError = useCallback((message: string, code?: string) => setShownError((now) => now.message === message && now.code === code ? now : { message, code }), []);
+  // "Resolve the payment in progress" is about that payment: it goes when the payment does.
+  const paying = Boolean(view?.paymentAttempt);
+  const [wasPaying, setWasPaying] = useState(paying);
+  if (wasPaying !== paying) {
+    setWasPaying(paying);
+    if (!paying && shownError.code === "payment_in_progress") setShownError({ message: "" });
+  }
   const [earlierError, setEarlierError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
   const narrow = useIsMobile(1024);
@@ -207,7 +225,7 @@ function CheckoutContent({
       switchTo(next);
       return true;
     },
-    [switchTo, confirmDiscard],
+    [switchTo, confirmDiscard, setError],
   );
 
   // Paying and then seeing the order turn paid both lead to the receipt; go there once.
@@ -239,10 +257,19 @@ function CheckoutContent({
   // With a gift voucher on the bill the cash amount is not the whole due: the order panel shows it.
   const quickCash = !cannotPay && !view?.order.enteredVouchers?.length && !membership?.stale && !membership?.merging && !busy && due > 0 && view?.order.state !== "discarded";
 
-  // A paid or void order opened by link goes straight to its receipt.
+  // A paid or void order opened by link goes straight to its receipt. One that was open here has just been paid.
+  const wasOpen = useRef<OrderId | null>(null);
   useEffect(() => {
-    if (settled && view) toReceipt(view.order._id);
+    if (!view) return;
+    if (!settled) wasOpen.current = view.order._id;
+    else {
+      if (view.order.state === "paid" && wasOpen.current === view.order._id) markJustPaid(view.order._id);
+      toReceipt(view.order._id);
+    }
   }, [settled, view, toReceipt]);
+
+  const unpaid = view?.order.state === "unpaid" ? view.order._id : null;
+  useEffect(() => { onUnpaid?.(unpaid); }, [onUnpaid, unpaid]);
 
   // Rotation closes a clean phone sheet. A dirty editor stays visible until staff agree to
   // discard it; CSS must not hide that sheet (and leave its overlay trapping focus).
@@ -269,6 +296,13 @@ function CheckoutContent({
     setPayOnOpen(undefined);
   }
 
+  /** While a part waits for its answer, only the answer (or Back) leaves it: not a tap beside the sheet, nor Escape. */
+  const keepWaitingPart = (event: Event) => {
+    // Back asks with an Escape of its own that was never pressed on anything (panel-root.tsx). It is meant: the payment
+    // stays out, and the bill shows the same instruction when it is opened again.
+    if (paymentWaiting.current && event.target) event.preventDefault();
+  };
+
   const discountAlert = discountNotice ? (
     <div role="alert" className={cn("flex flex-wrap items-center gap-2 border-b px-4 py-3 text-sm", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
       <span className="flex-1 basis-40">{discountNotice.message}</span>
@@ -293,7 +327,7 @@ function CheckoutContent({
       key={orderId ?? `new-${saleId}`}
       view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy} waitingBill={waiting} onTap={track}
       branchId={preferredRetailBranchId} payerCredit={payerCredit} pendingMembershipPayer={pendingMembershipPayer} membership={membership} topUp={topUp} openTopUp={initialPay === "topUp"}
-      onPaid={toReceipt} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
+      onPaid={(id) => { markJustPaid(id); toReceipt(id); }} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
       discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }}
     />
   );
@@ -312,14 +346,13 @@ function CheckoutContent({
       ) : null}
     </div>
   );
-  // A cashier can't open older receipts; the server answers those as missing too.
-  const message = error || earlierError || notice || (missing ? (cashier ? "This order isn’t open, or its receipt isn’t from today. A manager can open earlier receipts." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
+  const message = error || earlierError || notice || (missing ? (cashier ? CASHIER_MISSING : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
 
   return (
     <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <InlineErrorBoundary message="" resetKey={discountNotice.orderId} renderFallback={() => null}><DiscountNoticeTarget orderId={discountNotice.orderId} /></InlineErrorBoundary> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} onFindClosed={onFindClosed} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
@@ -387,7 +420,7 @@ function CheckoutContent({
             </button>
           ) : null}
         </div>
-        <CheckoutSheetContent side="bottom" showCloseButton={false} className="h-auto max-h-[94dvh] gap-0 rounded-t-2xl border-border/80 bg-card p-0">
+        <CheckoutSheetContent side="bottom" showCloseButton={false} onInteractOutside={keepWaitingPart} onEscapeKeyDown={keepWaitingPart} className="h-auto max-h-[94dvh] gap-0 rounded-t-2xl border-border/80 bg-card p-0">
           <div aria-hidden className="mx-auto mt-2 h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/30" />
           <SheetTitle className="sr-only">{title}</SheetTitle>
           <SheetDescription className="sr-only">Items, totals and payment</SheetDescription>

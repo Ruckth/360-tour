@@ -16,6 +16,9 @@ import { fixtureGuestTokenHash } from './testing/fixtures.test-support';
 import { resolveCommerceSettings } from './commerce/model';
 import { STRIPE_API_VERSION } from './bookings/model';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const WEBHOOK_SECRET = 'whsec_service_range_test';
 const NOW = Date.UTC(2026, 11, 3, 2, 0, 0); // 09:00 Asia/Bangkok

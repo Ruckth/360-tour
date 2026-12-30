@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Check, Plus, Printer, X } from "lucide-react";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { canOpenResortDesk } from "@/components/admin/admin-access";
@@ -37,10 +37,11 @@ import { useBillCommission } from "./CommissionAside";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { isSellerLine } from "convex/shared/staffPay/lines";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
-import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
+import { CASHIER_MISSING, TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
 import { VatWithVisits } from "./VatNotes";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
+import { takeJustPaid } from "./just-paid";
 import { useCommerceAccess } from "./pay-desk-backend";
 import { StockCheckNotice } from "./PayStockBox";
 
@@ -132,6 +133,14 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const completedNotice = completedReturn?.orderId === orderId ? completedReturn.message : null;
   const canShare = useCanShare();
   const noticeRef = useRef<HTMLParagraphElement>(null);
+  // Just paid here: the button that took the money is gone, so the focus goes to the heading, which reads out the total
+  // and the change with it.
+  const ids = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shown = Boolean(view);
+  useEffect(() => {
+    if (shown && headingRef.current && takeJustPaid(orderId)) headingRef.current.focus({ preventScroll: true });
+  }, [shown, orderId]);
   // The line whose refund form is open; one at a time.
   const [returningSession, setReturningSession] = useState(false);
   const [refunding, setRefunding] = useState<Id<"orderLines"> | null>(null);
@@ -215,7 +224,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
       );
     }
     return <div className="grid justify-items-center gap-3 p-10 text-center">
-      <p className="max-w-sm text-sm text-pretty text-muted-foreground">{cashier ? "This receipt isn’t from today, or it was removed. A manager can open earlier receipts." : "Receipt not found."}</p>
+      <p className="max-w-sm text-sm text-pretty text-muted-foreground">{cashier ? CASHIER_MISSING : "Receipt not found."}</p>
       {cashier ? <CopyForManager /> : null}
       <Button variant="outline" onClick={onNewSale}>Back to checkout</Button>
       {access.capabilities.checkout ? <p className="text-sm text-muted-foreground">In checkout, open Orders to search by order or receipt number.</p> : null}
@@ -349,7 +358,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
       {/* What this receipt is, and the toolbar, before anything else. */}
       <header className="flex flex-wrap items-end justify-between gap-3 lg:col-span-2 print:hidden">
         <div className="min-w-0">
-          <h2 className="flex flex-wrap items-center gap-2 font-serif text-2xl font-semibold tracking-tight">
+          <h2 ref={headingRef} tabIndex={-1} aria-describedby={`${ids}-total ${ids}-change`} className="flex flex-wrap items-center gap-2 rounded font-serif text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Receipt {receiptNumber}
             {paid && view.fullyRefunded ? (
               <span data-testid="receipt-status" className={cn("rounded-full px-2 py-0.5 text-xs font-medium tracking-normal", TONES.muted.bg, TONES.muted.text)}>Refunded</span>
@@ -357,13 +366,13 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               <span data-testid="receipt-status" className="rounded-full bg-muted px-2 py-0.5 font-sans text-xs font-medium">Partly refunded · {satangMoney(refunded, order.currency)}</span>
             ) : paid ? <span data-testid="receipt-status" className="inline-flex h-6 items-center gap-1 rounded-full bg-emerald-50 px-2.5 font-sans text-[13px] font-medium tracking-normal text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300"><Check aria-hidden className="size-3.5" />Paid</span> : null}
           </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
+          <p id={`${ids}-total`} className="mt-0.5 text-sm text-muted-foreground">
             {order.title} · <span className="font-medium text-foreground font-sans tabular-nums">{formatMoney(totals.total)}</span> · {isVoid ? "Void" : `Paid${paidWith ? ` by ${paidWith}` : ""}`}
             {!isVoid && view.paymentRecord.tendersAmended ? " · corrected" : ""}
           </p>
           {/* On a phone the receipt preview starts folded, so the change to hand back shows here too. */}
           {change && !isVoid ? (
-            <p data-testid="receipt-change" className="mt-1 text-sm text-muted-foreground">
+            <p id={`${ids}-change`} data-testid="receipt-change" className="mt-1 text-sm text-muted-foreground">
               Cash received <span className="font-sans tabular-nums">{formatMoney(cashReceived(payments))}</span> · Change due <span className="font-semibold text-foreground font-sans tabular-nums">{formatMoney(change)}</span>
             </p>
           ) : null}

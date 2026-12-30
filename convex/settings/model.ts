@@ -42,6 +42,10 @@ export type GuestPaymentSettings = {
   transferAccount: TransferAccount | null;
   /** How long staff have to find a transfer after the guest says it was sent. */
   transferCheckHours: number;
+  /** Card on Stripe's hosted page, for guests. See cardReadiness. */
+  stripeHostedCard: boolean;
+  stripeCardTrialEmail: string | null;
+  stripeCardProof: CardProof | null;
   /** W1a-2: Thai QR (PromptPay) on Stripe's hosted page. See promptPayReadiness. */
   stripeHostedPromptPay: boolean;
   stripePromptPayTrialEmail: string | null;
@@ -52,6 +56,7 @@ export type GuestPaymentSettings = {
   stripeEmbeddedPromptPayProof: EmbeddedPromptPayProof | null;
 };
 export type EmbeddedPromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripeEmbeddedPromptPayProof']>;
+type CardProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripeCardProof']>;
 type PromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripePromptPayProof']>;
 
 export const TRANSFER_CHECK_HOURS = { min: 1, max: 24, fallback: 24 } as const;
@@ -68,6 +73,9 @@ export function resolveGuestPayments(row: Pick<Doc<'siteSettings'>, 'guestPaymen
     transferAccount: config?.transferAccount ?? null,
     transferCheckHours: typeof hours === 'number' && Number.isInteger(hours) && hours >= TRANSFER_CHECK_HOURS.min && hours <= TRANSFER_CHECK_HOURS.max
       ? hours : TRANSFER_CHECK_HOURS.fallback,
+    stripeHostedCard: config?.stripeHostedCard === true,
+    stripeCardTrialEmail: config?.stripeCardTrialEmail ?? null,
+    stripeCardProof: config?.stripeCardProof ?? null,
     stripeHostedPromptPay: config?.stripeHostedPromptPay === true,
     stripePromptPayTrialEmail: config?.stripePromptPayTrialEmail ?? null,
     stripePromptPayProof: config?.stripePromptPayProof ?? null,
