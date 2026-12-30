@@ -27,6 +27,25 @@ export const servicesTables = {
   key: v.string(), actor: v.string(), fingerprint: v.string(), orderId: v.id('orders'), lineId: v.id('orderLines')
  }).index('by_key', ['key']),
 
+	/**
+	 * What somebody booked or moved in one go, for an hour (cleaned by services/maintenance): asked again after a
+	 * lost answer it is not saved twice, and Undo finds what was there. Ids and times only; `fingerprint` is a hash.
+	 */
+	appointmentSaves: defineTable({
+		key: v.string(), actor: v.string(), fingerprint: v.string(), savedAt: v.number(),
+		rows: v.array(v.object({
+			appointmentId: v.id('appointments'),
+			/** Its revision after the save: a higher one means somebody changed it since. */
+			revision: v.number(),
+			/** Where a moved booking was, and what of that time its therapist was not free for even then. Missing: it was booked. */
+			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })) })),
+		})),
+		/** A move the guest is told about; so is the way back. */
+		told: v.optional(v.boolean()),
+		/** The most beds in use where they were before a move, while Settings says never. */
+		bedsBefore: v.optional(v.number()),
+		undoneAt: v.optional(v.number()),
+	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),
 
 	appointmentPayments: defineTable({
 		appointmentId: v.id('appointments'), amount: v.number(), currency: v.string(), method: storedPaymentMethod,

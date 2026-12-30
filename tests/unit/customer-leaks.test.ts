@@ -540,8 +540,9 @@ describe('every save, read again before it is undone', () => {
    */
   const BRINGS = `
     bookings/commands/createBooking:createBooking bookings/commands/editBooking:editBooking bookings/commands/reopenBooking:reopenBooking
-    bookings/commands/updateBooking:updateBooking bookings/guestLinks:linkGuestCustomer
-    services/commands/correctAppointmentStatus:correctAppointmentStatus services/commands/rescheduleAppointment:rescheduleAppointment
+    bookings/commands/updateBooking:updateBooking bookings/guestLinks:linkGuestCustomer services/commands/bookTogether:bookTogether
+    services/commands/correctAppointmentStatus:correctAppointmentStatus services/commands/moveTogether:moveTogether
+    services/commands/rescheduleAppointment:rescheduleAppointment
     services/commands/setAppointmentAttendee:setAppointmentAttendee services/commands/updateAppointmentStatus:updateAppointmentStatus`.trim().split(/\s+/);
   it('brings the customer here for the owner in just these functions', () => {
     expect([...brings].sort()).toEqual(BRINGS);

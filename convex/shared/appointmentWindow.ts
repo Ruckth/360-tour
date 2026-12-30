@@ -63,3 +63,6 @@ export const canEditTurnaround = (appointment: Lifecycle) =>
 	appointment.status === 'booked' || appointment.status === 'arrived' || appointment.status === 'in_service';
 
 export const canBookAgain = (appointment: Lifecycle) => appointment.status === 'cancelled' || appointment.status === 'no_show';
+
+/** The reason a booking carries that was taken back right after it was made (Undo). */
+export const UNDONE = 'Undone right after booking';

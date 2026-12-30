@@ -383,6 +383,10 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
     'bookings/commands/updateBooking:recordStayStatus': ids => [{ bookingId: ids.onlineStay, expectedRevision: 1, status: 'checked_in' }],
     'bookings/guestLinks:linkGuestCustomer': ids => [{ bookingId: ids.openStay, customerId: ids.customers, expected: { customerId: null, source: null, review: false } }],
     'services/commands/createAppointment:createAppointment': ids => [{ serviceId: ids.visitService, staffId: ids.visitStaff, start: at('23T07:00'), guestName: CANARY.name, guestPhone: CANARY.phone, guestEmail: CANARY.email, historicalReason: 'Entered later' }],
+    'services/commands/bookTogether:bookTogether': ids => [ids.customers, ids.today, undefined].map((customerId, i) => ({
+      key: `canary-visits-${i}`, start: at('23T18:00'), people: [{ serviceId: ids.visitService, staffId: ids.visitStaff, guestName: CANARY.name, guestPhone: CANARY.phone, guestEmail: CANARY.email, ...(customerId ? { customerId } : {}) }],
+    })),
+    'services/commands/moveTogether:moveTogether': ids => [{ key: 'canary-move', start: at('23T18:00'), tellGuest: false, people: [{ appointmentId: ids.appointments, expectedRevision: 1, staffId: ids.visitStaff }] }],
     'services/commands/correctAppointmentStatus:correctAppointmentStatus': ids => [{ appointmentId: ids.cancelledVisit, expectedRevision: 1, status: 'arrived', reason: 'Cancelled by mistake', effectiveAt: at('23T08:00') }],
     'services/commands/rescheduleAppointment:rescheduleAppointment': ids => [{ appointmentId: ids.appointments, expectedRevision: 1, start: at('23T07:00'), staffId: ids.visitStaff, historicalReason: 'Came today' }],
     'services/commands/setAppointmentAttendee:setAppointmentAttendee': ids => [

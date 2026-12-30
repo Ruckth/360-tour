@@ -1,0 +1,337 @@
+// @vitest-environment edge-runtime
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from '../_generated/api';
+import type { Doc, Id } from '../_generated/dataModel';
+import { UNDONE } from '../shared/appointmentWindow';
+import { isLateCancel } from '../shared/staffPay/metrics';
+import { appointment, at, clock, DATE, emptySpa, insertDay, NOW } from '../testing/spaDb.test-support';
+import { bedless, dice, fits, randomDay, teams, type PlainGuest } from '../testing/spaDay.test-support';
+import { asTestOwner } from '../testing/staff.test-support';
+import { FIRST_PLACES, startsIn, teamAt } from '../shared/places';
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); });
+afterEach(() => { vi.useRealTimers(); });
+
+const commands = api.services.commands;
+const MINUTE = 60_000;
+type StaffId = Id<'staff'>;
+type AppointmentId = Id<'appointments'>;
+let keys = 0;
+const newKey = () => `test-save-${++keys}`;
+const guest = { guestName: 'Sample Guest', guestPhone: '+66810000002' };
+const SHORT = 'beds needed, you have 2';
+
+async function spaOfFour(rules: Parameters<typeof emptySpa>[0] = {}) {
+	const spa = await emptySpa(rules);
+	const staff: StaffId[] = [];
+	for (const name of ['Dao', 'Mali', 'Nok', 'Ploy']) staff.push(await spa.therapist(name));
+	const serviceId = await spa.service('Thai massage', staff), longId = await spa.service('Oil massage', staff, { durationMin: 90 });
+	const book = (time: string, people: Record<string, unknown>[], { key = newKey(), by = spa.admin } = {}) =>
+		by.mutation(commands.bookTogether.bookTogether, { key, start: at(time), people: people.map(person => ({ serviceId, ...guest, ...person })) });
+	const move = (time: string, people: { appointmentId: AppointmentId; revision: number; staffId: StaffId }[], { key = newKey(), tellGuest = false, by = spa.admin } = {}) =>
+		by.mutation(commands.moveTogether.moveTogether, { key, start: at(time), tellGuest, people: people.map(({ appointmentId, revision, staffId }) => ({ appointmentId, expectedRevision: revision, staffId })) });
+	const undo = (key: string, by = spa.admin) => by.mutation(commands.undoTogether.undoTogether, { key });
+	const row = (id: AppointmentId) => spa.t.run(async ctx => (await ctx.db.get(id))!);
+	const all = () => spa.t.run(ctx => ctx.db.query('appointments').collect());
+	const where = async (ids: readonly AppointmentId[]) => (await Promise.all(ids.map(row))).map(one => `${clock(one.start)} ${one.staffNameSnapshot}`);
+	return { ...spa, staff, serviceId, longId, book, move, undo, row, all, where };
+}
+
+describe('booking people who come together', () => {
+	it('books each their own massage and therapist, as the screen marks them, in the order asked', async () => {
+		const spa = await spaOfFour();
+		await appointment(spa.t, { staffId: spa.staff[0], serviceId: spa.serviceId, start: at('09:00'), blockedUntil: at('10:15') });
+		const people = [{ serviceId: spa.longId }, {}, { guestName: 'Friend' }];
+		const booked = await spa.book('14:00', people);
+		// Dao has a massage already that day, so the others come first.
+		expect(await spa.where(booked.map(one => one.appointmentId))).toEqual(['14:00 Mali', '14:00 Nok', '14:00 Ploy']);
+		expect(booked).toMatchObject([{ staffId: spa.staff[1], start: at('14:00'), revision: 0, rule: null }, {}, {}]);
+		const rows = await Promise.all(booked.map(one => spa.row(one.appointmentId)));
+		expect(rows.map(one => [one.serviceNameSnapshot, one.guestName, one.guestPhone, one.end - one.start, one.source, one.createdBy])).toEqual([
+			['Oil massage', 'Sample Guest', guest.guestPhone, 90 * MINUTE, 'admin', 'admin@example.com'],
+			['Thai massage', 'Sample Guest', guest.guestPhone, 60 * MINUTE, 'admin', 'admin@example.com'],
+			['Thai massage', 'Friend', guest.guestPhone, 60 * MINUTE, 'admin', 'admin@example.com'],
+		]);
+		expect(booked[0].confirmationCode).toBe(rows[0].confirmationCode);
+		// Each has its own bill, as one booked alone.
+		expect(await spa.t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(3);
+	});
+	it('books all of them or none, and says why', async () => {
+		const spa = await spaOfFour();
+		const [dao, mali] = spa.staff;
+		await appointment(spa.t, { staffId: mali, serviceId: spa.serviceId, start: at('14:00'), blockedUntil: at('15:15') });
+		const refusals: [Promise<unknown>, string][] = [
+			[spa.book('14:00', [{ staffId: dao }, { staffId: mali }]), 'That time was just taken'],
+			[spa.book('14:00', [{}, {}, {}, {}]), 'That time was just taken'],
+			[spa.book('10:00', [{ staffId: dao }, { staffId: dao }]), 'Choose a different therapist for each person'],
+			[spa.book('10:00', [{}, { expectedPrice: 1 }]), 'The price changed'],
+			[spa.book('10:00', [{}, { durationMin: 75 }]), 'no longer offered'],
+			[spa.book('20:15', [{ staffId: dao }, { staffId: spa.staff[2] }]), 'Dao’s shift ends at 21:00'],
+			[spa.book('10:00', []), 'Choose 1 to 4 people'],
+			[spa.book('10:00', [{}, {}, {}, {}, {}]), 'Choose 1 to 4 people'],
+			[spa.book('10:07', [{}]), '15-minute'],
+		];
+		for (const [save, message] of refusals) await expect(save).rejects.toThrow(message);
+		expect(await spa.all()).toHaveLength(1);
+		expect(await spa.t.run(ctx => ctx.db.query('appointmentSaves').collect())).toEqual([]);
+	});
+	it('asked again after a lost answer: the same bookings, not new ones; the key serves nothing else', async () => {
+		const spa = await spaOfFour();
+		const other = await asTestOwner(spa.t, { emailVerified: true, email: 'other@example.com', tokenIdentifier: 'other' });
+		const key = newKey(), people = [{}, { serviceId: spa.longId }];
+		const first = await spa.book('14:00', people, { key });
+		expect(await spa.book('14:00', people, { key })).toEqual(first);
+		expect(await spa.all()).toHaveLength(2);
+		for (const again of [spa.book('14:15', people, { key }), spa.book('14:00', [people[0]], { key }), spa.book('14:00', people, { key, by: other })]) await expect(again).rejects.toThrow('This was saved already with other details');
+		// Two tabs, one key, the same moment: one of the two answers comes from the other's save.
+		const same = newKey(), [a, b] = await Promise.all([spa.book('16:00', [{}], { key: same }), spa.book('16:00', [{}], { key: same })]);
+		expect(a[0].appointmentId).toBe(b[0].appointmentId);
+		expect(await spa.all()).toHaveLength(3);
+	});
+	it('counts a bed for each: with “Don’t allow” two people get two or nothing, also when somebody saves at the same moment', async () => {
+		const spa = await spaOfFour({ beds: 2, whenBedsFull: 'never' });
+		const [dao, mali, nok, ploy] = spa.staff;
+		await spa.book('12:00', [{}]);
+		await expect(spa.book('12:30', [{}, {}])).rejects.toThrow(SHORT);
+		const saves = await Promise.allSettled([spa.book('14:00', [{ staffId: dao }, { staffId: mali }]), spa.book('14:00', [{ staffId: nok }, { staffId: ploy }])]);
+		expect(saves.map(save => save.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(await spa.all()).toHaveLength(3);
+		await spa.setRules({ whenBedsFull: 'warn' });
+		await spa.book('14:00', [{ }, { }]);
+	});
+	it('links the guest who was chosen, with the right that takes, and books nothing without it', async () => {
+		const spa = await spaOfFour();
+		const customerId = await spa.t.run(ctx => ctx.db.insert('customers', { name: 'Sample Guest', phone: guest.guestPhone, createdBy: 'admin@example.com', createdAt: NOW, updatedAt: NOW }));
+		const key = newKey(), people = [{ customerId }, {}];
+		const booked = await spa.book('14:00', people, { key });
+		expect(await Promise.all(booked.map(async one => (await spa.row(one.appointmentId)).attendeeId))).toEqual([customerId, undefined]);
+		expect(booked.map(one => one.revision)).toEqual([1, 0]);
+		expect(await spa.book('14:00', people, { key })).toEqual(booked);
+		const goneId = await spa.t.run(async ctx => { const id = await ctx.db.insert('customers', { name: 'Gone', createdBy: 'admin@example.com', createdAt: NOW, updatedAt: NOW }); await ctx.db.delete(id); return id; });
+		await expect(spa.book('16:00', [{}, { customerId: goneId }])).rejects.toThrow();
+		expect(await spa.all()).toHaveLength(2);
+	});
+});
+
+describe('moving people who came together', () => {
+	it('moves them all at once, also into each other’s place, with one history line each', async () => {
+		const spa = await spaOfFour();
+		const [dao, mali, nok] = spa.staff;
+		const booked = await spa.book('14:00', [{ staffId: dao }, { staffId: mali }]), ids = booked.map(one => one.appointmentId);
+		const swapped = await spa.move('14:30', [{ ...booked[0], staffId: mali }, { ...booked[1], staffId: dao }]);
+		expect(await spa.where(ids)).toEqual(['14:30 Mali', '14:30 Dao']);
+		expect(swapped).toMatchObject([{ appointmentId: ids[0], staffId: mali, start: at('14:30'), revision: 1 }, { revision: 1 }]);
+		// Only one of them to another therapist: the other is left as it is.
+		const one = await spa.move('14:30', [swapped[0], { ...swapped[1], staffId: nok }]);
+		expect(await spa.where(ids)).toEqual(['14:30 Mali', '14:30 Nok']);
+		expect(one.map(row => row.revision)).toEqual([1, 2]);
+		const history = await spa.t.run(ctx => ctx.db.query('recordChanges').withIndex('by_appointmentId_and_at', q => q.eq('appointmentId', ids[0])).collect());
+		expect(history.map(entry => entry.kind)).toEqual(['created', 'rescheduled']);
+	});
+	it('moves all of them or none, and says why', async () => {
+		const spa = await spaOfFour();
+		const [dao, mali, nok, ploy] = spa.staff;
+		const booked = await spa.book('14:00', [{ staffId: dao }, { staffId: mali }]);
+		const [later] = await spa.book('17:00', [{ staffId: nok }]);
+		const [goneId] = [await appointment(spa.t, { staffId: ploy, serviceId: spa.serviceId, start: at('14:00'), blockedUntil: at('15:00'), status: 'cancelled' })];
+		const refusals: [Promise<unknown>, string][] = [
+			[spa.move('17:00', [booked[0], { ...booked[1], staffId: nok }]), 'That time was just taken'],
+			[spa.move('15:00', [booked[0], { ...booked[1], staffId: dao }]), 'Choose a different therapist'],
+			[spa.move('15:00', [booked[0], { ...booked[0], staffId: mali }]), 'Choose each booking once'],
+			[spa.move('15:00', [booked[0], later]), 'Only people who start together move together'],
+			[spa.move('14:00', booked), 'Nothing to change'],
+			[spa.move('15:00', [booked[0], { ...booked[1], revision: 7 }]), 'changed since you opened it'],
+			[spa.move('15:00', [{ appointmentId: goneId, revision: 0, staffId: ploy }]), 'cannot be rescheduled'],
+			[spa.move('15:00', []), 'Choose 1 to 4 people'],
+			[spa.move('20:30', booked), 'shift ends'],
+		];
+		for (const [save, message] of refusals) await expect(save).rejects.toThrow(message);
+		expect(await spa.where(booked.map(one => one.appointmentId))).toEqual(['14:00 Dao', '14:00 Mali']);
+		expect((await spa.all()).filter(one => one.revision)).toEqual([]);
+	});
+	it('asked again after a lost answer it moves nothing twice', async () => {
+		const spa = await spaOfFour();
+		const booked = await spa.book('14:00', [{}, {}]), key = newKey();
+		const first = await spa.move('15:00', booked, { key });
+		expect(await spa.move('15:00', booked, { key })).toEqual(first);
+		expect(first.map(one => one.revision)).toEqual([1, 1]);
+		await expect(spa.move('15:15', booked, { key })).rejects.toThrow('This was saved already');
+	});
+	it('needs a bed for each only where they had none, with “Don’t allow”', async () => {
+		const spa = await spaOfFour({ beds: 3, whenBedsFull: 'never' });
+		const booked = await spa.book('14:00', [{}, {}]);
+		await spa.book('15:30', [{}, {}]);
+		// Until 15:15 in their own two beds; from 15:30 one of them would have none.
+		await spa.move('14:15', booked);
+		await expect(spa.move('14:30', booked.map(one => ({ ...one, revision: 1 })))).rejects.toThrow('4 beds needed, you have 3 (15:30 to 15:45)');
+	});
+});
+
+describe('taking it back right after', () => {
+	it('cancels what was booked, all of it, once, and it never counts as a late cancel', async () => {
+		const spa = await spaOfFour();
+		const key = newKey(), booked = await spa.book('09:00', [{}, {}], { key });
+		const undone = await spa.undo(key);
+		expect(undone.map(one => one.status)).toEqual(['cancelled', 'cancelled']);
+		const rows = await Promise.all(booked.map(one => spa.row(one.appointmentId)));
+		expect(rows.map(one => [one.cancelledBy, one.cancellationReason])).toEqual([['admin@example.com', UNDONE], ['admin@example.com', UNDONE]]);
+		expect([isLateCancel(rows[0], 48), isLateCancel({ ...rows[0], cancellationReason: 'Therapist ill' }, 48)]).toEqual([false, true]);
+		// A second press, or a lost answer: the same, and nothing more in the history.
+		expect(await spa.undo(key)).toEqual(undone);
+		await spa.book('09:00', [{}, {}, {}, {}]);
+	});
+	it('puts what was moved back exactly where it was', async () => {
+		const spa = await spaOfFour();
+		const [dao, mali, nok, ploy] = spa.staff;
+		const booked = await spa.book('14:00', [{ staffId: dao }, { staffId: mali }]), ids = booked.map(one => one.appointmentId), key = newKey();
+		const plain = ({ revision, ...one }: Doc<'appointments'>) => ({ ...one, revision: typeof revision });
+		const before = (await Promise.all(ids.map(spa.row))).map(one => ({ ...plain(one), revision: 'number' }));
+		await spa.move('17:30', [{ ...booked[0], staffId: nok }, { ...booked[1], staffId: ploy }], { key });
+		const undone = await spa.undo(key);
+		expect((await Promise.all(ids.map(spa.row))).map(plain)).toEqual(before);
+		expect(undone.map(one => one.revision)).toEqual([2, 2]);
+		expect(await spa.undo(key)).toEqual(undone);
+	});
+	it('is refused when one of them was changed since, too late, or by somebody else', async () => {
+		const spa = await spaOfFour();
+		const other = await asTestOwner(spa.t, { emailVerified: true, email: 'other@example.com', tokenIdentifier: 'other' });
+		const [one, two, three] = [newKey(), newKey(), newKey()];
+		const [first, second] = await spa.book('14:00', [{}, {}], { key: one });
+		await spa.admin.mutation(commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: second.appointmentId, status: 'arrived' });
+		await expect(spa.undo(one)).rejects.toThrow('this booking was changed since');
+		expect((await spa.row(first.appointmentId)).status).toBe('booked');
+		const booked = await spa.book('17:00', [{}], { key: two });
+		await expect(spa.undo(two, other)).rejects.toThrow('Too late to undo');
+		await expect(spa.undo(newKey())).rejects.toThrow('Too late to undo');
+		await spa.move('18:00', booked, { key: three });
+		vi.setSystemTime(NOW + 11 * MINUTE);
+		await expect(spa.undo(three)).rejects.toThrow('Too late to undo');
+	});
+	it('is refused when something newer is in the old place: a booking, time off, a break, or the last bed', async () => {
+		const spa = await spaOfFour({ beds: 2, whenBedsFull: 'never' });
+		const [dao, mali, nok] = spa.staff;
+		const away = async () => {
+			const booked = await spa.book('14:00', [{ staffId: dao }]), key = newKey();
+			await spa.move('17:00', booked, { key });
+			return { key, id: booked[0].appointmentId };
+		};
+		const clear = async ({ id }: { id: AppointmentId }) => spa.t.run(ctx => ctx.db.patch(id, { status: 'cancelled' }));
+		const booking = await away();
+		const [newer] = await spa.book('14:30', [{ staffId: dao }]);
+		await expect(spa.undo(booking.key)).rejects.toThrow('Can’t undo: Dao isn’t free at 14:00 any more.');
+		expect(await spa.where([booking.id])).toEqual(['17:00 Dao']);
+		await clear({ id: newer.appointmentId });
+		await spa.undo(booking.key);
+		await clear(booking);
+		const off = await away();
+		const timeOffId = await spa.t.run(ctx => ctx.db.insert('staffTimeOff', { staffId: dao, start: at('14:45'), end: at('15:00'), label: 'Dentist' }));
+		await expect(spa.undo(off.key)).rejects.toThrow('Dao isn’t free at 14:00');
+		await spa.t.run(ctx => ctx.db.delete(timeOffId));
+		await clear(off);
+		const break_ = await away();
+		await spa.t.run(ctx => ctx.db.insert('staffDays', { staffId: dao, date: DATE, shifts: [{ start: '09:00', end: '21:00' }], breaks: [{ start: '14:00', end: '14:30', label: 'Lunch' }], updatedAt: NOW }));
+		await expect(spa.undo(break_.key)).rejects.toThrow('Dao isn’t free at 14:00');
+		await spa.t.run(async ctx => { for (const day of await ctx.db.query('staffDays').collect()) await ctx.db.delete(day._id); });
+		await clear(break_);
+		const bed = await away();
+		await spa.book('14:00', [{ staffId: mali }, { staffId: nok }]);
+		await expect(spa.undo(bed.key)).rejects.toThrow('Can’t undo: the beds are full at 14:00 now.');
+		await spa.setRules({ whenBedsFull: 'warn' });
+		await spa.undo(bed.key);
+	});
+	it('goes back to a place that broke a rule already before, when nothing newer is there', async () => {
+		const spa = await spaOfFour({ beds: 1, whenBedsFull: 'warn' });
+		const [dao, mali] = spa.staff;
+		// Off the grid, past the end of the shift, and one bed too few: an older save, or a guest's.
+		const id = await appointment(spa.t, { staffId: dao, serviceId: spa.serviceId, start: at('20:10'), end: at('21:10'), blockedUntil: at('21:25'), staffNameSnapshot: 'Dao' });
+		await appointment(spa.t, { staffId: mali, serviceId: spa.serviceId, start: at('20:00'), blockedUntil: at('21:00') });
+		await spa.setRules({ whenBedsFull: 'never' });
+		const key = newKey();
+		await spa.move('12:00', [{ appointmentId: id, revision: 0, staffId: dao }], { key });
+		await spa.undo(key);
+		expect(await spa.where([id])).toEqual(['20:10 Dao']);
+	});
+	it('forgets a save after an hour', async () => {
+		const spa = await spaOfFour();
+		await spa.book('14:00', [{}]);
+		vi.setSystemTime(NOW + 50 * MINUTE);
+		await spa.book('16:00', [{}]);
+		vi.setSystemTime(NOW + 61 * MINUTE);
+		expect(await spa.t.mutation(internal.services.maintenance.cleanAppointmentSaves, {})).toBe(1);
+		expect(await spa.t.run(ctx => ctx.db.query('appointmentSaves').collect())).toHaveLength(1);
+	});
+});
+
+describe('random work on days made up at random', () => {
+	const DAY: [number, number] = [at('00:00'), at('00:00') + 1440 * MINUTE];
+	it('saves every place that is offered and no other; nobody overlaps, people stay together, Undo gives back what was there', async () => {
+		const count = { booked: 0, moved: 0, undone: 0, refused: 0, groups: 0 };
+		for (let seed = 1; seed <= 40; seed++) {
+			const roll = dice(seed * 911), spa = await emptySpa();
+			const { day, bedServiceId } = await insertDay(spa.t, roll, randomDay(roll, DAY[0], roll.pick([0, 0, 2, 3, 4])));
+			const everybody = day.people.map(person => person.id as StaffId), never = roll.chance(0.5);
+			await spa.setRules({ beds: day.beds, whenBedsFull: never ? 'never' : 'warn', firstPlace: roll.pick(FIRST_PLACES) });
+			await spa.t.run(ctx => ctx.db.patch(bedServiceId, { status: 'active', staffIds: everybody }));
+			const kinds: { serviceId: Id<'services'>; guest: PlainGuest }[] = [];
+			for (const [i, durationMin] of [45, 60, 90].entries()) {
+				const usesBed = i !== 1, can = everybody.filter(() => roll.chance(0.85));
+				kinds.push({ serviceId: await spa.service(`Massage ${durationMin}`, can, { durationMin, bufferMin: 15, usesBed }), guest: { ms: (durationMin + 15) * MINUTE, can, bed: usesBed } });
+			}
+			/** Groups made here: always the same start. */
+			const groups: AppointmentId[][] = [];
+			const rows = async () => new Map((await spa.t.run(ctx => ctx.db.query('appointments').collect())).map(row => [row._id, row]));
+			for (let step = 0; step < 8; step++) {
+				const before = await rows(), key = newKey();
+				const moving = groups.length && roll.chance(0.5) ? roll.pick(groups) : null;
+				const chosen = Array.from({ length: roll.pick([1, 1, 2, 2, 3]) }, () => roll.pick(kinds));
+				const without: string[] = moving ?? [];
+				const guests = moving ? moving.map((id): PlainGuest => {
+					const row = before.get(id)!, kind = kinds.find(one => one.serviceId === row.serviceId)!;
+					return { ...kind.guest, can: [...new Set([...kind.guest.can, row.staffId])] };
+				}) : chosen.map(one => one.guest);
+				const asked = await spa.admin.query(api.services.places.openPlaces, { people: moving ? moving.map(appointmentId => ({ appointmentId })) : chosen.map(({ serviceId }) => ({ serviceId })), dates: [DATE] });
+				if (asked.problem !== null) continue;
+				const [today] = asked.days, starts = startsIn(today.therapists.flatMap(one => one.open));
+				const save = (start: number, team: StaffId[]) => moving
+					? spa.admin.mutation(commands.moveTogether.moveTogether, { key, start, tellGuest: false, people: moving.map((appointmentId, i) => ({ appointmentId, expectedRevision: before.get(appointmentId)!.revision ?? 0, staffId: team[i] })) })
+					: spa.admin.mutation(commands.bookTogether.bookTogether, { key, start, people: chosen.map(({ serviceId }, i) => ({ serviceId, staffId: team[i], ...guest })) });
+				if (roll.chance(0.3) || !starts.length) {
+					// Somewhere that is not offered: refused, and nothing is touched.
+					const start = DAY[0] + 15 * MINUTE * roll.upTo(96), team = guests.map(() => roll.pick(everybody));
+					const free = teams(day, guests, start, without).some(one => one.join() === team.join()) && !(never && bedless(day, guests, start, without).length);
+					if (free) continue;
+					await expect(save(start, team), `day ${seed} step ${step} ${clock(start)}`).rejects.toThrow();
+					expect(await rows()).toEqual(before);
+					count.refused++;
+					continue;
+				}
+				const start = roll.pick(starts), tapped = roll.pick(today.therapists.filter(one => one.open.some(range => range.first <= start && start <= range.last)));
+				const team = teamAt(asked.people, today.therapists, start, asked.choosing, tapped.id)!.staffIds;
+				if (moving && moving.every((id, i) => before.get(id)!.start === start && before.get(id)!.staffId === team[i])) continue;
+				const saved = await save(start, team);
+				expect(saved.map(one => [one.start, one.staffId]), `day ${seed} step ${step}`).toEqual(team.map(staffId => [start, staffId]));
+				count[moving ? 'moved' : 'booked']++;
+				if (team.length > 1) count.groups++;
+				if (roll.chance(0.4)) {
+					await spa.admin.mutation(commands.undoTogether.undoTogether, { key });
+					count.undone++;
+					const after = await rows(), known = (row: Doc<'appointments'>) => ({ ...row, revision: 0 });
+					for (const [id, row] of before) expect(known(after.get(id)!)).toEqual(known(row));
+					expect([...after.values()].filter(row => !before.has(row._id)).every(row => row.status === 'cancelled')).toBe(true);
+				} else if (!moving) groups.push(saved.map(one => one.appointmentId));
+				// The day as it is now, for the plain rule, which must find everybody where nobody else is.
+				const now = await rows();
+				for (const group of groups) {
+					day.bookings = day.bookings.filter(row => !group.includes(row.id as AppointmentId));
+					for (const id of group) {
+						const row = now.get(id)!, kind = kinds.find(one => one.serviceId === row.serviceId)!;
+						expect(fits(day, row.staffId, row.start, row.blockedUntil - row.start), `${row.staffNameSnapshot} ${clock(row.start)} on day ${seed}`).toBe(true);
+						day.bookings.push({ id, who: row.staffId, from: row.start, to: row.blockedUntil, bed: kind.guest.bed });
+					}
+					expect(new Set(group.map(id => now.get(id)!.start)).size).toBe(1);
+				}
+			}
+		}
+		expect(count.booked > 60 && count.moved > 30 && count.undone > 40 && count.refused > 30 && count.groups > 40, JSON.stringify(count)).toBe(true);
+	}, 120_000);
+});

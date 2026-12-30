@@ -709,6 +709,7 @@ import type * as services_aiTasks from "../services/aiTasks.js";
 import type * as services_commands_addTimeOff from "../services/commands/addTimeOff.js";
 import type * as services_commands_archiveService from "../services/commands/archiveService.js";
 import type * as services_commands_archiveStaff from "../services/commands/archiveStaff.js";
+import type * as services_commands_bookTogether from "../services/commands/bookTogether.js";
 import type * as services_commands_cancelAppointment from "../services/commands/cancelAppointment.js";
 import type * as services_commands_correctAppointmentPaymentEntry from "../services/commands/correctAppointmentPaymentEntry.js";
 import type * as services_commands_correctAppointmentStatus from "../services/commands/correctAppointmentStatus.js";
@@ -718,6 +719,7 @@ import type * as services_commands_createStaff from "../services/commands/create
 import type * as services_commands_discardStaffAvatarUpload from "../services/commands/discardStaffAvatarUpload.js";
 import type * as services_commands_finalizeAppointmentRange from "../services/commands/finalizeAppointmentRange.js";
 import type * as services_commands_markAppointmentPaid from "../services/commands/markAppointmentPaid.js";
+import type * as services_commands_moveTogether from "../services/commands/moveTogether.js";
 import type * as services_commands_recordAppointmentDeposit from "../services/commands/recordAppointmentDeposit.js";
 import type * as services_commands_refundAppointment from "../services/commands/refundAppointment.js";
 import type * as services_commands_registerStaffAvatarUpload from "../services/commands/registerStaffAvatarUpload.js";
@@ -726,6 +728,7 @@ import type * as services_commands_rescheduleAppointment from "../services/comma
 import type * as services_commands_setAppointmentAttendee from "../services/commands/setAppointmentAttendee.js";
 import type * as services_commands_setAppointmentWhatsapp from "../services/commands/setAppointmentWhatsapp.js";
 import type * as services_commands_setServiceStaffMatrix from "../services/commands/setServiceStaffMatrix.js";
+import type * as services_commands_undoTogether from "../services/commands/undoTogether.js";
 import type * as services_commands_updateAppointmentDetails from "../services/commands/updateAppointmentDetails.js";
 import type * as services_commands_updateAppointmentStatus from "../services/commands/updateAppointmentStatus.js";
 import type * as services_commands_updateAppointmentTurnaround from "../services/commands/updateAppointmentTurnaround.js";
@@ -755,6 +758,7 @@ import type * as services_private_appointmentCommands from "../services/private/
 import type * as services_private_appointmentFinance from "../services/private/appointmentFinance.js";
 import type * as services_private_appointmentReturns from "../services/private/appointmentReturns.js";
 import type * as services_private_appointmentStatus from "../services/private/appointmentStatus.js";
+import type * as services_private_attendee from "../services/private/attendee.js";
 import type * as services_private_beds from "../services/private/beds.js";
 import type * as services_private_costSchedule from "../services/private/costSchedule.js";
 import type * as services_private_intake from "../services/private/intake.js";
@@ -776,6 +780,7 @@ import type * as services_private_serviceEdits from "../services/private/service
 import type * as services_private_serviceSlots from "../services/private/serviceSlots.js";
 import type * as services_private_serviceSupplies from "../services/private/serviceSupplies.js";
 import type * as services_private_staffLogin from "../services/private/staffLogin.js";
+import type * as services_private_together from "../services/private/together.js";
 import type * as services_private_visitReturnGuard from "../services/private/visitReturnGuard.js";
 import type * as services_publicServices from "../services/publicServices.js";
 import type * as services_roster from "../services/roster.js";
@@ -1782,6 +1787,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/addTimeOff": typeof services_commands_addTimeOff;
   "services/commands/archiveService": typeof services_commands_archiveService;
   "services/commands/archiveStaff": typeof services_commands_archiveStaff;
+  "services/commands/bookTogether": typeof services_commands_bookTogether;
   "services/commands/cancelAppointment": typeof services_commands_cancelAppointment;
   "services/commands/correctAppointmentPaymentEntry": typeof services_commands_correctAppointmentPaymentEntry;
   "services/commands/correctAppointmentStatus": typeof services_commands_correctAppointmentStatus;
@@ -1791,6 +1797,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/discardStaffAvatarUpload": typeof services_commands_discardStaffAvatarUpload;
   "services/commands/finalizeAppointmentRange": typeof services_commands_finalizeAppointmentRange;
   "services/commands/markAppointmentPaid": typeof services_commands_markAppointmentPaid;
+  "services/commands/moveTogether": typeof services_commands_moveTogether;
   "services/commands/recordAppointmentDeposit": typeof services_commands_recordAppointmentDeposit;
   "services/commands/refundAppointment": typeof services_commands_refundAppointment;
   "services/commands/registerStaffAvatarUpload": typeof services_commands_registerStaffAvatarUpload;
@@ -1799,6 +1806,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/setAppointmentAttendee": typeof services_commands_setAppointmentAttendee;
   "services/commands/setAppointmentWhatsapp": typeof services_commands_setAppointmentWhatsapp;
   "services/commands/setServiceStaffMatrix": typeof services_commands_setServiceStaffMatrix;
+  "services/commands/undoTogether": typeof services_commands_undoTogether;
   "services/commands/updateAppointmentDetails": typeof services_commands_updateAppointmentDetails;
   "services/commands/updateAppointmentStatus": typeof services_commands_updateAppointmentStatus;
   "services/commands/updateAppointmentTurnaround": typeof services_commands_updateAppointmentTurnaround;
@@ -1828,6 +1836,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/appointmentFinance": typeof services_private_appointmentFinance;
   "services/private/appointmentReturns": typeof services_private_appointmentReturns;
   "services/private/appointmentStatus": typeof services_private_appointmentStatus;
+  "services/private/attendee": typeof services_private_attendee;
   "services/private/beds": typeof services_private_beds;
   "services/private/costSchedule": typeof services_private_costSchedule;
   "services/private/intake": typeof services_private_intake;
@@ -1849,6 +1858,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/serviceSlots": typeof services_private_serviceSlots;
   "services/private/serviceSupplies": typeof services_private_serviceSupplies;
   "services/private/staffLogin": typeof services_private_staffLogin;
+  "services/private/together": typeof services_private_together;
   "services/private/visitReturnGuard": typeof services_private_visitReturnGuard;
   "services/publicServices": typeof services_publicServices;
   "services/roster": typeof services_roster;

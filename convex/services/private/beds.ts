@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { getEffectiveSettings } from '../../settings/model';
-import { bedSteps, bedsClosed, bedsShort, bedsShortText, usesBed, type BedRule, type BedUser } from '../../shared/beds';
+import { bedSteps, bedsClosed, bedsShort, bedsShortText, usesBed, type BedRule, type BedsShort, type BedUser } from '../../shared/beds';
 import { refuse } from '../../shared/refuse';
 import { blocksTime, type Range } from '../../shared/schedule';
 import { appointmentHoldExpiresAt, isPendingServiceHold } from '../../shared/serviceRange';
@@ -67,16 +67,28 @@ export type BedAsk = {
 };
 
 /**
- * Why this can't be saved for want of a bed, or null. Read inside the mutation that saves, so two people
- * saving at the same moment can't both get the last bed. With "warn" it never stops anybody, and reads nothing.
+ * The beds missing for a save that "Don't allow" forbids, or null. Read inside the mutation that saves, so two
+ * people saving at the same moment can't both get the last bed. With "warn" it stops nobody, and reads nothing.
  */
-export async function bedProblem(ctx: ReadCtx, { beds, wanted, moving = [], guest = false }: BedAsk): Promise<string | null> {
+export async function bedsMissing(ctx: ReadCtx, { beds, wanted, moving = [], guest = false }: BedAsk): Promise<BedsShort | null> {
 	if (!beds || !wanted.length || !bedsClosed(beds, guest)) return null;
 	const from = Math.min(...wanted.map(range => range[0]));
 	const to = Math.max(...wanted.map(range => range[1]));
 	const ids = new Set(moving.map(row => row._id));
 	const others = (await appointmentsAround(ctx, from, to)).filter(row => !ids.has(row._id));
-	const short = bedsShort(beds.have, bedSteps(await bedTimes(ctx, others, to)), wanted, await bedTimes(ctx, moving, to));
+	return bedsShort(beds.have, bedSteps(await bedTimes(ctx, others, to)), wanted, await bedTimes(ctx, moving, to));
+}
+
+/** The most beds in use at once during these times, by everybody. */
+export async function mostBedsUsed(ctx: ReadCtx, times: readonly Range[]): Promise<number> {
+	const to = Math.max(...times.map(range => range[1]));
+	const steps = bedSteps(await bedTimes(ctx, await appointmentsAround(ctx, Math.min(...times.map(range => range[0])), to), to));
+	return Math.max(0, ...steps.filter(step => times.some(([from, until]) => step.from < until && step.to > from)).map(step => step.count));
+}
+
+/** Why this can't be saved for want of a bed, or null. */
+export async function bedProblem(ctx: ReadCtx, ask: BedAsk): Promise<string | null> {
+	const short = await bedsMissing(ctx, ask);
 	return short && bedsShortText(short);
 }
 

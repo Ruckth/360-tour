@@ -276,8 +276,7 @@ export async function readDays(ctx: ReadCtx, staff: Doc<'staff'>[], days: readon
 	const last = days[days.length - 1];
 	const from = days[0][0] - around;
 	// Only read into the next day as far as the final possible start could occupy.
-	const until = (dayEnd: number) => Math.max(dayEnd, dayEnd - START_STEP_MS + occupyMs) + around;
-	const to = until(last[1]);
+	const to = Math.max(last[1], last[1] - START_STEP_MS + occupyMs) + around;
 	const all = everybody ? await appointmentsAround(ctx, from, to) : undefined;
 	const ids = moving.map(row => row._id);
 	const [availability, inUse, held] = await Promise.all([
@@ -293,7 +292,7 @@ export async function readDays(ctx: ReadCtx, staff: Doc<'staff'>[], days: readon
 		const therapists = staff.map((person, i): Therapist<Id<'staff'>> => ({
 			id: person._id, name: person.name,
 			massages: availability[i].starts.filter(start => start >= dayStart && start < dayEnd).length,
-			free: free[i].filter(([a, b]) => b > dayStart - around && a < until(dayEnd)),
+			free: free[i].filter(([a, b]) => b > dayStart && a < dayEnd),
 		}));
 		const rostered = availability.some(person => person.days.find(day => day.date === date)?.plan.shifts.length);
 		return { date, starts, therapists, rostered: Boolean(rostered), inUse, held };

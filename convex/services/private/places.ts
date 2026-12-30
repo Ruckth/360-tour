@@ -3,10 +3,11 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { blockMinutes, canCorrectAppointmentTime } from '../../shared/appointmentWindow';
 import { bedsClosed, bedsShort, usesBed, type BedRule, type BedsShort } from '../../shared/beds';
-import { MAX_TOGETHER, openRanges, startsIn, type Choosing, type OpenRange, type Person, type Therapist } from '../../shared/places';
+import { MAX_TOGETHER, openRanges, startsIn, teamAt, type Choosing, type OpenRange, type Person, type Therapist } from '../../shared/places';
 import { refuse } from '../../shared/refuse';
-import { blocksTime, type Range } from '../../shared/schedule';
+import { blocksTime, localDayRange, type Range } from '../../shared/schedule';
 import { appointmentAddOnsMinutes } from '../../shared/serviceAddOns';
+import { resortLocalParts } from '../../shared/time';
 import { appointmentAddOns } from './addOns';
 import { bedsFor } from './beds';
 import { findServiceOption } from './serviceCatalog';
@@ -110,4 +111,14 @@ export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds
 			short: free.flatMap(start => missing.has(start) ? [{ start, ...missing.get(start)! }] : []),
 		};
 	});
+}
+
+/** Who takes whom at this start, as every screen marks it (`teamAt`); null when they don't all fit. */
+export async function teamFor(ctx: ReadCtx, wanted: readonly PlacePerson[], start: number): Promise<StaffId[] | null> {
+	const ask = await placeAsk(ctx, wanted);
+	if ('problem' in ask) refuse('refused', ask.problem);
+	const { people, staff, moving, choosing } = ask;
+	const day = localDayRange(resortLocalParts(start).date);
+	const [{ therapists }] = await readDays(ctx, staff, [day], { occupyMs: Math.max(...people.map(person => person.occupyMs)), moving, around: choosing.shortestMs });
+	return teamAt(people, therapists, start, choosing)?.staffIds ?? null;
 }

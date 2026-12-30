@@ -1,5 +1,5 @@
 import { ConvexError } from 'convex/values';
-import type { Id } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { stayAttachProblem } from '../../bookings/model';
 import { assertCustomerCanLink, isOpenOrder } from '../../pos/model';
@@ -89,31 +89,29 @@ export async function linkAppointmentCustomer(ctx: MutationCtx, args: {
 	return null;
 }
 
-/**
- * Corrects an appointment's time/staff in any status. Financial terms stay as booked. Past roster gaps
- * are logged; historical overlaps need a reason; current/future occupancy is strict. The caller must have
- * checked that the actor may change appointments (today: an operations admin account).
- */
-export async function moveAppointment(ctx: MutationCtx, args: {
-	appointmentId: Id<'appointments'>; expectedRevision: number; start: number; staffId: Id<'staff'>; historicalReason?: string;
-	/** False: staff moved it to put a mistake right, and the guest gets no message about it. */
-	tellGuest?: boolean;
-}, actor: string): Promise<void> {
-	const appointment = await loadAppointment(ctx, args.appointmentId);
-	assertFresh(appointment, args.expectedRevision);
+type MoveTo = {
+	start: number; staffId: Id<'staff'>; historicalReason?: string;
+	/** Everything that moves in the same save: none of it is in another's way. */
+	moving?: readonly Id<'appointments'>[];
+};
+
+/** A checked move, ready to record (`recordMove`). Beds are counted by the caller, for all that move together. */
+export type CheckedMove = { appointment: Doc<'appointments'>; staff: Doc<'staff'>; service: Doc<'services'>; window: ReturnType<typeof movedWindow>; reason?: string; warnings: string[] };
+
+/** Refuses a move that can't be: the one set of rules, for one booking and for people who move together. */
+export async function checkMove(ctx: MutationCtx, appointment: Doc<'appointments'>, to: MoveTo): Promise<CheckedMove> {
 	if (!canCorrectAppointmentTime(appointment, Date.now())) refuse('refused', 'This appointment cannot be rescheduled');
-	if (args.start === appointment.start && args.staffId === appointment.staffId) refuse('refused', 'Nothing to change: choose another time or staff member');
-	if (appointment.rangeOffer && args.start !== appointment.start && serviceCheckoutExpiresAt(appointment) > Date.now()) {
+	if (appointment.rangeOffer && to.start !== appointment.start && serviceCheckoutExpiresAt(appointment) > Date.now()) {
 		throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before changing the start time.');
 	}
-	assertAppointmentStart(args.start, { kind: 'admin_historical' });
+	assertAppointmentStart(to.start, { kind: 'admin_historical' });
 	const service = await ctx.db.get(appointment.serviceId);
 	if (!service) refuse('refused', 'Service unavailable');
-	const staff = await ctx.db.get(args.staffId);
+	const staff = await ctx.db.get(to.staffId);
 	if (!staff) refuse('not_found', 'Staff member not found');
-	const window = movedWindow(appointment, args.start);
+	const window = movedWindow(appointment, to.start);
 	const historical = window.blockedUntil <= Date.now();
-	const reason = cleanReason(args.historicalReason);
+	const reason = cleanReason(to.historicalReason);
 	let warnings: string[] = [];
 	if (historical) {
 		const review = await historicalWarnings(ctx, staff, service, window.start, window.blockedUntil, appointment._id);
@@ -121,13 +119,38 @@ export async function moveAppointment(ctx: MutationCtx, args: {
 		if (review.needsReason && !reason) refuse('refused', 'Explain the historical appointment overlap before saving');
 	} else {
 		// The existing assignment is booked truth even when the template was later archived/reassigned.
-		if (args.staffId !== appointment.staffId && (!service.staffIds.includes(args.staffId) || service.status !== 'active')) refuse('refused', `${staff.name} doesn't perform ${service.name}`);
+		if (to.staffId !== appointment.staffId && (!service.staffIds.includes(to.staffId) || service.status !== 'active')) refuse('refused', `${staff.name} doesn't perform ${service.name}`);
 		if (blocksTime(appointment)) {
 			const past = await pastShiftEnd(ctx, staff, window.start, window.end, window.blockedUntil);
 			if (past) refuse('refused', past.problem);
-			await assertStaffFree(ctx, staff, window.start, window.blockedUntil, appointment._id);
-			await assertBedsFreeFor(ctx, appointment, window);
+			await assertStaffFree(ctx, staff, window.start, window.blockedUntil, to.moving ?? appointment._id);
 		}
 	}
-	await recordAppointmentChange(ctx, appointment, { staffId: args.staffId, staffNameSnapshot: args.staffId === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings, tellGuest: args.tellGuest });
+	return { appointment, staff, service, window, reason, warnings };
+}
+
+/** `tellGuest` false: staff moved it to put a mistake right, or told nobody, and the guest gets no message about it. */
+export async function recordMove(ctx: MutationCtx, { appointment, staff, window, reason, warnings }: Omit<CheckedMove, 'service'>, actor: string, tellGuest?: boolean): Promise<void> {
+	const staffNameSnapshot = staff._id === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name;
+	await recordAppointmentChange(ctx, appointment, { staffId: staff._id, staffNameSnapshot, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings, tellGuest });
+}
+
+export const NOTHING_MOVED = 'Nothing to change: choose another time or staff member';
+
+/**
+ * Corrects an appointment's time/staff in any status. Financial terms stay as booked. Past roster gaps
+ * are logged; historical overlaps need a reason; current/future occupancy is strict. The caller must have
+ * checked that the actor may change appointments (today: an operations admin account).
+ */
+export async function moveAppointment(ctx: MutationCtx, args: MoveTo & {
+	appointmentId: Id<'appointments'>; expectedRevision: number;
+	/** False: staff moved it to put a mistake right, and the guest gets no message about it. */
+	tellGuest?: boolean;
+}, actor: string): Promise<void> {
+	const appointment = await loadAppointment(ctx, args.appointmentId);
+	assertFresh(appointment, args.expectedRevision);
+	if (canCorrectAppointmentTime(appointment, Date.now()) && args.start === appointment.start && args.staffId === appointment.staffId) refuse('refused', NOTHING_MOVED);
+	const move = await checkMove(ctx, appointment, { start: args.start, staffId: args.staffId, historicalReason: args.historicalReason });
+	if (blocksTime(appointment)) await assertBedsFreeFor(ctx, appointment, move.window);
+	await recordMove(ctx, move, actor, args.tellGuest);
 }

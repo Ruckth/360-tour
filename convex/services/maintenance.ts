@@ -20,6 +20,20 @@ export const cleanStaffAvatarUploads = internalMutation({
   },
 });
 
+/** A retry after a lost answer, and Undo, come within minutes: what they need of a save is forgotten after an hour. */
+const SAVE_KEPT_MS = 60 * 60_000;
+
+export const cleanAppointmentSaves = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (maintenancePaused()) return 0;
+    const rows = await ctx.db.query('appointmentSaves').withIndex('by_savedAt', q => q.lt('savedAt', Date.now() - SAVE_KEPT_MS)).take(100);
+    for (const row of rows) await ctx.db.delete(row._id);
+    if (rows.length === 100) await ctx.scheduler.runAfter(0, internal.services.maintenance.cleanAppointmentSaves, {});
+    return rows.length;
+  },
+});
+
 /** Releases one unpaid ranged appointment hold when its hold window expires. */
 export const expireAppointmentHold = internalMutation({
   args: { appointmentId: v.id('appointments'), expectedRevision: v.optional(v.number()) },

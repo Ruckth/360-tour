@@ -12,6 +12,7 @@ crons.interval('clean rate limits', { hours: 1 }, internal.messaging.maintenance
 crons.cron('purge old messaging events', '40 20 * * *', internal.messaging.maintenance.purgeChannelEvents, {});
 crons.cron('purge old provider message ids', '50 20 * * *', internal.messaging.maintenance.purgeProviderMessages, {});
 crons.interval('clean unattached staff and service photos', { hours: 6 }, internal.services.maintenance.cleanStaffAvatarUploads, {});
+crons.interval('clean saves Undo no longer needs', { hours: 1 }, internal.services.maintenance.cleanAppointmentSaves, {});
 crons.interval('expire unpaid service holds', { minutes: 15 }, internal.services.maintenance.expirePendingHolds, {});
 crons.interval('clean pending customer displays', { minutes: 10 }, internal.pos.displays.cleanPending, {});
 // Reads one sale line and stops when nothing was sold since the last run.
