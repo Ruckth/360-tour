@@ -293,8 +293,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     test("hotel toolbar shares navigation; villa, search and cancelled tools stay reachable", async ({ page }) => {
       await openDesk(page);
       const toolbar = page.getByTestId("calendar-toolbar");
+      const today = page.getByRole("region", { name: "Today" });
+      await expect(today).not.toContainText("all villas");
       if (size === "phone") {
         await expect(page.locator('[data-slot="event-calendar-agenda-view"]')).toBeVisible();
+        // Nothing on screen names the open view, so the date title does for a screen reader.
+        await expect(toolbar.getByRole("button", { name: /, List view, go to date$/ })).toBeVisible();
         // One row, and only New booking looks like a button.
         expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(60);
         const outlined = await toolbar.getByRole("button").evaluateAll((els) => els.filter((el) => {
@@ -320,10 +324,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(page.getByRole("menuitemcheckbox", { name: "Show cancelled" })).toHaveAttribute("aria-checked", "true");
       if (size === "phone") {
         await page.getByRole("menuitemcheckbox", { name: "Garden Villa" }).click();
+        await expect(today).toContainText("Counts and balance due: all villas");
         await expect(chip(page, "Maya Lin")).toBeVisible();
         await expect(chip(page, "Anna Schmidt")).toHaveCount(0);
         await page.getByRole("button", { name: /Show all villas/ }).click();
         await expect(chip(page, "Anna Schmidt")).toBeVisible();
+        await expect(today).not.toContainText("all villas");
       }
     });
 
