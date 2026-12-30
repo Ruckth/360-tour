@@ -246,7 +246,8 @@ export const getOrder = staffQuery({
 			open && order.tripBookingId ? stayAddOnUsedByStay(ctx, order.tripBookingId, { excludeOrderId: order._id, metered: true }) : null,
 		]);
 		// The stay an open bill is for or charges, when it is one stay. Its rows were read for the header above.
-		const charged = new Set(order.bookingId ? [order.bookingId] : lines.flatMap((line) => line.bookingId ?? []));
+		// A link one of its visits made doesn't settle it when the bill charges another stay's villa.
+		const charged = new Set([...order.bookingId ? [order.bookingId] : [], ...order.bookingId && !order.implicitSourceLink ? [] : lines.flatMap((line) => line.bookingId ?? [])]);
 		const ownStay = open && !order.tripBookingId && charged.size === 1 ? await tripStayView(ctx, [...charged][0], reads) : null;
 		const sources = await Promise.all(allSources.map(async source => {
 			const row = source.kind === 'booking' ? await reads.booking(source.id as Id<'bookings'>) : await reads.appointment(source.id as Id<'appointments'>);

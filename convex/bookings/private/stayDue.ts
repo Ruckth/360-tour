@@ -5,7 +5,7 @@ import { goodsOf, openLineCharging, openStayExtras, openVisitCharging, samePerso
 import { MAX_STAY_APPOINTMENTS, readStayAppointments } from './stayAppointments';
 import { memberShares, membershipsOn } from '../../shared/membership';
 import { lineBalance, roundMoney } from '../../shared/orderMath';
-import { stayMoney } from '../../shared/stayMoney';
+import { stayMoney, stayTakesMoney } from '../../shared/stayMoney';
 import { resortDayRange } from '../../shared/time';
 import { stayLeftAt, visitOwed, visitUnmarked } from '../../shared/visitOwed';
 
@@ -32,8 +32,8 @@ export async function stayDue(ctx: Ctx, booking: Doc<'bookings'>, { on = memberP
 	/** Visits another customer's bill takes. */
 	const elsewhere = new Set<Id<'appointments'>>();
 	const none = { villa: 0, spa: 0, extras: 0, due: 0, booked: 0, apart: 0, extrasApart: 0, byVisit, elsewhere, unmarked: [] as Visit[], stillBooked: [] as StillBooked[], payer: undefined, goods: { taken: null, apart: [] } as StayGoods, complete: true };
-	if (booking.status === 'cancelled' || booking.paymentStatus === 'failed') return none;
-	const [found, room, read] = await Promise.all([rows ?? readStayAppointments(ctx, booking._id), stayMoney(booking).owed > 0 ? openLineCharging(ctx, { bookingId: booking._id }) : null, bills ?? stayBills(ctx, booking._id)]);
+	if (!stayTakesMoney(booking)) return none;
+	const [found, room, read] = await Promise.all([rows ?? readStayAppointments(ctx, booking._id), stayMoney(booking).owed > 0 ? openLineCharging(ctx, { bookingId: booking._id }) : null, bills ?? stayBills(ctx, booking)]);
 	const villa = villaDue(booking, room);
 	const goods = await openStayExtras(ctx, booking, room?.order ?? null, read);
 	const day = resortDayRange(now), leftAt = stayLeftAt(booking);

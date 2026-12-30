@@ -2,7 +2,10 @@ import type { Doc } from '../_generated/dataModel';
 import { roundMoney } from './orderMath';
 import { visitCost } from './serviceAddOns';
 
-/** Money on a visit, net of refunds: what it still owes, or the deposit due while its price is a range. */
+/**
+ * Money on a visit, net of refunds: what it still owes, or the deposit due while its price is a range. `expected` is what
+ * the guest still has to pay for it: the same, or the rest of the lowest price while the final one isn't set.
+ */
 export function appointmentMoney(a: Doc<'appointments'>) {
   const gross = a.amountPaid ?? 0;
   const refunded = a.amountRefunded ?? 0;
@@ -16,6 +19,7 @@ export function appointmentMoney(a: Doc<'appointments'>) {
         net,
         // Unknown final price stays out of collectible balances until finalized.
         owed: 0,
+        expected: closed || a.coverage ? 0 : Math.max(0, roundMoney(a.price - net)),
         depositDue: !closed && !a.coverage && gross === 0 ? a.rangeOffer.dueNow : 0,
         surplus: 0,
         pendingFinalPrice: !closed && !a.coverage,
@@ -23,13 +27,15 @@ export function appointmentMoney(a: Doc<'appointments'>) {
     }
     const owed = closed || a.paymentStatus === 'paid' ? 0 : Math.max(0, roundMoney(a.price - net));
     const surplus = closed ? 0 : Math.max(0, roundMoney(net - a.price));
-    return { gross, refunded, net, owed, depositDue: 0, surplus, pendingFinalPrice: false };
+    return { gross, refunded, net, owed, expected: owed, depositDue: 0, surplus, pendingFinalPrice: false };
   }
+  const owed = a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' ? visitCost(a) : 0;
   return {
     gross,
     refunded,
     net,
-    owed: a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' ? visitCost(a) : 0,
+    owed,
+    expected: owed,
     depositDue: 0,
     surplus: 0,
     pendingFinalPrice: false,

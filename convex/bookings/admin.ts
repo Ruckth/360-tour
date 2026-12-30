@@ -183,11 +183,11 @@ export const listForAdmin = adminQuery({
 
 		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
 		const withMoney = (list: Doc<'bookings'>[]) => Promise.all(list.map(async booking => {
-			// Its visits, the bill its villa is on, and the bills with extras for it.
-			const room = [1, 2, 3, 4].every(() => budget.range());
+			// Its visits, the bill its villa is on, and the bills with extras for it: its own, those naming it, those charging its villa.
+			const room = [1, 2, 3, 4, 5].every(() => budget.range());
 			// Somebody still to arrive: what was sold for them already, their pick-up too, paid or not.
 			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to) && room;
-			const bills = arriving ? await stayBills(ctx, booking._id, { paid: true }) : undefined;
+			const bills = arriving ? await stayBills(ctx, booking, { paid: true }) : undefined;
 			const contact = await reach.guestContact(booking);
 			const due = room ? await stayDue(ctx, booking, { on: member, bills }) : null;
 			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
@@ -248,7 +248,7 @@ export const getForAdmin = adminQuery({
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
 		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
-		const bills = await stayBills(ctx, booking._id, { paid: true });
+		const bills = await stayBills(ctx, booking, { paid: true });
 		const due = await stayDue(ctx, booking, { ahead: true, bills });
 		const named = async (visit: Doc<'appointments'>) => ({ _id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start });
 		const [unmarked, stillBooked] = await Promise.all([

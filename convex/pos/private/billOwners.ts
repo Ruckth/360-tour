@@ -4,6 +4,7 @@ import { inGroups } from '../../lib/readBudget';
 import { receiptTotals } from './orderLifecycle';
 import { linkedOpenOrder, openFeeOrders, openOrderCharging, type OrderSource } from './orderLinks';
 import { orderLines } from './orderLines';
+import { goodsStay } from './stayExtras';
 
 /**
  * Whose an open bill is, row by row, and what of it is theirs to pay. The Money tab reads with this (billPayer)
@@ -25,8 +26,15 @@ export function ownerReader(ctx: QueryCtx) {
 		if (!owner) { reads++; known.set(id, owner = read()); }
 		return owner;
 	};
+	const bookings = new Map<Id<'bookings'>, Promise<Doc<'bookings'> | null>>();
+	const booking = (id: Id<'bookings'>) => {
+		let found = bookings.get(id);
+		if (!found) { reads++; bookings.set(id, found = ctx.db.get(id)); }
+		return found;
+	};
 	return {
-		stay: (id: Id<'bookings'>) => once(id, async () => (await ctx.db.get(id))?.customerId),
+		booking,
+		stay: (id: Id<'bookings'>) => known.get(id) ?? known.set(id, booking(id).then(stay => stay?.customerId)).get(id)!,
 		visit: (id: Id<'appointments'>) => once(id, async () => { const visit = await ctx.db.get(id); return visit?.attendeeId ?? visit?.reportCustomerId; }),
 		known: (id: Id<'bookings'> | Id<'appointments'>, owner: Id<'customers'> | undefined) => { known.set(id, Promise.resolve(owner)); },
 		get reads() { return reads; },
@@ -63,7 +71,7 @@ export async function readOpenBills(ctx: QueryCtx, owners: Owners) {
 
 /**
  * `links`: whose the bill's own stay or visit is. `rows`: whose each stay and visit row is. A goods row
- * belongs with the bill's own link, else with the first stay or visit on it.
+ * belongs with the bill's stay (goodsStay, as Balance due has it), else with its own visit, else with the first visit on it.
  */
 export async function billOwners(ctx: QueryCtx, order: Order, lines: readonly Line[], owners: Owners = ownerReader(ctx)) {
 	const [links, whose] = await Promise.all([
@@ -78,7 +86,8 @@ export async function billOwners(ctx: QueryCtx, order: Order, lines: readonly Li
 		})),
 	]);
 	const rows = new Map<Id<'orderLines'>, Id<'customers'> | undefined>(whose);
-	const goods = links.length ? links[0] : rows.values().next().value;
+	const stay = await goodsStay(ctx, { order, lines: [...lines] }, owners.booking);
+	const goods = stay ? await owners.stay(stay) : links.length ? links[0] : rows.values().next().value;
 	return { links, rows, of: (line: Line) => rows.has(line._id) ? rows.get(line._id) : goods };
 }
 

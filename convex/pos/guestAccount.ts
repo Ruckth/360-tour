@@ -323,7 +323,7 @@ export const booking = authenticatedQuery({
 			const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
 			return {
 				row: serviceRow(appointment, now), nights: null,
-				money: { currency: appointment.currency, total, paid, refunded, owed: appointmentMoney(appointment).owed },
+				money: { currency: appointment.currency, total, paid, refunded, owed: appointmentMoney(appointment).expected },
 				cancellationPolicy: servicePolicy(appointment),
 				points: await entriesFor(await ctx.db.query('pointsEntries').withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id)).take(LIST)),
 				services: [], stayKey: stay && await ownsGuestStay(ctx, stay, guest) ? `stay:${stay._id}` : null,
