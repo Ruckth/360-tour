@@ -123,3 +123,23 @@ it("a time that has passed, not yet over, can still be recorded as past work", a
   await tap("Confirm reschedule");
   expect((await desk.t.run((ctx) => ctx.db.get(seeded.appointmentId)))!.start).toBe(at(TODAY, "09:00"));
 });
+
+it.each(["", "Record past work"])("a massage that began off the quarter hour can get another therapist too %s", async (press) => {
+  vi.setSystemTime(at(TODAY, "10:20"));
+  const seeded = await booked(at(TODAY, "10:05"), "18:00", true);
+  await open(seeded);
+  if (press) await tap(press);
+  await act(async () => document.querySelector<HTMLElement>("#rs-staff [role='radio'][aria-label^='Nok']")!.click());
+  await settle();
+  await tap("Confirm reschedule");
+  const stored = (await desk.t.run((ctx) => ctx.db.get(seeded.appointmentId)))!;
+  expect([stored.staffId, stored.start]).toEqual([seeded.nok, at(TODAY, "10:05")]);
+});
+
+it("does not offer that start to someone who is busy then", async () => {
+  vi.setSystemTime(at(TODAY, "10:20"));
+  const seeded = await booked(at(TODAY, "10:05"), "18:00", true);
+  await desk.me.mutation(api.services.commands.createAppointment.createAppointment, { serviceId: seeded.appointment.serviceId, staffId: seeded.nok, start: at(TODAY, "10:45"), guestName: "Bee", guestPhone: "" });
+  const options = await desk.me.query(api.services.admin.rescheduleOptions, { appointmentId: seeded.appointmentId, date: TODAY });
+  expect(options.slots.find((slot) => slot.start === at(TODAY, "10:05"))!.staffIds).toEqual([seeded.mali]);
+});
