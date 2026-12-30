@@ -495,11 +495,11 @@ layoutCase("staff-calendar", (vp, open) => test("staff calendar: appointment chi
   await run.finish();
 }));
 
-layoutCase("hotel-today", (vp, open) => test("hotel today: the balance-due list", async ({ page }, info) => {
+layoutCase("hotel-today", (_vp, open) => test("hotel today: the balance-due list", async ({ page }, info) => {
   await page.clock.setFixedTime(DESK_NOW);
   const run = await open(page, info, "/tests/browser/booking-desk.html?layout");
   const today = page.getByRole("region", { name: "Today" });
-  // F-17: phones show the four tiles two to a row instead of squeezing four across; wider screens one row.
+  // F-17: the four numbers are plain words on one line, never squeezed boxes.
   const tiles = today.locator("button[aria-controls=today-list]");
   await expect(tiles).toHaveCount(4);
   await expect(tiles.last()).toBeEnabled();
@@ -507,7 +507,7 @@ layoutCase("hotel-today", (vp, open) => test("hotel today: the balance-due list"
     const tops = els.map((el) => Math.round(el.getBoundingClientRect().top));
     return [...new Set(tops)].map((top) => tops.filter((t) => t === top).length).join("+");
   });
-  run.expectExact("tiles", "tiles-per-row", "today tiles", perRow === (vp.viewport.width < 640 ? "2+2" : "4"), { perRow });
+  run.expectExact("tiles", "tiles-per-row", "today tiles", perRow === "4", { perRow });
   await today.getByRole("button", { name: /^Balance due/ }).click();
   const row = today.locator("#today-list > li").filter({ has: page.getByRole("button", { name: /Take payment/ }) }).first();
   await expect(row).toBeVisible();
