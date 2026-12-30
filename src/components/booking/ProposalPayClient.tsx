@@ -102,6 +102,7 @@ export function ProposalPayClient({ token }: { token: string }) {
   }
 
   async function confirmAndPay() {
+    let payHref = "";
     if (submitting.current || !summary || !termsAgreed) return;
     submitting.current = true;
     setLoading(true);
@@ -127,6 +128,7 @@ export function ProposalPayClient({ token }: { token: string }) {
         setError(t("summaryPriceChanged"));
         return;
       }
+      payHref = localizeHref(`/booking/pay?bookingId=${encodeURIComponent(booking.bookingId)}&token=${encodeURIComponent(booking.accessToken)}`, locale);
       const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, {
         bookingId: booking.bookingId,
         accessToken: booking.accessToken,
@@ -136,6 +138,8 @@ export function ProposalPayClient({ token }: { token: string }) {
       const message = errorText(err, "");
       // The mutation refuses every unusable link alike; ask why before naming expiry.
       if (err instanceof ConvexError && err.data?.code === "PROPOSAL_UNAVAILABLE") await explainRefusal();
+      // The stay is booked but card is not offered: its pay page shows the other ways, or whom to ask.
+      else if (payHref && err instanceof ConvexError && err.data?.code === "card_unavailable") window.location.assign(payHref);
       else if (err instanceof ConvexError && err.data?.code === "terms_changed") await reloadTerms();
       else
         setError(

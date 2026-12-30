@@ -54,6 +54,26 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await look(page, "corrected");
   });
 
+  test("355: card has its own switch and test, and a test key on the live site says so", async ({ page }) => {
+    await open(page, "view=settings&card=trial&path=/admin/settings");
+    await expect(page.getByRole("switch", { name: "Offer card to guests" })).toBeChecked();
+    await expect(page.getByTestId("card-trial")).toContainText("owner@example.com");
+    await expect(page.getByText(/Offer card to all guests/)).toBeVisible();
+    await look(page, "card-trial", "main", false);
+    await open(page, "view=settings&card=refused&path=/admin/settings");
+    await expect(page.getByTestId("stripe-test-mode")).toContainText("guests on the live site cannot pay by card or Thai QR");
+    await expect(page.getByRole("switch", { name: "Offer card to guests" })).toBeDisabled();
+    await look(page, "card-test-mode", "main", false);
+  });
+
+  test("355: a stay nobody can pay online asks the guest to get in touch", async ({ page }) => {
+    await open(page, "view=pay&guest=none");
+    await expect(page.getByTestId("no-online-pay")).toHaveText("Online payment isn't available right now. Contact us and we'll help you pay.");
+    await expect(page.getByRole("link", { name: "Contact" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /pay/i })).toHaveCount(0);
+    await look(page, "no-online-pay");
+  });
+
   test("an approval that ran out stays with who asked and for what", async ({ page }) => {
     await open(page, "view=today&path=/admin");
     if (size === "phone") await page.locator("[data-admin-menu]").click();

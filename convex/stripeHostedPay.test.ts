@@ -6,6 +6,9 @@ import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 /**
  * W1a-2 Thai QR on Stripe's page, through signed webhook deliveries: the switch's trial and proof,
  * the webhook version it was proven with, late and out-of-order events, and refunds that come back.

@@ -90,6 +90,8 @@ export function ServicePayClient({
     (depositPayable && (paymentReturn === "deposit" || paymentReturn === "1")) ||
     (balancePayable && (paymentReturn === "balance" || (paymentReturn === "1" && appointment?.latestCheckoutKind !== "deposit"))),
   );
+  // Card is the only way to pay online here: without it, the guest is asked to contact us.
+  const noOnlinePay = (depositPayable || balancePayable) && appointment?.cardOffered === false && !awaitingProvider;
   const offer = appointment?.offer;
   const depositReady = !depositPayable || (Boolean(offer) && agreedVersion === offer!.version);
 
@@ -262,7 +264,7 @@ export function ServicePayClient({
           </div>
         ) : null}
 
-        {depositPayable && offer && !awaitingProvider ? (
+        {depositPayable && offer && !awaitingProvider && !noOnlinePay ? (
           <div className="mt-4 space-y-2">
             {(termsChanged || appointment?.offerChanged) ? (
               <Alert variant="warning">
@@ -294,6 +296,10 @@ export function ServicePayClient({
           <Alert variant="destructive" className="mt-4">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
+        ) : null}
+
+        {noOnlinePay ? (
+          <Alert role="status" data-testid="no-online-pay" className="mt-4"><AlertDescription>{bookingT("noOnlinePay")}</AlertDescription></Alert>
         ) : null}
 
         {awaitingProvider ? (
@@ -331,7 +337,7 @@ export function ServicePayClient({
             >
               {checking ? bookingT("verifying") : bookingT("checkAgain")}
             </Button>
-          ) : depositPayable && offer ? (
+          ) : noOnlinePay ? null : depositPayable && offer ? (
             <Button
               type="button"
               onClick={() => void startPayment()}

@@ -18,9 +18,4 @@ type ExpectedFailure = {
   locator: string;
 };
 
-const PHONES = ["phone-360", "phone-390"] as const;
-
-export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
-  // Guest site header: a long brand wraps, the fixed header grows and covers the page top (pt-20).
-  { id: "F-21", owner: "L5", case: "guest-header", viewports: PHONES, state: "top of page", check: "fixed-header-clear", locator: "site header" },
-];
+export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [];

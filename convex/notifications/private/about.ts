@@ -1,3 +1,5 @@
+import { canonicalPhone } from '../../shared/phone';
+import { normalizeEmail } from '../../shared/validation';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { guestSiteBase, isForContact, issueTripLink, markLifecycleEmail, tripLinkUrl } from '../../bookings/model';
@@ -5,7 +7,8 @@ import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { Happening } from '../../shared/notifications/rules';
 import type { AppointmentMessage, NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
-import { appointmentStay, coveredNow, jobAppointment, jobStay, languageOf } from '../model';
+import { appointmentStay, coveredNow, newsOf, jobAppointment, jobStay, languageOf, stayAsWritten } from '../model';
+import { alsoStays, gatherStays } from './stayGather';
 import { appointmentContent } from './appointmentContent';
 import { appointmentHappening, appointmentPerson, gather } from './appointments';
 import { stayContent, type Content } from './content';
@@ -36,8 +39,14 @@ async function tripLink(ctx: MutationCtx, job: Job, stay: Doc<'bookings'>, local
 	const grant = job.tripGrantId && job.tripLink ? await ctx.db.get(job.tripGrantId) : null;
 	if (grant && grant.revokedAt === undefined && await isForContact(ctx, grant, stay)) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
 	const base = guestSiteBase();
-	const issued = base ? await issueTripLink(ctx, { bookingId: stay._id, scope: 'trip_view', actor: `system:message:${job.message}`, replace: false }, now) : null;
+	const issued = base ? await issueTripLink(ctx, { bookingId: stay._id, scope: 'trip_view', actor: `system:message:${job.message}` }, now) : null;
 	return { tripGrantId: issued?.grantId, tripLink: base && issued ? tripLinkUrl(base, locale, issued.token) : undefined };
+}
+
+/** Whether an appointment's messages go to the stay's own stored contact: only they may carry its My trip link. */
+function isStaysContact(appointment: Doc<'appointments'>, stay: Doc<'bookings'>) {
+	const email = normalizeEmail(appointment.guestEmail ?? ''), phone = appointment.guestPhone.trim(), written = (value: string) => canonicalPhone(value) ?? value.trim();
+	return (!!email || !!phone) && (!email || email === normalizeEmail(stay.guestEmail ?? '')) && (!phone || written(phone) === written(stay.guestPhone));
 }
 
 /** Whether another message is still to come before this guest arrives, as things are now. */
@@ -50,26 +59,37 @@ async function aboutStay(ctx: MutationCtx, stay: Doc<'bookings'>): Promise<About
 	const subject = await staySubject(ctx, stay);
 	return {
 		person: subject.person, happening: subject.happening, locale: (config) => languageOf(config.language, stay),
-		gather: async (_ctx, job) => job,
+		gather: (ctx, job, now) => gatherStays(ctx, job, subject, now),
 		link: (ctx, job, locale, now) => tripLink(ctx, job, stay, locale, now),
-		content: (ctx, job, { locale, link, config, settings, now }) =>
-			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings }),
+		content: async (ctx, job, { locale, link, config, settings, now }) =>
+			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings, was: job.was, also: await alsoStays(ctx, job, subject) }),
 		sending: async (ctx, job, now) => {
-			if (job.message === 'before' || job.message === 'after') await markLifecycleEmail(ctx, stay._id, job.message, now);
+			if (job.message === 'confirmed' || job.message === 'changed') await ctx.db.patch(job._id, { wrote: stayAsWritten(stay) });
+			if (job.message !== 'before' && job.message !== 'after') return;
+			for (const id of [stay._id, ...job.alsoStays ?? []]) await markLifecycleEmail(ctx, id, job.message, now);
 		},
 	};
 }
+
+const heardOf = async (ctx: MutationCtx, appointment: Doc<'appointments'>, now: number, except: Doc<'notificationJobs'>['_id']) => {
+	const { heard } = await newsOf(ctx, appointment, now, { except });
+	return { was: heard?.start, wasWith: heard?.with };
+};
 
 async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments'>): Promise<About> {
 	const stay = await appointmentStay(ctx, appointment), person = await appointmentPerson(ctx, appointment, stay);
 	return {
 		person, happening: await appointmentHappening(ctx, appointment, stay), locale: (config) => config.language === 'guest' ? person.locale : 'en',
 		gather: (ctx, job, now) => gather(ctx, job, appointment, now),
-		link: async () => ({ tripGrantId: undefined, tripLink: undefined }),
-		content: async (ctx, job, { locale, settings, now }) => {
+		link: (ctx, job, locale, now) => stay && stay.status !== 'cancelled' && isStaysContact(appointment, stay) ? tripLink(ctx, job, stay, locale, now) : Promise.resolve({ tripGrantId: undefined, tripLink: undefined }),
+		content: async (ctx, job, { locale, link, settings, now }) => {
 			// The start the message is about: a cancelled one may have another by now.
-			const listed = (await coveredNow(ctx, job, now)).map((item) => ({ ...item.appointment, start: item.at }));
-			return appointmentContent(ctx, job.message as AppointmentMessage, listed, { locale, person, settings, now });
+			const listed = await Promise.all((await coveredNow(ctx, job, now)).map(async (item) => ({
+				...item.appointment, start: item.at,
+				// When it was, as the guest last heard it: a moved one says so.
+				...(job.message === 'moved' ? await heardOf(ctx, item.appointment, now, job._id) : {}),
+			})));
+			return appointmentContent(ctx, job.message as AppointmentMessage, listed, { locale, person, settings, now, link });
 		},
 		sending: async () => {},
 	};

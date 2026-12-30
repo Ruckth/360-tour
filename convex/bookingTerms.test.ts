@@ -8,6 +8,9 @@ import schema from './schema';
 import { BOOKING_TERMS_FINGERPRINT, BOOKING_TERMS_VERSION, textFingerprint } from './bookings/private/bookingTerms';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5);
 const day = (offset: number) => new Date(now + offset * 86_400_000).toISOString().slice(0, 10);

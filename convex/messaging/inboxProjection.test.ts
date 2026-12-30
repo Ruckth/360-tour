@@ -3,12 +3,12 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import { asAdmin, createHarness } from '../testing/harness';
+import { asAdmin, createChatHarness } from '../testing/harness';
 import { acceptTestEvent } from '../testing/turn.test-support';
 import { withDurableTool } from './claims';
 import { clipText } from '../shared/clipText';
 import { patchChannelEvent } from './inboxProjection';
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(async () => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 /** Everything the chat list (AdminSessionDetail's fallback) and server routing read from the projection. */
@@ -16,7 +16,7 @@ const SUMMARY_FIELDS = ['_id', 'channel', 'eventType', 'status', 'dispatchState'
   'facebookReplyStatus', 'instagramReplyStatus', 'whatsappReplyStatus', 'accountId', 'pageId', 'instagramAccountId', 'phoneNumberId', 'createdAt', 'updatedAt', 'processedAt'];
 
 it('writes the inbox projection 5 times per AI turn, with a compact summary only', async () => {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   const { eventId, sessionId } = await acceptTestEvent(t, 'facebook', { eventKey: 'turn', recipient: 'guest', accountId: 'page-1', eventType: 'message', messageText: 'Is the villa free?'.repeat(40), eventTimestamp: Date.now() });
   let last = JSON.stringify(await t.run(async ctx => (await ctx.db.get(sessionId!))?.lastDeliveryStatus));
   let writes = 1;
@@ -48,7 +48,7 @@ it('writes the inbox projection 5 times per AI turn, with a compact summary only
 });
 
 it('skips the projection for lease, counter and tool-result patches', async () => {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   const { eventId, sessionId } = await acceptTestEvent(t, 'whatsapp', { eventKey: 'lease', recipient: '66800000000', eventType: 'message' });
   const before = await t.run(ctx => ctx.db.get(sessionId!));
   const metrics = (patch: Parameters<typeof patchChannelEvent>[2]) => t.run(async ctx => {
@@ -68,7 +68,7 @@ it('skips the projection for lease, counter and tool-result patches', async () =
 });
 
 it('reads and replaces projections written before P2-4 (the whole event)', async () => {
-  const t = createHarness(convexTest), admin = await asAdmin(t);
+  const t = await createChatHarness(convexTest), admin = await asAdmin(t);
   const { eventId, sessionId } = await acceptTestEvent(t, 'line', { eventKey: 'legacy', recipient: 'guest', accountId: 'line-account', eventType: 'message' });
   await t.run(async ctx => {
     await ctx.db.patch(eventId, { responseText: 'private draft', claimToken: 'token' });
@@ -89,7 +89,7 @@ it('clips text without splitting an emoji, on the write path and the legacy read
   expect(clipText('a'.repeat(198) + '😀b', 200)).toBe('a'.repeat(198) + '😀');
   expect(clipText('a'.repeat(199) + '😀b', 200)).toBe('a'.repeat(199));
   expect(clipText('ab\uD800c', 10)).toBe('ab�c');
-  const t = createHarness(convexTest), admin = await asAdmin(t);
+  const t = await createChatHarness(convexTest), admin = await asAdmin(t);
   const text = 'a'.repeat(199) + '😀 tail';
   const { eventId, sessionId } = await acceptTestEvent(t, 'line', { eventKey: 'emoji', recipient: 'guest', eventType: 'message', messageText: text });
   await t.run(ctx => patchChannelEvent(ctx, eventId, { status: 'failed', error: 'x'.repeat(399) + '😀 more', updatedAt: Date.now() + 1 }));

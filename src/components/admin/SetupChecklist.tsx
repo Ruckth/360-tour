@@ -29,6 +29,8 @@ type Item = {
 const CONVEX_SITE =
   process.env.NEXT_PUBLIC_CONVEX_SITE_URL || process.env.NEXT_PUBLIC_CONVEX_URL?.replace(/\.convex\.cloud$/, ".convex.site");
 
+const META_APPS = ["whatsapp", "facebook", "instagram"] as const;
+
 /** Setup items computed from existing data: Convex env and records, plus the website's channel env vars. */
 function useSetupChecklist(): { items: Item[]; loading: boolean } {
   const facts = useQuery(api.settings.settings.setupChecklist, {});
@@ -53,7 +55,9 @@ function useSetupChecklist(): { items: Item[]; loading: boolean } {
               ? `Set ${missing.join(", ")} in Convex, then paste the webhook URL into the ${sourceLabel(channel)} console.`
               : replied
                 ? undefined
-                : "Configured. Send a test message to confirm the AI replies.",
+                : facts.channelsAi[channel]
+                  ? "Configured. Send a test message to confirm the AI replies."
+                  : "Configured. Send a test message to confirm it arrives in Chats.",
       href: "/admin/settings?tab=channels",
       linkLabel: "Channel health",
       copy: CONVEX_SITE ? { label: "Webhook URL", value: `${CONVEX_SITE}${CHANNEL_WEBHOOK_PATH[channel]}` } : undefined,
@@ -152,6 +156,17 @@ function useSetupChecklist(): { items: Item[]; loading: boolean } {
       linkLabel: "Backend services",
     },
     ...channelItems,
+    // Only for an app Meta runs where the AI answers: elsewhere there is nothing for staff replies to pause.
+    ...(META_APPS.some((channel) => facts.channelsAi[channel] && facts.channelsReplied[channel])
+      ? [{
+          id: "meta-app",
+          label: "Replies from Meta’s apps pause the AI",
+          done: facts.metaAppId,
+          detail: "Set META_APP_ID in Convex. Until then the AI can answer over a reply typed in Meta’s apps.",
+          href: "/admin/settings?tab=channels" as const,
+          linkLabel: "Channels",
+        }]
+      : []),
     {
       id: "ical",
       label: "Another site’s calendar connected",

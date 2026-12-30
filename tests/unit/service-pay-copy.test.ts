@@ -121,3 +121,13 @@ it.each(["deposit", "1"] as const)("allows a subsequently issued balance on a de
   await show(createElement(ServicePayClient, { appointmentId: "a1", accessToken: "secret", paymentReturn }));
   expect(button(th.Booking.stayPayBalance.replace("{amount}", "฿800"))?.disabled).toBe(false);
 });
+
+it("355: asks the guest to get in touch instead of showing a pay button when card is not offered", async () => {
+  convex.query.mockResolvedValue({ ...appointment, cardOffered: false });
+  await show(createElement(ServicePayClient, { appointmentId: "a1", accessToken: "secret" }));
+  expect(host.querySelector('[data-testid="no-online-pay"]')?.textContent).toBe(th.Booking.noOnlinePay);
+  expect(host.querySelectorAll("button")).toHaveLength(0);
+  expect(host.querySelector("#service-range-agree")).toBeNull();
+  // What it costs and until when it is kept still shows.
+  expect(host.querySelector('[data-testid="service-pay-deposit"]')?.textContent).toBe("฿300");
+});

@@ -76,9 +76,9 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(page.getByTestId("pay-stay-dates")).toContainText("2 nights");
   await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
   await expect(page.getByTestId("pay-amount-due")).toHaveText(`Amount due now: ${shownTotal}`);
-  await expect(page.getByRole("button", { name: "Pay", exact: true })).toBeEnabled();
-  // Every guest-payment switch is off by default: card is the only way to pay, under the one Pay button.
-  await expect(page.getByTestId("pay-trust-row").getByRole("listitem")).toHaveText(["Card"]);
+  // Every guest-payment switch is off by default, card too: the guest is asked to get in touch, and nothing starts a payment.
+  await expect(page.getByTestId("no-online-pay")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pay", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Choose how to pay" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Bank transfer|Thai QR/ })).toHaveCount(0);
 

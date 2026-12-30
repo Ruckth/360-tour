@@ -849,8 +849,9 @@ export function EditBookingDialog({
             {needsApprover ? <p role="alert" className="mt-1 text-destructive">The guest is checked in, so a lower price needs someone who approves refunds. Ask a manager.</p> : null}
           </div>
 
-          {guestFacing && (guestEmail.trim() || booking.contactHidden) ? (
-            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="this change" />
+          {guestFacing ? (
+            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="this change" none={null}
+              news={{ bookingId: booking._id, message: "changed", ...(booking.contactHidden ? {} : { email: guestEmail, phone: guestPhone }) }} />
           ) : null}
 
           {customProblem ? <p className={cn("text-sm text-destructive")}>{customProblem}</p> : null}

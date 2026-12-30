@@ -15,6 +15,8 @@ type Drafts = {
   setPaymentSubmitting: Dispatch<SetStateAction<boolean>>;
   /** A step of a payment is on its way to the server: the order must stay open until it answers. */
   paymentSaving: RefObject<boolean>;
+  /** A payment part's instruction shows and waits for its answer: a stray tap outside the sheet keeps it. */
+  paymentWaiting: RefObject<boolean>;
   listeners: Map<string, Set<() => void>>;
   discountNotice: DiscountNotice | null;
   setDiscountNotice: Dispatch<SetStateAction<DiscountNotice | null>>;
@@ -34,6 +36,7 @@ function DraftRegistry({ children }: { children: ReactNode }) {
   const [discountNotice, setDiscountNotice] = useState<DiscountNotice | null>(null);
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const paymentSaving = useRef(false);
+  const paymentWaiting = useRef(false);
   const lineIds = useRef(new Map<string, Set<string>>());
   const validKey = useCallback((key: string) => {
     const [order, line, field] = key.split(":");
@@ -80,7 +83,7 @@ function DraftRegistry({ children }: { children: ReactNode }) {
     });
     return true;
   }, [askDiscard]);
-  const value = useMemo(() => ({ register, confirmDiscard, values, listeners, discountNotice, setDiscountNotice, validKey, reconcile, paymentSubmitting, setPaymentSubmitting, paymentSaving }), [register, confirmDiscard, values, listeners, discountNotice, validKey, reconcile, paymentSubmitting]);
+  const value = useMemo(() => ({ register, confirmDiscard, values, listeners, discountNotice, setDiscountNotice, validKey, reconcile, paymentSubmitting, setPaymentSubmitting, paymentSaving, paymentWaiting }), [register, confirmDiscard, values, listeners, discountNotice, validKey, reconcile, paymentSubmitting]);
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;
 }
 
@@ -150,6 +153,6 @@ export function useCheckoutDraftOrder(orderId: OrderId | null, view: OrderView |
 export function useCheckoutPaymentSubmitting() {
   const drafts = useContext(DraftContext);
   if (!drafts) throw new Error("Checkout drafts need CheckoutDraftProvider.");
-  const { paymentSubmitting, setPaymentSubmitting, paymentSaving } = drafts;
-  return { paymentSubmitting, setPaymentSubmitting, paymentSaving };
+  const { paymentSubmitting, setPaymentSubmitting, paymentSaving, paymentWaiting } = drafts;
+  return { paymentSubmitting, setPaymentSubmitting, paymentSaving, paymentWaiting };
 }

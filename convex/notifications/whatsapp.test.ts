@@ -540,12 +540,22 @@ describe('never without a yes, never a text that isn’t approved', () => {
 		['no yes', {}, 'no_yes'],
 		['no number', { whatsappUpdates: yes, guestPhone: '' }, 'no_phone'],
 		['a number that can’t be read', { whatsappUpdates: yes, guestPhone: '12' }, 'no_phone'],
-		['Thai: we have no Thai text', { whatsappUpdates: yes, guestLocale: 'th' as const }, 'no_text'],
+		['Thai: no Thai text is approved', { whatsappUpdates: yes, guestLocale: 'th' as const }, 'no_text'],
 	])('%s: the email goes as always', async (_name, guest, code) => {
 		const { book, until, sent, states } = await whatsappResort();
 		await book({ status: 'confirmed', ...guest });
 		await until(at(3, '09:00'));
 		expect([sent, await states()]).toEqual([[], [`trip sent whatsapp:${code} email:sent`]]);
+	});
+
+	it('a Thai guest with no email gets our Thai text once Meta approved it, with the flight question and no arrival card', async () => {
+		const { book, until, texts, sent } = await whatsappResort(undefined, ['th']);
+		await book({ status: 'confirmed', whatsappUpdates: yes, guestLocale: 'th', guestEmail: undefined });
+		await until(at(3, '09:00'));
+		expect(texts()).toEqual(['3 09:00 stay_trip_pickup_v1 th']);
+		expect([sent[0].values.check_in, sent[0].suffix]).toEqual(['ศุกร์ 13 พ.ย. 2569', undefined]);
+		await until(at(7, '09:00'));
+		expect(texts().slice(1)).toEqual(['7 09:00 stay_before_pickup_v1 th']);
 	});
 
 	it('approved in English only: a German guest gets their German email, not English on WhatsApp', async () => {

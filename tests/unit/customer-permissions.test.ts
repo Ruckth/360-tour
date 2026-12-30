@@ -47,6 +47,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
     'pos/customerTags:addTag', 'pos/customerTags:removeTag',
     'visits/day:bookNext', 'visits/day:bookOptions', 'visits/day:cancelNext', 'visits/day:contact', 'visits/day:createCustomer', 'visits/day:freeTimes', 'visits/day:linkCustomer', 'visits/day:moveNext', 'visits/day:updateContact',
     'visits/stay:handKey', 'visits/visit:arrive',
+    'notifications/admin:beforeCustomerVisitChange',
   ],
   // The till itself is measured against a cashier's below.
   money: [

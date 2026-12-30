@@ -32,8 +32,15 @@ export function appointmentEvent(before: State, after: State): AppointmentEvent 
 	return was && is && before.start !== after.start ? 'moved' : null;
 }
 
-/** What a guest last heard about an appointment, or how it is now: on at this start, or off. */
-export type Standing = { on: boolean; start: number };
+/** The first name a guest is told their appointment is with: those who booked it themselves are, those the desk booked are not. */
+export const namedTherapist = (appointment: Pick<Appointment, 'source' | 'staffNameSnapshot'>) =>
+	appointment.source === 'admin' ? '' : appointment.staffNameSnapshot.trim().split(/\s+/)[0];
+
+/** A ride from or to the airport: the app's own service (shared/intakeCatalog), or one made by hand with "airport" in its name. */
+export const isRideService = (slug: string | undefined, name: string | undefined) => slug === 'airport-transfer' || /airport/i.test(name ?? '');
+
+/** What a guest last heard about an appointment, or how it is now: on at this start, or off. `with`: the therapist they were told, if any. */
+export type Standing = { on: boolean; start: number; with?: string };
 
 /**
  * The one rule for "booked", "moved" and "cancelled": what this guest last heard, against how it is now. Null when
@@ -43,7 +50,8 @@ export type Standing = { on: boolean; start: number };
 export function newsFor(heard: Standing | null, now: Standing): { message: AppointmentEvent; start: number } | null {
 	if (!now.on) return heard?.on ? { message: 'dropped', start: heard.start } : null;
 	if (!heard?.on) return { message: 'booked', start: now.start };
-	return heard.start === now.start ? null : { message: 'moved', start: now.start };
+	// Told who it is with: somebody else is news too.
+	return heard.start !== now.start || heard.with && now.with && heard.with !== now.with ? { message: 'moved', start: now.start } : null;
 }
 
 /** Why there is nothing to tell a guest of an appointment in this state, still to come or cancelled; null when there may be. */
@@ -86,9 +94,9 @@ export function guestMarks(guest: Guest): string[] {
 	return [...(guest.attendeeId ? [CUSTOMER + guest.attendeeId] : []), ...(called ? [`phone:${called}`] : []), ...(written ? [`email:${written}`] : [])];
 }
 
-/** Whether a change may be news to the guest: on or off, its start, or who it is for. Not staff, notes, or money as long as it stays booked. */
-export const concernsGuest = (before: State & Guest, after: State & Guest) =>
-	appointmentEvent(before, after) !== null || before.start !== after.start || (isBooked(before) && after.status === 'booked' && !isBooked(after)) || guestMarks(before).join() !== guestMarks(after).join();
+/** Whether a change may be news to the guest: on or off, its start, who it is for, or a therapist they were told. Not notes, or money as long as it stays booked. */
+export const concernsGuest = (before: State & Guest & Parameters<typeof namedTherapist>[0], after: State & Guest & Parameters<typeof namedTherapist>[0]) =>
+	appointmentEvent(before, after) !== null || before.start !== after.start || namedTherapist(before) !== namedTherapist(after) || (isBooked(before) && after.status === 'booked' && !isBooked(after)) || guestMarks(before).join() !== guestMarks(after).join();
 
 /**
  * The two customers that would have to be one for these to be the same person; null when none stand in the way. The

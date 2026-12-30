@@ -1,10 +1,14 @@
 import { staffDateTime } from "@/shared/format/dates";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { RotateCw } from "lucide-react";
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { errorText } from "@/shared/format/errors";
+import { useStaffAccess } from "./staff-access";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "./StatusBadge";
 import { sourceLabel } from "./labels";
@@ -18,6 +22,7 @@ export function ChannelsPanel() {
   const [now] = useState(() => Date.now());
   const server = useQuery(api.settings.settings.serverConfig, {});
   const config = useChannelConfig();
+  const channelAi = useQuery(api.settings.settings.channelAi, {});
 
   return (
     <Panel title="Channels" description="Messages coming in from LINE, WhatsApp, Messenger and Instagram." grouped>
@@ -71,6 +76,7 @@ export function ChannelsPanel() {
                         warning={channel.failed7d > 0}
                       />
                     </dl>
+                    {channelAi ? <WhoAnswers channel={channel.channel} ai={channelAi[channel.channel]} appReplies={server?.META_APP_ID} /> : null}
                     {channel.latestError ? (
                       <ChannelErrorBox at={channel.latestError.at} message={channel.latestError.message} />
                     ) : channel.failed24h > 0 || channel.failed7d > 0 ? (
@@ -102,6 +108,42 @@ export function ChannelsPanel() {
   );
 }
 
+/** Who answers a guest who writes on this app. Until the owner chooses: the AI where it has answered before, else staff. */
+function WhoAnswers({ channel, ai, appReplies }: { channel: "line" | "whatsapp" | "facebook" | "instagram"; ai: boolean; appReplies?: boolean }) {
+  const setChannelAi = useMutation(api.settings.settings.setChannelAi);
+  const owner = useStaffAccess().capabilities.manageTeam;
+  const [state, setState] = useState<{ saving: boolean; error?: string }>({ saving: false });
+  const save = async (next: boolean) => {
+    setState({ saving: true });
+    try {
+      await setChannelAi({ channel, ai: next });
+      setState({ saving: false });
+    } catch (error) {
+      setState({ saving: false, error: errorText(error, "Not saved. Try again.") });
+    }
+  };
+  // Behind the ⓘ: what this choice means for the people who have to answer.
+  const notes = [
+    owner ? null : "Only an owner can change this.",
+    ai ? null : "Messages wait in Chats; nobody is alerted until notifications are started.",
+    channel === "line" ? `Answer LINE guests from Chats: a reply typed in the LINE app ${ai ? "doesn't pause the AI and " : ""}isn't saved here.` : null,
+    channel !== "line" && ai && appReplies === false ? "Replies typed in Meta's apps don't pause the AI until META_APP_ID is set." : null,
+  ].filter((note) => note !== null);
+  return (
+    <div className="mt-2 flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-1">
+        <ToggleGroup variant="segmented" tone="subtle" className="min-w-0 flex-1 sm:w-72 sm:flex-none" aria-label={`Who answers on ${sourceLabel(channel)}`}
+          value={ai ? "ai" : "staff"} disabled={!owner || state.saving} onValueChange={(value) => void save(value === "ai")}>
+          <ToggleGroupItem value="ai" className="min-h-11">AI answers</ToggleGroupItem>
+          <ToggleGroupItem value="staff" className="min-h-11">Staff only</ToggleGroupItem>
+        </ToggleGroup>
+        {notes.length ? <InfoTip label={`About who answers on ${sourceLabel(channel)}`}>{notes.join(" ")}</InfoTip> : null}
+      </div>
+      {state.error ? <p role="alert" className="break-words text-xs text-destructive">{state.error}</p> : null}
+    </div>
+  );
+}
+
 function Stat({ label, value, alert, warning }: { label: string; value: string; alert?: boolean; warning?: boolean }) {
   return (
     <div className="min-w-0">
@@ -118,6 +160,7 @@ function channelSetupLabel(name: string) {
     EMAIL_FROM: "Sender address", OWNER_NOTIFICATION_EMAIL: "Staff notification address",
     STRIPE_SECRET_KEY: "Stripe payments", STRIPE_WEBHOOK_SECRET: "Stripe payment notifications",
     CONVEX_SERVER_SECRET: "Website connection", LINE_CHANNEL_SECRET: "LINE message verification",
+    META_APP_ID: "Meta app replies pause the AI (META_APP_ID)",
   };
   if (services[name]) return services[name];
   if (name.includes("SECRET")) return "Message verification";

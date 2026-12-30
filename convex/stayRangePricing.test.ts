@@ -7,6 +7,9 @@ import { asTestOwner } from './testing/staff.test-support';
 import { takePayment } from './testing/takePayment.test-support';
 import { reportsOn } from './testing/reports.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const range = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: 'Pool access changes the nightly rate.' };
 const dates = { checkIn: '2026-12-12', checkOut: '2026-12-15' };

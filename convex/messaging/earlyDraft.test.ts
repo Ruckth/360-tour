@@ -3,7 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import { createHarness } from '../testing/harness';
+import { createHarness, createChatHarness } from '../testing/harness';
 import type { InboundEvent } from './channels/adapter';
 import { takeDraftBudget } from './chatAdmission';
 
@@ -20,7 +20,7 @@ let replies: AiReply[];
 let asked: Array<{ at: number; lastLine: string }>;
 let sends: Array<{ at: number; text: string }>;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
   vi.stubEnv('QUIET_MS', String(QUIET));
@@ -47,7 +47,7 @@ beforeEach(() => {
   }));
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  t = createHarness(convexTest);
+  t = await createChatHarness(convexTest);
 });
 afterEach(() => {
   vi.clearAllTimers();

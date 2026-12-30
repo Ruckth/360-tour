@@ -8,6 +8,7 @@ import { acceptTestEvent } from './testing/turn.test-support';
 import { inboxProjection } from './messaging/inboxProjection';
 import { insertFixture } from './testing/completeFixture.test-support';
 import schema from './schema';
+import { aiAnswersChatApps } from './testing/harness';
 const modules = import.meta.glob('./**/*.ts');
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -36,6 +37,7 @@ it('releases only booking-owned availability rows, with bounded reads and atomic
 
 it('keeps inbox snapshots exact through durable retries, failure, profile changes, staff reply and newer ingress', async () => {
   const t = convexTest(schema, modules), admin = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
+  await aiAnswersChatApps(t);
   const accepted = await acceptTestEvent(t, 'line', { eventKey: 'one', recipient: 'phase4-guest', eventType: 'message', messageText: 'Hello' });
   const sessionId = accepted.sessionId!;
   const check = () => t.run(async ctx => {

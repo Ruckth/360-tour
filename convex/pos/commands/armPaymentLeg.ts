@@ -11,6 +11,7 @@ import {
 } from '../private/paymentAttempt';
 import { reserveAttemptStays } from '../private/deskStays';
 import { combinePaymentMethods, paymentEvidence } from '../private/paymentRecovery';
+import { assertBenefitsFree } from '../private/benefitClaims';
 import { freezeAttemptCatalogue, preflightAttempt } from '../private/attemptPreflight';
 import { reviewedStock, stockCheck } from '../private/paymentCommerce';
 
@@ -54,6 +55,7 @@ export const armPaymentLeg = staffMutation({
       const stockHoldUntil = now + CHECKOUT_STOCK_HOLD_MS;
       const settings = await checkoutPaymentSettings(ctx);
       const { sale, frozen, cart } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil, kept.length > 0);
+      if (!kept.length) await assertBenefitsFree(ctx, order._id, sale, now);
       // Once money was taken the sale goes on whatever the stock says; settlement records any oversell.
       const { confirmed, reviewed } = stockCheck(sale, args.stockReview, ctx.staff.email, now);
       if (!confirmed && !kept.length) {

@@ -13,6 +13,20 @@ import type { FunctionArgs } from 'convex/server';
 export function createHarness(test: typeof convexTest) {
 	return test(schema, import.meta.glob('../**/*.ts'));
 }
+/** Switches the AI on for every chat app, as an owner does in Settings. Without it they are staff only. */
+export async function aiAnswersChatApps(t: ReturnType<typeof createHarness>) {
+	await t.run(async (ctx) => {
+		const channelAi = { line: true, whatsapp: true, facebook: true, instagram: true };
+		const row = await ctx.db.query('siteSettings').withIndex('by_key', (q) => q.eq('key', 'default')).unique();
+		if (row) await ctx.db.patch(row._id, { channelAi });
+		else await ctx.db.insert('siteSettings', { key: 'default', channelAi, updatedAt: Date.now(), updatedByEmail: adminIdentity.email });
+	});
+	return t;
+}
+/** A harness whose chat apps are answered by the AI. */
+export function createChatHarness(test: typeof convexTest) {
+	return aiAnswersChatApps(createHarness(test));
+}
 export const adminIdentity = { email: 'admin@example.com', emailVerified: true, tokenIdentifier: 'https://test.clerk.dev|admin' };
 export function asAdmin(t: ReturnType<typeof createHarness>) {
 	return asTestOwner(t, adminIdentity);

@@ -9,10 +9,10 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { staffAccessFor } from "./admin-shell-convex";
 
-const mocks = vi.hoisted(() => ({ cancel: vi.fn(), finance: undefined as unknown, returning: vi.fn() }));
+const mocks = vi.hoisted(() => ({ cancel: vi.fn(), finance: undefined as unknown, heard: undefined as unknown, returning: vi.fn() }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.cancel,
-  useQuery: (ref: FunctionReference<"query">) => getFunctionName(ref) === "services/admin:getAppointmentFinancials" ? mocks.finance : undefined,
+  useQuery: (ref: FunctionReference<"query">) => getFunctionName(ref) === "services/admin:getAppointmentFinancials" ? mocks.finance : getFunctionName(ref) === "notifications/admin:beforeVisitChange" ? mocks.heard : undefined,
 }));
 vi.mock("@/components/admin/lazy-return-items", () => ({ LazyReturnItems: (props: object) => { mocks.returning(props); return createElement("p", null, "Return items open"); } }));
 
@@ -105,4 +105,17 @@ it("offers nothing to give back when nothing was paid", async () => {
   mocks.finance = finance();
   await show();
   expect(text()).toContain("Nothing was paid."); expect(button("Record a refund")).toBeUndefined();
+});
+
+it("says who is told, and lets staff tell nobody when the booking was a mistake", async () => {
+  mocks.finance = finance();
+  mocks.heard = { apps: ["whatsapp"], soon: true, held: false, nothing: null, confirmation: false, canSkip: true };
+  await show();
+  expect(text()).toContain("The guest gets “Appointment cancelled” on WhatsApp, in about 5 minutes.");
+  const skip = [...document.querySelectorAll("label")].find((label) => label.textContent === "Don’t tell the guest (made by mistake)")!.querySelector("input")!;
+  await act(async () => skip.click());
+  expect(text()).toContain("Nothing is sent to the guest.");
+  await click("Cancel appointment");
+  expect(mocks.cancel).toHaveBeenCalledWith({ appointmentId: "a1", expectedRevision: 4, reason: undefined, tellGuest: false });
+  mocks.heard = undefined;
 });

@@ -143,6 +143,12 @@ export function PayClient({
         setError(String(err.data.message));
         return;
       }
+      // Card was switched off after this page opened: the ways to pay say what is left.
+      if (err instanceof ConvexError && err.data?.code === "card_unavailable") {
+        setError(payT("error"));
+        rereadStay();
+        return;
+      }
       // The response can be lost after checkout starts. Read the booking before offering Pay again.
       setNeedsStatusCheck(true);
       setError(t("paymentCouldNotConfirm"));
@@ -285,8 +291,8 @@ export function PayClient({
             >
               {checking ? t("verifying") : t("checkAgain")}
             </Button>
-          ) : booking && !payable ? null : payable && !booking.rangeOffer ? (
-            // Ranged stays keep the single Pay button: transfer and Thai QR refuse them. If the ways to
+          ) : booking && !payable ? null : payable && booking.amountDue > 0 ? (
+            // Ranged stays are only ever offered card: transfer and Thai QR refuse them. If the ways to
             // pay cannot load, the page falls back to that button, as before they existed, unless the
             // server has said a sent transfer is being checked: then it says so, with no card button.
             // A reload retries the ways to pay with a fresh subscription; re-reading the stay can't.

@@ -40,6 +40,13 @@ type Sale = { id: number; orderId: OrderId | null; payer: PayerArgs; loading: bo
 /** What decides the sale identity: `own` is an order this sale's own write just created. */
 type Identity = { id: number; orderId: OrderId | null; payerKey: string | null; own: OrderId | null };
 
+/** The server's code for a refusal, when it sent one: what an alert is about, whatever its words. */
+function errorCode(err: unknown): string | undefined {
+  const data = err && typeof err === "object" && "data" in err ? (err as { data?: unknown }).data : undefined;
+  const code = data && typeof data === "object" && "code" in data ? (data as { code?: unknown }).code : undefined;
+  return typeof code === "string" ? code : undefined;
+}
+
 /**
  * Order writes, one after another, so a second tap before the order exists joins the same order.
  *
@@ -54,7 +61,7 @@ type Identity = { id: number; orderId: OrderId | null; payerKey: string | null; 
 export function useOrderWrites(
   orderId: OrderId | null,
   onOrderChange: (orderId: OrderId | null) => void,
-  onError: (message: string) => void,
+  onError: (message: string, code?: string) => void,
   onEarlierError?: (message: string) => void,
   payer: SalePayer = NO_PAYER,
   copy?: CommerceCopy,
@@ -134,7 +141,7 @@ export function useOrderWrites(
         } catch (err) {
           const refusal = copy && commerceRefusal(err);
           const message = refusal ? refusalText(refusal, copy) : errorText(err, "That didn't save. Try again.");
-          if (sale.current === mine || (mine.orderId !== null && sale.current.orderId === mine.orderId)) onError(message);
+          if (sale.current === mine || (mine.orderId !== null && sale.current.orderId === mine.orderId)) onError(message, errorCode(err));
           else {
             // A failed write on a sale that never got an order can't be recalled; never pin it onto the next new sale.
             if (mine.orderId !== null) earlierFailure.current = { orderId: mine.orderId, message };

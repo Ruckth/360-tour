@@ -64,7 +64,7 @@ export const finalizeStayRange = adminMutation({
     }
     if (!booking.guestEmailsOff) {
       if (settled) await queueBookingEmails(ctx, updated);
-      else if (!await notifyStay(ctx, booking._id, 'changed') && booking.guestEmail) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
+      else if (!await notifyStay(ctx, booking._id, 'changed', { before: booking }) && booking.guestEmail) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
     }
   },
 });

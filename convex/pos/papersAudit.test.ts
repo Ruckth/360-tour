@@ -305,15 +305,15 @@ describe('13. a retry key is for one person, action, subject and content', () =>
     const s = await setup(), first = await s.pay(await s.bill([['Oil', 5000]])), second = await s.pay(await s.bill([['Tea', 5000]]));
     const made = await s.taxInvoice(first, { operationKey: 'one' });
     expect(await s.taxInvoice(first, { operationKey: 'one' })).toEqual(made);
-    await expect(s.taxInvoice(second, { operationKey: 'one' })).rejects.toThrow('already used');
-    await expect(s.taxInvoice(first, { operationKey: 'one', buyer: { person: { name: 'Other', address: 'x' } } })).rejects.toThrow('already used');
-    await expect(s.owner.mutation(papers.printed, { paper: { snapshotId: first }, copy: 'copy', operationKey: 'one' })).rejects.toThrow('already used');
+    await expect(s.taxInvoice(second, { operationKey: 'one' })).rejects.toThrow('This was not saved');
+    await expect(s.taxInvoice(first, { operationKey: 'one', buyer: { person: { name: 'Other', address: 'x' } } })).rejects.toThrow('This was not saved');
+    await expect(s.owner.mutation(papers.printed, { paper: { snapshotId: first }, copy: 'copy', operationKey: 'one' })).rejects.toThrow('This was not saved');
   });
   it('one key gives one link, and every link and address is on record', async () => {
     const s = await setup(), snapshotId = await s.pay(await s.bill([['Oil', 5000]])), paper = { snapshotId };
     const send = (to: string, operationKey = 'send') => s.owner.mutation(papers.sendLink, { paper, channel: 'email', to, operationKey });
     const lost = await send('a@example.com'), again = await send('a@example.com');
-    await expect(send('b@example.com')).rejects.toThrow('already used');
+    await expect(send('b@example.com')).rejects.toThrow('This was not saved');
     await send('b@example.com', 'send-2');
     expect(await s.t.run(async ctx => (await ctx.db.query('receiptLinks').collect()).length)).toBe(2);
     expect((await s.get(paper)).events.map(event => event.to).sort()).toEqual(['a@example.com', 'b@example.com']);

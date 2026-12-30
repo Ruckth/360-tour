@@ -229,6 +229,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (args === "skip") return undefined;
   const name = getFunctionName(query);
   if (name === "bookings/bookings:getBookingTerms") return { version: "fixture-terms", cancellationPolicy: "Free cancellation." };
+  // Guest messages are off in fixtures, so a change dialog has nobody to name, as today.
+  if (name.startsWith("notifications/admin:before")) return null;
   // WIRE-1c: the guest switches stay off in fixtures (the footer's My trip and Google review links, My trip's Find offer).
   if (name === "bookings/tripRecovery:status") return { available: false };
   if (name === "settings/googleReviews:publicLinks") return null;

@@ -79,6 +79,8 @@ export const publicAppointmentPayResult = v.union(
     ),
     paymentStatus: v.union(v.literal('unpaid'), v.literal('paid'), v.literal('refunded')),
     payState: appointmentPayStateValidator,
+    /** Card is the only way to pay an appointment online; without it the guest contacts the resort. */
+    cardOffered: v.boolean(),
     revision: v.number(),
     offer: v.optional(serviceRangeOfferValidator),
     offerChanged: v.boolean(),

@@ -209,7 +209,7 @@ describe('Get updates on LINE', () => {
 		const mine = await stay();
 		await confirm(mine.id);
 		const waiting = await code(mine.page);
-		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test', replace: false }));
+		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test' }));
 		vi.advanceTimersByTime(1000);
 		await world.edit(mine.id, { checkIn: day(10), checkOut: day(13), guestEmail: 'ben@example.com', guestPhone: '+66810000009' });
 		await says('Ua', waiting);
@@ -233,7 +233,7 @@ describe('booking messages on LINE', () => {
 		const mine = await stay({ amountPaid: 500_000 });
 		await link(mine.page, 'Ua');
 		await confirm(mine.id);
-		expect(pushes[0].text.split('\n').slice(2, 5)).toEqual(['Paid so far: ฿5,000', 'Balance due: ฿25,000', expect.stringMatching(/^https:\/\/resort\.example\/booking\/pay\?.+openExternalBrowser=1$/)]);
+		expect(pushes[0].text.split('\n').slice(7, 10)).toEqual(['Paid: ฿5,000', 'Left to pay: ฿25,000', expect.stringMatching(/^https:\/\/resort\.example\/booking\/pay\?.+openExternalBrowser=1$/)]);
 	});
 
 	it('sends a short message in the guest’s language with the My trip link, once; what LINE accepted is sent, with no email', async () => {
@@ -243,8 +243,9 @@ describe('booking messages on LINE', () => {
 		await confirm(mine.id);
 		expect(pushes).toHaveLength(1);
 		expect(pushes[0].to).toBe('Ua');
-		expect(pushes[0].text.split('\n')).toEqual([expect.stringContaining('Villa Sample'), expect.stringMatching(/^Villa Sample · .+ – .+/), expect.stringMatching(/^https:\/\/resort\.example\/de\/trip\/.+openExternalBrowser=1$/)]);
-		expect(pushes[0].text).not.toMatch(/Emma|\+66|guest@/);
+		expect(pushes[0].text.split('\n')).toEqual([expect.stringContaining('Villa Sample'), expect.stringMatching(/^Villa Sample · .+ – .+/),
+			expect.stringMatching(/^Buchungsnummer: CONF-/), 'Check-in ist am Fr., 13. Nov. 2026 ab 14:00 Uhr.', 'Check-out ist am Mo., 16. Nov. 2026 bis 11:00 Uhr.', 'Adresse: 1 Sample Road', 'Kontakt: +66 81 000 0000 · stay@example.com', 'Noch zu zahlen: ฿30,000', expect.stringMatching(/^https:\/\/resort\.example\/de\/trip\/.+openExternalBrowser=1$/)]);
+		expect(pushes[0].text).not.toMatch(/Emma|\+668|guest@/); // none of the guest's own; the resort's number is written with spaces
 		expect(mails()).toHaveLength(0);
 		await later(world);
 		expect([pushes.length, mails().length]).toEqual([1, 0]);
@@ -602,7 +603,7 @@ describe('two profiles of one guest are merged', () => {
 		const [mineFirst, kept, another, anotherKept] = [await customer('Emma'), await customer('Emma Sample'), await customer('Ben'), await customer('Ben Sample')];
 		const mine = kind === 'code link' ? await stay({ customerId: mineFirst }) : await chatStay('Ua', { customerId: mineFirst });
 		if (kind === 'code link') await link(mine.page, 'Ua');
-		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test', replace: false }));
+		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test' }));
 		let now = mineFirst;
 		const merge = async (sourceId: Id<'customers'>, destinationId: Id<'customers'>) => {
 			const revision = async (id: Id<'customers'>) => (await t.run((ctx) => ctx.db.get(id)))!.revision ?? 0;

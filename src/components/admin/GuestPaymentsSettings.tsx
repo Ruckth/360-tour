@@ -31,12 +31,24 @@ const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
   on: "Guests in Thailand can pay stays by Thai QR on Stripe's page. Stays confirm by themselves.",
 };
 
+const CARD: Record<Settings["readiness"]["card"], string> = {
+  needs_stripe: "Stripe is not set up on this server, so card cannot be offered.",
+  off: "Guests are not offered card.",
+  trial: "Card is in test. Only stays booked with your email see it until you confirm the test below.",
+  on: "Guests can pay by card on Stripe's page. Stays confirm by themselves.",
+};
+
+const TEST_MODE: Record<NonNullable<Settings["readiness"]["testMode"]>, string> = {
+  refused: "Test mode. Stripe is connected with a test key, so guests on the live site cannot pay by card or Thai QR. Connect the live Stripe account to offer them.",
+  works_here: "Test mode. Stripe is connected with a test key: payments here move no real money.",
+};
+
 /** What the owner can change here. The bank account is one thing: its four lines are only ever saved together. */
 function fieldsOf(settings: Settings) {
   const account = settings.transferAccount;
   return {
     bankName: account?.bankName ?? "", accountName: account?.accountName ?? "", accountNumber: account?.accountNumber ?? "", promptPayId: account?.promptPayId ?? "",
-    hours: String(settings.transferCheckHours), transfer: settings.stayGuestTransfer, remember: settings.rememberGuestDetails, promptPay: settings.stripeHostedPromptPay,
+    hours: String(settings.transferCheckHours), transfer: settings.stayGuestTransfer, remember: settings.rememberGuestDetails, promptPay: settings.stripeHostedPromptPay, card: settings.stripeHostedCard,
   };
 }
 type Fields = ReturnType<typeof fieldsOf>;
@@ -63,7 +75,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
   // Only what was changed here, over what is saved now; `begun`: what was saved when that change began.
   const [draft, setDraft] = useState<Partial<Fields>>({});
   const [begun, setBegun] = useState<Partial<Fields>>({});
-  const { bankName, accountName, accountNumber, promptPayId, hours, transfer, remember, promptPay } = { ...saved, ...draft };
+  const { bankName, accountName, accountNumber, promptPayId, hours, transfer, remember, promptPay, card } = { ...saved, ...draft };
   const changed = (key: keyof Fields) => key in draft && draft[key] !== saved[key];
   // Saved by someone else while it was being changed here: nobody's value is saved over unseen.
   const clash = (Object.keys(draft) as (keyof Fields)[]).filter((key) => changed(key) && begun[key] !== saved[key]);
@@ -82,6 +94,8 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
     setDraft(Object.fromEntries(Object.entries(draft).filter(([key]) => !dropped.has(key))));
   }
   const [confirmProof, setConfirmProof] = useState(false);
+  const [confirmCard, setConfirmCard] = useState(false);
+  const cardProof = settings.readiness.cardProof;
   const proof = settings.readiness.promptPayProof;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -100,10 +114,13 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         ...(ACCOUNT.some(changed) ? { transferAccount: hasAccount ? { bankName, accountName, accountNumber, ...(promptPayId.trim() ? { promptPayId } : {}) } : null } : {}),
         ...(changed("hours") ? { transferCheckHours: Number(hours) } : {}),
         ...(changed("promptPay") ? { stripeHostedPromptPay: promptPay } : {}),
+        ...(changed("card") ? { stripeHostedCard: card } : {}),
+        ...(confirmCard ? { confirmCardProof: true as const } : {}),
         ...(confirmProof ? { confirmPromptPayProof: true as const } : {}),
       });
       setDraft({});
       setConfirmProof(false);
+      setConfirmCard(false);
       setMessage("Saved.");
     } catch (error) {
       setMessage(errorText(error, "Could not save payment settings."));
@@ -114,9 +131,39 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
 
   return (
     <form onSubmit={save} className="max-w-2xl space-y-6">
+      {settings.readiness.testMode && (
+        <Alert variant="warning" data-testid="stripe-test-mode"><AlertDescription>{TEST_MODE[settings.readiness.testMode]}</AlertDescription></Alert>
+      )}
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Card through Stripe</h2>
+        {settings.readiness.testMode !== "refused" && <Alert><AlertDescription>{CARD[settings.readiness.card]}</AlertDescription></Alert>}
+        <label className="flex min-h-11 items-center justify-between gap-4">
+          <span className="text-sm font-medium">Offer card to guests</span>
+          <Switch checked={card} onCheckedChange={card => edit({ card })} disabled={settings.readiness.card === "needs_stripe" && !card} aria-label="Offer card to guests" />
+        </label>
+        <p className="text-sm text-muted-foreground">For stays and services with a deposit. The card terminal at the desk is not affected.</p>
+        {settings.readiness.card === "trial" && (
+          <p className="text-sm" data-testid="card-trial">
+            To test it, book a stay on the website with {settings.stripeCardTrialEmail ?? "your staff email"} and pay it by card. Check the stay shows paid, then refund the whole payment in Stripe.
+            When the refund arrives, confirm it here.
+          </p>
+        )}
+        {cardProof && (
+          <p className="break-words text-sm text-muted-foreground" data-testid="card-proof">Test payment {cardProof.paymentIntentId} of {baht(cardProof.amountMinor)}, refunded in full.</p>
+        )}
+        {settings.readiness.card === "trial" && cardProof && !cardProof.confirmedAt && (
+          <label className="flex min-h-11 items-start gap-3 text-sm">
+            <input type="checkbox" className="mt-1" checked={confirmCard} onChange={e => setConfirmCard(e.target.checked)} />
+            <span>I paid {cardProof.paymentIntentId} by card, the stay confirmed by itself and the refund came back. Offer card to all guests.</span>
+          </label>
+        )}
+        {settings.readiness.card !== "needs_stripe" && (
+          <p className="text-xs text-muted-foreground">A new Stripe secret key, even on the same account, needs a new test payment before guests see card again.</p>
+        )}
+      </section>
       <section className="space-y-3">
         <h2 className="text-base font-semibold">Bank transfer for stays</h2>
-        <Alert><AlertDescription>{READINESS[settings.readiness.transfer]}{settings.readiness.card ? " Card checkout stays on." : " Card checkout is not configured on this server."}</AlertDescription></Alert>
+        <Alert><AlertDescription>{READINESS[settings.readiness.transfer]}</AlertDescription></Alert>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor="gp-bank">Bank</Label>
             <Input id="gp-bank" value={bankName} onChange={e => edit({ bankName: e.target.value })} maxLength={80} /></div>
@@ -142,7 +189,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
       </section>
       <section className="space-y-3">
         <h2 className="text-base font-semibold">Thai QR (PromptPay) through Stripe</h2>
-        <Alert><AlertDescription>{PROMPTPAY[settings.readiness.promptpay]}</AlertDescription></Alert>
+        {settings.readiness.testMode !== "refused" && <Alert><AlertDescription>{PROMPTPAY[settings.readiness.promptpay]}</AlertDescription></Alert>}
         <p className="text-sm text-muted-foreground">
           Needs a Stripe account registered in Thailand with PromptPay turned on. Guests pay ฿10 to ฿999,999.99 from a Thai banking app.
           Refunds wait until Stripe emails the guest for the bank account they paid from.

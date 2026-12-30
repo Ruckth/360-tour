@@ -3,7 +3,7 @@ import { runTurnHandler } from '../concierge/runTurn';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { createHarness } from '../testing/harness';
+import { createHarness, aiAnswersChatApps } from '../testing/harness';
 import { LEASE_MS } from './pipeline';
 
 const siteUrl = 'https://resort.example';
@@ -26,6 +26,7 @@ async function claim(t: Harness, eventKey: string, messageText: string) {
 async function setup() {
   const t = createHarness(convexTest);
   await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  await aiAnswersChatApps(t);
   const property = (await t.run(ctx => ctx.db.query('properties').take(10))).find(row => row.status === 'active')!;
   const turn = await claim(t, 'prepare', 'Book a villa for Test Guest');
   const bookingArgs = { sessionId: turn.event.sessionId!, propertySlug: property.slug, checkIn: '2027-02-01', checkOut: '2027-02-03', guests: 2, guestName: 'Test Guest' };

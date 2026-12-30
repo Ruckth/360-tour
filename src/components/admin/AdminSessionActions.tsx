@@ -73,7 +73,7 @@ export function AdminSessionActions({
   const taskTrigger = useRef<HTMLButtonElement | null>(null);
   const status = session.adminStatus ?? "open";
   const sessionId = session._id;
-  const staffOnly = session.channel === "email" || session.channel === "sms";
+  const staffOnly = session.channel === "email" || session.channel === "sms" || Boolean(session.aiOff);
 
   async function run(action: () => Promise<unknown>) {
     if (busy.current) return;

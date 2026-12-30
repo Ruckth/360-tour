@@ -5,6 +5,9 @@ import { api, internal } from './_generated/api';
 import { createHarness } from './testing/harness';
 import { percentageOf, roundRatio, bahtToSatang } from './shared/money';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('seeds the demo-resort scenario from empty', async () => {

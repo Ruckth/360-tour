@@ -19,8 +19,8 @@ const replyTo = (settings: EffectiveSettings) => (flags.emailChannelInbound() ? 
 export async function writeEmail(ctx: QueryCtx, to: string, content: Content, settings?: EffectiveSettings): Promise<NonNullable<Doc<'guestEmailDeliveries'>['envelope']> | null> {
 	const from = readEnv('EMAIL_FROM');
 	if (!from || !readEnv('RESEND_API_KEY')) return null;
-	const site = settings ?? await getEffectiveSettings(ctx), { locale, subject, title, blocks } = content;
-	return { from: fromHeader(from, site), to, ...renderEmail({ lang: locale, subject, title, blocks, settings: site }), replyTo: replyTo(site) };
+	const site = settings ?? await getEffectiveSettings(ctx), { locale, subject, title, blocks, preview } = content;
+	return { from: fromHeader(from, site), to, ...renderEmail({ lang: locale, subject, title, blocks, preview, settings: site }), replyTo: replyTo(site) };
 }
 
 /** Email goes through the outbox (`guestEmailDeliveries`): its own key, retries and sweep keep one try from being sent twice. */

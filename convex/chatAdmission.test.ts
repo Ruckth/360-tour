@@ -3,19 +3,19 @@ import { commitTestAssistant } from './testing/messages.test-support';
 import { convexTest } from 'convex-test';
 import { expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { api, internal } from './_generated/api';
-import { createHarness, guestSession } from './testing/harness';
+import { guestSession, createChatHarness } from './testing/harness';
 import { chatLimiter } from './messaging/chatAdmission';
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 it('rejects oversized submissions before charging or refreshing metadata', async () => {
-  const t = createHarness(convexTest), guest = await guestSession(t, { marketing: { slug: 'original' } });
+  const t = await createChatHarness(convexTest), guest = await guestSession(t, { marketing: { slug: 'original' } });
   const before = await t.run(ctx => ctx.db.get(guest.sessionId));
   await expect(t.mutation(api.messaging.chat.sendMessage, { ...guest, clientMessageId: crypto.randomUUID(), content: 'x'.repeat(2001), marketing: {} })).rejects.toThrow('2000');
   expect(await t.run(ctx => ctx.db.get(guest.sessionId))).toEqual(before);
   expect(await t.run(ctx => chatLimiter.check(ctx, 'session', { key: guest.sessionId }))).toMatchObject({ ok: true });
 });
 it('charges one turn while accepting guest messages during staff takeover', async () => {
-  const t = createHarness(convexTest), guest = await guestSession(t, { marketing: { slug: 'old' } });
+  const t = await createChatHarness(convexTest), guest = await guestSession(t, { marketing: { slug: 'old' } });
   await t.run(ctx => ctx.db.patch(guest.sessionId, { aiPaused: true }));
   const result = await t.mutation(api.messaging.chat.sendMessage, { ...guest, clientMessageId: crypto.randomUUID(), content: 'Hello', marketing: {}, actionHint: 'booking' });
   expect(await t.query(api.messaging.chat.getMessages, guest)).toMatchObject([{ role: 'user', content: 'Hello' }]);
@@ -24,7 +24,7 @@ it('charges one turn while accepting guest messages during staff takeover', asyn
   expect(await commitTestAssistant(t, { sessionId: guest.sessionId, content: 'Stale' })).toEqual({ stored: false, messageId: null });
 });
 it.each([['global', 500], ['session', 20]] as const)('retains the %s hourly budget and rolls back rejected admission', async (budget, limit) => {
-  const t = createHarness(convexTest), guest = await guestSession(t, { marketing: { slug: 'old' } });
+  const t = await createChatHarness(convexTest), guest = await guestSession(t, { marketing: { slug: 'old' } });
   // Fill every shard rather than depending on the random shard sampled by a request.
   let consumed = 0;
   for (let attempt = 0; consumed < limit && attempt < 100; attempt++) {
@@ -39,7 +39,7 @@ it.each([['global', 500], ['session', 20]] as const)('retains the %s hourly budg
   expect(await t.run(ctx => ctx.db.query('channelEvents').take(10))).toEqual([]);
 });
 it.each(['web', 'line'] as const)('isolates an exhausted %s global budget from the other channel', async kind => {
-  const t = createHarness(convexTest), guest = await guestSession(t);
+  const t = await createChatHarness(convexTest), guest = await guestSession(t);
   await t.mutation(internal.messaging.ingress.accept, { channel: 'line', events: [{ eventKey: 'isolated', recipient: 'guest', eventType: 'message', messageText: 'Hello', eventTimestamp: Date.now() }] });
   const event = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
   await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'claim' });
@@ -67,7 +67,7 @@ it.each(['web', 'line'] as const)('isolates an exhausted %s global budget from t
   }
 });
 it('evaluation writers require an eval session and avoid production admission and alerts', async () => {
-  const t = createHarness(convexTest), ordinary = await guestSession(t);
+  const t = await createChatHarness(convexTest), ordinary = await guestSession(t);
   await expect(t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId: ordinary.sessionId, role: 'assistant', content: 'No' })).rejects.toThrow('eval session');
   const sessionId = await t.mutation(internal.maintenance.chatEval.createSession, { channel: 'web' });
   await t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId, role: 'user', content: 'I need a human agent' });

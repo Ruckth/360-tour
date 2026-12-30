@@ -95,6 +95,8 @@ export async function linkAppointmentCustomer(ctx: MutationCtx, args: {
  */
 export async function moveAppointment(ctx: MutationCtx, args: {
 	appointmentId: Id<'appointments'>; expectedRevision: number; start: number; staffId: Id<'staff'>; historicalReason?: string;
+	/** False: staff moved it to put a mistake right, and the guest gets no message about it. */
+	tellGuest?: boolean;
 }, actor: string): Promise<void> {
 	const appointment = await loadAppointment(ctx, args.appointmentId);
 	assertFresh(appointment, args.expectedRevision);
@@ -125,5 +127,5 @@ export async function moveAppointment(ctx: MutationCtx, args: {
 			await assertStaffFree(ctx, staff, window.start, window.blockedUntil, appointment._id);
 		}
 	}
-	await recordAppointmentChange(ctx, appointment, { staffId: args.staffId, staffNameSnapshot: args.staffId === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings });
+	await recordAppointmentChange(ctx, appointment, { staffId: args.staffId, staffNameSnapshot: args.staffId === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings, tellGuest: args.tellGuest });
 }

@@ -94,6 +94,64 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
   });
 });
 
+for (const width of ["phone", "desktop"] as const) test(`a barcode scanned into Cash received never becomes the amount, at ${width}`, async ({ page }) => {
+  // On the real clock: what tells a scanner from a person is the time between keys.
+  await page.setViewportSize(WIDTHS[width]);
+  await page.goto("/tests/browser/pay-desk.html");
+  await page.locator("[data-fixture-ready]").waitFor();
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await taps.tap(panel.getByRole("button", { name: /^Cash/ }).first(), "Cash");
+  const cash = panel.getByLabel("Cash received");
+  const ignored = panel.getByText("Barcode ignored. The amount has not changed.");
+  await expect(cash).toHaveValue("1200");
+  const scan = async (code: string) => { await cash.focus(); await page.keyboard.type(code, { delay: 8 }); await page.keyboard.press("Enter"); };
+  await scan("8850123456789");
+  await expect(ignored).toBeVisible();
+  await expect(cash).toHaveValue("1200");
+  await expect(panel.getByTestId("cash-change")).toHaveCount(0);
+  // Typed by a person: the amount, as before, and the word goes. A practised hand on the number pad is quick.
+  const clear = async () => { await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.press("Backspace"); };
+  await cash.focus();
+  await clear();
+  await page.keyboard.type("1800", { delay: 90 });
+  await expect(cash).toHaveValue("1800");
+  // A keypad with a 000 key sends three zeros at once.
+  for (const end of ["Enter", null]) {
+    await cash.focus();
+    await clear();
+    await page.keyboard.type("120", { delay: 120 });
+    await page.keyboard.type("000", { delay: 2 });
+    if (end) await page.keyboard.press(end);
+    await page.waitForTimeout(1200);
+    await expect(cash).toHaveValue("120000");
+    await expect(ignored).toHaveCount(0);
+  }
+  await cash.focus();
+  await clear();
+  await page.keyboard.type("1500", { delay: 35 });
+  await expect(cash).toHaveValue("1500");
+  await expect(ignored).toHaveCount(0);
+  await expect(panel.getByTestId("cash-change")).toHaveText("฿300");
+  // A scan after it leaves what was typed. Within a second of quick typing the two would read as one code.
+  await page.waitForTimeout(1000);
+  await scan("8850123456789");
+  await expect(ignored).toBeVisible();
+  await expect(cash).toHaveValue("1500");
+  await expect(page.getByTestId("receipt-screen")).toHaveCount(0);
+  // Interrupted: the check asks for the same amount, and a scan can't change it there either.
+  await page.reload();
+  await page.locator("[data-fixture-ready]").waitFor();
+  const again = await order(page, taps);
+  const checked = again.getByTestId("check-previous").getByLabel("Cash received");
+  await expect(checked).toHaveValue("1500");
+  await checked.focus();
+  await page.keyboard.type("8850123456789", { delay: 8 });
+  await page.keyboard.press("Enter");
+  await expect(again.getByText("Barcode ignored. The amount has not changed.")).toBeVisible();
+  await expect(checked).toHaveValue("1500");
+});
+
 test("reload after the terminal approved shows Check previous payment, never a second charge", async ({ page }) => {
   await open(page, "landscape", "");
   const taps = new Taps(page);
@@ -292,6 +350,31 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
     await expect(panel.getByText("Nothing was taken")).toHaveCount(0);
     await shot(page, "r1-given-back");
     expect(await payments(page)).toHaveLength(0);
+  });
+
+  test(`a card part that is out survives a stray tap, and Add or change ends it first, at ${width}`, async ({ page }) => {
+    await open(page, width, "");
+    const taps = new Taps(page);
+    const panel = await order(page, taps);
+    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    // Below 1024 px the order is a sheet: a tap beside it or Escape used to close it with the part out.
+    if (WIDTHS[width].width < 1024) await page.mouse.click(20, 12);
+    await page.keyboard.press("Escape");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    expect(await targets(panel.getByTestId("pay-panel"))).toEqual([]);
+    await shot(page, "a05-card-out");
+    await taps.tap(panel.getByRole("button", { name: "Not taken, add or change" }), "Not taken, add or change");
+    await expect(panel.getByText(/on the terminal/)).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeVisible();
+    expect(await payments(page)).toHaveLength(0);
+    // Paid the second time: the receipt takes the focus, so a screen reader reads it.
+    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card again");
+    await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm ฿1,200");
+    await expect(page.getByTestId("receipt-screen")).toBeVisible();
+    await expect(page.getByTestId("receipt-screen").getByRole("heading").first()).toBeFocused();
+    expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+    await shot(page, "a05-receipt-focus");
   });
 
   test(`a split reloads exactly as planned and the rest can change method, at ${width}`, async ({ page }) => {
@@ -499,14 +582,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     for (const tender of await tenders.getByRole("button").all()) await expect(tender).toBeDisabled();
     await expect(panel.getByRole("button", { name: "Order", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
-    if (WIDTHS[width].width >= 1024) await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
-    else {
-      // Below 1024 px Escape closes the order sheet, as its Close does. The payment stays out, and the sheet asks about it.
-      await expect(panel).toHaveCount(0);
-      await order(page, taps);
-      await expect(panel.getByTestId("check-previous")).toBeVisible();
-      await expect(panel.getByText("Charge ฿1,200 on the terminal")).toHaveCount(0);
-    }
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
     await expect.poll(() => liveAttempt(page)).toMatchObject({ status: "collecting" });
     await shot(page, "r3-card-held");
     // Nothing was taken: every method opens again, and leaving gives the order back to all tills.
@@ -574,14 +650,15 @@ test.describe("the phone's order sheet", () => {
     expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
   });
 
-  test("Back closes it while the terminal is waited for, and it asks about that payment when opened again", async ({ page }) => {
+  test("Back closes it while the terminal is waited for, and the same instruction shows when it is opened again", async ({ page }) => {
     const sheet = await card(page, "");
     await page.waitForTimeout(150);
     await back(page);
     await expect(sheet).toHaveCount(0);
     expect(page.url()).toContain("/pay-desk.html");
     await order(page, new Taps(page));
-    await expect(sheet.getByTestId("check-previous")).toBeVisible();
+    await expect(sheet.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    await expect(sheet.getByTestId("check-previous")).toHaveCount(0);
     expect(await payments(page)).toEqual([]);
   });
 });
@@ -853,4 +930,16 @@ test("reviews a Thai product deposit and collects it with a fixed product", asyn
   await expect(receipt).toContainText(terms);
   await expect(receipt).toContainText(policy);
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 35000 }]);
+});
+
+for (const width of ["phone", "desktop"] as const) test(`an empty list under Orders says what to do next, at ${width}`, async ({ page }) => {
+  await open(page, width, "scenario=shop&role=manager");
+  await page.getByRole("button", { name: /^(Orders|Open orders)/ }).first().click();
+  const orders = page.getByRole("dialog");
+  await orders.getByText("Paid", { exact: true }).click();
+  await expect(orders.getByText("No paid orders yet. An order shows here once it is paid; open one still to pay under Unpaid.")).toBeVisible();
+  await orders.getByText("Returned", { exact: true }).click();
+  await expect(orders.getByText("No returned orders yet.")).toBeVisible();
+  await orders.getByText("Discarded", { exact: true }).click();
+  await expect(orders.getByText("No discarded orders.")).toBeVisible();
 });

@@ -23,7 +23,8 @@ import { assertStaffFree, SLOT_CONFLICT } from '../private/serviceSlots';
 import { publicAppointmentPayResult, serviceStripeCheckoutResult } from '../validators';
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
-import { STRIPE_API_VERSION } from '../../bookings/model';
+import { cardOfferedTo, STRIPE_API_VERSION } from '../../bookings/model';
+import { normalizeEmail } from '../../shared/validation';
 import { readEnv } from '../../lib/env';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
@@ -41,6 +42,10 @@ function assertOnlineStripeMinimum(amount: number, currency: string) {
 			message: `Online card payments require at least ${(min / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency.toUpperCase()}.`,
 		});
 	}
+}
+
+function guestEmailOf(appointment: { guestEmail?: string }) {
+	return appointment.guestEmail ? normalizeEmail(appointment.guestEmail) : null;
 }
 
 export const getForGuestPay = publicQuery({
@@ -116,6 +121,7 @@ export const getForGuestPay = publicQuery({
 			status: appointment.status,
 			paymentStatus: appointment.paymentStatus,
 			payState,
+			cardOffered: await cardOfferedTo(ctx, guestEmailOf(appointment)),
 			revision: appointmentRevision(appointment),
 			...(offer ? { offer } : {}),
 			offerChanged: changed,
@@ -227,6 +233,9 @@ export const beginCheckout = internalMutation({
 			throw new ConvexError('Deposit already received. Waiting for staff to finalize the price.');
 		}
 
+		if (!await cardOfferedTo(ctx, guestEmailOf(appointment))) {
+			throw new ConvexError({ code: 'card_unavailable', message: 'Card is not available for this appointment. Contact the resort to pay.' });
+		}
 		assertOnlineStripeMinimum(amount, appointment.currency);
 
 		if (appointment.stripeCheckoutUrl && (appointment.stripeCheckoutExpiresAt ?? 0) > now) {

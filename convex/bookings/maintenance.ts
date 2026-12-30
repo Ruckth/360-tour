@@ -1,10 +1,12 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { internalMutation } from '../auth/model';
+import type { MutationCtx } from '../_generated/server';
 import { maintenancePaused } from '../lib/maintenance';
 import { BOOKING_RULE_RANGES, bookingHoldExpiresAt } from '../shared/siteSettings';
 import { getEffectiveSettings } from '../settings/model';
-import { resortLocalParts } from '../shared/time';
+import { resortDateTime, resortLocalParts } from '../shared/time';
+import { guestPolicyFrom } from '../shared/guestPolicy';
 import { expireHold } from './private/maintenance';
 import { readEnv } from '../lib/env';
 import { engineOn } from '../notifications/model';
@@ -54,6 +56,15 @@ export const expirePending = internalMutation({
   },
 });
 
+/** Since when review requests go. A request looks back, so turning email on must not reach last week's guests. */
+async function reviewsSince(ctx: MutationCtx) {
+  const row = await ctx.db.query('reviewRequestStart').withIndex('by_key', q => q.eq('key', 'default')).unique();
+  if (row) return row.since;
+  const since = Date.now();
+  await ctx.db.insert('reviewRequestStart', { key: 'default', since });
+  return since;
+}
+
 export const queueLifecycleEmails = internalMutation({
   args: {
     kind: v.union(v.literal('preArrival'), v.literal('review')),
@@ -69,7 +80,8 @@ export const queueLifecycleEmails = internalMutation({
     }
     // Booking dates are resort-local (Asia/Bangkok) calendar days, so "today" must be too.
     const today = args.today ?? resortLocalParts(Date.now()).date;
-    const { bookingRules } = await getEffectiveSettings(ctx);
+    const settings = await getEffectiveSettings(ctx), { bookingRules } = settings;
+    const review = args.kind === 'review' ? { since: await reviewsSince(ctx), checkOutLocal: guestPolicyFrom(settings).checkOutLocal } : null;
     const day = (offset: number) => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
     const page = args.kind === 'preArrival'
       ? await ctx.db.query('bookings').withIndex('by_status_checkIn', q => q.eq('status', 'confirmed').gte('checkIn', day(1)).lte('checkIn', day(bookingRules.preArrivalDaysBefore))).paginate({ numItems: 50, cursor: args.cursor ?? null })
@@ -82,7 +94,8 @@ export const queueLifecycleEmails = internalMutation({
         await ctx.db.patch(booking._id, { preArrivalEmailQueuedAt: Date.now() });
         await ctx.scheduler.runAfter(0, internal.bookings.emails.sendPreArrival, { bookingId: booking._id });
       } else {
-        if (booking.reviewEmailQueuedAt) continue;
+        // Only a guest who was checked in, and only a stay that was not over when these emails began.
+        if (booking.reviewEmailQueuedAt || !booking.stayStatus || resortDateTime(booking.checkOut, booking.policySnapshot?.checkOutLocal ?? review!.checkOutLocal) <= review!.since) continue;
         await ctx.db.patch(booking._id, { reviewEmailQueuedAt: Date.now() });
         await ctx.scheduler.runAfter(0, internal.bookings.emails.sendReviewRequest, { bookingId: booking._id });
       }

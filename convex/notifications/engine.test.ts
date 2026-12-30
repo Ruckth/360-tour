@@ -10,7 +10,7 @@ afterEach(closeResort);
 const DAYTIME = [8, 9, 10, 12, 14, 16, 18];
 
 it('a stay from booking to goodbye: each message once, at its time, with a My trip link that is not kept', async () => {
-	const { book, confirm, until, sent, mails, jobs, states, read, t } = await resort({});
+	const { book, confirm, until, sent, mails, jobs, states, read, t } = await resort({}, { checksOut: true });
 	const stay = await book();
 	await confirm(stay);
 	await until(at(16, '12:00'));
@@ -27,9 +27,9 @@ it('a stay from booking to goodbye: each message once, at its time, with a My tr
 	const all = await jobs();
 	expect(all.some((job) => job.tripLink !== undefined)).toBe(false);
 	expect(await read(stay)).toMatchObject({ preArrivalEmailQueuedAt: at(7, '09:00'), reviewEmailQueuedAt: at(15, '10:00') });
-	// Only the newest link opens.
+	// Every message's link opens, whichever the guest taps.
 	const grants = await t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
-	expect(grants.filter((grant) => grant.revokedAt === undefined).map((grant) => grant._id)).toEqual([all[5].tripGrantId]);
+	expect(grants.filter((grant) => grant.revokedAt === undefined).map((grant) => grant._id)).toEqual(all.map((job) => job.tripGrantId));
 });
 
 describe('the right message for when they booked', () => {
@@ -82,7 +82,7 @@ describe('the guest’s own clock', () => {
 
 	it.each([['America/New_York', '20:00', '10:00'], ['America/Los_Angeles', '20:00', '10:00'], ['America/New_York', '17:00', '14:00'], ['Pacific/Auckland', '16:00', '12:00'], ['Europe/London', '20:30', '11:30']])(
 		'quiet hours of any width: it goes when staff were told it would (%s, %s to %s)', async (guestTimeZone, from, to) => {
-			const world = await resort({ config: config({}, { quiet: { on: true, from, to } }) }), { admin, book, until, tick, mails } = world;
+			const world = await resort({ config: config({}, { quiet: { on: true, from, to } }) }, { checksOut: true }), { admin, book, until, tick, mails } = world;
 			await until(at(1, '12:00'), []);
 			const stay = await book({ status: 'confirmed', guestTimeZone });
 			const { coming } = (await admin.query(api.notifications.admin.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(1) }))!;
@@ -111,16 +111,19 @@ describe('the guest’s own clock', () => {
 	});
 });
 
-it('one person with five villas for one day hears about each of them, at its time', async () => {
-	const { book, villa, until, sent, mails, states } = await resort({});
+it('one person with five villas for one day: one “coming up” and one check-out reminder for all, the rest for each, at its time', async () => {
+	const { book, villa, until, sent, mails, states } = await resort({}, { checksOut: true });
 	for (const name of ['one', 'two', 'three', 'four', 'five']) await book({ propertyId: await villa(name), status: 'confirmed' });
 	await until(at(16, '12:00'));
 	const each = (line: string) => Array(5).fill(line);
 	expect(sent()).toEqual([
-		...each('3 09:00 Before your trip to Villa Sample'), ...each('7 09:00 Your stay at Villa Sample is coming up'), ...each('10 09:00 Your arrival at Villa Sample'),
-		...each('12 18:00 Your check-out from Villa Sample'), ...each('15 10:00 Thank you for staying at Villa Sample'),
+		...each('3 09:00 Before your trip to Villa Sample'), '7 09:00 Your stay at Villa Sample, Villa Sample, Villa Sample, Villa Sample, Villa Sample is coming up',
+		// Each still has money to pay, so each arrival message keeps its own.
+		...each('10 09:00 Your arrival at Villa Sample'),
+		'12 18:00 Your check-out from Villa Sample, Villa Sample, Villa Sample, Villa Sample, Villa Sample', ...each('15 10:00 Thank you for staying at Villa Sample'),
 	]);
-	expect((await states()).every((state) => state.endsWith('sent email:sent'))).toBe(true);
+	const all = await states();
+	expect(all.filter((state) => !state.endsWith('sent email:sent'))).toEqual([...Array(4).fill('before skipped together'), ...Array(4).fill('leave skipped together')]);
 	const [first, second] = mails();
 	expect(second.at - first.at).toBeGreaterThanOrEqual(250);
 });

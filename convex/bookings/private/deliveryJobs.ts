@@ -9,7 +9,7 @@ import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
 import { bookingEmail, ownerEmail } from './guestEmailLayout';
 import { stayEmailFacts } from './stayEmailFacts';
-import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
+import { issueTripLink, tripLinkStands, withdrawTripLink } from './tripAccess';
 import { guestSiteBase, tripLinkUrl } from './tripDelivery';
 import { fromHeader, ownerNotificationEmail } from '../../lib/email';
 import { readEnv } from '../../lib/env';
@@ -179,7 +179,7 @@ async function buildEnvelope(ctx: MutationCtx, row: Delivery, now: number) {
 	}
 	const base = guestSiteBase();
 	// Null when My trip links are off or the stay's receipts have closed: the email then has no button.
-	const issued = base ? await issueTripLink(ctx, { bookingId: booking._id, scope: 'trip_view', actor: `system:email:${row.kind}`, replace: false }, now) : null;
+	const issued = base ? await issueTripLink(ctx, { bookingId: booking._id, scope: 'trip_view', actor: `system:email:${row.kind}` }, now) : null;
 	const stay = await stayEmailFacts(ctx, booking, settings, { kind: row.kind, locale: row.locale, tripLink: base && issued ? tripLinkUrl(base, row.locale, issued.token) : null });
 	return { envelope: { ...sender, ...bookingEmail(row.kind, row.locale, stay, settings) }, grantId: issued?.grantId };
 }
@@ -236,7 +236,7 @@ export async function prepareGuestEmail(ctx: MutationCtx, args: GuestEmailAttemp
 	return { envelope, idempotencyKey: row.sendKey, attempt, kind: row.kind };
 }
 
-/** The provider's answer: accepted retires the stay's older My trip links; anything else retries. */
+/** The provider's answer: accepted ends the job; anything else retries. */
 export async function finishGuestEmail(ctx: MutationCtx, args: GuestEmailAttempt & { providerId?: string; issue?: string }, now = Date.now()) {
 	const row = await ctx.db.get(args.deliveryId);
 	if (!row || row.attempts !== args.attempt || row.state !== 'sending') return;
@@ -245,7 +245,7 @@ export async function finishGuestEmail(ctx: MutationCtx, args: GuestEmailAttempt
 		return;
 	}
 	// Another issuer may have replaced this email's link meanwhile: the email still went out.
-	const linked = row.grantId ? await confirmTripLink(ctx, row.grantId, now) : true;
+	const linked = row.grantId ? await tripLinkStands(ctx, row.grantId) : true;
 	await end(ctx, row, now, { state: 'sent', providerId: args.providerId, issue: linked ? undefined : 'link_replaced' });
 }
 

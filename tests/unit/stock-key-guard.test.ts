@@ -180,3 +180,26 @@ describe("a scanner's Enter", () => {
     expect(key("Tab", "note")).toBe(true);
   });
 });
+
+describe("at Checkout, where Enter submits", () => {
+  beforeEach(async () => {
+    const input = (id: string, props: object) => createElement("input", { id, ...props });
+    await act(async () => root.render(createElement(StockKeyGuard, { enterSubmits: true } as Parameters<typeof StockKeyGuard>[0], createElement("form", null,
+      input("code", { type: "text" }), input("amount", { type: "text", inputMode: "decimal" }), createElement("button", { type: "button", id: "tile" }, "Tile")))));
+  });
+
+  it("takes a person's Enter in any field, and a scanner's in a text box such as a voucher code", () => {
+    key("5", "amount", { gap: 1000 });
+    expect(key("Enter", "amount", { gap: 200 })).toBe(true);
+    scans("GV7Q2M4K9T", "code");
+    expect(key("Enter", "code")).toBe(true);
+  });
+
+  it("submits no amount and presses no button on a scanner's Enter, and still presses on a person's", () => {
+    scans("8850000000017", "amount");
+    expect(key("Enter", "amount")).toBe(false);
+    scans("8850000000017", "tile");
+    expect(key("Enter", "tile")).toBe(false);
+    expect(key("Enter", "tile", { gap: 1000 })).toBe(true);
+  });
+});

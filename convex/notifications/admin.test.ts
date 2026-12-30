@@ -23,12 +23,10 @@ describe('upcoming', () => {
 		expect(isDone).toBe(true);
 		expect(page).toEqual([
 			{ bookingId: expect.anything(), person: expect.any(String), guestName: 'Late Guest', checkIn: day(0), checkOut: day(3), messages: [
-				{ message: 'trip', at: null, planned: at(0, '13:00'), note: 'other_goes', instead: 'arrive' },
 				{ message: 'before', at: null, planned: at(0, '13:00'), note: 'other_goes', instead: 'arrive' },
 				{ message: 'arrive', at: at(0, '13:00'), planned: at(0, '13:00'), note: 'booked_late', instead: null },
 			] },
 			{ bookingId: stay, person: expect.any(String), guestName: 'Sample Guest', checkIn: day(8), checkOut: day(9), messages: [
-				{ message: 'trip', at: at(1, '09:00'), planned: at(1, '09:00'), note: null, instead: null },
 				{ message: 'before', at: at(5, '09:00'), planned: at(5, '09:00'), note: null, instead: null },
 			] },
 		]);
@@ -65,7 +63,7 @@ describe('one booking', () => {
 		await until(at(7, '12:00'));
 		const view = (await admin.query(desk.forSubject, { subjectType: 'stay', subjectId: stay, seenOn: day(7) }))!;
 		expect(view).toMatchObject({ on: true, paused: false, messagesOff: false, emails: [{ kind: 'stay_confirmed', state: 'sent', at: at(0, '12:00') }] });
-		expect(view.messages.map(({ message, state, tries }) => [message, state, tries.map((item) => [item.app, item.state])])).toEqual([['trip', 'sent', [['email', 'sent']]], ['before', 'sent', [['email', 'sent']]]]);
+		expect(view.messages.map(({ message, state, tries }) => [message, state, tries.map((item) => [item.app, item.state])])).toEqual([['before', 'sent', [['email', 'sent']]]]);
 		expect(view.coming!.map(({ message, at: time }) => [message, time])).toEqual([['arrive', at(10, '09:00')], ['leave', at(12, '18:00')], ['after', at(15, '10:00')]]);
 		expect(JSON.stringify(view)).not.toMatch(/example\.com|\+66|trip\//);
 	});

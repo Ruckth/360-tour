@@ -439,7 +439,7 @@ export function AdminSessionDetail({
   const latestGuestMessageId = session.latestGuestMessageId ?? messages.filter(message => messageAuthor(message) === "guest").at(-1)?._id;
   // An AI escalation stays flagged (inboxHandoff) even after the guest writes again and the reason becomes staff_reply.
   const escalatedGuestId = session.needsReply && (session.inboxHandoff || session.inboxReason === "handoff") ? latestGuestMessageId : undefined;
-  const automationLabel = session.channel === "email" || session.channel === "sms" ? "Staff replies" : session.aiPaused ? "AI paused" : "AI on";
+  const automationLabel = session.channel === "email" || session.channel === "sms" ? "Staff replies" : session.aiOff ? "Staff only" : session.aiPaused ? "AI paused" : "AI on";
 
 
 

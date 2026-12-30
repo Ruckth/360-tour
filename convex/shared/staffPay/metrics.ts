@@ -78,9 +78,9 @@ export function addOnRate(visits: readonly Pick<MetricAppointment, 'addOns'>[]):
   return shareBps(visits.filter(visit => (visit.addOns?.length ?? 0) > 0).length, visits.length);
 }
 
-/** Cancelled by the team: not the guest (chat `guest`, account `guest-account:<email>`) and not the system (`system:expiry`, `system:stripe`). */
+/** Cancelled by the team: not the guest (`guest`, `guest:chat`, account `guest-account:<email>`) and not the system (`system:expiry`, `system:stripe`). */
 export function isStaffCancel(cancelledBy: string | undefined): boolean {
-  return !!cancelledBy && cancelledBy !== 'guest' && !cancelledBy.startsWith('guest-account:') && !cancelledBy.startsWith('system:');
+  return !!cancelledBy && cancelledBy !== 'guest' && !cancelledBy.startsWith('guest:') && !cancelledBy.startsWith('guest-account:') && !cancelledBy.startsWith('system:');
 }
 
 /** A cancellation by the team less than `lateCancelHours` before the appointment's start. */
