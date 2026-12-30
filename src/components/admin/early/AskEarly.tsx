@@ -36,6 +36,8 @@ export function AskEarly() {
   const who = useMemo<Who>(() => ({ access, branchId, userId, phone }), [access, branchId, userId, phone]);
   // Their customers close by the clock, so nothing is held for them (KeptQueriesProvider `off`).
   const on = access.ownList !== true;
+  const page = usePagePathname(), at = useRef(page);
+  useEffect(() => { at.current = page; }, [page]);
 
   useEffect(() => on ? whenIdle(() => { void questions().catch(() => {}); }) : undefined, [on]);
 
@@ -55,7 +57,7 @@ export function AskEarly() {
     const touched = (event: TouchEvent) => { const link = adminLink(event.target); if (link) ask(link); };
     const pressed = (event: PointerEvent) => {
       const link = event.button === 0 ? adminLink(event.target) : null;
-      if (link) void questions().then(({ askCustomer }) => askCustomer(client, askBefore(), link.getAttribute("href")!, who), () => {});
+      if (link) void questions().then(({ askCustomer }) => askCustomer(askBefore(), link.getAttribute("href")!, who, at.current), () => {});
     };
     document.addEventListener("pointerover", pointed, { passive: true });
     document.addEventListener("focusin", focused);
@@ -70,7 +72,6 @@ export function AskEarly() {
     };
   }, [on, client, askBefore, who]);
 
-  const page = usePagePathname();
   // Nothing runs beside a payment: not while the till or a receipt is open.
   const atTill = /^\/admin\/(checkout|receipt)(\/|$)/.test(page);
   // For whom that is done, by what it says: the account is a new object each time it is read again.

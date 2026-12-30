@@ -11,6 +11,7 @@ import { adminAccessRedirect, canOpenCustomers, canOpenResortDesk, type StaffAcc
 import { CHATS_PAGE, FILTER_DEFAULTS } from "../admin-chat-filters";
 import { hotelDays, hotelView, staffDays, staffView, todayBookingArgs } from "../calendar-days";
 import { answered } from "../customer-visit/load/ask-ahead";
+import { askProfile } from "../customers/ask-profile";
 import { CUSTOMERS_PAGE } from "../customers/customer-filters";
 
 export type Who = { access: StaffAccessView; branchId: Id<"branches"> | undefined; userId: string | null | undefined; phone: boolean };
@@ -98,22 +99,15 @@ function askCustomers(client: Client, ask: AskEarly, access: StaffAccessView) {
   if (answered(client, api.pos.customers.customerLens, {})?.tagsView) ask(api.pos.customerTags.listTags, {});
 }
 
-/** A customer's page, as its link is pressed: resting a mouse on a list of names asks for nobody. */
-export function askCustomer(client: Client, ask: AskEarly, href: string, { access }: Who) {
+/** A customer's page, as its link is pressed: resting a mouse on a list of names asks for nobody. `at`: the page it is on. */
+export function askCustomer(ask: AskEarly, href: string, { access }: Who, at: string) {
   const id = /^\/admin\/customers\/([a-z0-9]{20,40})$/.exec(href)?.[1];
   // With the visit page on, its own links ask (customer-visit/load/ask-ahead).
   if (!id || access.customerSwitches?.visit || !canOpenCustomers(access)) return;
-  const customerId = id as Id<"customers">, today = resortTodayIso();
-  ask(api.pos.customers.getCustomer, { customerId, seenOn: today });
-  // In the directory a row opens the quick view, which shows that much.
-  if (location.pathname === "/admin/customers") return;
-  const lens = answered(client, api.pos.customers.customerLens, {});
-  if (!lens) return ask(api.pos.customers.customerLens, {});
-  if (lens.money) ask(api.pos.customerValue.customerValue, { customerId, today });
-  if (lens.due || lens.money) ask(api.pos.customerHistory.customerUnpaid, { customerId, today });
-  if (lens.due) ask(api.pos.customerHistory.customerBalances, { customerId, today });
-  if (lens.queues) ask(api.pos.customerFollowUps.customerChase, { customerId, today });
-  if (lens.tagsView) ask(api.pos.customerTags.customerTags, { customerId });
-  if (lens.money) ask(api.pos.customerHistory.customerTransactions, { customerId, cursor: null, kind: null, today });
-  if (access.capabilities.checkout) ask(api.pos.customers.customerOpenBills, { customerId, paginationOpts: { numItems: 1, cursor: null } });
+  const customerId = id as Id<"customers">;
+  ask(api.pos.customers.getCustomer, { customerId, seenOn: resortTodayIso() });
+  // A finger that scrolls the directory comes down on one row after another: the rest is asked as one of them opens.
+  if (at === "/admin/customers") return;
+  ask(api.pos.customers.customerLens, {});
+  askProfile(ask, customerId, access);
 }
