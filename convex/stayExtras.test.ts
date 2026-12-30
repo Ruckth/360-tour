@@ -115,7 +115,7 @@ describe('extras count in Balance due', () => {
       const s = await two(ownBill);
       // One stay on it: all of them are that stay's, and its list says which.
       expect(sum(s.alone)).toBe(s.asked);
-      expect(s.alone.extras.reduce((total, row) => total + row.amount, 0)).toBe(s.extras);
+      expect(s.alone.extras.reduce((total, row) => total + (row.amount ?? 0), 0)).toBe(s.extras);
       const mine = await s.view(), theirs = await s.view(s.friends), due = (await s.order(s.orderId)).totals.due;
       expect([mine.extrasDue, theirs.extrasDue, theirs.extras]).toEqual([s.extras, 0, []]);
       expect(sum(mine) + sum(theirs)).toBe(due);
@@ -148,7 +148,7 @@ describe('extras are named on the stay and on Today', () => {
     expect((await s.stay()).extras).toMatchObject(rows);
     expect((await s.today()).extras).toMatchObject(rows);
     // Every unpaid one is in the balance, so the list explains it.
-    expect((await s.stay()).extras.reduce((sum, row) => row.paid ? sum : sum + row.amount, 0)).toBe((await s.stay()).extrasDue);
+    expect((await s.stay()).extras.reduce((sum, row) => row.paid ? sum : sum + (row.amount ?? 0), 0)).toBe((await s.stay()).extrasDue);
     // Never on the guest's paper.
     const papers = await s.t.run(ctx => ctx.db.query('receiptSnapshots').collect());
     expect(JSON.stringify(papers)).not.toContain('No nuts');

@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readCommerceSettings } from '../../commerce/model';
-import { goodsOf, openStayExtras, openVisitCharging, samePerson, stayBills, stayMember, villaDue, visitDue, type StayBills, type StayGoods } from '../../pos/model';
+import { goodsOf, openStayExtras, openVisitCharging, stayBills, stayMember, villaDue, visitDue, type StayBills, type StayGoods } from '../../pos/model';
 import { MAX_STAY_APPOINTMENTS, readStayAppointments } from './stayAppointments';
 import { memberShares, membershipsOn } from '../../shared/membership';
 import { lineBalance, roundMoney } from '../../shared/orderMath';
@@ -36,7 +36,7 @@ export async function stayDue(ctx: Ctx, booking: Doc<'bookings'>, { on = memberP
 	const [found, read] = await Promise.all([rows ?? readStayAppointments(ctx, booking._id), bills ?? stayBills(ctx, booking)]);
 	const room = stayMoney(booking).owed > 0 ? read.room : null;
 	const villa = villaDue(booking, room);
-	const goods = await openStayExtras(ctx, booking, read);
+	const goods = openStayExtras(booking, read);
 	const day = resortDayRange(now), leftAt = stayLeftAt(booking);
 	const open = await Promise.all(found.slice(0, MAX_STAY_APPOINTMENTS)
 		.filter(visit => visit.currency === booking.currency && (visitOwed(visit, day, leftAt) || visitUnmarked(visit, ahead ? Number.POSITIVE_INFINITY : day.end)))
@@ -47,13 +47,13 @@ export async function stayDue(ctx: Ctx, booking: Doc<'bookings'>, { on = memberP
 		const order = onBill?.order, linked = order?.bookingId === booking._id;
 		// It charges the villa, or was opened for the stay: a link one of its visits made doesn't make a friend's bill the stay's.
 		const stays = !order || order._id === room?.order._id || linked && !order.implicitSourceLink;
-		if (!stays && order.customerId && !(booking.customerId && await samePerson(ctx, order.customerId, booking.customerId))) elsewhere.add(visit._id);
+		if (!stays && order.customerId && !(booking.customerId && await read.same(order.customerId, booking.customerId))) elsewhere.add(visit._id);
 		else mine.push({ visit, onBill, stays: stays || linked });
 	}
 	const owed = mine.filter(({ visit }) => visitOwed(visit, day, leftAt));
 	const onStay = owed.filter(({ visit, stays }) => stays && !visit.rangeOffer);
 	// A visit added to a bill somebody else pays gets their price, not the guest's.
-	const theirs = !room?.order.customerId || Boolean(booking.customerId && await samePerson(ctx, room.order.customerId, booking.customerId));
+	const theirs = !room?.order.customerId || Boolean(booking.customerId && await read.same(room.order.customerId, booking.customerId));
 	const member = theirs && onStay.length && booking.customerId && await on() ? await stayMember(ctx, booking, onStay.map(({ visit }) => visit)) : null;
 	let booked = 0, apart = 0;
 	// A bill with a payer already has their price; nobody's gets the guest when payment is taken from the stay.

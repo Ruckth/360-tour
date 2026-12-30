@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { readOnce } from '../../lib/readBudget';
 import { refuse } from '../../shared/refuse';
 
 /**
@@ -25,6 +26,16 @@ export async function samePerson(ctx: QueryCtx, one: Id<'customers'>, other: Id<
 	if (one === other) return true;
 	const [a, b] = await Promise.all([keptProfile(ctx, one), keptProfile(ctx, other)]);
 	return a !== null && a._id === b?._id;
+}
+
+/** samePerson for one call that asks it of the same people again and again: each profile is followed once. */
+export function samePersonReader(ctx: QueryCtx): (one: Id<'customers'>, other: Id<'customers'>) => Promise<boolean> {
+	const kept = readOnce((id: Id<'customers'>) => keptProfile(ctx, id));
+	return async (one, other) => {
+		if (one === other) return true;
+		const a = await kept(one);
+		return a !== null && (a._id === other || a._id === (await kept(other))?._id);
+	};
 }
 
 /**

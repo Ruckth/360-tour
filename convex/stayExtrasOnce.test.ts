@@ -72,7 +72,7 @@ async function world() {
 }
 type World = Awaited<ReturnType<typeof world>>;
 
-/** `owes`: the stay whose Balance due has the extras; `lists`: the one naming them once paid; `payer`: whose Money tab has them. */
+/** `owes`: the stay whose Balance due has the extras; `lists`: the one naming breakfast, paid or not; `payer`: whose Money tab has them. */
 type Shape = { owes: 0 | 1 | null; lists: 0 | 1; payer: 'guest' | 'friend'; villas: number; bill: (s: World) => Promise<Id<'orders'>> };
 const SHAPES: Record<string, Shape> = {
   'one stay, its villa on the bill': { owes: 0, lists: 0, payer: 'guest', villas: 1, bill: async s => {
@@ -91,11 +91,11 @@ const SHAPES: Record<string, Shape> = {
     await s.attach(id, s.b);
     return await s.add({}, id);
   } },
-  'two stays, no villa on the bill': { owes: 0, lists: 0, payer: 'guest', villas: 0, bill: async s => {
+  'two stays, no villa on the bill': { owes: 0, lists: 1, payer: 'guest', villas: 0, bill: async s => {
     await s.settled(s.a, s.b);
     return await s.add({ trip: s.b }, await s.add({ flowers: true }, s.own.a));
   } },
-  'a bill with the friend\'s villa naming the guest\'s stay': { owes: 1, lists: 1, payer: 'friend', villas: 1, bill: async s => {
+  'a bill with the friend\'s villa naming the guest\'s stay': { owes: 1, lists: 0, payer: 'friend', villas: 1, bill: async s => {
     await s.settled(s.a);
     const id = await s.add({ flowers: true });
     await s.pays(id, s.friend);
@@ -116,8 +116,8 @@ describe.each(Object.entries(SHAPES))('%s', (_, shape) => {
     await s.steps[state](orderId);
     const stays = await s.both(), open = state === 'unpaid' || state === 'part paid';
     expect(stays.map(stay => stay.extrasDue)).toEqual([0, 1].map(index => open && shape.owes === index ? EXTRAS : 0));
-    // Named once, on that stay, until given back or voided.
-    const named = [0, 1].map(index => open ? shape.owes === index : state === 'paid' && shape.lists === index);
+    // Named once, on the stay it is for, until given back or voided.
+    const named = [0, 1].map(index => (open || state === 'paid') && shape.lists === index);
     expect(stays.map(stay => stay.extras.filter(row => row.name === 'Breakfast').map(row => [row.qty, row.paid]))).toEqual(named.map(on => on ? [[2, state === 'paid']] : []));
     // An open bill is all in Balance due, except what only its payer owes; a paid or voided one is owed by nobody, one recorded in error leaves the villas.
     const villas = stays.reduce((sum, stay) => sum + stay.villaDue, 0);

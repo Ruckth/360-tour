@@ -11,13 +11,14 @@ import { v } from 'convex/values';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { asciiPhoneText, looksLikePhone, phoneLookupDigits } from '../shared/phone';
 import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
 import { adminQuery, alsoNeeds, canAccessResortDesk } from '../auth/model';
 import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../shared/bookingMoney';
 import { stayMoney } from '../shared/stayMoney';
 import { calculateDirectQuote } from '../shared/pricing';
 import { assertCapacity, assertStayDates, assertStayFree } from './private/bookingWrites';
 import { addDaysIso, nightsBetween } from '../shared/dates';
-import { readBudget } from '../lib/readBudget';
+import { inGroups, readBudget } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
 import { memberPrices, stayDue } from './private/stayDue';
 import { rangedPriceValidator } from '../shared/rangedPrice';
@@ -69,6 +70,12 @@ export const listCalendarProperties = adminQuery({
 const MAX_UNRECORDED_DEPARTED = 50;
 /** How many of those, newest first over all villas, get their money worked out: each takes a few reads of its own. */
 const MAX_UNRECORDED_OWING = 100;
+/** Stays whose money is worked out side by side, and the reads that must be left to start one: enough for such a group and what follows it. */
+const MONEY_AT_ONCE = 10, MONEY_RESERVE = 500;
+async function roomForMoney(ctx: QueryCtx) {
+	const { databaseQueries, documentsRead, bytesRead } = await ctx.meta.getTransactionMetrics();
+	return databaseQueries.remaining > MONEY_RESERVE && documentsRead.remaining > 8 * MONEY_RESERVE && bytesRead.remaining > 2 * 1024 * 1024;
+}
 
 /**
  * Villas, bookings, OTA blocks and host date blocks overlapping [from, to) for the admin calendar.
@@ -182,18 +189,19 @@ export const listForAdmin = adminQuery({
 		}
 
 		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
-		const withMoney = (list: Doc<'bookings'>[]) => Promise.all(list.map(async booking => {
-			// Its visits, and the bills with something of it: its own, those naming it, those charging its villa.
-			const room = [1, 2, 3, 4].every(() => budget.range());
+		const withMoney = (list: Doc<'bookings'>[]) => inGroups(list.map(booking => async () => {
+			// Its visits, and the bills with something of it: its own, those naming it, those charging its villa. What else
+			// they take grows with its bills, so what the function really has left is asked too.
+			const room = [1, 2, 3, 4].every(() => budget.range()) && await roomForMoney(ctx);
 			// Somebody still to arrive: what was sold for them already, their pick-up too, paid or not.
 			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to) && room;
-			const bills = arriving ? await stayBills(ctx, booking, { paid: true }) : undefined;
+			const bills = arriving ? await stayBills(ctx, booking, { list: true }) : undefined;
 			const contact = await reach.guestContact(booking);
 			const due = room ? await stayDue(ctx, booking, { on: member, bills }) : null;
 			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
-			if (!due?.complete) complete = false;
-			return { ...toAdminBooking(booking, contact), ...(bills && due ? { extras: await stayExtraRows(ctx, due.goods, bills, Boolean(contact)) } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
-		}));
+			if (!due?.complete || bills?.listed === false) complete = false;
+			return { ...toAdminBooking(booking, contact), ...(bills && due ? { extras: (await stayExtraRows(ctx, booking, due.goods, bills, Boolean(contact), reach)).extras } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
+		}), MONEY_AT_ONCE);
 		// Today's guests first: whatever is read after them can never leave one of them looking as if nothing is owed.
 		const rows = await withMoney(bookings);
 		if (args.bookingsOnly && args.includeRecordedStays) {
@@ -247,22 +255,23 @@ export const getForAdmin = adminQuery({
 		const payable = booking.status !== 'cancelled' && (booking.paymentStatus === 'pending' || (booking.rangeOffer && booking.rangeFinal && stayMoney(booking).owed > 0));
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
-		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
-		const bills = await stayBills(ctx, booking, { paid: true });
+		const reach = reachReader(ctx, ctx.operationsAccess), contact = await reach.guestContact(booking);
+		const bills = await stayBills(ctx, booking, { list: true });
 		const due = await stayDue(ctx, booking, { ahead: true, bills });
 		const named = async (visit: Doc<'appointments'>) => ({ _id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start });
-		const [unmarked, stillBooked] = await Promise.all([
+		const [rows, unmarked, stillBooked] = await Promise.all([
+			stayExtraRows(ctx, booking, due.goods, bills, Boolean(contact), reach),
 			Promise.all(due.unmarked.map(async visit => ({ ...await named(visit), revision: visit.revision ?? 0 }))),
 			Promise.all(due.stillBooked.map(async ({ visit, due: amount, counted }) => ({ ...await named(visit), due: amount, counted }))),
 		]);
 		return {
 			...toAdminBooking(booking, contact),
-			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). spaComplete is false when it has more visits than one read takes. */
-			villaDue: due.villa, spaDue: due.spa, spaComplete: due.complete,
+			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). dueComplete is false when it has more visits or open bills than one read takes, spaComplete also when not every paid bill is looked at for `extras`. */
+			villaDue: due.villa, spaDue: due.spa, dueComplete: due.complete, spaComplete: due.complete && bills.listed,
 			/** Breakfast and other extras sold for the stay, not paid yet; `extrasApart` of it is on a bill of its own. */
 			extrasDue: due.extras, extrasApart: due.extrasApart,
-			/** Each of them, unpaid first, and the stay add-ons already paid. */
-			extras: await stayExtraRows(ctx, due.goods, bills, Boolean(contact)),
+			/** `extras`: what its guests get, whoever pays, unpaid first; `extrasForOthers`: what it owes for another stay (stayExtraRows). */
+			extras: rows.extras, extrasForOthers: rows.forOthers,
 			/** Of spaDue: taken on the appointment itself, and still booked for today, which check-out asks about instead. */
 			spaApart: due.apart, spaBooked: due.booked,
 			/** Unpaid visits up to today still booked: check-out asks whether they were done or a no-show. */
