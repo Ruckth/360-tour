@@ -66,6 +66,22 @@ test("a phone shows the still pictures and never asks for a video", async ({ pag
   expect(videoRequests).toEqual([]);
 });
 
+test.describe("a phone held sideways", () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  test("asks for no video either", async ({ page }) => {
+    const videoRequests = trackVideoRequests(page);
+    await page.clock.install();
+    await page.goto("/");
+    const hero = page.getByTestId("home-hero");
+    await expect(hero).toHaveAttribute("data-hero-motion", "full");
+    // Past the wait before a video may start, and into the next picture.
+    await page.clock.runFor(8_000);
+    await expect(hero).toHaveAttribute("data-hero-step", "1");
+    await expect(hero.locator("video source")).toHaveCount(0);
+    expect(videoRequests).toEqual([]);
+  });
+});
+
 test("reduced motion from the start: still first poster and no video for over 7s", async ({ page }) => {
   const videoRequests = trackVideoRequests(page);
   await page.clock.install();

@@ -152,3 +152,45 @@ test("closing during the first panorama leaves no Pannellum listeners behind", a
   await page.getByTestId("tour-viewer").getByRole("button", { name: "Close tour", exact: true }).click();
   await expect.poll(async () => (await counts()).current).toBe(0);
 });
+
+for (const [name, viewport, from, to, swipes] of [
+  ["finger", { width: 390, height: 844 }, 330, 70, 7.3],
+  ["mouse", { width: 1280, height: 800 }, 900, 400, 3.7],
+] as const) {
+  test.describe(`looking around with a ${name}`, () => {
+    test.use({ viewport, hasTouch: name === "finger", isMobile: name === "finger" });
+    test("goes all the way round in no more swipes than the older viewer", async ({ page }) => {
+      await page.addInitScript(() => {
+        const turned = { yaw: 0, last: undefined as number | undefined };
+        Object.assign(window, { turned, __tourBench: { mark() {}, frame(yaw: number) {
+          if (turned.last !== undefined) turned.yaw += Math.atan2(Math.sin(yaw - turned.last), Math.cos(yaw - turned.last));
+          turned.last = yaw;
+        } } });
+      });
+      await page.goto(room + "?tour=1");
+      const viewer = page.getByTestId("tour-viewer");
+      await expect(viewer).toHaveAttribute("data-scene-status", "ready");
+      await expect(viewer).toHaveAttribute("aria-busy", "false");
+      const turned = () => page.evaluate(() => (window as unknown as { turned: { yaw: number } }).turned.yaw * 180 / Math.PI);
+      const start = await turned();
+      const steps = 10, x = (i: number) => from + (to - from) * i / steps;
+      if (name === "mouse") {
+        await page.mouse.move(from, 250);
+        await page.mouse.down();
+        for (let i = 1; i <= steps; i++) await page.mouse.move(x(i), 250);
+        await page.mouse.up();
+      } else {
+        const touch = await page.context().newCDPSession(page);
+        await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y: 420 }] });
+        for (let i = 1; i <= steps; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x(i), y: 420 }] });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      }
+      await expect.poll(async () => 360 / Math.abs(await turned() - start)).toBeLessThanOrEqual(swipes);
+      // The picture is no Tab stop of its own: each one has a name.
+      for (let i = 0; i < 8; i++) {
+        await page.keyboard.press("Tab");
+        expect(await page.evaluate(() => (document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "").trim())).not.toBe("");
+      }
+    });
+  });
+}

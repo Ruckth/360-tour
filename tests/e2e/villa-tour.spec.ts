@@ -66,17 +66,40 @@ test("mobile villa chat trigger targets the property chat page", async ({ page }
 });
 
 
-for (const width of [360, 390]) {
-  test(`the resort name on two lines leaves room above the villa's first line at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto("/rooms/pool-villa");
-    const [header, first] = await Promise.all([
-      page.getByRole("banner").boundingBox(),
-      page.getByRole("navigation").filter({ hasText: "Tideglass Pool Residence" }).boundingBox(),
-    ]);
-    expect(first!.y - (header!.y + header!.height)).toBeGreaterThanOrEqual(6);
+// The name takes two or three lines on phones, and large text puts the buttons below it.
+for (const [width, text] of [[320, 100], [360, 100], [390, 100], [390, 150], [390, 200], [1280, 200]]) {
+  test(`the header leaves room above the first line of guest pages at ${width}px with ${text}% text`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ["/rooms/pool-villa", "/services", "/experiences", "/booking", "/trip", "/privacy", "/account"]) {
+      await page.goto(path);
+      await page.addStyleTag({ content: `html { font-size: ${text}% !important }` });
+      const room = () => page.evaluate(() => {
+        const main = document.querySelector("main")!, words = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+        const tops: number[] = [];
+        while (words.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(words.currentNode);
+          const { top, width, height } = range.getBoundingClientRect();
+          if (words.currentNode.textContent!.trim() && width > 1 && height > 1) tops.push(top);
+        }
+        return Math.min(...tops) - document.querySelector("header")!.getBoundingClientRect().bottom;
+      });
+      await expect.poll(room, { message: path }).toBeGreaterThanOrEqual(4);
+      await expect.poll(room, { message: path }).toBeLessThan(400);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${path} scrolls sideways`).toBeLessThanOrEqual(0);
+    }
   });
 }
+
+test("opening the menu on a phone moves nothing on the page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/rooms/pool-villa");
+  const title = page.getByRole("heading", { level: 1 });
+  const before = (await title.boundingBox())!.y;
+  await page.getByRole("banner").getByRole("button", { name: "Toggle menu" }).click();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Experiences", exact: true })).toBeVisible();
+  expect((await title.boundingBox())!.y).toBe(before);
+});
 
 for (const width of [390, 1280]) {
   test.describe(`tour controls at ${width}px`, () => {

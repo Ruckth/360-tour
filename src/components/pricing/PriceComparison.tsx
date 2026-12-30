@@ -46,12 +46,12 @@ export function PriceComparison({
 
   return (
     <aside className="rounded-2xl border border-border bg-card p-5 shadow-lg">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gold">
             {t("directRate")}
           </p>
-          <p className="mt-1 flex items-baseline gap-2">
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
             <span className="text-3xl font-bold text-foreground">
               {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, currency, { locale }) : formatMoney(directRate, currency, { locale })}
             </span>

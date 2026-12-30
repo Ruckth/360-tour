@@ -101,7 +101,7 @@ export function SiteHeader() {
           </span>
         </Link>
 
-        <div className="hidden items-center gap-4 lg:flex xl:gap-6">
+        <div className="hidden flex-wrap items-center justify-end gap-x-4 gap-y-2 lg:flex xl:gap-x-6">
           {navLinks.map((link) => (
             <Link
               key={link.href}
@@ -183,7 +183,7 @@ export function SiteHeader() {
 
       {mobileMenuOpen ? (
         // Over the page, not in it: opening the menu moves nothing. It scrolls in what the screen has left.
-        <div className="absolute inset-x-0 top-full max-h-[calc(100dvh-100%)] overflow-y-auto overscroll-contain border-y border-border bg-background/98 shadow-sm backdrop-blur-md lg:hidden">
+        <div className="absolute inset-x-0 top-full max-h-[calc(100dvh-100%)] overflow-y-auto overscroll-contain border-y border-border bg-background shadow-sm lg:hidden">
           <div className="flex flex-col space-y-1 px-5 py-4">
             {navLinks.map((link) => (
               <Link
