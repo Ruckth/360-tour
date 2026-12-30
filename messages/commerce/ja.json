@@ -1044,7 +1044,7 @@
         "nothingLeft": "確認するものはもうありません",
         "nothingLeftBody": "{branch} では他に期限切れはありません。",
         "emptyTitle": "期限切れはありません",
-        "emptyBody": "ロットは期限日の午前 0 時からここに表示されます。",
+        "emptyBody": "ロットは期限日の翌日からここに表示されます。",
         "staleTitle": "{product} · {code} は確認中に変更されました。",
         "staleBody": "何も廃棄していません。",
         "reload": "再読み込みしてもう一度確認",

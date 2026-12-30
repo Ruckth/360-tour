@@ -1044,7 +1044,7 @@
         "nothingLeft": "Nothing left to check",
         "nothingLeftBody": "Nothing else has expired at {branch}.",
         "emptyTitle": "Nothing has expired",
-        "emptyBody": "Lots show here from midnight on their expiry date.",
+        "emptyBody": "Lots show here from the day after their expiry date.",
         "staleTitle": "{product} · {code} changed while you were looking.",
         "staleBody": "Nothing was written off.",
         "reload": "Reload and check again",

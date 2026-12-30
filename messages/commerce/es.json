@@ -1044,7 +1044,7 @@
         "nothingLeft": "Nada más que revisar",
         "nothingLeftBody": "No ha caducado nada más en {branch}.",
         "emptyTitle": "No ha caducado nada",
-        "emptyBody": "Los lotes aparecen aquí desde la medianoche de su fecha de caducidad.",
+        "emptyBody": "Los lotes aparecen aquí a partir del día siguiente a su fecha de caducidad.",
         "staleTitle": "{product} · {code} cambió mientras lo revisabas.",
         "staleBody": "No se dio de baja nada.",
         "reload": "Recargar y revisar de nuevo",

@@ -1044,7 +1044,7 @@
         "nothingLeft": "Nichts mehr zu prüfen",
         "nothingLeftBody": "Sonst ist in {branch} nichts abgelaufen.",
         "emptyTitle": "Nichts ist abgelaufen",
-        "emptyBody": "Chargen erscheinen hier ab Mitternacht ihres Ablaufdatums.",
+        "emptyBody": "Chargen erscheinen hier ab dem Tag nach ihrem Ablaufdatum.",
         "staleTitle": "{product} · {code} hat sich geändert, während Sie hingesehen haben.",
         "staleBody": "Es wurde nichts abgeschrieben.",
         "reload": "Neu laden und erneut prüfen",

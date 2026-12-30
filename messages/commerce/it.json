@@ -1044,7 +1044,7 @@
         "nothingLeft": "Niente altro da controllare",
         "nothingLeftBody": "Nient'altro è scaduto a {branch}.",
         "emptyTitle": "Non è scaduto nulla",
-        "emptyBody": "I lotti compaiono qui dalla mezzanotte del giorno di scadenza.",
+        "emptyBody": "I lotti compaiono qui dal giorno successivo alla data di scadenza.",
         "staleTitle": "{product} · {code} è cambiato mentre lo guardavi.",
         "staleBody": "Non è stato eliminato nulla.",
         "reload": "Ricarica e controlla di nuovo",

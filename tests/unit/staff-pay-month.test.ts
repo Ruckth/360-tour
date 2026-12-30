@@ -127,6 +127,13 @@ const setInputValue = async (input: HTMLInputElement, value: string) => {
 };
 
 describe("Pay › Month", () => {
+  it("says which month commission counts in: paid ahead by payment, a package session by use", async () => {
+    await render();
+    await click(document.querySelector('[aria-label="About commission"]'));
+    expect(document.body.textContent).toContain("A visit paid ahead counts in the month it is paid, a package session in the month it is used.");
+    expect(document.body.textContent).not.toContain("counts on the day it is done");
+  });
+
   it("switches between this month and last month, with the StatStrip and the month's status badge", async () => {
     state.reports["2026-11"] = report("2026-11", {
       status: { state: "closed", revision: 1, closedAt: Date.UTC(2026, 11, 3, 3), closedBy: "Ploy" },

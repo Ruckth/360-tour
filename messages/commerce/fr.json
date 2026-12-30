@@ -1044,7 +1044,7 @@
         "nothingLeft": "Plus rien à vérifier",
         "nothingLeftBody": "Rien d'autre n'a expiré à {branch}.",
         "emptyTitle": "Rien n'a expiré",
-        "emptyBody": "Les lots apparaissent ici dès minuit le jour de leur expiration.",
+        "emptyBody": "Les lots apparaissent ici à partir du lendemain de leur date d’expiration.",
         "staleTitle": "{product} · {code} a changé pendant que vous regardiez.",
         "staleBody": "Rien n'a été sorti.",
         "reload": "Recharger et vérifier à nouveau",

@@ -1044,7 +1044,7 @@
         "nothingLeft": "没有需要检查的了",
         "nothingLeftBody": "{branch} 没有其他过期批次。",
         "emptyTitle": "没有过期商品",
-        "emptyBody": "批次会在过期当天零点起显示在这里。",
+        "emptyBody": "批次会从过期日期的次日起显示在这里。",
         "staleTitle": "{product} · {code} 在您查看时发生了变化。",
         "staleBody": "没有报废任何商品。",
         "reload": "重新加载并再次检查",

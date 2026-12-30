@@ -98,7 +98,7 @@ function statItems(report: MonthReport): StatStripItem[] {
   return [
     {
       label: "Commission", value: baht(totals.commission), hint: `${status.state === "open" ? peopleCount(earners) : "Final"} · by day paid`,
-      info: "On paid lines, after discounts, excluding VAT. A visit paid ahead counts on the day it is done. Refunds take it back in the month they happen.",
+      info: "On paid lines, after discounts, excluding VAT. A visit paid ahead counts in the month it is paid, a package session in the month it is used. Refunds take it back in the month they happen.",
     },
     {
       label: "Salaries", value: baht(totals.salaries), hint: salaryHint,
