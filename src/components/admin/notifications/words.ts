@@ -161,7 +161,7 @@ const REASONS: Record<string, string> = {
   messages_off: "messages are off for this booking",
   no_contact: "there is no phone or email",
   never_told: "it was cancelled before the guest heard",
-  together: "it is in one message with another appointment",
+  together: "it is in one message with another booking",
   staff: "staff skipped it",
   reminded: "already reminded earlier",
   unchanged: "nothing changed for the guest",

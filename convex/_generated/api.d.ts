@@ -489,6 +489,7 @@ import type * as notifications_private_staff_send from "../notifications/private
 import type * as notifications_private_staff_tomorrow from "../notifications/private/staff/tomorrow.js";
 import type * as notifications_private_staff_webhook from "../notifications/private/staff/webhook.js";
 import type * as notifications_private_staff_work from "../notifications/private/staff/work.js";
+import type * as notifications_private_stayGather from "../notifications/private/stayGather.js";
 import type * as notifications_private_stops from "../notifications/private/stops.js";
 import type * as notifications_private_subjects from "../notifications/private/subjects.js";
 import type * as notifications_private_tick from "../notifications/private/tick.js";
@@ -1547,6 +1548,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/staff/tomorrow": typeof notifications_private_staff_tomorrow;
   "notifications/private/staff/webhook": typeof notifications_private_staff_webhook;
   "notifications/private/staff/work": typeof notifications_private_staff_work;
+  "notifications/private/stayGather": typeof notifications_private_stayGather;
   "notifications/private/stops": typeof notifications_private_stops;
   "notifications/private/subjects": typeof notifications_private_subjects;
   "notifications/private/tick": typeof notifications_private_tick;

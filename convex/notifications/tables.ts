@@ -76,7 +76,9 @@ export const notificationsTables = {
 		lineAsked: v.optional(v.object({ repliedAt: v.optional(v.number()) })),
 		/** Staff messages: who and what about. */
 		staff: v.optional(staffAbout),
-		/** On a job ended as `together`: the job whose message lists its appointment instead. */
+		/** A stay's reminder: the guest's other stays on the same dates that it speaks for too (`private/stayGather.ts`). */
+		alsoStays: v.optional(v.array(v.id('bookings'))),
+		/** On a job ended as `together`: the job whose message lists its stay or appointment instead. */
 		carrier: v.optional(v.id('notificationJobs')),
 		createdAt: v.number(),
 	})

@@ -12,6 +12,7 @@ import { DAY_MS } from '../../shared/time';
 import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
+import { reopenStays } from './stayGather';
 import { aboutJob, contactOf, type About } from './about';
 import { decide, wasReminded } from './appointments';
 import { staffEnded } from './staff/fallback';
@@ -98,6 +99,8 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 		return;
 	}
 	const came = outcome(job.tries, tells), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
+	// What it was to say of the guest's other stays never went: each of those gets its own after all.
+	if (came === 'failed' && reason !== 'stopped') await reopenStays(ctx, job, now);
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	// On the staff list already, and now it is known that it did not arrive: it stays there.
 	if (came === 'failed' && job.contactAt !== undefined && STILL_NEWS.has(reason)) return await endJob(ctx, job, { state: 'failed', tries: job.tries, contactAt: job.contactAt }, now);

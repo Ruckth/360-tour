@@ -47,16 +47,22 @@ async function changes(ctx: QueryCtx, stay: StaySubject['stay'], was: NonNullabl
 }
 
 export async function stayContent(
-	ctx: QueryCtx, message: StayMessage, subject: StaySubject, given: { locale: MessageLanguage; link: string | null; more: boolean; settings?: EffectiveSettings; was?: Doc<'notificationJobs'>['was'] },
+	ctx: QueryCtx, message: StayMessage, subject: StaySubject, given: { locale: MessageLanguage; link: string | null; more: boolean; settings?: EffectiveSettings; was?: Doc<'notificationJobs'>['was']; /** The guest's other stays on these dates that one reminder names too. */ also?: readonly Doc<'bookings'>[] },
 ): Promise<Content> {
 	const { stay, person, times, flight } = subject, { locale, link, more } = given, own = STAY_COPY[locale];
 	const settings = given.settings ?? await getEffectiveSettings(ctx);
 	const facts = await stayEmailFacts(ctx, stay, settings, { kind: message in TODAY ? TODAY[message as keyof typeof TODAY] : 'pre_arrival', locale, tripLink: link });
+	const also = given.also ?? [];
+	// Every villa by name and everyone who comes. Money stays off a message about several: each has its own.
+	if (also.length) {
+		facts.villa = [facts.villa, ...await Promise.all(also.map(async (other) => (await ctx.db.get(other.propertyId))?.name ?? ''))].filter(Boolean).join(', ');
+		facts.guests += also.reduce((sum, other) => sum + other.guests, 0);
+	}
 	const { money, say, text, hi, details, trip, help, copy } = stayEmailParts(locale, facts), checkIn = stayDate(stay.checkIn, locale), checkOut = stayDate(stay.checkOut, locale);
 	const checkInLine = text(own.checkIn, { time: times.checkInLocal, date: checkIn });
 	const contact = [settings.contactPhone, settings.contactEmail].map((part) => part.trim()).filter(Boolean).join(' · '), address = settings.address.trim();
 	const owes = stayOwes(stay), payLink = owes > 0 ? stayPayUrl(stay, locale) : null;
-	const held = message === 'confirmed' || message === 'changed' || message === 'cancelled' || message === 'arrive' || message === 'receipt' ? guestMoney(stay) : null;
+	const held = !also.length && (message === 'confirmed' || message === 'changed' || message === 'cancelled' || message === 'arrive' || message === 'receipt') ? guestMoney(stay) : null;
 	const moneyRows: [string, string][] = !held ? []
 		: 'left' in held ? [...(held.paid ? [[own.money.paid, money(held.paid)] satisfies [string, string]] : []), [own.money.left, money(held.left)]]
 			: ([[own.money.refunded, held.refunded], [own.money.kept, held.kept]] satisfies [string, number][]).filter(([, amount]) => amount > 0).map(([label, amount]) => [label, money(amount)]);
@@ -104,7 +110,7 @@ export async function stayContent(
 		after: dates,
 		changed: changed.join(' ') || `${dates} · ${said(checkInLine)}`,
 	};
-	const composed = parts[message](), reference = stay.confirmationCode ?? '';
+	const composed = parts[message](), reference = [stay, ...also].map((one) => one.confirmationCode).filter(Boolean).join(', ');
 	// The code to quote on the phone, after the facts and before what there is to press.
 	if (reference) {
 		const at = composed.blocks.findIndex((block) => block.type === 'button' || (block.type === 'text' && block.muted));
@@ -123,7 +129,7 @@ export async function stayContent(
 		locale, ...composed, blocks, link, preview: previews[message] ?? `${dates} · ${said(checkInLine)}`,
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
-			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
+			nights: String(stay.nights), guests: String(facts.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
 			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'), changed: changed.join('\n'), directions: message === 'arrive' ? directions : '', reference,
 		} satisfies Record<StayValue, string>,
 	};

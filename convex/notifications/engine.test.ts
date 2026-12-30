@@ -111,16 +111,19 @@ describe('the guest’s own clock', () => {
 	});
 });
 
-it('one person with five villas for one day hears about each of them, at its time', async () => {
+it('one person with five villas for one day: one “coming up” and one check-out reminder for all, the rest for each, at its time', async () => {
 	const { book, villa, until, sent, mails, states } = await resort({}, { checksOut: true });
 	for (const name of ['one', 'two', 'three', 'four', 'five']) await book({ propertyId: await villa(name), status: 'confirmed' });
 	await until(at(16, '12:00'));
 	const each = (line: string) => Array(5).fill(line);
 	expect(sent()).toEqual([
-		...each('3 09:00 Before your trip to Villa Sample'), ...each('7 09:00 Your stay at Villa Sample is coming up'), ...each('10 09:00 Your arrival at Villa Sample'),
-		...each('12 18:00 Your check-out from Villa Sample'), ...each('15 10:00 Thank you for staying at Villa Sample'),
+		...each('3 09:00 Before your trip to Villa Sample'), '7 09:00 Your stay at Villa Sample, Villa Sample, Villa Sample, Villa Sample, Villa Sample is coming up',
+		// Each still has money to pay, so each arrival message keeps its own.
+		...each('10 09:00 Your arrival at Villa Sample'),
+		'12 18:00 Your check-out from Villa Sample, Villa Sample, Villa Sample, Villa Sample, Villa Sample', ...each('15 10:00 Thank you for staying at Villa Sample'),
 	]);
-	expect((await states()).every((state) => state.endsWith('sent email:sent'))).toBe(true);
+	const all = await states();
+	expect(all.filter((state) => !state.endsWith('sent email:sent'))).toEqual([...Array(4).fill('before skipped together'), ...Array(4).fill('leave skipped together')]);
 	const [first, second] = mails();
 	expect(second.at - first.at).toBeGreaterThanOrEqual(250);
 });

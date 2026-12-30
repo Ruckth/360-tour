@@ -8,6 +8,7 @@ import type { Happening } from '../../shared/notifications/rules';
 import type { AppointmentMessage, NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { appointmentStay, coveredNow, newsOf, jobAppointment, jobStay, languageOf } from '../model';
+import { alsoStays, gatherStays } from './stayGather';
 import { appointmentContent } from './appointmentContent';
 import { appointmentHappening, appointmentPerson, gather } from './appointments';
 import { stayContent, type Content } from './content';
@@ -58,12 +59,13 @@ async function aboutStay(ctx: MutationCtx, stay: Doc<'bookings'>): Promise<About
 	const subject = await staySubject(ctx, stay);
 	return {
 		person: subject.person, happening: subject.happening, locale: (config) => languageOf(config.language, stay),
-		gather: async (_ctx, job) => job,
+		gather: (ctx, job, now) => gatherStays(ctx, job, subject, now),
 		link: (ctx, job, locale, now) => tripLink(ctx, job, stay, locale, now),
-		content: (ctx, job, { locale, link, config, settings, now }) =>
-			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings, was: job.was }),
+		content: async (ctx, job, { locale, link, config, settings, now }) =>
+			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings, was: job.was, also: await alsoStays(ctx, job, subject) }),
 		sending: async (ctx, job, now) => {
-			if (job.message === 'before' || job.message === 'after') await markLifecycleEmail(ctx, stay._id, job.message, now);
+			if (job.message !== 'before' && job.message !== 'after') return;
+			for (const id of [stay._id, ...job.alsoStays ?? []]) await markLifecycleEmail(ctx, id, job.message, now);
 		},
 	};
 }
