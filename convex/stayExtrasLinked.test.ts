@@ -63,7 +63,12 @@ describe('breakfast sold with "Link to a stay"', () => {
     const { orderId } = await s.owner.mutation(commands.addItem.addItem, { customerId: s.customerId, item: { kind: 'stay_addon', stayAddOnId: s.breakfast, qty: 2, tripBookingId: stay } });
     expect(await s.detail(stay)).toMatchObject({ extrasDue: 50100, extras: [{ amount: 50100, paid: false }] });
     expect((await s.detail(stay)).extras[0]).not.toHaveProperty('payer');
+    // The name on the bill is the guest's own: nothing to say. Another one, their company say, is named: it may be who pays.
+    const guest = (await s.t.run(ctx => ctx.db.get(s.customerId)))!.name;
+    await s.t.run(ctx => ctx.db.patch(stay, { guestName: ` ${guest.toUpperCase()}` }));
+    expect((await s.detail(stay)).extras[0]).not.toHaveProperty('onBill');
     await s.t.run(ctx => ctx.db.patch(orderId, { customerId: s.other }));
+    expect(await s.detail(stay)).toMatchObject({ extrasDue: 50100, extras: [{ amount: 50100, onBill: 'Example Partner' }] });
     await s.t.run(ctx => ctx.db.patch(orderId, { bookingId: friend, implicitSourceLink: true }));
     expect(await s.detail(stay)).toMatchObject({ extrasDue: 0, extras: [{ elsewhere: 'stay', payer: 'Example Partner' }] });
     expect(await s.detail(friend)).toMatchObject({ extrasDue: 50100, extras: [], extrasForOthers: [{ orderId, amount: 50100 }] });
@@ -192,4 +197,12 @@ it('a one-night guest who comes after midnight still has their breakfast on Toda
   // From 06:00 they are among those leaving, whose extras are on the stay.
   vi.setSystemTime(new Date(`${TODAY}T10:00:00+07:00`));
   expect(await listed()).toBeUndefined();
+});
+
+it('Today works out the money of today\'s guests before that of those who left in the week it asks for', async () => {
+  const s = await world(), left = await s.stay('2026-11-04', '2026-11-06'), here = await s.stay('2026-11-08', '2026-11-12'), arriving = await s.stay(TODAY, '2026-11-12');
+  await s.t.run(async ctx => { await ctx.db.patch(left, { stayStatus: 'checked_out' }); await ctx.db.patch(here, { stayStatus: 'checked_in' }); });
+  const { bookings } = await s.owner.query(api.bookings.admin.listForAdmin, { from: '2026-11-03', to: '2026-11-11', bookingsOnly: true, includeRecordedStays: true });
+  // They come in the order they were worked out, so when the reads run out it is the ones who left who stay uncounted.
+  expect(bookings.map(row => row._id).filter(id => [left, here, arriving].includes(id)).at(-1)).toBe(left);
 });

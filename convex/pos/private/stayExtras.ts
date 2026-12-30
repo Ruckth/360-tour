@@ -126,6 +126,8 @@ export async function unitsKept(ctx: Ctx, order: Doc<'orders'>, line: Doc<'order
 	return Math.max(0, line.qty - returned - worth);
 }
 
+const sameName = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
+
 /** The bills openStayExtras found. */
 export type StayGoods = Pick<ReturnType<typeof openStayExtras>, 'taken' | 'apart'>;
 
@@ -152,11 +154,14 @@ export async function stayExtraRows(ctx: QueryCtx, booking: Doc<'bookings'>, { t
 		const elsewhere = paid || owes === booking._id ? undefined : owes ? 'stay' as const : 'payer' as const;
 		// Not while this stay owes it, whoever is on the bill; and without a profile the payer of a paid one may be its own guest.
 		const payer = words && order.customerId && (elsewhere || paid && booking.customerId) ? await payerOf(order.customerId) : undefined;
+		// Owed here, but the stay has no profile to tell whether the name on the bill is its guest or, say, their company: staff read whose bill it is.
+		const named = words && order.customerId && !paid && !elsewhere && !booking.customerId ? await payerOf(order.customerId) : undefined;
+		const onBill = named && sameName(named, booking.guestName) ? undefined : named;
 		return [{
 			lineId: line._id, orderId: order._id, order: orderTitle(order.orderNumber), name: line.name, qty, detail: line.detail, date: line.schedule?.date, time: line.schedule?.time,
 			...(words ? { note: line.staffNote, flight: line.flight } : {}), paid,
 			amount: paid ? lineNet(line) : uncounted.some((row) => row.line === line) ? undefined : lineBalance(line),
-			...(elsewhere ? { elsewhere } : {}), ...(payer ? { payer } : {}),
+			...(elsewhere ? { elsewhere } : {}), ...(payer ? { payer } : {}), ...(onBill ? { onBill } : {}),
 		}];
 	}))).flat();
 	return { extras, forOthers: [...forOthers.values()].filter(({ amount }) => amount > 0) };

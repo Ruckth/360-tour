@@ -114,9 +114,10 @@ if (scenario) {
     held: { status: "pending", paymentStatus: "pending", owed: 3400000, villaDue: 3400000, heldUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
     paying: { status: "pending", paymentStatus: "pending", owed: 3400000, villaDue: 3400000, checkoutLive: true, heldUntil: Date.parse("2025-02-03T05:32:00Z"), payingUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
     many: { stayStatus: "checked_in", dueComplete: false, spaComplete: false },
-    extras: { extrasDue: 175000, extrasForOthers: [{ orderId: "bill-12", order: "Order #12", amount: 35000 }], extras: [
+    extras: { extrasDue: 195000, extrasForOthers: [{ orderId: "bill-12", order: "Order #12", amount: 35000 }], extras: [
       { lineId: "breakfast", orderId: "bill-12", order: "Order #12", name: "Breakfast", qty: 8, amount: 140000, paid: false, note: "One guest has a nut allergy" },
       { lineId: "dinner", orderId: "bill-13", order: "Order #13", name: "Beach dinner", qty: 2, paid: false, elsewhere: "payer", payer: "Example Travel Company", date: "2025-01-31", time: "19:00", note: "Table near the water" },
+      { lineId: "flowers", orderId: "bill-14", order: "Order #14", name: "Flowers", qty: 1, amount: 20000, paid: false, onBill: "Example Travel Company" },
       { lineId: "pickup", orderId: "bill-11", order: "Order #11", name: "Airport pick-up", qty: 1, amount: 90000, paid: true, date: "2025-01-30", time: "14:30", flight: "XY 208" },
     ] },
     final: { paymentStatus: "pending", rangeOffer: range, reviewableRange: range, rangedReviewComplete: true, money: { ...base, gross: 600000, net: 600000, owed: 2640000 } },

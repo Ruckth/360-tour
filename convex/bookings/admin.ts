@@ -28,7 +28,7 @@ import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDat
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
-import { lateArrivalDay } from '../shared/time';
+import { lateArrivalDay, resortTodayIso } from '../shared/time';
 import { realPictures } from '../shared/pictures';
 import { chatGuestDetails } from '../notifications/model';
 import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
@@ -205,8 +205,9 @@ export const listForAdmin = adminQuery({
 			if (!due?.complete || bills?.listed === false) complete = false;
 			return { ...toAdminBooking(booking, contact), ...(bills && due ? { extras: (await stayExtraRows(ctx, booking, due.goods, bills, Boolean(contact), reach)).extras } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
 		}), MONEY_AT_ONCE);
-		// Today's guests first: whatever is read after them can never leave one of them looking as if nothing is owed.
-		const rows = await withMoney(bookings);
+		// Today's guests first, before those who left in the days asked for too: whatever is read after them can never leave one of them looking as if nothing is owed.
+		const day = resortTodayIso(), here = (booking: Doc<'bookings'>) => booking.stayStatus === 'checked_in' || !booking.stayStatus && booking.checkIn <= day && booking.checkOut >= lateDay;
+		const rows = [...await withMoney(bookings.filter(here)), ...await withMoney(bookings.filter(booking => !here(booking)))];
 		if (args.bookingsOnly && args.includeRecordedStays) {
 			// A guest who should have left, was never recorded as leaving and still owes stays listed for a month.
 			// `to` is the day after the one listed.
