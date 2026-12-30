@@ -147,7 +147,7 @@ const today = { from: addDaysIso(TODAY, -7), to: addDaysIso(TODAY, 1), bookingsO
 const month = { from: "2027-03-01", to: "2027-04-12" };
 
 /** Answers in a row. */
-const LIMITS: Record<string, number> = { "Today's stays": 18, "the month calendar": 18, "a spa day": 5, "a month of losses": 16 };
+const LIMITS: Record<string, number> = { "Today's stays": 18, "the month calendar": 18, "a spa day": 5, "open bills": 9, "paid receipts": 9, "a month of losses": 16 };
 
 describe("the desk's biggest lists, with a full resort", () => {
   it("are not read one villa, therapist, bill or loss at a time", { timeout: 60_000 }, async () => {
