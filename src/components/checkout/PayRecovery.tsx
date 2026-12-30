@@ -15,7 +15,8 @@ import { amountInput } from "./checkout-ui";
 import { useScanIgnored } from "./cash-scan";
 import { payProblem, type Problem } from "./pay-desk-problem";
 import { methodName, payCopy, payRefusalText } from "./pay-desk-copy";
-import { useConnected, useHandoverTills, usePayActions } from "./pay-desk-backend";
+import { useHandoverTills, usePayActions } from "./pay-desk-backend";
+import { useConnected } from "@/shared/convex/use-connected";
 
 /*
  * Recovery layers for the attempt flow (v27 Paying, D18): check a previous instruction, another
@@ -59,7 +60,7 @@ export function ConnectionNotice({ lost, busy, onRetry }: { lost: boolean; busy:
   if (online && !lost) return null;
   const text = online ? t("pay.noAnswer") : busy ? t("pay.offlineSending") : lost ? t("pay.offlineRetry") : t("pay.offline");
   return (
-    <Alert data-testid="pay-offline" className={cn("grid gap-2 rounded-xl p-3", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
+    <Alert data-offline-line={online ? undefined : ""} data-testid="pay-offline" className={cn("grid gap-2 rounded-xl p-3", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
       <AlertDescription className="flex items-start gap-2"><CloudOff aria-hidden className="mt-0.5 size-4 shrink-0" />{text}</AlertDescription>
       {lost && onRetry ? <Button variant="outline" className="h-11 bg-transparent" disabled={busy || !online} onClick={onRetry}>{busy ? <Spinner className="text-current" /> : <RefreshCw aria-hidden className="size-4" />}{t("pay.retry")}</Button> : null}
     </Alert>

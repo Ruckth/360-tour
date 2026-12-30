@@ -24,7 +24,8 @@ import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRow
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 import { useScanIgnored } from "./cash-scan";
-import { useConnected, usePayActions, usePaymentAttempt } from "./pay-desk-backend";
+import { usePayActions, usePaymentAttempt } from "./pay-desk-backend";
+import { useConnected } from "@/shared/convex/use-connected";
 import { PayStockBox, usePayStock } from "./PayStockBox";
 import type { VoucherPart } from "./OrderVoucher";
 
