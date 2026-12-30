@@ -90,6 +90,31 @@ describe('errorText()', () => {
       new Error('error loading dynamically imported module')]) expect(errorText(raw, 'This page didn’t open. Go back.')).toBe('This page didn’t open. Go back.');
   });
 
+  const LOST = [
+    new Error('Connection lost while action was in flight'), new TypeError('Failed to fetch'), new Error('Load failed'), new TypeError('NetworkError when attempting to fetch resource.'),
+    new DOMException('The user aborted a request.', 'AbortError'), new DOMException('signal timed out', 'TimeoutError'), new Error('[CONVEX A(settings/emails:sendTestEmail)] [Request ID: a] Server Error'),
+  ];
+  it('says to check first when the answer got lost, since it may have been sent or paid already', () => {
+    for (const lost of LOST) {
+      expect(errorText(lost, "Couldn't refund the card.")).toBe("Couldn't refund the card. It may still have gone through. Check first, then try again.");
+      expect(errorText(lost, 'Could not send. Try again.')).toBe('Could not send. It may still have gone through. Check first, then try again.');
+      expect(errorText(lost, 'The test was not sent. Try again in a minute.')).toBe('The answer didn’t arrive. It may still have gone through. Check first, then try again.');
+      // A screen's own warning stays word for word.
+      for (const own of ['Unable to confirm the follow-up. Check the conversation before trying again.', 'Could not confirm the payment. Check the receipt first.']) expect(errorText(lost, own)).toBe(own);
+      // Only looking at something sends nothing; and a guest's text in their language is never added to.
+      expect(errorText(lost, "Couldn't load chats")).toBe("Couldn't load chats. Try again.");
+      expect(errorText(lost, 'บันทึกไม่ได้ ลองอีกครั้ง')).toBe('บันทึกไม่ได้ ลองอีกครั้ง');
+    }
+  });
+
+  it('never shows the words of storage, the clipboard, a broken file or the database', () => {
+    for (const text of ['Value is too large (1.05 MiB > maximum size 1 MiB)', 'Documents read from or written to the "orders" table changed while this mutation was being run and on every subsequent retry.',
+      'Minified React error #301; visit https://react.dev/errors/301', 'Unable to preload CSS for /assets/x.css', 'Request failed: 502', 'Unable to authenticate this browser for your development instance.'])
+      expect(errorText(new Error(text), "Couldn't save the booking.")).toBe("Couldn't save the booking. Try again.");
+    for (const name of ['QuotaExceededError', 'NotAllowedError']) expect(errorText(new DOMException('Document is not focused.', name), "Couldn't copy the link.")).toBe("Couldn't copy the link. Try again.");
+    expect(errorText(new Error('Choose a photo under 5 MB.'), 'x')).toBe('Choose a photo under 5 MB.');
+  });
+
   it('gives a sentence that only says what went wrong a next step, once', () => {
     expect(errorText(new Error('Server Error'), 'Could not save.')).toBe('Could not save. Try again.');
     expect(errorText(null, 'Couldn’t open checkout for this stay.')).toBe('Couldn’t open checkout for this stay. Try again.');
