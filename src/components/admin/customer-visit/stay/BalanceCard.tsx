@@ -56,6 +56,7 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
         {balance.state === "due" ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.paid)} of {money(balance.total)} paid for the stay.</p> : null}
         {parts ? <p className="text-sm text-muted-foreground tabular-nums">{parts}</p> : null}
         {balance.state === "due" && balance.extrasApart > 0 ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.extrasApart)} of it is on a separate bill.</p> : null}
+        {balance.complete === false ? <p className="text-sm text-destructive">There may be more to pay: too many visits or open bills to count them all.</p> : null}
       </div>
       {balance.collect !== null ? (
         <Button className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>

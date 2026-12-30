@@ -208,7 +208,7 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const due = checkoutDue(detail ?? booking);
-  const ready = detail && canEditBooking(detail) && due > 0 && !detail.checkoutLive && detail.spaComplete;
+  const ready = detail && canEditBooking(detail) && due > 0 && !detail.checkoutLive && detail.dueComplete;
   async function pay() {
     if (!ready || busy.current) return;
     busy.current = true;
@@ -228,7 +228,7 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
       <Button size="sm" disabled={!ready || opening} onClick={() => void pay()}>{opening ? "Opening checkout…" : due > 0 ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}</Button>
       {detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
-      {detail?.spaComplete === false ? <p className="text-xs">Review linked appointments before collecting payment.</p> : null}
+      {detail?.dueComplete === false ? <p className="text-xs">Too many visits or open bills to count them all. Look at them before taking payment.</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     </div>
   );

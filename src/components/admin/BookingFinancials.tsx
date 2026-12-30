@@ -233,6 +233,7 @@ function LoadedBookingFinancials({
           {parts ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{parts}</p> : null}
           {booking.spaApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.spaApart, money.currency)} of it is paid on the appointment</p> : null}
           {booking.extrasApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.extrasApart, money.currency)} of it is on a separate bill, under Extras</p> : null}
+          {booking.dueComplete === false ? <p className="text-sm text-destructive">There may be more to pay: too many visits or open bills to count them all.</p> : null}
           {money.refunded > 0 ? <p className="text-xs text-muted-foreground">Refunded {formatMoney(money.refunded, money.currency)}</p> : null}
         </div>
         {booking.rangeOffer && booking.rangedReviewComplete && money.net > 0 && booking.status === "confirmed" && depositDue === 0 && booking.paymentStatus !== "paid" ? <FinalizeStayPrice booking={booking} /> : null}

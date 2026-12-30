@@ -2,36 +2,52 @@ import type { api } from "convex/_generated/api";
 import { resortDateLabel } from "convex/shared/time";
 import type { FunctionReturnType } from "convex/server";
 import Link from "@/platform/link";
+import type { AppHref } from "@/platform/href";
 import { orderPath, receiptPath } from "@/components/checkout/checkout-source";
 import { formatMoney } from "@/shared/format";
 import { TOUCH } from "./customers/customer-ui";
 
-type Extra = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>["extras"][number];
+type Stay = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
+type Extra = Stay["extras"][number];
 
 const named = ({ name, qty }: Extra) => qty > 1 ? `${name} × ${qty}` : name;
 /** "14 Nov, 14:30 · TG 208 · No nuts": when a ride is, its flight and the desk's note. */
 const about = ({ date, time, flight, note }: Extra) => [[date && resortDateLabel(date, { year: false }), time].filter(Boolean).join(", "), flight, note].filter(Boolean).join(" · ");
+/** "Not paid", or who pays when it isn't this stay. */
+const settled = ({ paid, payer, elsewhere }: Extra) => paid ? payer ? `Paid by ${payer}` : "Paid"
+  : payer ? `To be paid by ${payer}` : elsewhere === "stay" ? "To be paid with another stay" : elsewhere ? "To be paid by someone else" : "Not paid";
 
-/** Breakfast, a pick-up and other extras sold for this stay: how many, when, the note, and whether they are paid. */
-export function StayExtras({ extras }: { extras: readonly Extra[] }) {
-  if (!extras.length) return null;
+function Row({ title, detail, amount, href, state }: { title: string; detail?: string; amount?: number; href: AppHref; state: string }) {
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-3 py-2">
+      <div className="min-w-0">
+        <p className="wrap-anywhere">{title}</p>
+        {detail ? <p className="text-xs text-muted-foreground wrap-anywhere">{detail}</p> : null}
+      </div>
+      <div className="min-w-0 max-w-44 text-end">
+        {amount === undefined ? null : <p className="tabular-nums">{formatMoney(amount, "THB")}</p>}
+        <Link className={`inline-flex items-center text-xs text-muted-foreground underline underline-offset-4 wrap-anywhere ${TOUCH}`} href={href}>{state}</Link>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Breakfast, a pick-up and other extras for this stay's guests: how many, when, the note, and who paid or still has to. Only what
+ * Balance due counts has an unpaid amount; what this stay owes for another one is a row of its own, so the two add up.
+ */
+export function StayExtras({ extras, forOthers = [], complete = true }: { extras: readonly Extra[]; forOthers?: Stay["extrasForOthers"]; complete?: boolean }) {
+  if (!extras.length && !forOthers.length && complete) return null;
   return (
     <section aria-labelledby="stay-extras" className="grid gap-1 text-sm">
       <h3 id="stay-extras" className="font-medium">Extras</h3>
       <ul className="divide-y divide-border">
         {extras.map((extra) => (
-          <li key={extra.lineId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-2">
-            <div className="min-w-0">
-              <p className="wrap-anywhere">{named(extra)}</p>
-              {about(extra) ? <p className="text-xs text-muted-foreground wrap-anywhere">{about(extra)}</p> : null}
-            </div>
-            <div className="text-end">
-              <p className="tabular-nums">{formatMoney(extra.amount, "THB")}</p>
-              <Link className={`inline-flex items-center text-xs text-muted-foreground underline underline-offset-4 ${TOUCH}`} href={extra.paid ? receiptPath(extra.orderId) : orderPath(extra.orderId)}>{extra.paid ? "Paid" : "Not paid"} · {extra.order}</Link>
-            </div>
-          </li>
+          <Row key={extra.lineId} title={named(extra)} detail={about(extra)} amount={extra.amount} href={extra.paid ? receiptPath(extra.orderId) : orderPath(extra.orderId)} state={`${settled(extra)} · ${extra.order}`} />
         ))}
+        {forOthers.map((bill) => <Row key={bill.orderId} title="For another stay" amount={bill.amount} href={orderPath(bill.orderId)} state={`Not paid · ${bill.order}`} />)}
       </ul>
+      {complete ? null : <p className="text-xs text-muted-foreground">Too many bills to show all extras here.</p>}
     </section>
   );
 }
@@ -40,7 +56,7 @@ export function StayExtras({ extras }: { extras: readonly Extra[] }) {
 export function ArrivalExtras({ extras = [] }: { extras?: readonly Extra[] }) {
   return extras.map((extra) => (
     <span key={extra.lineId} className="block text-xs text-muted-foreground wrap-anywhere">
-      {[named(extra), about(extra), extra.paid ? "Paid" : "Not paid"].filter(Boolean).join(" · ")}
+      {[named(extra), about(extra), settled(extra)].filter(Boolean).join(" · ")}
     </span>
   ));
 }

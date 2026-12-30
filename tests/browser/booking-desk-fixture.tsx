@@ -159,7 +159,7 @@ const toAdmin = (s: Stay): AdminBooking => ({
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
-  ...toAdmin(s), extras: [], spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
+  ...toAdmin(s), extras: [], dueComplete: true, spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
   stillBooked: spaRows(s).filter((a) => a.status === "booked").map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, due: a.price, counted: true })),
   unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,

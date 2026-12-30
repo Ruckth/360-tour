@@ -73,6 +73,8 @@ const balanceResult = v.object({
   /** Visits of another day already on that bill, still booked: it asks for them besides `collect`. */
   ahead: v.array(v.object({ serviceName: v.string(), start: v.number(), due: v.number() })),
   locked: v.union(v.null(), v.literal('transfer'), v.literal('online')),
+  /** False when the stay has more visits or open bills than its amounts were counted from. */
+  complete: v.boolean(),
 });
 export const balance = customerQuery({
   permission: 'money',

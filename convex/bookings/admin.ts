@@ -194,7 +194,9 @@ export const listForAdmin = adminQuery({
 			// they take grows with its bills, so what the function really has left is asked too.
 			const room = [1, 2, 3, 4].every(() => budget.range()) && await roomForMoney(ctx);
 			// Somebody still to arrive: what was sold for them already, their pick-up too, paid or not.
-			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to) && room;
+			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to
+				// One leaving today only when they were due last night or are said to be still coming, as the lists have it.
+				&& (booking.checkOut > args.from || booking.checkOut === args.from && (booking.checkIn >= addDaysIso(args.from, -1) || booking.stillComingOn))) && room;
 			const bills = arriving ? await stayBills(ctx, booking, { list: true }) : undefined;
 			const contact = await reach.guestContact(booking);
 			const due = room ? await stayDue(ctx, booking, { on: member, bills }) : null;

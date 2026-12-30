@@ -418,7 +418,7 @@ function BookingDetails({
           />
         }
       >
-      <StayExtras extras={booking.extras ?? []} />
+      <StayExtras extras={booking.extras ?? []} forOthers={booking.extrasForOthers} complete={booking.spaComplete} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {editable && booking.status === "pending" && booking.historical && booking.guestEmail ? (

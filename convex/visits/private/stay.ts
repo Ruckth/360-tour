@@ -103,6 +103,7 @@ export async function stayBalance(ctx: QueryCtx, subject: VisitSubject) {
     ahead: await Promise.all(stillBooked.filter(({ counted }) => !counted).map(async ({ visit, due: amount }) => ({
       serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start, due: amount,
     }))),
+    complete,
     /** Money on its way: a bank transfer waiting to be checked, or an online payment running. */
     locked: booking.activeTransferCheckId ? 'transfer' as const : checkoutExpiresAt(booking) > Date.now() ? 'online' as const : null,
   };

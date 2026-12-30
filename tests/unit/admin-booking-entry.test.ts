@@ -414,7 +414,7 @@ describe("Today's balances", () => {
     const usd = { ...thb, _id: "b2", guestName: "Ben", villaDue: 1000, spaDue: 200, currency: "USD" };
     queries.listForAdmin.mockReturnValue({ bookings: [thb, usd], complete: true });
     queries.getForAdmin.mockImplementation(({ bookingId }) => ({
-      ...(bookingId === thb._id ? thb : usd), money: { owed: 1200 }, spaComplete: true, checkoutLive: bookingId === thb._id,
+      ...(bookingId === thb._id ? thb : usd), money: { owed: 1200 }, dueComplete: true, spaComplete: true, checkoutLive: bookingId === thb._id,
     }));
     mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
     const onOpen = vi.fn();
@@ -440,7 +440,7 @@ it("offers check-out and no-show on the Leaving row of a stay nobody recorded", 
   const gone = { _id: "b9", guestName: "Gone", propertyId: "p1", checkIn: addDaysIso(today, -5), checkOut: addDaysIso(today, -3), revision: 4,
     status: "confirmed", paymentStatus: "pending", villaDue: 20000, spaDue: 0, spaApart: 0, currency: "THB" };
   queries.listForAdmin.mockReturnValue({ bookings: [gone], complete: true });
-  queries.getForAdmin.mockReturnValue({ ...gone, spaBooked: 0, unmarked: [], stillBooked: [], checkoutLive: false, spaComplete: true });
+  queries.getForAdmin.mockReturnValue({ ...gone, spaBooked: 0, unmarked: [], stillBooked: [], checkoutLive: false, dueComplete: true, spaComplete: true });
   await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen: vi.fn() }));
   await click([...document.querySelectorAll("button[aria-expanded]")].find((tile) => tile.textContent?.startsWith("Leaving")));
   expect(document.querySelector("#today-list")?.textContent).toContain(`Due out`);

@@ -254,7 +254,7 @@ export function StayAddOnSheet({
                   {stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}
                 </p>
                 <p className="mt-0.5 text-muted-foreground">
-                  Owed with the stay until it is paid.
+                  Listed on the stay, whoever pays.
                 </p>
               </div>
               {pickedStay && !tripStay ? (

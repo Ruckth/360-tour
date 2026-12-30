@@ -84,7 +84,7 @@ const booking = {
   guests: 2, nights: 2, total: 1700000, currency: "THB", status: "completed", paymentStatus: "paid", paymentMethod: "admin", amountPaid: 2550000,
   source: "admin", createdAt: 0, revision: 7, propertyName: "Pool Villa", propertyStatus: "active", reopenVillaBlocker: null, canOpenVilla: true, subtotal: 2000000, discountAmount: 300000,
   priceOverride: null, hasStripePayment: false, checkoutLive: false, money, historical: true, guestEmailsOff: false, notifyByDefault: false,
-  confirmationEmailed: true, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [], stillBooked: [], spaComplete: true, heldUntil: null, payingUntil: null,
+  confirmationEmailed: true, owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, spaBooked: 0, unmarked: [], stillBooked: [], dueComplete: true, spaComplete: true, heldUntil: null, payingUntil: null,
 } as unknown as BookingDetail;
 
 const villa: import("@/components/admin/admin-bookings-shared").AdminProperty = { _id: "p1" as import("convex/_generated/dataModel").Id<"properties">, slug: "pool-villa", name: "Pool Villa", maxGuests: 4, status: "active", pricePerNight: 1000000, directDiscountPercent: 1500, currency: "THB" };

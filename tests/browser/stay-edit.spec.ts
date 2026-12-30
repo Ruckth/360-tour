@@ -160,10 +160,29 @@ for (const [name, viewport] of [["phone", PHONE], ["computer", COMPUTER]] as con
     await expect(extras).toContainText("Breakfast × 8");
     await expect(extras).toContainText("One guest has a nut allergy");
     await expect(extras).toContainText("30 Jan, 14:30 · XY 208");
-    await expect(extras.getByRole("link", { name: /Not paid · Order #12/ })).toHaveAttribute("href", /order=bill-12/);
-    await expect(page.getByRole("region", { name: "Balance due" })).toContainText("฿1,400");
+    await expect(extras.getByRole("listitem").filter({ hasText: "Breakfast" }).getByRole("link", { name: "Not paid · Order #12" })).toHaveAttribute("href", /order=bill-12/);
+    // Balance due is what the unpaid rows with an amount add up to: a company's dinner has none and says who pays.
+    await expect(page.getByRole("region", { name: "Balance due" })).toContainText("฿1,750");
+    const row = (text: string) => extras.getByRole("listitem").filter({ hasText: text });
+    await expect(row("Beach dinner × 2")).toContainText("To be paid by Example Travel Company · Order #13");
+    await expect(row("Beach dinner × 2")).not.toContainText("฿");
+    await expect(row("For another stay")).toContainText("฿350");
+    await expect(row("For another stay")).toContainText("Not paid · Order #12");
     await noSidewaysScroll(page);
     await extras.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`stay-extras-${name}.png`) });
+  });
+
+  test(`a stay with too many bills to count says so, and check-out asks first (${name})`, async ({ page }, info) => {
+    await open(page, "many", viewport);
+    await expect(page.getByText("There may be more to pay: too many visits or open bills to count them all.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Extras" })).toContainText("Too many bills to show all extras here.");
+    await page.getByRole("button", { name: "Record check-out" }).click();
+    const dialog = page.getByRole("dialog", { name: "Record check-out" });
+    await expect(dialog).toContainText("This stay may still owe money");
+    await expect(dialog.getByRole("button", { name: "Orders checked, nothing owed" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Check out anyway" })).toBeDisabled();
+    await noSidewaysScroll(page);
+    await page.screenshot({ path: info.outputPath(`check-out-not-counted-${name}.png`) });
   });
 }

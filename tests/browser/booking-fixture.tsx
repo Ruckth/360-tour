@@ -93,7 +93,8 @@ if (params.has("whatsappUpdates")) registerFixtureFunctions({
  *   held    booked on the website and not paid, the dates are held until 12:32
  *   paying  the same with a payment the guest started
  *   final   a price range with its deposit paid and a code, waiting for the final nightly rate; above ฿10,500 the direct price beats the code
- *   extras  breakfast on the stay's bill not paid yet, and a pick-up already paid
+ *   extras  breakfast on the stay's bill not paid yet, a pick-up already paid, dinner a company pays, and an extra this stay owes for another
+ *   many    leaving with nothing known to be owed, but more open bills than are counted
  * window.fixtureNote("text") saves a note from another device.
  */
 const scenario = params.get("mode") === "edit" ? params.get("stay") : null;
@@ -112,15 +113,17 @@ if (scenario) {
     ] },
     held: { status: "pending", paymentStatus: "pending", owed: 3400000, villaDue: 3400000, heldUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
     paying: { status: "pending", paymentStatus: "pending", owed: 3400000, villaDue: 3400000, checkoutLive: true, heldUntil: Date.parse("2025-02-03T05:32:00Z"), payingUntil: Date.parse("2025-02-03T05:32:00Z"), money: { ...base, gross: 0, net: 0, owed: 3400000 } },
-    extras: { extrasDue: 140000, extras: [
+    many: { stayStatus: "checked_in", dueComplete: false, spaComplete: false },
+    extras: { extrasDue: 175000, extrasForOthers: [{ orderId: "bill-12", order: "Order #12", amount: 35000 }], extras: [
       { lineId: "breakfast", orderId: "bill-12", order: "Order #12", name: "Breakfast", qty: 8, amount: 140000, paid: false, note: "One guest has a nut allergy" },
+      { lineId: "dinner", orderId: "bill-13", order: "Order #13", name: "Beach dinner", qty: 2, paid: false, elsewhere: "payer", payer: "Example Travel Company", date: "2025-01-31", time: "19:00", note: "Table near the water" },
       { lineId: "pickup", orderId: "bill-11", order: "Order #11", name: "Airport pick-up", qty: 1, amount: 90000, paid: true, date: "2025-01-30", time: "14:30", flight: "XY 208" },
     ] },
     final: { paymentStatus: "pending", rangeOffer: range, reviewableRange: range, rangedReviewComplete: true, money: { ...base, gross: 600000, net: 600000, owed: 2640000 } },
   }[scenario]!;
   let stay = {
     _id: "booking-id", createdAt: 1737000000000, propertyId: "pool-id", guestName: "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com",
-    checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4, subtotal: 3400000, discountAmount: 0, total: 3400000, owed: 0, villaDue: 0, spaDue: 0, extrasDue: 0, extrasApart: 0, extras: [] as unknown[], spaApart: 0, spaBooked: 0, unmarked: [] as { _id: string }[], stillBooked: [] as unknown[], spaComplete: true, heldUntil: null as number | null, payingUntil: null as number | null,
+    checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4, subtotal: 3400000, discountAmount: 0, total: 3400000, owed: 0, villaDue: 0, spaDue: 0, extrasDue: 0, extrasApart: 0, extras: [] as unknown[], spaApart: 0, spaBooked: 0, unmarked: [] as { _id: string }[], stillBooked: [] as unknown[], dueComplete: true, spaComplete: true, heldUntil: null as number | null, payingUntil: null as number | null,
     currency: "THB", status: "confirmed", paymentStatus: "paid", amountPaid: base.net, source: "admin", propertyName: "Tideglass Pool Residence", hasStripePayment: false, checkoutLive: false,
     revision: 1, propertyStatus: "active", priceOverride: null as unknown, money: base, historical: true, guestEmailsOff: false, confirmationEmailed: true, notifyByDefault: false, adminNotes: "Late arrival",
     ...fields, ...("money" in fields && fields.money ? { amountPaid: fields.money.net } : {}),
