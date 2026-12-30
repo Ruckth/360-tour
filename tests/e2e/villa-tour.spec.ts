@@ -67,7 +67,7 @@ test("mobile villa chat trigger targets the property chat page", async ({ page }
 
 
 // The name takes two or three lines on phones, and large text puts the buttons below it.
-for (const [width, text] of [[320, 100], [360, 100], [390, 100], [390, 150], [390, 200], [1280, 200]]) {
+for (const [width, text] of [[320, 100], [360, 100], [390, 100], [390, 150], [390, 200], [320, 200], [1280, 200]]) {
   test(`the header leaves room above the first line of guest pages at ${width}px with ${text}% text`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     for (const path of ["/rooms/pool-villa", "/services", "/experiences", "/booking", "/trip", "/privacy", "/account"]) {
