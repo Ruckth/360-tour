@@ -24,6 +24,7 @@ import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
 import { useLiveDraft } from "@/components/admin/use-live-draft";
+import { NEW_WEEK, dayOf, openWeek, planWeek, sameWeek, settleWeek, shownWeek, toggleDay, type Break, type Shift, type Week, type WeekClash, type WeekDraft, type WeekEdit } from "@/components/admin/staff-week";
 import { ConflictNotice, showClash } from "@/components/admin/ConflictNotice";
 import { isCalendarColorKey } from "convex/shared/calendarColors";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -449,23 +450,24 @@ function Field({ label, htmlFor, children, className }: { label: string; htmlFor
   );
 }
 
-/** `mixed`: the saved rows when they differ from day to day, which the one shift and break can't show. Else empty. */
-type Hours = { days: number[]; start: string; end: string; mixed: string };
-type Rest = { on: boolean; start: string; end: string; label: string; mixed: string };
+const shiftText = (row: Shift) => `${row.start}–${row.end}`;
+const breakText = (row: Break) => `${row.label || "Break"} ${shiftText(row)}`;
 
-const rowText = (row: Staff["breaks"][number] | Staff["workingHours"][number]) =>
-  `${WEEKDAYS[row.weekday]} ${row.start}–${row.end}`;
-
-function mixedRows(rows: readonly { weekday: number; start: string; end: string; label?: string }[]) {
-  const same = new Set(rows.map((row) => `${row.start} ${row.end} ${row.label ?? ""}`)).size <= 1
-    && new Set(rows.map((row) => row.weekday)).size === rows.length;
-  return same ? "" : rows.map((row) => `${row.weekday} ${row.start} ${row.end} ${row.label ?? ""}`).sort().join();
+/** One part of some days, days with the same rows together: "Mon, Tue 09:00–18:00; Sat off". */
+function daysText(rows: readonly { weekday: number; part: WeekClash["part"]; day: Week }[]) {
+  const same = new Map<string, number[]>();
+  for (const { weekday, part, day } of rows) {
+    const hours = day.workingHours.map(shiftText).join(", ") || "off", rest = day.breaks.map(breakText).join(", ");
+    const text = part === "hours" ? hours : part === "break" ? rest || "no break" : hours === "off" ? hours : [hours, rest].filter(Boolean).join(", ");
+    same.set(text, [...(same.get(text) ?? []), weekday]);
+  }
+  return [...same].map(([text, days]) => `${days.length === 7 ? "Every day" : days.map((day) => WEEKDAYS[day]).join(", ")} ${text}`).join("; ");
 }
 
-/** What the form holds about a person. Hours and the break each count as one field. */
+const CLASH_LABELS: Record<WeekClash["part"], string> = { hours: "Working hours", break: "Break", day: "Working days" };
+
+/** What the form holds about a person. The week has its own rule, day by day (staff-week). */
 function staffFields(staff?: Staff) {
-  const shift = staff?.workingHours[0];
-  const rest = staff?.breaks[0];
   return {
     name: staff?.name ?? "",
     role: staff?.role ?? "",
@@ -473,29 +475,12 @@ function staffFields(staff?: Staff) {
     color: staff?.color ?? "green",
     /** The saved photo's address; "new" once one is chosen here. */
     photo: staff?.avatarUrl ?? "",
-    hours: {
-      days: staff ? [...new Set(staff.workingHours.map((row) => row.weekday))].sort() : [0, 1, 2, 3, 4, 5, 6],
-      start: shift?.start ?? "09:00",
-      end: shift?.end ?? "18:00",
-      mixed: mixedRows(staff?.workingHours ?? []),
-    } as Hours,
-    rest: { on: staff ? Boolean(rest) : true, start: rest?.start ?? "12:00", end: rest?.end ?? "13:00", label: rest?.label ?? "Lunch", mixed: mixedRows(staff?.breaks ?? []) } as Rest,
   };
 }
 type StaffFields = ReturnType<typeof staffFields>;
 type StaffField = keyof StaffFields;
 
-function staffFieldKey(key: StaffField, value: StaffFields[StaffField]): string {
-  if (typeof value === "string") return value.trim();
-  if (key === "hours") {
-    const { days, start, end, mixed } = value as Hours;
-    return `${days} ${start} ${end} ${mixed}`;
-  }
-  const { on, start, end, label, mixed } = value as Rest;
-  return `${on ? `${start} ${end} ${label.trim()}` : "off"} ${mixed}`;
-}
-
-const STAFF_LABELS: Record<StaffField, string> = { name: "Name", role: "Role", color: "Colour", photo: "Photo", hours: "Working hours", rest: "Break" };
+const STAFF_LABELS: Record<StaffField, string> = { name: "Name", role: "Role", color: "Colour", photo: "Photo" };
 
 /** The form edits one shift and one break for the chosen days; anything richer is kept as-is. */
 function isSimpleSchedule(staff?: Staff) {
@@ -520,15 +505,28 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
   // What the form opened with: the time pickers keep its minute steps.
   const [opened] = useState(() => staffFields(staff));
+  const [openedWeek] = useState(() => planWeek(openWeek(staff ?? NEW_WEEK), staff ?? NEW_WEEK));
   // A new person has nothing saved yet, so the form compares with what it opened with.
   const live = staff ? staffFields(staff) : opened;
-  const form = useLiveDraft<StaffFields>(live, staff?.updatedAt ?? 0, staffFieldKey);
+  const form = useLiveDraft<StaffFields>(live, staff?.updatedAt ?? 0);
   const { draft, set } = form;
+  // Hours and breaks, compared day by day (staff-week). Untouched, the week shown is the one stored now.
+  const stored: Week = staff ?? NEW_WEEK;
+  const [weekDraft, setWeekDraft] = useState<WeekDraft | null>(null);
+  const plan = planWeek(weekDraft ?? openWeek(stored), stored);
+  const weekClashes = plan.clashes;
+  const weekChanged = weekClashes.length > 0 || !sameWeek(plan.week, stored);
+  const shown = shownWeek(plan.week);
   // The form edits one shift and one daily break applied to the chosen days.
-  const simpleSchedule = isSimpleSchedule(staff) || form.mine.some((key) => key === "hours" || key === "rest");
-  const days = new Set(draft.hours.days);
-  const setHours = (patch: Partial<Hours>) => set("hours", { ...draft.hours, ...patch });
-  const setRest = (patch: Partial<Rest>) => set("rest", { ...draft.rest, ...patch });
+  const simpleSchedule = isSimpleSchedule(staff) || weekDraft !== null;
+  const days = new Set(shown.days);
+  const editWeek = (patch: Partial<WeekEdit>) => setWeekDraft((current) => {
+    const from = current ?? openWeek(stored);
+    return { ...from, edit: { ...from.edit, ...patch } };
+  });
+  const setShift = (patch: Partial<Shift>) => editWeek({ shift: { ...plan.shift, ...patch } });
+  const setRest = (patch: Partial<typeof plan.rest>) => editWeek({ rest: { ...plan.rest, ...patch } });
+  const settle = (keep: "mine" | "theirs") => { if (weekClashes.length) setWeekDraft((current) => current && settleWeek(current, stored, keep)); };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Set once a new person is saved, so retrying a failed time off updates them instead of adding them again.
@@ -542,16 +540,12 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
 
   // Closing mid-save would hide whether the save (and its photo upload) went through.
   const busy = saving || photoBusy;
-  const unsaved = createdAs ? JSON.stringify(draft) !== createdAs : form.mine.length > 0 || photo.changed;
+  const typed = JSON.stringify([draft, plan.week]);
+  const unsaved = createdAs ? typed !== createdAs : form.mine.length > 0 || weekChanged || photo.changed;
   const { confirmDiscard } = useUnsavedGuard(unsaved || signIn !== "" || offTyped);
   const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
 
   const say = (key: StaffField, values: StaffFields) => {
-    // A colleague's week that differs from day to day is listed day by day.
-    if (key === "hours" && values.hours.mixed) return staff?.workingHours.map(rowText).join(", ") ?? "";
-    if (key === "rest" && values.rest.mixed) return staff?.breaks.map(rowText).join(", ") ?? "";
-    if (key === "hours") return `${values.hours.days.map((day) => WEEKDAYS[day]).join(", ") || "no days"} ${values.hours.start}–${values.hours.end}`;
-    if (key === "rest") return values.rest.on ? `${values.rest.label} ${values.rest.start}–${values.rest.end}` : "no break";
     if (key === "color") return isCalendarColorKey(values.color) ? calendarT(`colours.${values.color}`) : calendarT("currentColour");
     if (key === "photo") return values.photo ? "a new photo" : "no photo";
     return values[key];
@@ -559,20 +553,27 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const useTheirs = () => {
     if (form.clash.includes("photo")) photo.reset();
     form.takeTheirs();
+    settle("theirs");
     setError("");
   };
+  const differences = [
+    ...form.clash.map((key) => ({ label: STAFF_LABELS[key], theirs: say(key, live), mine: say(key, draft) })),
+    ...(["day", "hours", "break"] as const).flatMap((part) => {
+      const rows = weekClashes.filter((clash) => clash.part === part);
+      const text = (whose: "theirs" | "mine") => daysText(rows.map((row) => ({ weekday: row.weekday, part, day: row[whose] })));
+      return rows.length ? [{ label: CLASH_LABELS[part], theirs: text("theirs"), mine: text("mine") }] : [];
+    }),
+  ];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const weekdays = [...days].sort();
+    if (weekClashes.length) {
+      setError("Someone else changed the same day. Choose which to keep, then save.");
+      showClash();
+      return;
+    }
     const profile = { name: draft.name.trim(), role: draft.role.trim(), color: draft.color };
-    const { hours, rest } = draft;
-    const schedule = {
-      workingHours: weekdays.map((weekday) => ({ weekday, start: hours.start, end: hours.end })),
-      breaks: rest.on
-        ? weekdays.map((weekday) => ({ weekday, start: rest.start, end: rest.end, label: rest.label.trim() }))
-        : [],
-    };
+    const schedule = plan.week;
     const off = readTimeOff(new FormData(event.currentTarget));
     const offFrom = off.from;
     const offRange = timeOffRange(off);
@@ -596,30 +597,33 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       const saveStaff = async (avatarStorageId?: Id<"_storage"> | null) => {
         if (staff) {
           // Only what this person changed is sent: hours nobody touched here can never put an old roster back.
+          // The two lists hold every day: a colleague's days as they are now, mine as edited (planWeek).
           const changed = new Set(form.mine);
-          const daysMoved = changed.has("hours") && String(form.base.hours.days) !== String(weekdays);
+          const moved = (key: keyof Week) => !sameWeek({ workingHours: [], breaks: [], [key]: schedule[key] }, { workingHours: [], breaks: [], [key]: stored[key] });
           const args = {
             ...(changed.has("name") ? { name: profile.name } : {}),
             ...(changed.has("role") ? { role: profile.role } : {}),
             ...(changed.has("color") ? { color: profile.color } : {}),
-            ...(changed.has("hours") ? { workingHours: schedule.workingHours } : {}),
-            ...(changed.has("rest") || daysMoved ? { breaks: schedule.breaks } : {}),
+            ...(moved("workingHours") ? { workingHours: schedule.workingHours } : {}),
+            ...(moved("breaks") ? { breaks: schedule.breaks } : {}),
             ...(avatarStorageId === undefined ? {} : { avatarStorageId }),
           };
           if (Object.keys(args).length) {
             await form.send(Object.fromEntries(form.mine.map((key) => [key, draft[key]])) as Partial<StaffFields>,
               () => updateStaff({ staffId: staff._id, ...args, expectedUpdatedAt: form.revision }));
+            // Stored now. Anything edited while it was saving goes on from there.
+            setWeekDraft((current) => current === weekDraft ? null : current && { opened: schedule, mine: schedule, edit: current.edit });
           }
           return staff._id;
         }
         if (existingId) {
           await updateStaff({ staffId: existingId, ...profile, ...schedule, avatarStorageId });
-          setCreatedAs(JSON.stringify(draft));
+          setCreatedAs(typed);
           return existingId;
         }
         const staffId = await createStaff({ ...profile, ...schedule, avatarStorageId: avatarStorageId ?? undefined });
         setCreatedId(staffId);
-        setCreatedAs(JSON.stringify(draft));
+        setCreatedAs(typed);
         return staffId;
       };
       const staffId = await photo.save(saveStaff);
@@ -642,9 +646,8 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          {form.clash.length && !saving ? (
-            <ConflictNotice onReload={() => { form.keepMine(); setError(""); }} onTakeTheirs={useTheirs}
-              differences={form.clash.map((key) => ({ label: STAFF_LABELS[key], theirs: say(key, live), mine: say(key, draft) }))}>
+          {differences.length && !saving ? (
+            <ConflictNotice onReload={() => { form.keepMine(); settle("mine"); setError(""); }} onTakeTheirs={useTheirs} differences={differences}>
               Someone else changed this while you were editing. Choose which to keep.
             </ConflictNotice>
           ) : null}
@@ -705,7 +708,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
                       size="sm"
                       variant={days.has(weekday) ? "default" : "outline"}
                       aria-pressed={days.has(weekday)}
-                      onClick={() => setHours({ days: (days.has(weekday) ? draft.hours.days.filter((day) => day !== weekday) : [...draft.hours.days, weekday]).sort() })}
+                      onClick={() => setWeekDraft((current) => toggleDay(current ?? openWeek(stored), stored, weekday))}
                     >
                       {label}
                     </Button>
@@ -714,28 +717,33 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               </fieldset>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Starts" htmlFor="st-start">
-                  <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={opened.hours.start} value={draft.hours.start} onValueChange={(start) => setHours({ start })} required />
+                  <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={openedWeek.shift.start} value={plan.shift.start} onValueChange={(start) => setShift({ start })} required />
                 </Field>
                 <Field label="Ends" htmlFor="st-end">
-                  <TimePicker id="st-end" label="Shift end" name="end" minuteStep={15} defaultValue={opened.hours.end} value={draft.hours.end} onValueChange={(end) => setHours({ end })} required />
+                  <TimePicker id="st-end" label="Shift end" name="end" minuteStep={15} defaultValue={openedWeek.shift.end} value={plan.shift.end} onValueChange={(end) => setShift({ end })} required />
                 </Field>
               </div>
               <label className="flex items-center gap-2 text-sm font-medium">
-                <input type="checkbox" className="size-4 accent-foreground" checked={draft.rest.on} onChange={(e) => setRest({ on: e.target.checked })} />
+                <input type="checkbox" className="size-4 accent-foreground" checked={plan.rest.on} onChange={(e) => setRest({ on: e.target.checked })} />
                 Daily break
               </label>
-              {draft.rest.on ? (
+              {plan.rest.on ? (
                 <div className="grid grid-cols-3 gap-3">
                   <Field label="Label" htmlFor="st-break-label">
-                    <Input id="st-break-label" name="breakLabel" value={draft.rest.label} onChange={(event) => setRest({ label: event.target.value })} required />
+                    <Input id="st-break-label" name="breakLabel" value={plan.rest.label} onChange={(event) => setRest({ label: event.target.value })} required />
                   </Field>
                   <Field label="From" htmlFor="st-break-start">
-                    <TimePicker id="st-break-start" label="Break start" name="breakStart" minuteStep={15} defaultValue={opened.rest.start} value={draft.rest.start} onValueChange={(start) => setRest({ start })} required />
+                    <TimePicker id="st-break-start" label="Break start" name="breakStart" minuteStep={15} defaultValue={openedWeek.rest.start} value={plan.rest.start} onValueChange={(start) => setRest({ start })} required />
                   </Field>
                   <Field label="To" htmlFor="st-break-end">
-                    <TimePicker id="st-break-end" label="Break end" name="breakEnd" minuteStep={15} defaultValue={opened.rest.end} value={draft.rest.end} onValueChange={(end) => setRest({ end })} required />
+                    <TimePicker id="st-break-end" label="Break end" name="breakEnd" minuteStep={15} defaultValue={openedWeek.rest.end} value={plan.rest.end} onValueChange={(end) => setRest({ end })} required />
                   </Field>
                 </div>
+              ) : null}
+              {shown.differs.length && !weekClashes.length ? (
+                <p className="text-sm text-muted-foreground">
+                  Different on {daysText(shown.differs.map((weekday) => ({ weekday, part: "day" as const, day: dayOf(plan.week, weekday) })))}. Those days stay as they are.
+                </p>
               ) : null}
             </>
           ) : (

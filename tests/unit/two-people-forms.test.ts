@@ -84,15 +84,57 @@ describe("the therapist editor", () => {
     expect((await stored())!.name).toBe("Mali Gold");
   });
 
-  it("counts a colleague's change to any day's hours as a clash, not only the first day's", async () => {
+  const onTuesday = <Row extends { weekday: number }>(rows: Row[], change: Partial<Row>) => rows.map((row) => row.weekday === 2 ? { ...row, ...change } : row);
+  const withoutSaturday = <Row extends { weekday: number }>(rows: Row[]) => rows.filter((row) => row.weekday !== 6);
+
+  it.each([
+    { what: "hours", workingHours: onTuesday(hours("09:00", "18:00"), { start: "10:00" }), breaks: lunch },
+    { what: "break", workingHours: hours("09:00", "18:00"), breaks: onTuesday(lunch, { start: "15:00", end: "16:00" }) },
+  ])("keeps a colleague's change to Tuesday ($what) while I take Saturday off, without asking", async ({ workingHours, breaks }) => {
     const { staffId, stored } = await therapist();
     await tap("Sat");
-    const theirs = hours("09:00", "18:00").map((row) => row.weekday === 2 ? { ...row, start: "12:00" } : row);
-    await desk.colleagueSaves(updateStaff, { staffId, workingHours: theirs });
-    expect(clashNotice()).toContain("Working hoursTheirs: ");
-    expect(clashNotice()).toContain("Tue 12:00–18:00");
+    await desk.colleagueSaves(updateStaff, { staffId, workingHours, breaks });
+    expect(clashNotice()).toBe("");
     await submit();
-    expect((await stored())!.workingHours).toEqual(theirs);
+    expect(await stored()).toMatchObject({ workingHours: withoutSaturday(workingHours), breaks: withoutSaturday(breaks) });
+  });
+
+  it("keeps their Tuesday hours when I had touched the break first, and says that day differs", async () => {
+    const { staffId, stored } = await therapist();
+    await type("Label", "Rest");
+    const theirs = onTuesday(hours("09:00", "18:00"), { start: "10:00" });
+    await desk.colleagueSaves(updateStaff, { staffId, workingHours: theirs });
+    await tap("Sat");
+    expect(clashNotice()).toBe("");
+    expect(document.body.textContent).toContain("Different on Tue 10:00–18:00, Rest 12:00–13:00. Those days stay as they are.");
+    await submit();
+    expect(await stored()).toMatchObject({ workingHours: withoutSaturday(theirs), breaks: withoutSaturday(lunch).map((row) => ({ ...row, label: "Rest" })) });
+  });
+
+  it("shows a clash only for the day we both changed, saves nothing until I choose, then does as chosen", async () => {
+    const { staffId, stored } = await therapist();
+    await type("Label", "Rest");
+    const theirs = onTuesday(lunch, { start: "15:00", end: "16:00" });
+    await desk.colleagueSaves(updateStaff, { staffId, breaks: theirs });
+    expect(clashNotice()).toContain("BreakTheirs: Tue Lunch 15:00–16:00Yours: Tue Rest 12:00–13:00");
+    await submit();
+    expect((await stored())!.breaks).toEqual(theirs);
+    expect(desk.sentTo(updateStaff)).toEqual([]);
+    expect(document.body.textContent).toContain("Choose which to keep, then save.");
+    await tap("Use theirs");
+    await submit();
+    expect((await stored())!.breaks).toEqual(theirs.map((row) => row.weekday === 2 ? row : { ...row, label: "Rest" }));
+  });
+
+  it("asks when the day I take off is the one they changed, and keeps mine if I say so", async () => {
+    const { staffId, stored } = await therapist();
+    await tap("Sat");
+    await desk.colleagueSaves(updateStaff, { staffId, breaks: lunch.map((row) => row.weekday === 6 ? { ...row, start: "15:00", end: "16:00" } : row) });
+    expect(clashNotice()).toContain("Working daysTheirs: Sat 09:00–18:00, Lunch 15:00–16:00Yours: Sat off");
+    await tap("Reload & keep my edits");
+    expect(clashNotice()).toBe("");
+    await submit();
+    expect(await stored()).toMatchObject({ workingHours: withoutSaturday(hours("09:00", "18:00")), breaks: withoutSaturday(lunch) });
   });
 
   it("can take theirs and keep the rest of my typing", async () => {
