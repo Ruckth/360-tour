@@ -1,5 +1,5 @@
-// Pure geometry and error rules for the Pannellum guest renderer. Hotspot positions are stored in the
-// three.js world of `RoomSphere` (see tour-geometry); Pannellum addresses the same image point by yaw/pitch.
+// Pure geometry and error rules for the Pannellum guest renderer. Hotspot positions are stored as in
+// tour-geometry; Pannellum addresses the same image point by yaw/pitch.
 
 import { SPHERE_ROTATION_Y } from "@/lib/tour-geometry";
 
@@ -12,9 +12,9 @@ function wrapDegrees(value: number) {
 }
 
 /**
- * The yaw/pitch at which Pannellum draws the equirectangular image point that the three.js sphere
- * draws in this world-space direction. The sphere maps image column u to azimuth φ = 2πu
- * (x = -cos φ, z = sin φ) and is then turned by `SPHERE_ROTATION_Y`.
+ * The yaw/pitch of the equirectangular image point a stored hotspot position marks. Stored positions
+ * are those of the sphere turned by `SPHERE_ROTATION_Y`, which maps image column u to azimuth
+ * φ = 2πu (x = -cos φ, z = sin φ); `RoomSphere`'s flip in x comes after and is not part of them.
  */
 export function pannellumView([x, y, z]: readonly number[]) {
   const length = Math.hypot(x, y, z);

@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { INITIAL_VIEW, PANNELLUM_STRINGS, pannellumErrorKind, pannellumView, tourHfov } from "@/lib/tour/pannellum-view";
-import { SPHERE_ROTATION_Y } from "@/lib/tour-geometry";
+import { arrowInScene, SPHERE_ROTATION_Y, SPHERE_SCALE } from "@/lib/tour-geometry";
 
-/** World direction at which three's SphereGeometry (turned like RoomSphere) draws image point (u, v). */
+/** Scene direction at which three's SphereGeometry (turned and flipped like RoomSphere) draws image point (u, v). */
 function threeDirection(u: number, v: number) {
   const phi = u * 2 * Math.PI;
   const theta = v * Math.PI;
@@ -11,12 +11,13 @@ function threeDirection(u: number, v: number) {
   const z = Math.sin(phi) * Math.sin(theta);
   const c = Math.cos(SPHERE_ROTATION_Y);
   const s = Math.sin(SPHERE_ROTATION_Y);
-  return [x * c + z * s, y, -x * s + z * c];
+  return [(x * c + z * s) * SPHERE_SCALE[0], y, -x * s + z * c];
 }
 
 it("places a hotspot on the same image point the existing sphere draws it on", () => {
   for (const [u, v] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.4], [0.1, 0.7], [0.9, 0.2]]) {
-    const { yaw, pitch } = pannellumView(threeDirection(u, v).map((value) => value * 360));
+    // A saved arrow holds the unflipped numbers of that direction.
+    const { yaw, pitch } = pannellumView(arrowInScene(threeDirection(u, v).map((value) => value * 360)));
     // Pannellum: yaw 0 is the image centre, positive to the right; pitch 90 is the top edge.
     expect(yaw).toBeCloseTo(u * 360 - 180, 1);
     expect(pitch).toBeCloseTo(90 - v * 180, 1);

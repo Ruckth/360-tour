@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   anglesToHotspotPosition,
+  arrowInScene,
   HOTSPOT_RADIUS,
   hotspotPositionToAngles,
   nudgeHotspotPosition,
@@ -287,7 +288,7 @@ export function HotspotEditorDialog({
                 onStatusChange={handleTextureStatus}
               >
                 {selected && !phone && !preview && panoramaState === "ready" ? (
-                  <Html position={selected.position} zIndexRange={ABOVE_MARKERS}>
+                  <Html position={arrowInScene(selected.position)} zIndexRange={ABOVE_MARKERS}>
                     <HotspotForm
                       draft={selected}
                       targets={targets}
