@@ -124,6 +124,7 @@ import type * as branches_tables from "../branches/tables.js";
 import type * as branches_validators from "../branches/validators.js";
 import type * as catalog_adminProperties from "../catalog/adminProperties.js";
 import type * as catalog_model from "../catalog/model.js";
+import type * as catalog_private_lighterCopies from "../catalog/private/lighterCopies.js";
 import type * as catalog_private_propertyEdits from "../catalog/private/propertyEdits.js";
 import type * as catalog_private_tourRooms from "../catalog/private/tourRooms.js";
 import type * as catalog_private_villaInvalidation from "../catalog/private/villaInvalidation.js";
@@ -1181,6 +1182,7 @@ declare const fullApi: ApiFromModules<{
   "branches/validators": typeof branches_validators;
   "catalog/adminProperties": typeof catalog_adminProperties;
   "catalog/model": typeof catalog_model;
+  "catalog/private/lighterCopies": typeof catalog_private_lighterCopies;
   "catalog/private/propertyEdits": typeof catalog_private_propertyEdits;
   "catalog/private/tourRooms": typeof catalog_private_tourRooms;
   "catalog/private/villaInvalidation": typeof catalog_private_villaInvalidation;

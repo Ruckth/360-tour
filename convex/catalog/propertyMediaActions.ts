@@ -2,6 +2,7 @@
 
 import {
   CopyObjectCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -11,7 +12,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminAction } from '../auth/model';
+import { adminAction, internalAction } from '../auth/model';
 import { uploadProblem } from '../shared/imageUploads';
 import { allowedImageUrl, propertyMediaHost } from '../shared/imageUrls';
 import { refuse } from '../shared/refuse';
@@ -524,5 +525,26 @@ export const finish = adminAction({
     } finally {
       client.destroy();
     }
+  },
+});
+
+/** Deletes lighter copies of 360 pictures from the media store. Anything else at the given addresses stays. */
+export const removeCopies = internalAction({
+  args: { urls: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (_ctx, { urls }) => {
+    const config = readR2Config();
+    const copy = new RegExp('^properties/[A-Za-z0-9_-]+/panorama/[A-Za-z0-9_-]+\\.(jpg|webp)$');
+    const keys = urls.flatMap((url) => {
+      const key = url.startsWith(`${config.publicBaseUrl}/`) ? url.slice(config.publicBaseUrl.length + 1) : '';
+      return copy.test(key) ? [key] : [];
+    });
+    const client = createR2Client(config);
+    try {
+      for (const key of keys) await client.send(new DeleteObjectCommand({ Bucket: config.publicBucket, Key: key }));
+    } finally {
+      client.destroy();
+    }
+    return null;
   },
 });

@@ -13,6 +13,9 @@ export function uploadProblem(kind: UploadKind, contentType: string | undefined,
 	return null;
 }
 
+/** A 360 picture gets a lighter copy at each of these widths that is narrower than it; the original stays. */
+export const lighterWidths = (width: number) => ([4096, 2048] as const).filter((copy) => width > copy);
+
 /** Staff and service photos are optimized in the browser (WebP, or JPEG where WebP encoding is missing), so only those are stored. */
 export const AVATAR_UPLOAD_TYPES = ['image/webp', 'image/jpeg'] as const;
 export const MAX_AVATAR_BYTES = 400 * 1024;

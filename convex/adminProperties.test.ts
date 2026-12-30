@@ -216,7 +216,7 @@ describe('image uploads', () => {
 		const { t, admin } = await setup();
 		const good = await storeFile(t, 'image/jpeg', 7 * 1024 * 1024);
 		const result = await admin.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId: good, kind: 'photo' });
-		expect(result).toEqual({ url: expect.stringMatching(/^https:\/\/.+\.convex\.cloud\//) });
+		expect(result).toEqual({ url: expect.stringMatching(/^https:\/\/.+\.convex\.cloud\//), storageId: good });
 
 		const pdf = await storeFile(t, 'application/pdf', 1000);
 		expect(await admin.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId: pdf, kind: 'photo' })).toEqual({

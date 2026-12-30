@@ -29,7 +29,7 @@ export const KEPT: Record<string, string> = {
   branches: 'key name slug issuer.legalName issuer.taxId issuer.branchCode issuer.address stateChangedByEmail',
   propertyMediaUploads: 'owner contentType etag url',
   properties: 'icalExportToken slug name tagline description rangedPrice.conditions rangedPrice.cancellationPolicy currency images[] amenities[] tourRoomIds[] translations[].locale translations[].tagline translations[].description translations[].amenities[] calendarColor',
-  tourScenes: 'slug name imagePath hotspots[].id hotspots[].targetRoomSlug hotspots[].label',
+  tourScenes: 'slug name imagePath lighter.of lighter.at2048.url lighter.at2048.storageId lighter.at4096.url lighter.at4096.storageId hotspots[].id hotspots[].targetRoomSlug hotspots[].label',
   otaRates: 'url',
   tripRecoveryDeliveries: 'dispatchKey envelope.from providerId',
   guestEmailDeliveries: 'key sourceId sendKey providerId envelope.from envelope.replyTo audit[].by',
