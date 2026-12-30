@@ -333,8 +333,10 @@ describe("Today home (D01)", () => {
   });
 
   it("asks about a guest who never came from the next morning, apart from those in house (197)", async () => {
-    // Two days back: until 06:00 yesterday's arrivals are still due, at whatever hour this runs.
-    const missed = { ...stay("d", addDaysIso(today, -2), addDaysIso(today, 2)), revision: 4 };
+    // Until 06:00 a guest of yesterday can still be on the way (lateArrivalDay), so not at the hour this test happens to run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(resortMidnight(today) + 12 * 3_600_000);
+    const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
     const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
     const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
     await act(async () => root.render(strip()));
