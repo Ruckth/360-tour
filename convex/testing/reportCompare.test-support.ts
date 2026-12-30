@@ -172,16 +172,28 @@ async function paidBeforeInstead(t: Test) {
   }));
 }
 
+/** Massages sold at the till with no visit, and what was given back of them: the old reader never counted them (profitTill.test). */
+async function walkInIds(t: Test) {
+  return await t.run(async ctx => {
+    const lines = new Set((await ctx.db.query('orderLines').collect()).filter(line => line.kind === 'service' && !line.appointmentId && !line.fee).map(line => String(line._id)));
+    const refunds = (await ctx.db.query('orderRefunds').collect()).filter(refund => lines.has(refund.lineId)).map(refund => String(refund._id));
+    return [...lines, ...refunds];
+  });
+}
+
 /**
  * Profitability from the stored rows and from the old reader, which went through every visit up to the last day: the
  * same lines at the same cost for the same people, and with them the same totals, new customers and lifetime values.
  */
 export async function expectSameProfit(t: Test, where: string, ranges: readonly { from: string; to: string }[]): Promise<Record<'lines' | 'new' | 'refunds' | 'packages' | 'commissions' | 'early' | 'late' | 'months' | 'before', number>> {
   const early = await paidEarlyInstead(t), before = await paidBeforeInstead(t), seen = { before: before.size, lines: 0, new: 0, refunds: 0, packages: 0, commissions: 0, early: early.length, late: 0, months: early.filter(row => resortTodayIso(row.paidAt!).slice(0, 7) !== resortTodayIso(row.end).slice(0, 7)).length };
+  const walkIns = new Set(await walkInIds(t));
   for (const { from, to } of ranges) {
     // A read budget belongs to a context, so the new reader's is its own.
     const [was, now] = await t.run(async ctx => {
-      const now = await profitLinesOf({ ...ctx }, from, to);
+      const read = await profitLinesOf({ ...ctx }, from, to);
+      // Each delivery of a row sold twice over is `<row>-<n>`.
+      const now = { ...read, lines: read.lines.filter(line => !walkIns.has(line.id.replace(/-\d+$/, ''))) };
       for (const { _id, end } of early) await ctx.db.patch(_id, { paidAt: end });
       const was = await oldPagedLines(ctx, from, to, before);
       for (const { _id, paidAt } of early) await ctx.db.patch(_id, { paidAt });
