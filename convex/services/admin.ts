@@ -9,7 +9,7 @@ import { appointmentAddOnsMinutes, notFreeForExtra } from '../shared/serviceAddO
 import { appointmentHistoryPage } from './private/appointmentChanges';
 import { appointmentFinancials } from './private/appointmentFinance';
 import { findServiceOption } from './private/serviceCatalog';
-import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker, openStarts, staffDayRail } from './private/serviceSlots';
+import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker, openStarts, staffDayRail, pastShiftEnd } from './private/serviceSlots';
 import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, turnaroundMinutes, turnaroundProblem, withTurnaround } from '../shared/appointmentWindow';
 import { blocksTime, localDateTimeUtc, localDayRange, planWorking } from '../shared/schedule';
 import { serviceOptions } from '../shared/serviceOptions';
@@ -416,9 +416,11 @@ export const previewAppointmentTime = adminQuery({
 		if (args.start + occupied > Date.now()) {
 			let problem: string | null = null;
 			let fix: StartFix | null = null;
+			let shiftDay: string | undefined;
 			if ((!appointment || args.staffId !== appointment.staffId) && (service.status !== 'active' || !service.staffIds.includes(args.staffId))) problem = 'Choose an active service and a currently assigned staff member for current or future work.';
 			if ((!appointment || blocksTime(appointment)) && (person.status !== 'active' || (await staffBusyRanges(ctx, person, args.start, args.start + occupied, appointment?._id)).length)) {
 				// An archived service or a staff member who no longer performs it says so first.
+				const unassigned = problem !== null;
 				problem ??= 'The staff member is not available for the full service and turnaround. Choose another time or correct the conflicting schedule first.';
 				// Ways out only for a new booking someone can take: never for an archived service or staff
 				// member, nor a time that has already started.
@@ -428,9 +430,13 @@ export const previewAppointmentTime = adminQuery({
 					problem = clash.problem ?? problem;
 					fix = clash.fix;
 				}
+				// A shift that ends is named, with its day, unless dropping the add-on minutes would fit.
+				const past = unassigned || person.status !== 'active' || fix?.extraMin ? null
+					: await pastShiftEnd(ctx, person, args.start, args.start + occupied - service.bufferMin * MINUTE, args.start + occupied);
+				if (past) ({ problem, shiftDay } = past);
 			}
 			// `fix` only when a new booking's therapist isn't free: the ways out the dialog offers.
-			return { warnings: [], needsReason: false, problem, ...(fix ? { fix } : {}) };
+			return { warnings: [], needsReason: false, problem, ...(fix ? { fix } : {}), ...(shiftDay ? { shiftDay } : {}) };
 		}
 		return { ...await historicalWarnings(ctx, person, service, args.start, args.start + occupied, appointment?._id), problem: null };
 	}

@@ -475,3 +475,34 @@ it("booking again for a guest whose language was only noticed: nobody chose one 
   await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rebookedFromId: rebook._id, guestLocale: 'en' }));
 });
+
+const pastShift = { warnings: [], needsReason: false, problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-11-01' };
+const withShiftEnd = (open = ['14:00']) => mocks.query.mockImplementation((name: string, args: { start?: number }) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff]
+  : name.endsWith(':findOpenSlots') ? open.map(slotAt) : name.endsWith(':findNextOpenSlot') ? undefined : name.endsWith(':previewAppointmentTime') && args.start === slotAt('23:30').start ? pastShift : { warnings: [], needsReason: false, problem: null });
+const hoursLink = () => [...document.querySelectorAll('a')].find(a => a.textContent === 'Mali’s hours that day (new tab)');
+const fromCalendar = () => act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2026-11-01', start: slotAt('23:30').start, staffId: staff._id }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn() }))));
+
+it("says before saving that a time picked on the calendar runs past the shift, with a link to that day's hours", async () => {
+  withShiftEnd();
+  await fromCalendar();
+  expect(document.body.textContent).toContain('Mali’s shift ends at 00:00. No open times after that. Showing the first open time.');
+  expect(hoursLink()?.getAttribute('href')).toBe('/admin/staff/roster?date=2026-11-01&staff=staff1');
+  expect(hoursLink()?.getAttribute('target')).toBe('_blank');
+});
+
+it("says it too when nothing else is open that day", async () => {
+  withShiftEnd([]);
+  await fromCalendar();
+  expect([...document.querySelectorAll('[role=status]')].map(el => el.textContent)).toContain('Mali’s shift ends at 00:00.');
+  expect(hoursLink()).toBeDefined();
+});
+
+it("says the same for a typed time", async () => {
+  withShiftEnd();
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2026-11-01', staffId: staff._id }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn() }))));
+  expect(hoursLink()).toBeUndefined();
+  await act(async () => timeButton('Other time…')!.click());
+  await setTime('23:30');
+  expect(document.body.textContent).toContain('Mali’s shift ends at 00:00. No open times after that.');
+  expect(hoursLink()).toBeDefined();
+});
