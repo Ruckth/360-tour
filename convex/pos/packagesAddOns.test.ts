@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { packageDesk } from '../../tests/support/package-desk-fixture';
 import { refusal } from '../../tests/support/voucher-desk-fixture';
+import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { visitLines } from '../marketing/private/profitRows';
 import { visitCost, visitReceived } from '../shared/serviceAddOns';
@@ -69,6 +70,23 @@ describe('a visit paid by attempt', () => {
     expect(await s.giveBack(s.orderId, [{ kind: 'line', lineId: s.lineId, units: 1 }])).toBe(1_200_00);
     expect(visitReceived(await s.visitRow(s.appointmentId)).net).toBe(0);
     expect(await s.profit(s.appointmentId)).toBe(0);
+  });
+
+  it('is charged, paid and given back at another branch, by staff who work only there', async () => {
+    const s = await desk(), { packageId } = await s.make(), id = await s.visit(), branchId = s.branches.town;
+    await s.t.run(ctx => ctx.db.insert('staffGrants', { branchIds: [branchId], role: 'manager', email: 'town@example.com', tokenIdentifier: 'town', createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' }));
+    const town = s.t.withIdentity({ email: 'town@example.com', tokenIdentifier: 'town', emailVerified: true });
+    const { orderId } = await s.add(packageId, { customerId: s.guest, branchId }, town);
+    await s.visitBill(id, orderId, town);
+    expect(await s.t.run(ctx => ctx.db.get(orderId))).toMatchObject({ stockBranchId: branchId, due: 5_400_00 + 1_200_00 + STONES });
+    await s.pay(orderId, undefined, town);
+    expect(visitReceived(await s.visitRow(id)).net).toBe(1_200_00 + STONES);
+    // The bill is the other branch's: somebody of the main branch alone neither reads it nor gives its add-on back.
+    const back = [{ kind: 'line' as const, lineId: await s.stones(orderId), units: 1 }];
+    expect(await s.manager.query(api.pos.orders.getOrder, { orderId })).toBeNull();
+    await expect(s.giveBack(orderId, back, undefined, s.manager)).rejects.toThrow();
+    expect(await s.giveBack(orderId, back, undefined, town)).toBe(STONES);
+    expect(await s.visitRow(id)).toMatchObject({ paymentStatus: 'paid', amountRefunded: 0, addOnsRefunded: STONES });
   });
 
   it('gives the massage back with its add-on, and says so on one paper', async () => {
