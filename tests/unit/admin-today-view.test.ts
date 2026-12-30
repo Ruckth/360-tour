@@ -212,6 +212,14 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/checkout?refunds=1")).toBe("Refunds to pay: 1 · ฿2,400");
   });
 
+  it("heads Today with the weekday and date, as dates are shown elsewhere", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(resortMidnight("2026-12-23") + 9 * 3_600_000);
+    await act(async () => root.render(createElement(AdminTodayView)));
+    const heading = host.querySelector("time")!;
+    expect(heading.parentElement?.textContent).toBe("Wed 23 Dec");
+  });
+
   it("refreshes its appointment date and stay range across Bangkok midnight", async () => {
     const tomorrow = addDaysIso(today, 1);
     vi.useFakeTimers();

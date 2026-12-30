@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { appointmentGuestLabel, isOpenAppointmentOn, useNow } from "@/lib/staff-bookings";
-import { useResortBusinessDate, staffTime } from "@/shared/format/dates";
+import { useResortBusinessDate, staffDate, staffTime } from "@/shared/format/dates";
 import { LATE_ARRIVAL_MS, resortMidnight } from "convex/shared/time";
 import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -133,7 +133,7 @@ export function AdminTodayView() {
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-4 sm:px-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="text-sm text-muted-foreground">Bangkok business date <time dateTime={today}>{today}</time></p>
+        <p className="text-sm text-muted-foreground"><time dateTime={today}>{staffDate(resortMidnight(today), { weekday: true })}</time></p>
         <div className="flex flex-wrap items-center gap-x-4">
           <ChaseDueLink />
           {canOpenCheckout ? <RefundsDueLink now={now} /> : null}

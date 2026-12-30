@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { resortMidnight } from "convex/shared/time";
+import { staffDate } from "@/shared/format/dates";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -155,6 +157,9 @@ describe("receive from the order row", () => {
     const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
     await render(createElement(StockPurchasingHubView));
     await click("Receive PO-1");
+    // The row shows its expected day as every other date is shown.
+    expect(text()).toContain(staffDate(resortMidnight("2026-11-07")));
+    expect(text()).not.toContain("2026-11-07");
     expect([field("po-acc-a").value, field("po-acc-b").value]).toEqual(["24", "24"]);
     expect(submitButton()?.textContent).toBe("Receive 48 units");
     await click("Receive 48 units");

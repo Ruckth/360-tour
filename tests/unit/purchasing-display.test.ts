@@ -53,3 +53,10 @@ describe("purchasing dates and summaries (P04/P11/P42)", () => {
     expect(latenessLabel(null)).toBe("No expected date");
   });
 });
+
+describe("a changed expected date", () => {
+  it("is written as dates are shown elsewhere", () => {
+    expect(historyChangeText({ field: "expectedDate", before: "2026-12-31", after: "2027-01-04" })).toBe("Expected date: 31 Dec 2026 → 4 Jan 2027");
+    expect(historyChangeText({ field: "expectedDate", before: null, after: "2027-01-04" })).toBe("Expected date: Not set → 4 Jan 2027");
+  });
+});

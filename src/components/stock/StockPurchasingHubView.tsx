@@ -6,7 +6,7 @@ import { ArrowLeft, Filter, PackageCheck, Plus, X } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "use-intl";
-import { resortTodayIso } from "convex/shared/time";
+import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import { EmptyState, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -18,7 +18,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { withSearch } from "@/platform/href";
 import Link from "@/platform/link";
@@ -1017,7 +1017,7 @@ function ExpectedCell({ expectedDate, open }: { expectedDate?: string; open: boo
   const relative = relativeDate(expectedDate);
   return (
     <span className="grid gap-0.5">
-      <time dateTime={expectedDate}>{expectedDate}</time>
+      <time dateTime={expectedDate}>{staffDate(resortMidnight(expectedDate))}</time>
       {open ? (
         relative.urgency === "overdue" ? (
           <span className="inline-block w-fit rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
