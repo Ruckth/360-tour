@@ -162,10 +162,13 @@ for (const [name, viewport] of [["phone", PHONE], ["computer", COMPUTER]] as con
     await expect(extras).toContainText("30 Jan, 14:30 · XY 208");
     await expect(extras.getByRole("listitem").filter({ hasText: "Breakfast" }).getByRole("link", { name: "Not paid · Order #12" })).toHaveAttribute("href", /order=bill-12/);
     // Balance due is what the unpaid rows with an amount add up to: a company's dinner has none and says who pays.
-    await expect(page.getByRole("region", { name: "Balance due" })).toContainText("฿1,750");
+    await expect(page.getByRole("region", { name: "Balance due" })).toContainText("฿1,950");
     const row = (text: string) => extras.getByRole("listitem").filter({ hasText: text });
     await expect(row("Beach dinner × 2")).toContainText("To be paid by Example Travel Company · Order #13");
     await expect(row("Beach dinner × 2")).not.toContainText("฿");
+    // Owed by the stay, on a bill in another name: staff read whose.
+    await expect(row("Flowers")).toContainText("฿200");
+    await expect(row("Flowers")).toContainText("Not paid, on the bill of Example Travel Company · Order #14");
     await expect(row("For another stay")).toContainText("฿350");
     await expect(row("For another stay")).toContainText("Not paid · Order #12");
     await noSidewaysScroll(page);

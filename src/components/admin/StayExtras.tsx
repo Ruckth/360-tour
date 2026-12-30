@@ -13,9 +13,9 @@ type Extra = Stay["extras"][number];
 const named = ({ name, qty }: Extra) => qty > 1 ? `${name} × ${qty}` : name;
 /** "14 Nov, 14:30 · TG 208 · No nuts": when a ride is, its flight and the desk's note. */
 const about = ({ date, time, flight, note }: Extra) => [[date && resortDateLabel(date, { year: false }), time].filter(Boolean).join(", "), flight, note].filter(Boolean).join(" · ");
-/** "Not paid", or who pays when it isn't this stay. */
-const settled = ({ paid, payer, elsewhere }: Extra) => paid ? payer ? `Paid by ${payer}` : "Paid"
-  : payer ? `To be paid by ${payer}` : elsewhere === "stay" ? "To be paid with another stay" : elsewhere ? "To be paid by someone else" : "Not paid";
+/** "Not paid" and whose bill it is on when that may be somebody else, or who pays when it isn't this stay. */
+const settled = ({ paid, payer, elsewhere, onBill }: Extra) => paid ? payer ? `Paid by ${payer}` : "Paid"
+  : payer ? `To be paid by ${payer}` : elsewhere === "stay" ? "To be paid with another stay" : elsewhere ? "To be paid by someone else" : onBill ? `Not paid, on the bill of ${onBill}` : "Not paid";
 
 function Row({ title, detail, amount, href, state }: { title: string; detail?: string; amount?: number; href: AppHref; state: string }) {
   return (

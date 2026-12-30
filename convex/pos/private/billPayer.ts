@@ -4,6 +4,7 @@ import { memberSharesMatch } from '../../shared/membership';
 import { billOwners, partDue, theirRows, type Bill, type Mine, type Owners } from './billOwners';
 import { linkedOpenOrder, type OrderSource } from './orderLinks';
 import { appointmentLine, bookingLine, priceRows, visitAddOnLines } from './orderModel';
+import { billsLinked, openBillOf } from './stayExtras';
 import { readRoomRoute } from './stayPaymentRouting';
 
 /**
@@ -73,6 +74,9 @@ export async function billTarget(ctx: QueryCtx, source: OrderSource, charging: (
 		const held = 'bookingId' in source ? room : shop;
 		return held?.status === 'draft' ? { order: held } : { order: null, payer: room?.customerId };
 	}
-	if ('bookingId' in source) return { order: await linkedOpenOrder(ctx, source) };
+	if ('bookingId' in source) {
+		const booking = await ctx.db.get(source.bookingId);
+		return { order: booking && await openBillOf(ctx, booking, await billsLinked(ctx, booking._id, 'draft')) };
+	}
 	return { order: stayId ? await charging({ bookingId: stayId }) ?? await linkedOpenOrder(ctx, { bookingId: stayId }) : await linkedOpenOrder(ctx, source) };
 }
