@@ -46,7 +46,8 @@ vi.mock("@/components/admin/IcalSourcesDialog", () => ({
   IcalSourcesPanel: () => createElement("div", { "data-testid": "ical-panel" }, "iCal panel"),
 }));
 vi.mock("convex/react", () => ({
-  useAction: (ref: FunctionReference<"action">) => (args: unknown) => state.mediaAction(getFunctionName(ref), args),
+  useAction: (ref: FunctionReference<"action">) => async (args: unknown) => getFunctionName(ref) === "catalog/adminProperties:saveUploadedImage"
+    ? { url: "https://cdn.example.test/pano.webp" } : state.mediaAction(getFunctionName(ref), args),
   useQuery: (ref: FunctionReference<"query">) => {
     const name = getFunctionName(ref);
     if (name === "catalog/properties:adminList") return state.properties;
@@ -63,7 +64,6 @@ vi.mock("convex/react", () => ({
       }
       if (state.mutationError) throw state.mutationError;
       if (name === "catalog/adminProperties:generateUploadUrl") return "https://upload.example.test/put";
-      if (name === "catalog/adminProperties:saveUploadedImage") return { url: "https://cdn.example.test/pano.webp" };
       return "room-new";
     };
   },
@@ -74,6 +74,14 @@ import { AdminPropertyEditor } from "@/components/admin/AdminPropertyEditor";
 import { PropertyPhotosEditor } from "@/components/admin/PropertyPhotosEditor";
 import { PropertyRoomsEditor } from "@/components/admin/PropertyRoomsEditor";
 import { RoomHotspotList } from "@/components/admin/RoomHotspotList";
+
+/** The bytes of a whole PNG, 57 and `more` long: uploads are read before they go. */
+function png(more = 0) {
+  const chunk = (type: string, body: number[]) => [0, 0, 0, body.length, ...[...type].map((c) => c.charCodeAt(0)), ...body, 1, 2, 3, 4];
+  return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ...chunk("IHDR", [0, 0, 0, 16, 0, 0, 0, 8, 8, 2, 0, 0, 0]), ...chunk("IDAT", Array<number>(more).fill(7)), ...chunk("IEND", [])]);
+}
+const pngFile = (name: string, more?: number) => new File([png(more)], name, { type: "image/png" });
 
 function makeProperty(overrides: Partial<Doc<"properties">> = {}): Doc<"properties"> {
   return {
@@ -121,7 +129,7 @@ beforeEach(() => {
   state.failNextCreateRoom = false;
   state.lighterCopies.mockReset().mockImplementation(async (_picture: Blob, name: string) => ({
     width: 8192,
-    copies: [4096, 2048].map((width) => ({ width, file: new File([`${name} ${width}`], `${width}.webp`, { type: "image/webp" }) })),
+    copies: [4096, 2048].map((width) => ({ width, file: pngFile(`${name}-${width}.png`) })),
   }));
   state.confirm.mockReset().mockResolvedValue(true);
   host = document.createElement("div");
@@ -378,7 +386,7 @@ describe("R2 gallery upload", () => {
     vi.stubGlobal("fetch", put);
     await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    Object.defineProperty(input, "files", { value: [new File(["image"], "two.png", { type: "image/png" })] });
+    Object.defineProperty(input, "files", { value: [pngFile("two.png")] });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     expect(put).toHaveBeenCalledTimes(3);
     expect(state.mediaAction.mock.calls.map(([name]) => name.split(":")[1])).toEqual(["start", "finish", "start", "finish"]);
@@ -395,7 +403,7 @@ describe("R2 gallery upload", () => {
       .mockResolvedValue({ status: 412 }));
     await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    Object.defineProperty(input, "files", { value: [new File(["image"], "retry.png", { type: "image/png" })] });
+    Object.defineProperty(input, "files", { value: [pngFile("retry.png")] });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry upload");
     expect(retry).toBeDefined();
@@ -413,7 +421,7 @@ describe("R2 gallery upload", () => {
     vi.stubGlobal("fetch", put);
     await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const file = new File(["image"], "one.png", { type: "image/png" });
+    const file = pngFile("one.png");
     Object.defineProperty(input, "files", { value: [file, new File(["bad"], "bad.txt", { type: "text/plain" })] });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     expect(put).toHaveBeenCalledTimes(2);
@@ -437,12 +445,12 @@ describe("Room panorama file-to-URL switch & upload retry (M36)", () => {
     const urlInput = host.querySelector<HTMLInputElement>("#new-room-url")!;
 
     await setInput(nameInput, "Pool Deck");
-    const file = new File(["img"], "pool-360.webp", { type: "image/webp" });
+    const file = pngFile("pool-360.png");
     Object.defineProperty(fileInput, "files", { value: [file], configurable: true });
     await act(async () => fileInput.dispatchEvent(new Event("change", { bubbles: true })));
 
     expect(urlInput.disabled).toBe(true);
-    expect(host.textContent).toContain("Selected file: pool-360.webp");
+    expect(host.textContent).toContain("Selected file: pool-360.png");
     expect(host.textContent).toContain("Upload mode");
 
     // Removing the selected file re-enables URL entry and keeps the room name intact.
@@ -454,7 +462,7 @@ describe("Room panorama file-to-URL switch & upload retry (M36)", () => {
     expect(urlInput.disabled).toBe(false);
     expect(nameInput.value).toBe("Pool Deck");
     expect(host.textContent).toContain("Selected file removed. Panorama URL input is enabled.");
-    expect(host.textContent).not.toContain("Selected file: pool-360.webp");
+    expect(host.textContent).not.toContain("Selected file: pool-360.png");
 
     // A delayed image check for the removed file must not reintroduce its warning.
     const bitmapReady = Promise.withResolvers<{ width: number; height: number; close: () => void }>();
@@ -489,7 +497,7 @@ describe("Three villa photos go up at a time (101)", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise((done) => waiting.push(() => done({ ok: true, status: 200 })))));
     await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const photo = (size: number) => new File(["x".repeat(size)], `${size}.png`, { type: "image/png" });
+    const photo = (more: number) => pngFile(`${more}.png`, more);
     const bad = new File(["bad"], "bad.txt", { type: "text/plain" });
     Object.defineProperty(input, "files", { value: [photo(1), photo(2), bad, photo(4), photo(5)] });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
@@ -501,7 +509,7 @@ describe("Three villa photos go up at a time (101)", () => {
     const appended = () => state.mutations.filter(([name]) => name === "catalog/properties:appendUploadedPhotos");
     expect(appended()).toEqual([[
       "catalog/properties:appendUploadedPhotos",
-      { propertyId: property._id, urls: [1, 2, 4, 5].map((size) => `https://media.helpgueststay.com/r${size}.png`) },
+      { propertyId: property._id, urls: [1, 2, 4, 5].map((more) => `https://media.helpgueststay.com/r${57 + more}.png`) },
     ]]);
     expect(host.textContent).toContain("1 of 5 photos didn’t upload");
     const starts = state.mediaAction.mock.calls.length;
@@ -527,7 +535,7 @@ describe("Lighter copies of room pictures (73)", () => {
     await editor([room("Bundled", "/pool-villa-veranda.webp"), room("Done", uploaded, { lighter: { of: uploaded, width: 8192 } })]);
     expect(button("Make lighter copies")).toBeUndefined();
     await editor([room("Pool", uploaded), room("Deck", `${uploaded}?2`)]);
-    expect(host.textContent).toContain("Phones load 2 room pictures at full size.");
+    expect(host.textContent).toContain("2 room pictures load slowly on phones.");
     expect(state.lighterCopies).not.toHaveBeenCalled();
     await act(async () => button("Make lighter copies")!.click());
     await vi.waitFor(() => expect(saved()).toEqual(["Pool", "Deck"]));
@@ -549,12 +557,30 @@ describe("Lighter copies of room pictures (73)", () => {
     expect(button("Make lighter copies")).toBeDefined();
   });
 
+  it("asked again after the second copy failed, sends only that one", async () => {
+    let fail = true;
+    const posts: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return new Response(new Blob(["picture"]));
+      const { name } = init.body as File;
+      posts.push(name);
+      return new Response(JSON.stringify({ storageId: "st-1" }), { status: fail && name.includes("2048") ? 500 : 200 });
+    }));
+    await editor([room("Pool", uploaded), room("Bundled", "/pool-villa-veranda.webp")]);
+    await act(async () => button("Make lighter copies")!.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("upload failed"));
+    fail = false;
+    await act(async () => button("Make lighter copies")!.click());
+    await vi.waitFor(() => expect(saved()).toEqual(["Pool"]));
+    expect(posts).toEqual(["Pool-4096.png", "Pool-2048.png", "Pool-2048.png"]);
+  });
+
   it("makes them from the picked file when a room is added", async () => {
     stubUpload();
     await editor([]);
     await setInput(host.querySelector<HTMLInputElement>("#new-room-name")!, "Pool Deck");
     const input = host.querySelector<HTMLInputElement>("#new-room-file")!;
-    const file = new File(["img"], "pool-360.webp", { type: "image/webp" });
+    const file = pngFile("pool-360.png");
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));

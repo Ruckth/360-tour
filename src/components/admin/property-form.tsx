@@ -1,4 +1,4 @@
-import { useMutation } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { IMAGE_TYPES, uploadProblem, type UploadKind } from "convex/shared/imageUploads";
@@ -103,7 +103,7 @@ export type Uploaded = { url: string; storageId?: Id<"_storage"> };
 
 export function useImageUpload() {
   const generateUploadUrl = useMutation(api.catalog.adminProperties.generateUploadUrl);
-  const saveUploadedImage = useMutation(api.catalog.adminProperties.saveUploadedImage);
+  const saveUploadedImage = useAction(api.catalog.adminProperties.saveUploadedImage);
   return async function upload(file: File, kind: UploadKind): Promise<Uploaded> {
     const problem = uploadProblem(kind, file.type, file.size);
     if (problem) throw new Error(`${file.name}: ${problem}`);

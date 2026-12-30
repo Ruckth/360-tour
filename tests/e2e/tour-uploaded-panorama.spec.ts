@@ -21,7 +21,7 @@ for (const mediaOrigin of ["https://phase4-fixture.convex.cloud", "https://media
       const saved = await fetch(upload, { method: "POST", headers: { "content-type": "image/webp" }, body: bytes });
       expect(saved.ok).toBe(true);
       const { storageId } = await saved.json() as { storageId: Id<"_storage"> };
-      const image = await owner.mutation(admin.saveUploadedImage, { storageId, kind: "panorama" });
+      const image = await owner.action(admin.saveUploadedImage, { storageId, kind: "panorama" });
       if (!("url" in image)) throw Error(image.error);
       const local = new URL(image.url);
       expect(local.origin).toBe(upload.origin);

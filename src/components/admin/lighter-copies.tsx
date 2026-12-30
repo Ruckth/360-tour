@@ -31,6 +31,8 @@ export function useLighterCopies(upload: ReturnType<typeof usePropertyMediaUploa
   const [working, setWorking] = useState<{ at: number; total: number; name: string }>();
   const [problem, setProblem] = useState("");
   const queue = useRef<Job[]>([]);
+  // Copies that went up while the next one failed: asking again uses them, so no file is left without a room.
+  const sent = useRef(new Map<string, Awaited<ReturnType<typeof upload>>>());
   const running = useRef<AbortController>(null);
   useEffect(() => () => running.current?.abort(), []);
 
@@ -40,7 +42,14 @@ export function useLighterCopies(upload: ReturnType<typeof usePropertyMediaUploa
     // Once something is uploaded it is saved, so no file is left without a room.
     signal.throwIfAborted();
     const stored: { at2048?: Awaited<ReturnType<typeof upload>>; at4096?: Awaited<ReturnType<typeof upload>> } = {};
-    for (const made of copies) stored[`at${made.width}`] = await upload(made.file, "panorama");
+    for (const made of copies) {
+      const key = `${roomId} ${of} ${made.width}`;
+      const file = sent.current.get(key) ?? await upload(made.file, "panorama");
+      sent.current.set(key, file);
+      stored[`at${made.width}`] = file;
+    }
+    // Whatever the server says, these files are used up: a second try makes new ones.
+    for (const made of copies) sent.current.delete(`${roomId} ${of} ${made.width}`);
     await save({ roomId, of, width, ...stored });
   }
 
@@ -84,21 +93,21 @@ export type LighterCopies = ReturnType<typeof useLighterCopies>;
 export function LighterCopiesBar({ copies, waiting }: { copies: LighterCopies; waiting: Job[] }) {
   if (!copies.working && !waiting.length && !copies.problem) return null;
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
-      <p role="status" className="min-w-0 flex-1 basis-48">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 text-sm">
+      <p role="status" className="min-w-0 text-muted-foreground">
         {copies.working
           ? `Making lighter copies ${copies.working.at} of ${copies.working.total}: ${copies.working.name}. Stay on this page.`
           : waiting.length
-            ? `Phones load ${waiting.length === 1 ? "1 room picture" : `${waiting.length} room pictures`} at full size.`
+            ? `${waiting.length === 1 ? "1 room picture loads" : `${waiting.length} room pictures load`} slowly on phones.`
             : ""}
       </p>
       {copies.working ? (
-        <Button type="button" variant="outline" className="h-11" onClick={copies.stop}>
+        <Button type="button" variant="ghost" className="-mx-3 h-11 px-3" onClick={copies.stop}>
           <Spinner className="text-current" />
           Stop
         </Button>
       ) : waiting.length ? (
-        <Button type="button" variant="outline" className="h-11" onClick={() => copies.add(waiting)}>Make lighter copies</Button>
+        <Button type="button" variant="ghost" className="-mx-3 h-11 px-3" onClick={() => copies.add(waiting)}>Make lighter copies</Button>
       ) : null}
       {copies.problem ? <p role="alert" className="basis-full text-destructive">{copies.problem}</p> : null}
     </div>

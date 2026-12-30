@@ -26,6 +26,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
   const [uploading, setUploading] = useState("");
   const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
   const [retryFiles, setRetryFiles] = useState<File[]>([]);
+  const [fullSize, setFullSize] = useState<string[]>([]);
   const images = property.images;
 
   const saveImages = (next: string[]) => save.run(() => update({ propertyId: property._id, images: next, expectedRevision: property.revision ?? 0 }));
@@ -61,7 +62,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
     let ready = smaller.current.get(file);
     if (!ready) {
       // One picture is opened at a time: a phone can't hold several camera pictures at once.
-      const next = decoding.current.then(() => shrinkPhoto(file));
+      const next = decoding.current.then(() => shrinkPhoto(file, () => setFullSize((names) => [...names, file.name])));
       decoding.current = next.catch(() => undefined);
       smaller.current.set(file, ready = await next);
     }
@@ -73,6 +74,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
     await save.run(async () => {
       if (files.length + images.length > 30) throw new Error("A gallery can contain at most 30 photos.");
       setRetryFiles([]);
+      setFullSize([]);
       const urls: (string | undefined)[] = [];
       const failed: { index: number; error: unknown }[] = [];
       let next = 0, finished = 0;
@@ -202,6 +204,11 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
             Add by URL
           </Button>
         </form>
+        {fullSize.length > 0 && !save.saving ? (
+          <p role="status" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            This browser can’t make {fullSize.join(", ")} smaller. Pages with {fullSize.length === 1 ? "it" : "them"} load more slowly.
+          </p>
+        ) : null}
         <div className="flex justify-end">
           <SaveStatus save={save} />
         </div>

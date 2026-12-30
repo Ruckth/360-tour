@@ -2,9 +2,9 @@
  * What the bytes of an upload really are. The name and the declared type are never trusted. A picture is
  * refused when it still carries location data, or anything a phone or camera app may hide it in (XMP,
  * IPTC, PNG text, bytes after the end): the page re-encodes pictures first, which leaves none of these.
- * The server checks customer files with it; a staff browser asks it whether a small photo may go up as it is.
+ * The server checks customer files with it. Villa pictures go through `withoutHiddenData` at the end of this file.
  */
-import { MAX_IMAGE_SIDE, PDF_TYPE } from './customerFiles';
+import { IMAGE_TYPES, MAX_IMAGE_SIDE, PDF_TYPE } from './customerFiles';
 
 /** `clean`: the bytes to keep instead, when something was left out. */
 export type Inspection =
@@ -158,3 +158,124 @@ export function inspectFile(bytes: Uint8Array): Inspection {
   if (ascii(bytes, 0, 5) === '%PDF-') return pdf(bytes);
   return bad('type');
 }
+
+/** The way up a camera recorded (Exif 0x0112): 2 to 8, or 1 when it is the usual way or can't be read. */
+function wayUp(tiff: Uint8Array): number {
+  const order = ascii(tiff, 0, 2);
+  if (tiff.length < 8 || order !== 'II' && order !== 'MM') return 1;
+  const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength), little = order === 'II';
+  const at = view.getUint32(4, little);
+  const count = at + 2 <= tiff.length ? view.getUint16(at, little) : 0;
+  for (let entry = at + 2; entry + 12 <= Math.min(tiff.length, at + 2 + count * 12); entry += 12) {
+    if (view.getUint16(entry, little) !== 0x0112) continue;
+    const turn = view.getUint16(entry + 8, little);
+    return turn >= 2 && turn <= 8 ? turn : 1;
+  }
+  return 1;
+}
+/** An Exif block that says only which way up the picture is, or nothing when that is the usual way. */
+function onlyWayUp(exif: Uint8Array): number[] | null {
+  const turn = wayUp(ascii(exif, 0, 6) === 'Exif\0\0' ? exif.subarray(6) : exif);
+  return turn === 1 ? null : [0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0];
+}
+
+type Parts = Uint8Array[] | null;
+
+function jpegParts(bytes: Uint8Array): Parts {
+  const parts = [bytes.subarray(0, 2)];
+  let at = 2, sized = false, drawn = false;
+  while (at + 2 <= bytes.length) {
+    if (bytes[at] !== 0xff) return null;
+    const marker = bytes[at + 1];
+    if (marker === 0xff) { at += 1; continue; }
+    // Anything after the end (a second picture, a camera's own notes) stays behind.
+    if (marker === 0xd9) return sized && drawn ? [...parts, bytes.subarray(at, at + 2)] : null;
+    if (marker === 0x01 || marker >= 0xd0 && marker <= 0xd8) { at += 2; continue; }
+    if (at + 4 > bytes.length) return null;
+    let end = at + 2 + ((bytes[at + 2] << 8) | bytes[at + 3]);
+    if (end < at + 4 || end > bytes.length) return null;
+    const name = ascii(bytes, at + 4, Math.min(11, end - at - 4));
+    if (marker === 0xda) {
+      // Compressed data runs to the next real marker.
+      while (end + 1 < bytes.length && !(bytes[end] === 0xff && bytes[end + 1] !== 0 && bytes[end + 1] !== 0xff && !(bytes[end + 1] >= 0xd0 && bytes[end + 1] <= 0xd7))) end += 1;
+      drawn = true;
+    }
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) sized = true;
+    if (marker === 0xe1) {
+      const kept = name.startsWith('Exif\0\0') ? onlyWayUp(bytes.subarray(at + 4, end)) : null;
+      if (kept) parts.push(Uint8Array.of(0xff, 0xe1, 0, kept.length + 8, 0x45, 0x78, 0x69, 0x66, 0, 0, ...kept));
+    } else if (marker !== 0xfe && (marker < 0xe0 || marker > 0xef) || marker === 0xe0 && name.startsWith('JFIF\0') ||
+      marker === 0xe2 && name === 'ICC_PROFILE' || marker === 0xee && name.startsWith('Adobe')) {
+      parts.push(bytes.subarray(at, end));
+    }
+    at = end;
+  }
+  // Some programs leave out the end mark; browsers show such a picture all the same.
+  return sized && drawn ? [...parts, Uint8Array.of(0xff, 0xd9)] : null;
+}
+
+function pngParts(bytes: Uint8Array): Parts {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const parts = [bytes.subarray(0, 8)];
+  for (let at = 8; at + 12 <= bytes.length;) {
+    const type = ascii(bytes, at + 4, 4), end = at + 12 + view.getUint32(at);
+    if (end > bytes.length) return null;
+    if (PNG_KEPT.includes(type) && type !== 'eXIf') parts.push(bytes.subarray(at, end));
+    if (type === 'IEND') return parts;
+    at = end;
+  }
+  return null;
+}
+
+const WEBP_KEPT = ['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ICCP', 'ANIM', 'ANMF'];
+
+function webpParts(bytes: Uint8Array): Parts {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const parts: Uint8Array[] = [], stop = view.getUint32(4, true) + 8;
+  let features: Uint8Array | undefined, drawn = false, turned = false;
+  if (stop > bytes.length) return null;
+  for (let at = 12; at + 8 <= stop;) {
+    const type = ascii(bytes, at, 4), length = view.getUint32(at + 4, true), end = at + 8 + length + (length & 1);
+    if (end > stop) return null;
+    if (type === 'VP8X') parts.push(features = bytes.slice(at, end));
+    else if (WEBP_KEPT.includes(type)) parts.push(bytes.subarray(at, end));
+    const kept = type === 'EXIF' ? onlyWayUp(bytes.subarray(at + 8, at + 8 + length)) : null;
+    if (kept) { parts.push(Uint8Array.of(0x45, 0x58, 0x49, 0x46, kept.length, 0, 0, 0, ...kept)); turned = true; }
+    if (type === 'VP8 ' || type === 'VP8L' || type === 'ANMF') drawn = true;
+    at = end;
+  }
+  if (!drawn) return null;
+  // The features say whether Exif (8) and XMP (4) follow.
+  if (features) features[8] = features[8] & ~0x0c | (turned ? 8 : 0);
+  const head = bytes.slice(0, 12);
+  new DataView(head.buffer).setUint32(4, parts.reduce((sum, part) => sum + part.length, 4), true);
+  return [head, ...parts];
+}
+
+/**
+ * A picture without what a camera or app wrote beside it: where, when, who and with what, and the notes a 360
+ * camera adds. The picture itself is not touched; its colours and which way up it is stay. `clean` only when
+ * something was left out, so the server takes a file only when there is none. Null: not a whole picture.
+ * The 360 notes are not used here: every villa panorama is shown as a full 2:1 picture.
+ */
+export function withoutHiddenData(bytes: Uint8Array): { type: (typeof IMAGE_TYPES)[number]; clean?: Uint8Array } | null {
+  const [type, parts] = bytes[0] === 0xff && bytes[1] === 0xd8 ? ['image/jpeg', jpegParts(bytes)] as const
+    : ascii(bytes, 0, 8) === '\x89PNG\r\n\x1a\n' ? ['image/png', pngParts(bytes)] as const
+      : ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP' ? ['image/webp', webpParts(bytes)] as const : ['image/jpeg', null] as const;
+  if (!parts) return null;
+  const size = parts.reduce((sum, part) => sum + part.length, 0);
+  let at = 0;
+  const same = size === bytes.length && parts.every((part) => {
+    const from = at;
+    at += part.length;
+    return part.buffer === bytes.buffer ? part.byteOffset === bytes.byteOffset + from : part.every((byte, index) => byte === bytes[from + index]);
+  });
+  if (same) return { type };
+  const clean = new Uint8Array(size);
+  at = 0;
+  for (const part of parts) { clean.set(part, at); at += part.length; }
+  return { type, clean };
+}
+
+/** What the server answers when a page sent a picture as the camera wrote it. */
+export const HIDDEN_DATA_PROBLEM = 'This picture still says where or when it was taken. Reload the page and choose it again.';

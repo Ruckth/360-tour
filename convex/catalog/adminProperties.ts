@@ -1,11 +1,13 @@
+import { internal } from '../_generated/api';
 import { internalQuery } from '../_generated/server';
 import { activePropertyRef, propertyStaffReplyHours } from './model';
-import { type QueryCtx, adminQuery, adminMutation } from '../auth/model';
+import { type QueryCtx, adminAction, adminQuery, adminMutation } from '../auth/model';
 import { ConvexError, v } from 'convex/values';
 import { isCalendarColorKey } from '../shared/calendarColors';
 import { normalizeStaffReplyHours, STAFF_REPLY_HOURS_MAX } from '../shared/handoffCopy';
 import type { Doc, Id } from '../_generated/dataModel';
 import { lighterWidths, uploadProblem } from '../shared/imageUploads';
+import { HIDDEN_DATA_PROBLEM, withoutHiddenData } from '../shared/pictureBytes';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN, slugify } from '../shared/slug';
 import { amount, required } from '../shared/validation';
 import { catalogueRevision, staleRecord } from '../commerce/model';
@@ -316,14 +318,31 @@ export const generateUploadUrl = adminMutation({
 	}
 });
 
-export const saveUploadedImage = adminMutation({
+/** What the store recorded about an upload, read before its bytes are: a file far too large is never opened. */
+export const uploadedFile = internalQuery({
+	args: { storageId: v.id('_storage') },
+	returns: v.union(v.null(), v.object({ contentType: v.optional(v.string()), size: v.number() })),
+	handler: async (ctx, { storageId }) => {
+		const file = await ctx.db.system.get(storageId);
+		return file && { contentType: file.contentType, size: file.size };
+	}
+});
+
+/** Takes an upload only when its own bytes hold nothing but the picture: guests get this very file. */
+export const saveUploadedImage = adminAction({
 	args: { storageId: v.id('_storage'), kind: v.union(v.literal('photo'), v.literal('panorama')) },
 	handler: async (ctx, args): Promise<{ url: string; storageId: Id<'_storage'> } | { error: string }> => {
-		const file = await ctx.db.system.get(args.storageId);
+		const file: { contentType?: string; size: number } | null = await ctx.runQuery(internal.catalog.adminProperties.uploadedFile, { storageId: args.storageId });
 		if (!file) refuse('not_found', 'Upload not found');
-		const problem = uploadProblem(args.kind, file.contentType, file.size);
+		let problem = uploadProblem(args.kind, file.contentType, file.size);
+		if (!problem) {
+			const blob = await ctx.storage.get(args.storageId);
+			if (!blob) refuse('not_found', 'Upload not found');
+			const found = withoutHiddenData(new Uint8Array(await blob.arrayBuffer()));
+			if (found?.type !== file.contentType) problem = 'Images must be JPEG, PNG or WebP';
+			else if (found?.clean) problem = HIDDEN_DATA_PROBLEM;
+		}
 		if (problem) {
-			// Returned, not thrown: throwing would roll back the delete and keep the rejected file.
 			await ctx.storage.delete(args.storageId);
 			return { error: problem };
 		}
