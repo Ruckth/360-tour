@@ -1,6 +1,6 @@
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { useNow } from "@/lib/staff-bookings";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Issue = FunctionReturnType<typeof api.bookings.payments.stripe.hostedPaymentIssues>["review"][number];
 
@@ -35,7 +36,7 @@ const money = (minor: number, currency: string | null) =>
  * Like the capture reviews above it, it shows nothing until there is something to show.
  */
 export function StripePaymentIssues() {
-  const issues = useQuery(api.bookings.payments.stripe.hostedPaymentIssues, {});
+  const issues = useKeptQuery(api.bookings.payments.stripe.hostedPaymentIssues, {});
   // A waiting row past its check date can be closed (the server checks again).
   const now = useNow();
   if (issues === undefined || (issues.review.length === 0 && issues.waiting.length === 0)) return null;

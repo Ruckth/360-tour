@@ -1,5 +1,5 @@
 import type { AppHref } from "@/platform/href";
-import { useAction, useQuery } from "convex/react";
+import { useAction } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CheckCircle2, Circle, Copy } from "lucide-react";
 import Link from "@/platform/link";
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { sourceLabel } from "./labels";
 import { TONES } from "./status-tones";
 import { useChannelConfig } from "./useChannelConfig";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Item = {
   id: string;
@@ -33,8 +34,8 @@ const META_APPS = ["whatsapp", "facebook", "instagram"] as const;
 
 /** Setup items computed from existing data: Convex env and records, plus the website's channel env vars. */
 function useSetupChecklist(): { items: Item[]; loading: boolean } {
-  const facts = useQuery(api.settings.settings.setupChecklist, {});
-  const switches = useQuery(api.settings.guestPayments.publicSwitches, {});
+  const facts = useKeptQuery(api.settings.settings.setupChecklist, {});
+  const switches = useKeptQuery(api.settings.guestPayments.publicSwitches, {});
   const config = useChannelConfig();
   if (!facts) return { items: [], loading: true };
 

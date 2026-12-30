@@ -1,11 +1,12 @@
 import { api } from "convex/_generated/api";
 import type { FunctionArgs } from "convex/server";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarColorBy, CalendarDensity, CalendarSurface } from "convex/shared/calendarColors";
 import { useStoredState } from "@/lib/use-stored-state";
 import { errorText } from "@/shared/format/errors";
 import { useHeldAuth } from "@/lib/react/held-session";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar">;
 export type CalendarPreferences = {
@@ -52,6 +53,16 @@ function columnIds(list: unknown) {
   return Array.isArray(list) ? [...new Set(list.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64))] : undefined;
 }
 
+const layoutKey = (userId: string, calendar: CalendarSurface) => `admin.calendar.layout:${import.meta.env.VITE_CONVEX_URL ?? ""}:${userId}:${calendar}`;
+/** The view this account last used on this device, for asking about its days before the calendar opens. */
+export function rememberedView(userId: string | null | undefined, calendar: CalendarSurface) {
+  try {
+    return userId ? parse(window.localStorage.getItem(layoutKey(userId, calendar)) ?? "")?.view : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 type Op = { kind: "patch"; changes: Changes } | { kind: "reset" };
 
 /** Pending edits applied in the order they were made over the saved layout. A reset clears all fields. */
@@ -88,10 +99,10 @@ function clearRetiredCalendarKeys() {
  */
 export function useCalendarPreferences(calendar: CalendarSurface) {
   const { userId } = useHeldAuth();
-  const server = useQuery(api.settings.calendarPreferences.get, { calendar });
+  const server = useKeptQuery(api.settings.calendarPreferences.get, { calendar });
   const save = useMutation(api.settings.calendarPreferences.update);
   const clear = useMutation(api.settings.calendarPreferences.reset);
-  const cacheKey = userId ? `admin.calendar.layout:${import.meta.env.VITE_CONVEX_URL ?? ""}:${userId}:${calendar}` : "";
+  const cacheKey = userId ? layoutKey(userId, calendar) : "";
   const [cached, setCached] = useStoredState(cacheKey || "admin.calendar.layout:none", "");
   const [ops, setOps] = useState<Array<Op & { id: number }>>([]);
   const nextId = useRef(0);

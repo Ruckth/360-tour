@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney } from "@/shared/format";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureReviews"> }) {
   const resolve = useMutation(api.services.payments.stripe.resolveCaptureReview);
@@ -47,7 +48,7 @@ function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureRev
 }
 
 export function ServiceStripeCaptureReviews() {
-  const { results: reviews, status, loadMore } = usePaginatedQuery(
+  const { results: reviews, status, loadMore } = useKeptPaginatedQuery(
     api.services.payments.stripe.pendingCaptureReviews,
     {},
     { initialNumItems: 25 },

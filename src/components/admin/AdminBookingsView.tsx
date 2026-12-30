@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { AdminBooking } from '../../lib/admin/booking-types';
-import { addDays, endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
+import { addDays } from "date-fns";
 import { Check, CircleDashed, Clock, Ban, PlusIcon, XIcon } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -89,6 +89,7 @@ import {
   stayConflicts,
   type AdminProperty,
 } from "./admin-bookings-shared";
+import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelDays, hotelView } from "./calendar-days";
 import { HeldShort } from "./HeldForGuest";
 import { StayNightPrices } from "./StayNightPrices";
 import {
@@ -99,9 +100,7 @@ import {
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
 const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
-const VIEWS = ["month", "resource", "agenda"] as const satisfies CalendarView[];
-type HotelView = (typeof VIEWS)[number];
-const VIEW_NAMES: Record<HotelView, string> = { month: "Month", resource: "Villas", agenda: "List" };
+const VIEW_NAMES: Record<(typeof HOTEL_VIEWS)[number], string> = { month: "Month", resource: "Villas", agenda: "List" };
 
 // Until Settings load, fall back to the defaults (afternoon check-in, late-morning check-out).
 const DEFAULT_CHECK_IN = "14:00";
@@ -113,14 +112,6 @@ type EventData = HotelEventData;
 
 type FoundBooking = Pick<AdminBooking, "_id" | "propertyId" | "status" | "checkIn">;
 export type Move = { booking: AdminBooking; propertyId: string; checkIn: string; checkOut: string };
-
-function initialRange() {
-  const today = new Date();
-  return {
-    from: isoDate(startOfWeek(startOfMonth(today))),
-    to: isoDate(addDays(endOfWeek(endOfMonth(today)), 1)),
-  };
-}
 
 /** A dragged or resized booking chip as new villa + dates; null when it isn't a valid stay. */
 function proposedMove(update: EventCalendarProposedUpdate<EventData>): Move | null {
@@ -146,11 +137,14 @@ export function AdminBookingsView() {
 
 function HotelBookings() {
   const branchId = useAdminBranch().branches.find(branch => branch.key === RESORT_BRANCH_KEY)?.id;
-  const [range, setRange] = useState(initialRange);
   // View, colours, zoom and villa columns follow the signed-in person.
   const layout = useCalendarPreferences("hotel");
   const prefs = layout.preferences;
   const setView = (next: CalendarView) => layout.update({ view: next });
+  // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
+  const phone = useIsMobile(640);
+  const view = hotelView(prefs.view, phone);
+  const [range, setRange] = useState(() => hotelDays(view));
   const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -199,8 +193,6 @@ function HotelBookings() {
   const [moving, setMoving] = useState<Move | null>(null);
   const [stayDialog, setStayDialog] = useState<Extract<QuickAction, { kind: "pay" | "cancel" }> | null>(null);
   const [spaDraft, setSpaDraft] = useState<AppointmentDraft | null>(null);
-  // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
-  const phone = useIsMobile(640);
 
   const picker = useKeptQuery(api.bookings.admin.listCalendarProperties, storedVilla === "all" ? "skip" : {});
   const selectedVilla = picker?.find((property) => property._id === storedVilla);
@@ -215,7 +207,6 @@ function HotelBookings() {
   const checkOutTime = profile?.checkOutTime ?? DEFAULT_CHECK_OUT;
   const today = resortTodayIso();
 
-  const view: HotelView = prefs.view && (VIEWS as readonly string[]).includes(prefs.view) ? (prefs.view as HotelView) : phone ? "agenda" : "month";
   const villaName = (id: string) => properties?.find((p) => p._id === id)?.name ?? "Villa";
 
   useEffect(() => {
@@ -357,10 +348,10 @@ function HotelBookings() {
           events={events}
           view={view}
           onViewChange={setView}
-          views={[...VIEWS]}
+          views={[...HOTEL_VIEWS]}
           resources={resources}
           fixedWeeks={false}
-          agendaDayCount={14}
+          agendaDayCount={HOTEL_LIST_DAYS}
           renderEvent={({ occurrence }) => {
             const item = occurrence.event.data;
             if (item?.kind !== "booking") return <span className="w-full truncate bg-[repeating-linear-gradient(135deg,transparent_0_7px,color-mix(in_oklab,var(--color-foreground)_12%,transparent)_7px_8px)] text-xs">{occurrence.event.title}</span>;
@@ -524,7 +515,7 @@ function HotelBookings() {
                 items={[
                   ...(phone
                     ? [
-                        ...VIEWS.map((option) => ({ group: "View", label: VIEW_NAMES[option], checked: view === option, disabled: !layout.ready, onSelect: () => setView(option) })),
+                        ...HOTEL_VIEWS.map((option) => ({ group: "View", label: VIEW_NAMES[option], checked: view === option, disabled: !layout.ready, onSelect: () => setView(option) })),
                         { group: "Villa", label: "All villas", checked: villa === "all", onSelect: () => setVilla("all") },
                         ...(properties ?? []).map((p) => ({ group: "Villa", label: p.name, checked: villa === p._id, onSelect: () => setVilla(p._id) })),
                       ]

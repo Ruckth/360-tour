@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney } from "@/shared/format";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 function CaptureReview({ review }: { review: Doc<"stripeCaptureReviews"> }) {
   const resolve = useMutation(api.bookings.payments.stripe.resolveCaptureReview);
@@ -32,7 +33,7 @@ function CaptureReview({ review }: { review: Doc<"stripeCaptureReviews"> }) {
 }
 
 export function StripeCaptureReviews() {
-  const { results: reviews, status, loadMore } = usePaginatedQuery(api.bookings.payments.stripe.pendingCaptureReviews, {}, { initialNumItems: 25 });
+  const { results: reviews, status, loadMore } = useKeptPaginatedQuery(api.bookings.payments.stripe.pendingCaptureReviews, {}, { initialNumItems: 25 });
   if (!reviews.length && status !== "CanLoadMore" && status !== "LoadingMore") return null;
   return <Card className="grid gap-3 p-4">
     <h2 className="font-semibold">Stripe payments needing review</h2>

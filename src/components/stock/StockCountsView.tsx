@@ -1,4 +1,3 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, ClipboardList, Plus } from "lucide-react";
@@ -21,6 +20,7 @@ import { STOCK_PAGE_SIZE } from "./stock-format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useMayReadStock } from "./use-may-read-stock";
 import { nearby, StartCountSheet } from "./lazy-sheets";
+import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 /**
  * Stock › Counts: what waits for this person on top, then the branch's open round and its history. Leads start a
@@ -29,12 +29,12 @@ import { nearby, StartCountSheet } from "./lazy-sheets";
 export function StockCountsView() {
   const t = useTranslations("Commerce.stock.count") as unknown as CountCopy;
   const { current: branch } = useAdminBranch();
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const canRead = Boolean(access && (access.read || access.canStartCount));
   // The list is asked alongside `access` when the account already says it will be allowed (a role here, or the owner).
   const mayRead = useMayReadStock(branch?.id, access);
   const owner = useStaffAccess().role === "owner";
-  const rounds = usePaginatedQuery(
+  const rounds = useKeptPaginatedQuery(
     api.commerce.stockCount.listCounts,
     branch && (access ? canRead : mayRead || owner) ? { branchId: branch.id } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },

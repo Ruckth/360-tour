@@ -62,6 +62,8 @@ export async function openFixtureDatabase<Person extends string>(harness: "stock
     }
   }
 
+  /** The queries the page keeps open now: on screen, kept after leaving, or asked ahead (`net` only). */
+  Object.assign(window, { fixtureOpen: () => [...watching].filter(([, times]) => times > 0).map(([key]) => (JSON.parse(key) as [string, string])[1]) });
   registerFixtureBackend({
     handles: () => true,
     watch(name, args) {
@@ -87,7 +89,13 @@ export async function openFixtureDatabase<Person extends string>(harness: "stock
       if (entry.error) throw entry.error;
       return entry.value;
     },
-    write,
+    write: net ? (name, args) => { const answered = watchRead(`write ${name}`, args); return write(name, args).finally(answered); } : write,
+    ...(net ? { once: async (name: string, args: Record<string, unknown>) => {
+      const key = JSON.stringify([person, name, args]);
+      if (watching.get(key) && cache.get(key)?.value !== undefined) return cache.get(key)!.value;
+      const answered = watchRead(name, args);
+      return call("readFixtureQuery", person as never, name, args).finally(answered);
+    } } : {}),
   });
   return {
     ...await call("branches"),

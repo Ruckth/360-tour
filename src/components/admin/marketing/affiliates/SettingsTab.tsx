@@ -425,7 +425,7 @@ function SettingsPane({ current: subscribed, partners }: { current: Current; par
 
   return (
     <div className="grid max-w-3xl min-w-0 gap-5">
-      <div className="sticky top-0 z-10 -mx-4 grid gap-1.5 border-b border-border bg-background/95 px-4 pt-1 pb-2 backdrop-blur sm:-mx-6 sm:px-6">
+      <div className="sticky top-(--strip) z-10 -mx-4 grid gap-1.5 border-b border-border bg-background/95 px-4 pt-1 pb-2 backdrop-blur sm:-mx-6 sm:px-6">
         <PaneHeader
           title="Programme settings"
           description={

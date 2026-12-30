@@ -13,6 +13,7 @@ import CheckoutProducts from "@/components/checkout/CheckoutProducts";
 import { CountSheet } from "@/components/stock/CountSheet";
 import { PurchaseOrderDetailView } from "@/components/stock/PurchaseOrderDetailView";
 import { PurchaseRequestDetailView } from "@/components/stock/PurchaseRequestDetailView";
+import { ConnectionStrip } from "@/components/global/ConnectionStrip";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockBalancesView } from "@/components/stock/StockBalancesView";
 import { StockCountsView } from "@/components/stock/StockCountsView";
@@ -118,11 +119,13 @@ async function main() {
         <div data-fixture-ready="" data-signed-in={person} className="contents">
           <AdminShell><AdminPage /></AdminShell>
         </div>
+        {/* As in the app, where staff pages carry no guest messages. */}
+        <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{}}><ConnectionStrip /></IntlProvider>
       </IntlProvider>,
     );
   }
   const stockFixture = {
-    branchId: database.branchId, otherBranchId: database.otherBranchId,
+    branchId: database.branchId, otherBranchId: database.otherBranchId, refused: database.refused,
     as(person: StockPerson, href = "/admin/today") {
       flushSync(() => root.render(null));
       database.signIn(person);

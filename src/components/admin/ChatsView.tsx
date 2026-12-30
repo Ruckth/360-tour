@@ -14,6 +14,7 @@ import {
   assignmentOptions,
   assignmentTabs,
   type AssignmentFilter,
+  CHATS_PAGE,
   FILTER_DEFAULTS,
   readOption,
   dateTimeInputToMillis,
@@ -31,6 +32,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { isChatSessionActive } from "convex/shared/chatPresence";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminNav } from "@/components/admin/staff-access";
+import { useKeepAfterClose } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useMutation, usePaginatedQuery, useQueries } from "convex/react";
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
@@ -225,7 +227,7 @@ export function ChatsView() {
     (invalidMessageDateRange ? [] : pageCursors).map((cursor, index) => [String(index), {
       query: api.messaging.adminChat.listSessions,
       args: {
-        paginationOpts: { numItems: 10, cursor },
+        paginationOpts: { numItems: CHATS_PAGE, cursor },
         ...(retryKeys[index] ? { retryKey: retryKeys[index] } : {}),
         status: listStatus,
         adminStatus: listState,
@@ -241,6 +243,8 @@ export function ChatsView() {
   ), [invalidMessageDateRange, pageCursors, retryKeys, status, listStatus, listState, emptyFilter, channelFilter, assignment, queryText, parsedMessageStartAt, parsedMessageEndAt, presenceMinute]);
   const listResults = useQueries(listRequests) as Record<string, SessionListResult | Error | undefined>;
   const firstPage = listResults["0"];
+  // The queue they leave is there at once when they come back.
+  useKeepAfterClose(api.messaging.adminChat.listSessions, [listRequests["0"]?.args ?? "skip"]);
   const { sessions, lastPage, failedPage, replacementCursors, loadingOlder } = useMemo(() => {
     const loadedPages: SessionListResult[] = [];
     let failedPage: number | undefined;
@@ -1038,7 +1042,7 @@ export function ChatsView() {
       >
         <DialogContent
           data-testid="admin-chat-detail-dialog"
-          className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 max-md:rounded-none max-md:border-0 max-md:max-h-dvh max-md:pb-0 sm:h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-3xl sm:rounded-xl"
+          className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 pt-(--strip) max-md:rounded-none max-md:border-0 max-md:max-h-dvh max-md:pb-0 sm:h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-3xl sm:rounded-xl"
           showCloseButton={false}
           onCloseAutoFocus={restoreQueueFocus}
         >

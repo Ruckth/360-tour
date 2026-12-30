@@ -32,6 +32,7 @@ import type { CatalogueStatus } from "./stock-types";
 import { useMayReadStock } from "./use-may-read-stock";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { nearby, ProductEditorSheet } from "./lazy-sheets";
+import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -83,9 +84,9 @@ export function StockProductsView() {
   const [historyProduct, setHistoryProduct] = useState<ProductRow | null>(null);
   const [savedProductId, setSavedProductId] = useState<Id<"products"> | null>(null);
 
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const mayRead = useMayReadStock(branch?.id, access);
-  const { results: products, status, loadMore } = usePaginatedQuery(
+  const { results: products, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.stock.listProducts,
     branch && mayRead
       ? {

@@ -25,6 +25,7 @@ const stock = vi.hoisted(() => ({ receiver: false, lookup: [] as unknown[] | und
 
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: 'user_1' }),
   UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
   useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,
@@ -35,7 +36,7 @@ vi.mock('convex/react', async (importOriginal) => {
   const shell = shellConvex({ role: 'manager' });
   return {
     ...await importOriginal<typeof import('convex/react')>(),
-    useConvex: () => ({}),
+    useConvex: () => ({ watchQuery: () => ({ localQueryResult: () => undefined, onUpdate: () => () => undefined }) }),
     useConvexAuth: () => ({ isAuthEnabled: true, isAuthenticated: true }),
     ...shell,
     useQuery: (ref: FunctionReference<'query'>, args: unknown) => {

@@ -7,12 +7,12 @@ import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import type { AppHref } from "@/platform/href";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDateTime } from "@/shared/format/dates";
 import { stayRange } from "./admin-bookings-shared";
 import { useConfirm } from "./ConfirmDialog";
 import { sourceLabel } from "./labels";
 import { SiteStayName, useMayBook, useWork } from "./SiteStayDetails";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 type Today = FunctionReturnType<typeof api.bookings.calendar.siteStays.today>;
 type Clash = Today["clashes"][number];
@@ -163,7 +163,7 @@ const List = ({ children }: { children: ReactNode }) => <ul className="grid gap-
 
 /** Today's lines about the other booking sites: guests on the same nights first, then what was booked or changed there. */
 export function TodaySiteCalendars() {
-  const { data } = useQueryStatus(api.bookings.calendar.siteStays.today, {});
+  const { data } = useKeptQueryStatus(api.bookings.calendar.siteStays.today, {});
   if (!data || !(data.clashes.length + data.left.length + data.silent.length + data.news.length)) return null;
   const left = new Map<string, Today["left"]>();
   for (const stay of data.left) {

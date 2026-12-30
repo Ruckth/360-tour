@@ -1224,7 +1224,6 @@
           "warn": "Vendi dopo che il cassiere conferma che la merce c'è, e aggiungilo a Da controllare.",
           "block": "Non si può vendere più di quanto è vendibile."
         },
-        "asOf": "alle {time}",
         "offline": "Connessione persa. Mostra i dati caricati alle {time}. Le modifiche attendono il ritorno online.",
         "offlineSheet": "Connessione persa. Potrai salvare quando sarai di nuovo online.",
         "ownerOnly": "Solo il proprietario può cambiare la modalità scorte.",

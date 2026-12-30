@@ -40,6 +40,12 @@ import ConsentNotice from "@/components/admin/customer-visit/health/ConsentNotic
 import PlanCard from "@/components/admin/customer-visit/health/PlanCard";
 import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
+import { ConnectionStrip } from "@/components/global/ConnectionStrip";
+import { MarketingAccessGate } from "@/components/admin/marketing/MarketingAccess";
+import { MarketingSectionNav } from "@/components/admin/marketing/MarketingSectionNav";
+import { DashboardScreen } from "@/components/admin/marketing/dashboard/DashboardScreen";
+import { ProfitabilityScreen } from "@/components/admin/profitability/ProfitabilityScreen";
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ManageTags } from "@/components/admin/customers/ManageTags";
 import { TeamSettings } from "@/components/admin/TeamSettings";
 import { customerPath, parseProfileTab, parseQuickView } from "@/components/admin/customers/customer-ui";
@@ -66,7 +72,7 @@ import "@/app.css";
 
 /*
  * The customer pages and everything staff use around them today (Today, Spa calendar, Hotel, Chats, Checkout,
- * receipts) in the real admin shell, on a database of the app's own Convex functions (tests/support/visit-backend.ts)
+ * receipts, Marketing's dashboard and Profitability) in the real admin shell, on a database of the app's own Convex functions (tests/support/visit-backend.ts)
  * holding invented customers. Links open the next page in place and keep the database. Query parameters:
  *   path=/admin/customers      the page, with its own search params encoded: /admin/customers?view=chase
  *   as=owner                   who is signed in: owner, nurse, doctor, therapist, frontdesk, manager, cashier
@@ -74,6 +80,7 @@ import "@/app.css";
  *   scenario=day               23 December 2026, 09:30, with today's visits; quiet: nothing booked today
  *   switches=off               the visit page's switches: off (today's pages), on, health, tax, all. Any but off
  *                              also gives nurse, doctor, therapist and front desk their lists (VisitGrant.access)
+ *   reports=filled             Marketing's reports have added up every past sale
  *   theme=dark                 the dark theme
  *   path=/admin/customers/nicha the visit page (switches on) of a customer by first name; also
  *                              /admin/customers/visit/<key> for a visit without a linked customer
@@ -160,6 +167,10 @@ function Directory() {
   const visitPage = useStaffAccess().customerSwitches?.visit === true;
   return <><UnfinishedErasures />{visitPage ? <VisitList scope={listScope(Object.fromEntries(search))}>{directory}</VisitList> : directory}</>;
 }
+
+/** The Marketing pages. Profitability reads the router's own state, so it gets a router in memory. */
+const profitability = createRouter({ routeTree: createRootRoute({ component: () => <ProfitabilityScreen /> }), history: createMemoryHistory() });
+const MARKETING_PAGES: Partial<Record<string, () => React.ReactNode>> = { dashboard: () => <DashboardScreen />, profitability: () => <RouterProvider router={profitability} /> };
 
 function Receipt({ orderId }: { orderId: string }) {
   const router = useRouter();
@@ -248,6 +259,8 @@ function AdminPage() {
     return access.customerSwitches?.visit ? <VisitRoute customerId={null} visit={key}><NotHere /></VisitRoute> : <NotHere />;
   }
   if (section === "customers") return id ? <Customer id={customerIds[id] ?? id} /> : <Directory />;
+  const marketing = section === "marketing" ? MARKETING_PAGES[id ?? ""] : undefined;
+  if (marketing) return <MarketingAccessGate><MarketingSectionNav>{marketing()}</MarketingSectionNav></MarketingAccessGate>;
   if (section === "receipt" && id) return <Receipt orderId={id} />;
   if (pathname === "/admin/hotel") return canOpenResortDesk(access, "bookings") ? <HotelSectionShell><AdminBookingsView /></HotelSectionShell> : noDesk;
   if (section === "staff" && id && isAdminStaffTab(id)) return <AdminStaffTabs><AdminStaffBookingsView tab={id} /></AdminStaffTabs>;
@@ -258,6 +271,7 @@ function AdminPage() {
 async function main() {
   const database = await openFixtureDatabase<VisitPerson>("visit", { scenario, switches }, start);
   extra = database.extra;
+  if (params.get("reports") === "filled") { await extra("fillReports"); await extra("settle"); }
   serveCustomerFiles(database.callAsPerson, database.refresh);
   customerIds = (database as unknown as { customers: Record<string, string> }).customers;
   const root = createRoot(document.getElementById("root")!);
@@ -273,6 +287,8 @@ async function main() {
           {/* The root route puts the hand-over lock in front of every staff page; so does this. */}
           <HandOverGate>{params.get("shell") === "off" ? <Bare><AdminPage /></Bare> : <AdminShell><AdminPage /></AdminShell>}</HandOverGate>
         </div>
+        {/* As in the app, where staff pages carry no guest messages. */}
+        <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{}}><ConnectionStrip /></IntlProvider>
       </IntlProvider>,
     );
   }

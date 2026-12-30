@@ -1224,7 +1224,6 @@
           "warn": "Sell after the cashier confirms the goods are there, and add it to Needs attention.",
           "block": "Can't sell more than is sellable."
         },
-        "asOf": "as of {time}",
         "offline": "Connection lost. Showing what was loaded at {time}. Changes wait until you are back online.",
         "offlineSheet": "Connection lost. You can save once you are back online.",
         "ownerOnly": "Only the owner can change the stock mode.",

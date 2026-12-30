@@ -48,6 +48,7 @@ export const myAccess = publicQuery({
     ...(role === null && (access.invitationExpired || marketing.invitationExpired) ? { invitationExpired: true as const } : {}),
     ...(role && flags.howToGuides() ? { howTo: true as const } : {}),
     cashierRules: cashierRulesOf(rules, access), marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role,
+    ...(marketing.capabilities.view ? { marketingCapabilities: marketing.capabilities } : {}),
   };
 } });
 

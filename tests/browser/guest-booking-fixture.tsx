@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
+import { ConnectionStrip } from "@/components/global/ConnectionStrip";
 import { SiteHeader } from "@/components/global/SiteHeader";
 import { resort } from "@/lib/data/resort-config";
 import { addDaysIso } from "@/lib/booking/dates";
@@ -107,6 +108,7 @@ createRoot(document.getElementById("root")!).render(
       initialCheckOut={params.has("noDates") ? "" : addDaysIso(checkIn, 2)}
       initialCoupon={params.get("coupon") ?? ""}
     />
+    <ConnectionStrip />
     {/* `?fixedControl`: a page control fixed beside the action bar, outside the funnel (like the chat launcher). */}
     {params.has("fixedControl") ? <button type="button" className="fixed bottom-4 right-4 z-50 h-12 rounded-full bg-gold px-4">Fixed control</button> : null}
   </IntlProvider>,

@@ -59,20 +59,6 @@ export function useServerTillId() {
  */
 export const tillId = (): string => serverTillId() ?? "unadmitted";
 
-function subscribeOnline(callback: () => void) {
-  window.addEventListener("online", callback);
-  window.addEventListener("offline", callback);
-  return () => {
-    window.removeEventListener("online", callback);
-    window.removeEventListener("offline", callback);
-  };
-}
-
-/** Whether the browser believes it is online. A failed call is the other signal. */
-export function useOnline() {
-  return useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
-}
-
 /** The pay mode to reopen for an attempt that is already running: its single method, or split. */
 export function resumeMode(legs: readonly { method: ExternalMethod; state: string }[]): ExternalMethod | "split" | "none" {
   const live = legs.filter((leg) => leg.state !== "declined");

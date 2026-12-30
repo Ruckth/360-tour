@@ -350,7 +350,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 
       {offline && (editable || autosave.status.pending > 0) ? (
         // Not a live region: the save status line already announces how many wait.
-        <Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout>
+        <div data-offline-line=""><Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout></div>
       ) : null}
       {onReview ? (
         <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>

@@ -539,7 +539,7 @@ function BulkBar({ count, group, onSelectAll, allCount, reason, error, onReason,
       role="toolbar"
       aria-label="Decide the ticked referrals"
       data-testid="review-bulk-bar"
-      className="sticky top-0 z-10 grid gap-3 rounded-lg border border-amber-500/30 bg-background/95 p-3 shadow-sm backdrop-blur"
+      className="sticky top-(--strip) z-10 grid gap-3 rounded-lg border border-amber-500/30 bg-background/95 p-3 shadow-sm backdrop-blur"
       initial={ready && !reduce ? { opacity: 0, y: -6 } : false}
       animate={{ opacity: 1, y: 0 }}
       exit={ready && !reduce ? { opacity: 0, y: -6 } : { opacity: 0, transition: { duration: 0 } }}
