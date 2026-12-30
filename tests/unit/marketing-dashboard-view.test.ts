@@ -151,9 +151,13 @@ describe("dashboard view", () => {
     vi.useRealTimers();
   });
 
-  it("Finance shows no split when not every sale could be looked at", () => {
-    render(ready({ ...december("cash"), heldRead: undefined }), { ...january, request: { ...january.request, basis: "cash" } });
+  it("Finance says so, without a split, when not every sale could be looked at", () => {
+    const finance = { ...january, request: { ...january.request, basis: "cash" as const } };
+    render(ready({ ...december("cash"), heldRead: undefined }), finance);
     expect(document.querySelector('[data-slot="held-split"]')).toBeNull();
+    expect(text()).toContain("Couldn’t work out how much is held for later months. Try fewer days.");
+    render(ready(december("cash")), finance);
+    expect(text()).not.toContain("Couldn’t work out");
   });
 
   it("Marketing says what was refunded after the period, and Last month (accounts) opens Finance", () => {

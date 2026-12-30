@@ -122,6 +122,16 @@ export function planWeek({ opened, mine, edit }: WeekDraft, stored: Week) {
 
 export const openWeek = (stored: Week): WeekDraft => ({ opened: stored, mine: stored, edit: NO_EDIT });
 
+/**
+ * A change to the shift or the break. With a colleague's save in and nothing left to choose, it is made to the week as
+ * it is now: a value set back to what the form opened with is a change of mine, not a part I left alone.
+ */
+export function editWeek(draft: WeekDraft, stored: Week, patch: Partial<WeekEdit>): WeekDraft {
+  const { week, clashes } = planWeek(draft, stored);
+  const from = clashes.length || sameWeek(draft.opened, stored) ? draft : { opened: stored, mine: week, edit: NO_EDIT };
+  return { ...from, edit: { ...from.edit, ...patch } };
+}
+
 /** One tap on a weekday: off when it is shown as worked, else on. */
 export function toggleDay(draft: WeekDraft, stored: Week, weekday: number): WeekDraft {
   const add = !works(planWeek(draft, stored).week, weekday);

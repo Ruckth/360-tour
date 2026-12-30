@@ -24,7 +24,7 @@ import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
 import { useLiveDraft } from "@/components/admin/use-live-draft";
-import { NEW_WEEK, dayOf, openWeek, planWeek, sameWeek, settleWeek, shownWeek, toggleDay, type Break, type Shift, type Week, type WeekClash, type WeekDraft, type WeekEdit } from "@/components/admin/staff-week";
+import { NEW_WEEK, dayOf, editWeek, openWeek, planWeek, sameWeek, settleWeek, shownWeek, toggleDay, type Break, type Shift, type Week, type WeekClash, type WeekDraft, type WeekEdit } from "@/components/admin/staff-week";
 import { ConflictNotice, showClash } from "@/components/admin/ConflictNotice";
 import { isCalendarColorKey } from "convex/shared/calendarColors";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -520,12 +520,9 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   // The form edits one shift and one daily break applied to the chosen days.
   const simpleSchedule = isSimpleSchedule(staff) || weekDraft !== null;
   const days = new Set(shown.days);
-  const editWeek = (patch: Partial<WeekEdit>) => setWeekDraft((current) => {
-    const from = current ?? openWeek(stored);
-    return { ...from, edit: { ...from.edit, ...patch } };
-  });
-  const setShift = (patch: Partial<Shift>) => editWeek({ shift: { ...plan.shift, ...patch } });
-  const setRest = (patch: Partial<typeof plan.rest>) => editWeek({ rest: { ...plan.rest, ...patch } });
+  const change = (patch: Partial<WeekEdit>) => setWeekDraft((current) => editWeek(current ?? openWeek(stored), stored, patch));
+  const setShift = (patch: Partial<Shift>) => change({ shift: { ...plan.shift, ...patch } });
+  const setRest = (patch: Partial<typeof plan.rest>) => change({ rest: { ...plan.rest, ...patch } });
   const settle = (keep: "mine" | "theirs") => { if (weekClashes.length) setWeekDraft((current) => current && settleWeek(current, stored, keep)); };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

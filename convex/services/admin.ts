@@ -548,7 +548,7 @@ export const listTimeOffPage = adminQuery({
  * Open start times for moving this appointment, keeping its length and turnaround; it doesn't block itself.
  * Today and later offer only times from now, with the people who do the service (and whoever holds it).
  * `past` (Record past work) adds today's passed times and everyone; a day gone by is always past work.
- * Until it is over, the appointment's own start is a choice too, whatever minute it is, so another person can be put on it.
+ * While it is under way, the appointment's own start is a choice too, whatever minute it is, so another person can be put on it.
  */
 export const rescheduleOptions = adminQuery({
 	args: { appointmentId: v.id('appointments'), date: v.string(), past: v.optional(v.boolean()) },
@@ -566,7 +566,7 @@ export const rescheduleOptions = adminQuery({
 		const since = past ? now - length + 1 : underWay ? appointment.start : now;
 		const starts = await adminStarts(ctx, staff, args.date, length, appointment._id, !blocksTime(appointment), since);
 		// The grid has quarter hours only; one that began at 10:05 is looked up by itself.
-		if (now < appointment.blockedUntil && resortLocalParts(appointment.start).date === args.date && !starts.some(slot => slot.start === appointment.start)) {
+		if (underWay && resortLocalParts(appointment.start).date === args.date && !starts.some(slot => slot.start === appointment.start)) {
 			const free = await Promise.all(staff.map(async person => !blocksTime(appointment)
 				|| (person.status === 'active' && !(await staffBusyRanges(ctx, person, appointment.start, appointment.blockedUntil, appointment._id)).length)));
 			starts.push({ start: appointment.start, staffIds: staff.filter((_, i) => free[i]).map(person => person._id) });

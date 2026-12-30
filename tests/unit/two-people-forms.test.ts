@@ -126,6 +126,18 @@ describe("the therapist editor", () => {
     expect((await stored())!.breaks).toEqual(theirs.map((row) => row.weekday === 2 ? row : { ...row, label: "Rest" }));
   });
 
+  it("saves the break I put back after a colleague removed it, once I had touched the days", async () => {
+    const { staffId, stored } = await therapist();
+    await tap("Sat");
+    await tap("Sat");
+    await desk.colleagueSaves(updateStaff, { staffId, breaks: [] });
+    const daily = () => [...document.querySelectorAll("label")].find((label) => label.textContent?.trim() === "Daily break")!.querySelector("input")!;
+    expect(daily().checked).toBe(false);
+    await act(async () => daily().click());
+    await submit();
+    expect(await stored()).toMatchObject({ workingHours: hours("09:00", "18:00"), breaks: lunch });
+  });
+
   it("asks when the day I take off is the one they changed, and keeps mine if I say so", async () => {
     const { staffId, stored } = await therapist();
     await tap("Sat");

@@ -201,7 +201,11 @@ for (const browserKeys of [true, false]) {
         await open(page);
         await page.getByRole("link", { name: "Compare link" }).click();
         await expect(panel(page, "Compare")).toBeVisible();
-        if (how.endsWith("refresh")) await page.reload();
+        if (how.endsWith("refresh")) {
+          // The panel's step in the history is made just after the panel is drawn; nobody refreshes before that.
+          await page.waitForTimeout(150);
+          await page.reload();
+        }
         await at(page, "/desk?compare=1");
         await expect(panel(page, "Compare")).toBeVisible();
         if (how === "Back") await back(page);

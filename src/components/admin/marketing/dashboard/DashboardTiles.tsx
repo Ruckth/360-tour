@@ -303,6 +303,7 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
             </div> : null}
             {later > 0 ? <p data-slot="refunded-after" className="text-[13px] text-muted-foreground">By sale date: <span className="money">{formatMoney(later)}</span> refunded after {periodEnd(p.report.to)} is taken off.</p> : null}
             {split ? <HeldSplit split={split} /> : null}
+            {p.cash && !p.report.heldRead ? <p role="status" className="text-[13px] text-muted-foreground">Couldn’t work out how much is held for later months. Try fewer days.</p> : null}
             {hasNegativeNet ? <div className="grid gap-3">{trackingBreakdown}</div> : <>
               <Disclosure label="Tracking breakdown" className="sm:hidden" contentClassName="grid gap-3">{trackingBreakdown}</Disclosure>
               <div className="hidden gap-3 sm:grid">{trackingBreakdown}</div>

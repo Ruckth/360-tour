@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeWeeks, openWeek, planWeek, settleWeek, toggleDay, type Week, type WeekDraft, type WeekEdit } from "@/components/admin/staff-week";
+import { editWeek, mergeWeeks, openWeek, planWeek, settleWeek, toggleDay, type Week, type WeekDraft, type WeekEdit } from "@/components/admin/staff-week";
 
 /* One weekday in words: "9-18 lunch12", "off", "9-18" (no break). Sunday is 0; `rest` is every day not named. */
 type Days = Partial<Record<"sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "rest", string>>;
@@ -123,6 +123,17 @@ describe("one weekday at a time: as opened, as stored, as edited", () => {
     let draft = openWeek(stored);
     for (const start of [10, 8]) draft = { ...draft, edit: { ...draft.edit, shift: shift(start, 18) } };
     expect(say(planWeek(draft, stored).week)).toEqual(say(week({ rest: "8-18 lunch12", tue: "10-18 lunch12" })));
+  });
+
+  it("a value set back to what the form opened with is mine, when a colleague changed it for everyone meanwhile", () => {
+    const opened = week({}), touched = editWeek(openWeek(opened), opened, { shift: shift(9, 18) });
+    const noBreak = week({ rest: "9-18" });
+    expect(say(planWeek(editWeek(touched, noBreak, { rest: lunch() }), noBreak).week)).toEqual(say(opened));
+    const later = week({ rest: "10-18 lunch12" });
+    expect(say(planWeek(editWeek(touched, later, { shift: shift(9, 18) }), later).week)).toEqual(say(opened));
+    // What only they changed stays theirs through it.
+    const both = week({ rest: "9-18", tue: "11-18" });
+    expect(say(planWeek(editWeek(touched, both, { rest: lunch() }), both).week)).toEqual(say(week({ tue: "11-18 lunch12" })));
   });
 
   it("a tap answers what a colleague just turned on or off", () => {
