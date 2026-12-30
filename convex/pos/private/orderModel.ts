@@ -833,12 +833,12 @@ export async function catalogItems(ctx: QueryCtx) {
 		ctx.db.query('stayAddOns').withIndex('by_status', (q) => q.eq('status', 'active')).take(100),
 		ctx.db.query('staff').withIndex('by_status', (q) => q.eq('status', 'active')).take(200)
 	]);
-	// Only baht prices can go on an order (see assertBaht).
+	// Only baht prices can go on an order (see assertBaht). A service's description and a villa's tagline aren't shown at the till, so they aren't sent.
 	return {
-		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, ...(s.rangedPrice ? { rangedPrice: s.rangedPrice } : {}), options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
+		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, durationMin: s.durationMin, price: s.price, ...(s.rangedPrice ? { rangedPrice: s.rangedPrice } : {}), options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
 		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => {
 			const { price, fullPrice }: ReturnType<typeof shownPrice> = p.rangedPrice ? { price: p.pricePerNight } : shownPrice(p);
-			return { _id: p._id, name: p.name, tagline: p.tagline, price, ...(fullPrice ? { fullPrice } : {}), ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) };
+			return { _id: p._id, name: p.name, price, ...(fullPrice ? { fullPrice } : {}), ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) };
 		}),
 		stayAddOns: stayAddOns
 			.filter((a) => a.currency === CURRENCY)
@@ -886,14 +886,15 @@ export async function catalogRanking(ctx: QueryCtx) {
 }
 
 /**
- * Rewrites the ranking row, leaving it untouched when the keys are unchanged so subscribers stay idle.
+ * Rewrites the ranking row once there is a sale line it hasn't counted; until then a run reads one line and stops.
  * Nothing to rank creates no row, so a fresh database stays empty for the seed (the live fallback is free then).
  */
 export async function refreshCatalogRanking(ctx: MutationCtx) {
-	const keys = await computeCatalogRanking(ctx);
-	const row = await ctx.db.query('posCatalogRanking').first();
-	if (!row) { if (keys.length) await ctx.db.insert('posCatalogRanking', { keys, computedAt: Date.now() }); }
-	else if (row.keys.length !== keys.length || row.keys.some((k, i) => k !== keys[i])) await ctx.db.patch(row._id, { keys, computedAt: Date.now() });
+	const [row, newest] = await Promise.all([ctx.db.query('posCatalogRanking').first(), ctx.db.query('orderLines').order('desc').first()]);
+	if (!newest || row?.newestLineId === newest._id) return;
+	const ranking = { keys: await computeCatalogRanking(ctx), computedAt: Date.now(), newestLineId: newest._id };
+	if (row) await ctx.db.patch(row._id, ranking);
+	else if (ranking.keys.length) await ctx.db.insert('posCatalogRanking', ranking);
 }
 
 export type DiscardedInfo = { at: number; by: string | null; reason: string | null };

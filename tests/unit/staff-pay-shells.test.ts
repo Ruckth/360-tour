@@ -6,6 +6,7 @@ import { rootRouteId } from "@tanstack/react-router";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
+import { askedAhead } from "../support/asked-ahead";
 
 const state = vi.hoisted(() => ({
   section: null as string | null,
@@ -17,6 +18,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   httpQuery: vi.fn(),
 }));
+const ahead = askedAhead();
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     const name = args === "skip" ? null : getFunctionName(ref);
@@ -26,7 +28,7 @@ vi.mock("convex/react", () => ({
   useQueries: () => ({}),
   useMutation: () => vi.fn(),
   useAction: () => vi.fn(),
-  useConvex: () => ({}),
+  useConvex: () => ahead.client,
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
 }));
 vi.mock("@/components/admin/RecordHistoryPanel", () => ({

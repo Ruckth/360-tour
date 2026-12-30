@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
@@ -18,6 +17,7 @@ import {
   type TransactionFilter, type TransactionRow,
 } from "./customer-transactions";
 import { TOUCH } from "./customer-ui";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 /** Status pills: green settled, amber part way or to check, red owed, grey otherwise (dark text on light tints, light text on dark ones). */
 const TONES = {
@@ -68,7 +68,7 @@ export function CustomerTransactions({ customerId, money, className, id }: {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const moved = useRef(false);
   const today = useResortBusinessDate();
-  const page = useQuery(api.pos.customerHistory.customerTransactions, { customerId, cursor: cursors[cursors.length - 1], kind: filter === "all" ? null : filter, today });
+  const page = useKeptQuery(api.pos.customerHistory.customerTransactions, { customerId, cursor: cursors[cursors.length - 1], kind: filter === "all" ? null : filter, today });
   const pageNumber = cursors.length;
   useEffect(() => {
     if (!moved.current || page === undefined) return;

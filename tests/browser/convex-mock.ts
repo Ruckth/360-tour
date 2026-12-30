@@ -34,6 +34,8 @@ type FixtureBackend = {
   write: (name: string, args: Record<string, unknown>) => Promise<unknown>;
   /** Told of every read on screen, until the returned function is called: over a slow line (`?net=`) one nobody watches is forgotten. */
   watch?: (name: string, args: Record<string, unknown>) => () => void;
+  /** A one-off question over a slow line: always asked again, unless the page has that answer on screen. */
+  once?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
 };
 let fixtureBackend: FixtureBackend | undefined;
 export function registerFixtureBackend(backend: FixtureBackend) {
@@ -78,6 +80,12 @@ const availabilityQueries = new Set([
   "bookings/calendar/availability:getBlockedDates",
   "bookings/calendar/availability:getAdminBlockedDates",
 ]);
+/** The real client tells one paged list from another by an id beside the cursor; `usePaginatedQuery` below asks without. */
+const withoutPageId = (args: unknown) => {
+  const { paginationOpts } = args as { paginationOpts?: { numItems: number; cursor: string | null } };
+  // In its own place: the fixture knows a question by its text.
+  return paginationOpts ? { ...args as Record<string, unknown>, paginationOpts: { numItems: paginationOpts.numItems, cursor: paginationOpts.cursor } } : args as Record<string, unknown>;
+};
 /** Reads and writes as the page does. */
 export const client = {
   /** As the real client: asks now, and holds the answer for five seconds (or as long as asked). */
@@ -91,7 +99,8 @@ export const client = {
   /** Never connected, so what the 360 tour reads live stays unconfirmed. */
   connectionState: () => ({ isWebSocketConnected: false, connectionCount: 0 }),
   subscribeToConnectionState: () => () => {},
-  watchQuery(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
+  watchQuery(_query: unknown, asked: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
+    const args = withoutPageId(asked) as typeof asked;
     const named = getFunctionName(_query as Parameters<typeof getFunctionName>[0]), database = backendFor(named, queryHandlers);
     // A read of the fixture database, held while somebody listens (kept-queries.tsx).
     if (database) return {
@@ -126,6 +135,7 @@ export const client = {
   async query(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
     const name = getFunctionName(_query as Parameters<typeof getFunctionName>[0]);
     const backend = backendFor(name, queryHandlers);
+    if (backend?.once) return await backend.once(name, args) as never;
     if (backend) {
       // A one-shot read: wait for the cached answer.
       for (;;) {
@@ -255,7 +265,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     const view = params.get("calendarView");
     return view ? { calendar: (args as { calendar: string }).calendar, view, updatedAt: 0 } : null;
   }
-  if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [], patternHistory: [] };
+  if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [] };
   if (name === "pos/orders:ordersForBooking") return {
     balance: { total: 28900, paid: 28900, owed: 0, refunded: 0, credit: 0 },
     activeOrder: null,
@@ -316,8 +326,13 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   return [];
 }
 export function useConvexAuth() { return { isLoading: false, isAuthenticated: true }; }
-/** Always connected: the fixture has no socket to drop. */
-export function useConvexConnectionState() { return { isWebSocketConnected: true, hasEverConnected: true }; }
+/** Connected until a spec takes the line away: `window.fixtureLine({ isWebSocketConnected: false, inflightMutations: 1 })`. */
+let line = { isWebSocketConnected: true, hasEverConnected: true, hasInflightRequests: false, inflightMutations: 0, inflightActions: 0 };
+Object.assign(window, { fixtureLine: (next: Partial<typeof line>) => { line = { ...line, ...next }; notifyFixtureStore(); } });
+export function useConvexConnectionState() {
+  useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
+  return line;
+}
 /** As the real hook: a query called without arguments reads with `{}`. */
 export function useQuery(query: Parameters<typeof getFunctionName>[0], args: unknown = {}) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);

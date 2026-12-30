@@ -226,10 +226,12 @@ backend.intercept(api.pos.commands.updateLine.updateLine, async (args, next) => 
   return next(args);
 });
 const settledTenders: unknown[][] = [];
-backend.intercept(api.pos.commands.startPaymentAttempt.startPaymentAttempt, (args, next) => {
-  settledTenders.push(args.legs.map(({ method, amount }) => ({ method, amount })));
-  return next(args);
-});
+for (const start of [api.pos.commands.oneCallPayment.startAndArm, api.pos.commands.startPaymentAttempt.startPaymentAttempt]) {
+  backend.intercept(start as typeof api.pos.commands.startPaymentAttempt.startPaymentAttempt, (args, next) => {
+    settledTenders.push(args.legs.map(({ method, amount }) => ({ method, amount })));
+    return next(args);
+  });
+}
 window.fixture = {
   setRole: async (next) => {
     await backend.setStaff({ role: next, email: EMAILS[next], rules: serverRules });

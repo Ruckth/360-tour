@@ -171,7 +171,7 @@ export function AdminRail() {
   return (
     <nav
       aria-label="Admin sections"
-      className="sticky top-0 hidden h-dvh w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-sidebar-border bg-sidebar px-1.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sidebar-foreground md:flex xl:hidden"
+      className="sticky top-0 hidden h-dvh w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-sidebar-border bg-sidebar px-1.5 pt-[max(0.5rem,var(--admin-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sidebar-foreground md:flex xl:hidden"
     >
       <RailTiles first={{ icon: Menu, label: "Menu", onClick: () => setOpenMobile(true) }} onSearch={openSearch} approvals={shown} />
       {shown ? <RailBranchButton className="mt-auto" /> : null}

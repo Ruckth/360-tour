@@ -12,6 +12,7 @@ export const SHARED_GUEST_NAMESPACES = [
   "A11y",
   "Booking",
   "Chat",
+  "Connection",
   "Consent",
   "Coupon",
   "Footer",

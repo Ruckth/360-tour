@@ -1,8 +1,8 @@
-import { tz } from "@date-fns/tz";
 import { format } from "date-fns";
 import { useEffect, useState } from "react";
 import type { DayPickerProps } from "react-day-picker";
 import { calendarIntlLocale, isCalendarDate } from "convex/shared/dates";
+import { resortDate } from "./resort-date";
 import { DAY_MS, RESORT_TIME_ZONE, resortMidnight, resortTodayIso } from "convex/shared/time";
 import { timeOffInput } from "convex/shared/timeOff";
 
@@ -241,7 +241,7 @@ export function formatDateRange(
  * year in Bangkok: "28 Dec 2025, 09:30". Guest-facing text, the printed receipt and exports keep
  * their own formats; date inputs keep theirs.
  */
-const IN_RESORT = { in: /* @__PURE__ */ tz(RESORT_TIME_ZONE) };
+const IN_RESORT = { in: resortDate };
 
 /**
  * A date-fns `format` in resort (Bangkok) time, whatever the device's zone, as the order history and

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { VOUCHER_SALE } from "convex/shared/commerce/vouchers";
 import { useCommerceCopy } from "./commerce-copy";
-import { CustomerLabel } from "./CustomerForm";
+import { CustomerLabel } from "./customer-label";
 import type { CustomerId } from "./types";
 
 export type PickedGuest = { customerId: CustomerId; name: string };

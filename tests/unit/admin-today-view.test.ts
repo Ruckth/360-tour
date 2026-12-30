@@ -3,7 +3,7 @@ import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
-import { resortMidnight } from "convex/shared/time";
+import { lateArrivalDay, resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
@@ -23,6 +23,7 @@ function readMock(name: string, args: unknown) {
   if (name === "bookings/calendar/siteStays:today") return mocks.sites;
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
   if (name === "pos/commands/returnItems:toPay") return { rows: mocks.refunds, more: false };
+  if (name === "bookings/guestLinks:arrivalCustomers") return [{ bookingId: "a", customerId: "cust_a", tier: "gold" }, { bookingId: "c", customerId: null, tier: null }];
   if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
   return undefined;
 }
@@ -303,7 +304,9 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/customers/cust_a")).toBe("View customer");
     // The earned tier sits beside the link (no VIP word).
     expect(host.querySelector('a[href="/admin/customers/cust_a"]')?.parentElement?.querySelector('[title="Gold tier"]')?.textContent).toBe("Gold");
-    expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:todayCustomerLinks").at(-1)?.[1]).toEqual({ bookingIds: ["a", "b"] });
+    // Asked for the day, beside the stays; only a stay that answer leaves out is asked about by its id.
+    expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:arrivalCustomers").at(-1)?.[1]).toEqual({ from: lateArrivalDay(), to: today });
+    expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:todayCustomerLinks").at(-1)?.[1]).toEqual({ bookingIds: ["b"] });
     mocks.search = "today=arriving";
     await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
     expect(host.querySelectorAll('a[href="/admin/customers/cust_a"]')).toHaveLength(1);
@@ -330,6 +333,9 @@ describe("Today home (D01)", () => {
   });
 
   it("asks about a guest who never came from the next morning, apart from those in house (197)", async () => {
+    // Until 06:00 a guest of yesterday can still be on the way (lateArrivalDay), so not at the hour this test happens to run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(resortMidnight(today) + 12 * 3_600_000);
     const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
     const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
     const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
@@ -360,7 +366,7 @@ describe("Today home (D01)", () => {
     expect([...host.querySelectorAll("#today-list button")].map((button) => button.textContent).filter((text) => /Still coming|Record check-out|Cancel as no-show/.test(text ?? ""))).toEqual(["Record check-out", "Cancel as no-show"]);
 
     // Said to be coming today: they are expected with today's arrivals.
-    mocks.late = [{ ...missed, stillComingOn: today }];
+    mocks.late = [{ ...missed, stillComingOn: lateArrivalDay() }];
     mocks.search = "";
     await act(async () => root.unmount());
     root = createRoot(host);

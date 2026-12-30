@@ -17,6 +17,7 @@ import { resortLocalParts } from '../shared/time';
 import { addDays } from '../shared/dates';
 import { MAX_ACTIVE_CALENDAR_STAFF, MAX_ARCHIVED_CALENDAR_STAFF } from '../shared/calendarColors';
 import { DAY, MINUTE, SELECTED_STAFF_READ_LIMIT, ScheduleBlock, adminStarts, assertPageSize, boundedStaff, countUpcoming, loadAppointment } from './private/administration';
+import { inGroups } from '../lib/readBudget';
 import { refuse } from '../shared/refuse';
 import { reachesContact, reachReader, withoutErasing } from '../pos/model';
 import { seenOnArg } from '../shared/customerToday';
@@ -192,11 +193,19 @@ export const listServices = adminQuery({
 	}
 });
 
-/** The Today summary needs the calendar's appointment selection without its roster metadata. */
+/** People whose working time and time off are read side by side. */
+const STAFF_AT_ONCE = 20;
+
+/**
+ * The Spa calendar's days: appointments, working time and blocks. They change with every booking, the team and the
+ * services hardly ever, so with `lists: false` the page asks those on their own (listStaff, listServices) and `staff` holds only
+ * the archived people with appointments here. A tab opened before that doesn't send it and still gets both lists.
+ * `appointmentsOnly`: Today's summary needs the same appointments without the roster.
+ */
 export const listSchedule = adminQuery({
 	args: {
 		from: v.number(), to: v.number(), staffIds: v.optional(v.array(v.id('staff'))),
-		appointmentsOnly: v.optional(v.boolean()), ...seenOnArg
+		appointmentsOnly: v.optional(v.boolean()), lists: v.optional(v.boolean()), ...seenOnArg
 	},
 	handler: async (ctx, args) => {
 		if (!Number.isSafeInteger(args.from) || !Number.isSafeInteger(args.to) || args.to <= args.from || args.to - args.from > 14 * DAY) refuse('refused', 'Schedule range must be at most 14 days');
@@ -210,15 +219,21 @@ export const listSchedule = adminQuery({
 			: [ctx.db.query('appointments').withIndex('by_start', (q) =>
 				q.gte('start', args.from - APPOINTMENT_LOOKBACK).lt('start', args.to)
 			)];
-		for (const range of ranges) {
-			for await (const appointment of boundedIntegrityRows(range)) {
-				const occupiedUntil = blocksTime(appointment) ? appointment.blockedUntil : appointment.end;
-				if (occupiedUntil > args.from && (!selected || selected.has(appointment.staffId))) inRange.push(appointment);
-				if (inRange.length > 2000) refuse('refused', 'Too many appointments to show safely. Narrow the calendar range.');
+		const readAppointments = async () => {
+			for (const range of ranges) {
+				for await (const appointment of boundedIntegrityRows(range)) {
+					const occupiedUntil = blocksTime(appointment) ? appointment.blockedUntil : appointment.end;
+					if (occupiedUntil > args.from && (!selected || selected.has(appointment.staffId))) inRange.push(appointment);
+					if (inRange.length > 2000) refuse('refused', 'Too many appointments to show safely. Narrow the calendar range.');
+				}
 			}
-		}
-		inRange.sort((a, b) => a.start - b.start);
-		const activeRows = await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(MAX_ACTIVE_CALENDAR_STAFF + 1);
+			inRange.sort((a, b) => a.start - b.start);
+		};
+		const [activeRows, services] = await Promise.all([
+			ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(MAX_ACTIVE_CALENDAR_STAFF + 1),
+			args.appointmentsOnly || args.lists === false ? [] : ctx.db.query('services').take(201),
+			readAppointments(),
+		]);
 		if (activeRows.length > MAX_ACTIVE_CALENDAR_STAFF) refuse('refused', 'Too many staff to show safely. Contact support.');
 		const active = activeRows.filter(person => !selected || selected.has(person._id));
 		// Archived staff appear only when they have appointments in range, so their history stays visible.
@@ -234,33 +249,39 @@ export const listSchedule = adminQuery({
 		const appointments: Array<Doc<'appointments'> & { contactHidden?: true }> = await Promise.all(inRange.filter((appointment) => staffSet.has(appointment.staffId))
 			.map(async appointment => await reach.guestContact(appointment) ? appointment : withoutGuestContact(appointment)));
 		if (args.appointmentsOnly) {
-			return { staff: [], services: [], appointments, blocks: [], shifts: [], patternHistory: [] };
+			return { staff: [], services: [], appointments, blocks: [], shifts: [] };
 		}
-		const services = await ctx.db.query('services').take(201);
 		if (services.length > 200) refuse('refused', 'Too many services to show safely. Contact support.');
 		const blocks: ScheduleBlock[] = [];
 		// Working time from the roster (override or weekly pattern), so calendars can shade off-hours.
-		const patternHistory: Array<{ staffId: Id<'staff'>; date: string; known: boolean; knownFrom: string }> = [];
 		const shifts: Array<{ staffId: Id<'staff'>; start: number; end: number }> = [];
 		const clip = (start: number, end: number) => (start < args.to && end > args.from ? { start: Math.max(start, args.from), end: Math.min(end, args.to) } : null);
-		for (const person of staff) {
-			for (const { date, plan, override, patternHistoryKnown, patternKnownFrom } of await scheduleDays(ctx, person, args.from, args.to)) {
-				patternHistory.push({ staffId: person._id, date, known: patternHistoryKnown, knownFrom: patternKnownFrom });
+		const timeOffOf = async (staffId: Id<'staff'>) => {
+			const rows: Doc<'staffTimeOff'>[] = [];
+			for await (const row of overlappingTimeOff(ctx, staffId, args.from, args.to)) rows.push(row);
+			return rows;
+		};
+		const plans = await inGroups(staff.map(person => async () => {
+			const [days, timeOff] = await Promise.all([scheduleDays(ctx, person, args.from, args.to), timeOffOf(person._id)]);
+			return { staffId: person._id, days, timeOff };
+		}), STAFF_AT_ONCE);
+		for (const { staffId, days, timeOff } of plans) {
+			for (const { date, plan, override } of days) {
 				for (const [start, end] of planWorking(date, plan)) {
 					const range = clip(start, end);
-					if (range) shifts.push({ staffId: person._id, ...range });
+					if (range) shifts.push({ staffId, ...range });
 				}
 				for (const block of plan.breaks) {
 					const range = clip(localDateTimeUtc(date, block.start), localDateTimeUtc(date, block.end));
 					// The date, the break as stored and the whole day's plan, so an edit can be checked against what was shown.
-					if (range) blocks.push({ staffId: person._id, ...range, label: block.label, kind: 'break', date, original: block, plan, override });
+					if (range) blocks.push({ staffId, ...range, label: block.label, kind: 'break', date, original: block, plan, override });
 				}
 			}
-			for await (const row of overlappingTimeOff(ctx, person._id, args.from, args.to)) {
-				blocks.push({ staffId: person._id, start: Math.max(row.start, args.from), end: Math.min(row.end, args.to), label: row.label, kind: 'time_off', timeOff: row });
+			for (const row of timeOff) {
+				blocks.push({ staffId, start: Math.max(row.start, args.from), end: Math.min(row.end, args.to), label: row.label, kind: 'time_off', timeOff: row });
 			}
 		}
-		return { staff, services, appointments, blocks, shifts, patternHistory };
+		return { staff: args.lists === false ? archived : staff, services, appointments, blocks, shifts };
 	}
 });
 

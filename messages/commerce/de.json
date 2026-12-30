@@ -1226,7 +1226,6 @@
           "warn": "Verkaufen, nachdem die Kasse bestätigt hat, dass die Ware da ist, und unter Zu prüfen aufnehmen.",
           "block": "Nicht mehr verkaufen, als verkaufbar ist."
         },
-        "asOf": "Stand {time}",
         "offline": "Verbindung unterbrochen. Angezeigt wird der Stand von {time}. Änderungen warten, bis Sie wieder online sind.",
         "offlineSheet": "Verbindung unterbrochen. Speichern ist möglich, sobald Sie wieder online sind.",
         "ownerOnly": "Nur der Inhaber kann den Lagermodus ändern.",

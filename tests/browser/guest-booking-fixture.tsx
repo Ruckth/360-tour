@@ -1,6 +1,8 @@
+import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
+import { ConnectionStrip } from "@/components/global/ConnectionStrip";
 import { SiteHeader } from "@/components/global/SiteHeader";
 import { resort } from "@/lib/data/resort-config";
 import { addDaysIso } from "@/lib/booking/dates";
@@ -45,9 +47,12 @@ window.addEventListener("fixture-reprice", () => {
 // The submit-time availability check: `?unavailable` refuses the stay, `?holdAvailability` answers
 // only after the spec dispatches `fixture-release-availability`.
 const released = new Promise<void>((resolve) => window.addEventListener("fixture-release-availability", () => resolve(), { once: true }));
+let live = !params.has("opening");
+window.addEventListener("fixture-villas-live", () => { live = true; notifyFixtureStore(); });
 registerFixtureFunctions({
   queries: {
-    "catalog/properties:list": () => catalog,
+    // `?opening`: the page has the server's villas, and the live list comes when the spec dispatches `fixture-villas-live`.
+    "catalog/properties:list": () => live ? catalog : undefined,
     // `?compare`: the owner entered what another site asks for the same night.
     "catalog/properties:getOtaComparison": () => params.has("compare") ? { currency: "THB", pricePerNight: 850000, directDiscountPercent: 1500, rates: [{ platform: "airbnb", nightlyRate: 950000, updatedAt: Date.now() }] } : null,
     // `?allIn`: the owner confirmed that villa rates include VAT and service charge.
@@ -89,6 +94,12 @@ if (params.has("coupon")) registerFixtureFunctions({
   },
 });
 
+// `fixture-follow`: a link on the page names the villa in `detail` (or none), and the booking page stays mounted, as in the app.
+let unit = params.get("unit") ?? "pool-villa";
+const followers = new Set<() => void>();
+window.addEventListener("fixture-follow", ((event: CustomEvent<string>) => { unit = event.detail; for (const follow of followers) follow(); }) as EventListener);
+const useUnit = () => useSyncExternalStore((follow) => { followers.add(follow); return () => { followers.delete(follow); }; }, () => unit);
+
 // Links render as in production: a click goes through the (stalled) fixture router.
 window.__fixtureProductionLinks = true;
 
@@ -98,15 +109,23 @@ const MESSAGES = { en, th, de }, lang = params.get("lang"), locale = lang === "t
 // ?layout (layout suite): a long resort name in the site header.
 if (layoutMode) resort.name = LONG.brand;
 
-createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={MESSAGES[locale]}>
-    {params.has("header") ? <SiteHeader /> : null}
+function Funnel() {
+  return (
     <BookingFunnel
-      initialProperty={params.get("unit") ?? "pool-villa"}
+      villas={params.has("opening") ? villas.map((villa) => ({ ...villa, id: villa.slug, source: "live" as const })) : null}
+      initialProperty={useUnit()}
       initialCheckIn={params.has("noDates") ? "" : checkIn}
       initialCheckOut={params.has("noDates") ? "" : addDaysIso(checkIn, 2)}
       initialCoupon={params.get("coupon") ?? ""}
     />
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={MESSAGES[locale]}>
+    {params.has("header") ? <SiteHeader /> : null}
+    <Funnel />
+    <ConnectionStrip />
     {/* `?fixedControl`: a page control fixed beside the action bar, outside the funnel (like the chat launcher). */}
     {params.has("fixedControl") ? <button type="button" className="fixed bottom-4 right-4 z-50 h-12 rounded-full bg-gold px-4">Fixed control</button> : null}
   </IntlProvider>,

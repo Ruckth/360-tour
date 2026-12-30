@@ -46,6 +46,8 @@ export const assignmentTabs = [
 ] as const;
 export type AssignmentFilter = typeof assignmentTabs[number]["value"];
 export const assignmentOptions = assignmentTabs.map(({ value }) => value);
+/** Chats asked at a time. */
+export const CHATS_PAGE = 10;
 // URL param defaults; a param equal to its default is left out of the URL.
 export const FILTER_DEFAULTS = {
   view: "needs_reply",

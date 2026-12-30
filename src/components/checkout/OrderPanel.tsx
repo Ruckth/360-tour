@@ -4,7 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
 import { CommissionAside, useBillCommission } from "./CommissionAside";
 import { CloseNothingDue } from "./CloseNothingDue";
-import { PayPanel } from "./PayPanel";
+import { loadPayDeskPanel, PayPanel } from "./PayPanel";
 import { COMMERCE_LIMITS } from "convex/shared/commerce/caps";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { CreditOff, UseVoucher, useOrderVouchers } from "./OrderVoucher";
@@ -33,7 +33,8 @@ import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
-import { loadAttempts, useConnected, usePaymentAttempt, usePayMode } from "./pay-desk-backend";
+import { loadAttempts, usePaymentAttempt, usePayMode } from "./pay-desk-backend";
+import { useConnected } from "@/shared/convex/use-connected";
 import { resumeMode } from "./pay-desk";
 import { shownRequest } from "./staff-approvals";
 import { headerDue } from "./order-due";
@@ -45,7 +46,7 @@ import { Row } from "@/components/ui/layout/row";
 
 /** Warm the new panel before its first payment, including when the till later loses its connection. */
 function preloadPayDesk() {
-  void Promise.all([import("./PayDeskPanel"), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
+  void Promise.all([loadPayDeskPanel(), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
 }
 const UseReward = lazy(() => import("./UseReward"));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
@@ -459,7 +460,7 @@ export function OrderPanel({
                 </p>
               ) : null}
               {offline && !payDesk ? (
-                <p role="status" data-testid="pay-offline-order" className="mb-2 text-xs text-amber-800 dark:text-amber-300">Offline. Payments start again once the connection is back.</p>
+                <p role="status" data-offline-line="" data-testid="pay-offline-order" className="mb-2 text-xs text-amber-800 dark:text-amber-300">Offline. Payments start again once the connection is back.</p>
               ) : null}
               {couponBlocked ? (
                 <p role="status" className="mb-2 text-xs text-amber-800 dark:text-amber-300">Fix or remove the coupon before taking payment.</p>

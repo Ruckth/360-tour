@@ -2,7 +2,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, ScanLine } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -17,6 +17,8 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
+import { firstPage } from "@/shared/convex/first-page";
+import { useAskAlongside, type AskEarly } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDateTime, staffTime } from "@/shared/format/dates";
 import {
@@ -26,6 +28,7 @@ import { entryOf } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
 import { clearOutbox, loadOutbox, useKeptCounts, type OutboxEntry } from "./count-outbox";
 import { countPageFor } from "./count-review";
+import { STOCK_PAGE_SIZE } from "./stock-format";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLinePager, useCountLinePages } from "./CountLinePager";
 import { CountLotsScreen } from "./CountLotsScreen";
@@ -64,6 +67,11 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const { current: branch } = useAdminBranch();
   const sessionId = rawId as Id<"stockCountSessions">;
   const header = useQueryStatus(api.commerce.stockCount.countSession, branch ? { branchId: branch.id, sessionId } : "skip");
+  // The lines of a round being counted, asked beside the round itself.
+  const branchId = branch?.id;
+  useAskAlongside(useCallback((ask: AskEarly) => {
+    if (branchId) ask(api.commerce.stockCount.countLines, firstPage({ branchId, sessionId }, STOCK_PAGE_SIZE));
+  }, [branchId, sessionId]));
   // A lead counting from the review: which round's sheet they opened.
   const [counting, setCounting] = useState<string | null>(null);
   const staff = useStaffAccess().email;
@@ -351,7 +359,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 
       {offline && (editable || autosave.status.pending > 0) ? (
         // Not a live region: the save status line already announces how many wait.
-        <Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout>
+        <div data-offline-line=""><Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout></div>
       ) : null}
       {onReview ? (
         <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>

@@ -762,6 +762,10 @@
     "stripe": "Stripe",
     "other": "Sonstige"
   },
+  "Connection": {
+    "saving": "Keine Verbindung. Noch nicht gespeichert, lassen Sie die Seite offen.",
+    "shown": "Keine Verbindung. Sie sehen den Stand von {time}."
+  },
   "Consent": {
     "label": "Auswahl zur Messung",
     "message": "Dürfen wir Seitenaufrufe zählen und uns Ihre Besuche 30 Tage lang merken, um zu sehen, welche unserer Links und QR-Codes funktionieren? Nichts wird an Werbetreibende weitergegeben, und dies bleibt aus, bis Sie zustimmen.",

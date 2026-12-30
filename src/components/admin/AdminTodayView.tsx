@@ -19,12 +19,13 @@ import { balanceTotals, stayBalance } from "./admin-bookings-shared";
 import { ArrivalExtras } from "./StayExtras";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
-import { dueSince, todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
+import { todayBookingArgs } from "./calendar-days";
+import { dueSince, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
 import { customerPath } from "./customers/customer-ui";
-import { PageLink } from "./customers/PageLink";
+import { PageLink, useTodayLinks } from "./customers/PageLink";
 import { visitKey } from "convex/shared/visitKey";
-import { useGuestProfiles } from "./customers/useGuestProfiles";
+import { useArrivalProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
 import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
@@ -124,7 +125,9 @@ export function AdminTodayView() {
   const nextAppointments = appointments?.filter(appointment => appointment.end > now).sort((a, b) => a.start - b.start).slice(0, 2) ?? [];
   const nextArrivals = groups?.arriving.slice(0, 2) ?? [];
   // Company-wide staff also get each linked guest's profile (Customers Phase 2).
-  const profiles = useGuestProfiles(nextArrivals.map(stay => stay._id));
+  const profiles = useArrivalProfiles(nextArrivals.map(stay => stay._id), lateDay, today);
+  const linkOf = useTodayLinks();
+  const visitLink = (visit: string) => ({ target: { visit }, known: linkOf(visit) });
   const waitingText = queue === undefined ? undefined : waitingBadge(queue?.waiting)?.text ?? (queue === null ? "Count unavailable" : "0");
 
   // Spa or Chats alone fills the row instead of leaving an empty half.
@@ -191,7 +194,7 @@ export function AdminTodayView() {
                       {[stay.checkIn < today ? dueSince(stay.checkIn, today) : null, stayBalance(stay) > 0 ? `${formatMoney(stayBalance(stay), stay.currency)} due` : null].filter(Boolean).join(" · ")}
                     </span> : null}
                     // Beside the name, so it needs no line of its own. Off: the rows are as they were.
-                    trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: stay._id, date: today }) }} off={null}>
+                    trailing={visitOn ? <PageLink {...visitLink(visitKey({ kind: "stay", bookingId: stay._id, date: today }))} off={null}>
                       {(href, customerId) => <span className="flex items-center gap-2">
                         {customerId && profiles.has(stay._id) ? <TierBadge tier={profiles.get(stay._id)!.tier} /> : null}
                         <Link href={href} aria-label={`Open visit: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>
@@ -217,7 +220,7 @@ export function AdminTodayView() {
                     title={<span className="block wrap-anywhere">{appointmentGuestLabel(appointment)}</span>}
                     subtitle={serviceWithAddOnsLabel(appointment.serviceNameSnapshot, appointment)}
                     meta={<span className="tabular-nums">{appointment.start < start ? "Since " : ""}{staffTime(appointment.start)}</span>}
-                    trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
+                    trailing={visitOn ? <PageLink {...visitLink(visitKey({ kind: "appointment", appointmentId: appointment._id }))} off={null}>
                       {href => <Link href={href} aria-label={`Open visit: ${appointmentGuestLabel(appointment)}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>}
                     </PageLink> : undefined}
                   />

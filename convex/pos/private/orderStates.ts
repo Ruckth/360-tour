@@ -66,6 +66,9 @@ export const ORDER_COMMANDS = {
 	'linkCustomer.linkCustomer': 'edit',
 	'linkPaidLine.linkPaidLine': 'receipt',
 	'linkTripStay.linkTripStay': 'edit',
+	// Two of the commands here in one call; each keeps its own guard.
+	'oneCallPayment.recordAndSettle': 'pay',
+	'oneCallPayment.startAndArm': 'pay',
 	'openOrderForLink.openOrderForLink': 'none',
 	'openStayCheckout.openStayCheckout': 'edit',
 	'overrideLinePrice.overrideLinePrice': 'edit',

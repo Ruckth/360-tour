@@ -7,17 +7,15 @@
  *  - WRITES are counted by instrumenting ctx.db inside `t.run`: we wrap `patch`, `replace`,
  *    `insert` and `delete` and tally calls while the measured mutation runs. convex-test shares
  *    one in-memory db per `t`, so a mutation invoked through `t.mutation` cannot be wrapped
- *    directly; instead we read a per-call sentinel. For `touchSession` the only presence write is
- *    `lastSeenAt`, so we set `lastSeenAt` to a sentinel, run the mutation, and a skipped beat
- *    leaves the sentinel untouched (0 writes) while a real beat advances it (>=1 write).
+ *    directly; instead we compare the later of the chat's `lastSeenAt` and its `chatPresence` row before and
+ *    after: a skipped beat leaves it as it was, a real one advances it.
  *  - READS are reasoned from the handler and asserted structurally: `touchSession` reads exactly
  *    one session document, plus one property document only when the villa slug changes. The admin
  *    transcript reader deliberately reads no session document (so guest heartbeats cannot rerun
  *    it); we assert that by confirming its result is independent of a concurrent heartbeat.
  *
- * Evidence from the audit: one `messaging/chat.touchSession` OCC retry in 72h on the dev deployment. That is
- * far below the bar for a presence-table split, so the split stays deferred; this file measures the
- * cheaper no-op-write avoidance that was actually shipped.
+ * Every beat used to patch the chat, so the Chats badge and list each read about 100 chats again a minute for every
+ * guest online. Beats that change nothing else now write only `chatPresence`.
  */
 
 import { asTestOwner } from './testing/staff.test-support';
@@ -25,7 +23,8 @@ import { convexTest } from "convex-test";
 import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { ACTIVE_CHAT_WINDOW_MS, PRESENCE_WRITE_THROTTLE_MS, isChatSessionActive } from "./shared/chatPresence";
+import type { MutationCtx } from "./_generated/server";
+import { ACTIVE_CHAT_WINDOW_MS, PRESENCE_WRITE_THROTTLE_MS, isChatSessionActive, withLastSeen } from "./shared/chatPresence";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -46,16 +45,22 @@ async function giveMessage(t: ReturnType<typeof convexTest>, sessionId: Id<"conv
   });
 }
 
+/** The later of the chat's own time and its heartbeat row's, as every reader takes it. */
+const seen = (t: ReturnType<typeof convexTest>, sessionId: Id<"conversations">) => t.run(async (ctx: MutationCtx) => {
+  const row = await ctx.db.query("chatPresence").withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId)).unique();
+  return withLastSeen((await ctx.db.get(sessionId))!, row?.lastSeenAt).lastSeenAt;
+});
+
 /** Did `touchSession` write presence? Returns the new lastSeenAt, or null when the write was skipped. */
 async function heartbeatWrote(
   t: ReturnType<typeof convexTest>,
   sessionId: Id<"conversations">,
   args: Record<string, unknown>,
 ) {
-  const before = await t.run((ctx) => ctx.db.get(sessionId));
+  const before = await seen(t, sessionId);
   await t.mutation(api.messaging.chat.touchSession, { guestToken: guestTokens.get(sessionId), sessionId, ...args });
-  const after = await t.run((ctx) => ctx.db.get(sessionId));
-  return before?.lastSeenAt !== after?.lastSeenAt ? after?.lastSeenAt ?? null : null;
+  const after = await seen(t, sessionId);
+  return before !== after ? after ?? null : null;
 }
 
 describe("chat.touchSession presence writes", () => {
@@ -111,6 +116,12 @@ describe("chat.touchSession presence writes", () => {
       expect(await heartbeatWrote(t, sessionId, { currentPath: "/", isOpen: true })).toBe(
         base + PRESENCE_WRITE_THROTTLE_MS,
       );
+      // The next one inside the throttle is skipped again, counted from the heartbeat row.
+      vi.setSystemTime(base + PRESENCE_WRITE_THROTTLE_MS + 30_000);
+      expect(await heartbeatWrote(t, sessionId, { currentPath: "/", isOpen: true })).toBeNull();
+      vi.setSystemTime(base + PRESENCE_WRITE_THROTTLE_MS * 2);
+      expect(await heartbeatWrote(t, sessionId, { currentPath: "/", isOpen: true })).toBe(base + PRESENCE_WRITE_THROTTLE_MS * 2);
+      expect(await t.run((ctx) => ctx.db.query("chatPresence").collect())).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
@@ -186,6 +197,35 @@ describe("chat.touchSession presence writes", () => {
 });
 
 describe("admin readers do not rerun on a presence-only heartbeat", () => {
+  it("leaves the chat itself alone, so its lists and badge stay, and still tells staff the guest is online", async () => {
+    const t = convexTest(schema, modules);
+    const admin = await asTestOwner(t, { emailVerified: true, email: "admin@example.com", tokenIdentifier: "admin-token" });
+    const sessionId = await newWebSession(t);
+    const before = await t.run((ctx) => ctx.db.get(sessionId));
+    const base = before?.lastSeenAt ?? 0;
+    await giveMessage(t, sessionId, base);
+    const chat = await t.run((ctx) => ctx.db.get(sessionId));
+    const online = async (status: "active" | "inactive") => (await admin.query(api.messaging.adminChat.listSessions, { status, now: Date.now() })).sessions.length;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const beat of [1, 2, 3, 4]) {
+        vi.setSystemTime(base + beat * 60_000);
+        await t.mutation(api.messaging.chat.touchSession, { guestToken: guestTokens.get(sessionId), sessionId, currentPath: "/", isOpen: true });
+      }
+      expect(await t.run((ctx) => ctx.db.get(sessionId))).toEqual(chat);
+      expect(await admin.query(api.messaging.adminChat.lastSeen, {})).toEqual([{ sessionId, lastSeenAt: base + 240_000 }]);
+      expect([await online("active"), await online("inactive")]).toEqual([1, 0]);
+      vi.setSystemTime(base + 240_000 + ACTIVE_CHAT_WINDOW_MS + 1);
+      expect([await online("active"), await online("inactive")]).toEqual([0, 1]);
+      // Deleting the chat takes its heartbeat with it.
+      await t.run((ctx) => ctx.db.patch(sessionId, { adminStatus: "archived" }));
+      await admin.mutation(api.messaging.adminChat.deleteArchivedSession, { sessionId });
+      expect(await t.run((ctx) => ctx.db.query("chatPresence").collect())).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("listTranscriptMessages reads no session document, so a heartbeat cannot change its result", async () => {
     const t = convexTest(schema, modules);
     const admin = await asTestOwner(t, { emailVerified: true, email: "admin@example.com", tokenIdentifier: "admin-token" });

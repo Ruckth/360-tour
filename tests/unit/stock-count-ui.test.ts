@@ -16,7 +16,10 @@ import type { CountHeader, CountLine } from "@/components/stock/count-display";
 import { loadOutbox, saveOutbox } from "@/components/stock/count-outbox";
 import { StartCountSheet } from "@/components/stock/StartCountSheet";
 import { StockCountsView } from "@/components/stock/StockCountsView";
+import { STOCK_PAGE_SIZE } from "@/components/stock/stock-format";
+import { firstPage } from "@/shared/convex/first-page";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { askedAhead } from "../support/asked-ahead";
 import { preloadStockSheets } from "../support/preload-stock-sheets";
 
 preloadStockSheets();
@@ -39,6 +42,8 @@ const mock = vi.hoisted(() => ({
 const answer = (ref: FunctionReference<"query">, args: Record<string, unknown>) => mock.queries.get(getFunctionName(ref))?.(args);
 // These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
+const ahead = askedAhead();
+const client = { ...ahead.client, query: async (ref: FunctionReference<"query">, args: Record<string, unknown>) => answer(ref, args) };
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: Record<string, unknown> | "skip") => (args === "skip" ? undefined : answer(ref, args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: Record<string, unknown> }>) =>
@@ -48,7 +53,7 @@ vi.mock("convex/react", () => ({
     status: args === "skip" ? "LoadingFirstPage" : mock.status,
     loadMore: mock.loadMore,
   }),
-  useConvex: () => ({ query: async (ref: FunctionReference<"query">, args: Record<string, unknown>) => answer(ref, args) }),
+  useConvex: () => client,
   useConvexConnectionState: () => ({ hasEverConnected: true, isWebSocketConnected: mock.online }),
   useMutation: (ref: FunctionReference<"mutation">) => mutation(ref),
 }));
@@ -186,6 +191,21 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("a round opens in one wait", () => {
+  it("asks for the first lines together with the round, exactly as the sheet then reads them", async () => {
+    mock.queries.delete(getFunctionName(api.commerce.stockCount.countSession));
+    ahead.asked.length = 0;
+    await render(createElement(CountSheet, { sessionId }));
+    expect(ahead.asked).toEqual([["commerce/stockCount:countLines", firstPage({ branchId, sessionId }, STOCK_PAGE_SIZE)]]);
+    const rows = [line("Robe")];
+    const read = vi.fn<Answer & (() => CountLine[])>(() => rows);
+    query(api.commerce.stockCount.countSession, () => header());
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), read);
+    await render(createElement(CountSheet, { sessionId }));
+    expect(read.mock.calls[0]).toEqual([{ branchId, sessionId }]);
+  });
 });
 
 describe("Counts page", () => {

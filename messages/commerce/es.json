@@ -1226,7 +1226,6 @@
           "warn": "Vender después de que el cajero confirme que la mercancía está, y añadirlo a Requiere atención.",
           "block": "No se puede vender más de lo disponible."
         },
-        "asOf": "a las {time}",
         "offline": "Sin conexión. Se muestra lo cargado a las {time}. Los cambios esperan hasta que vuelvas a estar en línea.",
         "offlineSheet": "Sin conexión. Podrás guardar cuando vuelvas a estar en línea.",
         "ownerOnly": "Solo el propietario puede cambiar el modo de stock.",

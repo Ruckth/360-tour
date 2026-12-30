@@ -1,7 +1,7 @@
 /**
  * `?net=300`: an answer to a page's read takes at least this many milliseconds, as over a slow line, and every read is
  * kept in `window.fixtureReads`. `wave` is how many answers in a row it waited for: 1 = asked at once, 2 = asked only
- * after an answer of wave 1 had come. `startReads()` begins a new count, at a tap for example.
+ * after an answer of wave 1 had come. A write is kept too, as "write " and its name. `startReads()` begins a new count, at a tap for example.
  */
 type FixtureRead = { name: string; args: Record<string, unknown>; asked: number; answered?: number; wave: number };
 declare global { interface Window { fixtureReads: FixtureRead[]; startReads: () => void } }

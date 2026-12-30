@@ -4,6 +4,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 import { convexTest } from 'convex-test';
 import type { RegisteredQuery } from 'convex/server';
 import type { QueryCtx } from './_generated/server';
+import { TransactionMetricsTracker } from 'convex-test/dist/transactionMetrics.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -239,4 +240,9 @@ it('keeps the stored ranking until the refresh runs, then updates it, and skips 
   await t.mutation(internal.pos.catalog.refreshRanking, {});
   expect((await row())?._creationTime).toBe(first?._creationTime);
   expect(await row()).toEqual(second);
+  // Nothing sold since: the job reads the ranking and one sale line, not the last 300.
+  const reads = vi.spyOn(TransactionMetricsTracker.prototype, 'trackRead');
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
+  expect(reads.mock.calls.length).toBeLessThanOrEqual(2);
+  reads.mockRestore();
 });

@@ -13,6 +13,7 @@ import { CountSheet } from "@/components/stock/CountSheet";
 import type { CountHeader, CountLine } from "@/components/stock/count-display";
 import type { CountReview, CountReviewLine } from "@/components/stock/count-review";
 import { StockCountsView } from "@/components/stock/StockCountsView";
+import { askedAhead } from "../support/asked-ahead";
 import { preloadStockSheets } from "../support/preload-stock-sheets";
 
 preloadStockSheets();
@@ -51,6 +52,8 @@ const answer = (ref: FunctionReference<"query">, args: Args) => {
 };
 // These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
+const ahead = askedAhead();
+const client = { ...ahead.client, query: async (ref: FunctionReference<"query">, args: Args) => answer(ref, args) };
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: Args | "skip") => (args === "skip" ? undefined : answer(ref, args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: Args }>) =>
@@ -66,7 +69,7 @@ vi.mock("convex/react", () => ({
       loadMore: mock.loadMore,
     };
   },
-  useConvex: () => ({ query: async (ref: FunctionReference<"query">, args: Args) => answer(ref, args) }),
+  useConvex: () => client,
   useConvexConnectionState: () => ({ hasEverConnected: true, isWebSocketConnected: true }),
   useMutation: (ref: FunctionReference<"mutation">) => mutation(ref),
 }));

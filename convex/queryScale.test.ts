@@ -12,7 +12,8 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
-import { markBookingPaid } from './bookings/model';
+import { markBookingPaid, scanOverlappingBookings } from './bookings/model';
+import { addDays } from './shared/dates';
 import { listForAdmin } from './bookings/admin';
 import { READ_BUDGET_ERROR, readBudget, ReadBudget, ReadBudgetExceeded, reserveWrites } from './lib/readBudget';
 import { nightRuns } from './shared/siteStays';
@@ -148,6 +149,43 @@ describe('booking overlap reads every relevant booking', () => {
 		await expect(
 			t.run(ctx => markBookingPaid(ctx, pending.bookingId, 'test'))
 		).rejects.toThrow('blocked');
+	});
+
+	/** Repeatable invented stays: short and very long ones, cancelled ones, and enough later than any window to need both sides. */
+	const anyStays = (count: number, spread: number, seed: number) => {
+		const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+		return Array.from({ length: count }, () => {
+			const nights = [1, 2, 3, 7, 30, 120, 365][next(7)], checkIn = addDays('2030-03-01', next(2 * spread) - spread - (nights > 30 ? next(nights) : 0));
+			return { checkIn, checkOut: addDays(checkIn, nights), status: (['confirmed', 'confirmed', 'pending', 'cancelled'] as const)[next(4)] };
+		});
+	};
+
+	it.each([[25, 40], [60, 200], [150, 500]])('finds the same stays as looking at all %i of them, in any month or night', async (count, spread) => {
+		const { t, propertyId } = await setup();
+		const stays = anyStays(count, spread, count);
+		await insertMany(t, count, (i) => [propertyId, stays[i].checkIn, stays[i].checkOut, stays[i].status]);
+		const windows = [['2030-03-01', '2030-04-12'], ['2030-03-10', '2030-03-11'], ['2029-06-01', '2029-07-10'], ['2031-01-01', '2031-02-10'], ['2030-02-20', '2030-02-28'], ['2027-01-01', '2027-02-01'], ['2033-01-01', '2033-02-01']];
+		await t.run(async (ctx) => {
+			const all = await ctx.db.query('bookings').collect();
+			for (const [from, to] of windows) {
+				const found = await scanOverlappingBookings({ db: ctx.db }, propertyId, from, to);
+				expect(found.complete).toBe(true);
+				expect(new Set(found.bookings.map(row => row._id)), `${from} to ${to}`).toEqual(new Set(all.filter(row => row.checkIn < to && row.checkOut > from).map(row => row._id)));
+				expect(new Set(found.bookings).size).toBe(found.bookings.length);
+			}
+		});
+	});
+
+	it('reads each stay of a month once, not from both of its dates', async () => {
+		const { t, propertyId } = await setup();
+		// A year behind, ten stays in the month and ten to come.
+		await insertMany(t, 100, (i) => [propertyId, addDays('2029-03-01', 3 * i), addDays('2029-03-01', 3 * i + 2)]);
+		await insertMany(t, 20, (i) => [propertyId, addDays('2030-03-01', 4 * i), addDays('2030-03-01', 4 * i + 3)]);
+		await t.run(async (ctx) => {
+			const budgeted = { db: ctx.db };
+			expect((await scanOverlappingBookings(budgeted, propertyId, '2030-03-01', '2030-04-10')).bookings).toHaveLength(10);
+			expect(readBudget(budgeted)).toMatchObject({ documents: 20, ranges: 1 });
+		});
 	});
 
 	it('refuses to answer when neither side of the scan ends within the limit', async () => {
@@ -553,8 +591,8 @@ describe('shared read budget', () => {
 			await markBookingPaid(ctx, pending.bookingId, 'test');
 			return readBudget(ctx).ranges;
 		});
-		// Two overlap ranges (starts before / ends after) plus one per night; nothing checked twice.
-		expect(ranges).toBe(2 + 3);
+		// One overlap range (what ends after the stay starts, all of it) plus one per night; nothing checked twice.
+		expect(ranges).toBe(1 + 3);
 		expect(await t.run((ctx) => ctx.db.get(pending.bookingId))).toMatchObject({ status: 'confirmed', paymentStatus: 'paid' });
 	});
 });

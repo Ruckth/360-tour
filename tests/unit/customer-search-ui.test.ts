@@ -52,7 +52,7 @@ vi.mock("@/platform/navigation", () => ({
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { monthNameLong } from "@/shared/format/dates";
 import { allowedFilters, filterPills, filterSearch, parseUrlFilters, serverFilters, withFilters } from "@/components/admin/customers/customer-filters";
-import { CustomerLabel, customerContactText } from "@/components/checkout/CustomerForm";
+import { CustomerLabel, customerContactText } from "@/components/checkout/customer-label";
 
 const TODAY = resortTodayIso(Date.now());
 const T1 = "k17abcdefghijklmnopqrstuv1";

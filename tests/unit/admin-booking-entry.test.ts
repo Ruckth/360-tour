@@ -8,7 +8,8 @@ import messages from "../../messages/en.json";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { NewBookingDialog } from "@/components/admin/NewBookingDialog";
 import ChatBooking from "@/components/admin/ChatBooking";
-import { todayBookingArgs, todayGroups, TodayStrip } from "@/components/admin/TodayStrip";
+import { todayBookingArgs } from "@/components/admin/calendar-days";
+import { todayGroups, TodayStrip } from "@/components/admin/TodayStrip";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
 import { addDaysIso } from "@/lib/booking/dates";
@@ -449,6 +450,8 @@ it("offers check-out and no-show on the Leaving row of a stay nobody recorded", 
   // The details are read only when asked for.
   expect(queries.getForAdmin).not.toHaveBeenCalled();
   await click(button("Record check-out"));
+  // Its code comes on the first press.
+  await act(async () => { await import("@/components/admin/StayStatusPanel"); });
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("still due");
 });
 

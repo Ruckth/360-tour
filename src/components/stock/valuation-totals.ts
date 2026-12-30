@@ -4,9 +4,9 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo } from "react";
 import type { ValuationScope } from "./ValuationNeedsCost";
+import { SUM_PAGE } from "./ask-stock-pages";
 
-/** Rows a page of a sum reads, and a page of the month-end list (which also names each item). */
-const SUM_PAGE = 500;
+/** Rows a page of the month-end list reads, which also names each item. */
 const MONTH_END_PAGE = 200;
 
 /**

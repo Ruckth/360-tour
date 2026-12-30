@@ -77,7 +77,7 @@ const config = [
   },
   {
     files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
-    ignores: ["src/shared/format/dates.ts"],
+    ignores: ["src/shared/format/dates.ts", "src/shared/format/resort-date.ts"],
     plugins: { architecture },
     rules: { "architecture/no-date-intl": "error" },
   },

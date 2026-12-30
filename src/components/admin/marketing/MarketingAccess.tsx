@@ -1,9 +1,9 @@
-import { MARKETING_ROLE_LABELS } from "../staff-access";
+import { MARKETING_ROLE_LABELS, useStaffAccess } from "../staff-access";
 import { adminMarketingPath } from "../admin-routes";
 import { SignInButton, SignOutButton } from "@clerk/tanstack-react-start";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { Component, createContext, useContext, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
@@ -81,9 +81,18 @@ export function MarketingInvitation({ email, role }: { email: string | null; rol
   </AccessState>;
 }
 
+/** What the admin shell already knows of someone Marketing is open to (auth/staffAccess.myAccess), live as the shell's own. */
+function useKnownAccess(): MarketingAccess | undefined {
+  const { email, marketingRole: role, marketingCapabilities: capabilities } = useStaffAccess();
+  return useMemo(() => (email && role && capabilities ? { email, role, capabilities, pendingInvitation: null } : undefined), [email, role, capabilities]);
+}
+
 function AccessGate({ children }: { children: ReactNode }) {
   const auth = useConvexAuth();
-  const access = useQuery(current, auth.isAuthenticated ? {} : "skip");
+  const known = useKnownAccess();
+  // Asked only for someone the shell can't tell about: without Marketing, invited, or by a server from before.
+  const asked = useQuery(current, auth.isAuthenticated && !known ? {} : "skip");
+  const access = known ?? asked;
   if (auth.isLoading || (auth.isAuthenticated && access === undefined)) return <AccessState title="Checking Marketing access"><Spinner label="Loading Marketing access" /></AccessState>;
   if (!auth.isAuthenticated || !access?.email) return <AccessState title="Sign in to Marketing"><p>Use the account invited to Marketing.</p><SignInButton mode="modal"><Button>Sign in</Button></SignInButton></AccessState>;
   if (access.capabilities.view) return <MarketingAccessProvider value={access}>{children}</MarketingAccessProvider>;

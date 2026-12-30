@@ -18,7 +18,7 @@ export function useCustomerName(customerId: Id<"customers">, visit?: string) {
 export function CompareFrame({ name, description, onClose, children }: { name?: string; description: string; onClose: () => void; children: ReactNode }) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent showCloseButton={false} className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 rounded-none border-0 p-0 max-md:max-h-dvh max-md:rounded-none max-md:pb-0">
+      <DialogContent showCloseButton={false} className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 rounded-none border-0 p-0 pt-(--strip) max-md:max-h-dvh max-md:rounded-none max-md:pb-0">
         <div className="flex items-center gap-2 border-b border-border px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
           <div className="min-w-0 flex-1">
             <DialogTitle className="text-base">Compare</DialogTitle>

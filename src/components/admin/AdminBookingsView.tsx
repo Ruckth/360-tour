@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { AdminBooking } from '../../lib/admin/booking-types';
-import { addDays, endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
+import { addDays } from "date-fns";
 import { Check, CircleDashed, Clock, Ban, PlusIcon, XIcon } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -52,25 +52,34 @@ import { useStaffAccess } from "./staff-access";
 import { StripeCaptureReviews } from "./StripeCaptureReviews";
 import { StripePaymentIssues } from "./StripePaymentIssues";
 import { DidNotArrive } from "./notifications/DidNotArrive";
-import { BookingCleanupDialog } from "./BookingCleanupDialog";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingQuickActions, type QuickAction, type QuickTarget } from "./BookingQuickActions";
-import { RecordPaymentDialog } from "./BookingFinancials";
-import { CancelStayDialog } from "./BookingCorrectionDialogs";
 import { PartyCount, PartyList, PartySpine } from "./PartyList";
 import { partiesOf } from "@/lib/admin/parties";
-import { NewAppointmentDialog, type AppointmentDraft } from "./NewAppointmentDialog";
+import { usePhoneRules } from "./use-phone-rules";
+import type { AppointmentDraft } from "./NewAppointmentDialog";
 import { TodayStrip } from "./TodayStrip";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { BookingSheet, type BookingSheetAction } from "./BookingSheet";
+import type { BookingSheetAction } from "./BookingSheet";
 import { useBookingEditQuote } from "./useBookingEditQuote";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
-import { DateBlockDialog, type BlockTarget } from "./DateBlockDialog";
-import { IcalSourcesDialog } from "./IcalSourcesDialog";
+import type { BlockTarget } from "./DateBlockDialog";
+import {
+  BookingCleanupDialog,
+  BookingSheet,
+  CancelStayDialog,
+  DateBlockDialog,
+  IcalSourcesDialog,
+  NewAppointmentDialog,
+  NewBookingDialog,
+  OtaRatesDialog,
+  RecordPaymentDialog,
+  fetchToolDialogs,
+  useDeskDialogs,
+} from "./hotel-dialogs";
 import { useNewShortcut } from "./use-new-shortcut";
 import { useOpenNewFromLink } from "./use-open-from-link";
-import { NewBookingDialog, type NewBookingPrefill } from "./NewBookingDialog";
-import { OtaRatesDialog } from "./OtaRatesDialog";
+import type { NewBookingPrefill } from "./NewBookingDialog";
 import { StatusBadge } from "./StatusBadge";
 import { sourceLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
@@ -89,6 +98,7 @@ import {
   stayConflicts,
   type AdminProperty,
 } from "./admin-bookings-shared";
+import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelDays, hotelView } from "./calendar-days";
 import { HeldShort } from "./HeldForGuest";
 import { StayNightPrices } from "./StayNightPrices";
 import {
@@ -99,9 +109,7 @@ import {
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
 const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
-const VIEWS = ["month", "resource", "agenda"] as const satisfies CalendarView[];
-type HotelView = (typeof VIEWS)[number];
-const VIEW_NAMES: Record<HotelView, string> = { month: "Month", resource: "Villas", agenda: "List" };
+const VIEW_NAMES: Record<(typeof HOTEL_VIEWS)[number], string> = { month: "Month", resource: "Villas", agenda: "List" };
 
 // Until Settings load, fall back to the defaults (afternoon check-in, late-morning check-out).
 const DEFAULT_CHECK_IN = "14:00";
@@ -113,14 +121,6 @@ type EventData = HotelEventData;
 
 type FoundBooking = Pick<AdminBooking, "_id" | "propertyId" | "status" | "checkIn">;
 export type Move = { booking: AdminBooking; propertyId: string; checkIn: string; checkOut: string };
-
-function initialRange() {
-  const today = new Date();
-  return {
-    from: isoDate(startOfWeek(startOfMonth(today))),
-    to: isoDate(addDays(endOfWeek(endOfMonth(today)), 1)),
-  };
-}
 
 /** A dragged or resized booking chip as new villa + dates; null when it isn't a valid stay. */
 function proposedMove(update: EventCalendarProposedUpdate<EventData>): Move | null {
@@ -146,11 +146,14 @@ export function AdminBookingsView() {
 
 function HotelBookings() {
   const branchId = useAdminBranch().branches.find(branch => branch.key === RESORT_BRANCH_KEY)?.id;
-  const [range, setRange] = useState(initialRange);
   // View, colours, zoom and villa columns follow the signed-in person.
   const layout = useCalendarPreferences("hotel");
   const prefs = layout.preferences;
   const setView = (next: CalendarView) => layout.update({ view: next });
+  // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
+  const phone = useIsMobile(640);
+  const view = hotelView(prefs.view, phone);
+  const [range, setRange] = useState(() => hotelDays(view));
   const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -199,8 +202,6 @@ function HotelBookings() {
   const [moving, setMoving] = useState<Move | null>(null);
   const [stayDialog, setStayDialog] = useState<Extract<QuickAction, { kind: "pay" | "cancel" }> | null>(null);
   const [spaDraft, setSpaDraft] = useState<AppointmentDraft | null>(null);
-  // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
-  const phone = useIsMobile(640);
 
   const picker = useKeptQuery(api.bookings.admin.listCalendarProperties, storedVilla === "all" ? "skip" : {});
   const selectedVilla = picker?.find((property) => property._id === storedVilla);
@@ -215,7 +216,6 @@ function HotelBookings() {
   const checkOutTime = profile?.checkOutTime ?? DEFAULT_CHECK_OUT;
   const today = resortTodayIso();
 
-  const view: HotelView = prefs.view && (VIEWS as readonly string[]).includes(prefs.view) ? (prefs.view as HotelView) : phone ? "agenda" : "month";
   const villaName = (id: string) => properties?.find((p) => p._id === id)?.name ?? "Villa";
 
   useEffect(() => {
@@ -241,9 +241,10 @@ function HotelBookings() {
   );
 
   // Villas under one phone number on overlapping nights: one party. Only from numbers this person was sent.
+  const phoneRules = usePhoneRules(data?.bookings);
   const parties = useMemo(() => partiesOf((data?.bookings ?? []).filter((booking) => booking.status !== "cancelled").map((booking) => ({
     id: booking._id, phone: booking.contactHidden ? "" : booking.guestPhone, from: booking.checkIn, to: booking.checkOut, order: booking.createdAt,
-  }))), [data?.bookings]);
+  })), phoneRules), [data?.bookings, phoneRules]);
   const familyOf = (id: string, onOpen: (id: Id<"bookings">) => void) => {
     const party = parties.get(id);
     if (!party) return null;
@@ -341,6 +342,8 @@ function HotelBookings() {
   const startNew = () => setCreating({ propertyId: villa !== "all" ? villa : undefined });
   useOpenNewFromLink(Boolean(data), startNew);
   useNewShortcut(startNew, Boolean(data));
+  useDeskDialogs(Boolean(data));
+  const openStay = selected?.id ?? linkedBookingId;
 
   return (
     // Month rows grow with their stays; the page carries the full month.
@@ -357,10 +360,10 @@ function HotelBookings() {
           events={events}
           view={view}
           onViewChange={setView}
-          views={[...VIEWS]}
+          views={[...HOTEL_VIEWS]}
           resources={resources}
           fixedWeeks={false}
-          agendaDayCount={14}
+          agendaDayCount={HOTEL_LIST_DAYS}
           renderEvent={({ occurrence }) => {
             const item = occurrence.event.data;
             if (item?.kind !== "booking") return <span className="w-full truncate bg-[repeating-linear-gradient(135deg,transparent_0_7px,color-mix(in_oklab,var(--color-foreground)_12%,transparent)_7px_8px)] text-xs">{occurrence.event.title}</span>;
@@ -487,7 +490,7 @@ function HotelBookings() {
               : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
           )}
         >
-          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onPointerEnter={NewBookingDialog.preload} onFocus={NewBookingDialog.preload} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
             {phone ? null : (
               <VillaPicker
@@ -521,10 +524,11 @@ function HotelBookings() {
                 label="More calendar tools"
                 buttonRef={toolsTrigger}
                 disabled={!properties}
+                onOpen={operations ? fetchToolDialogs : undefined}
                 items={[
                   ...(phone
                     ? [
-                        ...VIEWS.map((option) => ({ group: "View", label: VIEW_NAMES[option], checked: view === option, disabled: !layout.ready, onSelect: () => setView(option) })),
+                        ...HOTEL_VIEWS.map((option) => ({ group: "View", label: VIEW_NAMES[option], checked: view === option, disabled: !layout.ready, onSelect: () => setView(option) })),
                         { group: "Villa", label: "All villas", checked: villa === "all", onSelect: () => setVilla("all") },
                         ...(properties ?? []).map((p) => ({ group: "Villa", label: p.name, checked: villa === p._id, onSelect: () => setVilla(p._id) })),
                       ]
@@ -568,9 +572,9 @@ function HotelBookings() {
         {!notice && view !== "agenda" ? <p className="hidden px-4 pb-2 text-xs text-muted-foreground pointer-fine:sm:block">Drag across days to book or block · drag a booking to move it, or its edge to change dates</p> : null}
       </Card>
 
-      <BookingSheet
-        party={familyOf(selected?.id ?? linkedBookingId ?? "", (id) => openDetails(id))}
-        bookingId={selected?.id ?? linkedBookingId}
+      {openStay ? <BookingSheet
+        party={familyOf(openStay, (id) => openDetails(id))}
+        bookingId={openStay}
         initialAction={selected?.initialAction}
         properties={properties ?? []}
         onClose={closeBooking}
@@ -589,7 +593,7 @@ function HotelBookings() {
           closeBooking();
           setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, another: true });
         }}
-      />
+      /> : null}
       {quick ? (
         <BookingQuickActions
           key={quick.booking._id}
@@ -636,11 +640,11 @@ function HotelBookings() {
       {properties && blockTarget ? (
         <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} />
       ) : null}
-      {properties ? (
-        <IcalSourcesDialog open={calendarsOpen} onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
+      {properties && calendarsOpen ? (
+        <IcalSourcesDialog open onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
       ) : null}
-      {properties ? (
-        <OtaRatesDialog open={managingRates} onClose={() => setManagingRates(false)} properties={properties} />
+      {properties && managingRates ? (
+        <OtaRatesDialog open onClose={() => setManagingRates(false)} properties={properties} />
       ) : null}
       {properties && cleaningUp ? <BookingCleanupDialog
         properties={properties}

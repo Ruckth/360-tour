@@ -6,7 +6,7 @@ import { goBack, useRouter } from "@/platform/navigation";
 
 /** Kept in `history.state`: which visit of the form an entry belongs to, and the step it shows. */
 type Entry = { visit: string; step: BookingStep };
-const entry = () => (window.history.state as { guestBookingStep?: Entry } | null)?.guestBookingStep;
+export const bookingEntry = () => (window.history.state as { guestBookingStep?: Entry } | null)?.guestBookingStep;
 const markEntry = (guestBookingStep: Entry) => window.history.replaceState({ ...window.history.state, guestBookingStep }, "");
 
 /**
@@ -17,8 +17,8 @@ const markEntry = (guestBookingStep: Entry) => window.history.replaceState({ ...
  */
 export function useBookingSteps(locked: boolean) {
   const router = useRouter();
-  const [visit] = useState(() => entry()?.visit ?? randomSecret());
-  const [step, setStep] = useState<BookingStep>(() => entry()?.step ?? "select");
+  const [visit] = useState(() => bookingEntry()?.visit ?? randomSecret());
+  const [step, setStep] = useState<BookingStep>(() => bookingEntry()?.step ?? "select");
   const isLocked = useRef(locked);
   useEffect(() => { isLocked.current = locked; }, [locked]);
 
@@ -26,7 +26,7 @@ export function useBookingSteps(locked: boolean) {
     // Also after a refresh in the middle of a booking being sent.
     currentRetry();
     function moved() {
-      const here = entry();
+      const here = bookingEntry();
       // Another page, or another visit of this one: not these steps.
       if (here?.visit !== visit) return;
       carryRetry();
@@ -39,12 +39,12 @@ export function useBookingSteps(locked: boolean) {
 
   /** Marks this entry as the visit's, so a refresh finds what was kept for it. */
   const keepVisit = useCallback(() => {
-    if (entry()?.visit !== visit) markEntry({ visit, step: "select" });
+    if (bookingEntry()?.visit !== visit) markEntry({ visit, step: "select" });
   }, [visit]);
 
   function goTo(next: BookingStep) {
     setStep(next);
-    const here = entry()?.step;
+    const here = bookingEntry()?.step;
     if (next === here) return;
     if (next === "select") {
       if (here) goBack();

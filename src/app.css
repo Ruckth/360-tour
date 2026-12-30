@@ -155,6 +155,8 @@
 @layer base {
 	html {
 		scroll-behavior: smooth;
+		/* What the line that says "No connection" takes at the very top. It sets its own height while it shows (global/ConnectionStrip); headers, admin pages and views that fill the screen start below it. */
+		--strip: 0px;
 	}
 	body {
 		background-color: var(--background);

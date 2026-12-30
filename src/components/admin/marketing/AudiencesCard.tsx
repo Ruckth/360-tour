@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { CHANNEL_LABELS, CONSENT_CHANNELS } from "convex/shared/customerConsent";
@@ -9,6 +8,7 @@ import { chasePath } from "@/components/admin/customers/customer-chase";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import Link from "@/platform/link";
 import { staffDateTime } from "@/shared/format/dates";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Audiences = NonNullable<FunctionReturnType<typeof api.pos.customerOutreach.audiences>>;
 type Audience = Audiences["audiences"][number]["audience"];
@@ -30,7 +30,7 @@ const AUDIENCE_LABELS: Record<Audience, string> = {
  * channel, from last night's run. Never names, contacts or ids. Staff contact guests from To chase.
  */
 export function AudiencesCard() {
-  const data = useQuery(api.pos.customerOutreach.audiences, {});
+  const data = useKeptQuery(api.pos.customerOutreach.audiences, {});
   return <AudiencesView data={data} />;
 }
 

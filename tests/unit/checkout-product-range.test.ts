@@ -10,15 +10,16 @@ import type { Run } from "@/components/checkout/useOrderWrites";
 import { IntlProvider } from "use-intl";
 import commerceTh from "../../messages/commerce/th.json";
 
-const calls = vi.hoisted(() => ({ add: vi.fn(), results: vi.fn() }));
+const calls = vi.hoisted(() => ({ add: vi.fn(), results: vi.fn(), asked: vi.fn(), waiting: "" }));
 
 vi.mock("convex/react", () => ({
   useQueries: () => ({}),
-  usePaginatedQuery: (ref: FunctionReference<"query">) => ({
-    results: getFunctionName(ref) === getFunctionName(api.pos.retail.browse) ? calls.results() : [],
-    status: "Exhausted",
-    loadMore: vi.fn(),
-  }),
+  usePaginatedQuery: (ref: FunctionReference<"query">, args: { search?: string }) => {
+    const products = getFunctionName(ref) === getFunctionName(api.pos.retail.browse);
+    if (products) calls.asked(args.search);
+    const waiting = products && !!calls.waiting && args.search === calls.waiting;
+    return { results: products && !waiting ? calls.results() : [], status: waiting ? "LoadingFirstPage" : "Exhausted", loadMore: vi.fn() };
+  },
   useMutation: () => calls.add,
 }));
 
@@ -32,6 +33,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   calls.add.mockReset();
   calls.results.mockReset();
+  calls.asked.mockReset();
+  calls.waiting = "";
 });
 
 async function mountProducts(at: string) {
@@ -153,4 +156,30 @@ it("finishes a product addition that stayed pending across the cutoff", async ()
   expect(calls.add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     pickupBy: Date.parse("2026-12-04T23:59:59+07:00"),
   }));
+});
+
+it("keeps the products on screen while a search loads, and asks once, 200 ms after the last key", async () => {
+  const { update, render, variant } = await mountProducts("2026-12-03T18:00:00Z");
+  calls.waiting = "ginger";
+  calls.asked.mockClear();
+  for (const typed of ["g", "gin", "ginger"]) {
+    await update("search", typed);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  }
+  expect(new Set(calls.asked.mock.calls.flat())).toEqual(new Set([""]));
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(calls.asked).toHaveBeenLastCalledWith("ginger");
+  expect(host.textContent).toContain("Tea");
+  expect(host.querySelector("[aria-busy=true]")).toBeTruthy();
+
+  calls.waiting = "";
+  calls.results.mockReturnValue([{ ...variant, variantId: "variant_2", productName: "Ginger", label: "Ginger" }]);
+  await render();
+  expect(host.textContent).toContain("Ginger");
+  expect(host.textContent).not.toContain("Tea");
+  expect(host.querySelector("[aria-busy=true]")).toBeNull();
+
+  // Emptying the field shows everything again without the wait.
+  await update("search", "");
+  expect(calls.asked).toHaveBeenLastCalledWith("");
 });

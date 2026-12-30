@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { StockSellMode } from "convex/shared/commerce/stock";
@@ -8,13 +7,14 @@ import { useTranslations } from "use-intl";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
-import { useConnected } from "@/components/checkout/pay-desk-backend";
+import { useConnected } from "@/shared/convex/use-connected";
 import { Toast, useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
 import type { StockModeAccess } from "./StockSettingsSheet";
 import { nearby, StockSettingsSheet } from "./lazy-sheets";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 /** StatusBadge tones for the checkout stock mode: Off neutral, Warn warning, Block danger. */
 const MODE_TONE: Record<StockSellMode, Tone> = { off: "neutral", warn: "warning", block: "danger" };
@@ -26,7 +26,7 @@ const MODE_TONE: Record<StockSellMode, Tone> = { off: "neutral", warn: "warning"
 export function StockModeChip() {
   const { current: branch } = useAdminBranch();
   // The same subscription the Stock pages already hold for this branch.
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   if (!branch || !access || !(access.read || access.canChangeMode)) return null;
   return <ModeChip key={branch.id} branchId={branch.id} branchName={branch.name} access={access} />;
 }
@@ -52,14 +52,13 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
   const mode = access.sellMode;
   const label = t("chipLabel", { state: t(mode) });
   const help = t(`help.${mode}`);
-  // Offline, the chip keeps what was loaded, dimmed, with the time it was last read, and can't open.
-  const asOf = since === null ? null : t("asOf", { time: staffTime(since) });
+  // Offline, the chip keeps what was loaded, dimmed, and can't open. The page's own line says from when it is.
   const sentence = [`${label}. ${help}`, since === null ? null : t("offline", { time: staffTime(since) })].filter(Boolean).join(" ");
   const badge = (
     <StatusBadge
       aria-hidden
       tone={MODE_TONE[mode]}
-      label={asOf ? `${label} · ${asOf}` : label}
+      label={label}
       className={cn("text-sm", offline && "opacity-60")}
     />
   );

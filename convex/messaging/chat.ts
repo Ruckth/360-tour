@@ -10,7 +10,7 @@ import { PRESENCE_WRITE_THROTTLE_MS } from '../shared/chatPresence';
 import { cleanCapture, marketingCaptureValidator } from '../shared/marketingAttribution';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
-import { buildAdminChatMetadataPatch, buildAdminSearchText, getAdminChatSortAt } from './adminChatMetadata';
+import { buildAdminChatMetadataPatch, buildAdminSearchText, getAdminChatSortAt, presenceOf } from './adminChatMetadata';
 import { consumeChatAdmission } from './chatAdmission';
 import { recordLead } from './leadWriter';
 import { nextEvent, recordGuest } from './pipeline';
@@ -170,8 +170,7 @@ export const touchSession = guestMutation({
 		const session = ctx.guestSession;
 
 		// Runs every 30s per open chat, so only fields that changed are written and the villa
-		// lookup happens only when the page's villa changes. lastSeenAt is always written: it is
-		// what marks the guest as online.
+		// lookup happens only when the page's villa changes.
 		const now = Date.now();
 		const slugChanged = args.propertySlug !== undefined && args.propertySlug !== session.propertySlug;
 		const propertyId =
@@ -201,25 +200,27 @@ export const touchSession = guestMutation({
 				? buildAdminSearchText(nextSession)
 				: session.adminSearchText;
 
-		// Nothing but the presence timestamp would move, the chat already sorts by its latest
-		// message (not lastSeenAt), it is already open, and we refreshed presence very recently.
-		// Skipping the write here never changes an observable value: isChatSessionActive() tolerates
-		// a gap up to ACTIVE_CHAT_WINDOW_MS (90s) and with a 30s heartbeat the worst-case gap between
-		// writes is PRESENCE_WRITE_THROTTLE_MS (45s) + 30s = 75s, so the guest stays "online" while the
-		// high-churn write that every inbox/session reader reruns on is avoided. OCC contention on
-		// this mutation was already negligible (one retry in 72h), so this is a cost reduction, not
-		// a fix: message-less chats (which sort by lastSeenAt) and newly-opened chats still write.
+		// Nothing but the presence timestamp would move, the chat already sorts by its latest message
+		// (not lastSeenAt), and it is already open: the beat goes to its own small row, so no chat list or
+		// badge runs again for it. Written at most every PRESENCE_WRITE_THROTTLE_MS (45s); with a 30s heartbeat
+		// the worst gap is 75s, inside the ACTIVE_CHAT_WINDOW_MS (90s) a guest counts as online.
+		// Message-less chats, which sort by lastSeenAt, and newly opened ones still write the chat itself.
 		const presenceOnlyBeat =
 			Object.keys(changed).length === 0 &&
 			propertyId === session.propertyId &&
 			adminSearchText === session.adminSearchText &&
 			adminSortAt === session.adminSortAt &&
-            adminSortAt === session.lastActivityAt &&
+			adminSortAt === session.lastActivityAt &&
 			typeof session.latestMessageAt === 'number' &&
 			typeof session.lastSeenAt === 'number' &&
-			now - session.lastSeenAt < PRESENCE_WRITE_THROTTLE_MS &&
 			(!args.isOpen || (session.lastOpenedAt ?? 0) > (session.lastClosedAt ?? 0));
-		if (presenceOnlyBeat) return;
+		if (presenceOnlyBeat) {
+			if (now - session.lastSeenAt! < PRESENCE_WRITE_THROTTLE_MS) return;
+			const presence = await presenceOf(ctx, args.sessionId);
+			if (!presence) await ctx.db.insert('chatPresence', { sessionId: args.sessionId, lastSeenAt: now });
+			else if (now - presence.lastSeenAt >= PRESENCE_WRITE_THROTTLE_MS) await ctx.db.patch(presence._id, { lastSeenAt: now });
+			return;
+		}
 
 		await ctx.db.patch(args.sessionId, {
 			...changed,

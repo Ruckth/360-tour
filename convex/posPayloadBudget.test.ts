@@ -22,7 +22,7 @@ import { resortTodayIso } from './shared/time';
 type Cost = { bytes?: number; reads: number; writes?: number };
 const CEILINGS: Record<string, Cost> = {
   'getOrder (checkout)': { bytes: 11435, reads: 45 },
-  stableCatalog: { bytes: 28089, reads: 70 },
+  stableCatalog: { bytes: 24339, reads: 70 },
   recentCatalogRanking: { bytes: 388, reads: 3 }, // was 301 reads before the ranking row (#243)
   'forOrder (none)': { bytes: 3, reads: 3 },
   'orderMembership (off)': { bytes: 5, reads: 24 },

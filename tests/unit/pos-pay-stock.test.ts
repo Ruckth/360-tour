@@ -30,8 +30,8 @@ import { resortDateTime, resortMidnight } from "convex/shared/time";
 
 let root: Root;
 type Desk = Awaited<ReturnType<typeof createPayDeskBackend>>;
-const ARM = "pos/commands/armPaymentLeg:armPaymentLeg";
-const START = "pos/commands/startPaymentAttempt:startPaymentAttempt";
+/** Starting a payment, which arms its first part. */
+const START = "pos/commands/oneCallPayment:startAndArm";
 const UPDATE = "pos/commands/updateLine:updateLine";
 const REMOVE = "pos/commands/removeLine:removeLine";
 
@@ -137,7 +137,7 @@ describe("pay panel · Products box", () => {
     expect(boxText()).toContain("Products · all in stock");
     expect(document.querySelector('[data-testid="pay-stock-mode"]')?.textContent).toBe("Warn");
     expect([...document.querySelectorAll('[data-testid="pay-stock-count"]')].map((el) => el.textContent)).toEqual(["5 sellable", "12 sellable"]);
-    expect(count(desk, ARM)).toBe(1);
+    expect(count(desk, START)).toBe(1);
     expect(document.body.textContent).toContain("Charge ฿900 on the terminal");
   }, 30000);
 
@@ -171,7 +171,7 @@ describe("pay panel · Products box", () => {
     expect(document.querySelector('[data-testid="pay-stock-status"]')?.textContent).toBe("");
     await act(async () => button("Card")!.click());
     await settle();
-    const arm = desk.calls.find((call) => call.name === ARM)!.args as { stockReview?: unknown };
+    const arm = desk.calls.find((call) => call.name === START)!.args as { stockReview?: unknown };
     expect(arm.stockReview).toEqual([{ variantId: store.variants[0], quantity: 3, onHandSeen: 1 }]);
     expect(document.body.textContent).toContain("Charge ฿1,800 on the terminal");
     expect(document.body.textContent).not.toContain("Check the products in hand");
@@ -423,7 +423,7 @@ describe("pay panel · Products box", () => {
     expect(document.querySelector('[data-testid="pay-stock-off"]')?.textContent).toBe("Stock mode is Off at Beach shop. This sale won't be checked.");
     expect(document.querySelector('[data-testid="pay-stock-count"]')?.className).toContain("text-muted-foreground");
     expect(tickBox()).toBeNull();
-    expect(count(desk, ARM)).toBe(1);
+    expect(count(desk, START)).toBe(1);
   }, 30000);
 
   it("protected stock in Warn (lots) offers Reduce or Remove with the reason, not the tick", async () => {

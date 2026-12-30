@@ -1,11 +1,11 @@
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import { Lock } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
@@ -31,6 +31,10 @@ import { ValuationMonthEnd } from "./ValuationMonthEnd";
 import { useMonthEnd, useValuationTotals, type ValuationTotals } from "./valuation-totals";
 import { ValuationNeedsCost, type ValuationScope } from "./ValuationNeedsCost";
 import { ValuationNotStarted } from "./ValuationStart";
+import { askValuation } from "./ask-stock-pages";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { useMayReadCosts } from "./use-may-read-stock";
+import { useAskBeforePage, useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Overview = Extract<FunctionReturnType<typeof api.commerce.stockValuation.overview>, { canRead: true }>;
 type ItemRow = FunctionReturnType<typeof api.commerce.stockValuation.listItems>["page"][number];
@@ -97,9 +101,20 @@ function CostFlags({ row, words }: { row: ItemRow; words: StockWords }) {
 export function StockValuationView() {
   const t = useTranslations("Commerce.stock.valuation");
   const { current: branch } = useAdminBranch();
-  const overview = useQuery(api.commerce.stockValuation.overview, branch ? { branchId: branch.id } : "skip");
+  const overview = useKeptQuery(api.commerce.stockValuation.overview, branch ? { branchId: branch.id } : "skip");
   const { notice, show, clear } = useNotice();
   const fullDate = useFullDate();
+  // Someone who reads costs here gets the totals and the list with the overview instead of after it.
+  const [{ section, view, allBranches, month, search, flag }] = useValuationPlace();
+  const { role } = useStaffAccess();
+  const mayRead = useMayReadCosts(branch?.id);
+  const askEarly = useAskBeforePage();
+  const askFor = mayRead && overview === undefined ? branch?.id : undefined;
+  const everywhere = allBranches && role === "owner", items = section === "value" && view === "items" && !month, term = search.trim();
+  useEffect(() => {
+    if (askFor) askValuation(askEarly(), { branchId: askFor, ...(everywhere ? { allBranches: true } : {}) },
+      items ? { ...(term ? { search: term } : {}), ...(flag !== "all" ? { flag } : {}) } : null);
+  }, [askEarly, askFor, everywhere, items, term, flag]);
 
   if (!branch) return null;
   if (overview === undefined) return <SkeletonRows label={t("loading")} rows={4} />;
@@ -284,7 +299,7 @@ function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFil
   };
   const setFlag = (value: Flag) => onFilter({ flag: value });
   const term = useDebounced(search.trim(), 200);
-  const { results, status, loadMore } = usePaginatedQuery(
+  const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.stockValuation.listItems,
     { ...scope, ...(term ? { search: term } : {}), ...(flag !== "all" ? { flag } : {}) },
     { initialNumItems: STOCK_PAGE_SIZE },

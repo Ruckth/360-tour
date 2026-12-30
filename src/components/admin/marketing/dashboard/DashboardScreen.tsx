@@ -11,6 +11,7 @@ import { AudiencesCard } from "../AudiencesCard";
 import { SalesOnly, useMarketingAccess } from "../MarketingAccess";
 import { realPictures } from "convex/shared/pictures";
 import { resortTodayIso } from "convex/shared/time";
+import { useKeptAnswers } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import type { ReportData } from "convex/shared/marketingReport";
 import { dashboardParams, dashboardRequest } from "./dashboard-url";
@@ -44,7 +45,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
     else setLocalRequest(next);
   }
   const [nonce, setNonce] = useState(0);
-  const [state, setState] = useState<ReportState>({ status: "loading" });
+  const kept = useKeptAnswers<ReportData>("marketing report");
   const [stay, setStay] = useState<Id<"bookings"> | null>(null);
   const saveSpend = useMutation(api.marketing.report.saveSpend);
   const properties = useQuery(api.catalog.properties.adminList, access.role === "admin" && stay ? {} : "skip");
@@ -54,17 +55,31 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
   const range = search?.has("from") || preset === "custom" ? request.range : { preset, ...presetRange(preset, today) };
   const { from, to } = range;
   const basis = request.basis;
-  // A new read keeps the same dates' figures on screen while refreshing; other dates start loading.
-  const readKey = `${from}|${to}|${basis}|${nonce}`;
+  // A new read keeps figures on screen: these dates' own, from now or from the last visit, else those of the dates
+  // before, which say whose they are.
+  const keptKey = `${from}|${to}|${basis}`;
+  const [state, setState] = useState<ReportState>(() => {
+    const report = kept.get(keptKey);
+    return report ? { status: "ready", report, refreshing: true } : { status: "loading" };
+  });
+  const readKey = `${keptKey}|${nonce}`;
   const [shownReadKey, setShownReadKey] = useState(readKey);
   if (shownReadKey !== readKey) {
     setShownReadKey(readKey);
-    setState((current) => (current.status === "ready" && current.report.from === from && current.report.to === to && current.report.basis === basis ? { status: "ready", report: current.report, refreshing: true } : { status: "loading" }));
+    setState((current) => {
+      const now = current.status === "ready" ? current.report : undefined;
+      const report = now?.from === from && now.to === to && now.basis === basis ? now : kept.get(keptKey) ?? now;
+      return report ? { status: "ready", report, refreshing: true } : { status: "loading" };
+    });
   }
   useEffect(() => {
     let live = true;
     convex.query(api.marketing.report.getReport, { from, to, basis }).then(
-      (report) => live && setState({ status: "ready", report }),
+      (report) => {
+        if (!live) return;
+        kept.set(keptKey, report);
+        setState({ status: "ready", report });
+      },
       (error: unknown) => {
         if (!live) return;
         const message = errorText(error, "The report didn’t load.");
@@ -79,7 +94,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
     return () => {
       live = false;
     };
-  }, [convex, from, to, basis, nonce]);
+  }, [convex, from, to, basis, nonce, kept, keptKey]);
 
   // Sales that were being added at that moment are in a few seconds later: read once more, so the note goes by itself.
   const updating = state.status === "ready" && !state.refreshing && state.report.health.updating > 0;
@@ -101,19 +116,26 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
   const priorScope = prior ? `${prior.from}|${prior.to}|${basis}` : null;
   const current = state.status === "ready" && state.report.from === from && state.report.to === to && state.report.basis === basis ? state : null;
   const priorReadKey = priorScope ? `${priorScope}|${nonce}` : null;
-  const [previous, setPrevious] = useState<{ scope: string; report: ReportData | null } | null>(null);
+  const [previous, setPrevious] = useState<{ scope: string; report: ReportData | null } | null>(() => {
+    const report = priorScope ? kept.get(priorScope) : undefined;
+    return report ? { scope: priorScope!, report } : null;
+  });
   useEffect(() => {
     if (!priorReadKey) return;
     const [priorFrom, priorTo, priorBasis] = priorReadKey.split("|");
     let live = true;
     convex.query(api.marketing.report.getReport, { from: priorFrom, to: priorTo, basis: priorBasis === "cash" ? "cash" : "cohort" }).then(
-      (report) => live && setPrevious({ scope: `${priorFrom}|${priorTo}|${priorBasis}`, report }),
+      (report) => {
+        if (!live) return;
+        kept.set(`${priorFrom}|${priorTo}|${priorBasis}`, report);
+        setPrevious({ scope: `${priorFrom}|${priorTo}|${priorBasis}`, report });
+      },
       () => live && setPrevious({ scope: `${priorFrom}|${priorTo}|${priorBasis}`, report: null }),
     );
     return () => {
       live = false;
     };
-  }, [convex, priorReadKey]);
+  }, [convex, priorReadKey, kept]);
   const previousReport = current && current.report.health.ready && !current.report.truncated && previous?.scope === priorScope ? previous.report ?? undefined : undefined;
 
   const sheetProperties = useMemo<AdminProperty[]>(

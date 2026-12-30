@@ -76,7 +76,7 @@ export function BulkActionBar({
     <div
       role="toolbar"
       aria-label={`Actions for selected ${noun}`}
-      className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border bg-muted/80 px-4 py-2 backdrop-blur"
+      className="sticky top-(--strip) z-10 flex flex-wrap items-center gap-2 border-b border-border bg-muted/80 px-4 py-2 backdrop-blur"
     >
       <span className="text-sm font-medium text-foreground">
         {count} {noun} selected

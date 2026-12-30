@@ -1,4 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
+import type { StaffAccessView } from "@/components/admin/admin-access";
 import { useStaffAccess } from "@/components/admin/staff-access";
 
 /**
@@ -11,3 +12,13 @@ export function useMayReadStock(branchId: Id<"branches"> | undefined, access: { 
   const { stockBranchIds } = useStaffAccess();
   return access ? access.read : Boolean(branchId && stockBranchIds?.includes(branchId));
 }
+
+/**
+ * Whether this person reads costs at a branch (canReadStockCost), known before the server says so: the owner, or someone
+ * whose only stock branch it is and whose account says they read costs somewhere. A hint, as `useMayReadStock`.
+ */
+export function useMayReadCosts(branchId: Id<"branches"> | undefined) {
+  return mayReadCosts(useStaffAccess(), branchId);
+}
+export const mayReadCosts = ({ role, capabilities, stockBranchIds }: Pick<StaffAccessView, "role" | "capabilities" | "stockBranchIds">, branchId: Id<"branches"> | undefined) =>
+  Boolean(branchId && (role === "owner" || (capabilities.stockCosts && stockBranchIds?.length === 1 && stockBranchIds[0] === branchId)));

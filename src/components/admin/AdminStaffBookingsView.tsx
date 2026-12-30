@@ -1,5 +1,6 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { STAFF_VIEWS, staffDays, staffListDays, staffView } from "./calendar-days";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
 import { closeAddressPanel } from "@/platform/address-panel";
@@ -30,6 +31,7 @@ import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
 import { PartyCount, PartyList, PartySpine } from "@/components/admin/PartyList";
 import { partiesOf, type Party } from "@/lib/admin/parties";
+import { usePhoneRules } from "./use-phone-rules";
 import { visitCost } from "convex/shared/serviceAddOns";
 import { addDaysIso } from "convex/shared/dates";
 import { formatMoney } from "@/shared/format";
@@ -103,12 +105,6 @@ const MAX_SCHEDULE_DAYS = 14;
 // Stable reference: the calendar rebuilds its settings when this object changes.
 const CALENDAR_I18N = { viewNames: { resource: "Day", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
 
-function todayRange() {
-  const from = resortMidnight(resortTodayIso(Date.now()));
-  return { from, to: from + DAY_MS };
-}
-
-const STAFF_VIEWS = ["resource", "week", "agenda"] as const satisfies CalendarView[];
 
 /** A set of ids remembered on this device (JSON in localStorage). */
 function useStoredSet(key: string): [Set<string>, (next: Set<string>) => void] {
@@ -182,7 +178,6 @@ function StaffCalendar() {
   // A deep link (?date=&staff=&appointment=) opens that day, shows that person and the appointment once on arrival.
   const searchParams = useSearchParams();
   const link = parseStaffCalendarLink(searchParams);
-  const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : todayRange());
   const [dismissedScope, setDismissedScope] = useState<string>();
   const scopedDay = link.openOnly && link.date !== dismissedScope ? link.date : undefined;
   const openDayStart = scopedDay ? resortMidnight(scopedDay) : undefined;
@@ -194,7 +189,8 @@ function StaffCalendar() {
   const setView = (next: CalendarView) => layout.update({ view: next });
   const t = useTranslations("Commerce.calendar");
   const phone = useIsMobile(640);
-  const view: CalendarView = scopedDay ? "agenda" : prefs.view && (STAFF_VIEWS as readonly string[]).includes(prefs.view) ? prefs.view : phone ? "agenda" : "resource";
+  const view: CalendarView = scopedDay ? "agenda" : staffView(prefs.view, phone);
+  const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : staffDays(staffView(prefs.view, phone), phone));
   const [date, setDate] = useState(() => (link.date ? new Date(resortMidnight(link.date)) : new Date()));
   const savedHiddenStaff = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
   const setHiddenStaff = (next: Set<string>) => layout.update({ hiddenColumns: [...next] });
@@ -247,7 +243,14 @@ function StaffCalendar() {
     }
   }, [linkKey, targetDay]);
 
-  const data = useKeptQuery(api.services.admin.listSchedule, useForReach(openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS }));
+  const days = useKeptQuery(api.services.admin.listSchedule, useForReach({ ...(openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS }), lists: false }));
+  // Asked on their own: a booking changes the days, hardly ever these.
+  const team = useKeptQuery(api.services.admin.listStaff, {});
+  const services = useKeptQuery(api.services.admin.listServices, { includeArchived: true });
+  // Archived people come with the days they still have appointments on.
+  const archived = days?.staff;
+  const staff = useMemo(() => team && archived ? [...team, ...archived] : undefined, [team, archived]);
+  const data = useMemo(() => days && staff && services ? { ...days, staff, services } : undefined, [days, staff, services]);
 
   const staffById = useMemo(() => new Map((data?.staff ?? []).map((s) => [s._id as string, s])), [data?.staff]);
   const serviceById = useMemo(() => new Map((data?.services ?? []).map((s) => [s._id as string, s])), [data?.services]);
@@ -293,9 +296,10 @@ function StaffCalendar() {
   );
 
   // Massages under one phone number on the same day: one party, whatever the filters show.
+  const phoneRules = usePhoneRules(data?.appointments);
   const parties = useMemo(() => partiesOf((data?.appointments ?? []).filter((a) => a.status !== "cancelled" && a.status !== "no_show").map((a) => ({
     id: a._id, phone: a.contactHidden ? "" : a.guestPhone, from: resortTodayIso(a.start), to: addDaysIso(resortTodayIso(a.start), 1), order: a.start,
-  }))), [data?.appointments]);
+  })), phoneRules), [data?.appointments, phoneRules]);
   const appointmentsInRange = appointments.filter(a => a.start < range.to && a.end > range.from);
   const noSearchMatches = !scopedDay && data !== undefined && search.trim() !== "" && appointmentsInRange.length === 0;
   const visibleStarts = appointmentsInRange.filter(a => a.status !== "cancelled").map(a => Number(staffTime(a.start).split(":")[0]));
@@ -646,7 +650,7 @@ function StaffCalendar() {
           onDateChange={(next) => { if (scopedDay && resortTodayIso(next.getTime()) !== scopedDay) setDismissedScope(scopedDay); setDate(next); }}
           views={[...STAFF_VIEWS]}
           // listSchedule serves at most 14 days; the list defaults to 30.
-          agendaDayCount={scopedDay || phone ? 1 : 7}
+          agendaDayCount={scopedDay ? 1 : staffListDays(phone)}
           resources={resources}
           timeZone={RESORT_TIME_ZONE}
           dayStartHour={6}

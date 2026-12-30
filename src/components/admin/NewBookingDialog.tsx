@@ -270,7 +270,7 @@ export function NewBookingDialog({
 
   return (
     <Dialog open onOpenChange={(next) => (next || saving ? undefined : void close())}>
-      <DialogContent className="h-auto max-h-[calc(100dvh-1rem)] max-sm:h-dvh max-sm:max-h-dvh grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-5 pb-0 max-md:pb-0 sm:max-w-2xl" showCloseButton={!saving}>
+      <DialogContent className="h-auto max-h-[calc(100dvh-1rem)] max-sm:h-dvh max-sm:max-h-dvh grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-5 pb-0 max-md:pb-0 max-sm:pt-[calc(1.25rem+var(--strip))] sm:max-w-2xl" showCloseButton={!saving}>
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-semibold">{historical ? "Record past stay" : "New booking"}</DialogTitle>
           <DialogDescription className="sr-only">Villa, dates and guest</DialogDescription>
