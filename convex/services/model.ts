@@ -21,6 +21,7 @@ export { payMonthClosed } from './private/pay/months';
 
 export { changeAppointmentStatus, type AppointmentStatusChange } from './private/appointmentStatus';
 export { activeServiceStaff } from './private/serviceSlots';
+export { bedsFor } from './private/beds';
 export { createDeskAppointment, linkAppointmentCustomer, moveAppointment, type DeskAppointmentInput, type DeskAppointmentCaller } from './private/appointmentCommands';
 export { saveBeforeServiceAnswersRecord } from './private/intake';
 /** For the visit page's forms, which show what booking already asked. */

@@ -137,9 +137,10 @@ describe('service slots', () => {
 			};
 		});
 		expect(slots.find(slot => slot.start === at('14:00'))).toEqual({ start: at('14:00'), staffIds, autoStaffId: staffIds[1] });
-		expect(documents).toBeLessThanOrEqual(7);
+		// Settings' booking rules, and the services on sale: the shortest decides which hole is too small to sell.
+		expect(documents).toBeLessThanOrEqual(8);
 		expect(bytes).toBeLessThan(5000);
-		expect(queries).toBeLessThanOrEqual(14);
+		expect(queries).toBeLessThanOrEqual(17);
 	});
 
 	it('does not offer archived staff or services', async () => {

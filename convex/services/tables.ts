@@ -139,6 +139,8 @@ export const servicesTables = {
 		category: publicServiceFields.category,
 		durationMin: publicServiceFields.durationMin,
 		bufferMin: v.number(),
+		/** False: done without one of the resort's beds (a foot massage, in the villa). Missing means it uses one. */
+		usesBed: v.optional(v.boolean()),
 		price: publicServiceFields.price,
 		rangedPrice: publicServiceFields.rangedPrice,
 		options: v.optional(publicServiceFields.options),

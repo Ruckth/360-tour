@@ -8,7 +8,7 @@ import { assertServiceFitsAddOns } from '../private/addOns';
 import { scheduleServicePagesInvalidation } from '../../catalog/model';
 
 export const createService = adminMutation({
-	args: { supplies: v.optional(supplyList), slug: v.string(), name: v.string(), description: v.string(), category: v.string(), ...serviceOptionArgs, bufferMin: v.number(), currency: v.string(), staffIds: v.array(v.id('staff')), imageStorageId: v.optional(v.id('_storage')) },
+	args: { supplies: v.optional(supplyList), slug: v.string(), name: v.string(), description: v.string(), category: v.string(), ...serviceOptionArgs, bufferMin: v.number(), usesBed: v.optional(v.boolean()), currency: v.string(), staffIds: v.array(v.id('staff')), imageStorageId: v.optional(v.id('_storage')) },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const slug = required(args.slug, 'Slug').toLowerCase();

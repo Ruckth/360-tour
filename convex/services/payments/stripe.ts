@@ -19,6 +19,7 @@ import { includedServiceVat } from '../../shared/serviceVat';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
 import { appointmentMoney, fullyRefundedAppointment } from '../private/appointmentFinance';
 import { currentServiceDepositOffer } from '../private/serviceCatalog';
+import { bedProblemFor } from '../private/beds';
 import { assertStaffFree, SLOT_CONFLICT } from '../private/serviceSlots';
 import { publicAppointmentPayResult, serviceStripeCheckoutResult } from '../validators';
 import { refuse } from '../../shared/refuse';
@@ -584,6 +585,7 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 				}
 				throw error;
 			}
+			if (await bedProblemFor(ctx, appointment, appointment)) needsCaptureReview('Appointment slot was reassigned after hold expired; refund deposit and notify guest');
 			if (appointment.status !== 'booked') {
 				await recordAppointmentChange(ctx, appointment, {
 					status: 'booked',

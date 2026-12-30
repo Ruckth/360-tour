@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
 import { canEditTurnaround, turnaroundMinutes, turnaroundProblem, withTurnaround } from '../../shared/appointmentWindow';
+import { assertBedsFreeFor } from '../private/beds';
 import { staffBusyRanges } from '../private/serviceSlots';
 import { MINUTE, loadAppointment } from '../private/administration';
 import { refuse } from '../../shared/refuse';
@@ -24,6 +25,7 @@ export const updateAppointmentTurnaround = adminMutation({
 			if (!staff || (await staffBusyRanges(ctx, staff, appointment.blockedUntil, window.blockedUntil, appointment._id)).length) {
 				refuse('refused', `${staff?.name ?? 'The staff member'} isn't free for the longer turnaround: it would overlap another booking, a break, time off or the end of their shift`);
 			}
+			await assertBedsFreeFor(ctx, appointment, window);
 		}
 		await recordAppointmentChange(ctx, appointment, { blockedUntil: window.blockedUntil }, { actor: admin.email, kind: 'turnaround' });
 	}

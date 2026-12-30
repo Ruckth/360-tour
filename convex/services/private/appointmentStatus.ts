@@ -4,6 +4,7 @@ import type { VisitGate } from '../../shared/visitGate';
 import { refuse } from '../../shared/refuse';
 import { assertAppointmentStatusPayment, assertFresh, cleanReason, recordAppointmentChange } from './appointmentChanges';
 import { loadAppointment, transitions } from './administration';
+import { assertBedsFreeFor } from './beds';
 import { assertStaffFree, historicalWarnings } from './serviceSlots';
 
 export type AppointmentStatusChange = {
@@ -54,6 +55,7 @@ export async function changeAppointmentStatus(ctx: MutationCtx, appointmentId: I
 		if (appointment.blockedUntil > Date.now()) {
 			// Real current/future occupancy is never overridable.
 			await assertStaffFree(ctx, person, appointment.start, appointment.blockedUntil, appointment._id);
+			await assertBedsFreeFor(ctx, appointment, appointment);
 		} else {
 			const service = await ctx.db.get(appointment.serviceId);
 			if (!service) refuse('not_found', 'Service not found');

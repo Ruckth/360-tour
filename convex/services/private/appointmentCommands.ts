@@ -11,6 +11,7 @@ import { resortLocalParts } from '../../shared/time';
 import { phoneChanged } from '../../shared/notifications/details';
 import { loadAppointment } from './administration';
 import { assertFresh, cleanReason, recordAppointmentChange, recordRebooked } from './appointmentChanges';
+import { assertBedsFreeFor } from './beds';
 import { setAnswersAside } from './intake';
 import { assertAppointmentStart, assertStaffFree, createAppointmentRecord, historicalWarnings, pastShiftEnd, type AppointmentInput } from './serviceSlots';
 
@@ -125,6 +126,7 @@ export async function moveAppointment(ctx: MutationCtx, args: {
 			const past = await pastShiftEnd(ctx, staff, window.start, window.end, window.blockedUntil);
 			if (past) refuse('refused', past.problem);
 			await assertStaffFree(ctx, staff, window.start, window.blockedUntil, appointment._id);
+			await assertBedsFreeFor(ctx, appointment, window);
 		}
 	}
 	await recordAppointmentChange(ctx, appointment, { staffId: args.staffId, staffNameSnapshot: args.staffId === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings, tellGuest: args.tellGuest });

@@ -2,7 +2,7 @@ import { syncServiceUse } from './serviceSupplies';
 import { deliveryCostVersion } from './costSchedule';
 import { MAX_TIME_OFF_DAYS } from '../../shared/timeOff';
 import type { DayPlan } from '../../shared/serviceScheduleTypes';
-import { type Range, localDateTimeUtc, localDayRange, mergeRanges, effectivePlan, planBusy, planWorking, blocksTime } from '../../shared/schedule';
+import { type Range, localDateTimeUtc, localDayRange, mergeRanges, effectivePlan, planBusy, planWorking } from '../../shared/schedule';
 import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -18,7 +18,7 @@ import type { IntakeAnswers } from '../../shared/intakeRules';
 import { resolveAppointmentIntake } from '../../settings/model';
 import { DAY_MS, resortLocalParts, resortTime24 } from '../../shared/time';
 import type { RangedPrice } from '../../shared/rangedPrice';
-import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, buildServiceRangeOffer, isPendingServiceHold } from '../../shared/serviceRange';
+import { APPOINTMENT_HOLD_MS, buildServiceRangeOffer } from '../../shared/serviceRange';
 import { patternForDate, patternsForRange } from './rosterHistory';
 import { validateAppointmentIntake } from './intake';
 import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
@@ -27,31 +27,21 @@ import { bookingWindow } from '../../shared/appointmentWindow';
 import { addOnsChanges, appointmentAddOnsMinutes, notFreeForExtra, type ExpectedAddOns } from '../../shared/serviceAddOns';
 import { requireAppointmentAddOns } from './addOns';
 import { appendRecordHistory } from '../../audit/model';
+import { bedSteps, bedsClosed, bedsShort, type BedRule } from '../../shared/beds';
+import { firstPlace, fitsAt, freeStretches, START_STEP_MS, type Choosing, type Therapist } from '../../shared/places';
+import { serviceOptions } from '../../shared/serviceOptions';
+import { getEffectiveSettings } from '../../settings/model';
+import { APPOINTMENT_LOOKBACK, appointmentsAround, assertBedsFree, bedsFor, bedTimes, blocksStaffTime, boundedIntegrityRows, SLOT_CONFLICT } from './beds';
 
 const MINUTE = 60_000;
 
+export { APPOINTMENT_LOOKBACK, boundedIntegrityRows, SLOT_CONFLICT };
+
 export const TIME_OFF_LOOKBACK = MAX_TIME_OFF_DAYS * DAY_MS;
-
-export const APPOINTMENT_LOOKBACK = DAY_MS; // duration + buffer is capped at 24 hours
-
-function blocksStaffTime(appointment: Doc<'appointments'>, rangeEnd: number, now: number): boolean {
-	return blocksTime(appointment) && (rangeEnd <= now || !isPendingServiceHold(appointment) || now < appointmentHoldExpiresAt(appointment));
-}
-
-export const SLOT_CONFLICT = 'That time was just taken. Please choose another time.';
 
 export type Slot = { start: number; staffIds: Id<'staff'>[] };
 
 type ReadCtx = QueryCtx | MutationCtx;
-
-/** Integrity scans fail explicitly on overflow; they never approve against a truncated prefix. */
-export async function* boundedIntegrityRows<T>(rows: AsyncIterable<T>, limit = 2000): AsyncGenerator<T> {
-	let count = 0;
-	for await (const row of rows) {
-		if (++count > limit) refuse('refused', 'Too many records to check safely. Narrow the range or contact support.');
-		yield row;
-	}
-}
 
 /** Time off overlapping [from, to). Count even expired candidates against the read limit. */
 export async function* overlappingTimeOff(ctx: Pick<ReadCtx, 'db'>, staffId: Id<'staff'>, from: number, to: number) {
@@ -82,7 +72,7 @@ export type AdminHistoricalPolicy = {
 
 /** Retrospective evidence is not today's roster. Overlaps need a deliberate, logged explanation. */
 export async function historicalWarnings(ctx: ReadCtx, staff: Doc<'staff'>, service: Doc<'services'>, start: number, blockedUntil: number, ignoreAppointmentId?: Id<'appointments'>) {
-	const { days, busy, appointmentOverlap } = await staffAvailability(ctx, staff, start, blockedUntil, ignoreAppointmentId);
+	const { days, busy, appointmentOverlap } = await staffAvailability(ctx, staff, start, blockedUntil, idList(ignoreAppointmentId));
 	const warnings: string[] = [];
 	if (days.some(day => !day.patternHistoryKnown)) warnings.push('The weekly roster for this earlier date is unknown; the earliest observed pattern is shown. Verify the historical schedule.');
 	if (staff.status !== 'active') warnings.push('Staff member is archived.');
@@ -123,20 +113,24 @@ export async function scheduleDays(ctx: ReadCtx, staff: Doc<'staff'>, from: numb
 	return days;
 }
 
+const idList = (ids?: Id<'appointments'> | readonly Id<'appointments'>[]) => ids === undefined ? [] : typeof ids === 'string' ? [ids] : ids;
+
 /** Gather availability and assignment evidence in one pass over each staff member's schedule. */
 async function staffAvailability(
 		ctx: ReadCtx,
 		staff: Doc<'staff'>,
 		from: number,
 		to: number,
-		ignoreAppointmentId?: Id<'appointments'>,
-		countStartsBefore = from
+		ignore: readonly Id<'appointments'>[] = [],
+		/** Everybody's appointments around this time, when they are read already. */
+		read?: readonly Doc<'appointments'>[]
 ) {
 	const days = await scheduleDays(ctx, staff, from, to);
 	const busy: Range[] = [];
-	let appointmentCount = 0;
+	/** When the appointments that hold them start, those before `from` too. */
+	const starts: number[] = [];
 	let appointmentOverlap = false;
-	if (to <= from) return { days, busy, appointmentCount, appointmentOverlap };
+	if (to <= from) return { days, busy, starts, appointmentOverlap };
 	// A roster override replaces the weekly pattern for its date.
 	for (const { date, plan } of days) {
 		for (const [start, end] of planBusy(date, plan)) {
@@ -148,17 +142,19 @@ async function staffAvailability(
 		busy.push([Math.max(row.start, from), Math.min(row.end, to)]);
 	}
 	const now = Date.now();
-	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
-		q.eq('staffId', staff._id).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)
-	))) {
-		if (row._id === ignoreAppointmentId || !blocksStaffTime(row, to, now)) continue;
-		if (row.start >= from && row.start < countStartsBefore) appointmentCount++;
+	const add = (row: Doc<'appointments'>) => {
+		if (ignore.includes(row._id) || !blocksStaffTime(row, to, now)) return;
+		starts.push(row.start);
 		if (row.blockedUntil > from) {
 			appointmentOverlap = true;
 			busy.push([Math.max(row.start, from), Math.min(row.blockedUntil, to)]);
 		}
-	}
-	return { days, busy: mergeRanges(busy), appointmentCount, appointmentOverlap };
+	};
+	if (read) for (const row of read) { if (row.staffId === staff._id) add(row); }
+	else for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
+		q.eq('staffId', staff._id).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)
+	))) add(row);
+	return { days, busy: mergeRanges(busy), starts, appointmentOverlap };
 }
 
 export type StaffBlocker = { kind: 'appointment' | 'time_off' | 'off_shift'; start: number };
@@ -186,8 +182,8 @@ export async function firstStaffBlocker(ctx: ReadCtx, staff: Doc<'staff'>, from:
 }
 
 /** All unavailable time within [from, to), including the gaps around working hours. */
-export async function staffBusyRanges(ctx: ReadCtx, staff: Doc<'staff'>, from: number, to: number, ignoreAppointmentId?: Id<'appointments'>) {
-	return (await staffAvailability(ctx, staff, from, to, ignoreAppointmentId)).busy;
+export async function staffBusyRanges(ctx: ReadCtx, staff: Doc<'staff'>, from: number, to: number, ignore?: Id<'appointments'> | readonly Id<'appointments'>[]) {
+	return (await staffAvailability(ctx, staff, from, to, idList(ignore))).busy;
 }
 
 export async function assertStaffFree(
@@ -195,9 +191,9 @@ export async function assertStaffFree(
 		staff: Doc<'staff'>,
 		start: number,
 		blockedUntil: number,
-		ignoreAppointmentId?: Id<'appointments'>
+		ignore?: Id<'appointments'> | readonly Id<'appointments'>[]
 ): Promise<void> {
-	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignoreAppointmentId)).length) {
+	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignore)).length) {
 		refuse('refused', SLOT_CONFLICT);
 	}
 }
@@ -245,33 +241,82 @@ export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: stri
 	return { workStart, workEnd, blocks: clamped.sort((a, b) => a.start - b.start) };
 }
 
-/** Future 15-minute starts and the same day's roster and assignment counts. */
-export async function serviceDayAvailability(
-		ctx: ReadCtx,
-		staff: Doc<'staff'>[],
-		[dayStart, dayEnd]: Range,
-		occupyMs: number,
-		ignoreAppointmentId?: Id<'appointments'>,
-		since = Date.now()
-) {
-	const interval = 15 * MINUTE;
-	// Only read into the next day as far as the final possible start could occupy.
-	const end = Math.max(dayEnd, dayEnd - interval + occupyMs);
-	const availability = await Promise.all(staff.map(person => staffAvailability(ctx, person, dayStart, end, ignoreAppointmentId, dayEnd)));
-	const slots: Slot[] = [];
-	for (let start = dayStart; start < dayEnd; start += interval) {
-		if (start < since) continue;
-		const staffIds = staff.filter((_, i) => !availability[i].busy.some(([a, b]) => start < b && start + occupyMs > a)).map(person => person._id);
-		if (staffIds.length) slots.push({ start, staffIds });
-	}
-	const appointmentCounts = new Map(staff.map((person, i) => [person._id, availability[i].appointmentCount]));
-	const rostered = availability.some(({ days }) => days[0]?.plan.shifts.length);
-	return { slots, appointmentCounts, rostered };
+/** What is looked for on a day, and who asks. */
+export type SlotAsk = {
+	/** How long a therapist is taken: the service, its add-ons and the turnaround. */
+	occupyMs: number;
+	/** `bedsFor` the service. */
+	beds: BedRule | null;
+	/** Appointments being moved: they are not in their own way. */
+	moving?: readonly Doc<'appointments'>[];
+	/** The earliest start; now, unless said. */
+	since?: number;
+	/** A guest online or in a chat asks, not staff. */
+	guest?: boolean;
+	/** Set to choose between the therapists too (`therapists` in the answer): reads as far around the day as a small hole can reach. */
+	choosing?: Choosing;
+};
+
+/** Which therapist or place comes first: the rule from Settings, and the shortest massage on sale with its turnaround. */
+export async function choosingFor(ctx: ReadCtx): Promise<Choosing> {
+	const [{ bookingRules }, services] = await Promise.all([getEffectiveSettings(ctx), ctx.db.query('services').withIndex('by_status', q => q.eq('status', 'active')).take(200)]);
+	const minutes = services.flatMap(service => serviceOptions(service).map(option => option.durationMin + service.bufferMin));
+	return { rule: bookingRules.firstPlace, shortestMs: minutes.length ? Math.min(...minutes) * MINUTE : 0 };
 }
 
-/** 15-minute starts on a date from `since` (now, unless said), each with the people free for `occupyMs` from then. */
-export async function openStarts(ctx: ReadCtx, staff: Doc<'staff'>[], date: string, occupyMs: number, ignoreAppointmentId?: Id<'appointments'>, since?: number) {
-	return (await serviceDayAvailability(ctx, staff, localDayRange(date), occupyMs, ignoreAppointmentId, since)).slots;
+/**
+ * The future 15-minute starts of each day in `days` (in time order), from one read per therapist: when each
+ * is free, how many massages start that day, and whether anybody works. When beds are counted, `inUse` is
+ * who else holds one, and a start that is short of beds is left out where Settings says so.
+ */
+export async function daysAvailability(ctx: ReadCtx, staff: Doc<'staff'>[], days: readonly Range[], ask: SlotAsk & { countBeds?: boolean }) {
+	const { occupyMs, beds, moving = [], since = Date.now(), guest = false, choosing } = ask;
+	const around = choosing?.shortestMs ?? 0;
+	const last = days[days.length - 1];
+	const from = days[0][0] - around;
+	// Only read into the next day as far as the final possible start could occupy.
+	const to = Math.max(last[1], last[1] - START_STEP_MS + occupyMs) + around;
+	const closed = beds !== null && bedsClosed(beds, guest);
+	const everybody = beds && (closed || ask.countBeds) ? await appointmentsAround(ctx, from, to) : undefined;
+	const ids = moving.map(row => row._id);
+	const [availability, inUse, held] = await Promise.all([
+		Promise.all(staff.map(person => staffAvailability(ctx, person, from, to, ids, everybody))),
+		everybody ? bedTimes(ctx, everybody.filter(row => !ids.includes(row._id)), to).then(bedSteps) : [],
+		everybody ? bedTimes(ctx, moving, to) : [],
+	]);
+	const free = availability.map(({ busy }) => freeStretches(busy, [from, to]));
+	return days.map(([dayStart, dayEnd]) => {
+		const date = resortLocalParts(dayStart).date;
+		const until = Math.max(dayEnd, dayEnd - START_STEP_MS + occupyMs) + around;
+		const therapists = staff.map((person, i): Therapist<Id<'staff'>> => ({
+			id: person._id, name: person.name,
+			massages: availability[i].starts.filter(start => start >= dayStart && start < dayEnd).length,
+			free: free[i].filter(([a, b]) => b > dayStart - around && a < until),
+		}));
+		const slots: Slot[] = [];
+		for (let start = dayStart; start < dayEnd; start += START_STEP_MS) {
+			if (start < since || (closed && bedsShort(beds.have, inUse, [[start, start + occupyMs]], held))) continue;
+			const staffIds = therapists.filter(person => fitsAt(person, start, occupyMs)).map(person => person.id);
+			if (staffIds.length) slots.push({ start, staffIds });
+		}
+		const rostered = availability.some(person => person.days.find(day => day.date === date)?.plan.shifts.length);
+		return { date, slots, therapists, rostered, inUse, held };
+	});
+}
+
+/** Future 15-minute starts of one day, with who is free then. */
+export async function serviceDayAvailability(ctx: ReadCtx, staff: Doc<'staff'>[], day: Range, ask: SlotAsk) {
+	return (await daysAvailability(ctx, staff, [day], ask))[0];
+}
+
+/** Who is chosen at this start: the same rule in the form's preview, the ways out it offers and the save. */
+export function therapistFor(slot: Slot, therapists: readonly Therapist<Id<'staff'>>[], occupyMs: number, choosing: Choosing): Id<'staff'> | undefined {
+	return firstPlace([{ occupyMs, can: slot.staffIds }], therapists, [slot.start], choosing)?.staffIds[0];
+}
+
+/** 15-minute starts on a date from `since` (now, unless said), each with the people free from then. */
+export async function openStarts(ctx: ReadCtx, staff: Doc<'staff'>[], date: string, ask: SlotAsk) {
+	return (await serviceDayAvailability(ctx, staff, localDayRange(date), ask)).slots;
 }
 
 export async function activeServiceStaff(
@@ -353,6 +398,17 @@ export function appointmentLookupFields(guest: { guestPhone: string; guestEmail?
 	};
 }
 
+/** The therapist a booking gets when nobody asked for one, as every screen marks them; undefined when nobody is free. */
+async function freeTherapist(ctx: MutationCtx, candidates: Doc<'staff'>[], start: number, blockedUntil: number): Promise<Doc<'staff'> | undefined> {
+	const occupyMs = blockedUntil - start;
+	if (candidates.length < 2) return candidates.length && !(await staffBusyRanges(ctx, candidates[0], start, blockedUntil)).length ? candidates[0] : undefined;
+	const choosing = await choosingFor(ctx);
+	const day = localDayRange(resortLocalParts(start).date);
+	const { therapists } = await serviceDayAvailability(ctx, candidates, day, { occupyMs, beds: null, choosing });
+	const id = firstPlace([{ occupyMs, can: candidates.map(person => person._id) }], therapists, [start], choosing)?.staffIds[0];
+	return candidates.find(person => person._id === id);
+}
+
 export async function createAppointmentRecord(ctx: MutationCtx, input: AppointmentInput, policy?: AdminHistoricalPolicy) {
 	if (policy?.checkedActor !== undefined && !policy.checkedActor.trim()) refuse('not_authorized', 'Not authorized');
 	const admin = policy && policy.checkedActor === undefined ? await requireAdmin(ctx) : null;
@@ -378,25 +434,12 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!intake && Object.keys(input.intakeAnswers ?? {}).length) refuse('refused', 'Remove answers for questions that do not apply.');
 	const audience = input.source === 'admin' ? 'desk' : 'chat';
 	const bookingAnswers = intake ? validateAppointmentIntake(intake.fields, audience, input.intakeAnswers ?? {}) : {};
-	const [dayStart, dayEnd] = localDayRange(resortLocalParts(input.start).date);
 	const historicalStaff = historical && input.staffId ? await ctx.db.get(input.staffId) : null;
 	const candidates = historical ? (historicalStaff ? [historicalStaff] : []) : await activeServiceStaff(ctx, service, input.staffId);
 	if (input.staffId && !candidates.length) refuse('refused', 'Staff member is not available for this service');
-	const free: Array<{ staff: Doc<'staff'>; count: number }> = [];
-	for (const person of candidates) {
-		if (!historical && (await staffBusyRanges(ctx, person, input.start, blockedUntil)).length) continue;
-		let count = 0;
-		if (!input.staffId) {
-			for await (const appointment of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
-				q.eq('staffId', person._id).gte('start', dayStart).lt('start', dayEnd)
-			))) {
-				if (blocksTime(appointment)) count++;
-			}
-		}
-		free.push({ staff: person, count });
-	}
-	free.sort((a, b) => a.count - b.count || a.staff.name.localeCompare(b.staff.name) || a.staff._id.localeCompare(b.staff._id));
-	const chosen = free[0]?.staff;
+	const chosen = historical ? candidates[0]
+		: input.staffId ? ((await staffBusyRanges(ctx, candidates[0], input.start, blockedUntil)).length ? undefined : candidates[0])
+			: await freeTherapist(ctx, candidates, input.start, blockedUntil);
 	if (!chosen) {
 		// The person asked for is free for the service alone: name the add-on minutes that don't fit.
 		const person = input.staffId && !historical && addOnsMin ? candidates[0] : undefined;
@@ -406,6 +449,8 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		const past = input.source === 'admin' && input.staffId && !historical ? await pastShiftEnd(ctx, candidates[0], input.start, end, blockedUntil) : null;
 		refuse('refused', past?.problem ?? SLOT_CONFLICT);
 	}
+	// A booking without a staff policy comes from a guest: online, or in a chat.
+	if (!historical) await assertBedsFree(ctx, { beds: await bedsFor(ctx, service), wanted: [[input.start, blockedUntil]], guest: !policy });
 	const review = historical ? await historicalWarnings(ctx, chosen, service, input.start, blockedUntil) : { warnings: [], needsReason: false };
 	const reason = policy?.reason?.trim();
 	if (reason && reason.length > 500) refuse('refused', 'Reason must be at most 500 characters');
