@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { CalendarDays, Search, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { MAX_QTY, roundMoney } from "convex/shared/orderMath";
-import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty, stayAddOnQtyOnOrder } from "convex/shared/stayAddOns";
+import { isRideAddOn, STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty, stayAddOnQtyOnOrder, stayAddOnQuantity } from "convex/shared/stayAddOns";
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
 import { useForToday } from "@/components/admin/customers/use-for-today";
@@ -118,7 +118,7 @@ function PickedStayUsage({
 /**
  * Quantity sheet for adding a catalogue stay add-on at the desk.
  * Sets quantity locally with the Motion-free QuantityStepper, optionally links a stay reference
- * (`orders.tripBookingId`, separate sale that never charges the stay), and saves once on submit.
+ * (`orders.tripBookingId`: a separate bill, owed with the stay until it is paid), and saves once on submit.
  */
 export function StayAddOnSheet({
   addOn,
@@ -138,7 +138,9 @@ export function StayAddOnSheet({
   onClose: () => void;
 }) {
   const id = useId();
-  const [qty, setQty] = useState(1);
+  /** What staff set; until then, what the whole stay needs. */
+  const [picked, setPicked] = useState<number | null>(null);
+  const [ride, setRide] = useState<{ date?: string; time: string; flight: string }>({ time: "", flight: "" });
   const [note, setNote] = useState("");
   const [pickingStay, setPickingStay] = useState(false);
   const [pickedStay, setPickedStay] = useState<StayReference | null>(null);
@@ -154,6 +156,8 @@ export function StayAddOnSheet({
   );
 
   const activeStay = tripStay ?? pickedStay;
+  const needed = stayAddOnQuantity(addOn.chargeUnit, activeStay), qty = picked ?? needed.qty;
+  const isRide = isRideAddOn(addOn.name), rideDate = ride.date ?? activeStay?.checkIn ?? "";
   const onOrderQty = stayAddOnQtyOnOrder(lines, addOn._id);
   const otherUsageSource =
     activeStay && tripStay && activeStay.bookingId === tripStay.bookingId
@@ -206,6 +210,7 @@ export function StayAddOnSheet({
         stayAddOnId: addOn._id,
         qty: clampedQty,
         ...(trimmed ? { note: trimmed } : {}),
+        ...(isRide ? Object.fromEntries([["date", rideDate], ["time", ride.time], ["flight", ride.flight.trim()]].filter(([, value]) => value)) : {}),
         ...(pickedStay && !tripStay ? { tripBookingId: pickedStay.bookingId } : {}),
       });
       if (typeof errorMessage === "string" && errorMessage) {
@@ -246,7 +251,7 @@ export function StayAddOnSheet({
                   {activeStay.confirmationCode ? ` · ${activeStay.confirmationCode}` : ""}
                 </p>
                 <p className="mt-0.5 text-muted-foreground">
-                  Stay balance {formatMoney(activeStay.balanceOwed, activeStay.currency)} · unchanged
+                  Owed with the stay until it is paid.
                 </p>
               </div>
               {!tripStay ? (
@@ -256,7 +261,7 @@ export function StayAddOnSheet({
                   variant="ghost"
                   className="size-8 shrink-0"
                   aria-label="Remove stay link"
-                  onClick={() => { setPickedStay(null); setSubmitError(""); }}
+                  onClick={() => { setPickedStay(null); setPicked(null); setSubmitError(""); }}
                 >
                   <X aria-hidden className="size-4" />
                 </Button>
@@ -291,18 +296,35 @@ export function StayAddOnSheet({
             </p>
           ) : (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">{nouns.label}</span>
+              <span className="grid text-sm font-medium">{nouns.label}{needed.count && clampedQty === needed.qty ? <span className="text-xs font-normal text-muted-foreground tabular-nums">{needed.count}</span> : null}</span>
               <QuantityStepper
                 value={clampedQty}
                 min={1}
                 max={remaining}
-                onChange={setQty}
+                onChange={setPicked}
                 decreaseLabel={`One fewer ${nouns.one}`}
                 increaseLabel={`One more ${nouns.one}`}
                 limitMessage={limitMessage}
               />
             </div>
           )}
+
+          {isRide ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid min-w-0 gap-1.5">
+                <Label htmlFor={`${id}-date`} className="text-xs font-medium text-muted-foreground">Day</Label>
+                <Input id={`${id}-date`} type="date" className="h-11 min-w-0" value={rideDate} onChange={(e) => setRide({ ...ride, date: e.target.value })} />
+              </div>
+              <div className="grid min-w-0 gap-1.5">
+                <Label htmlFor={`${id}-time`} className="text-xs font-medium text-muted-foreground">Time</Label>
+                <Input id={`${id}-time`} type="time" className="h-11 min-w-0" value={ride.time} onChange={(e) => setRide({ ...ride, time: e.target.value })} />
+              </div>
+              <div className="col-span-2 grid min-w-0 gap-1.5">
+                <Label htmlFor={`${id}-flight`} className="text-xs font-medium text-muted-foreground">Flight (optional)</Label>
+                <Input id={`${id}-flight`} className="h-11" value={ride.flight} maxLength={20} autoCapitalize="characters" autoComplete="off" onChange={(e) => setRide({ ...ride, flight: e.target.value })} />
+              </div>
+            </div>
+          ) : null}
 
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-note`} className="text-xs font-medium text-muted-foreground">

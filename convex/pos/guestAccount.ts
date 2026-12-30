@@ -31,6 +31,7 @@ import {
 	requireLinkedGuest as requireGuest, type LinkedGuest as Guest,
 } from './private/guestSession';
 import { appendRecordHistory } from '../audit/model';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 
 /**
  * The signed-in guest's own account. Every
@@ -317,11 +318,11 @@ export const booking = authenticatedQuery({
 			const id = ctx.db.normalizeId('appointments', raw ?? '');
 			const appointment = id ? await ctx.db.get(id) : null;
 			if (!appointment || !await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) return null;
-			const paid = roundMoney(appointment.amountPaid - appointment.amountRefunded);
+			const total = visitCost(appointment), { net: paid, refunded } = visitReceived(appointment);
 			const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
 			return {
 				row: serviceRow(appointment, now), nights: null,
-				money: { currency: appointment.currency, total: appointment.price, paid, refunded: appointment.amountRefunded, owed: appointment.status === 'cancelled' ? 0 : Math.max(0, roundMoney(appointment.price - paid)) },
+				money: { currency: appointment.currency, total, paid, refunded, owed: appointment.status === 'cancelled' ? 0 : Math.max(0, roundMoney(total - paid)) },
 				cancellationPolicy: servicePolicy(appointment),
 				points: await entriesFor(await ctx.db.query('pointsEntries').withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id)).take(LIST)),
 				services: [], stayKey: stay && await ownsGuestStay(ctx, stay, guest) ? `stay:${stay._id}` : null,

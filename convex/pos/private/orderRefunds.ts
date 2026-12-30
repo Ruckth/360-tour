@@ -1,4 +1,4 @@
-import { scheduleOrderCommission } from '../../services/model';
+import { recordAddOnRefund, scheduleOrderCommission } from '../../services/model';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -54,9 +54,9 @@ export function orderRefundView(row: Doc<'orderRefunds'>) {
   };
 }
 
-/** Attached and allocated rows use their source's finance controls. */
+/** Attached and allocated rows use their source's finance controls. A visit's add-on is given back on its own row. */
 export function isWalkInLine(line: Doc<'orderLines'>) {
-  return !line.bookingId && !line.appointmentId && line.kind !== 'booking' && line.kind !== 'appointment';
+  return Boolean(line.addOnAppointmentId) || !line.bookingId && !line.appointmentId && line.kind !== 'booking' && line.kind !== 'appointment';
 }
 
 export async function assertNoPosRefunds(ctx: ReadCtx, orderId: Id<'orders'>) {
@@ -125,6 +125,7 @@ export async function executeOrderRefund(ctx: MutationCtx, input: OrderRefundInp
   const state = await calculateRefundState(ctx, args, order, lines);
   const now = Date.now();
   const refundId = await ctx.db.insert('orderRefunds', { ...args, createdBy: actor.tokenIdentifier, createdByEmail: actor.email, createdAt: now, businessDate: resortTodayIso(now) });
+  await recordAddOnRefund(ctx, state.line, args.amount, { actor: actor.email, reason: args.reason, effectiveAt: now });
   await ctx.db.patch(order._id, { revision: order.revision + 1, correctionRevision: (order.correctionRevision ?? 0) + 1, updatedAt: now, returned: true });
   await ctx.db.insert('orderAudit', { orderId: order._id, lineId: args.lineId, at: now, actor: actor.email, kind: 'refund',
     note: `${state.line.name}: ${args.amount / 100} ${args.currency} returned (${args.method}). ${args.reason}`,

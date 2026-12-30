@@ -72,7 +72,7 @@ export async function billOwners(ctx: QueryCtx, order: Order, lines: readonly Li
 			...order.appointmentId ? [owners.visit(order.appointmentId)] : [],
 		]),
 		Promise.all(lines.flatMap(line => {
-			const visit = line.appointmentId ?? line.feeAppointmentId;
+			const visit = line.appointmentId ?? line.addOnAppointmentId ?? line.feeAppointmentId;
 			const owner = visit ? owners.visit(visit) : line.bookingId ? owners.stay(line.bookingId) : null;
 			return owner ? [owner.then(id => [line._id, id] as const)] : [];
 		})),

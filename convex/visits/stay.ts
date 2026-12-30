@@ -67,7 +67,7 @@ const balanceResult = v.object({
   bookingId: v.id('bookings'), currency: v.string(),
   state: v.union(v.literal('due'), v.literal('deposit'), v.literal('deposit_paid'), v.literal('credit'), v.literal('paid'), v.literal('cancelled'), v.literal('failed')),
   /** The booking page's headline figure for this state. */
-  amount: v.number(), total: v.number(), paid: v.number(), stayOwed: v.number(), spa: v.number(),
+  amount: v.number(), total: v.number(), paid: v.number(), stayOwed: v.number(), spa: v.number(), extras: v.number(), extrasApart: v.number(),
   /** What the stay and its spa still cost at Checkout; null = nothing to collect here. */
   collect: v.union(v.null(), v.number()),
   /** Visits of another day already on that bill, still booked: it asks for them besides `collect`. */

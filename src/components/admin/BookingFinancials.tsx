@@ -42,6 +42,7 @@ import {
   PAYMENT_ORIGIN_LABELS,
   bookedAhead,
   checkoutDue,
+  dueParts,
   newAttemptKey,
   parseAmount,
   staffLabel,
@@ -136,7 +137,7 @@ function LoadedBookingFinancials({
     if (done) setNotice(done);
   };
   // Comes with the booking itself, so the balance never shows the stay alone first.
-  const spaTotal = booking.spaDue, due = stayBalance(booking);
+  const due = stayBalance(booking), parts = due > 0 ? dueParts({ stay: booking.villaDue, spa: booking.spaDue, extras: booking.extrasDue }, money.currency) : null;
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
@@ -226,12 +227,9 @@ function LoadedBookingFinancials({
         <div data-sentence-budget="ignore">
           <h3 id="booking-payments" className="text-xs font-medium text-muted-foreground">{headline.label}</h3>
           <p className="font-sans text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatMoney(headline.amount, money.currency)}</p>
-          {spaTotal > 0 && due > 0 ? (
-            <p className="font-sans text-[13px] tabular-nums text-muted-foreground">
-              Stay {formatMoney(booking.villaDue, money.currency)} · Spa {formatMoney(spaTotal, money.currency)}
-            </p>
-          ) : null}
+          {parts ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{parts}</p> : null}
           {booking.spaApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.spaApart, money.currency)} of it is paid on the appointment</p> : null}
+          {booking.extrasApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.extrasApart, money.currency)} of it is on a separate bill, under Extras</p> : null}
           {money.refunded > 0 ? <p className="text-xs text-muted-foreground">Refunded {formatMoney(money.refunded, money.currency)}</p> : null}
         </div>
         {booking.rangeOffer && booking.rangedReviewComplete && money.net > 0 && booking.status === "confirmed" && depositDue === 0 && booking.paymentStatus !== "paid" ? <FinalizeStayPrice booking={booking} /> : null}

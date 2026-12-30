@@ -1,5 +1,6 @@
 import type { Doc } from '../_generated/dataModel';
 import { roundMoney } from './orderMath';
+import { visitCost } from './serviceAddOns';
 
 /** Money on a visit, net of refunds: what it still owes, or the deposit due while its price is a range. */
 export function appointmentMoney(a: Doc<'appointments'>) {
@@ -28,7 +29,7 @@ export function appointmentMoney(a: Doc<'appointments'>) {
     gross,
     refunded,
     net,
-    owed: a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' ? a.price : 0,
+    owed: a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' ? visitCost(a) : 0,
     depositDue: 0,
     surplus: 0,
     pendingFinalPrice: false,
@@ -36,7 +37,7 @@ export function appointmentMoney(a: Doc<'appointments'>) {
 }
 
 /** The most a no-show or late cancellation fee can be: the deposit kept counts towards it. `most` is null for a visit without a price. */
-export function feeCap(a: Pick<Doc<'appointments'>, 'price'> & { amountPaid?: number; amountRefunded?: number }) {
+export function feeCap(a: Pick<Doc<'appointments'>, 'price' | 'paymentStatus' | 'addOns' | 'addOnsPaid' | 'addOnsBilled'> & { amountPaid?: number; amountRefunded?: number }) {
   const deposit = Math.max(0, roundMoney((a.amountPaid ?? 0) - (a.amountRefunded ?? 0)));
-  return { deposit, most: a.price > 0 ? Math.max(0, roundMoney(a.price - deposit)) : null };
+  return { deposit, most: a.price > 0 ? Math.max(0, roundMoney(visitCost(a) - deposit)) : null };
 }

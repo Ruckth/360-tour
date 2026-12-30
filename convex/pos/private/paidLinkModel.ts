@@ -33,6 +33,7 @@ export async function appointmentLinkProblem(ctx: ReadCtx, line: Line, appointme
 	}
 	if (appointment.currency !== CURRENCY) return `This appointment is priced in ${appointment.currency}.`;
 	if (await activeSourceLink(ctx, { appointmentId: appointment._id })) return 'This appointment is already linked to another paid row.';
+	if (appointment.addOns?.length) return 'This appointment has add-ons, and this row paid for the service only. Take the add-ons off the appointment, link it, then sell them on a new bill.';
 	const open = await openOrderCharging(ctx, { appointmentId: appointment._id });
 	if (open) return `This appointment is on ${orderTitle(open.orderNumber)}, which is still open. Take the payment there, or remove it from that order first.`;
 	return null;

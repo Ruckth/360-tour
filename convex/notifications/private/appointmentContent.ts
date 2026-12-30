@@ -8,7 +8,7 @@ import { appointmentStay } from '../model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { AppointmentMessage } from '../../shared/notifications/types';
 import { zoneOffset } from '../../shared/notifications/zones';
-import { appointmentAddOnsMinutes, appointmentTotalPrice } from '../../shared/serviceAddOns';
+import { appointmentAddOnsMinutes, visitCost } from '../../shared/serviceAddOns';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { RESORT_OFFSET_MS, resortLocalParts } from '../../shared/time';
 import { isAirportRide } from '../../visits/model';
@@ -24,7 +24,7 @@ type Appointment = Doc<'appointments'>;
 
 /** The price as agreed: none while a range is open, or when a package covers it. */
 const agreed = (appointment: Appointment) =>
-	appointment.coverage || (appointment.rangeOffer && !appointment.rangeFinal) ? 0 : appointmentTotalPrice(appointment);
+	appointment.coverage || (appointment.rangeOffer && !appointment.rangeFinal) ? 0 : visitCost(appointment);
 
 /** The flight number of a ride from the airport, or that we still need it. */
 async function flightOf(ctx: QueryCtx, appointment: Appointment): Promise<{ number?: string; ask: boolean }> {

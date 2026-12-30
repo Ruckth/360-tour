@@ -457,7 +457,7 @@ it("groups recorded and missing attendance independently of payments at today's 
   const base: Move["booking"] = {
     _id: "b1" as Move["booking"]["_id"], propertyId: villa._id, guestName: "", guestPhone: "",
     checkIn: today, checkOut: today, status: "confirmed", paymentStatus: "pending", total: 200,
-    owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, heldUntil: null, payingUntil: null, currency: "THB", guests: 2, nights: 1, source: "admin", createdAt: 0, revision: 0,
+    owed: 0, villaDue: 0, spaDue: 0, extrasDue: 0, extrasApart: 0, spaApart: 0, heldUntil: null, payingUntil: null, currency: "THB", guests: 2, nights: 1, source: "admin", createdAt: 0, revision: 0,
     guestEmail: undefined, promotion: undefined, paymentMethod: undefined, amountPaid: 0,
     amountRefunded: 0, chatSessionId: undefined, confirmationCode: undefined,
   };

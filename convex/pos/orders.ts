@@ -43,6 +43,7 @@ import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/ch
 import { flags } from '../lib/env';
 import { isSellerLine } from '../shared/staffPay/lines';
 import { lotExpired } from '../shared/commerce/stock';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 
 const RECEIPT_REFUNDS = 50;
 
@@ -507,11 +508,9 @@ export const ordersForBooking = staffQuery({
 		} else {
 			const appointment = await ctx.db.get(source.appointmentId);
 			if (!appointment) return null;
-			total = appointment.price;
-			const money = appointmentMoney(appointment);
-			paid = money.net;
-			refunded = money.refunded;
-			owed = appointmentAttachable(appointment) ? money.owed : 0;
+			total = visitCost(appointment);
+			({ net: paid, refunded } = visitReceived(appointment));
+			owed = appointmentAttachable(appointment) ? appointmentMoney(appointment).owed : 0;
 			refunds = await ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).order('desc').take(MAX_STAY_ROWS + 1);
 			// An appointment that is part of a stay continues on the stay's open order.
 			if (!active && appointment.bookingId) active = await activeOrderFor(ctx, { bookingId: appointment.bookingId });

@@ -16,6 +16,7 @@ import { staffCalendarHref } from "@/lib/staff-links";
 import { canOpenResortDesk } from "./admin-access";
 import { dueSoon, REFUNDS_TO_PAY_PATH, useRefundsToPay } from "@/components/checkout/refunds-to-pay";
 import { balanceTotals, stayBalance } from "./admin-bookings-shared";
+import { ArrivalExtras } from "./StayExtras";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
 import { dueSince, todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
@@ -185,6 +186,7 @@ export function AdminTodayView() {
                     key={stay._id}
                     href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`}
                     title={<span className="block wrap-anywhere">{stay.guestName}</span>}
+                    subtitle={stay.extras?.length ? <ArrivalExtras extras={stay.extras} /> : undefined}
                     meta={stay.checkIn < today || stayBalance(stay) > 0 ? <span className="text-xs text-muted-foreground">
                       {[stay.checkIn < today ? dueSince(stay.checkIn, today) : null, stayBalance(stay) > 0 ? `${formatMoney(stayBalance(stay), stay.currency)} due` : null].filter(Boolean).join(" · ")}
                     </span> : null}

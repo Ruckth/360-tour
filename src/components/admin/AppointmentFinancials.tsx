@@ -1,4 +1,5 @@
 import { satangToBaht } from "convex/shared/money";
+import { visitCost } from "convex/shared/serviceAddOns";
 import { parseMoneyInput } from "@/lib/money-input";
 
 
@@ -56,11 +57,15 @@ export function AppointmentFinancials({ appointment }: { appointment: Appointmen
   const records = data.orders.length + data.payments.length + data.refunds.length;
   if (records === 0 && appointment.paymentStatus !== "refunded" && !dialog) return null;
   return <Disclosure className="font-sans tabular-nums" aria-label="Appointment payments" label={`Payments and refunds (${records})`} contentClassName="grid gap-3 pb-2">
-    <p className="text-sm">Paid {money(data.money.net)} · Refunded {money(data.money.refunded)}</p>
+    <p className="text-sm">Paid {money(data.received.net)} · Refunded {money(data.received.refunded)}</p>
     {data.orders.map(order => <div key={order.orderId} className="grid gap-2 border-t border-border pt-3 text-sm">
       <Link className="underline underline-offset-2" href={receiptPath(order.orderId)}>Receipt {order.receiptNumber ?? "record"} · {money(order.charged)}</Link>
       <p className="text-muted-foreground">Correct the tender or payment date, or void a payment recorded in error, from this receipt.</p>
       {data.money.net > 0 && order.refundable > 0 ? <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "refund", orderId: order.orderId, max: Math.min(order.refundable, data.money.net) })}>Refund from receipt</Button> : null}
+    </div>)}
+    {data.addOns.map(addOn => <div key={addOn.lineId} className="grid gap-1 border-t border-border pt-3 text-sm">
+      <p>{addOn.name} {money(addOn.charged)}{addOn.returned > 0 ? ` · ${money(addOn.returned)} given back` : ""}</p>
+      {addOn.returned < addOn.charged ? <Link className="flex min-h-11 items-center underline underline-offset-2" href={receiptPath(addOn.orderId)}>Give it back on receipt {addOn.receiptNumber ?? "record"}</Link> : null}
     </div>)}
     {data.payments.map(payment => <div key={payment._id} className="grid gap-2 border-t border-border pt-3 text-sm">
       <p>{money(payment.amount)} · {MONEY_METHOD_LABELS[payment.method] ?? payment.method} · {paymentLabel(payment)}</p>
@@ -130,8 +135,8 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
                 : { label: "Nothing due", amount: 0 }
     : owed > 0
       ? { label: "Balance due", amount: owed }
-      : data && data.money.net > 0
-        ? { label: "Paid", amount: data.money.net }
+      : data && data.received.net > 0
+        ? { label: "Paid", amount: data.received.net }
         : { label: "Nothing due", amount: 0 };
 
   const refundablePayment = data?.payments?.find(p => p.status === "recorded" && p.amount > p.refunded);
@@ -229,7 +234,7 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
   const retry = useRef<(() => Promise<unknown>) | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [attempt, setAttempt] = useState<Parameters<typeof refund>[0] | null>(null);
-  const payableAmount = dialog.kind === "pay" ? (dialog.amount ?? appointment.price) : appointment.price;
+  const payableAmount = dialog.kind === "pay" ? (dialog.amount ?? visitCost(appointment)) : appointment.price;
   const offer = dialog.kind === "deposit" ? dialog.offer : original.appointment.rangeOffer;
   const [amount, setAmount] = useState(
     dialog.kind === "refund"

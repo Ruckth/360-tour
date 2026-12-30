@@ -221,7 +221,7 @@ export const ERASURE_RULES = {
   orderLineLinks: { ...byOrder, erase: ['reason', 'unlinkReason'] },
   onlineRefunds: { ...byOrder, erase: ['reason', 'resolution.note'] },
   onlinePaymentAttempts: { ...byOrder, erase: ['providerRequest.input.payerEmail'] },
-  orderLines: { custom: ['name', 'saleSnapshot.label'], link: 'coverage.attendeeId', parents: [['orderId', 'orders']], erase: ['staffNote', 'rangeCancellation.reason', 'fee.reason', 'priceOverride.note', 'retailRange.finalReason', 'voucherSale.name'] },
+  orderLines: { custom: ['name', 'saleSnapshot.label'], link: 'coverage.attendeeId', parents: [['orderId', 'orders']], erase: ['staffNote', 'flight', 'rangeCancellation.reason', 'fee.reason', 'priceOverride.note', 'retailRange.finalReason', 'voucherSale.name'] },
   appointmentPayments: { ...byAppointment, erase: ['cancelReason'] },
   appointmentPaymentCorrections: { ...byAppointment, spent: ['requestFingerprint'], erase: ['reason'] },
   appointmentRefunds: { ...byAppointment, erase: ['reason'] },

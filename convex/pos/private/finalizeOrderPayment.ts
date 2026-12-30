@@ -93,6 +93,11 @@ export async function writeOrderPayment(
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
     const { lines, totals, customer } = cart;
     const receiptTax = serviceReceiptShares(lines.map((line, index) => line.coverage ? 0 : options.vatBases?.[index] ?? lineVatBase(line)));
+		/** What the add-on rows of a visit take here, kept on the visit beside what its massage takes. */
+		const addOnsCharged = (visit: Doc<'orderLines'>) => {
+			const rows = lines.flatMap((line, index) => line.addOnAppointmentId && line.addOnAppointmentId === visit.appointmentId ? [{ amount: paidShares?.[index] ?? lineNet(line), vat: receiptTax[index] }] : []);
+			return rows.length ? { addOnsBilled: rows.reduce((sum, row) => sum + row.amount, 0), addOnsRefunded: 0, addOnsVat: rows.reduce((sum, row) => sum + row.vat, 0) } : null;
+		};
 		if (order.promotion) await consumeOrderCoupon(ctx, order._id, order.promotion);
 		for (const [index, line] of lines.entries()) {
 			if (!paidShares && isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
@@ -104,7 +109,11 @@ export async function writeOrderPayment(
 				const appointment = (await cart.appointment(line.appointmentId))!;
 				// The appointment keeps what was charged for it, after any discount or price change here.
 				const amount = paidShares?.[index] ?? lineNet(line);
-				await recordAppointmentChange(ctx, appointment, { paymentStatus: 'paid', receiptVatShare: receiptTax[index], price: amount, amountPaid: amount, amountRefunded: 0, paidAt: effectiveAt, paidBy: admin.email }, { actor: admin.email, kind: 'payment', reason: 'Paid at checkout', effectiveAt });
+				await recordAppointmentChange(ctx, appointment, { paymentStatus: 'paid', receiptVatShare: receiptTax[index], price: amount, amountPaid: amount, amountRefunded: 0, paidAt: effectiveAt, paidBy: admin.email, ...addOnsCharged(line) }, { actor: admin.email, kind: 'payment', reason: 'Paid at checkout', effectiveAt });
+			} else if (line.appointmentId) {
+				// A package session pays for the massage; its add-ons are paid here.
+				const charged = addOnsCharged(line), appointment = charged && await ctx.db.get(line.appointmentId);
+				if (appointment) await recordAppointmentChange(ctx, appointment, charged, { actor: admin.email, kind: 'payment', reason: 'Add-ons paid at checkout', effectiveAt, details: [{ field: 'addOnsPrice', from: null, to: charged.addOnsBilled }] });
 			}
 		}
 		if (flags.staffPay() && options.defaultSeller) await fillDefaultSellers(ctx, lines, options.defaultSeller);

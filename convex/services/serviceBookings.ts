@@ -27,7 +27,7 @@ import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
 import { refuse } from '../shared/refuse';
 import { appointmentMoney, guestDepositDue } from './private/appointmentFinance';
-import { appointmentTotalPrice } from '../shared/serviceAddOns';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 import { canonicalPhone } from '../shared/phone';
 import { whatsappUpdates } from '../shared/notifications/types';
 
@@ -325,7 +325,7 @@ async function appointmentResult(ctx: ReadCtx, quote: ServiceQuote, appointment:
 		paymentRequired: Boolean(appointment.rangeOffer),
 		depositPaid: appointment.amountPaid > 0,
 		...rangeOfferFields(appointment.rangeOffer),
-		service: quote.serviceName, durationMin: quote.durationMin ?? serviceMinutes(appointment), price: appointment.price, currency: appointment.currency, ...resortLocalParts(appointment.start),
+		service: quote.serviceName, durationMin: quote.durationMin ?? serviceMinutes(appointment), price: visitCost(appointment), currency: appointment.currency, ...resortLocalParts(appointment.start),
 		staff: firstName((await ctx.db.get(appointment.staffId))?.name ?? 'Staff'), alreadyConfirmed
 	};
 }
@@ -517,13 +517,12 @@ export const listChatGuestServiceBookings = internalQuery({
 					|| (row.rangeFinal && row.price > row.amountPaid - row.amountRefunded))
 			);
 			const money = appointmentMoney(row);
-			// A fixed-price visit is owed with its add-ons as sold; a ranged one is its deposit, then its balance.
-			const owed = money.owed > 0 && !row.rangeOffer ? appointmentTotalPrice(row) : money.owed;
+			const received = visitReceived(row);
 			return {
 				appointmentId: row._id,
-				amountPaid: money.net,
-				amountOwed: owed || await guestDepositDue(ctx, row, Date.now()),
-				...(money.refunded > 0 ? { amountRefunded: money.refunded } : {}),
+				amountPaid: received.net,
+				amountOwed: money.owed || await guestDepositDue(ctx, row, Date.now()),
+				...(received.refunded > 0 ? { amountRefunded: received.refunded } : {}),
 				...(money.pendingFinalPrice ? { priceNotFinal: true } : {}),
 				currency: row.currency,
 				...(payable ? { accessToken: row.accessToken } : {}),

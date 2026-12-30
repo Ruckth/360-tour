@@ -1155,7 +1155,7 @@ describe("a stay that changes or leaves", () => {
     expect(mutations.recordStayStatus).not.toHaveBeenCalled();
     const dialog = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
     expect(dialog.querySelector("h2")?.textContent).toBe("฿29,400 still due");
-    expect(dialog.textContent).toContain("stay ฿27,000, spa ฿2,400");
+    expect(dialog.textContent).toContain("Stay ฿27,000 · Spa ฿2,400");
     const inDialog = (text: string) => [...dialog.querySelectorAll("button")].find((el) => el.textContent?.trim() === text)!;
     expect(inDialog("Check out anyway").disabled).toBe(true);
     await click(inDialog("Take payment"));

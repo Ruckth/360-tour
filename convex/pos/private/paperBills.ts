@@ -14,6 +14,7 @@ import { draftVat } from '../../commerce/model';
 import { orderLines } from './orderLines';
 import { billVat, earlierOf, orderPaperLines, paperBranch, stayDates, stayLine, visitLine, type PartLine } from './paperSnapshots';
 import type { TaxDocument } from './taxPapers';
+import { visitCost } from '../../shared/serviceAddOns';
 
 /**
  * What an invoice asks for: the money still to pay on one open bill, visit or stay, as it is now. Used by the
@@ -63,7 +64,7 @@ export async function readBill(ctx: ReadCtx, source: PaperSource): Promise<Bill 
     const { owed, net, pendingFinalPrice } = appointmentMoney(visit);
     return {
       customerId: visit.attendeeId, branch, revision: visit.revision ?? 0, currency: visit.currency,
-      ...await due(ctx, source, visitLine(visit), visit.price, owed, net),
+      ...await due(ctx, source, visitLine(visit), visitCost(visit), owed, net),
       problem: visit.status === 'cancelled' || visit.status === 'no_show' ? 'This visit is cancelled.' : pendingFinalPrice ? 'Set the final price first.' : !owed ? PAID : await openOrderCharging(ctx, source) ? ON_BILL : null,
     };
   }
@@ -107,7 +108,7 @@ export async function invoiceState(ctx: ReadCtx, invoice: TaxDocument): Promise<
     const visit = await ctx.db.get(source.appointmentId);
     if (!visit || visit.status === 'cancelled' || visit.status === 'no_show' || !await samePerson(ctx, visit.attendeeId, invoice.customerId)) return CLOSED;
     const { owed, pendingFinalPrice } = appointmentMoney(visit);
-    return pendingFinalPrice || Math.max(visit.price, total) !== asked?.amount ? CLOSED : settled(owed);
+    return pendingFinalPrice || Math.max(visitCost(visit), total) !== asked?.amount ? CLOSED : settled(owed);
   }
   const stay = await ctx.db.get(source.bookingId);
   if (!stay || stay.status === 'cancelled' || !await samePerson(ctx, stay.customerId, invoice.customerId)) return CLOSED;

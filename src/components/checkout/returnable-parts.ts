@@ -31,7 +31,7 @@ function returnableVisitParts(view: Pick<OrderView, "commerce">): ReturnableVisi
 }
 
 const isVisit = (view: OrderView, line: OrderLine) =>
-  line.kind === "appointment" || Boolean(line.appointmentId || line.coverage) ||
+  line.kind === "appointment" && !line.addOnAppointmentId || Boolean(line.appointmentId || line.coverage) ||
   view.links.some((link) => link.lineId === line._id && link.status === "active" && link.kind === "appointment");
 
 /** Room stays and their links belong to the booking page (D17); no return opens here. */

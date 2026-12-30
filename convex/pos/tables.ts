@@ -643,11 +643,19 @@ export const posTables = {
 		vatProfile: v.optional(vatProfile),
 		bookingId: v.optional(v.id('bookings')),
 		appointmentId: v.optional(v.id('appointments')),
+		/**
+		 * An add-on of a visit, on an `appointment` row under the visit's own. Deliberately not `appointmentId`, which
+		 * means "charges the massage": money back for one never changes what the massage was paid.
+		 */
+		addOnAppointmentId: v.optional(v.id('appointments')),
+		serviceAddOnId: v.optional(v.id('serviceAddOns')),
 		name: v.string(),
 		/** Short second line, e.g. "60 min" or "12 Oct – 15 Oct". */
 		detail: v.optional(v.string()),
 		/** Optional internal desk note (e.g. stay add-on scheduling note); shown in checkout only, never printed on receipts. */
 		staffNote: v.optional(v.string()),
+		/** The flight a pick-up waits for (its day and time are `schedule`); in checkout and on the stay only, never printed. */
+		flight: v.optional(v.string()),
 		unitPrice: v.number(),
 
 		catalogUnitPrice: v.number(),
@@ -718,7 +726,8 @@ export const posTables = {
 		.index('by_orderId_and_kind', ['orderId', 'kind'])
 		.index('by_orderId_and_saleSnapshot_returnedAmount', ['orderId', 'saleSnapshot.returnedAmount'])
 		.index('by_bookingId', ['bookingId'])
-		.index('by_appointmentId', ['appointmentId']),
+		.index('by_appointmentId', ['appointmentId'])
+		.index('by_addOnAppointmentId', ['addOnAppointmentId']),
 
 
 	/** Append-only POS returns, in integer satang. Recording moves no money. */

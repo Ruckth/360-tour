@@ -6,7 +6,7 @@ import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import type { CustomerLens } from '../../shared/customerLens';
 import { stayStarted } from '../../shared/customerValue';
 import { roundMoney } from '../../shared/money';
-import { appointmentTotalPrice } from '../../shared/serviceAddOns';
+import { visitCost } from '../../shared/serviceAddOns';
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { receiptTitle, TRANSACTION_KINDS, type FeedEvent, type TimelineMoney } from './customerTimeline';
 import { billSettings, blockedBill, countedReads, countsTowardUnpaid, openBillDue, type BillSettings, type BillState } from './openBills';
@@ -278,7 +278,7 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 		},
 
 		async visit(visit) {
-			const skipped = unread(visit.currency, appointmentTotalPrice(visit));
+			const skipped = unread(visit.currency, visitCost(visit));
 			if (skipped) return skipped;
 			// As serviceVisits: direct payments only (a visit paid at Checkout has no payment rows; its receipt counts).
 			const [payments, { onBill, voided }] = await Promise.all([
@@ -287,7 +287,7 @@ export function transactionMoney(ctx: QueryCtx, keptId: Id<'customers'>, actor: 
 			]);
 			const recorded = payments.filter(payment => payment.status === 'recorded');
 			const paid = roundMoney(sum(recorded, payment => payment.amount - payment.refunded));
-			const amount = appointmentTotalPrice(visit);
+			const amount = visitCost(visit);
 			const ahead = visit.status === 'booked' || visit.status === 'arrived' || visit.status === 'in_service';
 			// On a bill, the rest of the money is the bill's: the row keeps only its own payments (a deposit), as a stay does.
 			const state: TransactionStatus = visit.status === 'cancelled' ? 'cancelled' : visit.status === 'no_show' ? 'noShow' : visit.coverage ? 'package'

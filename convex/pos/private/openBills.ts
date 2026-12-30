@@ -113,8 +113,9 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 
 /** A visit's row Checkout takes no money for any more: a no-show, cancelled, paid elsewhere or gone. */
 async function visitOver(line: Doc<'orderLines'>, reads: OrderReads) {
-	if (!line.appointmentId) return false;
-	const visit = await reads.appointment(line.appointmentId);
+	const id = line.appointmentId ?? line.addOnAppointmentId;
+	if (!id) return false;
+	const visit = await reads.appointment(id);
 	return !visit || visit.status === 'no_show' || visit.status === 'cancelled' || visit.paymentStatus !== 'unpaid';
 }
 
@@ -186,7 +187,7 @@ export async function notOwed(lines: readonly Doc<'orderLines'>[], reads: OrderR
 	const day = resortDayRange(resortMidnight(today));
 	let sum = 0;
 	for (const line of lines) {
-		const visit = line.appointmentId ? await reads.appointment(line.appointmentId) : null;
+		const visitId = line.appointmentId ?? line.addOnAppointmentId, visit = visitId ? await reads.appointment(visitId) : null;
 		if (visit?.status === 'booked' && visit.paymentStatus === 'unpaid' && !visitOwed(visit, day, visit.bookingId ? stayLeftAt(await reads.booking(visit.bookingId)) : undefined)) sum += lineBalance(line);
 	}
 	return sum;

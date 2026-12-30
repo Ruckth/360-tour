@@ -16,6 +16,7 @@ import { assertFresh, recordAppointmentChange, type AppointmentPatch } from './a
 import { currentServiceDepositOffer } from './serviceCatalog';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
 import { refuse } from '../../shared/refuse';
+import { appointmentAddOnsTotal, visitCost, visitReceived } from '../../shared/serviceAddOns';
 
 export { appointmentMoney };
 
@@ -66,6 +67,18 @@ export async function guestDepositDue(ctx: QueryCtx, a: Appointment, now: number
   return (frozen ? a.rangeOffer : await currentServiceDepositOffer(ctx, a))?.dueNow ?? 0;
 }
 
+/** The add-ons paid on a receipt, each on its own row: they are given back there. */
+async function billedAddOns(ctx: ReadCtx, a: Appointment) {
+  if (a.addOnsBilled === undefined) return [];
+  const lines = await ctx.db.query('orderLines').withIndex('by_addOnAppointmentId', q => q.eq('addOnAppointmentId', a._id)).take(LIMIT);
+  return (await Promise.all(lines.map(async line => {
+    const order = await ctx.db.get(line.orderId);
+    if (!order || (order.status !== 'paid' && order.status !== 'void') || order.voidUnreceived) return [];
+    const refunds = await ctx.db.query('orderRefunds').withIndex('by_lineId', q => q.eq('lineId', line._id)).take(LIMIT);
+    return [{ lineId: line._id, orderId: order._id, receiptNumber: order.receiptNumber, name: line.name, charged: line.saleSnapshot?.paidShare ?? lineNet(line), returned: refunds.reduce((sum, refund) => sum + refund.amount, 0) }];
+  }))).flat();
+}
+
 export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
   const { receipts, orders, ...data } = await rows(ctx, a);
   const paidBy = await Promise.all(receipts.map(async (order, index) => ({
@@ -86,6 +99,9 @@ export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
     orders: orders.map((order, index) => ({ ...order, ...paidBy[index] })),
     /** The package session that paid for it. */
     session: await visitSession(ctx, a),
+    /** All that was taken for the visit, its add-ons on a bill with it; `money` is what goes back from here. */
+    received: visitReceived(a),
+    addOns: await billedAddOns(ctx, a),
     money: { ...money, depositDue: payableDepositOffer?.dueNow ?? 0 },
     depositCheckoutActive,
     ...(payableDepositOffer ? { payableDepositOffer } : {}),
@@ -132,7 +148,9 @@ export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment,
   await assertNotOnOpenOrder(ctx, { appointmentId: a._id }, 'This appointment');
   // A paid POS source must never be relabelled as a manual entry after a mistaken status write.
   if ((await rows(ctx, a)).orders.length) refuse('refused', 'This appointment has receipt-owned money. Correct its receipt first.');
-  const amount = a.rangeOffer ? money.owed : a.price;
+  // Its add-ons with it, whatever the visit's status: a no-show can still pay.
+  const addOnsPaid = a.rangeOffer ? 0 : appointmentAddOnsTotal(a);
+  const amount = a.rangeOffer ? money.owed : visitCost(a);
   assertMoney(amount);
   const effectiveAt = effectiveTime(input.effectiveAt);
   const kind = a.rangeOffer ? 'balance' as const : 'full' as const;
@@ -146,8 +164,9 @@ export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment,
     a,
     {
       paymentStatus: 'paid',
-      receiptVatShare: includedServiceVat(a.price),
+      receiptVatShare: includedServiceVat(visitCost(a)),
       amountPaid: totalPaid,
+      ...(addOnsPaid ? { addOnsPaid } : {}),
       amountRefunded: money.refunded,
       paidAt: effectiveAt,
       paidBy: actor,

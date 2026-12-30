@@ -151,7 +151,7 @@ const sumOf = (rows: readonly { price: number }[]) => rows.reduce((sum, a) => su
 const spaDue = (s: Stay) => sumOf(spaRows(s));
 const toAdmin = (s: Stay): AdminBooking => ({
   _id: s._id, propertyId: s.propertyId, guestName: s.guestName, guestPhone: s.guestPhone, guestEmail: s.guestEmail,
-  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, villaDue: money(s).owed, spaDue: spaDue(s), spaApart: 0, heldUntil: s.heldUntil ?? null, payingUntil: s.heldUntil ?? null,
+  checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests, nights: nightsBetweenIso(s.checkIn, s.checkOut), total: s.total, owed: money(s).owed, villaDue: money(s).owed, spaDue: spaDue(s), extrasDue: 0, extrasApart: 0, spaApart: 0, heldUntil: s.heldUntil ?? null, payingUntil: s.heldUntil ?? null,
   promotion: undefined, currency: "THB", status: s.status, paymentStatus: paymentStatus(s), paymentMethod: undefined,
   amountPaid: paidOf(s), amountRefunded: 0, source: s.source, chatSessionId: undefined,
   confirmationCode: s.confirmationCode, createdAt: now - 30 * DAY_MS, revision: s.revision,
@@ -159,7 +159,7 @@ const toAdmin = (s: Stay): AdminBooking => ({
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
-  ...toAdmin(s), spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
+  ...toAdmin(s), extras: [], spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
   stillBooked: spaRows(s).filter((a) => a.status === "booked").map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, due: a.price, counted: true })),
   unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,

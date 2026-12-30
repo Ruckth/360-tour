@@ -62,8 +62,8 @@ function scheduleSummary(line: OrderLine, now: number) {
 }
 
 function lineSubtitle(line: OrderLine, now: number) {
-  const parts = [line.detail, line.staffNote];
-  if (line.kind === "service" || line.kind === "appointment") parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
+  const parts = [line.detail, ...(line.kind === "stay_addon" ? [line.schedule ? scheduleLabel(line.schedule, now) : null, line.flight] : []), line.staffNote];
+  if (line.kind === "service" || line.kind === "appointment" && !line.addOnAppointmentId) parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
   if ((MERGES_QTY[line.kind] || line.kind === "stay_addon") && line.qty > 1) parts.push(`${formatMoney(line.priceOverride?.price ?? line.unitPrice)} each`);
   if (line.vatProfile === "exempt") parts.push("VAT exempt");
   return parts.filter(Boolean).join(" · ");
@@ -128,7 +128,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
       open={open}
       onClick={onToggle}
       tone={issue ? "warning" : undefined}
-      leading={<CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />}
+      leading={line.addOnAppointmentId ? <Plus aria-hidden className="ms-6 size-4 text-muted-foreground" /> : <CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />}
       title={<span className="block text-[15px]">{line.name}{line.kind === "stay_addon" && line.qty > 1 ? ` ×${line.qty}` : ""}</span>}
       subtitle={<>
         {subtitle ? <span className="block text-pretty leading-4">{subtitle}</span> : null}
@@ -536,9 +536,10 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
         />
       ) : null}
 
-      <Button size="sm" variant="ghost" className="h-12 w-full justify-center rounded-none text-sm text-destructive" onClick={() => { void confirmDiscard().then((discard) => { if (discard) void run(() => actions.removeLine({ lineId })); }); }}>
+      {/* An add-on comes off with its appointment's row. */}
+      {line.addOnAppointmentId ? null : <Button size="sm" variant="ghost" className="h-12 w-full justify-center rounded-none text-sm text-destructive" onClick={() => { void confirmDiscard().then((discard) => { if (discard) void run(() => actions.removeLine({ lineId })); }); }}>
         <Trash2 aria-hidden className="size-3.5" /> Remove item
-      </Button>
+      </Button>}
     </div>
   );
 }

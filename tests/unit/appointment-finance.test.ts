@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.useRealTimers(); });
 it('shows accurate net/refunded balances, actual receipt path, legacy unknowns and refund provenance', async () => {
-  mocks.query.mockReturnValue({ revision: 4, money: { gross: 120000, refunded: 20000, net: 100000, owed: 0 }, unitemised: 1200, payments: [], orders: [{ orderId: 'order1', receiptNumber: 42, charged: 120000, refundable: 100000 }], refunds: [{ _id: 'refund1', amount: 20000, method: 'cash', reason: 'Courtesy', effectiveAt: now - 60000, recordedAt: now, recordedBy: 'desk@example.com' }] });
+  mocks.query.mockReturnValue({ revision: 4, money: { gross: 120000, refunded: 20000, net: 100000, owed: 0 }, received: { gross: 120000, refunded: 20000, net: 100000 }, addOns: [], unitemised: 1200, payments: [], orders: [{ orderId: 'order1', receiptNumber: 42, charged: 120000, refundable: 100000 }], refunds: [{ _id: 'refund1', amount: 20000, method: 'cash', reason: 'Courtesy', effectiveAt: now - 60000, recordedAt: now, recordedBy: 'desk@example.com' }] });
   await render(createElement(AppointmentFinancials, { appointment }));
   expect(document.body.textContent).toContain('Paid ฿1,000 · Refunded ฿200');
   expect(document.querySelector('a')?.getAttribute('href')).toContain('order1');
@@ -72,7 +72,7 @@ it.each([
   ['a receipt nothing is known of, or one paid online', { orderId: 'order2' }, 'cash'],
   ['a payment by transfer', { paymentId: 'payment1' }, 'transfer'],
 ])('starts the refund of %s on the way it was paid', async (_name, source, method) => {
-  const data = { money: { gross: 120000, refunded: 0, net: 120000, owed: 0 }, payments: [{ ...payment, method: 'transfer' }], refunds: [], orders: [{ orderId: 'order1', method: 'card' }, { orderId: 'order2', method: null }] };
+  const data = { money: { gross: 120000, refunded: 0, net: 120000, owed: 0 }, received: { gross: 120000, refunded: 0, net: 120000 }, addOns: [], payments: [{ ...payment, method: 'transfer' }], refunds: [], orders: [{ orderId: 'order1', method: 'card' }, { orderId: 'order2', method: null }] };
   await render(createElement(AppointmentMoneyDialog, { appointment, revision: 4, data, dialog: { kind: 'refund', ...source, max: 100000 }, onClose: vi.fn() } as never));
   await type('af-reason', 'Courtesy'); await click(startsWith('Record refund'));
   expect(mocks.refund.mock.calls[0]?.[0]).toMatchObject({ ...source, method });
@@ -102,7 +102,7 @@ it('requires a reason for mistaken entry cancellation and preserves the same cor
 });
 
 it('mounts a recorded payment cancellation, requires review/reason and freezes pending/lost-response retries', async () => {
-  const data = { revision: 4, money: { gross: 120000, refunded: 0, net: 120000, owed: 0 }, payments: [payment], orders: [], refunds: [] };
+  const data = { revision: 4, money: { gross: 120000, refunded: 0, net: 120000, owed: 0 }, received: { gross: 120000, refunded: 0, net: 120000 }, addOns: [], payments: [payment], orders: [], refunds: [] };
   mocks.query.mockReturnValue(data);
   let reject!: (error: Error) => void;
   mocks.correct.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; })).mockResolvedValueOnce(null);
@@ -125,7 +125,7 @@ it('mounts a recorded payment cancellation, requires review/reason and freezes p
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('Response lost');
   expect(document.getElementById('af-reason')?.closest('fieldset')?.disabled).toBe(true);
   // Refreshed query data must not replace the original review or submitted attempt on retry.
-  mocks.query.mockReturnValue({ ...data, revision: 5, legacyManualPayment: null, money: { gross: 0, refunded: 0, net: 0, owed: 1200 }, unitemised: 0 });
+  mocks.query.mockReturnValue({ ...data, revision: 5, legacyManualPayment: null, money: { gross: 0, refunded: 0, net: 0, owed: 1200 }, received: { gross: 0, refunded: 0, net: 0 }, addOns: [], unitemised: 0 });
   await render(createElement(AppointmentFinancials, { appointment: { ...appointment, paymentStatus: 'unpaid', revision: 5 } }));
   await click(button('Void entry'));
   expect(mocks.correct).toHaveBeenCalledTimes(2);
@@ -133,7 +133,7 @@ it('mounts a recorded payment cancellation, requires review/reason and freezes p
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 it.each(['unknown', 'refunded', 'receipt', 'provider'])('does not expose manual Entered by mistake for %s money', async kind => {
-  mocks.query.mockReturnValue({ revision: 4, legacyManualPayment: null, money: { gross: 1200, refunded: kind === 'refunded' ? 100 : 0, net: 1100, owed: 0 }, unitemised: kind === 'provider' ? 0 : 1200, payments: kind === 'provider' ? [{ ...payment, method: 'provider' }] : [], orders: kind === 'receipt' ? [{ orderId: 'order1', charged: 1200, refundable: 1200 }] : [], refunds: [] });
+  mocks.query.mockReturnValue({ revision: 4, legacyManualPayment: null, money: { gross: 1200, refunded: kind === 'refunded' ? 100 : 0, net: 1100, owed: 0 }, received: { gross: 1200, refunded: kind === 'refunded' ? 100 : 0, net: 1100 }, addOns: [], unitemised: kind === 'provider' ? 0 : 1200, payments: kind === 'provider' ? [{ ...payment, method: 'provider' }] : [], orders: kind === 'receipt' ? [{ orderId: 'order1', charged: 1200, refundable: 1200 }] : [], refunds: [] });
   await render(createElement(AppointmentFinancials, { appointment }));
   expect(button('Entered by mistake…')).toBeUndefined();
 });

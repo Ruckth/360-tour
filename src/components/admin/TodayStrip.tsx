@@ -18,6 +18,7 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { useStayCheckout } from "./stay-spa";
 import { BookedOnBill } from "./BookedOnBill";
+import { ArrivalExtras } from "./StayExtras";
 import { lazySheet } from "./lazy-sheet";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
@@ -132,6 +133,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
               title={<span className={cn("block", visitOn ? "wrap-anywhere" : "truncate")}>{booking.guestName}</span>}
               subtitle={<span className={cn("block", !visitOn && "truncate")}>
                 {villaName(booking.propertyId)} · {stayBalance(booking) > 0 ? <span className="font-medium text-foreground tabular-nums">{formatMoney(stayBalance(booking), booking.currency)} due</span> : paymentText(booking)} · {rowState(booking, open, today)}
+                {open === "arriving" ? <ArrivalExtras extras={booking.extras} /> : null}
               </span>}
               trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: booking.checkOut < today ? booking.checkOut : today }) }} off={null}>
                 {(href, customerId) => <span className="flex items-center gap-2">

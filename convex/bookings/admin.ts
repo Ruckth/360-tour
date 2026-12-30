@@ -5,7 +5,7 @@ import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
-import { activeOrderFor, onlyToday, seesContacts, reachesContact, reachReader, staysWithoutErasing, withoutErasing } from '../pos/model';
+import { activeOrderFor, onlyToday, seesContacts, reachesContact, reachReader, stayBills, stayExtraRows, staysWithoutErasing, withoutErasing } from '../pos/model';
 import { orderTitle } from '../shared/orderMath';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
@@ -34,6 +34,7 @@ import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
 import { fill, formatMoney, stayDate } from './private/guestEmailLayout';
 import { withoutContactFields } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
+import { visitCost } from '../shared/serviceAddOns';
 
 function calendarProperty(property: Doc<'properties'>) {
 	const [imageUrl] = realPictures(property.images);
@@ -183,11 +184,16 @@ export const listForAdmin = adminQuery({
 
 		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
 		const withMoney = (list: Doc<'bookings'>[]) => Promise.all(list.map(async booking => {
-			// Its visits, and the bill its villa is on.
-			const due = budget.range() && budget.range() ? await stayDue(ctx, booking, { on: member }) : null;
+			// Its visits, the bill its villa is on, and the bills with extras for it.
+			const room = [1, 2, 3, 4].every(() => budget.range());
+			// Somebody still to arrive: what was sold for them already, their pick-up too, paid or not.
+			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to) && room;
+			const bills = arriving ? await stayBills(ctx, booking._id, { paid: true }) : undefined;
+			const contact = await reach.guestContact(booking);
+			const due = room ? await stayDue(ctx, booking, { on: member, bills }) : null;
 			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
 			if (!due?.complete) complete = false;
-			return { ...toAdminBooking(booking, await reach.guestContact(booking)), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0 };
+			return { ...toAdminBooking(booking, contact), ...(bills ? { extras: await stayExtraRows(ctx, booking, bills, Boolean(contact)) } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
 		}));
 		// Today's guests first: whatever is read after them can never leave one of them looking as if nothing is owed.
 		const rows = await withMoney(bookings);
@@ -214,7 +220,7 @@ export const listForAdmin = adminQuery({
 			owing.sort((a, b) => b.checkOut.localeCompare(a.checkOut));
 			if (owing.length > MAX_UNRECORDED_OWING) complete = false;
 			// One whose money can't be worked out is left out, never listed as owing nothing.
-			rows.push(...(await withMoney(owing.slice(0, MAX_UNRECORDED_OWING))).filter(row => row.villaDue + row.spaDue > 0));
+			rows.push(...(await withMoney(owing.slice(0, MAX_UNRECORDED_OWING))).filter(row => row.villaDue + row.spaDue + row.extrasDue > 0));
 		}
 		return {
 			properties,
@@ -243,7 +249,8 @@ export const getForAdmin = adminQuery({
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
 		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
-		const due = await stayDue(ctx, booking, { ahead: true });
+		const bills = await stayBills(ctx, booking._id, { paid: true });
+		const due = await stayDue(ctx, booking, { ahead: true, bills });
 		const named = async (visit: Doc<'appointments'>) => ({ _id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start });
 		const [unmarked, stillBooked] = await Promise.all([
 			Promise.all(due.unmarked.map(async visit => ({ ...await named(visit), revision: visit.revision ?? 0 }))),
@@ -253,6 +260,10 @@ export const getForAdmin = adminQuery({
 			...toAdminBooking(booking, contact),
 			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). spaComplete is false when it has more visits than one read takes. */
 			villaDue: due.villa, spaDue: due.spa, spaComplete: due.complete,
+			/** Breakfast and other extras sold for the stay, not paid yet; `extrasApart` of it is on a bill of its own. */
+			extrasDue: due.extras, extrasApart: due.extrasApart,
+			/** Each of them, unpaid first, and the stay add-ons already paid. */
+			extras: await stayExtraRows(ctx, booking, bills, Boolean(contact)),
 			/** Of spaDue: taken on the appointment itself, and still booked for today, which check-out asks about instead. */
 			spaApart: due.apart, spaBooked: due.booked,
 			/** Unpaid visits up to today still booked: check-out asks whether they were done or a no-show. */
@@ -641,7 +652,7 @@ export const stayAppointments = adminQuery({
 			const order = await activeOrderFor(ctx, { appointmentId: appointment._id });
 			const serviceName = appointment.serviceNameSnapshot ?? (await ctx.db.get(appointment.serviceId))?.name ?? 'Spa';
 			return {
-				_id: appointment._id, serviceName, start: appointment.start, price: appointment.price,
+				_id: appointment._id, serviceName, start: appointment.start, price: visitCost(appointment),
 				currency: appointment.currency, status: appointment.status, paymentStatus: appointment.paymentStatus,
 				therapist: appointment.staffNameSnapshot ?? (await ctx.db.get(appointment.staffId))?.name ?? '', revision: appointmentRevision(appointment),
 				/** Why it stays when the stay is cancelled; null: it can go with it. */
