@@ -8,6 +8,7 @@ import { recordStayStatusChange } from '../private/stayStatus';
 import { refuse } from '../../shared/refuse';
 
 export const updateBooking = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		action: v.union(v.literal('confirm'), v.literal('cancel'), v.literal('markPaid')),
@@ -45,6 +46,7 @@ export const updateBooking = adminMutation({
 
 /** Desk observations are recorded separately from availability, billing and guest access. */
 export const recordStayStatus = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),

@@ -34,7 +34,7 @@ test.describe("checkout order number lookup", () => {
     const lookup = dialog.getByRole("textbox", { name: "Order or receipt number" });
     await lookup.fill("1043");
     await lookup.press("Enter");
-    await expect(dialog.getByText("Not available. Check the number or pick an open order above.")).toBeVisible();
+    await expect(dialog.getByText("No open order or receipt from today has that number. For an earlier day’s receipt, ask a manager to open it.")).toBeVisible();
     await expect(dialog.getByRole("radio", { name: "Paid" })).toHaveCount(0);
   });
 });
@@ -124,7 +124,7 @@ test.describe("cashier checkout", () => {
     await expect(dialog.getByRole("list", { name: "Open orders" }).getByRole("button")).toHaveCount(2);
     await dialog.getByRole("textbox", { name: "Order or receipt number" }).fill("999");
     await dialog.getByRole("button", { name: "Go", exact: true }).click();
-    await expect(dialog.getByText("Not available. Check the number or pick an open order above.")).toBeVisible();
+    await expect(dialog.getByText("No open order or receipt from today has that number. For an earlier day’s receipt, ask a manager to open it.")).toBeVisible();
     await dialog.getByRole("textbox", { name: "Order or receipt number" }).fill("1042");
     await dialog.getByRole("button", { name: "Go", exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -315,7 +315,7 @@ test.describe("Settings › Team", () => {
     await expect(page.getByRole("button", { name: /^Save / })).toHaveCount(0);
     await expect(page.getByLabel(/^Business name/)).toBeDisabled();
     const banner = page.getByTestId("read-only-banner");
-    await expect(banner).toHaveText("Read only. Only owners can change settings.");
+    await expect(banner).toHaveText("View only. To change a setting, ask the owner.");
     // The banner is the first thing on the page.
     const top = await banner.boundingBox();
     const tabsTop = await tabs.boundingBox();

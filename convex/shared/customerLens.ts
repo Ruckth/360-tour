@@ -13,6 +13,8 @@ export type CustomerViewer = {
   capabilities: Pick<ReturnType<typeof staffCapabilities>, 'checkout' | 'customers' | 'approve' | 'chats'>;
   /** Service finance access (marketing `serviceFinance`): owners and Finance grants. */
   finance: boolean;
+  /** False for someone who works only at another branch: customers belong to the resort, so no phone or email. */
+  atResort?: boolean;
   /** Only for someone with their own list: the switches that are on for them, and whether the visit page is on. */
   own?: { permissions: readonly CustomerPermission[]; visitOn: boolean };
 };
@@ -50,7 +52,7 @@ export type CustomerLens = Infer<typeof customerLensValidator>;
  * of the Customers pages: tags to see and to add or remove from the shared list (never to create or
  * shape it), and the quick view's own sections. Those are separate flags, so `stays`, `due` and
  * `contact` (and every reader that asks them) stay exactly as they were for branch staff:
- * - quickContact: full phone and email, as Checkout search (browseCustomers) gives every role but cashiers;
+ * - quickContact: full phone and email, as Checkout search (browseCustomers) gives every role but cashiers, at the resort;
  * - quickStays: current and upcoming stays and visits, no money (Add booking already lists them);
  * - quickDue: open bills at the viewer's branches with what is due, priced live;
  * - quickBalances: credit usable at the viewer's branches and package sessions left.
@@ -101,7 +103,7 @@ function deskLens(viewer: CustomerViewer): CustomerLens {
     tagsEdit: wide || desk,
     tagsManage: manages,
     quickView: desk,
-    quickContact: desk && viewer.role !== 'cashier',
+    quickContact: desk && viewer.role !== 'cashier' && viewer.atResort !== false,
     quickStays: desk,
     quickDue: desk,
     quickBalances: desk,

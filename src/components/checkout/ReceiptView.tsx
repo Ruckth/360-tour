@@ -54,6 +54,15 @@ type Paper = "58" | "80";
 export const RECEIPT_PAPER_KEY = "pos-receipt-paper";
 type Task = "correct" | "void";
 
+/** A cashier can't open an earlier day's receipt: they send its link to someone who can. */
+function CopyForManager() {
+  const [said, setSaid] = useState("");
+  return <>
+    <Button variant="outline" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setSaid("Copied. Send it to a manager."), () => setSaid("Couldn’t copy. Read the number to a manager."))}>Copy link for a manager</Button>
+    <p role="status" className="text-sm text-muted-foreground empty:hidden">{said}</p>
+  </>;
+}
+
 const PX_PER_MM = 96 / 25.4;
 /** Extra paper after the receipt, so rounding never spills it onto a second page. */
 const PAGE_SLACK_MM = 2;
@@ -205,7 +214,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
       );
     }
     return <div className="grid justify-items-center gap-3 p-10 text-center">
-      <p className="text-sm text-muted-foreground">{cashier ? "Not available." : "Receipt not found."}</p>
+      <p className="max-w-sm text-sm text-pretty text-muted-foreground">{cashier ? "This receipt isn’t from today, or it was removed. A manager can open earlier receipts." : "Receipt not found."}</p>
+      {cashier ? <CopyForManager /> : null}
       <Button variant="outline" onClick={onNewSale}>Back to checkout</Button>
       {access.capabilities.checkout ? <p className="text-sm text-muted-foreground">In checkout, open Orders to search by order or receipt number.</p> : null}
     </div>;
@@ -236,7 +246,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const commissionLines = new Map(commission?.lines.map((row) => [row.lineId as string, row]));
   const waiting = approvals?.some((r) => r.status === "pending") ?? false;
   // A cashier who must ask can't send a second request while one waits.
-  const refundLocked = cashier && access.cashierRules.refund === "manager" && waiting;
+  const refundLocked = !access.capabilities.approve && access.cashierRules.refund === "manager" && waiting;
   const refundsRecorded = hasLineRefunds(view);
   const sessionUsed = lines.some(sessionPaid);
   const shownTask = paid ? task : null;
@@ -385,7 +395,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           )}
         </div>
       </header>
-      {paid && !shownTask && stays.length ? (
+      {paid && !shownTask && stays.length && access.capabilities.bookings ? (
         <div className="grid gap-2 lg:col-span-2 print:hidden">
           <InlineErrorBoundary resetKey={orderId} message="Couldn’t load the stay on this bill.">
             <Suspense fallback={null}>{stays.map((id) => <ReceiptCheckOut key={id} bookingId={id} />)}</Suspense>

@@ -4,14 +4,14 @@ import { authenticatedMutation, internalQuery, publicQuery, staffMutation, staff
 import { listAssignedBranches, listBranchesForAccess } from '../branches/model';
 import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
 import { cashierRules } from '../settings/model';
-import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry } from './private/staffAccess';
-import { customerPermissionsFor } from '../shared/customerPermissions';
+import { boundStaffGrant, findStaffGrantByEmail, grantCapabilities, resolveStaffAccess, staffAccess, staffInvitationExpiry } from './private/staffAccess';
+import { customerPermissionsFor, deskSwitches, readAccess, type CustomerPermission, type DeskSwitches } from '../shared/customerPermissions';
 import { cashierRulesOf } from './private/customerAccess';
-import { linkOnClaim, requireResendable } from './private/visitTeam';
+import { linkOnClaim, performsServices, requireResendable } from './private/visitTeam';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 import { refuse } from '../shared/refuse';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from './private/marketingAccess';
-import { branchesWithStockRole } from './private/stockGrants';
+import { readStockRolesByPerson, stockRolesAt } from './private/stockGrants';
 import { appendRecordHistory } from '../audit/model';
 import { flags } from '../lib/env';
 import { saveStaffGrant } from './private/saveStaffGrant';
@@ -23,27 +23,29 @@ export const myAccess = publicQuery({
   reason: "Sign-in bootstrap returns caller capabilities or anonymous access.", args: {},
   handler: async (ctx): Promise<Infer<typeof staffAccessMyAccessResult>> => {
   const identity = await ctx.auth.getUserIdentity();
-  const [{ access, branches: assigned, grantId, displayName }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
+  const [{ access, branches: assigned, grantId, displayName, limits }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
   const { email, role, pendingInvitation, companyScope } = access;
-  const [currentBranches, marketing] = await Promise.all([
+  const [currentBranches, marketing, therapist] = await Promise.all([
     companyScope ? listBranchesForAccess(ctx, access) : assigned,
-    marketingAccessForIdentity(ctx, identity, role && { role, customerAccess: access.customerAccess }),
+    marketingAccessForIdentity(ctx, identity, limits ?? null),
+    role !== null && access.tokenIdentifier !== null && performsServices(ctx, access.tokenIdentifier),
   ]);
   // Told at sign-in, so a page can hold room for a stock read before it answers; every read still checks the role.
   // Stock is desk work: someone without the till has none of it, whatever roles they hold.
-  const stockBranchIds = grantId && access.capabilities.checkout ? await branchesWithStockRole(ctx, grantId, companyScope ? currentBranches.map(branch => branch._id) : access.branchIds) : [];
-  const stock = role === 'cashier' && stockBranchIds.length > 0;
+  const { branchIds: stockBranchIds, costs: stockCosts } = grantId && access.capabilities.checkout ? await stockRolesAt(ctx, grantId, companyScope ? currentBranches.map(branch => branch._id) : access.branchIds) : { branchIds: [], costs: false };
+  const stock = stockBranchIds.length > 0;
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
   const name = staffDisplayName(identity?.name);
   const customerPermissions = role && flags.customerVisit() ? customerPermissionsFor(role, access.customerAccess) : null;
   return {
     email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}),
     ...(stockBranchIds.length ? { stockBranchIds } : {}),
-    capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true },
+    capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(marketing.capabilities.spend ? { marketingSpend: true } : {}), ...(stock ? { stock } : {}), ...(stockCosts ? { stockCosts } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true },
     ...(customerPermissions ? { customerSwitches: { visit: true as const, health: flags.healthRecords(), tax: flags.taxDocuments() }, customerPermissions } : {}),
     ...(customerPermissions?.length && role !== 'owner' ? { customerPages: true as const } : {}),
     ...(customerPermissions?.includes('setup') ? { customerSetup: true as const } : {}),
-    ...(access.customerAccess ? { ownList: true as const } : {}),
+    ...(access.customerAccess ? { ownList: true as const } : {}), ...(access.noTill ? { noTill: true as const } : {}), ...(therapist ? { therapist: true as const } : {}),
+    ...(role === null && (access.invitationExpired || marketing.invitationExpired) ? { invitationExpired: true as const } : {}),
     ...(role && flags.howToGuides() ? { howTo: true as const } : {}),
     cashierRules: cashierRulesOf(rules, access), marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role,
   };
@@ -115,6 +117,7 @@ export const listPeople = staffQuery({
   capability: 'manageTeam', args: {}, returns: staffAccessListPeopleResult, handler: async ctx => {
   const staff = await ctx.db.query('staffGrants').take(501);
   const marketing = await ctx.db.query('marketingGrants').take(501);
+  const stockRoles = await readStockRolesByPerson(ctx);
   if (staff.length > 500 || marketing.length > 500) throw new ConvexError('Team is too large for this view. Contact support.');
   const staffByEmail = new Map(staff.map(grant => [grant.email, grant]));
   const marketingByEmail = new Map(marketing.map(grant => [grant.email, grant]));
@@ -123,13 +126,19 @@ export const listPeople = staffQuery({
   const status = (row: { tokenIdentifier?: string; updatedAt: number }, expiresAt: number | null) => ({
     claimed: Boolean(row.tokenIdentifier), expiresAt, expired: expiresAt !== null && expiresAt <= now, updatedAt: row.updatedAt,
   });
+  const own = (grant: typeof staff[number] | undefined): { desk?: DeskSwitches; customerAccess?: CustomerPermission[] } => {
+    if (!grant || grant.role === 'owner') return {};
+    const { list, desk } = readAccess(grant.role, grant.customerAccess);
+    // As it counts now: while the visit page is off, a list alone closes no till.
+    return { desk: { ...desk, noTill: !grantCapabilities(grant).checkout }, ...(list ? { customerAccess: list } : {}) };
+  };
   return [...emails].sort().map(email => {
     const grant = staffByEmail.get(email);
     const storedMarketing = marketingByEmail.get(email) ?? null;
     const separateMarketingAccount = grant?.role === 'owner' && isSeparateMarketingAccount(grant, storedMarketing);
     const marketingGrant = grant?.role === 'owner' && !separateMarketingAccount ? null : storedMarketing;
     return {
-      ...(grant && grant.role !== 'owner' && grant.customerAccess ? { customerAccess: grant.customerAccess } : {}),
+      ...own(grant), ...(grant && stockRoles.has(grant._id) && grantCapabilities(grant).checkout ? { stockRoles: stockRoles.get(grant._id) } : {}),
       email, role: grant?.role ?? null, branchIds: grant?.branchIds ?? [], registrationPropertyIds: grant?.registrationPropertyIds, separateMarketingAccount,
       staffGrant: grant ? { id: grant._id, revision: grant.revision ?? 0, role: grant.role, ...status(grant, staffInvitationExpiry(grant)) } : null,
       marketingGrant: marketingGrant ? {
@@ -141,15 +150,15 @@ export const listPeople = staffQuery({
 
 /**
  * Invite, change a claimed role, or revoke. Updating an unclaimed invite never renews its deadline.
- * A person's own list stays as it is. Giving Checkout to someone who is, or last was, Visit team needs
- * `confirmTill`: without it the call is refused (`TILL_CHOICE`) and Team asks the owner.
+ * A person's own list stays as it is; `desk` sets No till, Bookings and check-in, and Approve refunds and
+ * discounts. Giving Checkout to someone who has, or last had, none needs `confirmTill`: without it the call is refused (`TILL_CHOICE`) and Team asks the owner.
  */
 export const setGrant = staffMutation({
   capability: 'manageTeam', args: {
     email: v.string(), role: v.union(staffRole, v.null()), branchIds: v.array(v.id('branches')),
     registrationPropertyIds: v.optional(v.array(v.id('properties'))),
     expectedGrant: v.union(v.null(), v.object({ id: v.id('staffGrants'), revision: v.number() })),
-    confirmTill: v.optional(v.boolean()),
+    desk: v.optional(deskSwitches), confirmTill: v.optional(v.boolean()),
   },
   returns: v.union(v.id('staffGrants'), v.null()), handler: (ctx, args) => saveStaffGrant(ctx, ctx.staff.email, args),
 });

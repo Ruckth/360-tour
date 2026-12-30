@@ -106,14 +106,14 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
 }) {
   const actions = useCheckoutActions();
   const send = useSendApproval();
-  const cashier = useStaffAccess().role === "cashier";
+  const asks = !useStaffAccess().capabilities.approve;
   // A cashier updating a repriced booking row may need a manager (customPrice).
   const [ask, setAsk] = useState<Ask | null>(null);
   const updateSource = () => run(async () => {
     try {
       return await actions.updateSourceLine({ lineId: line._id });
     } catch (err) {
-      if (!cashier || !needsApproval(err)) throw err;
+      if (!asks || !needsApproval(err)) throw err;
       setAsk({ what: "price update", payload: { kind: "customPrice", action: "updateSourceLine", lineId: line._id } });
       return null;
     }
@@ -399,7 +399,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
 function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; commission?: BillCommissionLine; run: Run; waiting: boolean; onSent: () => void }) {
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const cashier = access.role === "cashier";
+  const asks = !access.capabilities.approve;
   const send = useSendApproval();
   const [ask, setAsk] = useState<Ask | null>(null);
   const draftKey = `${line.orderId}:${line._id}:price`;
@@ -419,14 +419,14 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
   const service = catalog?.services.find((s) => s._id === line.serviceId);
   const eligible = catalog?.staff.filter((person) => service?.staffIds.includes(person._id)) ?? [];
 
-  const priceNeedsManager = cashier && access.cashierRules.customPrice === "manager";
+  const priceNeedsManager = asks && access.cashierRules.customPrice === "manager";
 
   /** Runs a write; a cashier refused with NEEDS_APPROVAL gets the request form instead of an error. */
   const orAsk = (write: () => Promise<unknown>, request: Ask) => run(async () => {
     try {
       return await write();
     } catch (err) {
-      if (!cashier || !needsApproval(err)) throw err;
+      if (!asks || !needsApproval(err)) throw err;
       setAsk(request);
       return null;
     }
@@ -552,7 +552,7 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
 function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: Run; waiting: boolean; onSent: () => void }) {
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const cashier = access.role === "cashier";
+  const asks = !access.capabilities.approve;
   const send = useSendApproval();
   const id = useId();
   const draftKey = `${line.orderId}:${line._id}:discount`;
@@ -588,7 +588,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
     }
   }, [observedText, currentText, text, syncedText, applied, setObservedText, setSyncedText, setText]);
   // A cashier's limit, worked out as the server will (owners and managers have none).
-  const over = cashier && typed && !applied ? discountOverLimit(line, typed, access.cashierRules) : null;
+  const over = asks && typed && !applied ? discountOverLimit(line, typed, access.cashierRules) : null;
   const asking = Boolean(parsed?.ok && !applied && (over || serverAsk));
   useCheckoutDraft(!saving && ((text !== syncedText && !applied) || Boolean(reason.trim())), () => {
     setText(currentText);
@@ -620,7 +620,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
         try {
           return await actions.updateLine({ lineId, discount: typed });
         } catch (err) {
-          if (!cashier || !needsApproval(err)) throw err;
+          if (!asks || !needsApproval(err)) throw err;
           refused = true;
           setServerAsk(true);
           if (!document.getElementById(`checkout-discount-${lineId}`)) setDiscountNotice(previous => ({
@@ -668,7 +668,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
       <div className="grid gap-0.5 py-2 text-xs font-medium text-muted-foreground">
         <Label htmlFor={`${id}-discount`} className="text-sm font-normal text-foreground">Discount</Label>
         {/* A cashier's limit in plain sight, so learning it costs no tap. */}
-        {cashier ? (
+        {asks ? (
           <span id={`${id}-limit`} data-testid="discount-limit" className="text-[13px] font-normal">
             Up to {formatPercent(access.cashierRules.discountLimitPercent)}% without approval
           </span>
@@ -683,7 +683,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
           autoComplete="off"
           enterKeyHint="done"
           placeholder="0%"
-          aria-describedby={cashier ? `${id}-limit ${id}-echo` : `${id}-echo`}
+          aria-describedby={asks ? `${id}-limit ${id}-echo` : `${id}-echo`}
           aria-invalid={parsed && !parsed.ok ? true : undefined}
           readOnly={sending || saving}
           aria-busy={sending || saving}

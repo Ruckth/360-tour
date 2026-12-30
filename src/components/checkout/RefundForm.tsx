@@ -47,9 +47,9 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const id = useId();
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const cashier = access.role === "cashier";
+  const asks = !access.capabilities.approve;
   const [refused, setRefused] = useState(false);
-  const ask = cashier && (refused || access.cashierRules.refund === "manager");
+  const ask = asks && (refused || access.cashierRules.refund === "manager");
   const [key] = useState(newAttemptKey);
   // The server's latest remaining amount, when it refused more than that.
   const [serverCap, setServerCap] = useState<number | null>(null);
@@ -131,7 +131,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
       const refused = answeredRefusal(err);
       if (refused) attempt.current = null;
       setUncertain(!refused);
-      if (cashier && !submitted.ask && needsApproval(err)) {
+      if (asks && !submitted.ask && needsApproval(err)) {
         // Nothing was written; the same form becomes a request.
         setRefused(true);
         setError("This needs a manager. Send it as a request.");

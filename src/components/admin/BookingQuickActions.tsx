@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { StatusBadge } from "./StatusBadge";
 import { DisabledReason } from "./DisabledReason";
+import { useStaffAccess } from "./staff-access";
 import { formatMoney } from "@/shared/format";
 import { useStayCheckout } from "./stay-spa";
 import { HeldForGuest } from "./HeldForGuest";
@@ -73,7 +74,7 @@ export function BookingQuickActions({
   const owed = detail && editable && detail.paymentStatus !== "failed" ? detail.money.owed : 0;
   const canPay = owed > 0;
   const due = detail ? checkoutDue(detail) : 0;
-  const canBookSpa = canBookStaySpa(booking);
+  const canBookSpa = useStaffAccess().capabilities.operations && canBookStaySpa(booking);
 
   async function run(work: () => Promise<unknown>, done: string) {
     onClose();

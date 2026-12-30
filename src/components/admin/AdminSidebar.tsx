@@ -9,6 +9,7 @@ import { ApprovalsNavButton } from "@/components/admin/AdminApprovals";
 import { ADMIN_MENU, OPEN_ADMIN_SEARCH, RailTiles } from "@/components/admin/AdminNav";
 import { RailBranchButton, SidebarBranchSwitcher } from "@/components/admin/branch/BranchSwitcher";
 import { activeAdminSubLink, adminNavItem, searchAdminNav } from "@/components/admin/admin-routes";
+import { MY_SERVICES } from "@/components/admin/admin-access";
 import { useAdminNav, useStaffAccess } from "@/components/admin/staff-access";
 import { useWaitingChatsBadge } from "@/components/admin/waiting-chats";
 import { AdminRecordSearch, AdminSearchShortcuts } from "@/components/admin/AdminRecordSearch";
@@ -75,7 +76,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   const phone = useIsMobile();
   const profile = useQuery(api.settings.settings.publicProfile, {});
   const myPay = useMyPayAvailable();
-  const { howTo } = useStaffAccess();
+  const { howTo, therapist: myServices } = useStaffAccess();
   const [query, setQuery] = useState("");
   // Under the empty box, from the moment it is used until something else on the page is.
   const [inSearch, setInSearch] = useState(false);
@@ -323,14 +324,16 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="My services" className={cn(isMobile && "h-11")}>
-              <Link href="/service-fulfillment" onClick={close}>
-                <CalendarCheck aria-hidden />
-                <span>My services</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          {myServices ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip="My services" className={cn(isMobile && "h-11")}>
+                <Link href={MY_SERVICES} onClick={close}>
+                  <CalendarCheck aria-hidden />
+                  <span>My services</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
           {myPay ? (
             <SidebarMenuItem>
               <SidebarMenuButton asChild tooltip="My pay" className={cn(isMobile && "h-11")}>

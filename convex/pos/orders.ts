@@ -476,7 +476,7 @@ export const findOrderByNumber = staffQuery({
  * order, if any), recent orders and what is owed on the source itself.
  */
 export const ordersForBooking = staffQuery({
-	capability: 'operations',
+	capability: ['operations', 'bookings'],
 	args: sourceArgs,
 	handler: async (ctx, args) => {
 		const source = oneSource(args);

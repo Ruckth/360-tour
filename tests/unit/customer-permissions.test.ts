@@ -5,7 +5,7 @@ import { makeFunctionReference } from 'convex/server';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { Id } from '../../convex/_generated/dataModel';
 import schema from '../../convex/schema';
-import { CUSTOMER_PERMISSIONS, type CustomerPermission } from '../../convex/shared/customerPermissions';
+import { CUSTOMER_PERMISSIONS, type CustomerPermission, type StoredAccess } from '../../convex/shared/customerPermissions';
 import { onClock, type StockClock } from '../support/stock-clock';
 import { seedVisit } from '../support/visit-seed';
 import './convex-components';
@@ -115,7 +115,7 @@ type Client = { ask: (endpoint: Endpoint, more?: Ids) => Promise<string> };
 let endpoints: Endpoint[] = [];
 let customers: Record<string, Id<'customers'>> = {};
 let gone: Id<'customers'>;
-let person: (name: string, access?: CustomerPermission[], role?: 'cashier' | 'manager') => Promise<Client>;
+let person: (name: string, access?: StoredAccess[number][], role?: 'cashier' | 'manager') => Promise<Client>;
 let stranger: Client, anonymous: Client;
 
 beforeAll(() => onClock(clock, async () => {
@@ -211,9 +211,10 @@ test('without a list, the page being on or off changes no answer outside the pag
   }
 });
 
-test('off, on and off again: a list keeps closing what it closed, and opens nothing while the page is off', async () => {
+test('off, on and off again: a list opens nothing while the page is off, and only "No till" closes the till then', async () => {
   const today = new Set(await opened(await person('today-till'), queries()));
-  for (const [name, access] of [['desk', without('openAll')], ['team', without('money', 'refund')], ['nothing', []]] as const) {
+  const own = OWN_ACCOUNT.filter(name => name !== 'auth/staffAccess:claimInvite' && name !== 'settings/howTo:used');
+  for (const [name, access] of [['desk', without('openAll')], ['team', without('money', 'refund')], ['nothing', []], ['team-no-till', [...without('money', 'refund'), 'noTill']], ['no-till', ['noTill']]] as const) {
     const client = await person(`switch-${name}`, [...access]);
     const on = await opened(client, queries());
     pageIs(false);
@@ -221,8 +222,8 @@ test('off, on and off again: a list keeps closing what it closed, and opens noth
     pageIs(true);
     expect(await opened(client, queries()), name).toEqual(on);
     expect(off.filter(open => !today.has(open)), name).toEqual([]);
-    expect(off.filter(open => !on.includes(open)), name).toEqual([]);
-    if (name !== 'desk') expect(off, name).toEqual(OWN_ACCOUNT.filter(own => own !== 'auth/staffAccess:claimInvite' && own !== 'settings/howTo:used'));
+    if (name.endsWith('no-till')) expect(off, name).toEqual(own);
+    else expect(off, name).toEqual(expect.arrayContaining(['pos/orders:listOpenOrders', 'pos/orders:getOrder']));
   }
 });
 

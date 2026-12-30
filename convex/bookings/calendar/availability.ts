@@ -89,6 +89,7 @@ export const getBlockedDates = publicQuery({
 });
 
 export const getAdminBlockedDates = adminQuery({
+	right: 'bookings',
 	args: {
 		propertyId: v.id('properties'),
 		startDate: v.string(),

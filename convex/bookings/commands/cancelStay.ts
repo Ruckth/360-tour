@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { assertBookingRevision } from '../../shared/bookingMoney';
 import { cancelStayRecord, refundReplay } from '../private/stayCorrections';
 import { loadBooking, refundInput } from '../private/stays';
@@ -14,6 +14,7 @@ import { refuse } from '../../shared/refuse';
  * started before today.
  */
 export const cancelStay = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),
@@ -32,6 +33,7 @@ export const cancelStay = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const policyException = cleanExceptionReason(args.policyExceptionReason);
+		if (args.refund || policyException) requireApproval(ctx.operationsAccess);
 		const refund = args.refund ? { ...args.refund, replayContext: JSON.stringify(['cancel', args.reason?.trim() ?? null, args.effectiveAt ?? null, args.notifyGuest ?? null, ...(args.rangeCancellation ? [args.rangeCancellation] : []), ...(policyException ? [policyException] : [])]) } : undefined;
 		if (refund) {
 			const replay = await refundReplay(ctx, args.bookingId, refund, admin.email);
@@ -45,6 +47,7 @@ export const cancelStay = adminMutation({
 		if (booking.rangeOffer && money.net > 0 && !args.rangeCancellation) refuse('refused', 'Choose whether the guest or resort cancelled the stay.');
 		if (fullRefund && refund) refuse('refused', 'Start the full refund from the original payment sources. Record any manual refund on the cancelled stay.');
 		if (fullRefund) {
+			requireApproval(ctx.operationsAccess);
 			const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
 			if (payments.length > 200) refuse('refused', 'Review the complete payment history before cancelling.');
 			for (const payment of payments) {

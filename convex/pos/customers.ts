@@ -12,8 +12,8 @@ import { createCustomerRecord, updateCustomerRecord } from './private/customerWr
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
-import { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, hasOwnList, openCustomerSection, pageSize, requireNoOwnList, staffCustomerLens, withoutMergeDetails, withoutStayCounts, withoutTagNames } from './private/customerAccess';
-import { erasingProfiles, onlyToday, openCustomer, refuseCustomer, requireReach, withinReach, withoutErasing } from './private/customerScope';
+import { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, hasOwnList, openCustomerSection, pageSize, requireNoOwnList, staffCustomerLens, withoutContacts, withoutMergeDetails, withoutStayCounts, withoutTagNames } from './private/customerAccess';
+import { erasingProfiles, onlyToday, openCustomer, refuseCustomer, requireReach, seesContacts, withinReach, withoutErasing } from './private/customerScope';
 import { prepareCareMerge } from '../visits/model';
 import { readCustomerLens } from './private/customerLensRead';
 import { customerLensValidator } from '../shared/customerLens';
@@ -54,7 +54,8 @@ export const customerLens = deskCustomerQuery({
  * Exact contact search, phone-ending search or name search for Checkout, with full contact details.
  * A cashier's phone-ending search ("4821") matches everyone sharing those digits, so it shows them
  * with the contact masked, as the directory does; full numbers, emails and names keep full details.
- * Someone with their own list finds the customers it reaches (customerScope), masked without `book`.
+ * Someone with their own list finds the customers it reaches (customerScope), masked without `book`;
+ * someone who works only at another branch finds everyone, masked.
  */
 export const browseCustomers = deskCustomerQuery({
   capability: 'checkout',
@@ -64,7 +65,7 @@ export const browseCustomers = deskCustomerQuery({
 		if (ctx.staff.role === 'cashier' && (args.archived || args.query.trim().length < 2)) return { page: [], isDone: true, continueCursor: '' };
 		if (onlyToday(ctx.staff) && args.archived) return { page: [], isDone: true, continueCursor: '' };
 		const result = onlyToday(ctx.staff) ? await todayPage(ctx, ctx.staff, args.query, args.paginationOpts) : await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
-		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null || hasOwnList(ctx.staff) && !staffCustomerLens(ctx.staff).contact;
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null || !await seesContacts(ctx, ctx.staff);
 		return { ...result, page: (await withoutErasing(ctx, result.page, customer => customer._id)).map(customer => masked ? maskedCustomerCard(customer) : customerCard(customer)) };
 	}
 });
@@ -224,7 +225,7 @@ export const searchCustomers = deskCustomerQuery({
 		const raw = args.query.trim();
 		if (raw.length < 2) return [];
 		// A cashier's "4821" matches everyone sharing those digits, so it shows none of their contacts.
-		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(raw) !== null || hasOwnList(ctx.staff) && !staffCustomerLens(ctx.staff).contact;
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(raw) !== null || !await seesContacts(ctx, ctx.staff);
 		// One shape either way: without this the masked card's `contact` drops out of the returned type.
 		const card: (customer: Doc<'customers'>) => ReturnType<typeof customerCard> & { contact?: ReturnType<typeof maskContact> } = masked ? maskedCustomerCard : customerCard;
 		const read = SEARCH_LIMIT + 1;
@@ -268,7 +269,7 @@ export const customerQuickView = deskCustomerQuery({
 /**
  * A profile, with its merge progress. Orders page separately (listCustomerOrders). For someone with
  * their own list: the contact only with `book`, the notes with `book` or `care`, and no merge record
- * (it holds the other profile's details).
+ * (it holds the other profile's details). Someone who works only at another branch: no contact, no notes.
  */
 export const getCustomer = deskCustomerQuery({
 	capability: 'operations',
@@ -287,6 +288,7 @@ export const getCustomer = deskCustomerQuery({
 			const card = contact ? customerCard(customer) : maskedCustomerCard(customer);
 			return { ...card, notes: contact || canCustomer(ctx.staff, 'care') ? customer.notes : undefined, mergeProgress: null };
 		}
+		if (!await seesContacts(ctx, ctx.staff)) return { ...maskedCustomerCard(customer), notes: undefined, mergeProgress: null };
 		const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique();
 		return {
 			...customerCard(customer),
@@ -329,12 +331,14 @@ export const customerHistory = deskCustomerQuery({
 		await requireReach(ctx, ctx.staff, args.customerId);
 		const result = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', args.customerId)).order('desc').paginate(args.paginationOpts);
 		if (hasOwnList(ctx.staff)) return { ...result, page: result.page.map(withoutMergeDetails) };
+		const contacts = await seesContacts(ctx, ctx.staff);
 		const stays = canSeeCustomerStays(ctx.staff);
 		// Tags are Customers data too: a manager without company scope sees that a tag changed, not which.
 		const tags = canSeeCustomerTags(ctx.staff);
 		if (stays && tags) return result;
 		return { ...result, page: result.page.map(row => {
-			const shown = tags ? row : withoutTagNames(row);
+			const seen = contacts ? row : withoutContacts(row);
+			const shown = tags ? seen : withoutTagNames(seen);
 			return stays ? shown : { ...shown, before: withoutStayCounts(shown.before), after: withoutStayCounts(shown.after) };
 		}) };
 	}
@@ -365,6 +369,8 @@ export const updateCustomer = deskCustomerMutation({
 		// The sign-in's own spelling, as this history has always named its actor.
 		const admin = { email: (await ctx.auth.getUserIdentity())?.email ?? ctx.staff.email };
 		if (hasOwnList(ctx.staff)) await openCustomer(ctx, ctx.staff, 'edit', customerId);
+		// They see no phone or email to keep, so saving would wipe both.
+		else if (!await seesContacts(ctx, ctx.staff)) refuse('not_authorized', 'Only the resort can change this customer. Ask someone who works there.');
 		const customer = await ctx.db.get(customerId);
 		if (!customer) throw new ConvexError('Customer not found');
 		await updateCustomerRecord(ctx, customer, expectedRevision, input, admin.email);

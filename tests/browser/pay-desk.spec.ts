@@ -360,7 +360,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
     await context.setOffline(true);
     await expect(panel.getByTestId("pay-offline-order")).toContainText("Offline");
     await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeDisabled();
-    await expect(page.getByText("This view could not load")).toHaveCount(0);
+    await expect(page.getByText("This page didn’t open")).toHaveCount(0);
     await shot(page, "r1-offline-before-start");
     await context.setOffline(false);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");

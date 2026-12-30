@@ -43,6 +43,11 @@ export function canEditMarketing(access: MarketingAccess, record?: { status: str
 const current = makeFunctionReference<"query", Record<string, never>, MarketingAccess>("marketing/access:current");
 const claimInvite = makeFunctionReference<"mutation", Record<string, never>, null>("marketing/access:claimInvite");
 
+/** Profitability is for people whose Marketing role reads spend; someone on a direct link reads who can open it. */
+export function FinanceOnly({ children }: { children: ReactNode }) {
+  if (useMarketingAccess().capabilities.spend) return children;
+  return <AccessState title="Profitability isn’t open to you"><p>Ask the owner if you need this page.</p><ButtonLink href={adminMarketingPath("campaigns")} variant="outline" className="justify-self-start">Open campaigns</ButtonLink></AccessState>;
+}
 function AccessState({ title, children }: { title: string; children: ReactNode }) {
   return <section className="mx-auto my-8 grid w-[calc(100%-2rem)] min-w-0 max-w-xl grid-cols-1 gap-3 border border-border bg-card p-6">
     <h2 className="text-xl font-semibold text-foreground">{title}</h2>
@@ -81,7 +86,7 @@ function AccessGate({ children }: { children: ReactNode }) {
   if (!auth.isAuthenticated || !access?.email) return <AccessState title="Sign in to Marketing"><p>Use the account invited to Marketing.</p><SignInButton mode="modal"><Button>Sign in</Button></SignInButton></AccessState>;
   if (access.capabilities.view) return <MarketingAccessProvider value={access}>{children}</MarketingAccessProvider>;
   if (access.pendingInvitation) return <MarketingInvitation email={access.email} role={access.pendingInvitation.role} />;
-  return <AccessState title="Marketing access required"><p>{access.email} does not have Marketing access. Ask a system administrator to invite this account.</p><SignOutButton redirectUrl="/admin"><Button variant="outline">Sign out to switch accounts</Button></SignOutButton></AccessState>;
+  return <AccessState title="Marketing isn’t open to you"><p>Ask the owner to give {access.email} Marketing access in Settings → Team.</p><SignOutButton redirectUrl="/admin"><Button variant="outline">Sign out to switch accounts</Button></SignOutButton></AccessState>;
 }
 
 /** No page queries mount until Convex authentication and the Marketing grant are both ready. */

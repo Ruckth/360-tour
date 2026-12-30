@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { useStaffAccess } from "./staff-access";
 import { MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { STATUS_LABELS } from "./labels";
@@ -41,6 +42,8 @@ function StaySummary({ booking, nightsLabel }: { booking: Pick<BookingDetail, "p
 export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail; onClose: () => void }) {
   const cancelStay = useMutation(api.bookings.commands.cancelStay.cancelStay);
   const { money } = booking;
+  // Without the approver's switch the stay is cancelled by the policy, and the payment is kept.
+  const { approve } = useStaffAccess().capabilities;
   const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund") }));
   const [choice, setChoice] = useState<"keep" | "refund">("keep");
   const [rangeCancellation, setRangeCancellation] = useState<"guest" | "resort">("guest");
@@ -111,7 +114,8 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
         </ToggleGroup>
         {fullRefund ? <p className="text-sm">Return {formatMoney(money.net, money.currency)} to the original payment source. Online-only payments are sent back through Stripe.</p> : null}
       </div> : null}
-      {paid && !fullRefund ? (
+      {paid && !fullRefund && !approve ? <p className="text-sm">The guest paid {formatMoney(money.net, money.currency)}. It’s kept. Someone who approves refunds can give money back afterwards.</p> : null}
+      {paid && !fullRefund && approve ? (
         <div className="grid gap-2">
           <span id="cancel-money" className="text-sm font-medium">The guest paid {formatMoney(money.net, money.currency)}</span>
           <ToggleGroup value={choice} onValueChange={setChoice} aria-labelledby="cancel-money">
@@ -141,10 +145,10 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
       <div className="grid gap-2 rounded-lg border border-border px-3 py-2 text-sm" data-testid="cancel-policy">
         <span className="font-medium">{policy.label}</span>
         <p className="whitespace-pre-line text-muted-foreground">{policy.text || "No cancellation policy is set."}</p>
-        <label className="flex min-h-11 items-center gap-2">
+        {approve ? <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" className="h-5 w-5" checked={exception} onChange={(event) => setException(event.target.checked)} />
           <span>This cancellation is an exception to the policy</span>
-        </label>
+        </label> : null}
         {exception ? (
           <div className="grid gap-2">
             <Label htmlFor="cancel-exception-reason">Why the exception (required, kept in the booking history)</Label>

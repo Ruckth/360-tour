@@ -48,6 +48,7 @@ import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-
 import { CalendarCustomize, CalendarLegend, type LegendItem } from "@/components/admin/CalendarCustomize";
 import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
+import { useStaffAccess } from "./staff-access";
 import { StripeCaptureReviews } from "./StripeCaptureReviews";
 import { StripePaymentIssues } from "./StripePaymentIssues";
 import { DidNotArrive } from "./notifications/DidNotArrive";
@@ -183,6 +184,8 @@ function HotelBookings() {
   }
   const [managingRates, setManagingRates] = useState(false);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
+  // Villa links, rates and deleting are the manager's, beside "Bookings and check-in".
+  const { operations } = useStaffAccess().capabilities;
   const [cleaningUp, setCleaningUp] = useState(false);
   // Errors and "can't drag that" hints replace the drag hint for a few seconds; successes go to the toast.
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
@@ -508,9 +511,9 @@ function HotelBookings() {
                     : []),
                   { group: "View", label: "Show cancelled", checked: showCancelled, onSelect: () => setShowCancelled((value) => !value) },
                   { group: "Add", label: "Block dates", onSelect: () => setBlockTarget({ kind: "new", propertyId: villa !== "all" ? villa : undefined }) },
-                  { group: "Channels", label: "Calendar links", onSelect: () => setManagingCalendars(true) },
-                  { group: "Channels", label: "OTA rates", onSelect: () => setManagingRates(true) },
-                  { group: "Maintenance", label: "Clean up old bookings…", description: "Review eligible bookings before deleting.", onSelect: () => setCleaningUp(true) },
+                  { group: "Channels", label: "Calendar links", hidden: !operations, onSelect: () => setManagingCalendars(true) },
+                  { group: "Channels", label: "OTA rates", hidden: !operations, onSelect: () => setManagingRates(true) },
+                  { group: "Maintenance", label: "Clean up old bookings…", hidden: !operations, description: "Review eligible bookings before deleting.", onSelect: () => setCleaningUp(true) },
                 ]}
               />
             </div>

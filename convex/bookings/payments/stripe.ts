@@ -4,7 +4,7 @@ import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR } from '../private/stayOverlap';
 import { internal } from '../../_generated/api';
-import { adminQuery, adminMutation, canAccessResortDesk, internalAction, internalQuery, internalMutation, publicAction } from '../../auth/model';
+import { adminQuery, adminMutation, canAccessResortDesk, internalAction, internalQuery, internalMutation, publicAction, requireApproval } from '../../auth/model';
 import { releaseBookingDates } from '../private/availabilityWrites';
 import { bookingRevision } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
@@ -283,6 +283,7 @@ export const receiveCheckout = internalMutation({
 });
 
 export const pendingCaptureReviews = adminQuery({
+  right: ['operations', 'bookings'],
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
     if (!await canAccessResortDesk(ctx, 'bookings')) return { page: [], isDone: true, continueCursor: '' };
@@ -296,9 +297,11 @@ export const pendingCaptureReviews = adminQuery({
 
 /** Staff document a completed reconciliation. Closing a review never changes the ledger. */
 export const resolveCaptureReview = adminMutation({
+  right: 'bookings',
   args: { id: v.id('stripeCaptureReviews'), resolution: v.string() },
   handler: async (ctx, { id, resolution }) => {
     if (!await canAccessResortDesk(ctx, 'bookings')) throw new ConvexError('Review unavailable.');
+    requireApproval(ctx.operationsAccess);
     const note = resolution.trim();
     if (!note || note.length > 500) throw new ConvexError('Describe the resolution in 1–500 characters.');
     const row = await ctx.db.get(id);
@@ -355,6 +358,7 @@ export const recordRefundState = internalMutation({
 
 /** W1a-2: Stripe payments still being confirmed, refunds waiting for the guest's bank, and what needs staff. */
 export const hostedPaymentIssues = adminQuery({
+  right: ['operations', 'bookings'],
   args: {},
   handler: async (ctx) => {
     if (!await canAccessResortDesk(ctx, 'bookings')) return { waiting: [], review: [] };
@@ -370,9 +374,11 @@ export const hostedPaymentIssues = adminQuery({
  * still waiting for Stripe closes by itself, or by staff once its check date passed without news.
  */
 export const resolveHostedPaymentIssue = adminMutation({
+  right: 'bookings',
   args: { id: v.id('stayGatewayEvents'), note: v.string() },
   handler: async (ctx, { id, note }) => {
     if (!await canAccessResortDesk(ctx, 'bookings')) throw new ConvexError('Issue unavailable.');
+    requireApproval(ctx.operationsAccess);
     const text = note.trim();
     if (!text || text.length > 500) throw new ConvexError('Describe what you did in 1–500 characters.');
     const row = await ctx.db.get(id);
@@ -451,6 +457,10 @@ export const refundRangedPayment = internalAction({
 
 /** Staff supply exact provider evidence, never an amount-based match. This moves no money. */
 export const linkRecordedStripeRefund = adminMutation({
+  right: 'bookings',
   args: { bookingId: v.id('bookings'), refundId: v.id('bookingRefunds'), expectedRevision: v.number(), chargeId: v.string(), providerRefundId: v.string() },
-  handler: async (ctx, args) => applyLinkRecordedStripeRefund(ctx, ctx.admin.email, args),
+  handler: async (ctx, args) => {
+    requireApproval(ctx.operationsAccess);
+    return await applyLinkRecordedStripeRefund(ctx, ctx.admin.email, args);
+  },
 });

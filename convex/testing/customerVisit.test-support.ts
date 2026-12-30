@@ -2,7 +2,7 @@ import { convexTest } from 'convex-test';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import schema from '../schema';
-import type { CustomerPermission } from '../shared/customerPermissions';
+import type { StoredAccess } from '../shared/customerPermissions';
 import { resortDateTime } from '../shared/time';
 import { readVisit, readVisitSource } from '../visits/private/visits';
 import { bookingOf } from '../visits/private/visits';
@@ -25,7 +25,7 @@ export async function visitWorld(modules: Record<string, () => Promise<unknown>>
     customerId: await ctx.db.insert('customers', { name: 'Example Customer', phone: '081 000 0001', phoneDigits: '0810000001', email: 'customer@example.com', emailNormalized: 'customer@example.com', createdBy: 'test', createdAt: 1, updatedAt: 1 }),
   }));
   /** Someone with a desk role; `access` undefined = no list, as before the visit page. */
-  const person = async (name: string, access?: CustomerPermission[], more: { role?: 'manager' | 'cashier'; branchIds?: Id<'branches'>[] } = {}) => {
+  const person = async (name: string, access?: StoredAccess[number][], more: { role?: 'manager' | 'cashier'; branchIds?: Id<'branches'>[] } = {}) => {
     const email = `${name}@example.com`, tokenIdentifier = `issuer|${name}`;
     await t.run(ctx => ctx.db.insert('staffGrants', {
       email, tokenIdentifier, role: more.role ?? 'cashier', branchIds: more.branchIds ?? [branchId], displayName: null,

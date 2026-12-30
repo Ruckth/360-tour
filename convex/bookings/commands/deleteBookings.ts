@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { bookingRevision } from '../../shared/bookingMoney';
 import type { Id } from '../../_generated/dataModel';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, alsoNeeds } from '../../auth/model';
 import { DAY_MS, deleteBlocker, deleteBookingRecord, MAX_BATCH_DELETE, recordsBlocker } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 
@@ -15,6 +15,7 @@ export const deleteBookings = adminMutation({
 		}))
 	},
 	handler: async (ctx, args) => {
+		alsoNeeds(ctx.operationsAccess, 'bookings');
 		const admin = ctx.admin;
 		if (args.bookingIds.length > MAX_BATCH_DELETE) {
 			refuse('refused', `Delete at most ${MAX_BATCH_DELETE} bookings at a time.`);

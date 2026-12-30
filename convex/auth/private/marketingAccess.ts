@@ -3,13 +3,14 @@ import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { MARKETING_INVITATION_TTL_MS } from '../../shared/marketingPolicy';
 import { marketingCapabilities, marketingLimits, type MarketingPermission, type MarketingRole } from '../../shared/marketingAccess';
-import { boundStaffGrant, type StaffActor } from './staffAccess';
+import { boundStaffGrant, staffLimits, type StaffActor } from './staffAccess';
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
 
 export async function marketingAccess(ctx: QueryCtx | MutationCtx) {
   const identity = await ctx.auth.getUserIdentity();
-  return marketingAccessForIdentity(ctx, identity, await boundStaffGrant(ctx, identity));
+  const grant = await boundStaffGrant(ctx, identity);
+  return marketingAccessForIdentity(ctx, identity, grant && staffLimits(grant));
 }
 
 export async function requireMarketingPermission(ctx: QueryCtx | MutationCtx, permission: MarketingPermission) {
@@ -51,17 +52,17 @@ export function marketingInvitationExpired(grant: Doc<"marketingGrants">, now = 
   return expiresAt !== null && expiresAt <= now;
 }
 
-export async function marketingAccessForIdentity(ctx: QueryCtx | MutationCtx, identity: UserIdentity | null, staff: Pick<Doc<'staffGrants'>, 'role' | 'customerAccess'> | null) {
+export async function marketingAccessForIdentity(ctx: QueryCtx | MutationCtx, identity: UserIdentity | null, staff: Pick<StaffActor, 'role' | 'customerAccess'> | null) {
   const email = identity?.email?.trim().toLowerCase() ?? null;
   // Same policy as staff access: an email without explicit verification grants no marketing authority.
   if (identity?.emailVerified !== true)
-    return { email, role: null, capabilities: marketingCapabilities(null), pendingInvitation: null };
+    return { email, role: null, capabilities: marketingCapabilities(null), pendingInvitation: null, invitationExpired: false };
   if (staff?.role === 'owner')
     return {
       email: identity.email!,
       role: "admin" as const,
       capabilities: marketingCapabilities("admin"),
-      pendingInvitation: null,
+      pendingInvitation: null, invitationExpired: false,
     };
   const grant = identity
     ? await ctx.db
@@ -85,6 +86,7 @@ export async function marketingAccessForIdentity(ctx: QueryCtx | MutationCtx, id
     pendingInvitation:
       invite && expiresAt !== null && expiresAt > Date.now()
         ? { role: invite.role, expiresAt } : null,
+    invitationExpired: Boolean(invite && !invite.tokenIdentifier && expiresAt !== null && expiresAt <= Date.now()),
   };
 }
 

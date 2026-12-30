@@ -25,7 +25,8 @@ const stock = vi.hoisted(() => ({ receiver: false, lookup: [] as unknown[] | und
 
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
-  UserButton: () => null,
+  UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
+  useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,
   SignOutButton: ({ children }: { children: ReactNode }) => children,
 }));

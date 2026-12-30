@@ -3,14 +3,14 @@ import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
-import { activeOrderFor, onlyToday, reachesContact, reachReader, staysWithoutErasing, withoutErasing } from '../pos/model';
+import { activeOrderFor, onlyToday, seesContacts, reachesContact, reachReader, staysWithoutErasing, withoutErasing } from '../pos/model';
 import { orderTitle } from '../shared/orderMath';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { asciiPhoneText, looksLikePhone, phoneLookupDigits } from '../shared/phone';
 import type { Doc, Id } from '../_generated/dataModel';
-import { canAccessResortDesk, adminQuery } from '../auth/model';
+import { adminQuery, alsoNeeds, canAccessResortDesk } from '../auth/model';
 import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../shared/bookingMoney';
 import { stayMoney } from '../shared/stayMoney';
 import { calculateDirectQuote } from '../shared/pricing';
@@ -51,6 +51,7 @@ function calendarProperty(property: Doc<'properties'>) {
 
 /** Stable villa options for the calendar and its booking dialogs, independent of the visible dates. */
 export const listCalendarProperties = adminQuery({
+	right: 'bookings',
 	args: {},
 	returns: v.array(v.object({
 		_id: v.id('properties'), slug: v.string(), name: v.string(), imageUrl: v.optional(v.string()),
@@ -68,6 +69,7 @@ export const listCalendarProperties = adminQuery({
  * then says so instead of passing a partial view off as the whole picture.
  */
 export const listForAdmin = adminQuery({
+	right: 'bookings',
 	args: {
 		from: v.string(), to: v.string(), propertyId: v.optional(v.id('properties')),
 		bookingsOnly: v.optional(v.boolean()), includeRecordedStays: v.optional(v.boolean()), ...seenOnArg
@@ -188,6 +190,7 @@ export const listForAdmin = adminQuery({
 
 /** Full booking detail for the admin sheet, including the private pay-link token while unpaid. */
 export const getForAdmin = adminQuery({
+	right: 'bookings',
 	args: { bookingId: v.string(), ...seenOnArg },
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
@@ -290,6 +293,7 @@ function phonePrefixes(digits: string) {
  * see them.
  */
 export const searchBookings = adminQuery({
+	right: 'bookings',
 	args: { query: v.string(), ...seenOnArg },
 	handler: async (ctx, args) => {
 		const nothing = { stays: [] as AdminBooking[], more: false, older: false };
@@ -394,6 +398,7 @@ export const searchAttachableStays = adminQuery({
  * Exact phone and email matches come from indexes (any age); partial ones from the most recent bookings.
  */
 export const findGuests = adminQuery({
+	right: 'bookings',
 	args: { phone: v.optional(v.string()), email: v.optional(v.string()) },
 	handler: async (ctx, args): Promise<GuestSuggestion[]> => {
 		const phone = (args.phone ?? '').trim();
@@ -408,7 +413,8 @@ export const findGuests = adminQuery({
 			.filter((value): value is string => Boolean(value && value.length >= 4));
 		if (digits.length < 4 && email.length < 3) return [];
 		// Earlier guests are everyone: with their own list a person needs `openAll` to look among them.
-		if (onlyToday(ctx.operationsAccess)) return [];
+		// A suggestion is a guest's phone and email: nothing for someone who may not read those.
+		if (onlyToday(ctx.operationsAccess) || !await seesContacts(ctx, ctx.operationsAccess)) return [];
 
 		const [exactPhone, exactDigits, exactEmail, recent] = await Promise.all([
 			// Raw national forms also find old contacts without guestPhoneDigits.
@@ -456,6 +462,7 @@ export const findGuests = adminQuery({
 
 /** Preview the same pricing editBooking applies, without reserving capacity or changing the ledger. */
 export const quoteBookingEdit = adminQuery({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'), propertySlug: v.string(), checkIn: v.string(), checkOut: v.string(), guests: v.number(),
 		clearPriceOverride: v.optional(v.boolean()), revision: v.optional(v.number()),
@@ -494,6 +501,7 @@ export const quoteBookingEdit = adminQuery({
 
 /** What a ranged stay costs at the nightly rate being typed, before it is saved (finalizeStayRange). */
 export const quoteStayFinal = adminQuery({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), rate: v.number() },
 	handler: async (ctx, { bookingId, rate }) => {
 		const booking = await loadBooking(ctx, bookingId);
@@ -508,6 +516,7 @@ export const quoteStayFinal = adminQuery({
 
 /** When dates a guest is still paying for online are free again: null when something else has them, or nothing does. */
 export const datesHeldUntil = adminQuery({
+	right: 'bookings',
 	args: { propertyId: v.id('properties'), checkIn: v.string(), checkOut: v.string(), excludeBookingId: v.optional(v.id('bookings')) },
 	returns: v.union(v.object({ until: v.number(), payingUntil: v.union(v.number(), v.null()) }), v.null()),
 	handler: async (ctx, args) => {
@@ -529,6 +538,7 @@ export const datesHeldUntil = adminQuery({
 export const listCleanupCandidates = adminQuery({
 	args: { olderThanDays: v.number(), refreshToken: v.optional(v.string()), ...seenOnArg },
 	handler: async (ctx, args) => {
+		alsoNeeds(ctx.operationsAccess, 'bookings');
 		if (!Number.isSafeInteger(args.olderThanDays) || args.olderThanDays < 0) refuse('refused', 'Enter a number of days.');
 		const now = Date.now();
 		const cutoff = now - args.olderThanDays * DAY_MS;
@@ -549,6 +559,7 @@ export const listCleanupCandidates = adminQuery({
 
 /** The booking's payments, refunds and amounts, for the booking sheet and later receipt/refund screens. */
 export const bookingFinancials = adminQuery({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings') },
 	handler: async (ctx, args) => {
 		const booking = await ctx.db.get(args.bookingId);
@@ -561,6 +572,7 @@ export const bookingFinancials = adminQuery({
  * history shipped; a deleted booking's history stays readable by id.
  */
 export const bookingHistory = adminQuery({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), paginationOpts: paginationOptsValidator, ...seenOnArg },
 	handler: async (ctx, args) => {
 		const { numItems } = args.paginationOpts;
@@ -577,6 +589,7 @@ export const bookingHistory = adminQuery({
 
 /** Appointments belonging to this stay, including paid/cancelled rows and their active order. */
 export const stayAppointments = adminQuery({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), ...seenOnArg },
 	handler: async (ctx, { bookingId }) => {
 		const booking = await loadBooking(ctx, bookingId);
@@ -602,6 +615,7 @@ export const stayAppointments = adminQuery({
  * them, so staff can send it back. No name, contact or link: it goes into the reply box as it is.
  */
 export const chatBooking = adminQuery({
+	right: 'bookings',
 	args: { sessionId: v.id('conversations') },
 	handler: async (ctx, { sessionId }) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;

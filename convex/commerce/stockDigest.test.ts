@@ -445,7 +445,7 @@ it('holds a claimed digest through maintenance and sends it on its own once main
 
 it('never goes to someone whose own permission list has no till, when choosing the people and again when sending', async () => {
   const f = await stockedBranch();
-  const visitTeam = { role: 'cashier' as const, customerAccess: ['care' as const] };
+  const visitTeam = { role: 'cashier' as const, customerAccess: ['care' as const, 'noTill' as const] };
   await f.staff('nurse@example.com', { lead: true, buyer: true }, visitTeam);
   await f.staff('desk@example.com', { lead: true }, { role: 'cashier', customerAccess: ['book', 'money'] });
   expect(await f.owner.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).toEqual({ emailConfigured: true, count: 3 });

@@ -163,7 +163,7 @@ export function SalesSheet({
             <h3 id="sales-list" className="admin-eyebrow">
               Sales · refunded first, then newest
             </h3>
-            {role !== "admin" ? <p className="text-xs text-muted-foreground">Read-only sale details. Booking and receipt screens require system administrator access.</p> : null}
+            {role !== "admin" ? <p className="text-xs text-muted-foreground">Read-only sale details. Only the owner can open the booking or receipt from here.</p> : null}
             {lines.length ? (
               <>
                 <ul className="divide-y divide-border border-y border-border">

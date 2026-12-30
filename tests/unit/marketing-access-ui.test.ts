@@ -53,7 +53,7 @@ it("keeps children unmounted while checking, signed out, denied and awaiting inv
   mocked.auth.isAuthenticated = false;
   await render(gated()); expect(button("Sign in")).toBeDefined(); expect(mocked.query).toHaveBeenLastCalledWith("marketing/access:current", "skip");
   mocked.auth.isAuthenticated = true; mocked.access = access(null);
-  await render(gated()); expect(document.body.textContent).toContain("Marketing access required");
+  await render(gated()); expect(document.body.textContent).toContain("Marketing isn’t open to you");
   mocked.access = { ...access(null), pendingInvitation: { role: "viewer" } };
   await render(gated()); expect(button("Activate Marketing access")).toBeDefined(); expect(mocked.childMount).not.toHaveBeenCalled();
   mocked.mutate.mockRejectedValueOnce(new Error("Invitation changed"));

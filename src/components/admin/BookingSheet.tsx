@@ -129,6 +129,7 @@ export function BookingSheet({
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (await confirmDiscard()) onClose(); };
 
+  const { operations } = useStaffAccess().capabilities;
   async function bookSpa() {
     if (!(await confirmDiscard())) return;
     const latest = currentBooking.current;
@@ -170,7 +171,7 @@ export function BookingSheet({
             onDeleted={onClose}
             onDirtyChange={setDirty}
             beforeLeave={confirmDiscard}
-            onBookSpa={onBookSpa && canBookStaySpa(booking) ? bookSpa : undefined}
+            onBookSpa={onBookSpa && operations && canBookStaySpa(booking) ? bookSpa : undefined}
           />
         )}
       </SheetContent>
@@ -341,7 +342,7 @@ function BookingDetails({
               { label: "Copy pay link", onSelect: () => void copyPayLink(), hidden: !booking.accessToken },
               { label: "Copy reference", onSelect: () => void copyReference(), hidden: !booking.confirmationCode },
               { label: "Cancel stay", onSelect: () => setDialog("cancel"), destructive: true, hidden: !editable, disabled: booking.checkoutLive },
-              { label: "Delete booking", onSelect: () => void remove(), destructive: true, hidden: !deletable },
+              { label: "Delete booking", onSelect: () => void remove(), destructive: true, hidden: !deletable || !staffAccess.capabilities.operations },
             ]}
           />
           <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close"><X aria-hidden className="size-4" /></Button></SheetClose>
@@ -579,6 +580,7 @@ export function EditBookingDialog({
   const [guestName, setGuestName] = useState(booking.guestName);
   const [guestPhone, setGuestPhone] = useState(booking.guestPhone);
   const [guestEmail, setGuestEmail] = useState(booking.guestEmail ?? "");
+  const { approve } = useStaffAccess().capabilities;
   const [custom, setCustom] = useState(Boolean(booking.priceOverride));
   /** The custom total as typed; until then it follows the agreed price, or what the stay costs without one. */
   const [typedTotal, setTypedTotal] = useState<string | null>(null);
@@ -761,10 +763,10 @@ export function EditBookingDialog({
           </>}
           <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} emails disabled={saving} />
 
-          {!booking.rangeOffer && <div className="grid gap-3 rounded-lg border border-border p-3">
+          {!booking.rangeOffer && (approve || booking.priceOverride) && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
               Custom price
-              <Switch id="eb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} />
+              <Switch id="eb-custom" checked={custom} disabled={saving || !approve} onCheckedChange={setCustom} />
             </label>
             {custom ? (
               <>

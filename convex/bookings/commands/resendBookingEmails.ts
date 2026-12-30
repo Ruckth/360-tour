@@ -5,6 +5,7 @@ import { confirmationRecipient } from '../validators';
 import { refuse } from '../../shared/refuse';
 
 export const resendBookingEmails = adminMutation({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), recipient: v.optional(confirmationRecipient), expectedGeneration: v.optional(v.string()), expectedAttempt: v.optional(v.number()), providerChecked: v.optional(v.boolean()) },
 	handler: async (ctx, args) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) refuse('refused', 'Booking is unavailable.');

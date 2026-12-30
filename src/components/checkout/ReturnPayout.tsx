@@ -69,7 +69,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
   const id = useId();
   const now = useNow(30_000);
   const actions = useReturnActions();
-  const manager = useStaffAccess().role !== "cashier";
+  const manager = useStaffAccess().capabilities.approve;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");

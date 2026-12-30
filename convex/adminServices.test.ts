@@ -412,7 +412,7 @@ describe('admin services', () => {
 		});
 		await admin.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, { appointmentId: second.appointmentId });
 		await admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: second.appointmentId, expectedRevision: 1 });
-		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: second.appointmentId, status: 'arrived' })).rejects.toThrow('Invalid appointment status transition');
+		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: second.appointmentId, status: 'arrived' })).rejects.toThrow('That step no longer fits this appointment. Reload it and choose again.');
 	});
 
 	it('moves appointments without changing their length and refuses to archive staff with upcoming appointments', async () => {

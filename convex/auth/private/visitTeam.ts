@@ -2,7 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
-import { cleanCustomerAccess, closesDesk, customerPermissionsFor, LONE_REFUND, loneRefund, type CustomerPermission } from '../../shared/customerPermissions';
+import { cleanCustomerAccess, customerPermissionsFor, LONE_REFUND, loneRefund, readAccess, roleDesk, storeAccess, withoutTill, type CustomerPermission } from '../../shared/customerPermissions';
 import { refuse } from '../../shared/refuse';
 import { RESORT_BRANCH_KEY } from '../../shared/resortBranch';
 import { STAFF_INVITATION_TTL_MS } from '../../shared/staffTypes';
@@ -13,11 +13,11 @@ import { findStaffGrantByEmail, staffInvitationExpiry, validStaffEmail } from '.
 /**
  * People with their own list of switches (staffGrants.customerAccess): how a list and the link to a
  * service person follow the grant when it is invited, claimed, changed and removed. "Visit team" means
- * a list without the till (closesDesk). What the list opens is private/customerAccess.
+ * someone the till is closed to (withoutTill): "No till" in Team, or a list without `money`. What the list opens is private/customerAccess.
  */
 
 type Grant = Pick<Doc<'staffGrants'>, 'role' | 'customerAccess'>;
-export const isVisitTeam = (grant: Grant) => closesDesk(grant.role, grant.customerAccess);
+export const isVisitTeam = (grant: Grant) => withoutTill(grant.role, grant.customerAccess);
 
 /** The history of who left the Visit team, by email: the grant itself is gone by then. Owner only (settings/recordHistory). */
 export const VISIT_TEAM_HISTORY = 'visitTeam';
@@ -40,7 +40,7 @@ export async function recordTillChosen(ctx: MutationCtx, email: string, actor: s
 
 /** The owner has to say that this person gets Checkout; nothing gives it to a Visit team member on the way. */
 export function refuseTill(): never {
-  throw new ConvexError({ code: 'TILL_CHOICE', message: 'This person is Visit team, without Checkout. Choose whether they should get Checkout now.' });
+  throw new ConvexError({ code: 'TILL_CHOICE', message: 'This person has no Checkout. Choose whether they should get Checkout now.' });
 }
 
 /** For every way a list is saved, and for a role change that keeps one. */
@@ -52,6 +52,12 @@ const linkOfToken = (ctx: QueryCtx, tokenIdentifier: string) =>
   ctx.db.query('serviceStaffIdentities').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', tokenIdentifier)).unique();
 const linkOfStaff = (ctx: QueryCtx, staffId: Id<'staff'>) =>
   ctx.db.query('serviceStaffIdentities').withIndex('by_staffId', q => q.eq('staffId', staffId)).unique();
+
+/** Whether this sign-in belongs to someone who performs services, so My services has something to show them. */
+export async function performsServices(ctx: QueryCtx, tokenIdentifier: string) {
+  const link = await linkOfToken(ctx, tokenIdentifier);
+  return link !== null && (await ctx.db.get(link.staffId))?.status === 'active';
+}
 
 /** The sign-in this service person already has, when somebody still holds it. A link left behind by a removed grant doesn't count. */
 async function heldBy(ctx: QueryCtx, staffId: Id<'staff'>) {
@@ -93,7 +99,8 @@ export async function requireResendable(ctx: QueryCtx, invite: Doc<'staffGrants'
  * Someone else who got the service person in the meantime keeps them.
  */
 export async function linkOnClaim(ctx: MutationCtx, invite: Doc<'staffGrants'>, tokenIdentifier: string): Promise<Id<'staff'> | null> {
-  if (!invite.customerAccess) return null;
+  // Desk switches alone are no list: like anyone with the till, they keep the link they had.
+  if (!readAccess(invite.role, invite.customerAccess).list) return null;
   const mine = await linkOfToken(ctx, tokenIdentifier);
   const staff = invite.pendingStaffId ? await ctx.db.get(invite.pendingStaffId) : null;
   const wanted = staff?.status === 'active' ? staff._id : null;
@@ -168,12 +175,15 @@ const listed = (grant: Pick<Doc<'staffGrants'>, 'role' | 'customerAccess' | 'reg
 
 /** Saves a person's list, with who changed it, before and after. The caller checked who may. */
 export async function saveGrantList(ctx: MutationCtx, grant: Doc<'staffGrants'>, next: { access: readonly CustomerPermission[] | null; registrationPropertyIds?: readonly Id<'properties'>[]; confirmTill?: boolean }, actor: string) {
-  const customerAccess = next.access === null ? undefined : cleanCustomerAccess(next.access);
-  if (customerAccess) refuseLoneRefund(customerAccess);
+  const list = next.access === null ? undefined : cleanCustomerAccess(next.access);
+  if (list) refuseLoneRefund(list);
+  // Their desk switches stay as Team set them; only getting `money` or today's rules back ends "No till".
+  const { desk } = readAccess(grant.role, grant.customerAccess), role = grant.role === 'manager' ? 'manager' : 'cashier';
+  const customerAccess = storeAccess(role, list, { ...desk, noTill: desk.noTill && list !== undefined && !list.includes('money') });
   // Adding `money` in the table is the owner choosing the till; dropping the whole list isn't, so it asks.
   const opensTill = isVisitTeam(grant) && !isVisitTeam({ role: grant.role, customerAccess });
   if (opensTill && next.access === null && !next.confirmTill) refuseTill();
-  const register = grant.role === 'manager' || customerPermissionsFor(grant.role, customerAccess).includes('ids');
+  const register = grant.role === 'manager' || desk.bookings || customerPermissionsFor(grant.role, list).includes('ids');
   const kept = grant.registrationPropertyIds ?? [];
   const registrationPropertyIds = !register && next.access === null ? []
     : next.registrationPropertyIds ? await chosenVillas(ctx, next.registrationPropertyIds, await listAssignedBranches(ctx, grant.branchIds)) : kept;
@@ -192,13 +202,14 @@ export async function inviteVisitTeam(ctx: MutationCtx, args: {
 }, actor: string) {
   const email = validStaffEmail(args.email);
   if (await findStaffGrantByEmail(ctx, email)) throw new ConvexError('This person already has access or an open invitation. Change their switches in the table.');
-  const customerAccess = cleanCustomerAccess(args.access);
-  if (!customerAccess.length) throw new ConvexError('Turn on at least one switch.');
-  if (customerAccess.includes('money') || customerAccess.includes('refund')) throw new ConvexError('Visit team has no Checkout. Invite people who take payments in Team.');
+  const list = cleanCustomerAccess(args.access);
+  if (!list.length) throw new ConvexError('Turn on at least one switch.');
+  if (list.includes('money') || list.includes('refund')) throw new ConvexError('Visit team has no Checkout. Invite people who take payments in Team.');
   const branches = await chosenBranches(ctx, args.branchIds);
-  if (args.registrationPropertyIds.length && !customerAccess.includes('ids')) throw new ConvexError('Villas need the switch for guest registration.');
+  if (args.registrationPropertyIds.length && !list.includes('ids')) throw new ConvexError('Villas need the switch for guest registration.');
   const registrationPropertyIds = await chosenVillas(ctx, args.registrationPropertyIds, branches);
   if (args.staffId) await invitedStaff(ctx, args.staffId);
+  const customerAccess = storeAccess('cashier', list, { ...roleDesk('cashier'), noTill: true });
   const now = Date.now(), revision = 1;
   const grantId = await ctx.db.insert('staffGrants', {
     email, role: 'cashier', branchIds: args.branchIds, customerAccess, registrationPropertyIds, ...(args.staffId ? { pendingStaffId: args.staffId } : {}),

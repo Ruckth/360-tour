@@ -3,7 +3,7 @@ import { internal } from '../../_generated/api';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
-import { customerPermissionsFor } from '../../shared/customerPermissions';
+import { customerPermissionsFor, readAccess, roleDesk, storeAccess, type CustomerPermission, type DeskSwitches } from '../../shared/customerPermissions';
 import { RESORT_BRANCH_KEY } from '../../shared/resortBranch';
 import { STAFF_INVITATION_TTL_MS, type staffRole } from '../../shared/staffTypes';
 import { OWNER_MANAGEMENT_MESSAGE } from './owners';
@@ -16,6 +16,8 @@ export type StaffGrantChange = {
   branchIds: Id<'branches'>[];
   registrationPropertyIds?: Id<'properties'>[];
   expectedGrant: { id: Id<'staffGrants'>; revision: number } | null;
+  /** Their desk switches. Left out: as they are, or what a new role opens. */
+  desk?: DeskSwitches;
   confirmTill?: boolean;
 };
 
@@ -25,6 +27,12 @@ export async function reviewNewInvite(ctx: Pick<QueryCtx, 'db'>, input: { email:
   const old = await findStaffGrantByEmail(ctx, email);
   const wasVisitTeam = !old && await leftVisitTeam(ctx, email);
   return { email, old, wasVisitTeam, branches: old || wasVisitTeam ? [] : await chosenBranches(ctx, input.branchIds) };
+}
+
+/** Their customer page list after the save: with the till back it needs `money`, and an empty one made by "No till" goes. */
+function listAfter(list: CustomerPermission[] | undefined, opensTill: boolean, role: 'manager' | 'cashier') {
+  if (!list || !opensTill) return list;
+  return list.length ? role === 'manager' ? list : [...list, 'money' as const] : undefined;
 }
 
 /**
@@ -51,13 +59,18 @@ export async function saveStaffGrant(ctx: MutationCtx, actor: string, args: Staf
     }
     return null;
   }
-  if (old?.customerAccess && args.role !== 'manager') refuseLoneRefund(old.customerAccess);
+  const was = readAccess(old?.role ?? null, old?.customerAccess), kept = old?.role === args.role ? was.desk : { ...roleDesk(args.role), noTill: was.desk.noTill && args.role === 'cashier' };
+  const desk = args.desk ?? kept;
+  if (was.list && args.role !== 'manager') refuseLoneRefund(was.list);
   const { branchIds } = args;
   const branches = await chosenBranches(ctx, branchIds);
-  const opensTill = old ? isVisitTeam(old) && !isVisitTeam({ ...old, role: args.role }) : await leftVisitTeam(ctx, email);
+  const closed = desk.noTill && args.role === 'cashier';
+  // Someone the till was closed to: choosing a desk role with Checkout, or a manager's role, opens it.
+  const opensTill = !closed && (old ? isVisitTeam(old) && (args.role === 'manager' || args.desk !== undefined) : await leftVisitTeam(ctx, email));
   if (opensTill && !args.confirmTill) refuseTill();
-  // Villas are a resort manager's, or anyone's whose own list opens guest registration.
-  const opensRegister = args.role === 'manager' || customerPermissionsFor(args.role, old?.customerAccess).includes('ids');
+  const customerAccess = storeAccess(args.role, listAfter(was.list, opensTill, args.role), desk);
+  // Villas are a resort manager's, or anyone's who checks guests in or whose own list opens guest registration.
+  const opensRegister = args.role === 'manager' || desk.bookings && !closed || customerPermissionsFor(args.role, was.list).includes('ids');
   const registrationPropertyIds = opensRegister && branches.some(branch => branch.key === RESORT_BRANCH_KEY)
     ? args.registrationPropertyIds ?? old?.registrationPropertyIds ?? [] : [];
   if (registrationPropertyIds.length > MAX_REGISTER_VILLAS || new Set(registrationPropertyIds).size !== registrationPropertyIds.length) {
@@ -68,10 +81,10 @@ export async function saveStaffGrant(ctx: MutationCtx, actor: string, args: Staf
     throw new ConvexError('Choose existing villas for a resort manager.');
   }
   const now = Date.now();
-  const fields = { email, role: args.role, branchIds, registrationPropertyIds, revision: (old?.revision ?? 0) + 1, updatedAt: now, updatedByEmail: actor };
+  const fields = { email, role: args.role, branchIds, registrationPropertyIds, customerAccess, revision: (old?.revision ?? 0) + 1, updatedAt: now, updatedByEmail: actor };
   const id = old ? old._id : await ctx.db.insert('staffGrants', { ...fields, inviteExpiresAt: now + STAFF_INVITATION_TTL_MS, createdAt: now });
   if (old) await ctx.db.patch(id, fields);
   if (opensTill) await recordTillChosen(ctx, email, actor);
-  await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: id, actor: actor, kind: old ? 'updated' : 'invited', ...(old ? { before: { role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [] } } : {}), after: { email, role: args.role, branchIds, registrationPropertyIds } });
+  await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: id, actor: actor, kind: old ? 'updated' : 'invited', ...(old ? { before: { role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [], ...(old.customerAccess ? { customerAccess: old.customerAccess } : {}) } } : {}), after: { email, role: args.role, branchIds, registrationPropertyIds, ...(customerAccess ? { customerAccess } : {}) } });
   return id;
 }

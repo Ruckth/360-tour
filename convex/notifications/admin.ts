@@ -98,6 +98,7 @@ async function lineEnded(ctx: QueryCtx, stay: Doc<'bookings'>) {
 
 /** Everything about one stay or appointment: what went out or didn't, a stay's emails of today's kind, and what is still to come (`coming` null: something on it is broken). */
 export const forSubject = adminQuery({
+	right: ['operations', 'bookings'],
 	args: { subjectType: v.union(v.literal('stay'), v.literal('appointment')), subjectId: v.string(), ...seenOnArg },
 	handler: async (ctx, { subjectType, subjectId }) => {
 		if (subjectType === 'appointment') {
@@ -172,6 +173,7 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
  * others behind those of a list. `heldOnly` reads that last list alone and leaves the others empty.
  */
 export const problems = adminQuery({
+	right: ['operations', 'bookings'],
 	args: { ...seenOnArg, heldOnly: v.optional(v.boolean()) },
 	handler: async (ctx, { heldOnly }) => {
 		const more = { failed: false, unsure: false, stuck: false, held: false };
@@ -203,6 +205,7 @@ export const problems = adminQuery({
 
 /** Staff told the guest themselves: it leaves the list. */
 export const contacted = adminMutation({
+	right: ['operations', 'bookings'],
 	args: { id: v.id('notificationJobs') },
 	returns: v.null(),
 	handler: async (ctx, { id }) => {
@@ -220,6 +223,7 @@ export const contacted = adminMutation({
 
 /** Sends or skips held messages. One that is no use any more is skipped by itself, also when they choose Send. */
 export const decideHeld = adminMutation({
+	right: ['operations', 'bookings'],
 	args: { ids: v.array(v.id('notificationJobs')), send: v.boolean() },
 	returns: v.null(),
 	handler: async (ctx, { ids, send }) => {

@@ -47,7 +47,7 @@ export default MoneyTab;
 function Failed({ error, everyone, onRetry }: { error: unknown; everyone: boolean; onRetry: () => void }) {
   const refused = errorText(error, "");
   const why = /isn't open to you/.test(refused) ? everyone ? "This customer can't be opened right now." : "This customer isn't open to you. You can open customers who have a visit today."
-    : /Not authorized|doesn't include/.test(refused) ? "Your access doesn't include money here."
+    : /^Not authorized|don’t have access|doesn't include/.test(refused) ? "Your access doesn't include money here."
     : "Couldn't load the money here. Check the connection and try again.";
   return (
     <div role="alert" className="mx-auto grid w-full max-w-6xl justify-items-start gap-3 px-4 pb-6 text-sm sm:px-6">

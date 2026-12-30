@@ -18,7 +18,7 @@ import './convex-components';
 const modules = import.meta.glob(['../../convex/**/*.ts', '!../../convex/**/*.test.ts', '!../../convex/**/*.test-support.ts']);
 
 type Grant = Partial<Pick<Doc<'staffGrants'>, 'role' | 'branchIds' | 'customerAccess' | 'inviteExpiresAt'>>;
-type Setup = { grant?: Grant; at?: 'here' | 'elsewhere'; marketing?: Doc<'marketingGrants'>['role']; stock?: true; therapist?: true; unclaimed?: true; removed?: true };
+type Setup = { grant?: Grant; at?: 'here' | 'elsewhere'; marketing?: Doc<'marketingGrants'>['role']; stock?: true; therapist?: true; ownWork?: true; unclaimed?: true; removed?: true };
 const PEOPLE = {
   owner: { grant: { role: 'owner' } },
   manager: { grant: { role: 'manager' } },
@@ -29,16 +29,30 @@ const PEOPLE = {
   stock: { grant: { role: 'cashier' }, stock: true },
   expired: { grant: { role: 'manager', inviteExpiresAt: 1 }, unclaimed: true },
   removed: { grant: { role: 'manager' }, removed: true },
+  // What an owner can switch per person in Team.
+  noTill: { grant: { role: 'cashier', customerAccess: ['noTill'] }, ownWork: true },
+  frontDesk: { grant: { role: 'cashier', customerAccess: ['today', 'bookings'] } },
+  approver: { grant: { role: 'cashier', customerAccess: ['today', 'approve'] } },
+  noBookings: { grant: { role: 'manager', customerAccess: ['today', 'noBookings'] } },
+  noApprovals: { grant: { role: 'manager', customerAccess: ['today', 'noApprove'] } },
 } satisfies Record<string, Setup>;
 type Person = keyof typeof PEOPLE;
 const NAMES = Object.keys(PEOPLE) as Person[];
 
-const self = (name: string) => `signed-in-${name}`;
+const self = (name: string) => `signed-in-${name.toLowerCase()}`;
 /** An answer without the name of who asks. */
 const plain = (answer: unknown, name: string) => (JSON.stringify(answer) ?? '').replaceAll(self(name), 'me');
 
 /** What each person got: `null` when it was the stranger's answer every time, else the marks it showed. */
 const shown = new Map<string, Record<Person, string | null>>();
+
+/** What needs "Approve refunds and discounts" whatever is asked. New bookings, cancellations and ranges need it for part of what they do (deskSwitches.test.ts). */
+const APPROVALS = ['bookings/commands/amendPayment:amendPayment', 'bookings/commands/cancelPayment:cancelPayment', 'bookings/commands/recordRefund:recordRefund',
+  'bookings/payments/stripe:linkRecordedStripeRefund', 'bookings/payments/stripe:resolveCaptureReview', 'bookings/payments/stripe:resolveHostedPaymentIssue',
+  'services/commands/correctAppointmentPaymentEntry:correctAppointmentPaymentEntry', 'services/commands/refundAppointment:refundAppointment',
+  'services/payments/stripe:linkRecordedStripeRefund', 'services/payments/stripe:resolveCaptureReview'];
+/** Who got past the refusal there, or into it for another reason. */
+const approved = new Map<string, Set<Person>>(APPROVALS.map(name => [name, new Set()]));
 
 beforeAll(async () => {
   const endpoints = await publicEndpoints(modules, '../../convex/'), clock: StockClock = { now: 0 };
@@ -65,6 +79,14 @@ beforeAll(async () => {
           for (const old of await ctx.db.query('serviceStaffIdentities').collect()) await ctx.db.delete(old._id);
           await ctx.db.insert('serviceStaffIdentities', { staffId: world.ids.visitStaff as Id<'staff'>, tokenIdentifier: identity.tokenIdentifier });
         }
+        if (setup.ownWork) {
+          // Somebody of their own in Therapists, with the same visit as everybody else asks about.
+          const copy = <T extends { _id: unknown; _creationTime: number }>({ _id, _creationTime, ...row }: T) => (void [_id, _creationTime], row);
+          const staffId = await ctx.db.insert('staff', copy((await ctx.db.get(world.ids.visitStaff as Id<'staff'>))!));
+          await ctx.db.insert('serviceStaffIdentities', { staffId, tokenIdentifier: identity.tokenIdentifier });
+          const visit = (await ctx.db.query('appointments').collect()).find(row => row.staffId === world.ids.visitStaff && ['booked', 'arrived', 'in_service'].includes(row.status))!;
+          await ctx.db.insert('appointments', { ...copy(visit), staffId, status: 'arrived' });
+        }
         if (setup.removed) await ctx.db.delete(id);
       });
       return t.withIdentity(identity);
@@ -82,6 +104,7 @@ beforeAll(async () => {
         const theirs = 'value' in passerBy ? marksIn(passerBy.value).map(mark => mark[0]) : [];
         for (const name of NAMES) {
           const answer = await ask(clients[name], endpoint, args);
+          if (!('refused' in answer) || !/special prices need someone who approves|Not authorized/.test(answer.refused)) approved.get(endpoint.name)?.add(name);
           if (plain(answer, name) === common) continue;
           const marks = 'value' in answer ? marksIn(answer.value).map(mark => mark[0]).filter(mark => mark !== '$' && !theirs.includes(mark)) : [];
           row[name] = [...new Set([...row[name] ?? '', ...marks])].sort((a, b) => 'NCEWG'.indexOf(a) - 'NCEWG'.indexOf(b)).join('');
@@ -98,6 +121,17 @@ describe('who may do what', () => {
     const lines = [...shown].filter(([, row]) => NAMES.some(name => row[name] !== null))
       .map(([name, row]) => `${name.padEnd(66)}${NAMES.map(who => (row[who] === null ? '-' : row[who] || 'yes').padEnd(who.length + 2)).join('').trimEnd()}`);
     await expect(`${''.padEnd(66)}${NAMES.map(who => `${who}  `).join('').trimEnd()}\n${lines.join('\n')}\n`).toMatchFileSnapshot('./staff-rights.answers.txt');
+  });
+  it('shows a manager of another branch no phone, email, note or answer of the resort\'s guests, on any way in', () => {
+    expect([...shown].filter(([, row]) => /[CWG]/.test(row.elsewhere ?? '')).map(([name, row]) => `${name} ${row.elsewhere}`)).toEqual([]);
+  });
+  // marketing/access:current is their own sign-in; howTo:used counts an opened guide.
+  it('opens nothing for "No till" but their own work, by first name', () => {
+    const own = [...shown].filter(([, row]) => row.noTill !== null).map(([name, row]) => `${name} ${row.noTill}`.trim());
+    expect(own).toEqual(['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'marketing/access:current', 'services/intake:listAssignedFulfillment', 'settings/howTo:used']);
+  });
+  it('gives money back or closes a payment question only for people who approve', () => {
+    for (const [name, people] of approved) expect([name, [...people].filter(who => who !== 'elsewhere')]).toEqual([name, ['owner', 'manager', 'noBookings'].filter(who => who !== 'noBookings' || name.startsWith('services/'))]);
   });
   it('gives somebody whose invitation expired or whose access was removed nothing', () => {
     const own = ['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess'];

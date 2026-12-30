@@ -32,7 +32,7 @@ test("Checkout works without the way back when that file didn't arrive", async (
   await expect(page.getByText("29,400").first()).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(1500);
   await expect(page.getByRole("link", { name: "Back to customer" })).toHaveCount(0);
-  await expect(page.getByText("This view could not load")).toHaveCount(0);
+  await expect(page.getByText("This page didn’t open")).toHaveCount(0);
   await expect(page.getByText("29,400").first()).toBeVisible();
 });
 

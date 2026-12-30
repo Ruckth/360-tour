@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation, canAccessResortDesk, canCustomer, requireListed } from '../../auth/model';
+import { adminMutation, canCustomer, requireListed, worksAtResort } from '../../auth/model';
 import { requireReach, requireVisitReach } from '../../pos/model';
 import { afterRelink, relinkState, toldRule } from '../../visits/model';
 import { loadAppointment } from '../private/administration';
@@ -19,7 +19,7 @@ export const setAppointmentAttendee = adminMutation({
 	},
 	returns: v.union(v.null(), v.literal('hold'), v.literal('gentle'), v.literal('doctor')),
 	handler: async (ctx, args) => {
-		if (!ctx.operationsAccess.capabilities.checkout || !await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Not authorized');
+		if (!ctx.operationsAccess.capabilities.checkout || !await worksAtResort(ctx, ctx.operationsAccess)) refuse('not_authorized', 'Not authorized');
 		// Their own list: linking takes `book`, and only a visit and a customer they may already open.
 		requireListed(ctx.operationsAccess, 'book');
 		await requireVisitReach(ctx, ctx.operationsAccess, await loadAppointment(ctx, args.appointmentId));

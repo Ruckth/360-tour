@@ -5,13 +5,14 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
-import { closesDesk } from "convex/shared/customerPermissions";
+import { roleDesk, type DeskSwitch, type DeskSwitches } from "convex/shared/customerPermissions";
 import type { CashierRules } from "convex/shared/staffTypes";
 import { Check, Info, RotateCw, UserPlus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Card } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,14 @@ function grantVersion<T extends "staffGrants" | "marketingGrants">(grant: { id: 
 }
 
 type StaffRole = "manager" | "cashier";
+/** What the Desk select offers. "No till" is stored as a cashier whose till is closed. */
+type DeskChoice = StaffRole | "noTill";
+const NO_TILL: DeskSwitches = { noTill: true, bookings: false, approve: false };
+/** The two rights an owner gives one by one. Managers start with both, cashiers with neither. */
+const DESK_SWITCHES: { key: DeskSwitch; label: string; hint: string }[] = [
+  { key: "bookings", label: "Bookings and check-in", hint: "Stays, check-in and the guest register." },
+  { key: "approve", label: "Approve refunds and discounts", hint: "Their own, and what cashiers ask for." },
+];
 /** Stored Marketing roles. "manager" is shown as Lead; the stored value is unchanged. */
 type MarketingRole = "manager" | "marketer" | "finance" | "viewer";
 type Permission = CashierRules["voidPaidSale"];
@@ -58,15 +67,21 @@ const RULES: { key: RuleKey; label: string }[] = [
   { key: "customPrice", label: "Custom price" },
   { key: "paymentFix", label: "Correct payment" },
 ];
-const DESK_OPTIONS: { value: StaffRole; label: string }[] = [
-  { value: "manager", label: ROLE_LABELS.manager },
-  { value: "cashier", label: ROLE_LABELS.cashier },
-];
-const VISIT_TEAM_OPTIONS = DESK_OPTIONS.map((option) => option.value === "cashier" ? { ...option, label: VISIT_TEAM_LABEL } : option);
+const DESK_LABELS: Record<DeskChoice, string> = { manager: ROLE_LABELS.manager, cashier: ROLE_LABELS.cashier, noTill: "No till" };
+const DESK_OPTIONS = (Object.keys(DESK_LABELS) as DeskChoice[]).map((value) => ({ value, label: DESK_LABELS[value] }));
 
-/** Someone with their own list and no Checkout; stored as a cashier, never shown as one. */
-const onVisitTeam = (person: Person) => person.staffGrant !== null && closesDesk(person.staffGrant.role, person.customerAccess);
-const deskLabel = (person: Person) => onVisitTeam(person) ? VISIT_TEAM_LABEL : person.staffGrant ? ROLE_LABELS[person.staffGrant.role] : "";
+/** Someone without Checkout; stored as a cashier, never shown as one. */
+const withoutTill = (person: Person) => person.desk?.noTill === true;
+/** Without Checkout and with their own list for the customer pages. */
+const noTillLabel = (person: Person) => person.customerAccess?.length ? VISIT_TEAM_LABEL : DESK_LABELS.noTill;
+const deskChoice = (person: Person): DeskChoice | "" => withoutTill(person) ? "noTill" : person.staffGrant && person.staffGrant.role !== "owner" ? person.staffGrant.role : "";
+const deskLabel = (person: Person) => withoutTill(person) ? noTillLabel(person) : person.staffGrant ? ROLE_LABELS[person.staffGrant.role] : "";
+/** The switches that differ from what the desk role opens, for the row: "with Bookings and check-in". */
+const switchLabels = (person: Person) => {
+  const role = person.staffGrant?.role, { desk } = person;
+  if (!role || !desk || desk.noTill) return [];
+  return DESK_SWITCHES.flatMap(({ key, label }) => desk[key] === roleDesk(role)[key] ? [] : [`${desk[key] ? "+" : "without"} ${label}`]);
+};
 const MARKETING_OPTIONS = (Object.keys(MARKETING_ROLE_LABELS) as MarketingRole[]).map((value) => ({ value, label: MARKETING_ROLE_LABELS[value] }));
 
 function RoleSelect<T extends string>({ id, label, value, disabled, onChange, options, empty }: { id: string; label?: string; value: T | ""; disabled: boolean; onChange: (value: T | "") => void; options: { value: T; label: string }[]; empty: string }) {
@@ -155,7 +170,7 @@ export function TeamSettings({ onDirtyChange, confirmDiscard, filterMarketing }:
         onDirtyChange={setInviteDirty}
         confirmDiscard={confirmDiscard ?? localGuard.confirmDiscard}
       />
-      <CashierRulesPanel onDirtyChange={setRulesDirty} hasCashiers={people === undefined ? undefined : people.some((person) => person.role === "cashier" && !onVisitTeam(person))} />
+      <CashierRulesPanel onDirtyChange={setRulesDirty} hasCashiers={people === undefined ? undefined : people.some((person) => person.role === "cashier" && !withoutTill(person))} />
       {/* Below the rules, so the discount limit starts on screen on phones and iPads. */}
       <OwnersRecoveryPanel owners={people === undefined ? undefined : owners} />
     </div>
@@ -217,7 +232,7 @@ function OwnersRecoveryPanel({ owners }: { owners: Person[] | undefined }) {
 
 const ROLES_TIP = (
   <span className="grid gap-1 text-left">
-    <span><strong>Desk.</strong> Owner: everything. Manager: the desk and approvals. Cashier: Checkout, within the rules below.</span>
+    <span><strong>Desk.</strong> Owner: everything. Manager: the desk and approvals. Cashier: Checkout, within the rules below. No till: My services, with first names and no phones. Bookings and approvals can be switched per person.</span>
     <span><strong>Marketing.</strong> Lead: draft, publish, spend and partners. Editor: drafts. Finance: spend and credits. Viewer: read only.</span>
   </span>
 );
@@ -242,7 +257,7 @@ function PeoplePanel({
   confirmDiscard: () => Promise<boolean>;
 }) {
   const saveStaffGrant = useMutation(api.auth.staffAccess.setGrant);
-  /** Someone from the Visit team only gets Checkout when the owner says so: the server refuses until then. */
+  /** Someone without Checkout only gets it when the owner says so: the server refuses until then. */
   async function setStaffGrant(args: Parameters<typeof saveStaffGrant>[0]) {
     try {
       return await saveStaffGrant(args);
@@ -251,7 +266,7 @@ function PeoplePanel({
       const name = personLabel(args.email);
       const give = await confirm({
         title: `Give ${name} Checkout?`,
-        description: `${name} is Visit team, without Checkout. As ${args.role ? ROLE_LABELS[args.role] : "desk staff"} they take payments and see bills. To keep them without Checkout, use Customer settings › Permissions.`,
+        description: `${name} has no Checkout. As ${args.role ? ROLE_LABELS[args.role] : "desk staff"} they take payments and see bills. To keep them without it, choose No till.`,
         confirmLabel: "Give Checkout", cancelLabel: "Keep without Checkout",
       });
       if (!give) throw new Error(`Nothing changed. ${name} has no Checkout.`, { cause: err });
@@ -327,10 +342,10 @@ function PeoplePanel({
     return branchIds.map((id) => branchById.get(id)?.name).filter((name): name is string => Boolean(name)).join(", ");
   }
 
-  async function setDesk(person: Person, role: StaffRole | null, chosenBranchIds?: readonly Id<"branches">[]) {
+  async function setDesk(person: Person, choice: DeskChoice | null, chosenBranchIds?: readonly Id<"branches">[]) {
     const name = personLabel(person.email);
     const existingIds = liveBranchIds(person.branchIds, branchById);
-    if (role === null) {
+    if (choice === null) {
       const places = branchNamesFor(existingIds);
       const description = `${name} loses desk access${places ? ` at ${places}` : ""} now, on every device. Open sessions lose access within seconds, and unsent work there isn’t submitted. Marketing access, if any, stays.`;
       if (!(await confirm({ title: `Remove ${name} from the desk?`, description, confirmLabel: "Remove", cancelLabel: "Keep access", destructive: true }))) return false;
@@ -341,18 +356,28 @@ function PeoplePanel({
       setMessage({ text: "Select at least one branch.", error: true, email: person.email });
       return false;
     }
+    const role = choice === "noTill" ? "cashier" : choice;
     // A change that takes access away waits for an explicit confirmation; the server still decides.
-    const current = person.staffGrant?.role;
+    const current = person.staffGrant?.role, label = DESK_LABELS[choice], tillGoes = choice === "noTill" && !withoutTill(person);
     const lost = current && current !== role ? deskRoleReduction(current, role) : [];
-    if (lost.length > 0 && current) {
-      // Their own list comes with them; without the money switch it closes Checkout for a cashier.
-      const tillGoes = closesDesk(role, person.customerAccess);
-      const description = `${name} changes from ${ROLE_LABELS[current]} to ${tillGoes ? VISIT_TEAM_LABEL : ROLE_LABELS[role]} and loses ${lost.join(", ")} now, on every device. ${tillGoes ? "Checkout goes too: seeing money is off on their list." : "Checkout stays."}`;
-      if (!(await confirm({ title: `Make ${name} a ${ROLE_LABELS[role]}?`, description, confirmLabel: `Change to ${ROLE_LABELS[role]}`, cancelLabel: `Keep ${ROLE_LABELS[current]}`, destructive: true }))) return false;
+    if (current && (lost.length > 0 || tillGoes)) {
+      const loses = [...lost, ...(tillGoes ? ["Checkout, receipts and Stock"] : [])].join(", ");
+      const description = `${name} changes from ${deskLabel(person)} to ${label} and loses ${loses} now, on every device. ${choice === "noTill" ? "They open My services: their own work, with first names and no phones." : "Checkout stays."}`;
+      if (!(await confirm({ title: choice === "noTill" ? `Take Checkout from ${name}?` : `Make ${name} a ${label}?`, description, confirmLabel: choice === "noTill" ? "Take Checkout" : `Change to ${label}`, cancelLabel: `Keep ${deskLabel(person)}`, destructive: true }))) return false;
     }
-    const baseDone = person.staffGrant ? `${name} is now ${ROLE_LABELS[role]}.` : `Invited ${name} to the desk as ${ROLE_LABELS[role]}.`;
+    // Only sent when the till opens or closes; any other change leaves the rest to the server.
+    const desk = choice === "noTill" ? NO_TILL : choice === "cashier" && withoutTill(person) ? roleDesk("cashier") : undefined;
+    const baseDone = person.staffGrant ? `${name} is now ${label}.` : `Invited ${name} to the desk as ${label}.`;
     const done = `${baseDone}${person.staffGrant ? inviteExpirySuffix(person) : ""}`;
-    return save(person.email, () => setStaffGrant({ expectedGrant: grantVersion(person.staffGrant), email: person.email, role, branchIds }), done);
+    return save(person.email, () => setStaffGrant({ expectedGrant: grantVersion(person.staffGrant), email: person.email, role, branchIds, ...(desk ? { desk } : {}) }), done);
+  }
+
+  async function setSwitch(person: Person, key: DeskSwitch, on: boolean) {
+    if (!person.staffGrant || person.staffGrant.role === "owner" || !person.desk) return false;
+    const { role } = person.staffGrant, name = personLabel(person.email), { label } = DESK_SWITCHES.find((item) => item.key === key)!;
+    if (!on && !(await confirm({ title: `Switch off “${label}” for ${name}?`, description: `${name} loses it now, on every device. The rest stays.`, confirmLabel: "Switch off", cancelLabel: "Keep it on", destructive: true }))) return false;
+    const desk = { ...person.desk, [key]: on };
+    return save(person.email, () => setStaffGrant({ expectedGrant: grantVersion(person.staffGrant), email: person.email, role, branchIds: liveBranchIds(person.branchIds, branchById), desk }), `${name}: “${label}” is ${on ? "on" : "off"}.`);
   }
 
   async function setBranches(person: Person, branchIds: Id<"branches">[]) {
@@ -428,7 +453,7 @@ function PeoplePanel({
             const ok = await save(
               email,
               async () => {
-                if (desk) await setStaffGrant({ expectedGrant: null, email, role: desk, branchIds });
+                if (desk) await setStaffGrant({ expectedGrant: null, email, role: desk === "noTill" ? "cashier" : desk, branchIds, ...(desk === "noTill" ? { desk: NO_TILL } : {}) });
                 if (marketing) {
                   try {
                     await setMarketingGrant({ expectedGrant: null, email, role: marketing });
@@ -501,10 +526,11 @@ function PeoplePanel({
               saving={busy === person.email}
               message={message?.email === person.email ? message : null}
               onDesk={(role, branchIds) => setDesk(person, role, branchIds)}
+              onSwitch={(key, on) => setSwitch(person, key, on)}
               onBranches={(branchIds) => setBranches(person, branchIds)}
-              registrationVillas={person.staffGrant?.role === "manager" && resortBranch && person.branchIds.includes(resortBranch.id) ? villas : undefined}
+              registrationVillas={person.desk?.bookings && resortBranch && person.branchIds.includes(resortBranch.id) ? villas : undefined}
               onRegistrationVillas={registrationPropertyIds => save(person.email, () => setStaffGrant({
-                expectedGrant: grantVersion(person.staffGrant), email: person.email, role: "manager",
+                expectedGrant: grantVersion(person.staffGrant), email: person.email, role: person.staffGrant?.role === "manager" ? "manager" : "cashier",
                 branchIds: person.branchIds, registrationPropertyIds,
               }), "Villa register access updated.")}
               onRoleSaved={() => restoreRoleFocus(person.email)}
@@ -563,13 +589,13 @@ function InviteForm({
   busy: boolean;
   assignableBranches: readonly SelectableBranch[];
   defaultBranchIds: readonly Id<"branches">[];
-  onInvite: (email: string, desk: StaffRole | null, marketing: MarketingRole | null, branchIds: Id<"branches">[]) => Promise<boolean>;
+  onInvite: (email: string, desk: DeskChoice | null, marketing: MarketingRole | null, branchIds: Id<"branches">[]) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const id = useId();
   const visitPage = useStaffAccess().customerSwitches?.visit === true;
   const [email, setEmail] = useState("");
-  const [desk, setDesk] = useState<StaffRole | "">("cashier");
+  const [desk, setDesk] = useState<DeskChoice | "">("cashier");
   const [marketing, setMarketing] = useState<MarketingRole | "">("");
   const [selectedBranches, setSelectedBranches] = useState<Id<"branches">[] | null>(null);
   const [error, setError] = useState("");
@@ -638,7 +664,7 @@ function InviteForm({
       ) : null}
       {visitPage ? (
         <p className="min-w-0 break-words text-xs text-muted-foreground sm:col-span-3">
-          For a doctor, nurse or therapist without Checkout, invite them in <Link href={PERMISSIONS_PATH} className="font-medium text-foreground underline underline-offset-2">Customer settings › Permissions</Link>.
+          For a doctor, nurse or therapist who works on the customer page, invite them in <Link href={PERMISSIONS_PATH} className="font-medium text-foreground underline underline-offset-2">Customer settings › Permissions</Link>.
         </p>
       ) : null}
       <p className="min-w-0 break-words text-xs text-muted-foreground sm:col-span-3">
@@ -660,11 +686,13 @@ function inviteState(grant: Grant | null, prefix = "") {
   return grant.expiresAt ? `${prefix}Invited · expires ${staffDate(grant.expiresAt)}` : `${prefix}Invited`;
 }
 
-/** "Cashier · Marketing Viewer": a person's roles as one line of text. */
+const STOCK_ROLE_LABELS = { requester: "Requester", approver: "Approver", buyer: "Buyer", receiver: "Receiver", lead: "Lead" } as const;
+/** "Cashier · Marketing Viewer · Stock Buyer": a person's roles as one line of text. */
 function rolesText(person: Person) {
-  const desk = deskLabel(person) || null;
+  const desk = [deskLabel(person), ...switchLabels(person)].filter(Boolean).join(" ") || null;
   const marketing = person.marketingGrant ? `Marketing ${MARKETING_ROLE_LABELS[person.marketingGrant.role]}` : null;
-  return [desk, marketing].filter(Boolean).join(" · ") || "No access";
+  const stock = person.stockRoles?.length ? `Stock ${person.stockRoles.map((role) => STOCK_ROLE_LABELS[role]).join(", ")}` : null;
+  return [desk, marketing, stock].filter(Boolean).join(" · ") || "No access";
 }
 
 function PersonRow({
@@ -677,6 +705,7 @@ function PersonRow({
   saving,
   message,
   onDesk,
+  onSwitch,
   onBranches,
   registrationVillas,
   onRegistrationVillas,
@@ -694,7 +723,8 @@ function PersonRow({
   busy: boolean;
   saving: boolean;
   message: { text: string; error?: boolean } | null;
-  onDesk: (role: StaffRole | null, branchIds?: readonly Id<"branches">[]) => Promise<boolean>;
+  onSwitch: (key: DeskSwitch, on: boolean) => Promise<boolean>;
+  onDesk: (role: DeskChoice | null, branchIds?: readonly Id<"branches">[]) => Promise<boolean>;
   onBranches: (branchIds: Id<"branches">[]) => Promise<boolean>;
   registrationVillas?: { _id: Id<"properties">; name: string }[];
   onRegistrationVillas: (ids: Id<"properties">[]) => Promise<boolean>;
@@ -715,7 +745,7 @@ function PersonRow({
   const [changing, setChanging] = useState(false);
   const [branchError, setBranchError] = useState("");
   // A first desk role waits for its branches: the chips show before anything is saved.
-  const [newDesk, setNewDesk] = useState<{ role: StaffRole; branchIds: Id<"branches">[] } | null>(null);
+  const [newDesk, setNewDesk] = useState<{ role: DeskChoice; branchIds: Id<"branches">[] } | null>(null);
   const grant = person.staffGrant;
   const marketing = person.marketingGrant;
   const owner = person.role === "owner";
@@ -830,14 +860,14 @@ function PersonRow({
             <RoleSelect
               id={`${id}-desk`}
               label={`Desk role for ${name}`}
-              value={(grant?.role ?? newDesk?.role ?? "") as StaffRole | ""}
+              value={grant ? deskChoice(person) : newDesk?.role ?? ""}
               disabled={busy}
               onChange={(value) => {
                 setBranchError("");
                 if (!grant) setNewDesk(value ? { role: value, branchIds: newDesk?.branchIds ?? [...defaultBranchIds] } : null);
                 else void changeRole(() => onDesk(value || null));
               }}
-              options={onVisitTeam(person) ? VISIT_TEAM_OPTIONS : DESK_OPTIONS}
+              options={withoutTill(person) ? DESK_OPTIONS.map((option) => option.value === "noTill" ? { ...option, label: noTillLabel(person) } : option) : DESK_OPTIONS}
               empty="None"
             />
           </div> : null}
@@ -887,6 +917,12 @@ function PersonRow({
               onToggle={(branchId) => void toggleAssignedBranch(branchId)}
             />
           ) : null}
+          {person.desk && !person.desk.noTill ? DESK_SWITCHES.map(({ key, label, hint }) => (
+            <label key={key} className="flex min-h-11 w-full min-w-0 items-center gap-3 text-sm">
+              <Switch checked={person.desk?.[key] === true} disabled={busy} aria-describedby={`${id}-${key}`} aria-label={`${label} for ${name}`} onCheckedChange={(on) => void onSwitch(key, on)} />
+              <span className="min-w-0"><span className="block">{label}</span><span id={`${id}-${key}`} className="block text-xs text-muted-foreground">{hint}</span></span>
+            </label>
+          )) : null}
           {registrationVillas?.length ? (
             <VillaRegisterGrants villas={registrationVillas} selectedIds={person.registrationPropertyIds ?? []}
               disabled={busy} onChange={onRegistrationVillas} />

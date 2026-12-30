@@ -2,13 +2,15 @@ import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { authenticatedQuery, canCustomer, requireAdmin, requireMarketingPermission, requireOwner, requireStaff, staffAccess } from '../auth/model';
 import { canReadStockPolicyHistory, stockCountHistoryAccess } from '../commerce/model';
-import { canSeeCustomerStays, canSeeCustomerTags, hasOwnList, onlyToday, openCustomer, reachesContact, requireCustomerSection, withoutMergeDetails, withoutStayCounts, withoutTagNames } from '../pos/model';
+import { canSeeCustomerStays, canSeeCustomerTags, hasOwnList, onlyToday, openCustomer, reachesContact, requireCustomerSection, seesContacts, withoutContacts, withoutMergeDetails, withoutStayCounts, withoutTagNames } from '../pos/model';
 import { canReadMarketingPersonalData, redactMarketingHistoryValue } from '../shared/marketingPrivacy';
 import { isGuestContact, withoutContactFields } from '../shared/customerPermissions';
 import { refuse } from '../shared/refuse';
 
 /** Histories kept per customer, whose id is the customer's. */
 const ONE_CUSTOMER = ['customer', 'customerOccasions', 'customerPreferences'];
+/** Histories of what the resort offers and how it is set up: they name no guest. */
+const SET_UP = ['settings', 'property', 'room', 'service', 'serviceAddOn', 'stayAddOn', 'staff', 'roster', 'timeOff', 'googleReviews', 'notificationSettings', 'loyaltyProgram', 'affiliateProgram'];
 /** Every other history about customers: their links, follow-ups, requests, accounts, invites and messages consent. */
 const ABOUT_CUSTOMERS = /^customer|^bookingCustomer$|^conversationCustomer$|^referralInviter$|^smsConsent$/;
 
@@ -56,6 +58,8 @@ export const list = authenticatedQuery({
   const viewer = args.entityType === 'customer' ? reader : null;
   const hideStays = viewer !== null && !canSeeCustomerStays(viewer);
   // Tag rows name tags, which are Customers data (the lens's tagsView).
+  // Someone who works only at another branch reads no phone, email or notes of the resort's guests.
+  const contacts = !reader || await seesContacts(ctx, reader);
   const hideTags = viewer !== null && !canSeeCustomerTags(viewer);
   if (!Number.isInteger(args.paginationOpts.numItems) || args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 100) refuse('refused', 'Page size must be 1–100');
   const entityId = args.entityId;
@@ -71,16 +75,18 @@ export const list = authenticatedQuery({
   // A stay's, an appointment's or a bill's history holds how to reach its guest: for someone with their own list by the
   // same rule as the record: "book" and reach (a bill, and every record's rows at once, with "Open any customer").
   const desk = fullDetail && !viewer ? await staffAccess(ctx) : null;
-  if (desk && hasOwnList(desk)) {
-   const open = entityId !== undefined && (args.entityType === 'booking' || args.entityType === 'appointment')
+  // Someone who works only at another branch reads those of no guest; what the resort set up reads as it always did.
+  const away = desk?.role && !hasOwnList(desk) && !SET_UP.includes(args.entityType) && !await seesContacts(ctx, desk);
+  if (desk && (away || hasOwnList(desk))) {
+   const open = away ? false : entityId !== undefined && (args.entityType === 'booking' || args.entityType === 'appointment')
     ? await reachesContact(ctx, desk, args.entityType === 'booking' ? 'bookings' : 'appointments', entityId) : !onlyToday(desk) && canCustomer(desk, 'book');
    if (!open) return { ...page, page: page.page.map(row => ({
     ...row, before: withoutContactFields(row.before), after: withoutContactFields(row.after),
     ...(row.appointmentAudit ? { appointmentAudit: { ...row.appointmentAudit, changes: row.appointmentAudit.changes.filter(change => !isGuestContact(change.field)) } } : {}),
    })) };
   }
-  if (hideStays || hideTags || own) return { ...page, page: page.page.map(row => {
-   const seen = own ? withoutMergeDetails(row) : row;
+  if (hideStays || hideTags || own || !contacts) return { ...page, page: page.page.map(row => {
+   const seen = !contacts ? withoutContacts(row) : own ? withoutMergeDetails(row) : row;
    const shown = hideTags ? withoutTagNames(seen) : seen;
    return hideStays ? { ...shown, before: withoutStayCounts(shown.before), after: withoutStayCounts(shown.after) } : shown;
   }) };

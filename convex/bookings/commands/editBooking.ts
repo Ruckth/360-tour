@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../../_generated/api';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
@@ -26,6 +26,7 @@ import { phoneChanged } from '../../shared/notifications/details';
  * count or price changes when `notifyGuest` resolves true (default: not for past stays).
  */
 export const editBooking = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		propertyId: v.id('properties'),
@@ -47,6 +48,7 @@ export const editBooking = adminMutation({
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
+		if (args.priceOverride) requireApproval(ctx.operationsAccess);
 		const booking = await loadBooking(ctx, args.bookingId);
 		// A price correction always names the revision it was reviewed against.
 		assertBookingRevision(booking, args.expectedRevision, args.priceOverride !== undefined);
