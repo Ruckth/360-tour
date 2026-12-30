@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'use-intl';
 import type { ReactNode } from 'react';
 import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, REMEMBER_ME_DAYS } from 'convex/shared/guestPolicy';
 import { localizeHref } from '@/i18n/routing';
-import { useRememberMeOffered } from '@/lib/booking/guest-switches';
+import { usePublicPaymentMethods, useRememberMeOffered } from '@/lib/booking/guest-switches';
 import { useGuestFacts, type GuestFacts } from '@/lib/booking/use-guest-facts';
 import { resort } from '@/lib/data/resort-config';
 import { AnalyticsChoice } from './AnalyticsChoice';
@@ -84,6 +84,8 @@ function RememberedDetails({ heading }: { heading: string }) {
 function TermsPolicy({ heading, facts }: { heading: string; facts: GuestFacts }) {
   const g = useTranslations('GuestPolicy');
   const policy = facts.policy;
+  // Said only while guests are offered card.
+  const card = usePublicPaymentMethods().includes('card');
   const lateCheckout = directLateCheckout(policy.checkOutLocal);
   return <>
     <section><h2 id="prices" tabIndex={-1} className={heading}>{g('terms.pricesTitle')}</h2>
@@ -92,7 +94,8 @@ function TermsPolicy({ heading, facts }: { heading: string; facts: GuestFacts })
     <section><h2 id="booking" tabIndex={-1} className={heading}>{g('terms.holdTitle')}</h2>
       <p>{g('terms.holdQuote')}</p>
       <p className="mt-3">{g('terms.holdMinutes', { minutes: policy.newStayHoldMinutes })}</p>
-      <p className="mt-3">{g('terms.holdPay')}</p>
+      {card ? <p className="mt-3">{g('terms.holdPay')}</p> : null}
+      <p className="mt-3">{g('terms.holdEnds')}</p>
       <p className="mt-3">{g('terms.holdConfirmed')}</p></section>
     <section><h2 id="arrival" tabIndex={-1} className={heading}>{g('terms.arrivalTitle')}</h2>
       <p>{g('terms.arrivalTimes', { checkIn: policy.checkInLocal, checkOut: policy.checkOutLocal })}</p>

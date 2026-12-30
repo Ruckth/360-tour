@@ -23,6 +23,7 @@ import { useCommerceCopy } from "./commerce-copy";
 import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
+import { useScanIgnored } from "./cash-scan";
 import { useConnected, usePayActions, usePaymentAttempt } from "./pay-desk-backend";
 import { PayStockBox, usePayStock } from "./PayStockBox";
 import type { VoucherPart } from "./OrderVoucher";
@@ -564,7 +565,9 @@ function CashParts(props: InstructionProps) {
   const value = parseMoneyInput(received) || 0;
   const giveBack = leg.direction === "giveBack";
   const notes = giveBack ? [] : cashNotes(leg.amount);
+  const scan = useScanIgnored(giveBack);
   function enterCash(input: string) {
+    scan.clear();
     const text = amountInput(input);
     setReceived(text);
     const tendered = parseMoneyInput(text);
@@ -582,6 +585,7 @@ function CashParts(props: InstructionProps) {
               <Input id={`${id}-cash`} ref={input} inputMode="decimal" autoComplete="off" className="h-14 min-w-0 pr-3 pl-8 text-right font-sans text-2xl tabular-nums" {...selectAll}
                 onFocus={(e) => { selectAll.onFocus(e); input.current?.scrollIntoView({ block: "center" }); }} value={received} onChange={(e) => enterCash(e.target.value)} placeholder="0" />
             </div>
+            {scan.note}
           </div>
           {/* scroll-mb: a note reached by keyboard stops above the sticky Confirm. */}
           {notes.length ? (
@@ -642,6 +646,7 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
   const update = (index: number, patch: Partial<Part>) => setParts(open.map((part, i) => (i === index ? { ...part, ...patch, key: null } : part)));
   const unused = () => TENDER_METHODS.find((method) => !open.some((part) => part.method === method) && !held.some((leg) => leg.method === method)) ?? "card";
   const editable = !busy && !instructed;
+  const scan = useScanIgnored(Boolean(instructed));
 
   function chargePart(index: number) {
     // Keys stay with unchanged parts, so re-sending the same plan changes nothing on the server.
@@ -675,7 +680,7 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
                   <output id={`${id}-${index}`} aria-label={t("pay.partAmount", { n })} className="flex h-11 items-center justify-end rounded-lg border border-dashed border-input pr-3 pl-7 font-sans text-sm tabular-nums">{money(Math.max(0, rest)).replace(/^฿/, "")}</output>
                 ) : (
                   <Input id={`${id}-${index}`} inputMode="decimal" autoComplete="off" aria-label={t("pay.partAmount", { n })} aria-describedby={`${id}-validation`} disabled={!editable}
-                    className="h-11 min-w-0 pl-7 text-right font-sans tabular-nums" value={part.amount} {...selectAll} onChange={(e) => update(index, { amount: amountInput(e.target.value) })} placeholder="0" />
+                    className="h-11 min-w-0 pl-7 text-right font-sans tabular-nums" value={part.amount} {...selectAll} onChange={(e) => { scan.clear(); update(index, { amount: amountInput(e.target.value) }); }} placeholder="0" />
                 )}
               </div>
               {open.length > 1 && held.length + open.length > 2 ? (
@@ -692,6 +697,7 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
           );
         }) : null}
       </ul>
+      {scan.note}
       {remaining > 0 && rest > 0 && ready ? (
         <p data-testid="split-remaining" role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 font-sans text-sm font-medium tabular-nums text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300">
           <Check aria-hidden className="size-4 shrink-0" />{t("pay.covered", { amount: money(remaining + held.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0)), count: held.length + open.length })}

@@ -1,8 +1,9 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { buildPrompt } from './concierge/prompt';
 import schema from './schema';
 import { asTestOwner } from './testing/staff.test-support';
 
@@ -36,6 +37,9 @@ async function setup({ key = 'sk_test_card', site = 'https://example.com' } = {}
   const pay = (s: Stay) => t.action(api.bookings.payments.stripe.createCheckout, { bookingId: s.bookingId, accessToken: s.accessToken });
   const offered = async (s: Stay) => (await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId: s.bookingId, accessToken: s.accessToken })).hosted.card;
   const listed = async () => (await t.query(api.settings.guestPayments.publicSwitches, {})).paymentMethods.includes('card');
+  /** What the chat is told about paying. */
+  const told = async () => String(buildPrompt({ userMessage: 'How can I pay?', channel: 'web', locale: 'en' }, { channel: 'web' } as Doc<'conversations'>, [],
+    await t.query(internal.settings.settings.effective, {}), [], Date.now())[0].content);
   const read = (s: Stay) => t.run(ctx => ctx.db.get(s.bookingId)).then(row => row!);
   let sequence = 0;
   const deliver = async (type: string, object: unknown, livemode?: boolean) => {
@@ -48,7 +52,7 @@ async function setup({ key = 'sk_test_card', site = 'https://example.com' } = {}
   };
   const paid = (s: Stay, amount: number) => ({ id: 'cs_card', client_reference_id: s.bookingId, payment_status: 'paid', amount_total: amount, currency: 'thb', payment_intent: 'pi_card', payment_method_types: ['card'], metadata: { bookingId: s.bookingId, attempt: '1', method: 'card' } });
   const refunded = (amount: number, part = amount) => ({ id: 'ch_card', payment_intent: 'pi_card', currency: 'thb', amount, amount_refunded: part, refunds: { data: [] } });
-  return { t, owner, stay, stripe, settings, save, pay, offered, listed, read, deliver, paid, refunded };
+  return { t, owner, stay, stripe, settings, save, pay, offered, listed, told, read, deliver, paid, refunded };
 }
 
 it('offers no guest a card until the owner switches it on, and the server refuses one started anyway', async () => {
@@ -57,6 +61,8 @@ it('offers no guest a card until the owner switches it on, and the server refuse
   expect((await h.settings()).readiness.card).toBe('off');
   expect(await h.offered(guest)).toBe(false);
   expect(await h.listed()).toBe(false);
+  expect(await h.told()).toContain('Online card payment is not offered now');
+  expect(await h.told()).not.toContain('starting card payment');
   await expect(h.pay(guest)).rejects.toMatchObject({ data: { code: 'card_unavailable' } });
   expect(h.stripe).not.toHaveBeenCalled();
 });
@@ -68,6 +74,8 @@ it('starts with a trial on the owner’s own stay, and opens to guests after a p
   const guest = await h.stay('guest@example.com');
   const mine = await h.stay('Owner@Example.com');
   expect([await h.offered(guest), await h.offered(mine), await h.listed()]).toEqual([false, true, false]);
+  expect(await h.told()).toContain('Online card payment is not offered now');
+  expect(await h.told()).not.toContain('starting card payment');
   await expect(h.pay(guest)).rejects.toMatchObject({ data: { code: 'card_unavailable' } });
   await expect(h.save({ confirmCardProof: true })).rejects.toThrow('card test payment');
 
@@ -85,6 +93,8 @@ it('starts with a trial on the owner’s own stay, and opens to guests after a p
   await h.save({ confirmCardProof: true });
   expect((await h.settings()).readiness.card).toBe('on');
   expect([await h.offered(guest), await h.listed()]).toEqual([true, true]);
+  expect(await h.told()).toContain('starting card payment keeps them held');
+  expect(await h.told()).not.toContain('not offered now');
   await h.pay(guest);
 
   // Off stops new ones at once; on again needs no second test on the same key.

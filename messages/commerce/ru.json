@@ -284,6 +284,7 @@
       "notTaken": "Не получено",
       "short": "Не хватает {amount}",
       "cashReceived": "Получено наличными",
+      "scanIgnored": "Штрихкод пропущен. Сумма не изменилась.",
       "exact": "Без сдачи",
       "notesHandedOver": "Переданные купюры",
       "takePaymentBy": "Способ оплаты",

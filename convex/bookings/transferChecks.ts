@@ -106,12 +106,12 @@ export const startTransfer = publicMutation({
     const open = await activeCheck(ctx, booking);
     if (open) return await guestCheckView(ctx, open);
     const setup = await transferSetup(ctx);
-    if ('blocker' in setup) transferError('transfer_off', 'Bank transfer is not available for this stay. Pay by card or contact the resort.');
+    if ('blocker' in setup) transferError('transfer_off', 'Bank transfer is not available for this stay. Choose another way to pay, or contact the resort.');
     const now = Date.now();
     const blocked = stayTransferBlocker(booking, now);
     if (blocked) transferError(blocked, blocked === 'card_open'
       ? 'A card payment is open for this stay. Finish it, or wait for it to expire.'
-      : 'Bank transfer is not available for this stay. Pay by card or contact the resort.');
+      : 'Bank transfer is not available for this stay. Choose another way to pay, or contact the resort.');
     await assertDeskStayReleased(ctx, booking);
     const checks = await stayChecks(ctx, booking._id);
     if (checks.length >= MAX_CHECKS_PER_STAY) transferError('too_many', 'Contact the resort to pay this stay by bank transfer.');

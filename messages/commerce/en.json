@@ -284,6 +284,7 @@
       "notTaken": "Not taken",
       "short": "Short {amount}",
       "cashReceived": "Cash received",
+      "scanIgnored": "Barcode ignored. The amount has not changed.",
       "exact": "Exact",
       "notesHandedOver": "Notes handed over",
       "takePaymentBy": "Take payment by",

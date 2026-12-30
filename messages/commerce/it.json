@@ -284,6 +284,7 @@
       "notTaken": "Non incassato",
       "short": "Mancano {amount}",
       "cashReceived": "Contanti ricevuti",
+      "scanIgnored": "Codice a barre ignorato. L’importo non è cambiato.",
       "exact": "Importo esatto",
       "notesHandedOver": "Banconote consegnate",
       "takePaymentBy": "Incassa con",

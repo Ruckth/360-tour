@@ -12,6 +12,7 @@ import { satangToBaht } from "convex/shared/money";
 import { cn } from "@/lib/utils";
 import type { LegOutcome, OrderView, PaymentAttemptView, PaymentLeg } from "./types";
 import { amountInput } from "./checkout-ui";
+import { useScanIgnored } from "./cash-scan";
 import { payProblem, type Problem } from "./pay-desk-problem";
 import { methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { useConnected, useHandoverTills, usePayActions } from "./pay-desk-backend";
@@ -105,6 +106,7 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
   const value = parseMoneyInput(received) || 0;
   const giveBack = leg.direction === "giveBack";
   const at = leg.instructedAt ?? 0;
+  const scan = useScanIgnored(!cash || giveBack);
   const title = giveBack ? (cash ? "pay.checkPreviousCashBack" : "pay.checkPreviousRefund") : cash ? "pay.checkPreviousCash" : "pay.checkPreviousPayment";
   return (
     <section aria-labelledby={`${id}-title`} data-testid="check-previous" className="grid gap-3">
@@ -119,11 +121,13 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-cash`} className="text-xs text-muted-foreground">{t("pay.cashReceived")}</Label>
           <Input id={`${id}-cash`} inputMode="decimal" autoComplete="off" className="h-12 text-right font-sans text-lg tabular-nums" value={received} onChange={(e) => {
+            scan.clear();
             const text = amountInput(e.target.value);
             setReceived(text);
             const tendered = parseMoneyInput(text);
             onTendered?.(tendered >= leg.amount ? tendered : null);
           }} />
+          {scan.note}
           <CashChange received={value} due={leg.amount} />
         </div>
       ) : card ? (

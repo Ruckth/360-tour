@@ -284,6 +284,7 @@
       "notTaken": "No cobrado",
       "short": "Faltan {amount}",
       "cashReceived": "Efectivo recibido",
+      "scanIgnored": "Código de barras ignorado. El importe no ha cambiado.",
       "exact": "Exacto",
       "notesHandedOver": "Billetes entregados",
       "takePaymentBy": "Cobrar con",

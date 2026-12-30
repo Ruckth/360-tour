@@ -94,6 +94,64 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
   });
 });
 
+for (const width of ["phone", "desktop"] as const) test(`a barcode scanned into Cash received never becomes the amount, at ${width}`, async ({ page }) => {
+  // On the real clock: what tells a scanner from a person is the time between keys.
+  await page.setViewportSize(WIDTHS[width]);
+  await page.goto("/tests/browser/pay-desk.html");
+  await page.locator("[data-fixture-ready]").waitFor();
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await taps.tap(panel.getByRole("button", { name: /^Cash/ }).first(), "Cash");
+  const cash = panel.getByLabel("Cash received");
+  const ignored = panel.getByText("Barcode ignored. The amount has not changed.");
+  await expect(cash).toHaveValue("1200");
+  const scan = async (code: string) => { await cash.focus(); await page.keyboard.type(code, { delay: 8 }); await page.keyboard.press("Enter"); };
+  await scan("8850123456789");
+  await expect(ignored).toBeVisible();
+  await expect(cash).toHaveValue("1200");
+  await expect(panel.getByTestId("cash-change")).toHaveCount(0);
+  // Typed by a person: the amount, as before, and the word goes. A practised hand on the number pad is quick.
+  const clear = async () => { await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.press("Backspace"); };
+  await cash.focus();
+  await clear();
+  await page.keyboard.type("1800", { delay: 90 });
+  await expect(cash).toHaveValue("1800");
+  // A keypad with a 000 key sends three zeros at once.
+  for (const end of ["Enter", null]) {
+    await cash.focus();
+    await clear();
+    await page.keyboard.type("120", { delay: 120 });
+    await page.keyboard.type("000", { delay: 2 });
+    if (end) await page.keyboard.press(end);
+    await page.waitForTimeout(1200);
+    await expect(cash).toHaveValue("120000");
+    await expect(ignored).toHaveCount(0);
+  }
+  await cash.focus();
+  await clear();
+  await page.keyboard.type("1500", { delay: 35 });
+  await expect(cash).toHaveValue("1500");
+  await expect(ignored).toHaveCount(0);
+  await expect(panel.getByTestId("cash-change")).toHaveText("฿300");
+  // A scan after it leaves what was typed. Within a second of quick typing the two would read as one code.
+  await page.waitForTimeout(1000);
+  await scan("8850123456789");
+  await expect(ignored).toBeVisible();
+  await expect(cash).toHaveValue("1500");
+  await expect(page.getByTestId("receipt-screen")).toHaveCount(0);
+  // Interrupted: the check asks for the same amount, and a scan can't change it there either.
+  await page.reload();
+  await page.locator("[data-fixture-ready]").waitFor();
+  const again = await order(page, taps);
+  const checked = again.getByTestId("check-previous").getByLabel("Cash received");
+  await expect(checked).toHaveValue("1500");
+  await checked.focus();
+  await page.keyboard.type("8850123456789", { delay: 8 });
+  await page.keyboard.press("Enter");
+  await expect(again.getByText("Barcode ignored. The amount has not changed.")).toBeVisible();
+  await expect(checked).toHaveValue("1500");
+});
+
 test("reload after the terminal approved shows Check previous payment, never a second charge", async ({ page }) => {
   await open(page, "landscape", "");
   const taps = new Taps(page);

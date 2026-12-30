@@ -284,6 +284,7 @@
       "notTaken": "受領なし",
       "short": "{amount} 不足",
       "cashReceived": "お預かり現金",
+      "scanIgnored": "バーコードは無視されました。金額は変わっていません。",
       "exact": "ちょうど",
       "notesHandedOver": "お預かりした紙幣",
       "takePaymentBy": "支払い方法",

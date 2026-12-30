@@ -284,6 +284,7 @@
       "notTaken": "ไม่ได้รับเงิน",
       "short": "ขาดอีก {amount}",
       "cashReceived": "รับเงินสดมา",
+      "scanIgnored": "ไม่ได้ใช้บาร์โค้ด จำนวนเงินไม่เปลี่ยนแปลง",
       "exact": "พอดี",
       "notesHandedOver": "แบงก์ที่ลูกค้าให้มา",
       "takePaymentBy": "รับชำระด้วย",

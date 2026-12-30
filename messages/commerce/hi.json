@@ -284,6 +284,7 @@
       "notTaken": "नहीं मिला",
       "short": "{amount} कम",
       "cashReceived": "मिला कैश",
+      "scanIgnored": "बारकोड को अनदेखा किया गया। राशि नहीं बदली है।",
       "exact": "पूरी रकम",
       "notesHandedOver": "दिए गए नोट",
       "takePaymentBy": "पेमेंट का तरीका",

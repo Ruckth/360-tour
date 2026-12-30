@@ -284,6 +284,7 @@
       "notTaken": "未收到",
       "short": "还差 {amount}",
       "cashReceived": "实收现金",
+      "scanIgnored": "已忽略条形码。金额未更改。",
       "exact": "刚好",
       "notesHandedOver": "客人给的纸币",
       "takePaymentBy": "收款方式",

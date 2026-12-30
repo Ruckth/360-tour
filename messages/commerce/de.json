@@ -284,6 +284,7 @@
       "notTaken": "Nicht erhalten",
       "short": "Es fehlen {amount}",
       "cashReceived": "Bar erhalten",
+      "scanIgnored": "Barcode ignoriert. Der Betrag ist unverändert.",
       "exact": "Passend",
       "notesHandedOver": "Übergebene Scheine",
       "takePaymentBy": "Zahlung per",

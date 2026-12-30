@@ -284,6 +284,7 @@
       "notTaken": "Non encaissé",
       "short": "Manque {amount}",
       "cashReceived": "Espèces reçues",
+      "scanIgnored": "Code-barres ignoré. Le montant n’a pas changé.",
       "exact": "Compte juste",
       "notesHandedOver": "Billets remis",
       "takePaymentBy": "Encaisser par",

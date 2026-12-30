@@ -284,6 +284,7 @@
       "notTaken": "받지 않음",
       "short": "{amount} 부족",
       "cashReceived": "받은 현금",
+      "scanIgnored": "바코드를 무시했습니다. 금액은 바뀌지 않았습니다.",
       "exact": "딱 맞게",
       "notesHandedOver": "받은 지폐",
       "takePaymentBy": "결제 수단",

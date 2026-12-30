@@ -65,7 +65,7 @@ export async function runBeginCheckout(
   // A refused Thai QR start throws, which also undoes the unsent transfer's release above.
   if (method === 'promptpay') {
     const blocker = await promptPayBlocker(ctx, booking, now);
-    if (blocker) throw new ConvexError({ code: 'promptpay_unavailable', blocker, message: 'Thai QR is not available for this booking. Pay by card or bank transfer.' });
+    if (blocker) throw new ConvexError({ code: 'promptpay_unavailable', blocker, message: 'Thai QR is not available for this booking. Choose another way to pay, or contact the resort.' });
   }
   // Agreeing to an updated offer with nothing left to pay opens no card page.
   if (method === 'card' && !reviewOnly && !await cardOfferedTo(ctx, booking.guestEmailNormalized)) {
