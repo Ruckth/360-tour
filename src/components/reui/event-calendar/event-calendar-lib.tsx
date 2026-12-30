@@ -8,7 +8,9 @@ import type {
   EventCalendarResource,
   EventCalendarSegment,
 } from "@/components/reui/event-calendar/event-calendar-types"
+import { ResortDate } from "@/shared/format/resort-date"
 import { TZDate } from "@date-fns/tz"
+import { RESORT_TIME_ZONE } from "convex/shared/time"
 import {
   addDays,
   addMonths,
@@ -26,13 +28,15 @@ type WeekStartsOn = 0 | 1 | 2 | 3 | 4 | 5 | 6
 /** Packing-effective minimum in minutes so tiny events do not stack invisibly. */
 const MIN_PACK_SLOT = 30
 
-/** The instant re-expressed in the display time zone (TZDate extends Date). */
-function toZoned(date: Date, timeZone: string): TZDate {
-  return new TZDate(date.getTime(), timeZone)
+/** The instant re-expressed in the display time zone; the resort's own without a lookup per date. */
+function toZoned(date: Date, timeZone: string): Date {
+  return timeZone === RESORT_TIME_ZONE
+    ? new ResortDate(date.getTime())
+    : new TZDate(date.getTime(), timeZone)
 }
 
 /** Zoned midnight of the day containing the instant. */
-function zonedStartOfDay(date: Date, timeZone: string): TZDate {
+function zonedStartOfDay(date: Date, timeZone: string): Date {
   return startOfDay(toZoned(date, timeZone))
 }
 
