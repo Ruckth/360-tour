@@ -90,7 +90,8 @@ export function SiteHeader() {
         >
           <span
             className={cn(
-              "font-serif text-xl font-semibold tracking-tight md:text-2xl",
+              // Phones wrap the name: two lines this tight keep the header clear of the page's first line.
+              "font-serif text-xl font-semibold leading-6 tracking-tight md:text-2xl md:leading-8",
               solid ? "text-foreground" : "text-white",
             )}
           >

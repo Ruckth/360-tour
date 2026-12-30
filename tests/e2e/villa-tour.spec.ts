@@ -66,6 +66,18 @@ test("mobile villa chat trigger targets the property chat page", async ({ page }
 });
 
 
+for (const width of [360, 390]) {
+  test(`the resort name on two lines leaves room above the villa's first line at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/rooms/pool-villa");
+    const [header, first] = await Promise.all([
+      page.getByRole("banner").boundingBox(),
+      page.getByRole("navigation").filter({ hasText: "Tideglass Pool Residence" }).boundingBox(),
+    ]);
+    expect(first!.y - (header!.y + header!.height)).toBeGreaterThanOrEqual(6);
+  });
+}
+
 for (const width of [390, 1280]) {
   test.describe(`tour controls at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: width === 390 });
