@@ -145,14 +145,15 @@ describe("stock mode chip", () => {
     expect(chip()).toBeNull();
   });
 
-  it("dims offline, shows when it was read, and can't be opened", async () => {
+  it("dims offline, says from when it is, and can't be opened", async () => {
     mock.access = access();
     mock.connection = { hasEverConnected: true, isWebSocketConnected: false };
     await render(createElement(StockModeChip));
     const owner = chip()!.querySelector("button")!;
     expect(chip()!.hasAttribute("data-offline")).toBe(true);
     expect(owner.disabled).toBe(true);
-    expect(owner.textContent).toMatch(/Stock mode: Warn · as of \d\d:\d\d/);
+    // The line at the top of the page gives the time, once (ConnectionStrip).
+    expect(owner.textContent).toBe("Stock mode: Warn");
     expect(owner.getAttribute("aria-label")).toMatch(/Connection lost\. Showing what was loaded at \d\d:\d\d\./);
     await click(owner);
     expect(document.querySelector('[data-testid="stock-settings"]')).toBeNull();
