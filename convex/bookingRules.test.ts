@@ -102,6 +102,8 @@ describe('booking rule settings', () => {
 		// Booking-rate limits stay off the public profile.
 		expect(published).not.toHaveProperty('guestBookingsPerHour');
 		expect(published).not.toHaveProperty('siteBookingsPerHour');
+		// Nor how the spa fills its day.
+		for (const key of ['beds', 'whenBedsFull', 'firstPlace']) expect(published).not.toHaveProperty(key);
 	});
 	it.each([
 		{ unpaidHoldMinutes: 9 },
@@ -122,6 +124,11 @@ describe('booking rule settings', () => {
 		{ guestBookingsPerHour: 2.5 },
 		{ siteBookingsPerHour: 9 },
 		{ siteBookingsPerHour: 5001 },
+		{ beds: -1 },
+		{ beds: 100 },
+		{ beds: 2.5 },
+		{ whenBedsFull: 'sometimes' as never },
+		{ firstPlace: 'random' as never },
 		{ sameDayCutoff: '24:00' },
 		{ sameDayCutoff: '9:00' },
 		{ sameDayCutoff: '12:60' },
@@ -155,6 +162,21 @@ describe('booking rule settings', () => {
 			expectedRevision: 2
 		});
 		expect(restored).toMatchObject({ revision: 3, bookingRules: { minNights: 3, sameDayCutoff: '18:00' } });
+	});
+	it('keeps the massage rules in history, and gives an entry from before them their defaults', async () => {
+		const massage = { beds: 6, whenBedsFull: 'never', firstPlace: 'fair_turns' } as const;
+		const { t, admin } = await setup(massage);
+		const entries = () => t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'settings').eq('entityId', 'default')).collect());
+		const [entry] = await entries();
+		expect([entry.before, entry.after]).toMatchObject([{ bookingRules: { beds: 0, whenBedsFull: 'warn', firstPlace: 'soonest' } }, { bookingRules: massage }]);
+		await admin.mutation(api.settings.settings.update, { bookingRules: { beds: 0, firstPlace: 'soonest' } });
+		expect((await admin.query(api.settings.settings.get, {})).bookingRules).toMatchObject({ ...massage, beds: 0, firstPlace: 'soonest' });
+		expect(await admin.mutation(api.settings.settings.restore, { historyId: entry._id, side: 'after', expectedRevision: 2 })).toMatchObject({ bookingRules: massage });
+		// Saved before anybody could count beds.
+		const older = structuredClone(entry.after) as { bookingRules: Record<string, unknown> };
+		for (const key of Object.keys(massage)) delete older.bookingRules[key];
+		await t.run(ctx => ctx.db.patch(entry._id, { after: older }));
+		expect(await admin.mutation(api.settings.settings.restore, { historyId: entry._id, side: 'after', expectedRevision: 3 })).toMatchObject({ bookingRules: { beds: 0, whenBedsFull: 'warn', firstPlace: 'soonest' } });
 	});
 });
 

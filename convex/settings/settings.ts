@@ -1,7 +1,7 @@
 import { settingsPublicProfileResult } from './validators';
 import { ConvexError, v } from 'convex/values';
 import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
-import { BOOKING_RULE_DEFAULTS, BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, publicBookingRules, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
+import { BOOKING_RULE_DEFAULTS, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LATER_BOOKING_RULES, LIVE_POLICY_ERROR, mergeSiteSettings, publicBookingRules, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
 import { cardReadiness, guestStripeKey } from '../bookings/model';
 import { channelAiOn, getEffectiveSettings, getSiteSettingsRow, readGuestPayments } from './model';
@@ -185,20 +185,15 @@ export const restore = staffMutation({
 			['fromName', 'ownerNotificationEmail', 'footer'].some((key) => typeof email[key] !== 'string')
 		)
 			refuse('refused', 'Incomplete settings snapshot');
-		const rules: Partial<BookingRules> = {};
+		let rules: BookingRules = resolveBookingRules(null);
 		if (source.bookingRules && typeof source.bookingRules === 'object') {
 			const savedRules = source.bookingRules as Record<string, unknown>;
-			for (const key of Object.keys(BOOKING_RULE_RANGES) as (keyof typeof BOOKING_RULE_RANGES)[]) {
-				// History predating the booking-rate limits restores their built-in defaults.
-				if (savedRules[key] === undefined && (key === 'guestBookingsPerHour' || key === 'siteBookingsPerHour')) {
-					rules[key] = BOOKING_RULE_DEFAULTS[key];
-					continue;
-				}
-				if (typeof savedRules[key] !== 'number') refuse('refused', 'Incomplete booking rules snapshot');
-				rules[key] = savedRules[key];
-			}
-			if (typeof savedRules.sameDayCutoff !== 'string') refuse('refused', 'Incomplete booking rules snapshot');
-			rules.sameDayCutoff = savedRules.sameDayCutoff;
+			const read = Object.fromEntries((Object.keys(BOOKING_RULE_DEFAULTS) as (keyof BookingRules)[]).map(key => {
+				if (savedRules[key] === undefined && LATER_BOOKING_RULES.includes(key)) return [key, BOOKING_RULE_DEFAULTS[key]];
+				if (typeof savedRules[key] !== typeof BOOKING_RULE_DEFAULTS[key]) refuse('refused', 'Incomplete booking rules snapshot');
+				return [key, savedRules[key]];
+			}));
+			rules = read as BookingRules;
 		}
 		const limits = resolveChatReplyLimits(null);
 		if (source.chatReplyLimits !== undefined) {
@@ -212,7 +207,7 @@ export const restore = staffMutation({
 		const input: SettingsInput = {
 			chatReplyLimits: limits,
 			// History predating booking rules restores their built-in defaults.
-			bookingRules: source.bookingRules ? rules : resolveBookingRules(null),
+			bookingRules: rules,
 			business,
 			// Snapshots from before Fast replies existed restore its default (off).
 			ai: { tone: ai.tone, maxWords: ai.maxWords, fastReplies: typeof ai.fastReplies === 'boolean' ? ai.fastReplies : false },

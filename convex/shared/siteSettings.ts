@@ -1,6 +1,8 @@
 import { v } from 'convex/values';
 import { GOOGLE_MAPS_HOST } from './googleReviews';
 import type { Doc } from '../_generated/dataModel';
+import { WHEN_BEDS_FULL, type WhenBedsFull } from './beds';
+import { FIRST_PLACES, type FirstPlace } from './places';
 
 export const CHAT_CHANNEL_LABELS = {
 	web: 'Website visitors',
@@ -49,7 +51,10 @@ export const bookingRulesValidator = v.object({
 	maxAdvanceDays: v.optional(v.number()),
 	sameDayCutoff: v.optional(v.string()),
 	guestBookingsPerHour: v.optional(v.number()),
-	siteBookingsPerHour: v.optional(v.number())
+	siteBookingsPerHour: v.optional(v.number()),
+	beds: v.optional(v.number()),
+	whenBedsFull: v.optional(v.union(...WHEN_BEDS_FULL.map(value => v.literal(value)))),
+	firstPlace: v.optional(v.union(...FIRST_PLACES.map(value => v.literal(value))))
 });
 
 export const BOOKING_RULE_DEFAULTS = {
@@ -63,13 +68,18 @@ export const BOOKING_RULE_DEFAULTS = {
 	/** Guest bookings an hour per phone (and per email for villas), counted separately for villas and services. */
 	guestBookingsPerHour: 20,
 	/** Guest bookings an hour across the site, counted separately for villas and services. */
-	siteBookingsPerHour: 200
+	siteBookingsPerHour: 200,
+	/** Beds for massages; 0 = nobody set a number, so they are not counted. */
+	beds: 0,
+	whenBedsFull: 'warn' as WhenBedsFull,
+	/** Which free place is offered first. */
+	firstPlace: 'soonest' as FirstPlace
 };
 
 export type BookingRules = typeof BOOKING_RULE_DEFAULTS;
 
-/** Booking-rate limits stay server-side; the guest site gets every other booking rule. */
-export type PublicBookingRules = Omit<BookingRules, 'guestBookingsPerHour' | 'siteBookingsPerHour'>;
+/** Booking-rate limits and how the spa fills its day stay server-side; the guest site gets every other booking rule. */
+export type PublicBookingRules = Omit<BookingRules, 'guestBookingsPerHour' | 'siteBookingsPerHour' | 'beds' | 'whenBedsFull' | 'firstPlace'>;
 export function publicBookingRules(rules: BookingRules): PublicBookingRules {
 	const { unpaidHoldMinutes, chatQuoteValidityMinutes, preArrivalDaysBefore, reviewDaysAfter, minNights, maxAdvanceDays, sameDayCutoff } = rules;
 	return { unpaidHoldMinutes, chatQuoteValidityMinutes, preArrivalDaysBefore, reviewDaysAfter, minNights, maxAdvanceDays, sameDayCutoff };
@@ -86,8 +96,16 @@ export const BOOKING_RULE_RANGES = {
 	minNights: [1, 365],
 	maxAdvanceDays: [0, 730],
 	guestBookingsPerHour: [1, 200],
-	siteBookingsPerHour: [10, 5000]
+	siteBookingsPerHour: [10, 5000],
+	beds: [0, 99]
 } as const;
+
+/** Rules picked from a list. */
+export const BOOKING_RULE_CHOICES = { whenBedsFull: WHEN_BEDS_FULL, firstPlace: FIRST_PLACES } as const;
+type BookingRuleChoice = keyof typeof BOOKING_RULE_CHOICES;
+
+/** Rules added after settings history began: an older entry has none of them, and restoring it puts back their default. */
+export const LATER_BOOKING_RULES: readonly (keyof BookingRules)[] = ['guestBookingsPerHour', 'siteBookingsPerHour', 'beds', 'whenBedsFull', 'firstPlace'];
 
 export function resolveBookingRules(row: Pick<Doc<'siteSettings'>, 'bookingRules'> | null): BookingRules {
 	const rules = { ...BOOKING_RULE_DEFAULTS };
@@ -95,6 +113,8 @@ export function resolveBookingRules(row: Pick<Doc<'siteSettings'>, 'bookingRules
 		rules[key] = row?.bookingRules?.[key] ?? BOOKING_RULE_DEFAULTS[key];
 	}
 	rules.sameDayCutoff = row?.bookingRules?.sameDayCutoff ?? '';
+	rules.whenBedsFull = row?.bookingRules?.whenBedsFull ?? BOOKING_RULE_DEFAULTS.whenBedsFull;
+	rules.firstPlace = row?.bookingRules?.firstPlace ?? BOOKING_RULE_DEFAULTS.firstPlace;
 	return rules;
 }
 
@@ -368,6 +388,10 @@ export function validateSettingsInput(input: SettingsInput) {
 			const [min, max] = BOOKING_RULE_RANGES[key];
 			if (value !== undefined && (!Number.isInteger(value) || value < min || value > max))
 				errors[`bookingRules.${key}`] = `${key} must be a whole number from ${min} to ${max}.`;
+		}
+		for (const key of Object.keys(BOOKING_RULE_CHOICES) as BookingRuleChoice[]) {
+			const value: string | undefined = bookingRules[key];
+			if (value !== undefined && !(BOOKING_RULE_CHOICES[key] as readonly string[]).includes(value)) errors[`bookingRules.${key}`] = 'Choose one of the options.';
 		}
 		if (bookingRules.sameDayCutoff !== undefined) {
 			bookingRules.sameDayCutoff = bookingRules.sameDayCutoff.trim();
