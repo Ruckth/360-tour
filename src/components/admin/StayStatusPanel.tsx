@@ -12,7 +12,7 @@ import { formatMoney } from "@/shared/format";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { BookedOnBill } from "./BookedOnBill";
-import { checkoutDue, displayDate } from "./admin-bookings-shared";
+import { checkoutDue, displayDate, dueParts } from "./admin-bookings-shared";
 import { DisabledReason } from "./DisabledReason";
 import { ReasonField } from "@/components/ui/reason-field";
 import { useStaffAccess } from "./staff-access";
@@ -21,7 +21,9 @@ import { useStayCheckout } from "./stay-spa";
 type Status = "checked_in" | "checked_out" | "not_checked_in";
 export type StayAtDesk = {
   _id: Id<"bookings">; guestName: string; status: string; stayStatus?: "checked_in" | "checked_out"; revision: number; checkIn: string; checkOut: string;
-  currency: string; villaDue: number; spaDue: number; spaApart: number; spaBooked: number; checkoutLive: boolean;
+  currency: string; villaDue: number; spaDue: number; extrasDue?: number; extrasApart?: number; spaApart: number; spaBooked: number; checkoutLive: boolean;
+  /** False when the stay has more visits or open bills than its balance was counted from. */
+  dueComplete?: boolean;
   /** Unpaid visits up to today still booked. */
   unmarked: { _id: Id<"appointments">; serviceName: string; start: number; revision: number }[];
   /** Visits still booked that Take payment's bill asks for: today's (`counted` in spaDue) and later ones staff put on it. */
@@ -31,6 +33,7 @@ export type StayAtDesk = {
 const CHECKOUT_LIVE = "Wait for the guest's Stripe checkout to finish or expire.";
 const DEBT_REASONS = ["Pays by bank transfer", "Their company pays", "Agreed to pay later"];
 const VISIT_REASONS = ["The spa records it later"];
+const UNCOUNTED_REASONS = ["Orders checked, nothing owed"];
 const TIMING_REASONS: Record<Status, string[]> = {
   checked_in: ["Arrived early", "Arrived late", "Recorded late"],
   checked_out: ["Leaves early", "Leaves late", "Recorded late"],
@@ -73,11 +76,12 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   const [pending, setPending] = useState<Status | "pay" | Id<"appointments"> | null>(null);
   const [error, setError] = useState("");
   // Not the visits still booked: those are asked about, and one later than now isn't charged at all.
-  const spa = stay.spaDue - stay.spaBooked, due = stay.villaDue + spa;
+  const spa = stay.spaDue - stay.spaBooked, extras = stay.extrasDue ?? 0, due = stay.villaDue + spa + extras;
   // The bill asks for those too, so the button says all of it and names them.
   const bill = checkoutDue(stay), toPay = bill - stay.stillBooked.reduce((sum, visit) => sum + visit.due, 0);
+  const parts = dueParts({ stay: stay.villaDue, spa, extras }, stay.currency);
   const unmarked = stay.unmarked.filter((visit) => visit.start <= now);
-  const reasonFor = (next: Status) => next === "not_checked_in" ? "timing" : stayStatusReason(stay, next, { today, lateDay }, due, unmarked.length > 0);
+  const reasonFor = (next: Status) => next === "not_checked_in" ? "timing" : stayStatusReason(stay, next, { today, lateDay }, due, unmarked.length > 0, stay.dueComplete === false);
 
   async function run(what: NonNullable<typeof pending>, work: () => Promise<void>) {
     setPending(what);
@@ -110,7 +114,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
     </Button>
   );
   const why = asking && reasonFor(asking);
-  const anyway = why === "balance" || why === "visit";
+  const anyway = why === "balance" || why === "visit" || why === "uncounted";
   const problem = error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null;
 
   return (
@@ -128,9 +132,11 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
               </DialogTitle>
               <DialogDescription>
                 {why === "balance" ? <>
-                  {stay.guestName} has not paid everything{spa > 0 ? <>: stay {formatMoney(stay.villaDue, stay.currency)}, spa {formatMoney(spa, stay.currency)}</> : null}.
+                  {stay.guestName} has not paid everything{parts ? `: ${parts}` : null}.
                   {stay.spaApart > 0 ? <> {formatMoney(stay.spaApart, stay.currency)} of it is paid on the appointment.</> : null}
-                </> : why === "visit" ? `${unmarked.length === 1 ? "A spa visit is" : "Spa visits are"} still marked booked. Left like that, ${unmarked.length === 1 ? "it drops" : "they drop"} off the unpaid lists after the day.` : why === null ? "Nothing is left to ask." : asking === "not_checked_in" ? `For a ${stay.stayStatus === "checked_out" ? "check-out" : "check-in"} tapped by mistake. The stay goes back to booked, so it can be cancelled or be a no-show. The history keeps both.` : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
+                  {stay.extrasApart ? <> {formatMoney(stay.extrasApart, stay.currency)} of it is on a separate bill, under Extras.</> : null}
+                  {stay.dueComplete === false ? " There may be more: not every visit or open bill could be counted." : null}
+                </> : why === "visit" ? `${unmarked.length === 1 ? "A spa visit is" : "Spa visits are"} still marked booked. Left like that, ${unmarked.length === 1 ? "it drops" : "they drop"} off the unpaid lists after the day.` : why === "uncounted" ? "This stay may still owe money: it has too many visits or open bills to count them all. Look at its orders first." : why === null ? "Nothing is left to ask." : asking === "not_checked_in" ? `For a ${stay.stayStatus === "checked_out" ? "check-out" : "check-in"} tapped by mistake. The stay goes back to booked, so it can be cancelled or be a no-show. The history keeps both.` : asking === "checked_in" ? `Booked to arrive ${displayDate(stay.checkIn)}. Say why it is recorded now.`
                   : `Booked to leave ${displayDate(stay.checkOut)}. Say why it is recorded now.`}
               </DialogDescription>
             </DialogHeader>
@@ -164,7 +170,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
               <BookedOnBill visits={stay.stillBooked} currency={stay.currency} />
             </div>) : null}
             <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if ((reason.trim() || !why) && pending === null) void save(asking); }}>
-              {why ? <ReasonField label={anyway ? "Or check out anyway. Why?" : "Reason"} chips={why === "balance" ? DEBT_REASONS : why === "visit" ? VISIT_REASONS : TIMING_REASONS[asking]} value={reason} onChange={setReason} maxLength={500} disabled={pending !== null} /> : null}
+              {why ? <ReasonField label={anyway ? "Or check out anyway. Why?" : "Reason"} chips={why === "balance" ? DEBT_REASONS : why === "visit" ? VISIT_REASONS : why === "uncounted" ? UNCOUNTED_REASONS : TIMING_REASONS[asking]} value={reason} onChange={setReason} maxLength={500} disabled={pending !== null} /> : null}
               {problem}
               <DialogFooter>
                 <Button type="submit" variant={anyway ? "outline" : "default"} disabled={(why !== null && !reason.trim()) || pending !== null}>

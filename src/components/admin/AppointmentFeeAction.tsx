@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";
 import { appointmentRevision } from "convex/shared/appointmentWindow";
 import { feeCap } from "convex/shared/appointmentMoney";
+import { visitCost } from "convex/shared/serviceAddOns";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
@@ -20,7 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/shared/format";
 
-type Appointment = Pick<Doc<"appointments">, "_id" | "status" | "paymentStatus" | "price" | "currency" | "revision" | "start" | "confirmationCode"> & { amountPaid?: number; amountRefunded?: number };
+type Appointment = Pick<Doc<"appointments">, "_id" | "status" | "paymentStatus" | "price" | "currency" | "revision" | "start" | "confirmationCode" | "addOns" | "addOnsPaid" | "addOnsBilled"> & { amountPaid?: number; amountRefunded?: number };
 /** Mount in AppointmentSheet with its actual appointment document. Never uses the ordinary attachment path. */
 export function AppointmentFeeAction({ appointment, onPendingChange }: { appointment: Appointment; onPendingChange?: (pending: boolean) => void }) {
   return <InlineErrorBoundary resetKey={appointment._id} message="Couldn't load appointment fees. Try again."><AppointmentFeeControls key={appointment._id} appointment={appointment} onPendingChange={onPendingChange} /></InlineErrorBoundary>;
@@ -43,7 +44,7 @@ export function AppointmentFeeControls({ appointment, onPendingChange }: { appoi
   const active = fees?.find(f => f.order.state === "unpaid" || f.order.state === "paid") ?? (voidFee && voidView && !voidView.paymentRecord.voidUnreceived ? voidFee : undefined);
   const checking = fees === undefined || Boolean(voidFee && voidView === undefined);
   const { deposit, most } = feeCap(reviewed);
-  const changed = appointmentRevision(appointment) !== appointmentRevision(reviewed) || appointment.status !== reviewed.status || appointment.price !== reviewed.price || appointment.paymentStatus !== reviewed.paymentStatus || appointment.currency !== reviewed.currency || feeCap(appointment).deposit !== deposit;
+  const changed = appointmentRevision(appointment) !== appointmentRevision(reviewed) || appointment.status !== reviewed.status || visitCost(appointment) !== visitCost(reviewed) || appointment.paymentStatus !== reviewed.paymentStatus || appointment.currency !== reviewed.currency || feeCap(appointment).deposit !== deposit;
   const eligible = (reviewed.status === "no_show" || reviewed.status === "cancelled") && reviewed.paymentStatus === "unpaid" && reviewed.currency === "THB";
   const value = parseMoneyInput(amount);
   const valid = amount.trim() !== "" && Number.isFinite(value) && value > 0 && Number.isSafeInteger(value) && (most === null || value <= most) && reason.trim().length > 0;

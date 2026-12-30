@@ -65,6 +65,7 @@ import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialog
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { StayingGuests } from "./intake/StayingGuests";
 import { BookingOrders } from "./BookingOrders";
+import { StayExtras } from "./StayExtras";
 import { canOpenCustomers } from "./admin-access";
 import { BookingGuestCustomer } from "./customers/GuestCustomer";
 import { useStaffAccess } from "./staff-access";
@@ -435,6 +436,7 @@ function BookingDetails({
           />
         }
       >
+      <StayExtras extras={booking.extras ?? []} forOthers={booking.extrasForOthers} complete={booking.spaComplete} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {editable && booking.status === "pending" && booking.historical && booking.guestEmail ? (

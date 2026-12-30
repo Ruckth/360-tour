@@ -68,15 +68,23 @@ export function canBookStaySpa(booking: Pick<AdminBooking, "status" | "paymentSt
   return canEditBooking(booking) && booking.checkOut >= serverTodayIso();
 }
 
-/** What the guest still has to pay: the villa and the stay's spa, at what the bill asks (stayDue). Every "due" on these screens. */
-export const stayBalance = (booking: { villaDue: number; spaDue: number }) => booking.villaDue + booking.spaDue;
+type Due = { villaDue: number; spaDue: number; extrasDue?: number };
+
+/** What the guest still has to pay: the villa, the stay's spa and its extras, at what the bill asks (stayDue). Every "due" on these screens. */
+export const stayBalance = (booking: Due) => booking.villaDue + booking.spaDue + (booking.extrasDue ?? 0);
+
+/** "Stay ฿X · Spa ฿Y · Extras ฿Z", the parts that owe something; nothing when it is the stay alone. */
+export function dueParts({ stay, spa, extras = 0 }: { stay: number; spa: number; extras?: number }, currency: string) {
+  if (!spa && !extras) return null;
+  return [["Stay", stay], ["Spa", spa], ["Extras", extras]].flatMap(([label, amount]) => amount ? [`${label} ${formatMoney(Number(amount), currency)}`] : []).join(" · ");
+}
 
 /** Visits of another day staff put on the stay's bill: it asks for them, though nobody owes them yet. */
 export const bookedAhead = <T extends { due: number; counted: boolean }>(booking: { stillBooked?: readonly T[] }) => (booking.stillBooked ?? []).filter((visit) => !visit.counted);
 
-/** What Take payment's bill asks: the balance without a visit that is paid on its appointment, and with those booked ahead (BookedOnBill names them). */
-export function checkoutDue(booking: { villaDue: number; spaDue: number; spaApart: number; stillBooked?: readonly { due: number; counted: boolean }[] }) {
-  const owed = stayBalance(booking) - booking.spaApart;
+/** What Take payment's bill asks: the balance without what is paid on an appointment or a bill of its own, and with those booked ahead (BookedOnBill names them). */
+export function checkoutDue(booking: Due & { spaApart: number; extrasApart?: number; stillBooked?: readonly { due: number; counted: boolean }[] }) {
+  const owed = stayBalance(booking) - booking.spaApart - (booking.extrasApart ?? 0);
   return owed > 0 ? bookedAhead(booking).reduce((sum, visit) => sum + visit.due, owed) : 0;
 }
 

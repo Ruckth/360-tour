@@ -346,10 +346,9 @@ export function OrderPanel({
               </p>
             </div>
             <div className="shrink-0 text-right">
-              <p className="text-[11px] text-muted-foreground">Stay balance</p>
+              <p className="text-[11px] text-muted-foreground">Nights still to pay</p>
               <p className="text-sm font-semibold font-sans tabular-nums">
-                {formatMoney(view.tripStay.balanceOwed, view.tripStay.currency)}{" "}
-                <span className="text-xs font-normal text-muted-foreground">· unchanged</span>
+                {formatMoney(view.tripStay.balanceOwed, view.tripStay.currency)}
               </p>
               {view.order.state === "unpaid" && !rowsLocked && !view.order.guestSource ? (
                 <Button

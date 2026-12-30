@@ -98,7 +98,7 @@ export async function restoreConflicts(ctx: ReadCtx, order: Order, lines: Line[]
 		if (!isSourceRow(line) && !stayFeeRow) continue;
 		let other: Order | null = null;
 		if (line.bookingId) other = await openOrderCharging(ctx, { bookingId: line.bookingId }, order._id);
-		else if (line.appointmentId) other = await openOrderCharging(ctx, { appointmentId: line.appointmentId }, order._id);
+		else if (line.appointmentId ?? line.addOnAppointmentId) other = await openOrderCharging(ctx, { appointmentId: (line.appointmentId ?? line.addOnAppointmentId)! }, order._id);
 		else if (line.feeAppointmentId) other = (await liveFees(ctx, line.feeAppointmentId, order._id)).find((fee) => isOpenOrder(fee.order))?.order ?? null;
 		else if (stayFeeRow) other = (await stayFee(ctx, stayFeeRow, order._id))?.order ?? null;
 		if (other) {

@@ -1,24 +1,24 @@
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { OVERDUE_DEPARTURE_DAYS, visitStays } from '../shared/stayCancel';
 import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
-import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
-import { activeOrderFor, onlyToday, seesContacts, reachesContact, reachReader, staysWithoutErasing, withoutErasing } from '../pos/model';
+import { activeOrderFor, onlyToday, seesContacts, reachesContact, reachReader, stayBills, stayExtraRows, staysWithoutErasing, withoutErasing } from '../pos/model';
 import { orderTitle } from '../shared/orderMath';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { asciiPhoneText, looksLikePhone, phoneLookupDigits } from '../shared/phone';
 import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
 import { adminQuery, alsoNeeds, canAccessResortDesk } from '../auth/model';
 import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../shared/bookingMoney';
 import { stayMoney } from '../shared/stayMoney';
 import { calculateDirectQuote } from '../shared/pricing';
 import { assertCapacity, assertStayDates, assertStayFree } from './private/bookingWrites';
 import { addDaysIso, nightsBetween } from '../shared/dates';
-import { readBudget } from '../lib/readBudget';
+import { inGroups, readBudget } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
 import { memberPrices, stayDue } from './private/stayDue';
 import { rangedPriceValidator } from '../shared/rangedPrice';
@@ -28,12 +28,14 @@ import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDat
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { lateArrivalDay } from '../shared/time';
 import { realPictures } from '../shared/pictures';
 import { chatGuestDetails } from '../notifications/model';
 import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
 import { fill, formatMoney, stayDate } from './private/guestEmailLayout';
 import { withoutContactFields } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
+import { visitCost } from '../shared/serviceAddOns';
 
 function calendarProperty(property: Doc<'properties'>) {
 	const [imageUrl] = realPictures(property.images);
@@ -69,6 +71,12 @@ export const listCalendarProperties = adminQuery({
 const MAX_UNRECORDED_DEPARTED = 50;
 /** How many of those, newest first over all villas, get their money worked out: each takes a few reads of its own. */
 const MAX_UNRECORDED_OWING = 100;
+/** Stays whose money is worked out side by side, and the reads that must be left to start one: enough for such a group and what follows it. */
+const MONEY_AT_ONCE = 10, MONEY_RESERVE = 500;
+async function roomForMoney(ctx: QueryCtx) {
+	const { databaseQueries, documentsRead, bytesRead } = await ctx.meta.getTransactionMetrics();
+	return databaseQueries.remaining > MONEY_RESERVE && documentsRead.remaining > 8 * MONEY_RESERVE && bytesRead.remaining > 2 * 1024 * 1024;
+}
 
 /**
  * Villas, bookings, OTA blocks and host date blocks overlapping [from, to) for the admin calendar.
@@ -181,14 +189,22 @@ export const listForAdmin = adminQuery({
 			}
 		}
 
-		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
-		const withMoney = (list: Doc<'bookings'>[]) => Promise.all(list.map(async booking => {
-			// Its visits, and the bill its villa is on.
-			const due = budget.range() && budget.range() ? await stayDue(ctx, booking, { on: member }) : null;
+		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx), lateDay = lateArrivalDay(Date.now());
+		const withMoney = (list: Doc<'bookings'>[]) => inGroups(list.map(booking => async () => {
+			// Its visits, and the bills with something of it: its own, those naming it, those charging its villa. What else
+			// they take grows with its bills, so what the function really has left is asked too.
+			const room = [1, 2, 3, 4].every(() => budget.range()) && await roomForMoney(ctx);
+			// Somebody still to arrive: what was sold for them already, their pick-up too, paid or not.
+			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to
+				// One leaving today only when they are a late arrival of last night or said to be still coming, as the lists have it.
+				&& (booking.checkOut > args.from || booking.checkOut === args.from && (booking.checkIn >= lateDay || booking.stillComingOn))) && room;
+			const bills = arriving ? await stayBills(ctx, booking, { list: true }) : undefined;
+			const contact = await reach.guestContact(booking);
+			const due = room ? await stayDue(ctx, booking, { on: member, bills }) : null;
 			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
-			if (!due?.complete) complete = false;
-			return { ...toAdminBooking(booking, await reach.guestContact(booking)), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0 };
-		}));
+			if (!due?.complete || bills?.listed === false) complete = false;
+			return { ...toAdminBooking(booking, contact), ...(bills && due ? { extras: (await stayExtraRows(ctx, booking, due.goods, bills, Boolean(contact), reach)).extras } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
+		}), MONEY_AT_ONCE);
 		// Today's guests first: whatever is read after them can never leave one of them looking as if nothing is owed.
 		const rows = await withMoney(bookings);
 		if (args.bookingsOnly && args.includeRecordedStays) {
@@ -214,7 +230,7 @@ export const listForAdmin = adminQuery({
 			owing.sort((a, b) => b.checkOut.localeCompare(a.checkOut));
 			if (owing.length > MAX_UNRECORDED_OWING) complete = false;
 			// One whose money can't be worked out is left out, never listed as owing nothing.
-			rows.push(...(await withMoney(owing.slice(0, MAX_UNRECORDED_OWING))).filter(row => row.villaDue + row.spaDue > 0));
+			rows.push(...(await withMoney(owing.slice(0, MAX_UNRECORDED_OWING))).filter(row => row.villaDue + row.spaDue + row.extrasDue > 0));
 		}
 		return {
 			properties,
@@ -242,17 +258,23 @@ export const getForAdmin = adminQuery({
 		const payable = booking.status !== 'cancelled' && (booking.paymentStatus === 'pending' || (booking.rangeOffer && booking.rangeFinal && stayMoney(booking).owed > 0));
 		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
-		const contact = await reachReader(ctx, ctx.operationsAccess).guestContact(booking);
-		const due = await stayDue(ctx, booking, { ahead: true });
+		const reach = reachReader(ctx, ctx.operationsAccess), contact = await reach.guestContact(booking);
+		const bills = await stayBills(ctx, booking, { list: true });
+		const due = await stayDue(ctx, booking, { ahead: true, bills });
 		const named = async (visit: Doc<'appointments'>) => ({ _id: visit._id, serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start });
-		const [unmarked, stillBooked] = await Promise.all([
+		const [rows, unmarked, stillBooked] = await Promise.all([
+			stayExtraRows(ctx, booking, due.goods, bills, Boolean(contact), reach),
 			Promise.all(due.unmarked.map(async visit => ({ ...await named(visit), revision: visit.revision ?? 0 }))),
 			Promise.all(due.stillBooked.map(async ({ visit, due: amount, counted }) => ({ ...await named(visit), due: amount, counted }))),
 		]);
 		return {
 			...toAdminBooking(booking, contact),
-			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). spaComplete is false when it has more visits than one read takes. */
-			villaDue: due.villa, spaDue: due.spa, spaComplete: due.complete,
+			/** What the villa and the stay's spa still cost, at what its bill asks (stayDue). dueComplete is false when it has more visits or open bills than one read takes, spaComplete also when not every paid bill is looked at for `extras`. */
+			villaDue: due.villa, spaDue: due.spa, dueComplete: due.complete, spaComplete: due.complete && bills.listed,
+			/** Breakfast and other extras sold for the stay, not paid yet; `extrasApart` of it is on a bill of its own. */
+			extrasDue: due.extras, extrasApart: due.extrasApart,
+			/** `extras`: what its guests get, whoever pays, unpaid first; `extrasForOthers`: what it owes for another stay (stayExtraRows). */
+			extras: rows.extras, extrasForOthers: rows.forOthers,
 			/** Of spaDue: taken on the appointment itself, and still booked for today, which check-out asks about instead. */
 			spaApart: due.apart, spaBooked: due.booked,
 			/** Unpaid visits up to today still booked: check-out asks whether they were done or a no-show. */
@@ -549,10 +571,10 @@ export const quoteStayFinal = adminQuery({
 		const booking = await loadBooking(ctx, bookingId);
 		const offer = booking.rangeOffer;
 		if (!offer || !Number.isSafeInteger(rate) || rate < offer.minimum || rate > offer.maximum) return null;
-		const { quote, priorCoupon, coupon, invite, total } = await planStayFinal(ctx, booking, offer, rate);
-		const code = priorCoupon ? priorCoupon.pricing.promotion?.code : coupon ? promotionCode(coupon, invite) : undefined;
+		const { code, notUsed, quote, priorCoupon, discount, total } = await planStayFinal(ctx, booking, offer, rate);
 		const paid = stayMoney(booking).net;
-		return { nights: offer.nights, subtotal: quote.subtotal, discount: quote.subtotal - total, code: code ?? null, total, currency: booking.currency, paid, due: Math.max(0, total - paid), credit: Math.max(0, paid - total) };
+		return { nights: offer.nights, subtotal: quote.subtotal, discount: quote.subtotal - total, total, currency: booking.currency, paid, due: Math.max(0, total - paid), credit: Math.max(0, paid - total),
+			coupon: code ? { code, amount: priorCoupon ? priorCoupon.pricing.promotion?.discount ?? 0 : discount?.discount ?? 0, ...(notUsed ? { notUsed } : {}) } : null };
 	}
 });
 
@@ -641,7 +663,7 @@ export const stayAppointments = adminQuery({
 			const order = await activeOrderFor(ctx, { appointmentId: appointment._id });
 			const serviceName = appointment.serviceNameSnapshot ?? (await ctx.db.get(appointment.serviceId))?.name ?? 'Spa';
 			return {
-				_id: appointment._id, guestName: appointment.guestName, serviceName, start: appointment.start, price: appointment.price,
+				_id: appointment._id, guestName: appointment.guestName, serviceName, start: appointment.start, price: visitCost(appointment),
 				currency: appointment.currency, status: appointment.status, paymentStatus: appointment.paymentStatus,
 				therapist: appointment.staffNameSnapshot ?? (await ctx.db.get(appointment.staffId))?.name ?? '', revision: appointmentRevision(appointment),
 				/** Why it stays when the stay is cancelled; null: it can go with it. */

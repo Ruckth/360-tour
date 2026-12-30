@@ -56,6 +56,8 @@ export function defaultRefundMethod(view: Pick<OrderView, "paymentRecord" | "ref
 /** Where an attached or linked row's money is refunded instead: its booking or appointment. */
 export function refundElsewhere(view: Pick<OrderView, "links">, line: OrderLine): "booking" | "appointment" | null {
   if (line.bookingId || line.kind === "booking") return "booking";
+  // A visit's add-on is refunded on its own row.
+  if (line.addOnAppointmentId) return null;
   if (line.appointmentId || line.kind === "appointment") return "appointment";
   const link = view.links.find((row) => row.lineId === line._id && row.status === "active");
   return link ? link.kind : null;

@@ -155,7 +155,7 @@ export async function selectReturnRows(ctx: ReadCtx, lines: Line[], parts: Retur
       selections.set(line._id, selected);
       continue;
     }
-    if (part.kind === 'restoreSession' || line.coverage || line.kind === 'appointment') {
+    if (part.kind === 'restoreSession' || line.coverage || line.kind === 'appointment' && !line.addOnAppointmentId) {
       returnError('RETURN_VISIT_SOURCE', 'This row has no linked visit to return.');
     }
     const samePart = selected.selections.some(previous => {
@@ -177,6 +177,13 @@ export async function selectReturnRows(ctx: ReadCtx, lines: Line[], parts: Retur
     else if (!Number.isSafeInteger(part.units) || part.units < 1) returnError('RETURN_INVALID_UNITS', 'Choose a positive whole quantity.');
     selected.selections.push(part);
     selections.set(line._id, selected);
+  }
+  // A visit given its session back asks for its whole price again, so its add-ons can't stay paid on this receipt.
+  if (!existing) for (const { appointmentId, restoreUseId, line: { orderId } } of selections.values()) {
+    if (!appointmentId || !restoreUseId) continue;
+    const addOns = await readOrderProjection(ctx, () => ctx.db.query('orderLines').withIndex('by_addOnAppointmentId', q => q.eq('addOnAppointmentId', appointmentId)).take(MAX_LINES));
+    const kept = addOns.find(row => row.orderId === orderId && !selections.has(row._id) && (row.saleSnapshot?.returnedUnits ?? 0) < row.qty);
+    if (kept) returnError('RETURN_ADD_ON', `Return ${kept.name} with the session.`);
   }
   // Receipt order is the tie-breaker for refund allocation.
   return lines.flatMap(line => {

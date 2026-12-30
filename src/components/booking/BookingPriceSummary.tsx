@@ -1,11 +1,13 @@
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
+import { shownPrice } from "convex/shared/pricing";
 
 import { Info, TicketPercent } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { OtaRateComparison, useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { Card } from "@/components/ui/card";
+import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import type { BookingProperty } from "@/lib/booking/booking";
 import type { PriceLine } from "@/lib/booking/coupon";
 import { cn } from "@/lib/utils";
@@ -23,6 +25,7 @@ export function PriceLines({
   total,
   totalLabel,
   note,
+  taxIncluded = false,
   className,
   totalClassName,
 }: {
@@ -36,6 +39,8 @@ export function PriceLines({
   totalLabel?: string;
   /** One line about a code that isn't saving anything ("DCNT-F1-20 not used · …"). */
   note?: string | null;
+  /** The owner confirmed in Settings that villa rates include VAT and service charge (allInRates). */
+  taxIncluded?: boolean;
   className?: string;
   totalClassName?: string;
 }) {
@@ -80,6 +85,7 @@ export function PriceLines({
         <span>{totalLabel ?? t("total")}</span>
         <span data-testid="price-total" className="tabular-nums">{money(total)}</span>
       </div>
+      {taxIncluded ? <p className="text-xs text-muted-foreground">{t("includesTax")}</p> : null}
     </div>
   );
 }
@@ -104,6 +110,7 @@ export function BookingPriceSummary({
   const locale = useLocale();
   const villaT = useTranslations("Villa");
   const comparison = useOtaComparison(property.slug);
+  const taxIncluded = useGuestFacts()?.allInRates;
   const rangedPrice = property.rangedPrice;
   const range = rangedPrice && { ...calculateStayRange(rangedPrice, property, nights || 1), currency: property.currency, conditions: rangedPrice.conditions };
   const money = (amount: number) => formatMoney(amount, property.currency, { locale });
@@ -134,6 +141,7 @@ export function BookingPriceSummary({
           lines={lines}
           total={total}
           note={note}
+          taxIncluded={taxIncluded}
           className="lg:space-y-2"
           totalClassName="lg:pt-3 lg:text-base"
         />}
@@ -143,8 +151,7 @@ export function BookingPriceSummary({
           className="mt-4"
           rates={comparison.rates}
           currency={property.currency}
-          pricePerNight={property.pricePerNight}
-          discountPercent={property.directDiscountPercent}
+          directTotal={nights > 0 ? total : shownPrice(property).price}
           nights={nights}
         />
       ) : null}

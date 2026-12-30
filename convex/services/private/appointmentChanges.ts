@@ -45,7 +45,7 @@ type Tracked = (typeof TRACKED)[number];
 
 export type AppointmentPatch = Partial<Pick<Appointment,
 	Tracked
-	| 'serviceDurationMin' | 'addOns' | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'
+	| 'serviceDurationMin' | 'addOns' | 'addOnsPaid' | 'addOnsBilled' | 'addOnsRefunded' | 'addOnsVat' | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'
 	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt' | 'whatsappUpdates' | 'whatsappRefused'
 	| 'checkoutAttempt' | 'checkoutRequest' | 'stripeCheckoutSessionId' | 'stripeCheckoutUrl' | 'stripeCheckoutExpiresAt' | 'stripeCheckoutAmount' | 'stripePaymentIntentId'
 >>;
@@ -53,10 +53,10 @@ export type AppointmentPatch = Partial<Pick<Appointment,
 /** Fields customer value reads (pos/private/customerValue.ts): only a change to one queues a recompute. */
 const VALUE_FIELDS = [
 	'attendeeId', 'reportCustomerId', 'serviceId', 'end', 'price', 'currency', 'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus',
-	'receiptVatShare', 'actualCosts', 'coverage', 'restoredCoverageAt',
+	'receiptVatShare', 'addOnsBilled', 'addOnsRefunded', 'addOnsVat', 'actualCosts', 'coverage', 'restoredCoverageAt',
 ] as const satisfies readonly (keyof AppointmentPatch)[];
 
-const POINTS_FIELDS = new Set(['attendeeId', 'end', 'currency', 'amountPaid', 'amountRefunded', 'status', 'paymentStatus']);
+const POINTS_FIELDS = ['attendeeId', 'end', 'currency', 'amountPaid', 'amountRefunded', 'addOnsBilled', 'addOnsRefunded', 'status', 'paymentStatus'] as const satisfies readonly (keyof AppointmentPatch)[];
 
 export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; effectiveAt?: number; warnings?: string[]; details?: Array<{ field: string; from: string | number | null; to: string | number | null }>;
 	/** false: staff chose not to tell the guest that it is cancelled. */
@@ -115,7 +115,7 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		? {costScheduleId: undefined, ...((patch.status ?? appointment.status) === 'completed'
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
-	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined}), revision: appointmentRevision(appointment) + 1 });
+	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined, addOnsPaid: undefined, addOnsBilled: undefined, addOnsRefunded: undefined, addOnsVat: undefined}), revision: appointmentRevision(appointment) + 1 });
 	if (patch.status !== appointment.status && (patch.status === 'cancelled' || patch.status === 'no_show')) {
 		await dropSourceRow(ctx, { appointmentId: appointment._id }, entry.actor, patch.status === 'no_show' ? 'marked no-show' : 'cancelled');
 	}
@@ -134,11 +134,11 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		const nextReportCustomer = 'reportCustomerId' in patch ? patch.reportCustomerId : appointment.reportCustomerId;
 		await markCustomerValueStale(ctx, [appointment.attendeeId ?? appointment.reportCustomerId, nextAttendee ?? nextReportCustomer]);
 	}
-	if ((appointment.attendeeId || patch.attendeeId) && changes.some(change => POINTS_FIELDS.has(change.field))) {
+	if ((appointment.attendeeId || patch.attendeeId) && POINTS_FIELDS.some(field => field in patch && (patch[field] ?? null) !== (appointment[field] ?? null))) {
 		await schedulePointsSource(ctx, `service:${appointment._id}`);
 	}
 	if (flags.staffPay()) {
-		const fields = (['staffId', 'paymentStatus', 'amountPaid', 'amountRefunded', 'receiptVatShare', 'price', 'status', 'coverage', 'rangeFinal'] as const)
+		const fields = (['staffId', 'paymentStatus', 'amountPaid', 'amountRefunded', 'receiptVatShare', 'addOnsBilled', 'addOnsRefunded', 'addOnsVat', 'price', 'status', 'coverage', 'rangeFinal'] as const)
 			.filter(field => field in patch && JSON.stringify(patch[field]) !== JSON.stringify(appointment[field]));
 		if (fields.length) {
 			const sourceKey = `appointment:${appointment._id}`;
@@ -158,7 +158,7 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 			const coverageRemoved = Boolean(appointment.coverage && 'coverage' in patch && !patch.coverage);
 			const reason = fields.includes('staffId')
 				? 'staff_change'
-				: (patch.amountRefunded ?? 0) > appointment.amountRefunded || coverageRemoved
+				: (patch.amountRefunded ?? 0) > appointment.amountRefunded || (patch.addOnsRefunded ?? 0) > (appointment.addOnsRefunded ?? 0) || coverageRemoved
 					? 'refund'
 					: patch.paymentStatus === 'unpaid' && appointment.paymentStatus !== 'unpaid'
 						? 'void'

@@ -1,6 +1,6 @@
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { needsServiceDeposit } from "convex/shared/serviceRange";
-import { addOnsForService, appointmentAddOnsMinutes, appointmentTotalPrice } from "convex/shared/serviceAddOns";
+import { addOnsForService, appointmentAddOnsMinutes, visitCost } from "convex/shared/serviceAddOns";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { PageLink } from "@/components/admin/customers/PageLink";
 import { visitKey } from "convex/shared/visitKey";
@@ -293,6 +293,7 @@ export function AppointmentSheet({
                       <span className="flex items-start justify-between gap-2">
                         <span className="min-w-0">
                           {addOns.length ? addOns.map((addOn) => <span key={addOn.addOnId} className="block">{addOnLine(addOn, appointment.currency)}</span>) : "None"}
+                          {addOns.length && appointment.paymentStatus !== "unpaid" && !appointment.rangeOffer && appointment.addOnsBilled === undefined && appointment.addOnsPaid === undefined ? <span className="block text-xs text-muted-foreground">Not charged: this visit was paid before add-ons were.</span> : null}
                           {lock && addOns.length ? <span className="block text-xs text-muted-foreground">{lock}</span> : null}
                         </span>
                         {!lock ? (
@@ -341,7 +342,7 @@ export function AppointmentSheet({
                       ...(appointment.bookingId && stay ? { stay: { bookingId: appointment.bookingId, guestName: stay.guestName, guestPhone: appointment.guestPhone, guestEmail: appointment.guestEmail, guestLocale: appointment.guestLocale, villaName: stay.propertyName } } : {}),
                     })} />
                   ) : null}
-                  {addOns.length ? <Detail label="Total">{formatMoney(appointmentTotalPrice(appointment), appointment.currency)}</Detail> : null}
+                  {addOns.length ? <Detail label="Total">{formatMoney(visitCost(appointment), appointment.currency)}</Detail> : null}
                   {suppliesUsed?.length ? (
                     <Detail label="Supplies used"><SuppliesUsedList lines={suppliesUsed} /></Detail>
                   ) : null}

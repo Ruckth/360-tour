@@ -43,7 +43,7 @@ export function checkoutSale({ sells, price, vat, line: row, paidLine, customer 
       _id: lineId, _creationTime: now, orderId, qty: 1, unitPrice: price, catalogUnitPrice: price, net: price, currency: "THB", createdAt: now,
       refundedAmountSatang: 0, remainingRefundableSatang: 0, sourceIssue: null, stayCoupon: null, ...row, ...(paid ? paidLine : {}),
     }],
-    links: [], source: null, sources: [], customer, receiptCustomer: customer, parentOrder: null, tripStay: null, promotion: null, discarded: null,
+    links: [], source: null, sources: [], customer, receiptCustomer: customer, parentOrder: null, tripStay: null, ownStay: null, promotion: null, discarded: null,
     audit: [], corrections: [], refunds: [], posRefunds: [], refundHistoryTruncated: false, refundedAmountSatang: 0, fullyRefunded: false, sessionGuests: [],
     payments: paid ? [{ _id: "gpayment" as Id<"orderPayments">, _creationTime: now, orderId, method: "cash", amount: price, received: price, createdAt: now, effectiveAt: now, createdBy: EMAIL, idempotencyKey: "gsale" }] : [],
     paymentRecord: { correctionRevision: 0, customer: null, customerAmended: false, effectiveAt: paid ? now : null, tenders: paid ? [{ method: "cash", amount: price, received: price }] : [], tendersAmended: false, voidUnreceived: false },

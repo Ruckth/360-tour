@@ -206,7 +206,7 @@ export function BookingSuccessClient({
             {offer ? (
               <>
                 <p>{formatPickerDate(offer.checkIn, locale)} – {formatPickerDate(offer.checkOut, locale)}</p>
-                <StayRangeSummary offer={offer} showDeposit={false} className="mt-2" />
+                <StayRangeSummary offer={booking.rangeFinal ? { ...offer, couponCode: undefined } : offer} showDeposit={false} className="mt-2" />
               </>
             ) : <p>{t("stayDepositTermsUnavailable")}</p>}
           </div>

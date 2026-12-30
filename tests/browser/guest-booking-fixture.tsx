@@ -10,6 +10,7 @@ import { ConvexError } from "convex/values";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
+import de from "../../messages/de.json";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import "@/app.css";
@@ -23,7 +24,8 @@ const villas = [
   ...villa, tagline: "", description: "", bedrooms: 1, bathrooms: 1, area: 60, amenities: [], tourRoomIds: [], currency: "THB",
   images: ['data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="3"%3E%3Crect width="4" height="3" fill="teal"/%3E%3C/svg%3E'],
 }));
-let catalog = villas;
+// `?ranged`: Mossbell has a price range, so its price is set by staff after the deposit.
+let catalog = params.has("ranged") ? villas.map((villa) => villa.slug === "garden-suite" ? { ...villa, rangedPrice: { minimum: 450000, maximum: 600000, deposit: 100000, conditions: "Pool access changes the nightly rate." } } : villa) : villas;
 const ACCOUNTS: Record<string, { name: string; email: string; phone: string }> = {
   nok: { name: "Nok Dee", email: "nok@example.com", phone: "+66812345678" }, ada: { name: "Ada Lind", email: "ada@example.com", phone: "+66899999999" },
 };
@@ -46,8 +48,10 @@ const released = new Promise<void>((resolve) => window.addEventListener("fixture
 registerFixtureFunctions({
   queries: {
     "catalog/properties:list": () => catalog,
-    "catalog/properties:getOtaComparison": () => null,
-    "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS }),
+    // `?compare`: the owner entered what another site asks for the same night.
+    "catalog/properties:getOtaComparison": () => params.has("compare") ? { currency: "THB", pricePerNight: 850000, directDiscountPercent: 1500, rates: [{ platform: "airbnb", nightlyRate: 950000, updatedAt: Date.now() }] } : null,
+    // `?allIn`: the owner confirmed that villa rates include VAT and service charge.
+    "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS, ...(params.has("allIn") ? { allInRates: true } : {}) }),
     "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
     // `?signedIn`: a guest with an account; a spec changes who is signed in with `fixture-sign-in`, also over a refresh.
     "pos/guestAccount:profile": () => ACCOUNTS[sessionStorage.getItem("fixture-account") ?? (params.has("signedIn") ? "nok" : "")] ?? null,
@@ -77,6 +81,8 @@ registerFixtureFunctions({
 if (params.has("coupon")) registerFixtureFunctions({
   queries: {
     "marketing/public:previewCoupon": ({ checkIn, checkOut }: { checkIn: string; checkOut: string }) => {
+      // `?couponProblem=expired`: the code is refused when it is typed.
+      if (params.has("couponProblem")) return { subtotal: 1700000, applied: "direct", couponStatus: "invalid", problem: { code: "expired", endedOn: "2026-12-02" }, directDiscount: 255000, couponDiscount: 0, capped: false, discount: 255000, total: 1445000, allocation: [] };
       const subtotal = 850000 * Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000);
       return { subtotal, applied: "coupon", couponStatus: "applied", directDiscount: subtotal * 0.15, couponDiscount: 500000, capped: false, discount: 500000, total: subtotal - 500000, allocation: [] };
     },
@@ -87,13 +93,13 @@ if (params.has("coupon")) registerFixtureFunctions({
 window.__fixtureProductionLinks = true;
 
 const checkIn = addDaysIso(resortTodayIso(), 30);
-const locale = params.get("lang") === "th" ? "th" : "en";
+const MESSAGES = { en, th, de }, lang = params.get("lang"), locale = lang === "th" || lang === "de" ? lang : "en";
 
 // ?layout (layout suite): a long resort name in the site header.
 if (layoutMode) resort.name = LONG.brand;
 
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={locale === "th" ? th : en}>
+  <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={MESSAGES[locale]}>
     {params.has("header") ? <SiteHeader /> : null}
     <BookingFunnel
       initialProperty={params.get("unit") ?? "pool-villa"}

@@ -16,9 +16,11 @@ import { resortTodayIso } from '../../shared/time';
 import { correctedTender } from '../../shared/financeValidators';
 import { feeBlocker, feePriceBlocker, liveFees, otherFeeMessage, readOrderProjection } from './orderLifecycle';
 import { MAX_LINES, orderLines } from './orderLines';
-import { insertOrder, linkedOpenOrder, openOrderCharging, ordersForSource, type OrderSource } from './orderLinks';
+import { addOnRows, insertOrder, linkedOpenOrder, openOrderCharging, ordersForSource, type OrderSource } from './orderLinks';
 import { isOpenOrder } from './orderLinks';
-import { MAX_ORDER_REFUNDS, assertOrderSize, bookingBalance, bookingChargeTotal, catalogKey, lineNet, orderTitle, orderTotals } from '../../shared/orderMath';
+import { unitsKept } from './stayExtras';
+import { assertOrderSize, bookingBalance, bookingChargeTotal, catalogKey, orderTitle, orderTotals } from '../../shared/orderMath';
+import { shownPrice } from '../../shared/pricing';
 import { refuse } from '../../shared/refuse';
 import { realPictures } from '../../shared/pictures';
 import { stayAddOnMaxForProperty, stayAddOnQtyOnOrder, sumStayAddOnQuantities } from '../../shared/stayAddOns';
@@ -73,6 +75,10 @@ export const itemValidator = v.union(
 		stayAddOnId: v.id('stayAddOns'),
 		qty: v.optional(v.number()),
 		note: v.optional(v.string()),
+		/** A pick-up's day, time and flight. */
+		date: v.optional(v.string()),
+		time: v.optional(v.string()),
+		flight: v.optional(v.string()),
 		tripBookingId: v.optional(v.id('bookings')),
 	})
 );
@@ -311,8 +317,8 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	});
 }
 
-export async function assertRoom(ctx: MutationCtx, orderId: Id<'orders'>) {
-	if ((await orderLines(ctx, orderId)).length >= MAX_LINES) throw new ConvexError(`An order holds at most ${MAX_LINES} items`);
+export async function assertRoom(ctx: MutationCtx, orderId: Id<'orders'>, rows = 1) {
+	if ((await orderLines(ctx, orderId)).length + rows > MAX_LINES) throw new ConvexError(`An order holds at most ${MAX_LINES} items`);
 }
 
 export function cleanText(value: string | undefined, label: string, max = 200) {
@@ -324,12 +330,12 @@ export function cleanText(value: string | undefined, label: string, max = 200) {
 /** What a row was, for order history: every business field, nothing derived. */
 export function lineSnapshot(line: LineFields | Line) {
 	const fields = {
-		kind: line.kind, name: line.name, detail: line.detail, staffNote: line.staffNote, unitPrice: line.unitPrice, currency: line.currency, qty: line.qty,
+		kind: line.kind, name: line.name, detail: line.detail, staffNote: line.staffNote, flight: line.flight, unitPrice: line.unitPrice, currency: line.currency, qty: line.qty,
 		discount: line.discount, priceOverride: line.priceOverride ? { price: line.priceOverride.price, note: line.priceOverride.note } : undefined,
 		staffId: line.staffId, sellerId: line.sellerId, startAt: line.startAt, serviceDate: line.schedule?.date, serviceTime: line.schedule?.time,
 		serviceId: line.serviceId, durationMin: line.durationMin, propertyId: line.propertyId,
 		stayAddOnId: line.stayAddOnId, vatProfile: line.vatProfile,
-		bookingId: line.bookingId, appointmentId: line.appointmentId, deposit: line.deposit,
+		bookingId: line.bookingId, appointmentId: line.appointmentId, addOnAppointmentId: line.addOnAppointmentId, serviceAddOnId: line.serviceAddOnId, deposit: line.deposit,
 		feeAppointmentId: line.feeAppointmentId, feeKind: line.fee?.kind,
 		...('_id' in line ? { lineId: line._id } : {})
 	};
@@ -429,6 +435,48 @@ export async function appointmentLine(ctx: ReadCtx, appointment: Doc<'appointmen
 }
 
 /**
+ * A row for each add-on of the visit, at the price it was sold at. An `appointment` row without the visit's own
+ * fields: it is discounted and taxed as the massage is, but charges, refunds and pays nothing of the massage.
+ */
+export async function visitAddOnLines(ctx: ReadCtx, appointment: Doc<'appointments'>) {
+	if (!appointment.addOns?.length) return [];
+	const detail = `With ${await bookedServiceName(ctx, appointment)}`;
+	return appointment.addOns.map(addOn => ({
+		kind: 'appointment' as const, addOnAppointmentId: appointment._id, serviceAddOnId: addOn.addOnId, name: addOn.name, detail,
+		unitPrice: addOn.price, catalogUnitPrice: addOn.price, currency: appointment.currency, qty: 1,
+	}));
+}
+
+/** Whether the visit's own row still says what the visit says. Its add-ons have rows of their own. */
+export const visitRowCurrent = (line: Line, appointment: Doc<'appointments'>) => line.durationMin !== undefined
+	&& appointment.currency === line.currency && appointment.price === (line.coverage?.priceBefore ?? line.unitPrice) && appointment.serviceId === line.serviceId
+	&& appointment.staffId === line.staffId && appointment.start === line.startAt && serviceMinutes(appointment) === line.durationMin;
+
+/** A visit's row, or its add-on's: gone, paid meanwhile or changed. `metered`: the settlement check's read budget. */
+async function visitIssue(ctx: ReadCtx, line: Line, appointment: Doc<'appointments'> | null, metered: boolean): Promise<SourceIssue | null> {
+	if (!appointment) return { kind: 'gone', message: 'This appointment no longer exists. Remove it from the order.' };
+	const rangedReason = appointmentRangePosReason(appointment);
+	if (rangedReason) return { kind: 'settled', message: `${rangedReason} Remove it from the order.` };
+	if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) return { kind: 'online', message: ONLINE_CHECKOUT };
+	if (!appointmentAttachable(appointment)) return { kind: 'settled', message: 'This appointment was paid or cancelled since it was added. Remove it from the order.' };
+	if (line.addOnAppointmentId) {
+		const sold = appointment.addOns?.find(addOn => addOn.addOnId === line.serviceAddOnId);
+		if (!sold) return { kind: 'gone', message: `${line.name} was taken off the appointment. Remove it from the order.` };
+		return sold.price === line.unitPrice && appointment.currency === line.currency ? null
+			: { kind: 'changed', message: `The price of ${line.name} changed since it was added. Update the row and review the total.` };
+	}
+	if (line.durationMin === undefined) return { kind: 'changed', message: 'Update the row to confirm the appointment duration and review the total.' };
+	if (!visitRowCurrent(line, appointment)) {
+		return { kind: 'changed', message: 'The appointment changed since it was added (service, therapist, time, duration or price). Update the row and review the total.' };
+	}
+	if (!appointment.addOns?.length) return null;
+	const read = () => addOnRows(ctx, line.orderId, appointment);
+	const rows = new Set((metered ? await readOrderProjection(ctx, read) : await read()).map(row => row.serviceAddOnId));
+	const missing = appointment.addOns.filter(addOn => !rows.has(addOn.addOnId)).map(addOn => addOn.name);
+	return missing.length ? { kind: 'changed', message: `${missing.join(', ')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} on this bill yet. Update the row and review the total.` } : null;
+}
+
+/**
  * Whether a booking or appointment row still matches its source. Rows are a snapshot taken when
  * they were added; payment is refused until a changed row is updated (or a settled one removed),
  * so a stay edited, paid online or cancelled meanwhile is never charged stale or twice.
@@ -450,24 +498,8 @@ export async function sourceIssue(ctx: ReadCtx, line: Line, reads: OrderReads = 
 			return { kind: 'changed', message: 'The booking changed since it was added (villa, dates, price or deposit). Update the row and review the total.' };
 		}
 	}
-	if (line.appointmentId) {
-		const appointment = await reads.appointment(line.appointmentId);
-		if (!appointment) return { kind: 'gone', message: 'This appointment no longer exists. Remove it from the order.' };
-		const rangedReason = appointmentRangePosReason(appointment);
-		if (rangedReason) return { kind: 'settled', message: `${rangedReason} Remove it from the order.` };
-		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) return { kind: 'online', message: ONLINE_CHECKOUT };
-		if (!appointmentAttachable(appointment)) return { kind: 'settled', message: 'This appointment was paid or cancelled since it was added. Remove it from the order.' };
-		if (line.durationMin === undefined) {
-			return { kind: 'changed', message: 'Update the row to confirm the appointment duration and review the total.' };
-		}
-		if (
-			appointment.currency !== line.currency || appointment.price !== (line.coverage?.priceBefore ?? line.unitPrice) || appointment.serviceId !== line.serviceId ||
-			appointment.staffId !== line.staffId || appointment.start !== line.startAt ||
-			serviceMinutes(appointment) !== line.durationMin
-		) {
-			return { kind: 'changed', message: 'The appointment changed since it was added (service, therapist, time, duration or price). Update the row and review the total.' };
-		}
-	}
+	const visitId = line.appointmentId ?? line.addOnAppointmentId;
+	if (visitId) return await visitIssue(ctx, line, await reads.appointment(visitId), meterFees);
 	if (line.feeAppointmentId && line.fee) {
 		const appointment = await reads.appointment(line.feeAppointmentId);
 		if (!appointment) return { kind: 'gone', message: 'The appointment this fee is for no longer exists. Remove the fee from the order.' };
@@ -477,7 +509,7 @@ export async function sourceIssue(ctx: ReadCtx, line: Line, reads: OrderReads = 
 	return null;
 }
 
-export const isSourceRow = (line: Line) => Boolean(line.bookingId || line.appointmentId || line.feeAppointmentId);
+export const isSourceRow = (line: Line) => Boolean(line.bookingId || line.appointmentId || line.addOnAppointmentId || line.feeAppointmentId);
 
 /**
  * Makes an order with no booking of its own the order of the stay (or standalone appointment)
@@ -507,6 +539,7 @@ async function prepareAttach(ctx: MutationCtx, order: Order, source: OrderSource
 	await requireSource(ctx, actor, order, source);
 	await assertRoom(ctx, order._id);
 	let line: LineFields;
+	let addOns: Awaited<ReturnType<typeof visitAddOnLines>> = [];
 	let appointment: Doc<'appointments'> | undefined;
 	const other = await openOrderCharging(ctx, source);
 	const what = 'bookingId' in source ? 'This booking' : 'This appointment';
@@ -529,11 +562,13 @@ async function prepareAttach(ctx: MutationCtx, order: Order, source: OrderSource
 		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) throw new ConvexError(ONLINE_CHECKOUT);
 		if (!appointmentAttachable(appointment)) throw new ConvexError('This appointment has nothing left to pay');
 		assertBaht(appointment.currency, 'This appointment');
+		addOns = await visitAddOnLines(ctx, appointment);
+		if (addOns.length) await assertRoom(ctx, order._id, 1 + addOns.length);
 		line = await appointmentLine(ctx, appointment);
 	}
 	// Only this new source line is subject to the cashier ceiling; approved existing rows stay usable.
 	await assertCashierDiscount(ctx, actor, line);
-	return { line, appointment };
+	return { line, addOns, appointment };
 }
 
 /** Skip only pre-write string refusals. Errors after the first write abort the transaction. */
@@ -544,12 +579,13 @@ export async function attachTo(ctx: MutationCtx, order: Order, source: OrderSour
     if (skipUnavailable && error instanceof ConvexError && typeof error.data === 'string') return error.data;
     throw error;
   }
-  const { line, appointment } = prepared;
+  const { line, addOns, appointment } = prepared;
 	const lineId = await ctx.db.insert('orderLines', { orderId: order._id, ...line, catalogUnitPrice: line.catalogUnitPrice ?? line.unitPrice, createdAt: Date.now() });
+	for (const addOn of addOns) await ctx.db.insert('orderLines', { orderId: order._id, ...addOn, createdAt: Date.now() });
 	await linkFirstSource(ctx, order, source, appointment);
 	await markChaseStale(ctx, [await sourceGuest(ctx, line)]);
 	await refreshOrder(ctx, order._id);
-	await logOrder(ctx, order._id, actor.email, 'source_attached', { after: { ...lineSnapshot(line), lineId } });
+	await logOrder(ctx, order._id, actor.email, 'source_attached', { after: { ...lineSnapshot(line), lineId, ...(addOns.length ? { addOns: addOns.map(addOn => ({ name: addOn.name, unitPrice: addOn.unitPrice })) } : {}) } });
 	return null;
 }
 
@@ -719,31 +755,7 @@ export async function stayAddOnUsedByStay(
 		);
 		for (const row of rows) {
 			if (!row.stayAddOnId) continue;
-			const snapshotReturned = row.saleSnapshot?.returnedUnits ?? 0;
-			let directRefundReturned = 0;
-			if (order.status === 'paid' && snapshotReturned < row.qty) {
-				const refunds = await read(() =>
-					ctx.db
-						.query('orderRefunds')
-						.withIndex('by_lineId', (q) => q.eq('lineId', row._id))
-						.take(MAX_ORDER_REFUNDS + 1),
-				);
-				if (refunds.length > MAX_ORDER_REFUNDS) {
-					refuse('REFUND_HISTORY_LIMIT', 'Too many refunds on this order. Contact support.');
-				}
-				const directRefunded = refunds
-					.filter((refund) => refund.returnId === undefined)
-					.reduce((sum, refund) => sum + refund.amount, 0);
-				const net = lineNet(row);
-				if (directRefunded > 0 && net > 0) {
-					directRefundReturned = Math.min(
-						row.qty,
-						Number((BigInt(directRefunded) * BigInt(row.qty)) / BigInt(net)),
-					);
-				}
-			}
-			const returnedUnits = Math.min(row.qty, snapshotReturned + directRefundReturned);
-			const remainingUnits = Math.max(0, row.qty - returnedUnits);
+			const remainingUnits = await unitsKept(ctx, order, row, read);
 			if (remainingUnits > 0) {
 				counts.set(row.stayAddOnId, (counts.get(row.stayAddOnId) ?? 0) + remainingUnits);
 			}
@@ -824,7 +836,10 @@ export async function catalogItems(ctx: QueryCtx) {
 	// Only baht prices can go on an order (see assertBaht).
 	return {
 		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, ...(s.rangedPrice ? { rangedPrice: s.rangedPrice } : {}), options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
-		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => ({ _id: p._id, name: p.name, tagline: p.tagline, price: p.pricePerNight, ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) })),
+		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => {
+			const { price, fullPrice }: ReturnType<typeof shownPrice> = p.rangedPrice ? { price: p.pricePerNight } : shownPrice(p);
+			return { _id: p._id, name: p.name, tagline: p.tagline, price, ...(fullPrice ? { fullPrice } : {}), ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) };
+		}),
 		stayAddOns: stayAddOns
 			.filter((a) => a.currency === CURRENCY)
 			.sort((a, b) => a.createdAt - b.createdAt)

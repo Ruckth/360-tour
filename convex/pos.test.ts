@@ -850,6 +850,23 @@ describe('order rows', () => {
 		expect(view.order).toMatchObject({ orderNumber: 1, title: 'Order #1', itemCount: 4, total: 2240000 });
 	});
 
+	it('sells a villa night at the direct price, as the website does, and a manager can still set another', async () => {
+		const { t, admin, propertyId, order } = await setup();
+		await t.run(ctx => ctx.db.patch(propertyId, { pricePerNight: 450000, directDiscountPercent: 1000 }));
+		const catalog = await admin.query(api.pos.catalog.stableCatalog, {});
+		expect(catalog.rooms).toMatchObject([{ price: 405000, fullPrice: 450000 }]);
+		const { orderId, lineId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'room', propertyId } });
+		await admin.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'room', propertyId } });
+		expect(await order(orderId)).toMatchObject({ order: { total: 810000 }, lines: [{ kind: 'room', qty: 2, unitPrice: 405000, net: 810000 }] });
+		await admin.mutation(api.pos.commands.overrideLinePrice.overrideLinePrice, { lineId, price: 380000, note: 'Long stay' });
+		expect(await order(orderId)).toMatchObject({ order: { total: 760000 } });
+		// No direct discount: one price, nothing to strike through.
+		await t.run(ctx => ctx.db.patch(propertyId, { directDiscountPercent: 0 }));
+		const [room] = (await admin.query(api.pos.catalog.stableCatalog, {})).rooms;
+		expect(room).toMatchObject({ price: 450000 });
+		expect(room).not.toHaveProperty('fullPrice');
+	});
+
 	it('prints the therapist a paid row was issued with, even after a rename', async () => {
 		const { admin, serviceId, nok, order, settle } = await setup();
 		const { orderId, lineId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });

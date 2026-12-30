@@ -414,7 +414,7 @@ describe("Today's balances", () => {
     const usd = { ...thb, _id: "b2", guestName: "Ben", villaDue: 1000, spaDue: 200, currency: "USD" };
     queries.listForAdmin.mockReturnValue({ bookings: [thb, usd], complete: true });
     queries.getForAdmin.mockImplementation(({ bookingId }) => ({
-      ...(bookingId === thb._id ? thb : usd), money: { owed: 1200 }, spaComplete: true, checkoutLive: bookingId === thb._id,
+      ...(bookingId === thb._id ? thb : usd), money: { owed: 1200 }, dueComplete: true, spaComplete: true, checkoutLive: bookingId === thb._id,
     }));
     mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
     const onOpen = vi.fn();
@@ -440,7 +440,7 @@ it("offers check-out and no-show on the Leaving row of a stay nobody recorded", 
   const gone = { _id: "b9", guestName: "Gone", propertyId: "p1", checkIn: addDaysIso(today, -5), checkOut: addDaysIso(today, -3), revision: 4,
     status: "confirmed", paymentStatus: "pending", villaDue: 20000, spaDue: 0, spaApart: 0, currency: "THB" };
   queries.listForAdmin.mockReturnValue({ bookings: [gone], complete: true });
-  queries.getForAdmin.mockReturnValue({ ...gone, spaBooked: 0, unmarked: [], stillBooked: [], checkoutLive: false, spaComplete: true });
+  queries.getForAdmin.mockReturnValue({ ...gone, spaBooked: 0, unmarked: [], stillBooked: [], checkoutLive: false, dueComplete: true, spaComplete: true });
   await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen: vi.fn() }));
   await click([...document.querySelectorAll("button[aria-expanded]")].find((tile) => tile.textContent?.startsWith("Leaving")));
   expect(document.querySelector("#today-list")?.textContent).toContain(`Due out`);
@@ -457,7 +457,7 @@ it("groups recorded and missing attendance independently of payments at today's 
   const base: Move["booking"] = {
     _id: "b1" as Move["booking"]["_id"], propertyId: villa._id, guestName: "", guestPhone: "",
     checkIn: today, checkOut: today, status: "confirmed", paymentStatus: "pending", total: 200,
-    owed: 0, villaDue: 0, spaDue: 0, spaApart: 0, heldUntil: null, payingUntil: null, currency: "THB", guests: 2, nights: 1, source: "admin", createdAt: 0, revision: 0,
+    owed: 0, villaDue: 0, spaDue: 0, extrasDue: 0, extrasApart: 0, spaApart: 0, heldUntil: null, payingUntil: null, currency: "THB", guests: 2, nights: 1, source: "admin", createdAt: 0, revision: 0,
     guestEmail: undefined, promotion: undefined, paymentMethod: undefined, amountPaid: 0,
     amountRefunded: 0, chatSessionId: undefined, confirmationCode: undefined,
   };

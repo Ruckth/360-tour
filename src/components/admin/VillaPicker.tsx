@@ -11,9 +11,10 @@ import { cn } from "@/lib/utils";
 import type { AdminProperty } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { staffCapacityLabel } from "convex/shared/guestCapacity";
+import { shownPrice } from "convex/shared/pricing";
 
 function villaSummary(property: AdminProperty) {
-  return `Up to ${staffCapacityLabel(property)} guests · ${property.rangedPrice ? `${formatMoney(property.rangedPrice.minimum, property.currency)} – ${formatMoney(property.rangedPrice.maximum, property.currency)}` : formatMoney(property.pricePerNight, property.currency)} / night`;
+  return `Up to ${staffCapacityLabel(property)} guests · ${property.rangedPrice ? `${formatMoney(property.rangedPrice.minimum, property.currency)} – ${formatMoney(property.rangedPrice.maximum, property.currency)}` : formatMoney(shownPrice(property).price, property.currency)} / night`;
 }
 
 function VillaThumb({

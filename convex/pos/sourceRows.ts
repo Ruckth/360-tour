@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { internalMutation } from '../auth/model';
 import { markBillChaseStale } from './private/customerChaseQueue';
 import { isOpenOrder } from './private/orderLinks';
+import { deleteVisitRow } from './private/orderLines';
 import { refreshOrder } from './private/orderModel';
 import { paymentLocked } from './private/orderPaymentClaim';
 
@@ -14,7 +15,7 @@ export const drop = internalMutation({
     const order = line && await ctx.db.get(line.orderId);
     if (!line || !order || !isOpenOrder(order) || paymentLocked(order)) return null;
     await markBillChaseStale(ctx, order);
-    await ctx.db.delete(line._id);
+    await deleteVisitRow(ctx, line);
     await ctx.db.insert('orderAudit', { orderId: order._id, lineId: line._id, at: Date.now(), actor, kind: 'source_removed', fromPrice: line.unitPrice, note: `${line.name}: ${why}` });
     await refreshOrder(ctx, order._id);
     return null;

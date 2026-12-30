@@ -39,7 +39,7 @@ export default function Refund({ customerId, source, onReceipt, onClose }: { cus
             {choices.map((one) => "bookingId" in one
               ? <Button key={one.bookingId} variant="outline" className="min-h-11 justify-start" onClick={() => setPicked(one)}>The stay</Button>
               : <Button key={one.appointment._id} variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => setPicked(one)}>{one.appointment.name} · {formatMoney(one.appointment.price, one.appointment.currency)}</Button>)}
-            {goods ? <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onReceipt(goods)}>Goods: refund or return them on the receipt</Button> : null}
+            {goods ? <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onReceipt(goods)}>Goods and add-ons: refund them on the receipt</Button> : null}
           </div>
         )}
       </DialogContent>

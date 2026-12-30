@@ -191,9 +191,10 @@ describe('admin calendar', () => {
 		const all = await measure(args);
 		const selected = await measure({ ...args, propertyId });
 		const bookingsOnly = await measure({ ...args, bookingsOnly: true });
-		// One read of its spa for each stay that can owe something, so a balance due never leaves the spa out.
-		expect(all.tables).toHaveLength(1 + 101 + 20);
-		expect(bookingsOnly.tables).toEqual(['staffGrants', 'properties', ...Array<string>(40).fill('bookings'), ...Array<string>(20).fill('appointments')]);
+		// For each stay that can owe something its spa, its own bills, those that name it and those charging its villa, so a balance due leaves nothing out.
+		const owedFor = (stays: number) => Array.from({ length: stays }, () => ['appointments', 'orders', 'orders', 'orderLines']).flat();
+		expect(all.tables).toHaveLength(1 + 101 + 4 * 20);
+		expect(bookingsOnly.tables).toEqual(['staffGrants', 'properties', ...Array<string>(40).fill('bookings'), ...owedFor(20)]);
 		expect(bookingsOnly.data).toEqual({ properties: [], bookings: all.data.bookings, dateBlocks: [], blocks: [], complete: true });
 
 		const overdue = await t.run(ctx => insertFixture(ctx, 'bookings', {
@@ -201,10 +202,13 @@ describe('admin calendar', () => {
 		}));
 		const today = await measure({ ...args, bookingsOnly: true, includeRecordedStays: true });
 		// Four ranges a villa and today's money; only then the departures nobody recorded that may still owe.
-		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings'), ...Array<string>(21).fill('appointments'), ...Array<string>(20).fill('bookings')]);
+		// Somebody still to arrive has their extras listed too, so also the paid bills of the stay and those naming it.
+		const owed = [...owedFor(21), ...Array<string>(2 * 20).fill('orders')], money = today.tables.slice(82, 82 + owed.length);
+		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings'), ...money, ...Array<string>(20).fill('bookings')]);
+		expect(money.sort()).toEqual(owed.sort());
 		expect(today.data).toMatchObject({ properties: [], dateBlocks: [], blocks: [], complete: true });
 		expect(today.data.bookings.map(row => row._id).sort()).toEqual([...all.data.bookings.map(row => row._id), overdue].sort());
-		expect(selected.tables).toEqual(['staffGrants', 'bookings', 'bookings', 'dateBlocks', 'dateBlocks', 'availability', 'appointments']);
+		expect(selected.tables).toEqual(['staffGrants', 'bookings', 'bookings', 'dateBlocks', 'dateBlocks', 'availability', ...owedFor(1)]);
 		expect(selected.ids.filter(id => id === propertyId)).toHaveLength(1);
 		expect(selected.data).toEqual({
 			properties: all.data.properties.filter(row => row._id === propertyId),

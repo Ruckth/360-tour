@@ -9,7 +9,6 @@ import {
 	guestExportPart, heldCategory, stayPreferencesView, type GuestExportPart,
 } from '../shared/guestProfileOptions';
 import { pointsEntryKind } from '../shared/loyalty';
-import { roundMoney } from '../shared/orderMath';
 import { stayMoney } from '../shared/stayMoney';
 import { resortTodayIso } from '../shared/time';
 import { requireCustomerSection } from './private/customerAccess';
@@ -18,6 +17,7 @@ import { canSeeGuestStay, guestActor, guestOwners, guestPointsSource, linkedGues
 import { readPreferences } from './private/guestPreferences';
 import { appendRecordHistory } from '../audit/model';
 import { heldRecords } from '../visits/model';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 
 /**
  * The signed-in guest's personal data: a complete download of what their account holds, and a
@@ -168,9 +168,10 @@ function stayExport(stay: Doc<'bookings'>, villa: string): Infer<typeof stayRow>
 }
 
 function serviceExport(appointment: Doc<'appointments'>): Infer<typeof serviceRow> {
+	const money = visitReceived(appointment);
 	return {
 		reference: appointment.confirmationCode, service: appointment.serviceNameSnapshot, start: appointment.start, end: appointment.end, status: appointment.status,
-		currency: appointment.currency, price: appointment.price, paid: roundMoney(appointment.amountPaid - appointment.amountRefunded), refunded: appointment.amountRefunded,
+		currency: appointment.currency, price: visitCost(appointment), paid: money.net, refunded: money.refunded,
 	};
 }
 

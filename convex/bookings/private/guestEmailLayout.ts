@@ -4,6 +4,7 @@ export { stayDate };
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { satangToBaht } from '../../shared/money';
+import { chatMoney } from '../../shared/conciergeCopy';
 import { GUEST_EMAIL_COPY } from './guestEmailCopy';
 import { escapeHtml } from '../../lib/email';
 
@@ -30,9 +31,9 @@ export type EmailBlock =
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
-/** Integer satang (minor units) printed the way the guest booking pages print it: "฿12,345", "USD 300". */
+/** Integer satang (minor units) printed the way the pages and receipts print it: "฿12,345", "฿2,594.50", "USD 300". */
 export function formatMoney(amount: number, currency: string) {
-	return `${currency === 'THB' ? '฿' : `${currency} `}${satangToBaht(amount).toLocaleString('en-US')}`;
+	return chatMoney(satangToBaht(amount), currency);
 }
 
 /** Fills `{name}`-style placeholders in one pass, so a value is never read as a pattern or a placeholder. */
@@ -99,6 +100,8 @@ export type StayFacts = {
 	/** A fresh My trip link, when links are on; the button is left out otherwise. */
 	tripLink: string | null;
 	rangeUpdate?: { minimumTotal: number; maximumTotal: number; condition?: string; credit: number; amountDue: number; payLink: string | null };
+	/** The code of a price-range stay that took nothing off its final price. */
+	codeNotUsed?: { code: string; better: boolean };
 	/** Part of the price is paid: what we hold, what is left, and the page to pay it on. */
 	part?: { received: number; left: number; payLink: string | null };
 	unavailableRefund?: number;
@@ -139,8 +142,9 @@ export function bookingEmailParts(kind: BookingEmailKind, locale: MessageLanguag
 		...(held.length ? [{ type: 'rows' as const, rows: held }] : []),
 		...(part?.payLink ? [{ type: 'button' as const, label: copy.partPaid.pay, href: part.payLink }] : []),
 	];
+	const code: EmailBlock[] = stay.codeNotUsed ? [text(copy.codeNotUsed[stay.codeNotUsed.better ? 'better' : 'any'], { code: stay.codeNotUsed.code })] : [];
 	const parts: Record<BookingEmailKind, () => EmailParts> = {
-		stay_confirmed: () => ({ subject: copy.confirmed.subject, title: first.title, blocks: [hi, text(first.lead, part && { received: money(part.received), left: money(part.left) }), details, ...stay.underDates ?? [], ...rest, ...trip, ...(next ? [text(next)] : []), help] }),
+		stay_confirmed: () => ({ subject: copy.confirmed.subject, title: first.title, blocks: [hi, text(first.lead, part && { received: money(part.received), left: money(part.left) }), details, ...code, ...stay.underDates ?? [], ...rest, ...trip, ...(next ? [text(next)] : []), help] }),
 		stay_cancelled: () => ({
 			subject: copy.cancelled.subject, title: copy.cancelled.title,
 			blocks: [hi, text(copy.cancelled.lead), details, ...(stay.unavailableRefund ? [text(copy.cancelled.refund, { amount: money(stay.unavailableRefund) })] : rest), ...trip, help],
@@ -154,7 +158,7 @@ export function bookingEmailParts(kind: BookingEmailKind, locale: MessageLanguag
 			const pay: EmailBlock[] = range?.payLink ? [{ type: 'button', label: range.condition ? copy.updated.reviewFinal : copy.updated.review, href: range.payLink }] : [];
 			return {
 				subject: copy.updated.subject, title: copy.updated.title,
-				blocks: [hi, ...stay.changed ?? [], text(copy.updated.lead), details, ...stay.underDates ?? [], ...(lines.length ? [{ type: 'rows' as const, rows: lines }] : []), ...pay, ...rest, ...trip, help],
+				blocks: [hi, ...stay.changed ?? [], text(copy.updated.lead), details, ...stay.underDates ?? [], ...(lines.length ? [{ type: 'rows' as const, rows: lines }] : []), ...code, ...pay, ...rest, ...trip, help],
 			};
 		},
 		pre_arrival: () => ({ subject: copy.preArrival.subject, title: copy.preArrival.title, blocks: [hi, text(copy.preArrival.lead), details, ...trip, help] }),

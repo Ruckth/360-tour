@@ -82,7 +82,7 @@ describe('paid memberships, switch off', () => {
 });
 
 describe('paid memberships, switch on', () => {
-  it('asks a member on the Money tab what Checkout asks once the bill is theirs', async () => {
+  it.each([[[], 100005, 90004], [[{ name: 'Hot stones', minutes: 15, price: 30025 }], 130030, 117026]])('asks a member on the Money tab what Checkout asks once the bill is theirs, add-ons and all: %j', async (sold, charge, owed) => {
     vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
     const s = await setup();
     const customerId = await s.create('Member');
@@ -91,12 +91,13 @@ describe('paid memberships, switch on', () => {
       const staffId = await ctx.db.insert('staff', { name: 'Example Therapist', role: 'Therapist', color: '#abc', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 });
       const serviceId = await ctx.db.insert('services', { slug: 'thai', name: 'Thai Massage', description: '', category: 'Wellness', durationMin: 60, bufferMin: 0, price: 100005, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
       const at = Date.now() - 3_600_000;
-      return await insertFixture(ctx, 'appointments', { serviceId, staffId, start: at, end: at + 3_600_000, blockedUntil: at + 3_600_000, guestName: 'Member', guestPhone: '0800000000', attendeeId: customerId,
+      const addOnId = await ctx.db.insert('serviceAddOns', { name: 'Hot stones', price: 30025, currency: 'THB', durationMin: 15, categories: [], serviceIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+      return await insertFixture(ctx, 'appointments', { addOns: sold.map(addOn => ({ addOnId, ...addOn })), serviceId, staffId, start: at, end: at + 3_600_000, blockedUntil: at + 3_600_000, guestName: 'Member', guestPhone: '0800000000', attendeeId: customerId,
         price: 100005, currency: 'THB', status: 'completed', paymentStatus: 'unpaid', source: 'admin', confirmationCode: 'MEMBER', accessToken: 'member', createdAt: 1 });
     });
     const toPay = () => s.owner.query(api.pos.customerMoney.unpaid, { customerId, today: resortTodayIso() });
     const [item] = (await toPay()).items;
-    expect(item).toMatchObject({ member: true, charge: 100005, owed: 90004 });
+    expect(item).toMatchObject({ member: true, charge, owed });
     const { orderId } = await s.owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId, customerId });
     expect((await s.view(orderId)).totals.due).toBe(item.owed);
     expect(await toPay()).toMatchObject({ items: [], bills: [{ _id: orderId, due: item.owed }] });

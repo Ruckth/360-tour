@@ -27,6 +27,8 @@ export async function stayEmailFacts(
 	};
 	const part = email.kind === 'stay_confirmed' || email.kind === 'booking_update' ? partPaid(booking) : null;
 	if (part) stay.part = { ...part, payLink: stayPayUrl(booking, email.locale) };
+	const code = booking.rangeOffer?.couponCode, notUsed = booking.rangeFinal?.couponNotUsed;
+	if (code && notUsed && (email.kind === 'stay_confirmed' || email.kind === 'booking_update')) stay.codeNotUsed = { code, better: notUsed.code === 'direct_better' };
 	if (email.kind === 'booking_update' && booking.rangeOffer) {
 		stay.rangeUpdate = {
 			minimumTotal: booking.rangeOffer.minimumTotal, maximumTotal: booking.rangeOffer.maximumTotal, condition: booking.rangeFinal?.condition,
