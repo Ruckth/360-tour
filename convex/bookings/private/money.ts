@@ -10,6 +10,7 @@ import { markOverlapsOf } from './siteStays';
 import { dropSourceRow, markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { appendRecordHistory } from '../../audit/model';
 import { closeStayLinks } from './tripAccess';
+import { notifyStay } from '../../notifications/model';
 
 /** Fields kept in the booking history. Secrets (access token, checkout URLs) never are. */
 const HISTORY_FIELDS = [
@@ -87,6 +88,9 @@ export async function writeBooking(ctx: MutationCtx, booking: Booking, patch: Bo
 	// Only what the guest's value reads (status, attendance, dates, stay money) queues a recompute; notes and evidence don't.
 	const valueChanged = VALUE_FIELDS.some(field => field in patch && !same(patch[field], booking[field]));
 	if (valueChanged) await markCustomerValueStale(ctx, [updated.customerId]);
+	// A payment or a refund on a stay the guest has word of: their receipt, when the owner sends one.
+	const moneyMoved = (updated.amountPaid ?? 0) !== (booking.amountPaid ?? 0) || (updated.amountRefunded ?? 0) !== (booking.amountRefunded ?? 0);
+	if (moneyMoved && booking.status !== 'pending' && !(booking.paymentStatus === 'paid' && !booking.amountPaid)) await notifyStay(ctx, updated._id, 'receipt');
 	const attendeeChanged = updated.guestName !== booking.guestName || updated.guestEmailNormalized !== booking.guestEmailNormalized || updated.guestEmail !== booking.guestEmail;
 	if (updated.customerId && (valueChanged || attendeeChanged)) await schedulePointsSource(ctx, `stay:${updated._id}`);
 	// A status change (cancel, reopen) also changes how the stay counts for the payers of its receipts.

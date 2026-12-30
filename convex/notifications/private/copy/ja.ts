@@ -6,6 +6,8 @@ export const ja: StayCopy = {
 	trip: { subject: '{villa}へのご出発の前に', title: 'ご出発の前に', lead: '{villa}でのご滞在は{date}からです。' },
 	arrive: { subject: '{villa}へのご到着', title: 'ようこそ', lead: '{villa}でお迎えする準備が整いました。', address: '住所', contact: '連絡先' },
 	leave: { subject: '{villa}のチェックアウト', title: 'ご出発の前に', lead: 'チェックアウトは{date}の{time}までです。', late: '直接予約には{time}までの無料レイトチェックアウトが含まれます。' },
+	receipt: { subject: '{villa}のお支払い', title: 'お支払い', lead: '{villa}のご滞在の現在のお支払い状況です。' },
+	money: { paid: 'お支払い済み', left: '残りのお支払い', refunded: '返金済み', kept: '返金対象外' },
 	checkIn: 'チェックインは{date}の{time}からです。',
 	card: { text: '海外からお越しですか。タイのデジタル入国カード（TDAC）をご登録ください。無料です。タイ到着前の3日以内にご登録ください。', button: '入国カードを開く' },
 	flight: {

@@ -89,14 +89,16 @@ const FIRST = 'first';
  * False when sending is off, or when the stay was entered without telling the guest: the caller then does
  * what the app always did. `again`: confirmed once more after it was cancelled.
  */
-export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent, { again = false } = {}): Promise<boolean> {
+export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent | 'receipt', { again = false } = {}): Promise<boolean> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	const stay = row?.on ? await ctx.db.get(bookingId) : null;
 	if (!row || !stay || stay.guestEmailsOff) return false;
 	const version = message === 'confirmed' && !again ? FIRST : String(stay.revision ?? 0), key = jobKey(message, 'stay', bookingId, 0, version);
 	if (await jobByKey(ctx, key)) return true;
-	const now = Date.now(), on = row.config.messages[message]?.on ?? true;
-	const useful = message === 'cancelled' ? now + 7 * DAY_MS : resortMidnight(stay.checkOut) + DAY_MS;
+	const now = Date.now(), on = row.config.messages[message]?.on ?? message !== 'receipt';
+	// A receipt the owner didn't ask for is no message: nothing to keep for every payment.
+	if (message === 'receipt' && !on) return false;
+	const useful = message === 'cancelled' || message === 'receipt' ? now + 7 * DAY_MS : resortMidnight(stay.checkOut) + DAY_MS;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: bookingId, version, person: personOf(stay, `stay:${bookingId}`),
 		locale: languageOf(row.config.language, stay), due: now, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now, createdAt: now,
@@ -147,7 +149,9 @@ export async function jobRefusal(ctx: QueryCtx, job: Job, now: number): Promise<
 	const refusal = stayRefusal(job.message, job.version, stay);
 	if (refusal) return refusal;
 	// Two changes in a row: the later message has the details of both.
-	if (job.message === 'changed' && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'changed' && other._creationTime > job._creationTime)) return 'replaced';
+	if ((job.message === 'changed' || job.message === 'receipt') && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === job.message && other._creationTime > job._creationTime)) return 'replaced';
+	// A change or a cancellation written with the money, or after it, says it too.
+	if (job.message === 'receipt' && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => (other.message === 'changed' || other.message === 'cancelled') && other.state !== 'skipped' && other.createdAt >= job.createdAt)) return 'replaced';
 	// One still to come is left out for a later one about the arrival; one that ended without reaching them stays on the staff's list.
 	const open = job.state === 'due' || job.state === 'trying' || job.state === 'held';
 	if (open && MESSAGE_KINDS[job.message].order && laterArrivals(await subjectJobs(ctx, 'stay', job.subjectId), job.message, job.version).length) return 'other_goes';

@@ -6,6 +6,8 @@ export const it: StayCopy = {
 	trip: { subject: 'Prima del tuo viaggio a {villa}', title: 'Prima del viaggio', lead: 'Il tuo soggiorno a {villa} inizia il {date}.' },
 	arrive: { subject: 'Il tuo arrivo a {villa}', title: 'Ti diamo il benvenuto', lead: 'Siamo pronti ad accoglierti a {villa}.', address: 'Indirizzo', contact: 'Contatti' },
 	leave: { subject: 'Il tuo check-out da {villa}', title: 'Prima di partire', lead: 'Il check-out è entro le {time} del {date}.', late: 'La tua prenotazione diretta include il check-out posticipato gratuito fino alle {time}.' },
+	receipt: { subject: 'Il tuo pagamento per {villa}', title: 'Il tuo pagamento', lead: 'Ecco la situazione attuale dei pagamenti del tuo soggiorno a {villa}.' },
+	money: { paid: 'Pagato', left: 'Ancora da pagare', refunded: 'Rimborsato', kept: 'Trattenuto' },
 	checkIn: 'Il check-in è dalle {time} del {date}.',
 	card: { text: 'Arrivi dall’estero? Compila la carta d’arrivo digitale della Thailandia (TDAC). È gratuita. Fallo nei 3 giorni prima dell’atterraggio in Thailandia.', button: 'Apri la carta d’arrivo' },
 	flight: {

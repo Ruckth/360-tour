@@ -6,6 +6,8 @@ export const es: StayCopy = {
 	trip: { subject: 'Antes de tu viaje a {villa}', title: 'Antes de tu viaje', lead: 'Tu estancia en {villa} empieza el {date}.' },
 	arrive: { subject: 'Tu llegada a {villa}', title: 'Te damos la bienvenida', lead: 'Todo está listo para recibirte en {villa}.', address: 'Dirección', contact: 'Contacto' },
 	leave: { subject: 'Tu salida de {villa}', title: 'Antes de irte', lead: 'La hora límite de salida es las {time} del {date}.', late: 'Tu reserva directa incluye salida tardía gratuita hasta las {time}.' },
+	receipt: { subject: 'Tu pago de {villa}', title: 'Tu pago', lead: 'Así están ahora los importes de tu estancia en {villa}.' },
+	money: { paid: 'Pagado', left: 'Pendiente de pago', refunded: 'Reembolsado', kept: 'Retenido' },
 	checkIn: 'Puedes entrar a partir de las {time} del {date}.',
 	card: { text: '¿Vienes del extranjero? Rellena la tarjeta digital de llegada a Tailandia (TDAC). Es gratis. Hazlo en los 3 días anteriores a tu aterrizaje en Tailandia.', button: 'Abrir la tarjeta de llegada' },
 	flight: {

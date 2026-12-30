@@ -99,6 +99,8 @@ export type StayFacts = {
 	/** Part of the price is paid: what we hold, what is left, and the page to pay it on. */
 	part?: { received: number; left: number; payLink: string | null };
 	unavailableRefund?: number;
+	/** The engine's rows of what is paid, left, refunded or kept, already in words; they take the place of a part payment's two. */
+	moneyRows?: [string, string][];
 	/** What a confirmation says will follow, when that is not the usual line; null: nothing. */
 	next?: string | null;
 };
@@ -125,15 +127,16 @@ export function bookingEmailParts(kind: BookingEmailKind, locale: MessageLanguag
 	const details = rows(kind === 'stay_confirmed' || (kind === 'booking_update' && !stay.rangeUpdate));
 	const next = stay.next === undefined ? copy.confirmed.next : stay.next;
 	const { part } = stay, first = part ? copy.partPaid : copy.confirmed;
-	const rest: EmailBlock[] = !part ? [] : [
-		{ type: 'rows', rows: [[copy.updated.paid, money(part.received)], [copy.updated.balance, money(part.left)]] },
-		...(part.payLink ? [{ type: 'button' as const, label: copy.partPaid.pay, href: part.payLink }] : []),
+	const held: [string, string][] = stay.moneyRows ?? (part ? [[copy.updated.paid, money(part.received)], [copy.updated.balance, money(part.left)]] : []);
+	const rest: EmailBlock[] = [
+		...(held.length ? [{ type: 'rows' as const, rows: held }] : []),
+		...(part?.payLink ? [{ type: 'button' as const, label: copy.partPaid.pay, href: part.payLink }] : []),
 	];
 	const parts: Record<BookingEmailKind, () => EmailParts> = {
 		stay_confirmed: () => ({ subject: copy.confirmed.subject, title: first.title, blocks: [hi, text(first.lead, part && { received: money(part.received), left: money(part.left) }), details, ...rest, ...trip, ...(next ? [text(next)] : []), help] }),
 		stay_cancelled: () => ({
 			subject: copy.cancelled.subject, title: copy.cancelled.title,
-			blocks: [hi, text(copy.cancelled.lead), details, ...(stay.unavailableRefund ? [text(copy.cancelled.refund, { amount: money(stay.unavailableRefund) })] : []), ...trip, help],
+			blocks: [hi, text(copy.cancelled.lead), details, ...(stay.unavailableRefund ? [text(copy.cancelled.refund, { amount: money(stay.unavailableRefund) })] : rest), ...trip, help],
 		}),
 		booking_update: () => {
 			const range = stay.rangeUpdate;

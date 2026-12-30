@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { api } from '../_generated/api';
+import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
+import { notifyStay } from './model';
+
+beforeEach(openResort);
+afterEach(closeResort);
+
+type World = Awaited<ReturnType<typeof resort>>;
+const last = (world: World) => world.mails()[world.mails().length - 1];
+const pay = async (world: World, bookingId: Parameters<World['read']>[0]) => {
+	const stay = await world.read(bookingId as never) as { revision?: number; total: number; amountPaid: number };
+	await world.admin.mutation(api.bookings.commands.recordPayment.recordPayment, {
+		bookingId: bookingId as never, expectedRevision: stay.revision ?? 0, expectedAmount: stay.total - stay.amountPaid, method: 'cash', idempotencyKey: `payment-${bookingId}`,
+	});
+	await world.settle();
+};
+const refund = async (world: World, bookingId: Parameters<World['read']>[0], amount: number, key = 'refund-1') => {
+	const stay = await world.read(bookingId as never) as { revision?: number };
+	const args = { bookingId: bookingId as never, expectedRevision: stay.revision ?? 0, amount, currency: 'THB', method: 'cash' as const, reason: 'Asked to', idempotencyKey: key };
+	await world.admin.mutation(api.bookings.commands.recordRefund.recordRefund, args);
+	await world.settle();
+	return args;
+};
+const cancelRefunding = async (world: World, bookingId: Parameters<World['read']>[0], amount: number) => {
+	const stay = await world.read(bookingId as never) as { revision?: number };
+	const paymentId = (await world.t.run((ctx) => ctx.db.query('bookingPayments').collect())).find((payment) => payment.bookingId === bookingId)!._id;
+	await world.admin.mutation(api.bookings.commands.cancelStay.cancelStay, {
+		bookingId: bookingId as never, expectedRevision: stay.revision ?? 0, reason: 'Asked to', refunds: [{ paymentId, amount, currency: 'THB', method: 'cash', reason: 'Asked to', idempotencyKey: `cancel-${amount}` }],
+	});
+	await world.settle();
+};
+const paid = { status: 'confirmed', paymentStatus: 'paid', amountPaid: 3_000_000 } as const;
+
+describe('what the messages say about money', () => {
+	it('a confirmation and the arrival message say what is paid and what is left', async () => {
+		const world = await resort({});
+		const stay = await world.book({ amountPaid: 900_000, checkIn: day(2), checkOut: day(5) });
+		await world.confirm(stay);
+		expect(last(world).text).toContain('Paid: ฿9,000');
+		expect(last(world).text).toContain('Left to pay: ฿21,000');
+		await world.until(at(2, '09:01'), [9]);
+		expect(last(world).subject).toBe('Your arrival at Villa Sample');
+		expect(last(world).text).toContain('Left to pay: ฿21,000');
+	});
+
+	it('one paid in full says so', async () => {
+		const world = await resort({});
+		const stay = await world.book({ ...paid, status: 'pending' });
+		await world.confirm(stay);
+		expect(last(world).text).toContain('Paid: ฿30,000\nLeft to pay: ฿0');
+	});
+
+	it('a cancellation says what was kept, or what went back', async () => {
+		const world = await resort({});
+		const kept = await world.book(paid);
+		await world.cancel(kept);
+		expect(last(world).text).toContain('Kept: ฿30,000');
+		expect(last(world).text).not.toContain('Refunded');
+
+		const other = await world.book({ guestEmail: 'other@example.com', checkIn: day(20), checkOut: day(23) });
+		await pay(world, other);
+		await cancelRefunding(world, other, 1_000_000);
+		await world.until(at(0, '18:00'));
+		expect(last(world).text).toContain('Refunded: ฿10,000\nKept: ฿20,000');
+	});
+
+	it('a guest’s own cancellation leaves open what is kept', async () => {
+		const world = await resort({});
+		const stay = await world.book({ ...paid, status: 'cancelled', cancelledBy: 'guest-account:guest@example.com' });
+		await world.t.run((ctx) => notifyStay(ctx, stay, 'cancelled'));
+		await world.settle();
+		expect(last(world).text).not.toContain('Kept');
+	});
+});
+
+describe('a receipt on payment and refund', () => {
+	it('is off until the owner switches it on: a payment sends nothing new and keeps no record', async () => {
+		const world = await resort({});
+		const stay = await world.book();
+		await world.confirm(stay);
+		await pay(world, stay);
+		await refund(world, stay, 100_000).catch(() => {}); // nothing to give back on a live stay
+		expect((await world.jobs()).filter((job) => job.message === 'receipt')).toEqual([]);
+	});
+
+	it('when on: one for the payment, one for the refund, none twice', async () => {
+		const world = await resort({ config: config({ receipt: { on: true } }) });
+		const stay = await world.book();
+		await world.confirm(stay);
+		await world.until(at(0, '15:00'));
+		await pay(world, stay);
+		expect([world.mails().length, last(world).subject]).toEqual([2, 'Your payment for Villa Sample']);
+		expect(last(world).text).toContain('Paid: ฿30,000\nLeft to pay: ฿0');
+		await world.until(at(0, '18:00'));
+		await world.cancel(stay);
+		await world.until(at(1, '12:00'));
+		const args = await refund(world, stay, 1_000_000);
+		await world.admin.mutation(api.bookings.commands.recordRefund.recordRefund, args);
+		await world.until(at(1, '18:00'));
+		expect(world.mails().map((mail) => mail.subject).filter((subject) => subject === 'Your payment for Villa Sample')).toHaveLength(2);
+		expect(last(world).text).toContain('Refunded: ฿10,000\nKept: ฿20,000');
+	});
+
+	it('a refund made while cancelling is in the cancellation, not in a second message', async () => {
+		const world = await resort({ config: config({ receipt: { on: true } }) });
+		const stay = await world.book();
+		await pay(world, stay);
+		const before = world.mails().length;
+		await cancelRefunding(world, stay, 1_000_000);
+		await world.until(at(0, '18:00'));
+		expect(world.mails()).toHaveLength(before + 1);
+		expect(last(world).text).toContain('Refunded: ฿10,000\nKept: ฿20,000');
+	});
+});

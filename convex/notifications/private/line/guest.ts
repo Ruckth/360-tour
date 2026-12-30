@@ -1,7 +1,7 @@
 /** A guest's booking message on LINE, as the engine sends it: who may get it, what it says, and whether it still may go. */
 import type { Doc } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
-import { fill, GUEST_EMAIL_COPY } from '../../../bookings/model';
+import { fill } from '../../../bookings/model';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
 import { sameGuest, stayGuest } from '../../../shared/notifications/appointment';
 import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../../shared/lineQuota';
@@ -105,10 +105,7 @@ export function lineText(message: Job['message'], content: Content): string {
 		if (message === 'before' || message === 'arrive') lines.push(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
 		if (message === 'leave') lines.push(fill(own.leave.lead, { time: values.checkOutTime, date: values.checkOut }));
 		if (message === 'arrive') lines.push(...[[own.arrive.address, values.address], [own.arrive.contact, values.contact]].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`));
-		if ((message === 'confirmed' || message === 'changed') && values.amountPaid) {
-			const { updated } = GUEST_EMAIL_COPY[locale];
-			lines.push(`${updated.paid}: ${values.amountPaid}`, `${updated.balance}: ${values.amountDue}`, ...(values.payLink ? [external(values.payLink)] : []));
-		}
+		if (values.money) lines.push(values.money, ...((values.amountPaid || message === 'receipt') && values.payLink ? [external(values.payLink)] : []));
 		if (message === 'pay' && values.amountDue) lines.push(fill(own.pay.lead, { amount: values.amountDue, villa: values.villa }), ...(values.payLink ? [external(values.payLink)] : []));
 		if ((message === 'trip' || message === 'before') && values.arrivalCard) lines.push(own.card.text, external(values.arrivalCard));
 	} else lines.push(...appointmentLines(locale, blocks));

@@ -6,6 +6,8 @@ export const ko: StayCopy = {
 	trip: { subject: '{villa}(으)로 출발하시기 전에', title: '여행 전 안내', lead: '{villa} 숙박은 {date}에 시작됩니다.' },
 	arrive: { subject: '{villa} 도착 안내', title: '환영합니다', lead: '{villa}에서 맞이할 준비가 되었습니다.', address: '주소', contact: '연락처' },
 	leave: { subject: '{villa} 체크아웃 안내', title: '떠나시기 전에', lead: '체크아웃은 {date} {time}까지입니다.', late: '직접 예약에는 {time}까지 무료 레이트 체크아웃이 포함됩니다.' },
+	receipt: { subject: '{villa} 결제 안내', title: '결제 내역', lead: '{villa} 숙박의 현재 결제 현황입니다.' },
+	money: { paid: '결제 완료', left: '남은 금액', refunded: '환불 완료', kept: '환불되지 않는 금액' },
 	checkIn: '체크인은 {date} {time}부터 가능합니다.',
 	card: { text: '해외에서 오시나요? 태국 디지털 입국 카드(TDAC)를 작성해 주세요. 무료이며, 태국 도착 전 3일 이내에 작성하시면 됩니다.', button: '입국 카드 열기' },
 	flight: {

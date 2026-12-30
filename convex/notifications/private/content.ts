@@ -3,7 +3,7 @@ import { bookingEmailParts, stayDate, stayEmailFacts, stayEmailParts, stayPayUrl
 import { getEffectiveSettings } from '../../settings/model';
 import { directLateCheckout } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
-import { stayOwes } from '../../shared/notifications/stay';
+import { guestMoney, stayOwes } from '../../shared/notifications/stay';
 import type { StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { STAY_COPY } from './copy';
@@ -12,7 +12,7 @@ import type { StaySubject } from './subjects';
 /** Thailand's own page for its arrival card: free, filled in within 3 days before landing. */
 const ARRIVAL_CARD = 'https://tdac.immigration.go.th';
 
-type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight';
+type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight' | 'money';
 
 /** What one message says, in one language: written out for email, and fact by fact for apps with approved texts. */
 export type Content = {
@@ -39,6 +39,13 @@ export async function stayContent(
 	const facts = await stayEmailFacts(ctx, stay, settings, { kind: message in TODAY ? TODAY[message as keyof typeof TODAY] : 'pre_arrival', locale, tripLink: link });
 	const { money, say, text, hi, details, trip, help, copy } = stayEmailParts(locale, facts), checkIn = stayDate(stay.checkIn, locale), checkOut = stayDate(stay.checkOut, locale);
 	const owes = stayOwes(stay), payLink = owes > 0 ? stayPayUrl(stay, locale) : null;
+	const held = message === 'confirmed' || message === 'changed' || message === 'cancelled' || message === 'arrive' || message === 'receipt' ? guestMoney(stay) : null;
+	const moneyRows: [string, string][] = !held ? []
+		: 'left' in held ? [...(held.paid ? [[own.money.paid, money(held.paid)] satisfies [string, string]] : []), [own.money.left, money(held.left)]]
+			: ([[own.money.refunded, held.refunded], [own.money.kept, held.kept]] satisfies [string, number][]).filter(([, amount]) => amount > 0).map(([label, amount]) => [label, money(amount)]);
+	const moneyBlock: EmailBlock[] = moneyRows.length ? [{ type: 'rows', rows: moneyRows }] : [];
+	// The booking emails show them where today's have their own two; a price still open keeps its own rows.
+	if (held) facts.moneyRows = moneyRows;
 	const contact = [settings.contactPhone, settings.contactEmail].map((part) => part.trim()).filter(Boolean).join(' · '), address = settings.address.trim();
 	const button = (label: string, href: string): EmailBlock => ({ type: 'button', label, href });
 	// Every stay in the app is a direct booking.
@@ -59,7 +66,9 @@ export async function stayContent(
 		arrive: () => written(own.arrive, [
 			text(own.arrive.lead), checkInLine,
 			{ type: 'rows', rows: ([[own.arrive.address, address], [own.arrive.contact, contact]] satisfies [string, string][]).filter(([, value]) => value) },
+			...moneyBlock,
 		]),
+		receipt: () => written(own.receipt, [text(own.receipt.lead), ...moneyBlock, ...(payLink ? [button(own.pay.button, payLink)] : [])]),
 		leave: () => written(own.leave, [text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...(late ? [text(own.leave.late, { time: late })] : [])]),
 	};
 	return {
@@ -67,7 +76,7 @@ export async function stayContent(
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
-			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '',
+			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'),
 		} satisfies Record<StayValue, string>,
 	};
 }

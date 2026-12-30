@@ -6,6 +6,8 @@ export const en: StayCopy = {
 	trip: { subject: 'Before your trip to {villa}', title: 'Before your trip', lead: 'Your stay at {villa} starts on {date}.' },
 	arrive: { subject: 'Your arrival at {villa}', title: 'Welcome', lead: 'We are ready to welcome you at {villa}.', address: 'Address', contact: 'Contact' },
 	leave: { subject: 'Your check-out from {villa}', title: 'Before you leave', lead: 'Check-out is by {time} on {date}.', late: 'Your direct booking includes free late check-out until {time}.' },
+	receipt: { subject: 'Your payment for {villa}', title: 'Your payment', lead: 'This is the money on your stay at {villa} now.' },
+	money: { paid: 'Paid', left: 'Left to pay', refunded: 'Refunded', kept: 'Kept' },
 	checkIn: 'Check-in is from {time} on {date}.',
 	card: { text: 'Coming from abroad? Please fill in the Thailand Digital Arrival Card. It is free. Do it within 3 days before you land in Thailand.', button: 'Open the arrival card' },
 	flight: {

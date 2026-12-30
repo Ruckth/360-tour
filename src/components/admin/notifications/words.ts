@@ -55,6 +55,7 @@ function timeWords(id: MessageId, time: MessageTime) {
 const RIGHT_AWAY: Partial<Record<MessageId, string>> = {
   changed: "Right away, when it changes",
   cancelled: "Right away, when it is cancelled",
+  receipt: "Right away, on a payment or a refund",
   moved: "Right away, when it changes",
   dropped: "Right away, when it is cancelled",
 };

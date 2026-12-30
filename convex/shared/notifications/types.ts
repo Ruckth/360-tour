@@ -37,7 +37,7 @@ export type App = (typeof APPS)[number];
 /** Which apps tell us later whether a message arrived. On the others, sent is all we ever know, until it comes back. */
 export const TELLS: Record<App, boolean> = { whatsapp: true, email: false, line: false };
 
-export const STAY_MESSAGES = ['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled'] as const;
+export const STAY_MESSAGES = ['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled', 'receipt'] as const;
 export const APPOINTMENT_MESSAGES = ['booked', 'remind', 'thanks', 'moved', 'dropped'] as const;
 export const STAFF_MESSAGES = ['newb', 'help', 'transfer', 'approval', 'smoved', 'tomorrow'] as const;
 export const MESSAGES = [...STAY_MESSAGES, ...APPOINTMENT_MESSAGES, ...STAFF_MESSAGES] as const;
@@ -50,7 +50,7 @@ export type AppointmentEvent = Extract<AppointmentMessage, 'booked' | 'moved' | 
 
 export const appId = v.union(v.literal('whatsapp'), v.literal('email'), v.literal('line'));
 export const messageId = v.union(
-	v.literal('confirmed'), v.literal('pay'), v.literal('trip'), v.literal('before'), v.literal('arrive'), v.literal('leave'), v.literal('after'), v.literal('changed'), v.literal('cancelled'),
+	v.literal('confirmed'), v.literal('pay'), v.literal('trip'), v.literal('before'), v.literal('arrive'), v.literal('leave'), v.literal('after'), v.literal('changed'), v.literal('cancelled'), v.literal('receipt'),
 	v.literal('booked'), v.literal('remind'), v.literal('thanks'), v.literal('moved'), v.literal('dropped'),
 	v.literal('newb'), v.literal('help'), v.literal('transfer'), v.literal('approval'), v.literal('smoved'), v.literal('tomorrow'),
 );
@@ -95,7 +95,7 @@ function configOf<Time extends typeof savedTime | typeof sentTime>(time: Time) {
 		allowed: v.object({ whatsapp: v.boolean(), email: v.boolean(), line: v.boolean() }),
 		usual: v.object({ guest: plan, staff: plan }),
 		messages: v.object({
-			confirmed: setting, pay: setting, trip: setting, before: setting, arrive: setting, leave: setting, after: setting, changed: setting, cancelled: setting,
+			confirmed: setting, pay: setting, trip: setting, before: setting, arrive: setting, leave: setting, after: setting, changed: setting, cancelled: setting, receipt: setting,
 			booked: setting, remind: setting, thanks: setting, moved: setting, dropped: setting, newb: setting, help: setting, transfer: setting, approval: setting, smoved: setting, tomorrow: setting,
 		}),
 	});
@@ -124,6 +124,7 @@ export const MESSAGE_KINDS: Record<MessageId, MessageKind> = {
 	after: { kind: 'after', night: 'move', audience: 'guest', call: false },
 	changed: { kind: 'if', change: true, night: 'send', audience: 'guest', call: true },
 	cancelled: { kind: 'if', night: 'send', audience: 'guest', call: true },
+	receipt: { kind: 'if', night: 'send', audience: 'guest', call: false },
 	booked: { kind: 'now', night: 'send', audience: 'guest', call: false },
 	remind: { kind: 'before', late: 'skip', night: 'move', audience: 'guest', call: true },
 	thanks: { kind: 'after', night: 'move', audience: 'guest', call: false },
@@ -160,6 +161,7 @@ function defaultConfig(today: { preArrivalDaysBefore: number; reviewDaysAfter: n
 			after: { on: true, times: [days(today.reviewDaysAfter === BOOKING_RULE_DEFAULTS.reviewDaysAfter ? 2 : today.reviewDaysAfter, '10:00')] },
 			changed: { on: true },
 			cancelled: { on: true, plan: withEmail() },
+			receipt: { on: false, plan: withEmail() },
 			booked: { on: true },
 			remind: { on: true, times: [days(1, '10:00'), { id: 'second', n: 2, unit: 'hour' }] },
 			thanks: { on: false, times: [days(1, '10:00')] },

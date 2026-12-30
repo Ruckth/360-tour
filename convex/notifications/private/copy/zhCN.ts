@@ -6,6 +6,8 @@ export const zhCN: StayCopy = {
 	trip: { subject: '前往 {villa} 之前', title: '出行之前', lead: '您在 {villa} 的入住从 {date} 开始。' },
 	arrive: { subject: '您即将抵达 {villa}', title: '欢迎', lead: '我们已准备好在 {villa} 迎接您。', address: '地址', contact: '联系方式' },
 	leave: { subject: '您在 {villa} 的退房', title: '离开之前', lead: '请在 {date} {time} 之前退房。', late: '您的直接预订可免费延迟退房至 {time}。' },
+	receipt: { subject: '您在 {villa} 的付款', title: '您的付款', lead: '这是您在 {villa} 住宿目前的款项情况。' },
+	money: { paid: '已支付', left: '待支付', refunded: '已退款', kept: '不予退还' },
 	checkIn: '{date} {time} 起可以办理入住。',
 	card: { text: '从国外过来？请填写泰国数字入境卡（TDAC）。填写免费，请在抵达泰国前 3 天内完成。', button: '打开入境卡' },
 	flight: {
