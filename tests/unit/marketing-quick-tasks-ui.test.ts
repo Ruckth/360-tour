@@ -364,11 +364,15 @@ describe("Spend dialog chips", () => {
   });
 
   it.each([
-    ["1 January at 00:10", "2026-12-31T17:10:00Z", "Last month", { from: "2026-12-01", to: "2026-12-31" }],
-    ["5 January at 23:59", "2027-01-05T16:59:00Z", "Last month", { from: "2026-12-01", to: "2026-12-31" }],
-    ["6 January at 00:00", "2027-01-05T17:00:00Z", "Yesterday", { from: "2027-01-05", to: "2027-01-05" }],
-  ])("starts on last month's bill on days 1 to 5: %s", async (_, at, chip, dates) => {
-    window.localStorage.setItem("marketing.spend.chip", "yesterday");
+    ["1 January at 00:10", "2026-12-31T17:10:00Z", null, "Last month", { from: "2026-12-01", to: "2026-12-31" }],
+    ["5 January at 23:59", "2027-01-05T16:59:00Z", "thisMonth", "Last month", { from: "2026-12-01", to: "2026-12-31" }],
+    ["6 January at 00:00", "2027-01-05T17:00:00Z", "thisMonth", "This month", { from: "2027-01-01", to: "2027-01-06" }],
+    // Someone who records by the day or the week stays on it: last month would save the wrong dates.
+    ["2 January, Yesterday remembered", "2027-01-02T03:00:00Z", "yesterday", "Yesterday", { from: "2027-01-01", to: "2027-01-01" }],
+    ["2 January, Last 7 days remembered", "2027-01-02T03:00:00Z", "last7", "Last 7 days", { from: "2026-12-26", to: "2027-01-01" }],
+    ["2 January, Last week remembered", "2027-01-02T03:00:00Z", "lastWeek", "Last week", { from: "2026-12-21", to: "2026-12-27" }],
+  ] as const)("starts on last month's bill on days 1 to 5, over This month only: %s", async (_, at, remembered, chip, dates) => {
+    if (remembered) window.localStorage.setItem("marketing.spend.chip", remembered);
     const onSave = vi.fn().mockResolvedValue(undefined);
     await render(createElement(SpendDialog, { open: true, onOpenChange: vi.fn(), campaigns: [{ id: campaign._id, name: campaign.name }], onSave, now: Date.parse(at) }));
     expect(pressed()).toEqual([chip]);
@@ -376,7 +380,7 @@ describe("Spend dialog chips", () => {
     await click(document.querySelector('form [type="submit"]'));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining(dates));
     // The days 1 to 5 choice is not the person's habit: the rest of the month starts as before.
-    expect(window.localStorage.getItem("marketing.spend.chip")).toBe("yesterday");
+    expect(window.localStorage.getItem("marketing.spend.chip")).toBe(chip === "Last month" ? remembered : remembered ?? "thisMonth");
   });
 
   it("keeps dates it was given, such as the Dashboard's range", async () => {

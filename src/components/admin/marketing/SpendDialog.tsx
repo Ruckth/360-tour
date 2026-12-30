@@ -17,7 +17,7 @@ import { useConfirm } from "../ConfirmDialog";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
-import { SPEND_CHIPS, billsLastMonth, chipFor, rememberSpendChip, rememberedSpendChip, spendChipRange, type SpendChip } from "./spend-chips";
+import { SPEND_CHIPS, chipFor, rememberSpendChip, spendChipRange, startingSpendChip, type SpendChip } from "./spend-chips";
 import { formatDateRange, formatMoney } from "@/shared/format";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
@@ -67,7 +67,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const confirm = useConfirm();
   const [today] = useState(() => resortTodayIso(now ?? Date.now()));
   // The chip picked (or remembered). Kept by name, since two chips can cover the same dates (on a Monday, Last week = Last 7 days).
-  const [picked, setPicked] = useState<SpendChip | null>(() => (entry || defaults?.from || defaults?.to ? null : billsLastMonth(today) ? "lastMonth" : (rememberedSpendChip() ?? "thisMonth")));
+  const [picked, setPicked] = useState<SpendChip | null>(() => (entry || defaults?.from || defaults?.to ? null : startingSpendChip(today)));
   const [form, setForm] = useState(() => {
     const start = entry ?? defaults;
     const chip = spendChipRange(picked ?? "thisMonth", today);

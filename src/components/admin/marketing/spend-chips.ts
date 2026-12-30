@@ -23,11 +23,8 @@ export function chipFor(from: string, to: string, today: string): SpendChip | ""
 
 const KEY = "marketing.spend.chip";
 
-/** Days 1 to 5 are when last month's bill arrives. */
-export const billsLastMonth = (today: string) => Number(today.slice(8)) <= 5;
-
 /** The chip this device used last, or null. */
-export function rememberedSpendChip(): SpendChip | null {
+function rememberedSpendChip(): SpendChip | null {
   if (typeof window === "undefined") return null;
   try {
     const stored = window.localStorage.getItem(KEY);
@@ -35,6 +32,15 @@ export function rememberedSpendChip(): SpendChip | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The chip a new spend starts on: the one this device used last, else This month. Days 1 to 5 are when last month's bill
+ * arrives, so Last month stands in for This month then; another habit stays, or Enter would save dates nobody chose.
+ */
+export function startingSpendChip(today: string): SpendChip {
+  const chip = rememberedSpendChip() ?? "thisMonth";
+  return chip === "thisMonth" && Number(today.slice(8)) <= 5 ? "lastMonth" : chip;
 }
 
 /** Last month is never remembered: recording a bill early in the month is not the chip for the rest of it. */

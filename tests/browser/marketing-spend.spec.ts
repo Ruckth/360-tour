@@ -89,3 +89,20 @@ for (const theme of ["light", "dark"]) for (const width of [390, 820, 1180, 1440
     await expect.poll(async () => JSON.parse((await page.locator("body").getAttribute("data-spend")) ?? "null")).toMatchObject({ campaignId: "c1", amount: 50000, from: "2026-11-01", to: "2026-11-09" });
   });
 }
+
+// 2 January: amount, then Enter. Last month is offered over This month only, so Enter never saves dates nobody chose.
+for (const [remembered, from, to] of [
+  [null, "2026-12-01", "2026-12-31"], ["thisMonth", "2026-12-01", "2026-12-31"],
+  ["yesterday", "2027-01-01", "2027-01-01"], ["last7", "2026-12-26", "2027-01-01"], ["lastWeek", "2026-12-21", "2026-12-27"],
+] as const) test(`Enter on 2 January with ${remembered ?? "nothing"} remembered saves ${from} to ${to}`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  if (remembered) await page.addInitScript((chip) => localStorage.setItem("marketing.spend.chip", chip), remembered);
+  await page.goto("/tests/browser/marketing-spend.html?now=2027-01-02T03:00:00Z");
+  await page.getByRole("button", { name: /^November escape/ }).locator("visible=true").first().focus(); await page.keyboard.press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Add spend", exact: true }).focus(); await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Add spend", exact: true });
+  await expect(dialog.getByPlaceholder("12,000")).toBeFocused();
+  await page.keyboard.type("900"); await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  expect(JSON.parse((await page.locator("body").getAttribute("data-spend"))!)).toMatchObject({ amount: 90000, from, to });
+});
