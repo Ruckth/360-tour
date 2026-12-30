@@ -1,5 +1,5 @@
 import { v, type Infer } from 'convex/values';
-import { closesDesk, customerPermissionsFor, type CustomerPermission } from './customerPermissions';
+import { closesDesk, customerPermissionsFor, roleDesk, type CustomerPermission, type DeskSwitches } from './customerPermissions';
 import { correctedTender, storedRefundMethod } from './financeValidators';
 
 /** Public contract shared by schema, Team and checkout. No server imports. */
@@ -56,17 +56,19 @@ export type StaffCapabilities = {
  * What a desk role opens. Pure, so Team can show what a role change takes away before saving.
  * `customerAccess` is the person's list (shared/customerPermissions). Without one, or with `money` in it,
  * the answer is the role's own. A list without `money` closes every desk area, the till first, and
- * leaves `customerVisit`.
+ * leaves `customerVisit`; so does "No till". `desk` is the person's own two switches: stays with check-in
+ * and the guest register, and deciding on refunds and discounts.
  */
-export function staffCapabilities(role: StaffRole, customerAccess?: readonly CustomerPermission[]): StaffCapabilities {
-  const visitOnly = closesDesk(role, customerAccess);
+export function staffCapabilities(role: StaffRole, customerAccess?: readonly CustomerPermission[], desk: DeskSwitches = roleDesk(role)): StaffCapabilities {
+  const visitOnly = role !== null && desk.noTill || closesDesk(role, customerAccess);
+  const bookings = !visitOnly && desk.bookings;
   const operations = !visitOnly && (role === 'owner' || role === 'manager');
   // Chats, leads and text messages are about anybody, whoever visits today: they take `openAll`.
   const anyCustomer = !customerAccess || customerPermissionsFor(role, customerAccess).includes('openAll');
   return {
-    checkout: !visitOnly && role !== null, approve: operations, operations,
+    checkout: !visitOnly && role !== null, approve: !visitOnly && desk.approve, operations,
     manageTeam: role === 'owner', settings: role === 'owner',
-    bookings: operations, guestRegistration: operations, services: operations, customers: operations, orders: operations,
+    bookings, guestRegistration: bookings, services: operations, customers: operations, orders: operations,
     chats: operations && anyCustomer, properties: operations, roster: operations, reports: operations,
     // Marketing is resolved separately, through the existing marketing grants.
     ...(visitOnly ? { customerVisit: true } : {}),

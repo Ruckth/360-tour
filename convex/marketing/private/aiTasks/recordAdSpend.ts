@@ -89,9 +89,9 @@ type Step = { kind: 'delete' | 'recordAgain'; row: Doc<'marketingSpend'>; campai
 
 async function reviewUndo(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUndo): Promise<Step> {
   await marketingActorFor(ctx, actor, 'spend');
-  if (undo.type !== 'fields') refuse('invalid_args', 'This undo does not match its change.');
+  if (undo.type !== 'fields') refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   const [target] = undo.targets;
-  if (undo.targets.length !== 1 || target.table !== 'marketingSpend') refuse('invalid_args', 'This undo does not match its change.');
+  if (undo.targets.length !== 1 || target.table !== 'marketingSpend') refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   const row = await ctx.db.get(storedId(ctx, 'marketingSpend', target.id));
   if (!row || row.updatedAt !== target.revisionAfter) refuseChangedSince();
   const kind = undo.createdIds?.includes(target.id) ? 'delete' : 'recordAgain';

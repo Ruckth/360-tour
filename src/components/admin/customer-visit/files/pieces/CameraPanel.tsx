@@ -14,6 +14,7 @@ import { preparePicture, prepareUpload, useUploadDeps, type Prepared } from "../
 import { BATCH } from "./UploadDialog";
 import type { VisitData } from "../../types";
 import { ANGLES, angleLabel, areaName, fileDay, useFileUrl, type Angle, type CustomerFile } from "../use-files";
+import { errorText } from "@/shared/format/errors";
 
 type Shot = { key: string; angle: Angle; prepared: Prepared; preview: string; takenAt: number };
 type Props = {
@@ -87,7 +88,7 @@ export function CameraPanel({ customerId, earlier, area: startArea, visit, start
     try {
       add(await preparePicture(frame, frame.videoWidth, frame.videoHeight), Date.now());
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn't take the photo.");
+      setProblem(errorText(error, "Couldn't take the photo. Try again."));
     }
     setTaking(now => now - 1);
   }

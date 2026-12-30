@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { assertBookingRevision } from '../../shared/bookingMoney';
 import { cancelStayRecord, refundReplay, type RefundInput } from '../private/stayCorrections';
 import { loadBooking, refundInput } from '../private/stays';
@@ -15,6 +15,7 @@ import { assertVisitsOnce, cancelStayVisits, visitsInput } from '../private/stay
  * started before today.
  */
 export const cancelStay = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),
@@ -40,6 +41,7 @@ export const cancelStay = adminMutation({
 		const admin = ctx.admin;
 		const policyException = cleanExceptionReason(args.policyExceptionReason);
 		const visits = args.visits ?? [], asked = args.refunds ?? (args.refund ? [args.refund] : []);
+		if (asked.length || policyException) requireApproval(ctx.operationsAccess);
 		assertVisitsOnce(visits);
 		const replayContext = JSON.stringify(['cancel', args.reason?.trim() ?? null, args.effectiveAt ?? null, args.notifyGuest ?? null, ...(args.rangeCancellation ? [args.rangeCancellation] : []), ...(policyException ? [policyException] : []),
 			...(args.noShow ? ['no_show'] : []), ...(visits.length ? [visits] : []), ...(asked.length > 1 ? [asked.map(row => [row.idempotencyKey, row.amount])] : [])]);
@@ -53,6 +55,7 @@ export const cancelStay = adminMutation({
 		if (booking.rangeOffer && money.net > 0 && !args.rangeCancellation) refuse('refused', 'Choose whether the guest or resort cancelled the stay.');
 		if (fullRefund && refunds.length) refuse('refused', 'Start the full refund from the original payment sources. Record any manual refund on the cancelled stay.');
 		if (fullRefund) {
+			requireApproval(ctx.operationsAccess);
 			const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
 			if (payments.length > 200) refuse('refused', 'Review the complete payment history before cancelling.');
 			for (const payment of payments) {

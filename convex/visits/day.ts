@@ -2,7 +2,7 @@ import { v, type Infer } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { appendRecordHistory } from '../audit/model';
-import { customerMutation, customerQuery } from '../auth/model';
+import { customerMutation, customerQuery, worksAtResort } from '../auth/model';
 import { staffLinkGuest } from '../bookings/model';
 import { cleanCustomer, createCustomerRecord, customerIdSet, exactCustomer, updateCustomerRecord } from '../pos/model';
 import {
@@ -124,9 +124,10 @@ export const contact = customerQuery({
     const chats = actor.capabilities.chats ? (await Promise.all(customerIds.map(id => ctx.db.query('conversations')
       .withIndex('by_customerId_and_createdAt', q => q.eq('customerId', id)).order('desc').first()))).flatMap(chat => chat ? [chat] : []) : [];
     const chat = chats.sort((a, b) => b.createdAt - a.createdAt)[0];
-    const e164 = identityPhone(customer.phone);
+    // Someone who works only at another branch opens the visit, and reaches none of the resort's guests.
+    const here = await worksAtResort(ctx, actor), e164 = here ? identityPhone(customer.phone) : null;
     return {
-      phone: customer.phone ?? null, email: customer.email ?? null, language: null,
+      phone: here && customer.phone || null, email: here && customer.email || null, language: null,
       conversationId: chat?._id ?? null, chatChannel: chat?.channel ?? null,
       revision: customer.revision ?? 0,
       // No LINE address is stored for a customer; a LINE chat opens from `conversationId`.
@@ -151,6 +152,7 @@ export const updateContact = customerMutation({
   returns: updateContactResult,
   handler: async (ctx, args): Promise<Infer<typeof updateContactResult>> => {
     const { actor, customer, customerIds } = await requireCustomerSubject(ctx, 'book', args.customerId);
+    if (!await worksAtResort(ctx, actor)) refuse('not_authorized', 'Only the resort can change this customer. Ask someone who works there.');
     const input = {
       name: customer.name, notes: customer.notes,
       phone: args.phone === undefined ? customer.phone : args.phone ?? undefined,

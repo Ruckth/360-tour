@@ -7,6 +7,7 @@ import { deskCustomerQuery, internalMutation, staffMutation, staffQuery } from '
 import { cappedPage, customerTiers, erasingProfiles, openCustomer, pageSize, requireCustomerSection, withoutErasing } from '../pos/model';
 import { maskContact, phoneHint, phoneLookupDigits } from '../shared/phone';
 import { applyGuestRule, confirmsGuest, guestCandidates, linkableStay, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
+import { refuse } from '../shared/refuse';
 
 /**
  * The Customers side of stays: a profile's linked stays, the review queue and staff link/unlink.
@@ -138,7 +139,7 @@ function reviewCursor(raw: string | null): { range: 'upcoming' | 'past'; cursor:
 		const parsed = JSON.parse(raw) as { range?: unknown; cursor?: unknown };
 		if ((parsed.range === 'upcoming' || parsed.range === 'past') && (parsed.cursor === null || typeof parsed.cursor === 'string')) return { range: parsed.range, cursor: parsed.cursor };
 	} catch { /* Refused below. */ }
-	throw new ConvexError('InvalidCursor: Reopen the review queue.');
+	refuse('InvalidCursor', 'The list has changed since. Open it again.');
 }
 
 /**

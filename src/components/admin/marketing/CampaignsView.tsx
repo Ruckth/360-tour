@@ -741,7 +741,7 @@ export function CampaignEditor({
         </Label>
         <NumberField disabled={!access.capabilities.spend} {...field("budget")} prefix="฿" placeholder="Not set" value={form.budget} onChange={(event) => set("budget", event.target.value)} />
         <FieldError id={`${id}-budget-error`}>{shown("budget")}</FieldError>
-        <FieldHint id={`${id}-budget-hint`}>{access.capabilities.spend ? "For ads and printing. Coupons have their own discount budget." : "Finance spend access is required to edit the budget."}</FieldHint>
+        <FieldHint id={`${id}-budget-hint`}>{access.capabilities.spend ? "For ads and printing. Coupons have their own discount budget." : "Ask the owner to change the budget."}</FieldHint>
       </div>
 
       <div className="grid gap-2">

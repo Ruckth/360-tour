@@ -77,16 +77,17 @@ describe('admin leads list', () => {
 		expect((await admin.query(api.messaging.leads.exportRows, {})).rows).toHaveLength(0);
 	});
 
-	it('applies the same company-wide scope and filters to list and CSV for each permitted role (D05, D39)', async () => {
+	it('applies the same company-wide scope and filters to list and CSV for the owner and a manager of the resort, and to no manager of another branch (D05, D39)', async () => {
 		const t = convexTest(schema, modules);
 		const owner = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
 		const { branchB } = await t.run(async (ctx) => {
-			const branchA = await seedTestBranch(ctx, 'beach');
+			const branchA = await seedTestBranch(ctx);
 			const branchB = await seedTestBranch(ctx, 'hills');
 			const now = Date.now();
 			const grant = (email: string, role: 'manager' | 'cashier', branchIds: typeof branchA[]) =>
 				ctx.db.insert('staffGrants', { role, email, tokenIdentifier: `issuer|${email}`, branchIds, createdAt: now, updatedAt: now, updatedByEmail: 'system:test' });
 			await grant('manager@example.com', 'manager', [branchA]);
+			await grant('elsewhere@example.com', 'manager', [branchB]);
 			await grant('cashier@example.com', 'cashier', [branchA, branchB]);
 			return { branchB };
 		});
@@ -102,6 +103,7 @@ describe('admin leads list', () => {
 
 		const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'issuer|manager@example.com' });
 		const cashier = t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'issuer|cashier@example.com' });
+		const elsewhere = t.withIdentity({ emailVerified: true, email: 'elsewhere@example.com', tokenIdentifier: 'issuer|elsewhere@example.com' });
 		const page = { numItems: 25, cursor: null };
 		// The known address is past the first 25 rows, so lookup must reach it across pages.
 		const firstPage = await owner.query(api.messaging.leads.list, { paginationOpts: page });
@@ -119,7 +121,9 @@ describe('admin leads list', () => {
 		}
 		expect((await owner.query(api.messaging.leads.list, { paginationOpts: page, email: 'nobody@example.com' })).page).toEqual([]);
 		expect((await owner.query(api.messaging.leads.list, { paginationOpts: page, email: '   ' })).page).toHaveLength(25);
-		await expect(cashier.query(api.messaging.leads.list, { paginationOpts: page, email: 'known@example.com' })).rejects.toThrow('Not authorized');
-		await expect(cashier.query(api.messaging.leads.exportRows, { email: 'known@example.com' })).rejects.toThrow('Not authorized');
+		for (const refused of [cashier, elsewhere]) {
+			await expect(refused.query(api.messaging.leads.list, { paginationOpts: page, email: 'known@example.com' })).rejects.toThrow('Not authorized');
+			await expect(refused.query(api.messaging.leads.exportRows, { email: 'known@example.com' })).rejects.toThrow('Not authorized');
+		}
 	});
 });

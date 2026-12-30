@@ -17,7 +17,7 @@ import { isoMonthShort, staffDateTime } from '@/shared/format/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '../admin-bulk';
-import { useMarketingAccess } from '../marketing/MarketingAccess';
+import { FinanceOnly, useMarketingAccess } from '../marketing/MarketingAccess';
 import { Callout } from '../marketing/MarketingBits';
 import { healthNotes, notReadyNote, VISITS } from '../report-health';
 import { formatMoney } from '@/shared/format';
@@ -610,7 +610,5 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
 }
 export function ProfitabilityScreen({ detailPage = false }: { detailPage?: boolean }) {
   const access = useMarketingAccess();
-  if (!access.capabilities.spend)
-    return <p className="p-6">Finance access is required to view profitability.</p>;
-  return <ReportScreen key={[access.email, access.role].join('|')} detailPage={detailPage} />;
+  return <FinanceOnly><ReportScreen key={[access.email, access.role].join('|')} detailPage={detailPage} /></FinanceOnly>;
 }

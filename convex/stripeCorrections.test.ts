@@ -174,7 +174,7 @@ it('preserves a non-provider deposit after a full provider refund and refuses la
   const { admin, bookingId, start, complete, refund, read } = await setup(5000);
   await start(); await complete(); await refund(15000);
   expect(await read()).toMatchObject({ amountPaid: 20000, amountRefunded: 15000, providerRefundWaived: 15000, paymentStatus: 'paid', status: 'confirmed' });
-  await expect(admin.mutation(api.bookings.commands.recordRefund.recordRefund, { bookingId, expectedRevision: (await read())!.revision!, amount: 100, currency: 'THB', method: 'stripe', reason: 'Duplicate dashboard refund', idempotencyKey: 'duplicate-stripe-001' })).rejects.toThrow('reconciled automatically');
+  await expect(admin.mutation(api.bookings.commands.recordRefund.recordRefund, { bookingId, expectedRevision: (await read())!.revision!, amount: 100, currency: 'THB', method: 'stripe', reason: 'Duplicate dashboard refund', idempotencyKey: 'duplicate-stripe-001' })).rejects.toThrow('Refund this in Stripe. It appears here');
 });
 it('expires pending bookings with an atomic system history and revision', async () => {
   const { t, bookingId, read } = await setup();

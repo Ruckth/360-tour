@@ -752,7 +752,7 @@ describe('guest booking recovery', () => {
     expect(await recover(retryCredential)).toEqual({ ...original, quotedTotal: 18500 });
     expect(await recover('y'.repeat(43))).toBeNull();
     expect(await t.mutation(api.bookings.bookings.create, { ...args, quotedTotal: 21000 })).toEqual(original);
-    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('different details');
+    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('already sent with other details');
     expect(await t.run(ctx => ctx.db.query('bookings').take(5))).toHaveLength(1);
     vi.setSystemTime(now + 11 * minute);
     expect(await recover(retryCredential)).toBe('closed');

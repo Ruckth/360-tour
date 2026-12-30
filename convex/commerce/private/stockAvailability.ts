@@ -73,7 +73,7 @@ export async function activeReservations(ctx: QueryCtx, scope: StockScope, now: 
     .withIndex('by_branchId_and_variantId_and_state_and_expiresAt',
       q => q.eq('branchId', scope.branchId).eq('variantId', scope.variantId).eq('state', 'active').gt('expiresAt', now))
     .take(maxActiveReservations + 1));
-  if (rows.length > maxActiveReservations) expansionError('STOCK_RESERVATION_LIMIT', 'Too many active stock holds for this item.');
+  if (rows.length > maxActiveReservations) expansionError('STOCK_RESERVATION_LIMIT', 'Too many unpaid orders hold this item. Close some in Orders first.');
   return rows;
 }
 
@@ -171,5 +171,5 @@ export function allocateStockLots(lots: LotChoice[], quantity: number, expiresAf
     remaining -= units;
     if (remaining === 0) return selected;
   }
-  return expansionError('INSUFFICIENT_STOCK', 'There is insufficient sellable stock for this item.');
+  return expansionError('INSUFFICIENT_STOCK', 'Not enough of this item left. Lower the quantity.');
 }

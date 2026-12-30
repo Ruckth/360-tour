@@ -18,6 +18,7 @@ import { customerWhenReopened } from '../private/guestLinks';
  * reason and a stay that started in the past.
  */
 export const reopenBooking = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),

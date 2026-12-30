@@ -3,11 +3,11 @@ import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
 import { customerFeatureOn, type StaffAccess } from '../../auth/model';
 import { customerLens, type CustomerLens, type CustomerSection } from '../../shared/customerLens';
-import { customerPermissionsFor } from '../../shared/customerPermissions';
+import { customerPermissionsFor, withoutContactFields } from '../../shared/customerPermissions';
 
 /** Customer access and paging rules shared with other domains through pos/model (no ctx, no cycles). */
 
-export type CustomerStaff = Pick<StaffAccess, 'role' | 'companyScope' | 'capabilities' | 'customerAccess'>;
+export type CustomerStaff = Pick<StaffAccess, 'role' | 'companyScope' | 'capabilities' | 'customerAccess' | 'atResort'>;
 
 /** Someone the owner gave their own list of switches. Never the owner; people without one keep today's rules. */
 export const hasOwnList = (staff: Pick<StaffAccess, 'customerAccess'>) => staff.customerAccess !== undefined;
@@ -16,6 +16,7 @@ export const hasOwnList = (staff: Pick<StaffAccess, 'customerAccess'>) => staff.
 export function staffCustomerLens(staff: CustomerStaff, finance = false): CustomerLens {
 	return customerLens({
 		role: staff.role, companyScope: staff.companyScope, capabilities: staff.capabilities, finance,
+		...(staff.atResort === undefined ? {} : { atResort: staff.atResort }),
 		...(staff.customerAccess ? { own: { permissions: customerPermissionsFor(staff.role, staff.customerAccess), visitOn: customerFeatureOn('visit') } } : {}),
 	});
 }
@@ -105,6 +106,12 @@ export function withoutStayCounts<T>(value: T): T {
 /** A customer history row for someone with their own list: a merge says that it happened, not whose details or how many bills moved. */
 export function withoutMergeDetails<T extends { kind: string; before?: unknown; after?: unknown }>(row: T): T {
 	return row.kind === 'merged' || row.kind === 'merge_started' ? { ...row, before: undefined, after: undefined } : row;
+}
+
+/** A history row for someone who may not read how to reach the guest: what changed stays listed, no phone, email or notes. */
+export function withoutContacts<T extends { kind: string; before?: unknown; after?: unknown }>(row: T): T {
+	const seen = withoutMergeDetails(row);
+	return { ...seen, before: withoutContactFields(seen.before), after: withoutContactFields(seen.after) };
 }
 
 /** A value summary without its money, for a lens without `money`. */

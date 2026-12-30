@@ -12,6 +12,7 @@ export const whatsappUpdatesReady = publicQuery({
 
 /** What the guest of this stay or appointment said to WhatsApp updates, as the sender reads it. `byGuest`: they ticked it themselves. */
 export const whatsappSaid = adminQuery({
+	right: 'bookings',
 	args: { record: v.union(v.object({ bookingId: v.id('bookings') }), v.object({ appointmentId: v.id('appointments') })) },
 	returns: v.union(v.null(), v.object({ is: v.union(v.literal('yes'), v.literal('no'), v.literal('stopped'), v.literal('none')), at: v.union(v.null(), v.number()), byGuest: v.boolean(), ofStay: v.boolean() })),
 	handler: async (ctx, { record }) => {

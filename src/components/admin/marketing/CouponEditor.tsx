@@ -365,7 +365,7 @@ function CouponBuilder({
           await actions.setCouponStatus({ couponId: result.couponId, status: "active" });
           saved = { tone: "success", text: `${code} is live` };
         } catch (error) {
-          saved = { tone: "danger", retryPublish: true, text: `Saved ${code} as a draft, but it isn’t live. ${errorText(error, "Publishing failed.")}` };
+          saved = { tone: "danger", retryPublish: true, text: `Saved ${code} as a draft, but it isn’t live. ${errorText(error, "Publish it again.")}` };
         }
       }
       setSaving(false);

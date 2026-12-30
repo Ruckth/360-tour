@@ -2,7 +2,7 @@ import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { internal } from '../../_generated/api';
-import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery } from '../../auth/model';
+import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery, requireApproval } from '../../auth/model';
 import { assertNotOnOpenOrder, keepVisitPayment, keepVisitRefund } from '../../pos/model';
 import { appointmentRevision, serviceMinutes } from '../../shared/appointmentWindow';
 import { demoCode } from '../../shared/codes';
@@ -884,6 +884,7 @@ export const linkRecordedStripeRefund = adminMutation({
 		providerRefundId: v.string(),
 	},
 	handler: async (ctx, args) => {
+		requireApproval(ctx.operationsAccess);
 		const appointment = await ctx.db.get(args.appointmentId);
 		if (!appointment) refuse('not_found', 'Appointment not found');
 		const refund = await ctx.db.get(args.refundId);
@@ -896,7 +897,7 @@ export const linkRecordedStripeRefund = adminMutation({
 		if (refund.providerChargeId === args.chargeId && refund.providerRefundId === args.providerRefundId) return;
 		assertFresh(appointment, args.expectedRevision);
 		if (refund.providerRefundId) refuse('refused', 'This refund is already linked');
-		if (refund.orderId) refuse('refused', 'This refund references POS money; review its source before linking a Stripe refund');
+		if (refund.orderId) refuse('refused', 'This refund came from the till, so it can’t be linked here. Open its receipt.');
 		if (refund.paymentId) {
 			const payment = await ctx.db.get(refund.paymentId);
 			if (!payment || payment.origin !== 'online') refuse('refused', 'This refund references a manual payment, not an online Stripe payment');
@@ -936,6 +937,7 @@ export const pendingCaptureReviews = adminQuery({
 export const resolveCaptureReview = adminMutation({
 	args: { id: v.id('serviceStripeCaptureReviews'), resolution: v.string() },
 	handler: async (ctx, { id, resolution }) => {
+		requireApproval(ctx.operationsAccess);
 		const note = resolution.trim();
 		if (!note || note.length > 500) throw new ConvexError('Describe the resolution in 1–500 characters.');
 		const row = await ctx.db.get(id);

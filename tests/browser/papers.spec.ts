@@ -147,7 +147,7 @@ test("papers of a sale nobody is named on are found under its receipt, by someon
   for (const width of [390, 768, 1280]) { await page.setViewportSize({ width, height: 900 }); await noSideScroll(page); }
   await go(page, "frontdesk", receipt);
   // This receipt isn't open to the front desk today either, and its papers don't show another way in.
-  await expect(page.getByText("Not available.")).toBeVisible();
+  await expect(page.getByText("This receipt isn’t from today, or it was removed.", { exact: false })).toBeVisible();
   await expect(papers).toHaveCount(0);
 });
 

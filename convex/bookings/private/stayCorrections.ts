@@ -101,7 +101,7 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	const key = attemptKey(input.idempotencyKey);
 	const requestFingerprint = refundFingerprint(booking._id, input, actor);
 	if (input.method === 'stripe' && await ctx.db.query('stripeRefundCharges').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).first()) {
-		refuse('refused', 'Stripe refunds on this booking are reconciled automatically. Replay the provider event instead of recording the same returned money by hand.');
+		refuse('refused', 'Refund this in Stripe. It appears here by itself.');
 	}
 	if (input.method === 'stripe') {
 		// W1a-2: every Thai QR refund reaches the stay from Stripe's refund events. A hand entry would be

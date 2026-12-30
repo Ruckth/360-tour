@@ -102,7 +102,7 @@ function JumpControl({ from, filters, filtered, onOpen }: JumpProps) {
     void convex.query(api.services.admin.nextAppointment, { from, ...rangeFilters, requestedAt: Date.now() }).then((result) => {
       if (current) setNext(result);
     }, () => {
-      if (current) setError("Couldn’t look for the next appointment.");
+      if (current) setError("Couldn’t look for the next appointment. Try again.");
     });
     return () => {
       current = false;

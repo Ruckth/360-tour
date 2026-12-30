@@ -210,7 +210,7 @@ function CardSetup({
       try {
         await actions.setLinkStatus({ linkId, status: "active" });
       } catch (cause) {
-        publishError = `Saved /${savedSlug} as a draft, but it isn’t live. ${errorText(cause, "Publishing failed.")}`;
+        publishError = `Saved /${savedSlug} as a draft, but it isn’t live. ${errorText(cause, "Publish it again.")}`;
       }
       onCreated(linkId, publishError);
     } finally {

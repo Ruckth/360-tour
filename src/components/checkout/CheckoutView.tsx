@@ -135,7 +135,7 @@ function CheckoutContent({
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
-  const customNeedsManager = cashier && access.cashierRules.customPrice === "manager";
+  const asks = !access.capabilities.approve, customNeedsManager = asks && access.cashierRules.customPrice === "manager";
   // A cashier's custom item that needs a manager: asked for, not added.
   const [askItem, setAskItem] = useState<{ name: string; price: number } | null>(null);
   const send = useSendApproval();
@@ -154,7 +154,7 @@ function CheckoutContent({
       try {
         return await actions.addItem({ orderId: id, item, ...payerArgs });
       } catch (err) {
-        if (!cashier || item.kind !== "extra" || !needsApproval(err)) {
+        if (!asks || item.kind !== "extra" || !needsApproval(err)) {
           if (item.kind === "stay_addon") {
             failure = errorText(err, "Couldn't add stay add-on. Try again.");
             return null;
@@ -169,7 +169,7 @@ function CheckoutContent({
     }, () => { if (ask) setAskItem(ask); }, item.kind === "stay_addon" ? (message) => { failure = message; } : undefined);
     if (item.kind !== "stay_addon") track({ add: item }, saving.then((saved) => saved && !ask));
     return saving.then(() => failure);
-  }, [run, track, actions, cashier, customNeedsManager, payerLoading]);
+  }, [run, track, actions, asks, customNeedsManager, payerLoading]);
   // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
   const [askSale, setAskSale] = useState(saleId);
   if (askSale !== saleId) {
@@ -313,7 +313,7 @@ function CheckoutContent({
     </div>
   );
   // A cashier can't open older receipts; the server answers those as missing too.
-  const message = error || earlierError || notice || (missing ? (cashier ? "Not available." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
+  const message = error || earlierError || notice || (missing ? (cashier ? "This order isn’t open, or its receipt isn’t from today. A manager can open earlier receipts." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
 
   return (
     <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>

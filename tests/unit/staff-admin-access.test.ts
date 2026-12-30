@@ -3,7 +3,7 @@ import { adminAccessRedirect, adminNavFor, adminNoAccess, adminPageAllowed, admi
 import { ADMIN_NAV, activeAdminSubLink, adminSectionRecovery, adminNavItem, adminRedirectPath, adminSettingsTab, adminStaffTabPath, searchAdminNav } from "@/components/admin/admin-routes";
 import { PHUKET, KOH_SAMUI, staffAccessFor, type ShellRole } from "./admin-shell-convex";
 
-const nav = (role: ShellRole, patch: Partial<ReturnType<typeof staffAccessFor>["capabilities"]> = {}) => {
+const nav = (role: ShellRole, patch: Partial<ReturnType<typeof staffAccessFor>["capabilities"]> & { stock?: boolean } = {}) => {
   const access = staffAccessFor(role);
   return adminNavFor({ ...access, capabilities: { ...access.capabilities, ...patch } });
 };
@@ -63,12 +63,15 @@ describe("navigation by staff role", () => {
     const granted = { ...cashier, capabilities: { ...cashier.capabilities, stock: true } };
     expect(hrefs(adminNavFor(granted))).toEqual(["/admin/checkout", "/admin/transfers", "/admin/stock/balances"]);
     expect(adminTillOnly(granted)).toBe(false);
+    // On the phone it takes a free place in the tab bar.
+    expect(adminTabBarFor(adminNavFor(granted)).map((item) => item.href)).toEqual(["/admin/checkout", "/admin/stock/balances"]);
     expect(adminAccessRedirect("/admin/stock/purchasing", null, granted)).toBeNull();
     expect(adminAccessRedirect("/admin/stock/balances", null, cashier)).toBe("/admin/checkout");
   });
 
-  it("gives a manager every section except Team, Customers and Ask AI, and Marketing only with a Marketing grant", () => {
-    const items = nav("manager");
+  it("gives a manager every section except Team, Customers and Ask AI, Stock only with a stock role and Marketing only with a Marketing grant", () => {
+    expect(hrefs(nav("manager")).filter((href) => href.startsWith("/admin/stock"))).toEqual([]);
+    const items = nav("manager", { stock: true });
     expect(hrefs(items)).toEqual(ADMIN_NAV.map((item) => item.href).filter((href) => !href.startsWith("/admin/marketing") && href !== "/admin/customers" && href !== "/admin/ask-ai"));
     expect(settingsLinks(items)).toEqual(["Business", "Booking rules", "Checkout rules", "AI assistant", "Notifications", "Channels"]);
     expect(settingsLinks(nav("owner"))).toContain("Team");

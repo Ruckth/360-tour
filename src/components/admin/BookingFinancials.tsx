@@ -21,6 +21,7 @@ import { receiptPath } from "@/components/checkout/checkout-source";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
+import { useStaffAccess } from "./staff-access";
 import { useStayCheckout } from "./stay-spa";
 import { BookedOnBill } from "./BookedOnBill";
 import { cn } from "@/lib/utils";
@@ -117,6 +118,8 @@ function LoadedBookingFinancials({
   children?: ReactNode;
 }) {
   const { money } = data;
+  // Giving money back, correcting and voiding it: the approver's switch.
+  const { approve } = useStaffAccess().capabilities;
   const promotion = bookingPromotion(booking);
   const cancelled = booking.status === "cancelled";
   const pendingRange = booking.rangeOffer && !booking.rangeFinal;
@@ -172,7 +175,7 @@ function LoadedBookingFinancials({
           {data.payments.length ? (
             <ul className="grid gap-2">
               {data.payments.map((payment) => (
-                <PaymentRow key={payment._id} payment={payment} refundable={money.refundable > 0} onAction={setDialog} />
+                <PaymentRow key={payment._id} payment={payment} refundable={money.refundable > 0} mayChange={approve} onAction={setDialog} />
               ))}
             </ul>
           ) : null}
@@ -189,7 +192,7 @@ function LoadedBookingFinancials({
                     {refund.order ? ` · from ${refund.order.title}` : ""} · recorded by {staffLabel(refund.recordedBy)}
                   </p>
                   {refund.providerRefundId ? <p className="break-all text-xs text-muted-foreground">Stripe refund {refund.providerRefundId}</p> : null}
-                  {refund.method === "stripe" && !refund.providerRefundId && !refund.providerEventId ? (
+                  {approve && refund.method === "stripe" && !refund.providerRefundId && !refund.providerEventId ? (
                     <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => setDialog({ kind: "linkStripe", refund })}>Link Stripe refund evidence</Button>
                   ) : null}
                 </li>
@@ -250,7 +253,7 @@ function LoadedBookingFinancials({
               </Button><InfoTip className="size-11 after:inset-0" label="About external payments">Record money taken outside checkout, e.g. a bank transfer.</InfoTip></span>
             </DisabledReason>
           ) : null}
-          {money.refundable > 0 ? (
+          {approve && money.refundable > 0 ? (
             <Button variant="outline" onClick={() => setDialog({ kind: "refund" })}>
               Record refund
             </Button>
@@ -294,7 +297,7 @@ function useDone(onClose: (done?: string) => void, message: string) {
   };
 }
 
-function PaymentRow({ payment, refundable, onAction }: { payment: Payment; refundable: boolean; onAction: (dialog: Dialog) => void }) {
+function PaymentRow({ payment, refundable, mayChange, onAction }: { payment: Payment; refundable: boolean; mayChange: boolean; onAction: (dialog: Dialog) => void }) {
   const cancelled = payment.status === "cancelled";
   const method = payment.origin === "pos" ? null : MONEY_METHOD_LABELS[payment.method] ?? payment.method;
   return (
@@ -320,7 +323,7 @@ function PaymentRow({ payment, refundable, onAction }: { payment: Payment; refun
       {payment.rangeRefund && payment.rangeRefund.status !== "succeeded" ? <p className="text-xs text-muted-foreground">Stripe refund {payment.rangeRefund.status} · {formatMoney(payment.rangeRefund.amount, payment.currency)}</p> : null}
       {payment.refunded > 0 ? <p className="text-xs text-muted-foreground">{formatMoney(payment.refunded, payment.currency)} of it refunded</p> : null}
       {cancelled ? <p className="text-xs text-muted-foreground">Voided, entered by mistake: {payment.cancelReason}</p> : null}
-      {!cancelled ? (
+      {!cancelled && mayChange ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {payment.amendBlocker === null ? (
             <Button size="sm" variant="ghost" onClick={() => onAction({ kind: "amend", payment })}>Correct…</Button>

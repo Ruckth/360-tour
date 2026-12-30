@@ -35,7 +35,8 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: { id: state.user } }),
-  UserButton: () => null,
+  UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
+  useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,
   SignOutButton: ({ children }: { children: ReactNode }) => children,
 }));
@@ -226,9 +227,8 @@ it('shows owners every section and Approvals without a count when nothing waits'
   as('owner');
   await render();
   expect(state.replace).not.toHaveBeenCalled();
-  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Guest transfers', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Ask AI', 'Settings', 'My services']);
-  expect(document.querySelector('[data-sidebar="sidebar"] a[href="/service-fulfillment"]')?.textContent?.trim()).toBe('My services');
-  // My pay appears beside it only once the person has it.
+  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Guest transfers', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Ask AI', 'Settings']);
+  // My services is for someone linked to a therapist, My pay for someone who has it.
   expect(document.querySelector('a[href="/my-pay"]')).toBeNull();
   expect(approvals()?.textContent).toBe('Approvals');
   expect(document.querySelector('[data-approval-count]')).toBeNull();

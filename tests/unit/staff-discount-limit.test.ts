@@ -4,11 +4,11 @@ import { createHarness } from "../../convex/testing/harness";
 import { describe, expect, it } from "vitest";
 import type { LineDiscount } from "convex/shared/orderMath";
 import { type StaffActor } from "convex/auth/model";
-import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
+import { DEFAULT_CASHIER_RULES, staffCapabilities } from "convex/shared/staffTypes";
 import { approvalAsk, discountOverLimit, formatPercent, type ApprovalView } from "@/components/checkout/staff-approvals";
 import { assertCashierDiscount } from "convex/pos/private/checkoutAccess";
 
-const cashier = { role: "cashier", email: "mint@example.com", tokenIdentifier: "mint" } as StaffActor;
+const cashier = { role: "cashier", email: "mint@example.com", tokenIdentifier: "mint", capabilities: staffCapabilities("cashier") } as StaffActor;
 type Line = { unitPrice: number; qty: number; catalogUnitPrice?: number; priceOverride?: { price: number }; couponDiscount?: number };
 
 /** What the server does with this discount: null when allowed, else the amount it reports. */

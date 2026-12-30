@@ -46,8 +46,9 @@ export function LeadCapture({
         source: "tour_completion",
       });
       setSubmitted(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tourT("saveError"));
+    } catch {
+      // Guests read it in their language; the server's own words are English or a computer's.
+      setError(tourT("saveError"));
     } finally {
       submittingRef.current = false;
       setPending(false);

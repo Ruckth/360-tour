@@ -117,7 +117,7 @@ function readStep(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): Step {
   const target = undo.type === 'fields' && undo.targets.length === 1 && undo.targets[0].table === 'staffDays' ? undo.targets[0] : undefined;
   const [staffId, day] = target?.id.split('|') ?? [];
   const { back, made } = target?.before ?? {};
-  if (!staffId || !day || typeof back !== 'string' || typeof made !== 'string') refuse('invalid_args', 'This undo does not match its change.');
+  if (!staffId || !day || typeof back !== 'string' || typeof made !== 'string') refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   return { staffId: storedId(ctx, 'staff', staffId), date: day, back: JSON.parse(back) as DayPlan | null, made: JSON.parse(made) as DayPlan };
 }
 

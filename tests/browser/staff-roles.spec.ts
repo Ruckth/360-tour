@@ -34,7 +34,7 @@ test.describe("checkout order number lookup", () => {
     const lookup = dialog.getByRole("textbox", { name: "Order or receipt number" });
     await lookup.fill("1043");
     await lookup.press("Enter");
-    await expect(dialog.getByText("Not available. Check the number or pick an open order above.")).toBeVisible();
+    await expect(dialog.getByText("No open order or receipt from today has that number. For an earlier day’s receipt, ask a manager to open it.")).toBeVisible();
     await expect(dialog.getByRole("radio", { name: "Paid" })).toHaveCount(0);
   });
 });
@@ -124,7 +124,7 @@ test.describe("cashier checkout", () => {
     await expect(dialog.getByRole("list", { name: "Open orders" }).getByRole("button")).toHaveCount(2);
     await dialog.getByRole("textbox", { name: "Order or receipt number" }).fill("999");
     await dialog.getByRole("button", { name: "Go", exact: true }).click();
-    await expect(dialog.getByText("Not available. Check the number or pick an open order above.")).toBeVisible();
+    await expect(dialog.getByText("No open order or receipt from today has that number. For an earlier day’s receipt, ask a manager to open it.")).toBeVisible();
     await dialog.getByRole("textbox", { name: "Order or receipt number" }).fill("1042");
     await dialog.getByRole("button", { name: "Go", exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -269,6 +269,62 @@ test.describe("Settings › Team", () => {
     });
   });
 
+  test("a person's stock roles show on their row", async ({ page }) => {
+    await open(page, "?view=settings&tab=team&stockRoles=1");
+    await expect(page.getByTestId("team-person").filter({ hasText: "ploy@" }).getByTestId("team-roles")).toHaveText("Manager · Marketing Viewer · Stock Buyer, Lead");
+  });
+
+  test("bookings, approvals and No till are switches on one person, and taking the till is asked first", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "?view=settings&tab=team");
+    const people = page.getByRole("region", { name: "People" });
+    const sent = async () => JSON.parse((await page.locator("body").getAttribute("data-submission"))!) as Record<string, unknown>;
+    const mint = people.getByTestId("team-person").filter({ hasText: "mint@" });
+    await people.getByRole("button", { name: "Change roles for Mint" }).click();
+    const bookings = mint.getByRole("switch", { name: "Bookings and check-in for Mint" }), approve = mint.getByRole("switch", { name: "Approve refunds and discounts for Mint" });
+    await expect(bookings).not.toBeChecked();
+    await expect(approve).not.toBeChecked();
+    await bookings.click();
+    await expect(bookings).toBeChecked();
+    expect(await sent()).toMatchObject({ email: "mint@auraliscove.co", role: "cashier", desk: { noTill: false, bookings: true, approve: false } });
+    await expect(mint.getByTestId("team-roles")).toContainText("Cashier");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await mint.getByRole("combobox", { name: "Desk role for Mint" }).click();
+    await page.getByRole("option", { name: "No till", exact: true }).click();
+    const question = page.getByRole("alertdialog");
+    await expect(question).toContainText("Take Checkout from Mint?");
+    await question.getByRole("button", { name: "Take Checkout" }).click();
+    await expect(mint.getByTestId("team-roles")).toHaveText("No till");
+    expect(await sent()).toMatchObject({ role: "cashier", desk: { noTill: true, bookings: false, approve: false } });
+  });
+
+  test("a list that also closes the till or bookings says so, and one button with one question gives the normal access back", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "?view=settings&tab=team&list=1");
+    const people = page.getByRole("region", { name: "People" }), row = (email: string) => people.getByTestId("team-person").filter({ hasText: email });
+    const mint = row("mint@"), ploy = row("ploy@"), question = page.getByRole("alertdialog");
+    await expect(people.getByTestId("list-closes")).toHaveCount(2);
+    await expect(mint).toContainText("This list also closes the till and bookings.");
+    await expect(ploy).toContainText("This list also closes bookings.");
+    const button = mint.getByRole("button", { name: "Use the normal cashier access for Mint" });
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await button.click();
+    await expect(question).toContainText("Checkout opens for Mint again");
+    await question.getByRole("button", { name: "Keep the list" }).click();
+    await expect(mint.getByTestId("list-closes")).toBeVisible();
+    expect(await page.locator("body").getAttribute("data-submission")).toBeNull();
+    await button.click();
+    await question.getByRole("button", { name: "Use the normal cashier access" }).click();
+    await expect(mint.getByRole("status")).toHaveText("Mint has the normal cashier access.");
+    await expect(mint.getByTestId("list-closes")).toHaveCount(0);
+    expect(JSON.parse((await page.locator("body").getAttribute("data-submission"))!)).toMatchObject({ email: "mint@auraliscove.co", role: "cashier", dropList: true, confirmTill: true });
+    await ploy.getByRole("button", { name: "Use the normal manager access for Ploy" }).click();
+    await question.getByRole("button", { name: "Use the normal manager access" }).click();
+    await expect(people.getByTestId("list-closes")).toHaveCount(0);
+  });
+
   test("cashier rules name who may act, refunds need a manager by default", async ({ page }) => {
     await open(page, "?view=settings&tab=team");
     const rules = page.getByRole("form", { name: "Rules for all cashiers" });
@@ -315,7 +371,7 @@ test.describe("Settings › Team", () => {
     await expect(page.getByRole("button", { name: /^Save / })).toHaveCount(0);
     await expect(page.getByLabel(/^Business name/)).toBeDisabled();
     const banner = page.getByTestId("read-only-banner");
-    await expect(banner).toHaveText("Read only. Only owners can change settings.");
+    await expect(banner).toHaveText("View only. To change a setting, ask the owner.");
     // The banner is the first thing on the page.
     const top = await banner.boundingBox();
     const tabsTop = await tabs.boundingBox();

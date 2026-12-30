@@ -97,7 +97,7 @@ function readUndo(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): Change {
   const to = target?.before.status;
   const question = target?.before.question;
   if (target?.table !== 'businessFacts' || (to !== 'approved' && to !== 'archived') || (question !== null && typeof question !== 'string')) {
-    refuse('invalid_args', 'This undo does not match its change.');
+    refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   }
   return {
     factId: storedId(ctx, 'businessFacts', target.id), revision: target.revisionAfter, to,

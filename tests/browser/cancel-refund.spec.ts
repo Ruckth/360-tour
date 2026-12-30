@@ -91,6 +91,40 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await shot(page, "leaving-early");
     });
 
+    test("somebody who does not approve refunds is told so before they try", async ({ page }) => {
+      await openDesk(page, `${hotel}&approve=no`);
+      const today = page.getByRole("region", { name: "Today" });
+      await today.getByRole("button", { name: /Did not arrive/ }).click();
+      await today.getByRole("list", { name: "Did not arrive" }).getByRole("button", { name: /no-show/i }).click();
+      const noShow = page.getByRole("dialog", { name: "Mark as a no-show?" });
+      await expect(noShow.getByRole("button", { name: "Mark as no-show" })).toBeEnabled();
+      await expect(noShow.getByRole("radio", { name: "Charge a fee" })).toHaveCount(0);
+      await noShow.getByRole("button", { name: "Still coming" }).click();
+      const details = async () => {
+        await page.locator("[data-slot=event-calendar-event]", { hasText: "Lena Fischer" }).first().click();
+        await page.getByRole("dialog", { name: "Booking for Lena Fischer" }).getByRole("button", { name: "Details" }).click();
+      };
+      await details();
+      await page.getByRole("button", { name: "More booking actions" }).click();
+      const leaving = page.getByRole("menuitem", { name: /Leaving early/ });
+      await expect(leaving).toContainText("Ask someone who approves refunds.");
+      await expect(leaving).toBeDisabled();
+      await shot(page, "leaving-early-ask");
+      await page.keyboard.press("Escape");
+      if (!await page.getByRole("button", { name: "Edit stay", exact: true }).isVisible()) await details();
+      // The plain edit says the same of a shorter stay, and still takes other changes.
+      await page.getByRole("button", { name: "Edit stay", exact: true }).click();
+      const edit = page.getByRole("dialog", { name: "Edit booking" }), save = edit.getByRole("button", { name: "Save changes" });
+      await expect(save).toBeEnabled();
+      await edit.getByTestId("booking-check-in").click();
+      await page.locator('[data-day="2026-11-11"] button').click();
+      await page.locator('[data-day="2026-11-13"] button').click();
+      await expect(edit.getByRole("alert")).toContainText("a lower price needs someone who approves refunds. Ask a manager.");
+      await expect(save).toBeDisabled();
+      await edit.getByRole("alert").scrollIntoViewIfNeeded();
+      await shot(page, "shorter-stay-ask");
+    });
+
     test("a check-in tapped on the wrong stay is taken back, and the stay can be cancelled again", async ({ page }) => {
       await openDesk(page, hotel);
       const lena = page.locator("[data-slot=event-calendar-event]", { hasText: "Lena Fischer" }).first();

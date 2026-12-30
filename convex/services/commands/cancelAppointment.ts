@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { assertFresh, cancelAppointmentRecord } from '../private/appointmentChanges';
 import { loadAppointment } from '../private/administration';
 import { refuse } from '../../shared/refuse';
@@ -23,6 +23,7 @@ export const cancelAppointment = adminMutation({
 		const admin = ctx.admin;
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		const refunds = args.refunds ?? [];
+		if (refunds.length) requireApproval(ctx.operationsAccess);
 		if (refunds.length > MAX_REFUNDS) refuse('refused', `Give back at most ${MAX_REFUNDS} payments at a time.`);
 		const recordRefunds = async () => {
 			for (const refund of refunds) {

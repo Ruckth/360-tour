@@ -99,8 +99,10 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
   const cancelStay = useMutation(api.bookings.commands.cancelStay.cancelStay);
   const addStayFee = useMutation(api.pos.commands.addStayFee.addStayFee);
   const router = useRouter();
-  const { capabilities } = useStaffAccess();
+  const { capabilities, cashierRules } = useStaffAccess();
   const { money } = booking;
+  // Without the approver's switch the stay is cancelled by the policy, and the payment is kept.
+  const { approve } = capabilities;
   const paid = money.net > 0;
   const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund"), feeKey: newAttemptKey("no-show-fee") }));
   const [choice, setChoice] = useState<"keep" | "refund">("keep");
@@ -125,7 +127,8 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
     ...(money.net > listed ? [{ key: "rest", label: data ? "Not listed" : "Payments", amount: money.net - listed, back: 0 }] : [])];
 
   // A no-show fee: only what the stay costs and nobody paid, never by itself.
-  const feeMost = noShow && capabilities.checkout && booking.currency === "THB" ? Math.max(0, booking.total - money.net) : 0;
+  // It is an amount typed at the till, so it takes that right.
+  const feeMost = noShow && capabilities.checkout && (approve || cashierRules.customPrice === "cashier") && booking.currency === "THB" ? Math.max(0, booking.total - money.net) : 0;
   const [feeChosen, setCharging] = useState(false);
   const charging = feeChosen && feeMost > 0 && !refunding;
   const [feeText, setFeeText] = useState("");
@@ -178,7 +181,8 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
         {fullRefund ? <p className="text-sm">Everything goes back the way it was paid. Online payments go back through Stripe.</p> : null}
       </div> : null}
       {paid ? <PaidBar parts={parts} currency={money.currency} /> : null}
-      {paid && !fullRefund ? (
+      {paid && !fullRefund && !approve ? <p className="text-sm">The payment is kept. Someone who approves refunds can give money back afterwards.</p> : null}
+      {paid && !fullRefund && approve ? (
         <ToggleGroup value={choice} onValueChange={setChoice} aria-label="What happens to the payment">
           <ToggleGroupItem value="keep" className="min-h-11 flex-1">Keep the payment</ToggleGroupItem>
           <ToggleGroupItem value="refund" className="min-h-11 flex-1">Record a refund</ToggleGroupItem>
@@ -203,10 +207,10 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
       <Disclosure label="Cancellation policy" data-testid="cancel-policy" contentClassName="grid gap-2">
         <p className="text-xs text-muted-foreground">{policy.label}</p>
         <p className="whitespace-pre-line text-muted-foreground">{policy.text || "No cancellation policy is set."}</p>
-        <label className="flex min-h-11 items-center gap-2">
+        {approve ? <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" className="size-5 accent-foreground" checked={exception} onChange={(event) => setException(event.target.checked)} />
           <span>This cancellation is an exception to the policy</span>
-        </label>
+        </label> : null}
         {exception ? (
           <div className="grid gap-2">
             <Label htmlFor="cancel-exception-reason">Why the exception (required, kept in the booking history)</Label>

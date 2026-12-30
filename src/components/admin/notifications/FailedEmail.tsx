@@ -46,7 +46,7 @@ export function ResendButton({ row }: { row: FailedEmail }) {
     try {
       await resend({ id: row.id, providerChecked: row.needsProviderCheck });
     } catch (err) {
-      setError(errorText(err, "Could not send this email again."));
+      setError(errorText(err, "Could not send this email. Try again."));
     } finally {
       setBusy(false);
     }

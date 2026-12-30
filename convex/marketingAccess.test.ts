@@ -28,10 +28,10 @@ it.each([false, true])("refuses expired invitations (explicit expiry: %s), then 
   expect(await t.run(async ctx => (await ctx.db.query('marketingGrants').take(10)).map(grant => ({ ...grant, expiresAt: marketingInvitationExpiry(grant), expired: marketingInvitationExpired(grant) })))).toMatchObject([{ expiresAt: now, expired: true }]);
   expect(await user.query(api.marketing.access.current, {})).toMatchObject({ role: null, pendingInvitation: null });
   expect((await user.query(api.auth.staffAccess.myAccess, {})).marketingInvitation).toBeNull();
-  await expect(user.mutation(api.marketing.access.claimInvite, {})).rejects.toThrow("Invitation expired");
+  await expect(user.mutation(api.marketing.access.claimInvite, {})).rejects.toThrow("Your invitation expired. Ask the owner");
   expect((await t.run(ctx => ctx.db.get(id)))?.tokenIdentifier).toBeUndefined();
   await admin.mutation(api.marketing.access.setGrant, { email: " FRIEND@example.com ", role: "manager", expectedGrant: { id, revision: 0 } });
-  await expect(user.mutation(api.marketing.access.claimInvite, {})).rejects.toThrow("Invitation expired");
+  await expect(user.mutation(api.marketing.access.claimInvite, {})).rejects.toThrow("Your invitation expired. Ask the owner");
   await admin.mutation(api.marketing.access.renewInvitation, { grantId: id, expectedRevision: 1 });
   expect(await t.run(async ctx => (await ctx.db.query('marketingGrants').take(10)).map(grant => ({ ...grant, expiresAt: marketingInvitationExpiry(grant), expired: marketingInvitationExpired(grant) })))).toMatchObject([
     { _id: id, expiresAt: now + MARKETING_INVITATION_TTL_MS, expired: false },

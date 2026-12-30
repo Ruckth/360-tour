@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation, requireListed } from '../../auth/model';
+import { adminMutation, requireApproval, requireListed } from '../../auth/model';
 import { blockBookingDates } from '../private/availabilityWrites';
 import { attemptKey, cleanReason, resolveNotify } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
@@ -19,6 +19,7 @@ import { onlyToday } from '../../pos/model';
  * without notification also gets no automatic pre-arrival or review emails.
  */
 export const createBooking = adminMutation({
+	right: 'bookings',
 	args: {
 		idempotencyKey: v.optional(v.string()),
 		propertySlug: v.string(),
@@ -46,6 +47,7 @@ export const createBooking = adminMutation({
 	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, ...args }) => {
 		const admin = ctx.admin;
 		requireListed(ctx.operationsAccess, 'book');
+		if (priceOverride) requireApproval(ctx.operationsAccess);
 		const key = idempotencyKey === undefined ? undefined : attemptKey(idempotencyKey);
 		const couponCode = normalizeCouponCode(args.couponCode ?? '');
 		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : []), ...(args.guestLocale ? [`language:${args.guestLocale}`] : []), ...(args.chatSessionId ? [`chat:${args.chatSessionId}`] : [])]);

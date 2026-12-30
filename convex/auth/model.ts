@@ -8,7 +8,7 @@ import { sha256 } from '../shared/displayTokens';
 import { maintenancePaused } from '../lib/maintenance';
 import { requireMarketingPermission } from './private/marketingAccess';
 import { type MarketingPermission } from '../shared/marketingAccess';
-import { requireOperationsContext } from './private/adminAuth';
+import { requireOperationsContext, type DeskRight } from './private/adminAuth';
 import { requireStaff, type StaffCapability } from './private/staffAccess';
 import { refuse } from '../shared/refuse';
 import { seenOnArg } from '../shared/customerToday';
@@ -65,16 +65,18 @@ export const authenticatedQuery = customQuery(rawQuery, authenticatedAccess);
 export const authenticatedMutation = customMutation(rawMutation, writing(authenticatedAccess));
 export const authenticatedAction = customAction(rawAction, authenticatedAccess);
 
-const adminAccess = customCtx(async (ctx: IdentityCtx) => {
+// `right`: a person's own switch in Team where it isn't `operations`: `bookings` for stays, check-in and the
+// guest register, `approve` for refunds and special prices (shared/customerPermissions DeskSwitches).
+const adminAccess = customCtx(async (ctx: IdentityCtx, { right }: { right?: DeskRight }) => {
   operational();
   // Authoritative operations policy, including managers. Actions use its internal access query.
-  return await requireOperationsContext(ctx);
+  return await requireOperationsContext(ctx, right);
 });
 export const adminQuery = customQuery(rawQuery, adminAccess);
 export const adminMutation = customMutation(rawMutation, writing(adminAccess));
 export const adminAction = customAction(rawAction, adminAccess);
 
-const staffAccess = customCtx(async (ctx: IdentityCtx, { capability, scope }: { capability: StaffCapability; scope?: 'selectedBranch' }) => {
+const staffAccess = customCtx(async (ctx: IdentityCtx, { capability, scope }: { capability: DeskRight; scope?: 'selectedBranch' }) => {
   operational();
   return { staff: await requireStaff(ctx, capability, scope) };
 });
@@ -158,8 +160,8 @@ export const httpAction: HttpActionBuilder = handler => rawHttpAction((ctx, requ
     : handler(ctx, request),
 );
 // Auth-owned plain ctx implementations. Registrations stay in users.ts/staffAccess.ts.
-export { requireAdmin, requireOwner } from './private/adminAuth';
-export { accessForIdentity, actorOfGrant, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, worksAtResort, type StaffAccess, type StaffActor, type StaffCapability } from './private/staffAccess';
+export { alsoNeeds, requireAdmin, requireApproval, requireOwner } from './private/adminAuth';
+export { accessForIdentity, actorOfGrant, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, grantCapabilities, staffTokenForEmail, staffEmailForToken, requireStaff, staffAccess, staffActorForToken, staffCapabilities, staffDisplayNameForToken, staffInvitationExpiry, validStaffEmail, worksAtResort, type StaffAccess, type StaffActor, type StaffCapability } from './private/staffAccess';
 
 export { canCustomer, cashierRulesOf, customerActor, customerFeatureOn, requireCustomerFeature, requireCustomerPermission, requireListed, type CustomerActor, type CustomerCtx, type CustomerRequirement } from './private/customerAccess';
 export { reviewNewInvite, saveStaffGrant } from './private/saveStaffGrant';

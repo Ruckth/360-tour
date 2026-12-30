@@ -14,6 +14,7 @@ import { StatStrip } from "@/components/ui/stat";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate, formatMoney } from "@/shared/format";
 import { InviteShare } from "./InviteShare";
+import { errorText } from "@/shared/format/errors";
 
 type Invites = NonNullable<FunctionReturnType<typeof api.marketing.invites.forCustomer>>;
 type Friend = Invites["friends"]["friends"][number];
@@ -122,7 +123,7 @@ function InviterStatus({ inviter }: { inviter: NonNullable<Invites["inviter"]> }
       setNext(null);
       setReason("");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message.replace(/^.*Uncaught ConvexError: /, "") : "Couldn't change the code. Try again.");
+      setError(errorText(failure, "Couldn't change the code. Try again."));
     } finally {
       setPending(false);
     }

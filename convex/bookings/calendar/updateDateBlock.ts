@@ -8,6 +8,7 @@ import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
 
 export const updateDateBlock = adminMutation({
+	right: 'bookings',
 	args: { blockId: v.id('dateBlocks'), ...dateBlockArgs, expected: v.optional(v.object(dateBlockArgs)) },
 	handler: async (ctx, { blockId, expected, ...args }) => {
 		const admin = ctx.admin;

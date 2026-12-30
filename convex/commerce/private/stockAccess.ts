@@ -1,9 +1,8 @@
-import { closesDesk } from '../../shared/customerPermissions';
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles, type StaffActor } from '../../auth/model';
+import { findStaffGrantByEmail, grantCapabilities, readStockGrant, readStockPolicy, stockGrantRoles, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
 import { listBranchesForAccess, requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
@@ -171,10 +170,10 @@ export function purchasingPolicyPatch(input: PolicyInput): Partial<Doc<'stockBra
 
 /**
  * Bound staff who are the owner or assigned to the branch; invitations and removed staff don't count, nor does
- * someone whose own list has no till: stock is desk work, whatever stock roles they still hold.
+ * someone the till is closed to: stock is desk work, whatever stock roles they still hold.
  */
 export function activeAtBranch(staff: Doc<'staffGrants'> | null | undefined, branchId: Id<'branches'>): staff is Doc<'staffGrants'> {
-  return !!staff?.tokenIdentifier && !closesDesk(staff.role, staff.customerAccess) && (staff.role === 'owner' || staff.branchIds.includes(branchId));
+  return !!staff?.tokenIdentifier && grantCapabilities(staff).checkout && (staff.role === 'owner' || staff.branchIds.includes(branchId));
 }
 
 /** Other active approvers at the branch (bounded), for the single-approver warning. */

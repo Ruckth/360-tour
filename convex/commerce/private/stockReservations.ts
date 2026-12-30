@@ -45,12 +45,12 @@ export async function reserveStock(ctx: MutationCtx, args: StockScope & {
   }
   const availability = await stockAvailability(ctx, args, level?.onHand ?? 0, now);
   if (availability.reservations.length >= maxActiveReservations) {
-    expansionError('STOCK_RESERVATION_LIMIT', 'Too many active stock holds for this item.');
+    expansionError('STOCK_RESERVATION_LIMIT', 'Too many unpaid orders hold this item. Close some in Orders first.');
   }
   if (args.orderId && availability.reservations.some(row => row.orderId === args.orderId)) {
     expansionError('STOCK_RESERVATION_EXISTS', 'The order already has an active hold for this item.');
   }
-  if (availability.sellable < quantity) expansionError('INSUFFICIENT_STOCK', 'There is insufficient sellable stock for this hold.');
+  if (availability.sellable < quantity) expansionError('INSUFFICIENT_STOCK', 'Not enough of this item left to hold. Lower the quantity.');
   if (args.checkout && availability.tracking) {
     const protectedUnits = availability.lots.reduce((sum, lot) => sum + (lotExpired(lot.expiresAt, args.expiresAt) ? 0 : lot.available), 0);
     if (protectedUnits < quantity) expansionError('STOCK_HOLD_LOT_EXPIRY',

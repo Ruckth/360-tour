@@ -205,7 +205,7 @@ export const detail = staffQuery({
     const stopped = voucher.status === 'disabled' || voucher.status === 'revoked';
     const live = !ended && !stopped;
     const fits: Record<(typeof EDITS)[number], boolean> = {
-      rename: true, extend: voucher.effectiveExpiresAt !== null && (live || ((ended || stoppedPastEnd(voucher, now)) && ctx.staff.role !== 'cashier')),
+      rename: true, extend: voucher.effectiveExpiresAt !== null && (live || ((ended || stoppedPastEnd(voucher, now)) && ctx.staff.capabilities.approve)),
       pause: live && !voucher.pause, resume: live && !!voucher.pause, addGoodwill: live, removeGoodwill: live && voucher.goodwillBalance > 0,
       reissue: live || voucher.status === 'disabled', disable: live, shorten: live,
     };

@@ -43,7 +43,7 @@ export default function ReturnItemsSheet({ view, lineId, onClose, onCompleted }:
   // Returns follow the Team Refund rule (D14): managers authorize, and so does a cashier granted Refund.
   // A server that still wants a manager for this cashier turns the sheet back to Ask a manager.
   const [mustAsk, setMustAsk] = useState(false);
-  const manager = (access.role !== "cashier" || access.cashierRules.refund === "cashier") && !mustAsk;
+  const manager = (access.capabilities.approve || access.cashierRules.refund === "cashier") && !mustAsk;
   const orderId = view.order._id;
   const [tillId] = useState(returnsTillId);
   const [returnId, setReturnId] = useState<Id<"orderReturns"> | null>(null);
@@ -82,7 +82,7 @@ export default function ReturnItemsSheet({ view, lineId, onClose, onCompleted }:
         onPreview={(preview) => setCodes(new Map(preview.voucherCredits.flatMap((credit) => credit.maskedCode ? [[credit.voucherId, credit.maskedCode] as const] : [])))}
         onAuthorized={(result) => { setReturnId(result.returnId); setFresh(freshInstruction(result)); }}
         onAsked={(id) => { rememberRequest(orderId, id); setRequestId(id); setWatched(true); }}
-        onManagerRequired={() => { if (access.role === "cashier") setMustAsk(true); }}
+        onManagerRequired={() => { if (!access.capabilities.approve) setMustAsk(true); }}
       />
     );
   }

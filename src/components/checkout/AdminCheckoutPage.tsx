@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/tanstack-react-start";
+import { useHeldAuth } from "@/lib/react/held-session";
 import type { Id } from "convex/_generated/dataModel";
 import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
@@ -28,7 +28,7 @@ export default function AdminCheckoutPage() {
 function CheckoutPage() {
   const router = useRouter();
   const { current: workingBranch } = useAdminBranch();
-  const { sessionId, userId } = useAuth();
+  const { sessionId, userId } = useHeldAuth();
   const ordersFilterScope = sessionId && userId ? JSON.stringify([sessionId, userId, workingBranch?.id ?? null]) : undefined;
   const params = useSearchParams();
   const source = parseCheckoutSource(params);

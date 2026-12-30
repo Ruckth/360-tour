@@ -265,7 +265,7 @@ test.describe("Settings panels", () => {
     const tip = page.getByRole("button", { name: "About cancellation policy" });
     await tip.scrollIntoViewIfNeeded();
     await tip.click();
-    await expect(page.getByRole("tooltip")).toHaveText("The AI concierge quotes this to guests. Leave blank to not mention a policy.");
+    await expect(page.getByRole("tooltip")).toHaveText("Guests read this on the website and hear it from the AI concierge. Leave blank to not mention a policy.");
   });
 
   test("Channels explains an unchecked setup in two plain sentences, with service hints behind info", async ({ page }) => {

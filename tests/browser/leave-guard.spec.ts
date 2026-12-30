@@ -18,6 +18,7 @@ type LeaveGuardWindow = Window & {
       history: { location: { pathname: string } };
     };
     refusePageChanges: () => void;
+    signOut: (out: boolean) => void;
   };
 };
 
@@ -569,4 +570,24 @@ test("a page change while Discard's move waits wins over it", async ({ page }) =
   // The editor's entry became /hotel, and /reports is still one Back away.
   await traverse(page, -1);
   await settledOn(page, "/reports");
+});
+
+test("after a sign-out by itself Back, a link and a new address leave the page and its text where they are, and ask nobody", async ({ page }) => {
+  await open(page, "/hotel", "/editor");
+  await draft(page).fill(DRAFT);
+  await page.evaluate(() => (window as unknown as LeaveGuardWindow).leaveGuard.signOut(true));
+  await traverse(page, -1);
+  await settledOn(page, "/editor");
+  await traverse(page, -1, -1);
+  await settledOn(page, "/editor");
+  await page.evaluate(() => { void (window as unknown as LeaveGuardWindow).leaveGuard.router.navigate({ href: "/reports" }); });
+  await settledOn(page, "/editor");
+  await expect(question(page)).toHaveCount(0);
+  await expect(draft(page)).toHaveValue(DRAFT);
+  // The sign-in window's own steps are hashes on this page.
+  await page.evaluate(() => { location.hash = "/factor-one"; });
+  await expect(draft(page)).toHaveValue(DRAFT);
+  await page.evaluate(() => (window as unknown as LeaveGuardWindow).leaveGuard.signOut(false));
+  await traverse(page, -2);
+  await expect(question(page)).toBeVisible();
 });

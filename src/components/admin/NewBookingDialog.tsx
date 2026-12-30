@@ -13,6 +13,7 @@ import { capacityFor, staffCapacityLabel } from "convex/shared/guestCapacity";
 import { basisPointsToPercent } from "convex/shared/money";
 import { nightsBetweenIso } from "@/lib/booking/dates";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { useStaffAccess } from "./staff-access";
 import { DeskPhoneCountrySelect } from "./DeskPhoneCountrySelect";
 import { Ban, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -107,6 +108,7 @@ export function NewBookingDialog({
   const [confirmed, setConfirmed] = useState(true);
   // null = follow the default for the dates (no email for a past stay); set once staff choose.
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
+  const { approve } = useStaffAccess().capabilities;
   const [custom, setCustom] = useState(false);
   const [customTotal, setCustomTotal] = useState("");
   const [customReason, setCustomReason] = useState("");
@@ -423,12 +425,12 @@ export function NewBookingDialog({
               <h3 id="nb-price-title" className="text-base font-semibold sm:col-span-2">Price</h3>
               {range ? <StayRangeSummary offer={{ ...range, couponCode: couponTyped }} className="text-sm" /> : <div className="grid content-start gap-1.5">
                 <Label htmlFor="nb-custom" className="grid cursor-pointer gap-1.5">
-                  <span id="nb-custom-label">Custom price</span>
+                  <span id="nb-custom-label">{approve ? "Custom price" : "Villa price"}</span>
                   <span className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 font-normal">
                     <span className="grid min-w-0 gap-0.5 text-left font-normal">
                       {!custom && property && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatMoney(property.pricePerNight, property.currency)}/night{property.directDiscountPercent ? ` · direct −${basisPointsToPercent(property.directDiscountPercent)}%` : ""}</span> : null}
                     </span>
-                    <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" />
+                    {approve ? <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" /> : null}
                   </span>
                 </Label>
                 {custom ? (

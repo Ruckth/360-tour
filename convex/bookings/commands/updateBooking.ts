@@ -11,6 +11,7 @@ import { didNotArrive } from '../../shared/stayCancel';
 import { lateArrivalDay, resortTodayIso } from '../../shared/time';
 
 export const updateBooking = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		action: v.union(v.literal('confirm'), v.literal('cancel'), v.literal('markPaid')),
@@ -48,6 +49,7 @@ export const updateBooking = adminMutation({
 
 /** Desk observations are recorded separately from availability, billing and guest access. */
 export const recordStayStatus = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),
@@ -65,6 +67,7 @@ export const recordStayStatus = adminMutation({
 
 /** A guest who should have arrived already is on the way: Today asks about them again the next morning. */
 export const stillComing = adminMutation({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), expectedRevision: v.number() },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');

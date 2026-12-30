@@ -163,6 +163,14 @@
 		/* Break long words on overflow without reducing min-content widths. */
 		overflow-wrap: break-word;
 	}
+	/*
+	 * A staff page whose sign-in ended (AdminShell): kept as it was, but nothing of it can be read, focused, selected,
+	 * searched or printed until its person is back. In this layer an !important wins over every utility's.
+	 */
+	:root[data-signed-out] body :not([data-signed-out-window], [data-signed-out-window] *) {
+		visibility: hidden !important;
+		transition: none !important;
+	}
 	/* Keep emergency breaks out of prices, counts and times. */
 	:where(.money, .tabular-nums, time) {
 		overflow-wrap: normal;

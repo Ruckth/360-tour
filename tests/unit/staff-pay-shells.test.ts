@@ -319,12 +319,16 @@ describe("Therapists list", () => {
 });
 
 describe("My pay link", () => {
-  const openMenu = async () => {
-    await render(createElement(CashierAccountMenu));
+  const openMenu = async (therapist = true) => {
+    await render(createElement(StaffAccessProvider, { access: { ...access("cashier"), ...(therapist ? { therapist: true as const } : {}) } }, createElement(CashierAccountMenu)));
     await act(async () => document.querySelector<HTMLElement>('[aria-label="Account menu"]')!.click());
   };
 
-  it("is hidden while My pay isn't available, beside My services once it is", async () => {
+  it("is hidden while My pay isn't available, beside My services once it is; My services only for someone linked to a therapist", async () => {
+    await openMenu(false);
+    expect(document.querySelector('a[href="/service-fulfillment"]')).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
     await openMenu();
     expect(document.querySelector('a[href="/service-fulfillment"]')).not.toBeNull();
     expect(document.querySelector('a[href="/my-pay"]')).toBeNull();

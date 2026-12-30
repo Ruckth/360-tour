@@ -7,6 +7,7 @@ import { reachReader } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
 
 export const updateNotes = adminMutation({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), notes: v.string(), expectedRevision: v.optional(v.number()) },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;

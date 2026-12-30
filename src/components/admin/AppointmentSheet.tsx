@@ -10,7 +10,7 @@ import { WhatsappYesRow } from "@/components/admin/WhatsappYesRow";
 import { ChangeAddOnsDialog } from "@/components/admin/ChangeAddOnsDialog";
 import { addOnsLock, termsLock } from "@/components/admin/appointment-terms";
 import { AppointmentAttendeeDialog } from "@/components/admin/AppointmentAttendeeDialog";
-import { canOpenResortDesk } from "./admin-access";
+import { worksAtResort } from "./admin-access";
 import { useStaffAccess } from "./staff-access";
 import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
 import { SuppliesUsedList } from "@/components/admin/ServiceSuppliesEditor";
@@ -118,7 +118,7 @@ export function AppointmentSheet({
 }) {
   const t = useTranslations("Commerce.calendar");
   const access = useStaffAccess();
-  const canLinkAttendee = access.capabilities.checkout && canOpenResortDesk(access, "bookings");
+  const canLinkAttendee = access.capabilities.checkout && worksAtResort(access);
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const originalReference = useQuery(api.services.admin.getAppointmentReference, appointment?.rebookedFromId ? { appointmentId: appointment.rebookedFromId } : "skip");
   const [feePending, setFeePending] = useState(false);
@@ -137,7 +137,7 @@ export function AppointmentSheet({
   // Rebooking closes this sheet without asking again, so unsaved answers are asked about here.
   const bookAgain = (appointment: Appointment) => void confirmDiscard().then((discard) => { if (discard) onBookAgain(appointment); });
   const [stayOpen, setStayOpen] = useState(false);
-  const stay = useQuery(api.bookings.admin.getForAdmin, useForReach(appointment?.bookingId ? { bookingId: appointment.bookingId } : "skip"));
+  const stay = useQuery(api.bookings.admin.getForAdmin, useForReach(appointment?.bookingId && access.capabilities.bookings ? { bookingId: appointment.bookingId } : "skip"));
   const now = useNow();
   // Same read as the money block (one subscription): while a balance is due, Take payment is the
   // one filled button and the next step goes outline.
@@ -164,7 +164,7 @@ export function AppointmentSheet({
       await navigator.clipboard.writeText(code);
       setNotice(`Copied ${code}.`);
     } catch {
-      setError("Could not copy the reference.");
+      setError("Could not copy the reference. Select it and copy it by hand.");
     }
   }
 
@@ -337,7 +337,7 @@ export function AppointmentSheet({
                   {appointment.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${appointment.guestPhone}`}>{appointment.guestPhone}</a></Detail> : null}
                   {appointment.guestEmail ? <Detail label="Email"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${appointment.guestEmail}`}>{appointment.guestEmail}</a></Detail> : null}
                   {appointment.notes ? <Detail label="Notes"><span className="whitespace-pre-wrap">{appointment.notes}</span></Detail> : null}
-                  {appointment.bookingId ? <Detail label="Villa stay"><Button variant="link" className="-my-3 h-auto min-h-11 pointer-coarse:min-h-11 w-full max-w-full justify-between whitespace-normal px-0 text-left font-normal text-foreground" disabled={!stay} onPointerEnter={LazyBookingSheet.preload} onFocus={LazyBookingSheet.preload} onTouchStart={LazyBookingSheet.preload} onClick={() => setStayOpen(true)}><span className="sr-only">Open stay · </span><span className="grid min-w-0"><span className="truncate">{stay ? stay.propertyName : "Loading stay…"}</span>{stay ? <span className="text-sm text-muted-foreground"><span className="sr-only"> · </span>until {displayDate(stay.checkOut)}</span> : null}</span><ChevronRight aria-hidden className="size-4 shrink-0" /></Button></Detail> : null}
+                  {appointment.bookingId && access.capabilities.bookings ? <Detail label="Villa stay"><Button variant="link" className="-my-3 h-auto min-h-11 pointer-coarse:min-h-11 w-full max-w-full justify-between whitespace-normal px-0 text-left font-normal text-foreground" disabled={!stay} onPointerEnter={LazyBookingSheet.preload} onFocus={LazyBookingSheet.preload} onTouchStart={LazyBookingSheet.preload} onClick={() => setStayOpen(true)}><span className="sr-only">Open stay · </span><span className="grid min-w-0"><span className="truncate">{stay ? stay.propertyName : "Loading stay…"}</span>{stay ? <span className="text-sm text-muted-foreground"><span className="sr-only"> · </span>until {displayDate(stay.checkOut)}</span> : null}</span><ChevronRight aria-hidden className="size-4 shrink-0" /></Button></Detail> : null}
                   {appointment.rebookedFromId ? <Detail label="Booked again">{originalReference === undefined ? "Loading original reference…" : originalReference ? `From ${originalReference}` : "Original appointment unavailable"}</Detail> : null}
                   <Detail label="Source">
                     {sourceLabel(appointment.source)}

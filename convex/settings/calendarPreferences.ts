@@ -31,7 +31,7 @@ function columnIds(ctx: QueryCtx, calendar: CalendarSurface, ids: string[] | und
 }
 
 export const get = staffQuery({
-  capability: 'operations',
+  capability: ['operations', 'bookings'],
   args: { calendar: calendarSurface },
   returns: calendarPreferencesResult,
   handler: async (ctx, { calendar }) => {
@@ -44,7 +44,7 @@ export const get = staffQuery({
 
 /** Merges only the given fields into this person's preferences; omitted fields keep their value. */
 export const update = staffMutation({
-  capability: 'operations',
+  capability: ['operations', 'bookings'],
   args: { calendar: calendarSurface, ...calendarPreferenceChanges },
   returns: v.null(),
   handler: async (ctx, { calendar, ...changes }) => {
@@ -64,7 +64,7 @@ export const update = staffMutation({
 
 /** Back to the calendar's defaults. */
 export const reset = staffMutation({
-  capability: 'operations',
+  capability: ['operations', 'bookings'],
   args: { calendar: calendarSurface },
   returns: v.null(),
   handler: async (ctx, { calendar }) => {

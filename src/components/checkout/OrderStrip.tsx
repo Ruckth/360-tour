@@ -661,7 +661,7 @@ function OrderLookupResult({ number, receipt, cashier, onOpen }: { number: numbe
     onOpen(found);
   }, [number, found, onOpen]);
   if (found === undefined) return <Spinner label="Finding order" />;
-  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "Not available. Check the number or pick an open order above." : "No order found. Check the number or browse by status."}</p>;
+  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "No open order or receipt from today has that number. For an earlier day’s receipt, ask a manager to open it." : "No order found. Check the number or browse by status."}</p>;
   return null;
 }
 

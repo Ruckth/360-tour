@@ -718,7 +718,7 @@ it('reserves only stock whose shelf life covers the agreed pickup deadline', asy
   const offer = { minimum: 30000, maximum: 60000, deposit: 15000, conditions: 'Price depends on the finish.' };
   await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: offer }));
   const args = { branchId, variantId, quantity: 1, expectedPrice: 30000, acceptedRange: offer, clientKey: 'range-perishable' };
-  await expect(owner.mutation(retail.add, { ...args, pickupBy: now + 2 * 86400000 })).rejects.toThrow('stock');
+  await expect(owner.mutation(retail.add, { ...args, pickupBy: now + 2 * 86400000 })).rejects.toThrow('Not enough of this item left');
   await owner.mutation(retail.add, { ...args, pickupBy: now + 1800000 });
   expect(await t.run(ctx => ctx.db.query('stockReservations').collect())).toHaveLength(1);
 });

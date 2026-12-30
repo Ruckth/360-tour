@@ -30,15 +30,15 @@ type Step =
 const STATUSES: readonly Status[] = ['draft', 'active', 'paused', 'archived'];
 
 function readStep(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): Step {
-  if (undo.type !== 'fields') refuse('invalid_args', 'This undo does not match its change.');
+  if (undo.type !== 'fields') refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   const [target] = undo.targets;
-  if (undo.targets.length !== 1 || target.table !== 'coupons') refuse('invalid_args', 'This undo does not match its change.');
+  if (undo.targets.length !== 1 || target.table !== 'coupons') refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   const couponId = storedId(ctx, 'coupons', target.id);
   if (undo.createdIds?.includes(target.id)) return { kind: 'takeDown', couponId, updatedAt: target.revisionAfter };
   const { status, bookTo } = target.before;
   if (typeof status === 'string' && (STATUSES as readonly string[]).includes(status)) return { kind: 'status', couponId, updatedAt: target.revisionAfter, status: status as Status };
   if ('bookTo' in target.before && (bookTo === null || typeof bookTo === 'string')) return { kind: 'bookTo', couponId, version: target.revisionAfter, bookTo: bookTo ?? undefined };
-  refuse('invalid_args', 'This undo does not match its change.');
+  refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
 }
 
 /** The payloads a coupon change leaves: its status before, or its last booking day before (null for none). */

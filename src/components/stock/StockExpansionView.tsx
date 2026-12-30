@@ -209,7 +209,7 @@ export function StockExpansionView() {
   if (!access.read) {
     return (
       <Callout tone="warning" title="Stock access required">
-        You do not have a stock role for {branch.name}.
+        You do not have a stock role for {branch.name}. Ask an owner to grant branch stock access.
       </Callout>
     );
   }

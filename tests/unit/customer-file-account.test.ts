@@ -28,11 +28,13 @@ it("asks before signing out with unsaved photos, then throws them away", async (
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   await act(async () => root.render(createElement(AccountButton)));
-  // Nothing waiting: Clerk's button as it is.
-  expect(host.querySelector("button")).toBeNull();
+  const leave = () => act(async () => host.querySelector("button")!.click());
+  // Nothing waiting: it signs out without a question.
+  await leave();
+  expect([asked.mock.calls.length, signOut.mock.calls.length]).toEqual([0, 1]);
+  signOut.mockClear();
   const deps = { getToken: async () => null, begin: async () => ({ ticket: "t" }) };
   await act(async () => queue.enqueue("narin@example.com", deps, [{ customerId: "c" as Id<"customers">, takenAt: 1, prepared: { file: new Blob(["x"]), thumb: null }, purpose: { kind: "photo", area: "massage" } }]));
-  const leave = () => act(async () => host.querySelector("button")!.click());
   await leave();
   expect(asked.mock.calls[0]![0].title).toBe("1 photo or file is not saved yet");
   expect([signOut.mock.calls.length, queue.unsentCount()]).toEqual([0, 1]);

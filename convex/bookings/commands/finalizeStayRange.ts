@@ -1,6 +1,6 @@
 import { internal } from '../../_generated/api';
 import { ConvexError, v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { holdCouponRedemption, promotionCode, repriceCouponBooking } from '../../marketing/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
 import { assertBookingRevision, assertNoLiveCheckout, cleanReason } from '../../shared/bookingMoney';
@@ -15,6 +15,7 @@ import { refuse } from '../../shared/refuse';
 import { notifyStay } from '../../notifications/model';
 
 export const finalizeStayRange = adminMutation({
+  right: 'bookings',
   args: { bookingId: v.id('bookings'), expectedRevision: v.number(), offerVersion: v.string(), rate: v.number(), condition: v.string() },
   handler: async (ctx, args) => {
     const booking = await loadBooking(ctx, args.bookingId);
@@ -49,6 +50,7 @@ export const finalizeStayRange = adminMutation({
       ...(settled ? { paymentStatus: 'paid' as const, paidAt: now, receiptNumber: booking.receiptNumber ?? demoCode('REC', booking._id) } : {}),
     }, { actor: ctx.admin.email, kind: 'range_finalized', reason: condition });
     if (netPaid > total) {
+      requireApproval(ctx.operationsAccess);
       let credit = netPaid - total;
       const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).order('desc').take(201);
       if (payments.length > 200) refuse('refused', 'Review the payment history before finalizing the price.');

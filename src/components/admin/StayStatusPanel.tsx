@@ -15,6 +15,7 @@ import { BookedOnBill } from "./BookedOnBill";
 import { checkoutDue, displayDate } from "./admin-bookings-shared";
 import { DisabledReason } from "./DisabledReason";
 import { ReasonField } from "@/components/ui/reason-field";
+import { useStaffAccess } from "./staff-access";
 import { useStayCheckout } from "./stay-spa";
 
 type Status = "checked_in" | "checked_out" | "not_checked_in";
@@ -64,6 +65,8 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   const record = useMutation(api.bookings.commands.updateBooking.recordStayStatus);
   const mark = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const openCheckout = useStayCheckout();
+  // Spa visits are marked by whoever runs the spa calendar.
+  const { operations } = useStaffAccess().capabilities;
   const now = useNow();
   const [asking, setAsking] = useState<Status | null>(ask && only ? only : null);
   const [reason, setReason] = useState("");
@@ -131,7 +134,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                   : `Booked to leave ${displayDate(stay.checkOut)}. Say why it is recorded now.`}
               </DialogDescription>
             </DialogHeader>
-            {asking === "checked_out" && unmarked.length ? (
+            {asking === "checked_out" && unmarked.length && operations ? (
               <ul className="grid gap-3" aria-label="Spa visits to mark">
                 {unmarked.map((visit) => (
                   <li key={visit._id} className="grid gap-2 rounded-lg border border-border p-3">

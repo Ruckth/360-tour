@@ -45,7 +45,7 @@ function answers() {
     vi.stubEnv("STAFF_PAY_ENABLED", pay ? "true" : "");
     for (const [name, role, list] of PEOPLE) for (const scope of BOOLS) for (const marketing of BOOLS) for (const stock of BOOLS) for (const customerPages of BOOLS) {
       const actor = { role, capabilities: staffCapabilities(role, list), companyScope: scope };
-      const capabilities = { ...actor.capabilities, marketing, ...(stock ? { stock } : {}), staffPay: pay && actor.capabilities.manageTeam };
+      const capabilities = { ...actor.capabilities, marketing, ...(stock ? { stock } : {}), staffPay: pay && actor.capabilities.manageTeam, marketingSpend: actor.capabilities.manageTeam };
       const who = `${name}${scope ? " company" : ""}${marketing ? " marketing" : ""}${stock ? " stock" : ""}${customerPages ? " pages" : ""}${pay ? " pay" : ""}`;
       const guard = bits([...MENU, ...OTHER], (href) => {
         const url = new URL(href, "http://admin.local");
@@ -67,6 +67,15 @@ afterAll(() => vi.unstubAllEnvs());
 describe("who opens which staff page", () => {
   it("answers the same for every role, grant mix, page and tab", async () => {
     await expect(answers()).toMatchFileSnapshot("./staff-pages.answers.txt");
+  });
+
+  it("opens Valuation and Profitability only to those who read costs and campaign spend, whatever else they hold", () => {
+    const open = (path: string, more: Record<string, boolean>) => (["manager", "cashier"] as const).map((role) =>
+      adminPageAllowed(path, null, { ...staffCapabilities(role), marketing: false, ...more }));
+    expect(open("/admin/stock/valuation", { stock: true })).toEqual([false, false]);
+    expect(open("/admin/stock/valuation", { stock: true, stockCosts: true })).toEqual([true, true]);
+    expect(open("/admin/marketing/profitability", { marketing: true })).toEqual([false, false]);
+    expect(open("/admin/marketing/profitability", { marketing: true, marketingSpend: true })).toEqual([true, true]);
   });
 
   it("keeps the menu's order, labels, search words and icons", async () => {

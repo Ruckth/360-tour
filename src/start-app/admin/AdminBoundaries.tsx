@@ -1,10 +1,11 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { RotateCw, TriangleAlert } from "lucide-react";
-import { BranchForbiddenCard, isBranchForbidden } from "@/components/admin/branch/BranchScreens";
+import { ArrowLeft, RotateCw, TriangleAlert } from "lucide-react";
+import { BranchForbiddenCard, isBranchForbidden, StopCard } from "@/components/admin/branch/BranchScreens";
 import { adminNavItem, adminSectionRecovery } from "@/components/admin/admin-routes";
 import { useAdminNav } from "@/components/admin/staff-access";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { usePathname } from "@/platform/navigation";
+import { errorText } from "@/shared/format/errors";
 
 export function AdminClerkSetupRequired() {
   return (
@@ -39,27 +40,20 @@ export function AdminViewErrorCard({
   onRetry: () => void;
   pathname?: string;
 }) {
-  if (isBranchForbidden(error)) {
-    const section = adminNavItem(pathname) ?? { href: "/admin/chats", label: "Chats" };
-    return <BranchForbiddenCard backHref={section.href} backLabel={`Back to ${section.label}`} />;
-  }
-  const message =
-    error instanceof Error && error.message
-      ? error.message
-      : "Check admin authorization and try again.";
-
+  const section = adminNavItem(pathname) ?? { href: "/admin/chats" as const, label: "Chats" };
+  if (isBranchForbidden(error)) return <BranchForbiddenCard backHref={section.href} backLabel={`Back to ${section.label}`} />;
+  // The raw text went to the console and the error log; here only a refusal's own sentence, or plain words.
   return (
-    <div className="grid flex-1 place-items-center px-5 py-10">
-      <section role="alert" className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-sm">
-        <TriangleAlert aria-hidden="true" className="mb-4 size-6 text-destructive" />
-        <h2 className="text-lg font-semibold text-foreground">This view could not load</h2>
-        <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">{message}</p>
-        <Button type="button" className="mt-5" onClick={onRetry}>
-          <RotateCw aria-hidden="true" className="size-4" />
-          Try again
-        </Button>
-      </section>
-    </div>
+    <StopCard icon={TriangleAlert} title="This page didn’t open" actions={<>
+      <Button type="button" onClick={onRetry}>
+        <RotateCw aria-hidden="true" className="size-4" />
+        Try again
+      </Button>
+      {/* On the section's own first page there is nowhere back to go. */}
+      {pathname !== section.href ? <ButtonLink href={section.href} variant="outline"><ArrowLeft aria-hidden="true" className="size-4" />Back to {section.label}</ButtonLink> : null}
+    </>}>
+      {errorText(error, pathname === section.href ? "Try again. If it still doesn’t open, tell the owner." : "It may have been removed, or the connection dropped.")}
+    </StopCard>
   );
 }
 

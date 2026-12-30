@@ -1,4 +1,5 @@
 import type { AppHref } from "@/platform/href";
+import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { useQuery, usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useDeferredValue, useRef, useState, type FormEvent } from "react";
@@ -70,6 +71,8 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
   const [mode, setMode] = useState<"view" | "edit" | "merge">("view");
   const { pending, error, notice, setError, write: save } = useCustomerWrite(onPending);
   const write = async (task: () => Promise<unknown>, success: string) => { if (await save(task, success)) setMode("view"); };
+  // The server sends the contact masked to someone who may not read it, and refuses their edit.
+  const masked = "contact" in profile;
   const fullProfile = canOpenCustomers(useStaffAccess());
   const fullLink = (href: AppHref) => <ButtonLink href={href} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink>;
   return <div className="grid gap-4" aria-busy={pending}>
@@ -80,12 +83,12 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
     {profile.mergedInto ? <><p className="text-sm">This profile was merged. Its identity and history are retained.</p><Button disabled={pending} onClick={() => onOpen(profile.mergedInto!)}>Open kept customer</Button></> : null}
     {mode === "edit" ? <EditCustomer profile={profile} pending={pending} onSave={(form, expectedRevision) => write(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved.")} /> : mode === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={args => write(() => actions.mergeCustomers(args), "Merge started. Check progress below, then open the kept customer to continue.")} /> : <>
       <div className="grid gap-1 text-sm [overflow-wrap:anywhere]">
-        <p className="font-semibold">{profile.name}</p><p>{profile.phone || "No phone"}</p><p>{profile.email || "No email"}</p>
+        <p className="font-semibold">{profile.name}</p>{masked ? <p className="text-muted-foreground">{CONTACT_NOT_SHOWN}</p> : <><p>{profile.phone || "No phone"}</p><p>{profile.email || "No email"}</p></>}
         {profile.notes ? <p className="mt-2 whitespace-pre-wrap">{profile.notes}</p> : null}
         {profile.archivedAt ? <p className="mt-2 text-muted-foreground">Archived · hidden from active customer search</p> : null}
       </div>
       {!profile.mergedInto ? <div className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={pending} onClick={() => setMode("edit")}>Edit profile</Button>
+        {masked ? null : <Button variant="outline" disabled={pending} onClick={() => setMode("edit")}>Edit profile</Button>}
         <Button variant="outline" disabled={pending} onClick={() => void write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: profile.revision, archived: !profile.archivedAt }), profile.archivedAt ? "Customer restored." : "Customer archived.")}>{profile.archivedAt ? "Restore customer" : "Archive customer"}</Button>
         <Button variant="ghost" disabled={pending} onClick={() => setMode("merge")}>Merge into another profile…</Button>
       </div> : null}

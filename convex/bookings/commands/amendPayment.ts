@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { keepEntryCorrection } from '../../pos/model';
 import { assertBookingRevision, cleanReason, effectiveTime, type BookingPatch } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
@@ -13,6 +13,7 @@ import { refuse } from '../../shared/refuse';
  * amount is not changed here: cancel a mistaken entry instead. Order and online payments refuse.
  */
 export const amendPayment = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		paymentId: v.id('bookingPayments'),
@@ -23,6 +24,7 @@ export const amendPayment = adminMutation({
 		reason: v.string()
 	},
 	handler: async (ctx, args) => {
+		requireApproval(ctx.operationsAccess);
 		const admin = ctx.admin;
 		const booking = await loadBooking(ctx, args.bookingId);
 		assertBookingRevision(booking, args.expectedRevision);

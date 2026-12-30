@@ -109,7 +109,7 @@ export async function moveBinStock(ctx: MutationCtx, actor: RelocationActor, { b
   const destination = matching.find(row => row.binId === to);
   const fromBefore = from ? source?.quantity ?? 0 : unassigned;
   const toBefore = to ? destination?.quantity ?? 0 : unassigned;
-  if (fromBefore < quantity) stockError('STOCK_BIN_SHORTAGE', 'The source location has fewer units.');
+  if (fromBefore < quantity) stockError('STOCK_BIN_SHORTAGE', `Only ${fromBefore} in that location. Move ${fromBefore} or fewer.`);
   const fromAfter = fromBefore - quantity;
   if (!from) {
     const holds = await activeReservations(ctx, { branchId, variantId }, Date.now());

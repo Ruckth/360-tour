@@ -52,8 +52,9 @@ type RecordPayout = Control & {
 };
 type Retry = Control & { destinationKey: string; method?: Claim['method']; reason: string };
 
+/** Someone who decides on refunds themselves ("Approve refunds and discounts"). */
 function manager(actor: StaffActor) {
-  return actor.role === 'owner' || actor.role === 'manager';
+  return actor.capabilities.approve;
 }
 
 function boundedText(value: string, min: number, max: number, label: string) {
@@ -456,8 +457,7 @@ async function startReturn(
 }
 
 export async function authorizeReturn(ctx: MutationCtx, actor: StaffActor, input: ReturnInput & { destinations?: ExternalTender[] }) {
-  if (!manager(actor) && (actor.role !== 'cashier' ||
-      cashierRulesOf(await readOrderProjection(ctx, () => cashierRules(ctx)), actor).refund !== 'cashier')) {
+  if (!manager(actor) && cashierRulesOf(await readOrderProjection(ctx, () => cashierRules(ctx)), actor).refund !== 'cashier') {
     returnError('RETURN_MANAGER_REQUIRED', 'Ask a manager to authorize this return.');
   }
   const args = validateInput(input);
@@ -525,7 +525,7 @@ function approvalInput(request: Approval): ReturnInput | null {
 }
 
 export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, input: ReturnInput) {
-  if (actor.role !== 'cashier') returnError('RETURN_CASHIER_REQUIRED', 'Cashier access is required to request approval.');
+  if (manager(actor)) returnError('RETURN_CASHIER_REQUIRED', 'You can refund this yourself: you approve refunds and discounts.');
   const args = validateInput(input);
   const order = await returnOrder(ctx, args.orderId, actor);
   const payloadFingerprint = await fingerprint(args, undefined);
@@ -557,7 +557,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
   const [prepared, rules, requester] = await Promise.all([
     prepare(ctx, order, args, now, actor), readOrderProjection(ctx, () => cashierRules(ctx)), requesterFingerprint(ctx, actor.tokenIdentifier),
   ]);
-  if (requester.role !== 'cashier') returnError('RETURN_CASHIER_REQUIRED', 'Cashier access changed.');
+  if (!requester.asks) returnError('RETURN_CASHIER_REQUIRED', 'Cashier access changed.');
   assertHolderAgreed(args, prepared.parts);
   const payoutSummary = await pendingPayoutSummary(ctx, order, prepared.money);
   const expiresAt = now + APPROVAL_TTL_MS;
@@ -583,7 +583,7 @@ export async function decideReturnApproval(
     if (request.requesterTokenIdentifier !== actor.tokenIdentifier) returnError('RETURN_APPROVAL_NOT_FOUND', 'Return approval not found.');
   } else {
     if (isOwnApproval(actor, request)) returnError('RETURN_SELF_APPROVAL', 'You cannot approve your own request.');
-    if (!manager(actor) || !actor.capabilities.approve) returnError('RETURN_MANAGER_REQUIRED', 'Manager access is required.');
+    if (!manager(actor)) returnError('RETURN_MANAGER_REQUIRED', 'Only someone who approves refunds can decide this. Ask a manager.');
   }
   const order = await returnOrder(ctx, request.orderId, actor);
   const args = approvalInput(request);
@@ -604,11 +604,11 @@ export async function decideReturnApproval(
     readOrderProjection(ctx, () => cashierRules(ctx)), requesterFingerprint(ctx, request.requesterTokenIdentifier),
   ]);
   const operator: StaffActor = {
-    role: 'cashier', companyScope: false, branchIds: access.branchIds, capabilities: staffCapabilities('cashier'),
+    role: access.role, companyScope: false, branchIds: access.branchIds, capabilities: { ...staffCapabilities(access.role), approve: false },
     tokenIdentifier: request.requesterTokenIdentifier,
     email: request.requesterEmail, pendingInvitation: null,
   };
-  if (access.role !== 'cashier' || access.fingerprint !== request.requesterAccessFingerprint ||
+  if (!access.asks || access.fingerprint !== request.requesterAccessFingerprint ||
       rules.revision !== request.rulesRevision || rulesFingerprint(rules) !== request.rulesFingerprint || !canReadCheckoutOrder(operator, order)) {
     return await resolve('stale');
   }

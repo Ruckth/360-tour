@@ -40,6 +40,26 @@ const plugin = {
         };
       },
     },
+    // `error instanceof Error ? error.message : …` puts "[CONVEX M(…)] Server Error" on a screen.
+    /** @type {import('eslint').Rule.RuleModule} */
+    'raw-error-text': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        /** @param {any} node */
+        const check = node => {
+          if (node.type === 'LogicalExpression' && node.parent.test === node) return;
+          const guard = node.type === 'LogicalExpression' ? node.left : node.test, shown = node.type === 'LogicalExpression' ? node.right : node.consequent;
+          const text = context.sourceCode.getText(guard);
+          // Checked against the sentences this app throws itself.
+          if (/\.test\(/.test(text)) return;
+          for (let value = shown; value; value = value.type === 'CallExpression' && value.callee.type === 'MemberExpression' && ['trim', 'replace', 'slice'].includes(keyName(value.callee.property, false) ?? '') ? value.callee.object : value.type === 'ConditionalExpression' ? value.consequent : undefined) {
+            if (value.type === 'MemberExpression' && keyName(value.property, value.computed) === 'message' && value.object.type === 'Identifier' && new RegExp(`\\b${value.object.name} instanceof Error\\b`).test(text))
+              context.report({ node: value, message: 'This shows a computer\'s own words. Use errorText(error, "What went wrong. The next step.") from @/shared/format/errors.' });
+          }
+        };
+        return { ConditionalExpression: check, LogicalExpression: check };
+      },
+    },
     // Raw HTML from a non-literal value is an XSS sink. A reviewed sink carries
     // `nosemgrep: raw-html-sink -- <why it is safe>` on its line or the line above (Semgrep honours it too).
     /** @type {import('eslint').Rule.RuleModule} */
