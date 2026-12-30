@@ -14,6 +14,8 @@ export type MarketingAccess = {
   email: string | null;
   role: MarketingRole | null;
   capabilities: MarketingCapabilities;
+  /** false: their own staff list opens no guest or partner details (canReadMarketingPersonalData). */
+  personal?: false;
   pendingInvitation: { role: Exclude<MarketingRole, "admin"> } | null;
 };
 

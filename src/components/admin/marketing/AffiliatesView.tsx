@@ -28,6 +28,8 @@ import {
   useNotice,
 } from "./MarketingBits";
 import { useConfirm } from "../ConfirmDialog";
+import { useMarketingAccess } from "./MarketingAccess";
+import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";
 import { SearchBox } from "../admin-bulk";
 import { CampaignPicker } from "./CampaignPicker";
 import { errorText } from "@/shared/format/errors";
@@ -411,6 +413,9 @@ function PartnerEditor({
     partner && { version: partner.updatedAt },
   );
   const { form, set } = editor;
+  // Contacts and notes this person isn't shown have no boxes: empty ones would look as if nothing was saved. Saving keeps them.
+  const access = useMarketingAccess();
+  const contactHidden = Boolean(partner) && !canReadMarketingPersonalData(access);
   // The link name follows the partner name until someone types in it; a saved partner's is permanent.
   const [slugEdited, setSlugEdited] = useState(!!partner);
   const [moreOpen, setMoreOpen] = useState(
@@ -573,12 +578,13 @@ function PartnerEditor({
       </Field>
       <Disclosure
         label="More"
-        hint="contact, language, villas, dates, notes"
+        hint={contactHidden ? "language, villas, dates" : "contact, language, villas, dates, notes"}
         open={moreOpen}
         onOpenChange={setMoreOpen}
         className="border-t border-border"
         contentClassName="grid gap-4 pt-1"
       >
+          {contactHidden ? <p className="text-sm text-muted-foreground">You can’t see this partner’s contacts or notes. Saving keeps them.</p> : <>
           <Field label="Contact email (optional)" id="partner-email">
             <Input
               id="partner-email"
@@ -608,6 +614,7 @@ function PartnerEditor({
               />
             </Field>
           </div>
+          </>}
           <Field label="Portal language" id="partner-locale">
             <SelectField
               id="partner-locale"
@@ -659,14 +666,14 @@ function PartnerEditor({
               />
             </Field>
           </div>
-          <Field label="Notes" id="partner-notes">
+          {contactHidden ? null : <Field label="Notes" id="partner-notes">
             <Textarea
               id="partner-notes"
               maxLength={4000}
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
             />
-          </Field>
+          </Field>}
       </Disclosure>
       {partner && portalEnabled && (
         <PartnerPortalSection affiliateId={partner._id} locale={partner.locale ?? "th"} canManage />

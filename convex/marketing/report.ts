@@ -59,7 +59,11 @@ export const listSpend = marketingQuery({
 export const saveSpend = marketingMutation({
   permission: 'spend',
 	args: { id: v.optional(v.id('marketingSpend')), campaignId: v.id('marketingCampaigns'), amount: v.number(), from: v.string(), to: v.string(), note: v.optional(v.string()) },
-	handler: async (ctx, args): Promise<Id<'marketingSpend'>> => await saveSpendEntry(ctx, ctx.marketing, args)
+	handler: async (ctx, args): Promise<Id<'marketingSpend'>> => {
+		// Someone who isn't shown the note of a saved entry can't change it: it stays as it is.
+		const hidden = args.id && !canReadMarketingPersonalData(ctx.marketing) ? await ctx.db.get(args.id) : null;
+		return await saveSpendEntry(ctx, ctx.marketing, hidden ? { ...args, note: hidden.note } : args);
+	}
 });
 
 export const deleteSpend = marketingMutation({

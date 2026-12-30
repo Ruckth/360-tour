@@ -9,6 +9,7 @@ import { AdminStaffServicesManager } from "@/components/admin/AdminStaffServices
 import { AffiliatesView } from "@/components/admin/marketing/AffiliatesView";
 import { CampaignEditor } from "@/components/admin/marketing/CampaignsView";
 import { LinkEditor } from "@/components/admin/marketing/LinkEditor";
+import { MarketingAccessProvider } from "@/components/admin/marketing/MarketingAccess";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { unsafeHref } from "@/platform/href";
@@ -297,7 +298,7 @@ describe("the link editor", () => {
 
 const { saveAffiliate } = api.marketing.commands.saveAffiliate;
 
-async function partner() {
+async function partner(personal = true) {
   const campaignId = await desk.me.mutation(saveCampaign, { name: "Partners", source: "partner", medium: "affiliate" });
   const saved = { name: "Desk Example", slug: "desk", campaignId, contactEmail: "desk@example.com", notes: "Pays monthly", endsOn: "2027-01-31" };
   const id = await desk.me.mutation(saveAffiliate, saved);
@@ -311,7 +312,10 @@ async function partner() {
     };
     return createElement(AffiliatesView, props);
   }
-  await desk.render(root, createElement(Partners));
+  await desk.render(root, createElement(MarketingAccessProvider, { value: {
+    email: "me@example.com", role: "manager", pendingInvitation: null, ...(personal ? {} : { personal: false as const }),
+    capabilities: { view: true, sales: true, draft: true, publish: true, spend: true, partners: true, reviewCredits: false, manageAccess: false, programme: false, payouts: false },
+  } }, createElement(Partners)));
   await settle();
   await tap(/^Edit/);
   return { id, saved, stored: () => desk.t.run((ctx) => ctx.db.get(id)) };
@@ -348,6 +352,12 @@ describe("the partner editor", () => {
     await expect(desk.me.mutation(saveAffiliate, desk.sentTo(saveAffiliate)[0] as never)).resolves.toBe(id);
     await submit();
     expect((await stored())!.notes).toBe("Mine");
+  });
+
+  it("has no contact or note boxes for someone who isn't shown them, and says they are kept", async () => {
+    await partner(false);
+    for (const id of ["partner-email", "partner-phone", "partner-line", "partner-notes"]) expect(document.getElementById(id)).toBeNull();
+    expect(document.body.textContent).toContain("You can’t see this partner’s contacts or notes. Saving keeps them.");
   });
 
   it("clears notes and an end date that were emptied", async () => {
