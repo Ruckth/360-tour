@@ -548,6 +548,7 @@ export const listTimeOffPage = adminQuery({
  * Open start times for moving this appointment, keeping its length and turnaround; it doesn't block itself.
  * Today and later offer only times from now, with the people who do the service (and whoever holds it).
  * `past` (Record past work) adds today's passed times and everyone; a day gone by is always past work.
+ * A massage under way keeps its own start as a choice, so another person can be put on it.
  */
 export const rescheduleOptions = adminQuery({
 	args: { appointmentId: v.id('appointments'), date: v.string(), past: v.optional(v.boolean()) },
@@ -559,9 +560,13 @@ export const rescheduleOptions = adminQuery({
 		const past = args.date < today || (args.date === today && args.past === true);
 		const staff = past ? await boundedStaff(ctx) : service
 			? (await Promise.all([...new Set([...service.staffIds, appointment.staffId])].map(id => ctx.db.get(id)))).filter((person): person is Doc<'staff'> => !!person && (person.status === 'active' || person._id === appointment.staffId)) : [];
-		const starts = await adminStarts(ctx, staff, args.date, appointment.blockedUntil - appointment.start, appointment._id, !blocksTime(appointment));
-		const slots = starts.filter(slot => past || slot.start >= now)
-			.map(slot => slot.start + appointment.blockedUntil - appointment.start <= now ? slot : { ...slot, staffIds: slot.staffIds.filter(id => id === appointment.staffId || service?.staffIds.includes(id)) }).filter(slot => slot.staffIds.length);
+		const length = appointment.blockedUntil - appointment.start;
+		const underWay = appointment.start < now && now < appointment.blockedUntil;
+		// Past work also covers a time that has started and isn't over yet.
+		const since = past ? now - length + 1 : underWay ? appointment.start : now;
+		const starts = await adminStarts(ctx, staff, args.date, length, appointment._id, !blocksTime(appointment), since);
+		const slots = starts.filter(slot => past || slot.start >= now || (underWay && slot.start === appointment.start))
+			.map(slot => slot.start + length <= now ? slot : { ...slot, staffIds: slot.staffIds.filter(id => id === appointment.staffId || service?.staffIds.includes(id)) }).filter(slot => slot.staffIds.length);
 		return { staff: staff.map(({ _id, name }) => ({ _id, name })), slots };
 	}
 });

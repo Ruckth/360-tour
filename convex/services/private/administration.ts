@@ -237,12 +237,12 @@ export async function boundedStaff(ctx: QueryCtx | MutationCtx) {
 }
 
 /** Admin-only slot list: past slots are evidence entry, future slots still require availability. */
-export async function adminStarts(ctx: QueryCtx | MutationCtx, people: Doc<'staff'>[], date: string, occupyMs: number, ignoreId?: Id<'appointments'>, nonBlocking = false) {
+export async function adminStarts(ctx: QueryCtx | MutationCtx, people: Doc<'staff'>[], date: string, occupyMs: number, ignoreId?: Id<'appointments'>, nonBlocking = false, since = Date.now()) {
 	const [from, to] = localDayRange(date);
-	const future = nonBlocking ? [] : await openStarts(ctx, people.filter(p => p.status === 'active'), date, occupyMs, ignoreId);
+	const future = nonBlocking ? [] : await openStarts(ctx, people.filter(p => p.status === 'active'), date, occupyMs, ignoreId, since);
 	const slots = [...future];
 	for (let start = from; start < to; start += 15 * MINUTE) {
-		if (start + occupyMs <= Date.now() || (nonBlocking && start >= Date.now())) slots.push({ start, staffIds: people.map(p => p._id) });
+		if (start + occupyMs <= Date.now() || (nonBlocking && start >= since)) slots.push({ start, staffIds: people.map(p => p._id) });
 	}
 	return slots.sort((a, b) => a.start - b.start);
 }

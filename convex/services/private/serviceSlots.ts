@@ -251,16 +251,16 @@ export async function serviceDayAvailability(
 		staff: Doc<'staff'>[],
 		[dayStart, dayEnd]: Range,
 		occupyMs: number,
-		ignoreAppointmentId?: Id<'appointments'>
+		ignoreAppointmentId?: Id<'appointments'>,
+		since = Date.now()
 ) {
 	const interval = 15 * MINUTE;
 	// Only read into the next day as far as the final possible start could occupy.
 	const end = Math.max(dayEnd, dayEnd - interval + occupyMs);
 	const availability = await Promise.all(staff.map(person => staffAvailability(ctx, person, dayStart, end, ignoreAppointmentId, dayEnd)));
 	const slots: Slot[] = [];
-	const now = Date.now();
 	for (let start = dayStart; start < dayEnd; start += interval) {
-		if (start < now) continue;
+		if (start < since) continue;
 		const staffIds = staff.filter((_, i) => !availability[i].busy.some(([a, b]) => start < b && start + occupyMs > a)).map(person => person._id);
 		if (staffIds.length) slots.push({ start, staffIds });
 	}
@@ -269,9 +269,9 @@ export async function serviceDayAvailability(
 	return { slots, appointmentCounts, rostered };
 }
 
-/** Future 15-minute starts on a date, each with the people free for `occupyMs` from then. */
-export async function openStarts(ctx: ReadCtx, staff: Doc<'staff'>[], date: string, occupyMs: number, ignoreAppointmentId?: Id<'appointments'>) {
-	return (await serviceDayAvailability(ctx, staff, localDayRange(date), occupyMs, ignoreAppointmentId)).slots;
+/** 15-minute starts on a date from `since` (now, unless said), each with the people free for `occupyMs` from then. */
+export async function openStarts(ctx: ReadCtx, staff: Doc<'staff'>[], date: string, occupyMs: number, ignoreAppointmentId?: Id<'appointments'>, since?: number) {
+	return (await serviceDayAvailability(ctx, staff, localDayRange(date), occupyMs, ignoreAppointmentId, since)).slots;
 }
 
 export async function activeServiceStaff(

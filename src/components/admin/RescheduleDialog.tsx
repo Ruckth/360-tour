@@ -72,7 +72,7 @@ export function RescheduleDialog({
   const after = movedWindow(original, start);
   // The booked time keeps its chip on its own day and person, so picking another time never reflows the grid.
   const booked = staffId === original.staffId && date === resortTodayIso(original.start) ? [original.start] : [];
-  const chips = [...new Set([...times, ...booked, ...(open ? [] : [start])])].filter((time) => past || time >= now || booked.includes(time)).sort((a, b) => a - b);
+  const chips = [...new Set([...times, ...booked, ...(open ? [] : [start])])].filter((time) => past || time >= now || booked.includes(time) || times.includes(time)).sort((a, b) => a - b);
   /** No other time for this person that day: offer the next one instead of trying dates one by one. */
   const full = !historical && date >= today && options !== undefined && times.every((time) => booked.includes(time)) && staffChoices.some((s) => s._id === staffId);
   /** Once the times load, brings the selected chip into view inside the chip grid, without moving the dialog. */
@@ -93,8 +93,8 @@ export function RescheduleDialog({
           ? `${staffName(staffId)} doesn't perform ${serviceName}.`
           : !proposal
             ? null
-            : !open && !historical && start < now
-              ? `${staffTime(start)} has passed. Pick a later time${start + length <= now ? ", or record past work" : ""}.`
+            : !open && !past && start < now && start !== original.start
+              ? `${staffTime(start)} has passed. Pick a later time, or record past work.`
               : !open
               ? `${staffName(staffId)} isn't free at ${staffTime(start)} for the full service and turnaround. Pick an open time.`
               : null);

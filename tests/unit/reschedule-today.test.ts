@@ -35,22 +35,22 @@ afterEach(async () => {
 });
 
 /** Mali does Aromatherapy, Nok does not. Mali works 09:00 to `until`; the massage is booked at `start`. */
-async function booked(start = at(TODAY, "14:00"), until = "18:00") {
+async function booked(start = at(TODAY, "14:00"), until = "18:00", nokDoesIt = false) {
   const person = (name: string) => desk.me.mutation(api.services.commands.createStaff.createStaff, {
     name, role: "Therapist", color: "green", workingHours: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "09:00", end: until })), breaks: [],
   });
   const mali = await person("Mali");
   const nok = await person("Nok");
   const serviceId = await desk.me.mutation(api.services.commands.createService.createService, {
-    name: "Aromatherapy", slug: "aroma", category: "Spa", description: "", currency: "THB", bufferMin: 0, durationMin: 60, price: 100_000, staffIds: [mali],
+    name: "Aromatherapy", slug: "aroma", category: "Spa", description: "", currency: "THB", bufferMin: 0, durationMin: 60, price: 100_000, staffIds: nokDoesIt ? [mali, nok] : [mali],
   });
   const { appointmentId } = await desk.me.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, staffId: mali, start, guestName: "Ann", guestPhone: "0812345678" });
   const appointment = (await desk.t.run((ctx) => ctx.db.get(appointmentId)))!;
   return { mali, nok, appointmentId, appointment, staff: await desk.me.query(api.services.admin.listStaff, {}) };
 }
 
-const open = async (seeded: Awaited<ReturnType<typeof booked>>) => {
-  await desk.render(root, createElement(RescheduleDialog, { appointment: seeded.appointment, serviceName: "Aromatherapy", staffById: new Map(seeded.staff.map((person) => [person._id, person])), onClose: vi.fn() }));
+const open = async (seeded: Awaited<ReturnType<typeof booked>>, initial?: { start: number; staffId: Awaited<ReturnType<typeof booked>>["mali"] }) => {
+  await desk.render(root, createElement(RescheduleDialog, { initial, appointment: seeded.appointment, serviceName: "Aromatherapy", staffById: new Map(seeded.staff.map((person) => [person._id, person])), onClose: vi.fn() }));
   await settle();
 };
 const people = () => [...document.querySelectorAll("#rs-staff [role='radio']")].map((option) => option.getAttribute("aria-label"));
@@ -99,4 +99,27 @@ it("a full day offers the next free time as one button", async () => {
   expect(button("Confirm reschedule")!.disabled).toBe(false);
   await tap("Confirm reschedule");
   expect((await desk.t.run((ctx) => ctx.db.get(seeded.appointmentId)))!.start).toBe(at("2027-02-02", "09:00"));
+});
+
+it("changes the therapist of a massage already under way", async () => {
+  const seeded = await booked(at(TODAY, "10:00"), "18:00", true);
+  vi.setSystemTime(at(TODAY, "10:20"));
+  await open(seeded);
+  await act(async () => document.querySelector<HTMLElement>("#rs-staff [role='radio'][aria-label^='Nok']")!.click());
+  await settle();
+  expect(document.body.textContent).not.toContain("has passed");
+  expect(times()[0]).toBe("10:00");
+  await tap("Confirm reschedule");
+  const stored = (await desk.t.run((ctx) => ctx.db.get(seeded.appointmentId)))!;
+  expect([stored.staffId, stored.start]).toEqual([seeded.nok, at(TODAY, "10:00")]);
+});
+
+it("a time that has passed, not yet over, can still be recorded as past work", async () => {
+  const seeded = await booked();
+  await open(seeded, { start: at(TODAY, "09:00"), staffId: seeded.mali });
+  expect(document.body.textContent).toContain("09:00 has passed. Pick a later time, or record past work.");
+  await tap("Record past work");
+  expect(document.body.textContent).not.toContain("has passed");
+  await tap("Confirm reschedule");
+  expect((await desk.t.run((ctx) => ctx.db.get(seeded.appointmentId)))!.start).toBe(at(TODAY, "09:00"));
 });
