@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { toZoned } from "@/components/reui/event-calendar/event-calendar-lib";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +33,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTranslations } from "use-intl";
 
-/** Phones get date navigation and a compact view picker; tablets share the segmented header. */
+/**
+ * Phones get date navigation and a compact view picker; tablets share the segmented header. `compact` is one row on
+ * a phone: its page puts the views in its ⋯ menu. Only the primary action looks like a button; the rest is flat.
+ */
 export function AdminCalendarHeader({
   children,
   compact = false,
@@ -50,6 +54,7 @@ export function AdminCalendarHeader({
   const { view, dayCount, availableViews, setView } = useEventCalendarView();
   const { title, date } = useEventCalendarNavigation();
   const { i18n, timeZone } = useEventCalendarSettings();
+  const oneRow = useIsMobile(640) && compact;
   const shortTitle = format(toZoned(date, timeZone), compact ? "MMM yyyy" : "d MMM");
   const viewName = (option: (typeof availableViews)[number]) =>
     option === "days" ? i18n.viewNames.days(dayCount) : i18n.viewNames[option];
@@ -76,7 +81,7 @@ export function AdminCalendarHeader({
     <Select value={view} onValueChange={(next) => setView(next as typeof view)} disabled={layoutLoading}>
       <SelectTrigger
         aria-label="Calendar view"
-        className="h-9 w-auto gap-1 rounded-full px-2 text-sm pointer-coarse:min-h-11"
+        className="h-9 w-auto gap-1 bg-transparent px-2 text-sm font-semibold pointer-coarse:min-h-11"
       >
         <SelectValue>{viewName(view)}</SelectValue>
       </SelectTrigger>
@@ -89,8 +94,24 @@ export function AdminCalendarHeader({
       </SelectContent>
     </Select>
   );
+  // Beats the calendar card's `[&_*]:border-border`, which would outline every flat button in here.
+  const toolbar = "border-b border-border [&_button]:border-transparent [&_button]:text-[13px] [&_button]:shadow-none pointer-coarse:[&_button]:text-sm";
+  if (oneRow) return (
+    <div className={cn(toolbar, "flex flex-wrap items-center gap-x-0.5 px-1.5 py-1.5")} data-testid="calendar-toolbar">
+      <TooltipProvider delay={400}>
+        <EventCalendarNavPrev className="size-9 shrink-0 pointer-coarse:size-11" />
+        {picker}
+        <EventCalendarNavNext className="size-9 shrink-0 pointer-coarse:size-11" />
+        <div className="ms-auto flex shrink-0 items-center gap-0.5">
+          {layoutLoading ? <span role="status" className="sr-only">{t("loadingLayout")}</span> : null}
+          {children}
+          {primaryAction}
+        </div>
+      </TooltipProvider>
+    </div>
+  );
   return (
-    <div className="border-b border-border [&_button]:text-[13px] pointer-coarse:[&_button]:text-sm" data-testid="calendar-toolbar">
+    <div className={toolbar} data-testid="calendar-toolbar">
       <TooltipProvider delay={400}>
         {/* The view switch and the primary action wrap together under the date navigation. */}
         <div className="hidden px-4 py-3 sm:block">
@@ -126,18 +147,15 @@ export function AdminCalendarHeader({
             }
           />
         </div>
-        <div className={compact ? "flex min-w-0 flex-wrap items-center gap-0.5 px-2 pt-2 sm:hidden" : "flex flex-wrap items-center gap-0.5 px-2 py-2 sm:hidden"}>
+        <div className="flex flex-wrap items-center gap-0.5 px-2 pt-2 pb-1 sm:hidden">
           <EventCalendarNavPrev className="size-9 shrink-0 pointer-coarse:size-11" />
           {picker}
           <EventCalendarNavNext className="size-9 shrink-0 pointer-coarse:size-11" />
-          <div className="ms-auto flex shrink-0 items-center gap-1">{compact ? <>{loading}{mobileView}</> : primaryAction}</div>
+          <div className="ms-auto flex shrink-0 items-center gap-1">{primaryAction}</div>
         </div>
-        <div className={compact
-          ? "flex min-w-0 flex-wrap items-center gap-1.5 px-2 pt-1.5 pb-2 sm:gap-2 sm:border-t sm:border-border sm:px-4 sm:py-2"
-          : "flex flex-wrap items-center gap-1.5 border-t border-border px-2 py-2 sm:gap-2 sm:px-4"}>
-          {compact ? <div className="shrink-0 sm:hidden">{primaryAction}</div> : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-0.5 gap-y-1 px-2 pb-1.5 sm:gap-2 sm:border-t sm:border-border sm:px-4 sm:py-2">
           {search}
-          {compact ? null : <div className="flex items-center gap-1 sm:hidden">{loading}{mobileView}</div>}
+          <div className="flex items-center gap-1 sm:hidden">{loading}{mobileView}</div>
           {children}
         </div>
       </TooltipProvider>
@@ -171,5 +189,5 @@ export function AdminCalendarSearch({ label, placeholder, value, onChange, inlin
     ) : null}
     {children}
   </div>;
-  return phone && !inline ? <Popover open={open} onOpenChange={onOpenChange}><PopoverTrigger asChild><Button size="icon" variant="outline" aria-label={label}><SearchIcon aria-hidden className="size-4" /></Button></PopoverTrigger><PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))]">{content}</PopoverContent></Popover> : content;
+  return phone && !inline ? <Popover open={open} onOpenChange={onOpenChange}><PopoverTrigger asChild><Button size="icon" variant="ghost" aria-label={label}><SearchIcon aria-hidden className="size-4" /></Button></PopoverTrigger><PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))]">{content}</PopoverContent></Popover> : content;
 }

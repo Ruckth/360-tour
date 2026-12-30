@@ -101,6 +101,7 @@ import {
 const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
 const VIEWS = ["month", "resource", "agenda"] as const satisfies CalendarView[];
 type HotelView = (typeof VIEWS)[number];
+const VIEW_NAMES: Record<HotelView, string> = { month: "Month", resource: "Villas", agenda: "List" };
 
 // Until Settings load, fall back to the defaults (afternoon check-in, late-morning check-out).
 const DEFAULT_CHECK_IN = "14:00";
@@ -187,6 +188,7 @@ function HotelBookings() {
   }
   const [managingRates, setManagingRates] = useState(false);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
+  const [customising, setCustomising] = useState(false);
   // Villa links, rates and deleting are the manager's, beside "Bookings and check-in".
   const { operations } = useStaffAccess().capabilities;
   const [cleaningUp, setCleaningUp] = useState(false);
@@ -349,7 +351,8 @@ function HotelBookings() {
       <TodayStrip villaName={villaName} onOpen={openQuick} />
 
       {phone && villa !== "all" ? <Button variant="outline" onClick={() => setVilla("all")} aria-label={`Showing ${villaName(villa)} only. Show all villas`}>{villaName(villa)}<XIcon aria-hidden className="size-4" /></Button> : null}
-      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden [&_*]:border-border">
+      {/* On a phone the calendar runs edge to edge, not in a card. */}
+      <Card className="max-sm:-mx-3 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col overflow-hidden [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
           view={view}
@@ -484,26 +487,19 @@ function HotelBookings() {
               : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
           )}
         >
-          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
-            {phone ? (
-              villa !== "all" ? (
-                // The villa filter lives in ⋯ on a phone; a filtered calendar says so and clears in one tap.
-                <Button size="sm" variant="secondary" className="hidden max-w-40 sm:inline-flex" aria-label={`Showing ${villaName(villa)} only. Show all villas`} onClick={() => setVilla("all")}>
-                  <span className="truncate">{villaName(villa)}</span>
-                  <XIcon aria-hidden className="size-3.5" />
-                </Button>
-              ) : null
-            ) : (
+            {phone ? null : (
               <VillaPicker
                 properties={properties ?? []} value={villa} onChange={setVilla}
                 includeAll compact disabled={!properties}
-                className="w-36"
+                className="w-36 bg-transparent"
               />
             )}
-            {data === undefined ? <Spinner label="Loading bookings" /> : null}
-            <div className="ms-auto flex items-center gap-2">
+            {data === undefined ? phone ? <span role="status" className="sr-only">Loading bookings</span> : <Spinner label="Loading bookings" /> : null}
+            <div className="ms-auto flex items-center gap-1">
               <CalendarCustomize
+                menu={phone ? { open: customising, onOpenChange: setCustomising, button: toolsTrigger } : undefined}
                 colorBy={prefs.colorBy}
                 colorByOptions={[{ value: "status", label: t("status") }, { value: "resource", label: t("villa") }]}
                 onColorBy={(colorBy) => layout.update({ colorBy })}
@@ -528,11 +524,13 @@ function HotelBookings() {
                 items={[
                   ...(phone
                     ? [
-                        { group: "View", label: "All villas", checked: villa === "all", onSelect: () => setVilla("all") },
-                        ...(properties ?? []).map((p) => ({ group: "View", label: p.name, checked: villa === p._id, onSelect: () => setVilla(p._id) })),
+                        ...VIEWS.map((option) => ({ group: "View", label: VIEW_NAMES[option], checked: view === option, disabled: !layout.ready, onSelect: () => setView(option) })),
+                        { group: "Villa", label: "All villas", checked: villa === "all", onSelect: () => setVilla("all") },
+                        ...(properties ?? []).map((p) => ({ group: "Villa", label: p.name, checked: villa === p._id, onSelect: () => setVilla(p._id) })),
                       ]
                     : []),
                   { group: "View", label: "Show cancelled", checked: showCancelled, onSelect: () => setShowCancelled((value) => !value) },
+                  { group: "View", label: t("customise"), hidden: !phone, disabled: !layout.ready, onSelect: () => setCustomising(true) },
                   { group: "Add", label: "Block dates", onSelect: () => setBlockTarget({ kind: "new", propertyId: villa !== "all" ? villa : undefined }) },
                   { group: "Channels", label: "Calendar links", hidden: !operations, onSelect: () => setManagingCalendars(true) },
                   { group: "Channels", label: "OTA rates", hidden: !operations, onSelect: () => setManagingRates(true) },

@@ -49,6 +49,16 @@ test("opens a stay on the first click within the drag suppression window", async
   await expect(page.getByRole("dialog", { name: "Anna Schmidt", exact: true })).toBeVisible();
 });
 
+for (const view of ["hotel", "staff"]) {
+  test(`the ${view} calendar runs edge to edge on a phone`, async ({ page }) => {
+    await page.setViewportSize(DESK_VIEWPORTS.phone);
+    await openDesk(page, `?view=${view}`);
+    const bar = (await page.getByTestId("calendar-toolbar").boundingBox())!;
+    expect([bar.x, bar.width]).toEqual([0, DESK_VIEWPORTS.phone.width]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(DESK_VIEWPORTS.phone.width);
+  });
+}
+
 for (const width of [360, 390, 430]) {
   test(`hotel agenda opens stay details in one tap and restores focus at ${width}px`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
@@ -56,7 +66,7 @@ for (const width of [360, 390, 430]) {
       const page = await context.newPage();
       await openDesk(page);
       const toolbar = page.getByTestId("calendar-toolbar");
-      expect((await toolbar.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(112);
+      expect((await toolbar.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(60);
       const row = chip(page, "Anna Schmidt");
       await expect(row).toBeVisible();
       expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -262,7 +272,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect(t.summary()).toMatchObject({ taps: 3, typed: 0, scrolls: 0 });
     });
 
-    test("Today strip: two tiles to a row on phones, one row on wider screens, nothing clipped", async ({ page }) => {
+    test("Today strip: one plain line of numbers, no boxes, nothing clipped", async ({ page }) => {
       await openDesk(page);
       const tiles = page.getByRole("region", { name: "Today" }).locator("button[aria-controls=today-list]");
       await expect(tiles).toHaveCount(4);
@@ -275,10 +285,9 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
         expect(box.right).toBeLessThanOrEqual(viewport.width);
         expect(box.clipped).toBe(false);
       }
-      // Phones: two rows of two. Four across squeezed the tiles and left an empty band under three of them (F-17).
-      const tops = boxes.map((b) => b.top);
-      const perRow = [...new Set(tops)].map((top) => tops.filter((t) => t === top).length);
-      expect(perRow).toEqual(viewport.width < 640 ? [2, 2] : [4]);
+      expect(new Set(boxes.map((b) => b.top)).size).toBe(1);
+      const edges = await tiles.evaluateAll((els) => els.map((el) => getComputedStyle(el).borderTopWidth));
+      expect(edges).toEqual(["0px", "0px", "0px", "0px"]);
     });
 
     test("hotel toolbar shares navigation; villa, search and cancelled tools stay reachable", async ({ page }) => {
@@ -286,7 +295,13 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       const toolbar = page.getByTestId("calendar-toolbar");
       if (size === "phone") {
         await expect(page.locator('[data-slot="event-calendar-agenda-view"]')).toBeVisible();
-        await expect(toolbar.getByRole("combobox", { name: "Calendar view" })).toBeVisible();
+        // One row, and only New booking looks like a button.
+        expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(60);
+        const outlined = await toolbar.getByRole("button").evaluateAll((els) => els.filter((el) => {
+          const { borderTopColor, borderTopWidth } = getComputedStyle(el);
+          return borderTopWidth !== "0px" && !/, 0\)$|\/ 0\)$/.test(borderTopColor);
+        }).map((el) => el.getAttribute("aria-label")));
+        expect(outlined).toEqual([]);
         await toolbar.getByRole("button", { name: "Search bookings", exact: true }).click();
         await expect(page.getByRole("searchbox", { name: "Search bookings" })).toBeFocused();
         await page.keyboard.press("Escape");
@@ -653,8 +668,9 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await openDesk(page);
       await expect(page.locator(`[data-slot=event-calendar-${size === "phone" ? "agenda" : "month"}-view]`)).toBeVisible();
       if (size === "phone") {
-        await page.getByRole("combobox", { name: "Calendar view" }).click();
-        await page.getByRole("option", { name: "Month", exact: true }).click();
+        await page.getByRole("button", { name: "More calendar tools" }).click();
+        await page.getByRole("menuitemcheckbox", { name: "Month", exact: true }).click();
+        await page.locator('[data-slot="event-calendar-month-view"]').waitFor();
         await page.reload();
         await expect(page.locator('[data-slot="event-calendar-month-view"]')).toBeVisible();
       }

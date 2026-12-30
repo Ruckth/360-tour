@@ -14,7 +14,7 @@ export function StaffCalendarFilter({ icon, label, count, groups, extra, disable
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" disabled={disabled}>
+        <Button size="sm" variant="ghost" disabled={disabled}>
           {icon}
           {label}
           {count ? (
