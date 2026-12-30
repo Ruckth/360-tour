@@ -8,10 +8,18 @@ export type LighterCopy = { url: string; storageId?: Id<'_storage'> };
 
 /** How long after its upload a file can still be taken as a copy. An older file belongs to something else. */
 const FRESH_MS = 60 * 60_000;
+const MAX_VILLAS_READ = 100;
+
+/** Whether a room or villa already shows this picture as its own. More villas than are read count as yes. */
+async function shownSomewhere(ctx: MutationCtx, url: string) {
+	if (await ctx.db.query('tourScenes').withIndex('by_imagePath', (q) => q.eq('imagePath', url)).first()) return true;
+	const villas = await ctx.db.query('properties').take(MAX_VILLAS_READ + 1);
+	return villas.length > MAX_VILLAS_READ || villas.some((villa) => villa.images.includes(url));
+}
 
 /**
- * A copy is deleted with its room, so only a 360 picture uploaded just now may become one: a fresh Convex file,
- * or a media-store upload of this villa whose receipt names the address.
+ * A copy is deleted with its room, so only a 360 picture uploaded just now that nothing shows yet may become one:
+ * a fresh Convex file, or a media-store upload of this villa whose receipt names the address.
  */
 export async function requireFreshCopy(ctx: MutationCtx, copy: LighterCopy, propertyId: Id<'properties'>, original: string) {
 	const since = Date.now() - FRESH_MS;
@@ -25,7 +33,7 @@ export async function requireFreshCopy(ctx: MutationCtx, copy: LighterCopy, prop
 		const receipt = id && await ctx.db.get(id);
 		uploaded = !!receipt && receipt.url === copy.url && receipt.kind === 'panorama' && receipt.propertyId === propertyId && receipt.expiresAt > since;
 	}
-	if (!uploaded) refuse('refused', 'Make the copies again: this is not a new upload.');
+	if (!uploaded || await shownSomewhere(ctx, copy.url)) refuse('refused', 'Make the copies again: this is not a new upload.');
 }
 
 /** Removes copy files. The original is never among them. */

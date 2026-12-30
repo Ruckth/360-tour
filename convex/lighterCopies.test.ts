@@ -82,6 +82,19 @@ describe('lighter copies of a 360 picture', () => {
 		expect(await exists(old)).toBe(true);
 	});
 
+	it('never takes, or deletes, a new picture that another room or villa shows as its own', async () => {
+		const { t, admin, propertyId, roomId, original, picture, exists } = await setup();
+		const [room, photo] = [await picture(), await picture()];
+		await t.run(async (ctx) => {
+			await ctx.db.insert('tourScenes', { propertyId, slug: 'pool', name: 'Pool', imagePath: room.url, hotspots: [] });
+			await ctx.db.patch(propertyId, { images: [photo.url] });
+		});
+		for (const of of [original.url, '/an-older-picture.webp']) for (const at2048 of [room, photo]) {
+			await expect(admin.mutation(api.catalog.adminProperties.setLighterCopies, { roomId, of, width: 4096, at2048 })).rejects.toThrow('upload');
+		}
+		expect([await exists(room), await exists(photo)]).toEqual([true, true]);
+	});
+
 	it('throws away copies made from a picture the room no longer shows', async () => {
 		const { admin, roomId, original, picture, exists, room } = await setup();
 		await admin.mutation(api.catalog.properties.updateRoom, { roomId, imagePath: '/pool-villa-pool.webp' });

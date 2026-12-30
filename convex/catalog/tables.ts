@@ -19,7 +19,8 @@ export const catalogTables = {
 
 
 	tourScenes: defineTable(tourScenesFields)
-		.index('by_property', ['propertyId']),
+		.index('by_property', ['propertyId'])
+		.index('by_imagePath', ['imagePath']),
 
 
 	// Owner-entered OTA nightly rates for the guest "book direct vs OTA" comparison.
