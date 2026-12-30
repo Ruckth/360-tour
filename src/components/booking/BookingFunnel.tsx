@@ -5,7 +5,7 @@ import { api } from 'convex/_generated/api';
 import { ClientOnly } from "@tanstack/react-router";
 import { useRouter } from "@/platform/navigation";
 import { useLocale, useTranslations } from "use-intl";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { BookingPriceSummary, PriceLines } from "@/components/booking/BookingPriceSummary";
 import { CouponField } from "@/components/booking/CouponField";
 import {
@@ -20,6 +20,7 @@ import { RememberMeChoice, useRememberMe } from "@/components/booking/RememberMe
 import { WhatsappUpdatesChoice } from "@/components/booking/WhatsappUpdatesChoice";
 import { viewerTimeZone } from "@/shared/format/dates";
 import { VillaSelector } from "@/components/booking/VillaSelector";
+import { BookingOpening, useOpeningPlace, type OpeningPlace } from "@/components/booking/BookingOpening";
 import { BookingActionBar, BookingDatePickerSkeleton, SavedBooking } from "@/components/booking/BookingFunnelChrome";
 import {
   beginGuestRetry,
@@ -97,8 +98,13 @@ type FunnelProps = {
   initialGuests?: string; initialAdults?: string; initialChildren?: string;
   initialProperty?: string; initialCoupon?: string;
 };
+/** Villas read on the server when it made the page, drawn until the live read answers. */
+type OpeningProps = { villas?: BookingProperty[] | null };
 
-export function BookingFunnel(props: FunnelProps) {
+export function BookingFunnel({ villas, ...props }: FunnelProps & OpeningProps) {
+  // A villa tapped before the live page is there, and where its cards were.
+  const [picked, setPicked] = useState("");
+  const place = useRef<OpeningPlace>({ left: 0, focused: false });
   const firstVisit = useRef<ReturnType<typeof startGuestPerformanceClock>>(null);
   const reported = useRef(new Set<BookingMetric>());
   useEffect(() => { firstVisit.current = startGuestPerformanceClock(); }, []);
@@ -155,16 +161,26 @@ export function BookingFunnel(props: FunnelProps) {
     <Button onClick={() => { setRestoring("checking"); setRestoreRun(n => n + 1); }}>{t("checkAgain")}</Button>
   </div> : restoring === "closed" ? <p role="status" className="mx-auto max-w-xl p-6">{t("payClosed")}</p> : null;
   if (!preserveDraft && restoring === "failed") return recoveryNotice;
-  if (!preserveDraft && restoring === "checking") return <p role="status">{t("loadingInventory")}</p>;
+  const opening = villas?.length && rows?.length !== 0
+    ? <BookingOpening villas={villas} selected={picked || (villas.some(villa => villa.slug === initialProperty) ? initialProperty! : "")} onSelect={setPicked} place={place} />
+    : null;
+  if (!preserveDraft && restoring === "checking") return opening ?? <p role="status">{t("loadingInventory")}</p>;
   return <>
     {recoveryNotice}
-    {!rows?.length || !bookingRules ? <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
+    {!rows?.length || !bookingRules ? opening ?? <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <p role={rows?.length === 0 ? "alert" : "status"}>{t(rows?.length === 0 ? "liveBookingUnavailable" : "loadingInventory")}</p>
       <AnalyticsConsentChoice inline className="mt-4 max-w-lg" />
-    </div> : <LiveBookingFunnel key={initialProperty} {...props} rows={rows} bookingRules={bookingRules} record={record} savedHref={savedHref}
+    </div> : <LiveBookingFunnel key={initialProperty} {...props} rows={rows} bookingRules={bookingRules} record={record} savedHref={savedHref} picked={picked} place={place}
       onRecoveryState={state => { setPreserveDraft(true); setRestoring(state); }}
       onSaved={(href, recovered) => { setSavedHref(href); if (recovered) setSavedShown(true); }} />}
   </>;
+}
+
+/** The same party in a villa that may sleep fewer: at least one adult, children first. */
+function fitParty({ adults, children }: { adults: number; children: number }, maxGuests: number) {
+  const total = Math.min(Math.max(1, adults + children), maxGuests);
+  const fitting = Math.min(children, Math.max(0, total - 1));
+  return { children: fitting, adults: Math.max(1, total - fitting) };
 }
 
 function LiveBookingFunnel({
@@ -182,7 +198,11 @@ function LiveBookingFunnel({
   savedHref,
   onSaved,
   onRecoveryState,
+  picked: pickedVilla,
+  place,
 }: FunnelProps & {
+  picked: string;
+  place: RefObject<OpeningPlace>;
   rows: FunctionReturnType<typeof api.catalog.properties.list>;
   bookingRules: PublicBookingRules;
   record: (metric: BookingMetric) => void;
@@ -220,23 +240,26 @@ function LiveBookingFunnel({
       : "");
   const startingNights = nightsBetweenIso(startingCheckIn, checkoutFromLink);
   const startingCheckOut = startingNights >= bookingRules.minNights && startingNights <= MAX_STAY_NIGHTS ? checkoutFromLink : "";
-  const { adults: startingAdults, children: startingChildren } = keptStay ?? initialGuestCounts({
+  const pickedRow = rows.find(row => row.slug === pickedVilla);
+  const party = keptStay ?? initialGuestCounts({
     guests: initialGuests,
     adults: initialAdults,
     children: initialChildren,
-    maxGuests: (rows.find(row => row.slug === initialProperty) ?? rows[0]).maxGuests,
+    maxGuests: (pickedRow ?? rows.find(row => row.slug === initialProperty) ?? rows[0]).maxGuests,
   });
+  const { adults: startingAdults, children: startingChildren } = pickedRow ? fitParty(party, pickedRow.maxGuests) : party;
 
   const actionsRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   useFocusClearOfStickyBar(rootRef, actionsRef);
+  useOpeningPlace(rootRef, place);
   const [datePickerMounted, setDatePickerMounted] = useState(false);
   const handleDatePickerReady = useCallback(() => setDatePickerMounted(true), []);
   const propertyList = useMemo(() => rows.map(row => localizePropertyLike({ ...row, id: row.slug, source: "live" as const }, messages, locale)), [rows, messages, locale]);
   const namedVilla = rows.some(row => row.slug === initialProperty);
-  const [selectedId, setSelectedId] = useState(() => keptStay?.property ?? (namedVilla ? initialProperty : rows[0].slug));
+  const [selectedId, setSelectedId] = useState(() => pickedRow?.slug ?? keptStay?.property ?? (namedVilla ? initialProperty : rows[0].slug));
   // With no villa in the link or from before a refresh, and none tapped yet, a taken first villa gives way to a free one, once.
-  const [maySuggest, setMaySuggest] = useState(!namedVilla && !keptStay);
+  const [maySuggest, setMaySuggest] = useState(!namedVilla && !keptStay && !pickedRow);
   const selectionPending = useRef(false);
   useEffect(() => {
     if (!selectionPending.current) return;
@@ -416,10 +439,9 @@ function LiveBookingFunnel({
     if (item.slug !== selectedId) setPriceRaise(null);
     if (item.slug !== selectedId) selectionPending.current = true;
     setSelectedId(item.slug);
-    const nextTotal = Math.min(Math.max(1, guests), item.maxGuests);
-    const nextChildren = Math.min(children, Math.max(0, nextTotal - 1));
-    setChildren(nextChildren);
-    setAdults(Math.max(1, nextTotal - nextChildren));
+    const next = fitParty({ adults, children }, item.maxGuests);
+    setChildren(next.children);
+    setAdults(next.adults);
     setDateWarning("");
   }
 

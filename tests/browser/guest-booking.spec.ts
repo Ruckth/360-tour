@@ -596,3 +596,23 @@ test("Book in the header keeps the villa of a villa page", async ({ page }) => {
   await page.goto("/tests/browser/guest-booking.html?header=1&path=/services");
   await expect(page.getByRole("banner").getByRole("link", { name: "Book", exact: true }).first()).toHaveAttribute("href", "/booking");
 });
+
+for (const width of [390, 1280]) test(`the villas show before the live list answers, and one tapped then stays chosen at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto("/tests/browser/guest-booking.html?opening&unit=");
+  const garden = page.getByRole("button", { name: /Mossbell Garden Suite/ }).filter({ visible: true });
+  await expect(page.getByRole("button", { name: /Tideglass Pool Residence/ }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByTestId("booking-check-in")).toHaveCount(0);
+  await garden.click();
+  await expect(garden).toHaveAttribute("aria-pressed", "true");
+  const before = await garden.boundingBox();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-villas-live")));
+  // The live page has the date fields; the opening one only their outline.
+  await expect(page.getByTestId("booking-check-in")).toBeVisible();
+  await expect(garden).toHaveAttribute("aria-pressed", "true");
+  await expect(garden).toBeFocused();
+  // Nothing under the guest's finger moved.
+  const after = await garden.boundingBox();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(2);
+});
