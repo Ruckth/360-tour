@@ -124,7 +124,7 @@ function WhoAnswers({ channel, ai, appReplies }: { channel: "line" | "whatsapp" 
   const note = !owner
     ? "Only an owner can change this."
     : channel === "line"
-      ? "Answer LINE guests from Chats: a reply typed in the LINE app doesn't pause the AI and isn't saved here."
+      ? `Answer LINE guests from Chats: a reply typed in the LINE app ${ai ? "doesn't pause the AI and " : ""}isn't saved here.`
       : ai && appReplies === false
         ? "Replies typed in Meta's apps don't pause the AI until META_APP_ID is set."
         : null;
