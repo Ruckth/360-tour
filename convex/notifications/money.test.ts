@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../_generated/api';
 import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
+import { spa } from '../testing/appointments.test-support';
+import { configFrom } from '../shared/notifications/types';
+import { BOOKING_RULE_DEFAULTS } from '../shared/siteSettings';
 import { notifyStay } from './model';
 
 beforeEach(openResort);
 afterEach(closeResort);
 
 type World = Awaited<ReturnType<typeof resort>>;
-const last = (world: World) => world.mails()[world.mails().length - 1];
+const last = (world: Pick<World, 'mails'>) => world.mails()[world.mails().length - 1];
 const pay = async (world: World, bookingId: Parameters<World['read']>[0]) => {
 	const stay = await world.read(bookingId as never) as { revision?: number; total: number; amountPaid: number };
 	await world.admin.mutation(api.bookings.commands.recordPayment.recordPayment, {
@@ -111,5 +114,30 @@ describe('a receipt on payment and refund', () => {
 		await world.until(at(0, '18:00'));
 		expect(world.mails()).toHaveLength(before + 1);
 		expect(last(world).text).toContain('Refunded: ฿10,000\nKept: ฿20,000');
+	});
+});
+
+describe('the guest is not told the same thing twice', () => {
+	it('“Before your trip” is off until the owner switches it on; a saved choice stays', () => {
+		const usual = configFrom(undefined, BOOKING_RULE_DEFAULTS);
+		expect(usual.messages.trip.on).toBe(false);
+		expect(usual.messages.before.on).toBe(true);
+		const saved = { ...usual, messages: { ...usual.messages, trip: { ...usual.messages.trip, on: true } } };
+		expect(configFrom(saved, BOOKING_RULE_DEFAULTS).messages.trip.on).toBe(true);
+	});
+
+	it('the second reminder of the day says how soon it is', async () => {
+		const world = await spa({});
+		await world.desk(1, '17:00');
+		await world.until(at(1, '15:30'), [12, 13, 14, 15]);
+		const reminders = world.mails().filter((mail) => mail.subject !== 'Your appointment on Wed, Nov 4, 2026 is booked').map((mail) => mail.subject);
+		expect(reminders).toEqual(['Today 17:00, in 2 hours']);
+	});
+
+	it('in Thai the clock ends with น.', async () => {
+		const world = await spa({});
+		await world.desk(1, '17:00', { guestLocale: 'th' });
+		await world.gathered();
+		expect(last(world).text).toContain('17:00 น.');
 	});
 });

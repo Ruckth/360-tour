@@ -39,11 +39,16 @@ export function closeResort() {
 }
 
 type SettingsRow = Doc<'notificationSettings'>;
-/** The settings in force before the owner changes any, with these messages changed. */
+/**
+ * The settings in force before the owner changes any, with these messages changed. “Before your trip” is on, as an
+ * owner may switch it on: the timing tests need a message a week ahead.
+ */
 export function config(messages: Partial<Record<MessageId, SentMessageSetting>> = {}, change: Partial<NotificationConfig> = {}): NotificationConfig {
 	const usual = configFrom(undefined, BOOKING_RULE_DEFAULTS);
 	let made = 0;
-	return withTimeIds({ ...usual, ...change, messages: { ...usual.messages, ...messages } }, usual, () => `time-${++made}`, 0);
+	const messagesNow = { ...usual.messages, trip: { ...usual.messages.trip, on: true }, ...messages };
+	// As if it had always been on: what was switched on only counts from then.
+	return withTimeIds({ ...usual, ...change, messages: messagesNow }, { ...usual, messages: { ...usual.messages, trip: { ...usual.messages.trip, on: messagesNow.trip.on } } }, () => `time-${++made}`, 0);
 }
 
 export type Mail = { at: number; to: string; subject: string; text: string; html: string; reply_to?: string; key: string };

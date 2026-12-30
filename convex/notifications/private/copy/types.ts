@@ -36,5 +36,5 @@ export type AppointmentCopy = {
 	one: Record<AppointmentMessage, Lines>;
 	many: Record<AppointmentMessage, Lines>;
 	ride: Record<Exclude<AppointmentMessage, 'thanks'>, Lines>;
-	words: Record<'service' | 'pickup' | 'day' | 'time' | 'resortTime' | 'length' | 'minutes' | 'extras' | 'therapist' | 'price' | 'where' | 'flight' | 'askFlight', string>;
+	words: Record<'service' | 'pickup' | 'day' | 'time' | 'clock' | 'soonHour' | 'soonHours' | 'resortTime' | 'length' | 'minutes' | 'extras' | 'therapist' | 'price' | 'where' | 'flight' | 'askFlight', string>;
 };

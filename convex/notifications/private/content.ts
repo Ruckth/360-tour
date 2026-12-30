@@ -61,7 +61,7 @@ export async function stayContent(
 		cancelled: () => bookingEmailParts('stay_cancelled', locale, facts),
 		after: () => bookingEmailParts('post_stay', locale, facts),
 		pay: () => written(own.pay, [text(own.pay.lead, { amount: money(owes) }), details(true), ...(payLink ? [button(own.pay.button, payLink)] : [])]),
-		trip: () => written(own.trip, [text(own.trip.lead, { date: checkIn }), ...flightLine, ...card]),
+		trip: () => written(own.trip, [text(own.trip.lead, { date: checkIn }), ...flightLine]),
 		before: () => written(copy.preArrival, [text(copy.preArrival.lead), details(false), checkInLine, ...flightLine, ...card]),
 		arrive: () => written(own.arrive, [
 			text(own.arrive.lead), checkInLine,

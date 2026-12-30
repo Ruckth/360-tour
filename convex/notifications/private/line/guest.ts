@@ -107,7 +107,7 @@ export function lineText(message: Job['message'], content: Content): string {
 		if (message === 'arrive') lines.push(...[[own.arrive.address, values.address], [own.arrive.contact, values.contact]].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`));
 		if (values.money) lines.push(values.money, ...((values.amountPaid || message === 'receipt') && values.payLink ? [external(values.payLink)] : []));
 		if (message === 'pay' && values.amountDue) lines.push(fill(own.pay.lead, { amount: values.amountDue, villa: values.villa }), ...(values.payLink ? [external(values.payLink)] : []));
-		if ((message === 'trip' || message === 'before') && values.arrivalCard) lines.push(own.card.text, external(values.arrivalCard));
+		if (message === 'before' && values.arrivalCard) lines.push(own.card.text, external(values.arrivalCard));
 	} else lines.push(...appointmentLines(locale, blocks));
 	const ask = flightAsk(message, content);
 	if (ask) lines.push(ask);

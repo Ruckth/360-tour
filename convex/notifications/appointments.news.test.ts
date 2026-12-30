@@ -14,7 +14,7 @@ const commands = api.services.commands;
 const seenOn = day(0);
 const sample = { guestName: 'Sample Guest', guestPhone: '+66810000001', guestEmail: 'guest@example.com' };
 const other = { guestName: 'Other Guest', guestPhone: '+66810000002', guestEmail: 'other@example.com' };
-const kindOf = (subject: string) => subject.startsWith('Reminder') ? 'reminder' : subject.includes('cancelled') ? 'cancelled' : subject.includes('changed') ? 'moved' : 'booked';
+const kindOf = (subject: string) => /^(Reminder|Today )/.test(subject) ? 'reminder' : subject.includes('cancelled') ? 'cancelled' : subject.includes('changed') ? 'moved' : 'booked';
 
 async function world(...args: Parameters<typeof spa>) {
 	const made = await spa(...args);

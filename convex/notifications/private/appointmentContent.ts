@@ -54,11 +54,18 @@ export async function appointmentContent(
 	const text = (value: string, muted?: boolean): EmailBlock => ({ type: 'text', text: value, ...(muted ? { muted } : {}) });
 	const address = settings.address.trim(), gone = message === 'dropped', past = message === 'thanks';
 	const flights: { number?: string; ask: boolean }[] = [];
+	let soon = '';
 	const details: EmailBlock[] = [];
 	const facts: { service: string; day: string; time: string; line: string }[] = [], several = new Set(list.map((item) => item.guestName.trim())).size > 1;
 	for (const [index, appointment] of list.entries()) {
 		const isRide = rides[index], date = stayDate(resortLocalParts(appointment.start).date, locale);
-		const clock = resortLocalParts(appointment.start).time, time = await away(ctx, appointment, person, now) ? fill(words.resortTime, { time: clock }) : clock;
+		const clock = resortLocalParts(appointment.start).time, away_ = await away(ctx, appointment, person, now);
+		const time = fill(away_ ? words.resortTime : words.clock, { time: clock });
+		// A reminder on the day itself says how soon it is, so it doesn't read like yesterday's.
+		if (index === 0 && message === 'remind' && !away_ && resortLocalParts(appointment.start).date === resortLocalParts(now).date) {
+			const hours = Math.round((appointment.start - now) / 3_600_000);
+			if (hours >= 1) soon = fill(hours === 1 ? words.soonHour : words.soonHours, { time: words.clock === '{time}' ? clock : time, n: String(hours) });
+		}
 		const flight = isRide && !gone && !past ? await flightOf(ctx, appointment) : { ask: false };
 		flights.push(flight);
 		const addOns = (appointment.addOns ?? []).map((addOn) => addOn.name).join(', ');
@@ -84,7 +91,7 @@ export async function appointmentContent(
 	const where: EmailBlock[] = !gone && !past && !rides.every(Boolean) && address ? [{ type: 'rows', rows: [[words.where, address]] }] : [];
 	const ask = flights.some((flight) => flight.ask) ? words.askFlight : '';
 	return {
-		locale, subject: say(lines.subject), title: lines.title, link: null,
+		locale, subject: soon || say(lines.subject), title: soon || lines.title, link: null,
 		blocks: [
 			...(person.name ? [text(fill(guest.hi, { name: person.name }))] : []), text(say(lines.lead)),
 			...(past ? [] : details), ...where, ...(ask ? [text(ask)] : []), text(guest.help, true),

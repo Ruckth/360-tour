@@ -154,7 +154,8 @@ function defaultConfig(today: { preArrivalDaysBefore: number; reviewDaysAfter: n
 		messages: {
 			confirmed: { on: true, plan: withEmail() },
 			pay: { on: false, times: [days(7, '10:00')] },
-			trip: { on: true, times: [days(7, '09:00')] },
+			// Off until the owner wants it: three days ahead the same question goes out, with the arrival card.
+			trip: { on: false, times: [days(7, '09:00')] },
 			before: { on: true, times: [days(today.preArrivalDaysBefore, '09:00')] },
 			arrive: { on: true, times: [days(0, '09:00')], plan: withEmail() },
 			leave: { on: true, times: [days(1, '18:00')] },

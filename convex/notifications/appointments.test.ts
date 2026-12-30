@@ -56,7 +56,7 @@ describe('one appointment', () => {
 		// A desk booking never named the therapist, and no link, note or other wording goes along.
 		for (const part of ['Mali', 'private note', '/trip/', 'Koh Samui']) expect(text).not.toContain(part);
 		await until(at(2, '15:00'), [8, 9, 10, 11, 12, 13, 14]);
-		expect(sent()).toEqual([`0 12:05 ${BOOKED}`, '1 10:00 Reminder: your appointment on Thu, Nov 5, 2026', '2 12:00 Reminder: your appointment on Thu, Nov 5, 2026']);
+		expect(sent()).toEqual([`0 12:05 ${BOOKED}`, '1 10:00 Reminder: your appointment on Thu, Nov 5, 2026', '2 12:00 Today 14:00, in 2 hours']);
 		expect(await messages()).toEqual(['booked sent', 'remind sent', 'remind sent']);
 	});
 
@@ -122,7 +122,7 @@ describe('several on one day are one message', () => {
 		await gathered();
 		await until(at(2, '18:00'), [8, 9, 10, 11, 12, 13, 14, 15]);
 		expect(sent().map((line) => line.slice(0, line.indexOf(' ', 2) + 1) + line.split(': ')[0].split(' ').slice(2).join(' '))).toHaveLength(3);
-		expect(mails().map((mail) => mail.subject)).toEqual(['Your appointments on Thu, Nov 5, 2026 are booked', 'Reminder: your appointments on Thu, Nov 5, 2026', 'Reminder: your appointments on Thu, Nov 5, 2026']);
+		expect(mails().map((mail) => mail.subject)).toEqual(['Your appointments on Thu, Nov 5, 2026 are booked', 'Reminder: your appointments on Thu, Nov 5, 2026', 'Today 10:00, in 2 hours']);
 		for (const mail of mails()) for (const time of ['10:00', '13:00', '15:00']) expect(mail.text).toContain(`Time: ${time}`);
 		expect((await messages()).sort()).toEqual([
 			'booked sent', 'booked skipped together', 'booked skipped together',
@@ -149,9 +149,9 @@ describe('several on one day are one message', () => {
 		expect(mails().slice(1).map((mail) => [mail.subject, mail.text.match(/Time: \d\d:\d\d/g)])).toEqual([
 			['Your appointment has changed', ['Time: 13:00']],
 			['Reminder: your appointment on Thu, Nov 5, 2026', ['Time: 15:00']],
-			['Reminder: your appointment on Thu, Nov 5, 2026', ['Time: 15:00']],
+			['Today 15:00, in 2 hours', ['Time: 15:00']],
 			['Reminder: your appointment on Sat, Nov 7, 2026', ['Time: 13:00']],
-			['Reminder: your appointment on Sat, Nov 7, 2026', ['Time: 13:00']],
+			['Today 13:00, in 2 hours', ['Time: 13:00']],
 		]);
 	});
 
@@ -255,14 +255,15 @@ describe('the engine’s rules, for appointments', () => {
 		expect(mails().filter((mail) => mail.subject.startsWith('Reminder'))).toHaveLength(1);
 	});
 
-	const reminders = <Mail extends { subject: string }>(list: Mail[]) => list.filter((mail) => mail.subject.startsWith('Reminder'));
+	/** The day before, and on the day itself. */
+	const reminders = <Mail extends { subject: string }>(list: Mail[]) => list.filter((mail) => /^(Reminder|Today )/.test(mail.subject));
 
 	it('“1 hour before” goes once, through the real tick', async () => {
 		const { desk, until, sent, mails } = await spa({ config: config({ remind: { on: true, times: [{ n: 1, unit: 'hour' }] } }) });
 		await desk(2, '14:00');
 		await until(at(2, '18:00'), [9, 10, 11, 12, 13, 14, 15]);
 		expect(reminders(mails())).toHaveLength(1);
-		expect(sent().filter((line) => line.includes('Reminder'))[0]).toMatch(/^2 13:0/);
+		expect(sent().filter((line) => line.includes('Today '))[0]).toMatch(/^2 13:0\d Today 14:00, in 1 hour$/);
 	});
 
 	it.each([
@@ -450,7 +451,7 @@ describe('the guest’s clock, stay and language', () => {
 		const texts = mails().filter((mail) => mail.text.includes('Thai massage'));
 		expect(texts.map((mail) => mail.text.includes('Time: 14:00 (Koh Samui time)'))).toEqual([true, false, false]);
 		// During the stay the reminder goes by the resort's clock.
-		expect(sent().filter((line) => line.includes('Reminder'))).toEqual(['6 10:00 Reminder: your appointment on Tue, Nov 10, 2026', '7 12:00 Reminder: your appointment on Tue, Nov 10, 2026']);
+		expect(sent().filter((line) => /Reminder|Today /.test(line))).toEqual(['6 10:00 Reminder: your appointment on Tue, Nov 10, 2026', '7 12:00 Today 14:00, in 2 hours']);
 		// The villa, its dates and its total are the stay confirmation's to say.
 		for (const mail of texts) for (const part of ['Villa Sample', 'Check-in', '฿30,000']) expect(mail.text.split('Sample Resort')[0]).not.toContain(part);
 	});

@@ -71,7 +71,7 @@ type Visit = { id: Id<'appointments'>; revision: number; service: string; price:
 const SERVICES = [['Herbal massage', 111_100], ['Stone massage', 444_400], ['Foot massage', 222_200], ['Aroma massage', 333_300]] as const;
 const DEPOSIT = 'Stone massage';
 const money = (satang: number) => `฿${(satang / 100).toLocaleString('en-US')}`;
-const kindOf = (subject: string): Kind => subject.startsWith('Reminder') ? 'remind' : subject.includes('cancelled') ? 'dropped' : subject.includes('changed') ? 'moved' : 'booked';
+const kindOf = (subject: string): Kind => /^(Reminder|Today )/.test(subject) ? 'remind' : subject.includes('cancelled') ? 'dropped' : subject.includes('changed') ? 'moved' : 'booked';
 const KINDS = { appointment_booked_v1: 'booked', appointment_moved_v1: 'moved', appointment_dropped_v1: 'dropped', appointment_remind_v1: 'remind' } as Record<string, Kind | undefined>;
 const listed = (text: string) => [...text.matchAll(/Service: (.+)\n(?:.+\n)*?Day: (.+)\nTime: (\d\d:\d\d)/g)].map(([, service, day, time]) => ({ service, at: Date.parse(`${day} ${time} GMT+0700`) }));
 /** The table: what there is to say, given what they last heard. */

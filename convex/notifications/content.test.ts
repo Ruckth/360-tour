@@ -106,8 +106,9 @@ describe('for this guest', () => {
 		['from abroad', { guestLocale: 'de' }, true], ['who never chose a language', {}, true], ['whose language is Thai', { guestLocale: 'th' }, false],
 	])('someone %s and the arrival card', async (_name, fields, expected) => {
 		const world = await resort({}), stay = await world.book({ status: 'confirmed', ...THREE, ...fields });
-		for (const message of ['trip', 'before'] as const) expect((await email(world, stay, message)).text.includes(CARD), message).toBe(expected);
-		for (const message of ['confirmed', 'arrive', 'leave', 'after'] as const) expect((await email(world, stay, message)).text, message).not.toContain(CARD);
+		expect((await email(world, stay, 'before')).text.includes(CARD)).toBe(expected);
+		// Only in the message three days ahead: a week ahead it is too early to fill in.
+		for (const message of ['confirmed', 'trip', 'arrive', 'leave', 'after'] as const) expect((await email(world, stay, message)).text, message).not.toContain(CARD);
 	});
 
 	it('a free pick-up is offered from three nights; without a ride nobody is promised a driver', async () => {

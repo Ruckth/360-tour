@@ -50,7 +50,7 @@ describe('a massage', () => {
 		await admin.mutation(commands.rescheduleAppointment.rescheduleAppointment, { appointmentId: id, expectedRevision: await appointmentRevision(id), start: at(3, '16:00'), staffId, tellGuest: false });
 		await settle();
 		await until(at(4, '12:00'), [8, 10, 12, 14]);
-		expect(mails().slice(1).map((mail) => mail.subject)).toEqual(Array(2).fill('Reminder: your appointment on Fri, Nov 6, 2026'));
+		expect(mails().slice(1).map((mail) => mail.subject)).toEqual(['Reminder: your appointment on Fri, Nov 6, 2026', 'Today 16:00, in 2 hours']);
 		expect(await messages()).not.toContain('moved sent');
 	});
 
