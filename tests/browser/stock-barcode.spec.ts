@@ -304,6 +304,8 @@ test("Receive without an order: a scan adds a blank line once, and goes to it", 
   await scan(page, "8850000000055");
   await expect(quantity).toHaveCount(1);
   await expect(quantity).toHaveValue("");
+  // A scan leaves the box until its item is found, so nothing typed meanwhile lands on another one.
+  await expect(quantity).toBeFocused();
   await page.keyboard.type("6");
   await scan(page, "8850000000055");
   await expect(quantity).toHaveValue("6");
