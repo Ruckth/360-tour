@@ -14,13 +14,16 @@ const NOTE_EVERY_MS = 10_000;
 export type Person = { userId: string; sessionId: string };
 type Kept = Person & { orderId: string; till: string | null; tab: string | null; at: number };
 
-// This tab's key loads after the page: the products and the order show first.
-let tabKeys: typeof import("./pay-desk-tab") | null = null;
-/** This tab's key, or null until it is held. */
-export const heldTabKey = () => tabKeys?.currentTab() ?? null;
+// This tab's key, and the panel that asks about a kept bill, load after the page: the products and the order show first.
+type Late = { tab: typeof import("./pay-desk-tab"); ComeBack: typeof import("./ComeBackToBill").default };
+let late: Late | null = null;
+const heldTabKey = () => late?.tab.currentTab() ?? null;
+/** What shows while the server is asked about the bill from keptBill, which is only given once this is here. */
+export const comeBack = () => ({ ComeBack: late!.ComeBack, tabKey: heldTabKey()! });
 async function claimTab() {
-  tabKeys = await import("./pay-desk-tab");
-  await tabKeys.claimTabKey();
+  const [tab, panel] = await Promise.all([import("./pay-desk-tab"), import("./ComeBackToBill")]);
+  late = { tab, ComeBack: panel.default };
+  await tab.claimTabKey();
 }
 const unclaimed = () => { /* Its code did not load (no network): Checkout starts clean, as before. */ };
 

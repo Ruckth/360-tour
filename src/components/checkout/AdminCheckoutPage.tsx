@@ -8,8 +8,7 @@ import type { OrderId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { ComeBackToBill } from "@/components/checkout/ComeBackToBill";
-import { forgetBill, keepBill, keptBill, subscribeKept } from "@/components/checkout/kept-bill";
+import { comeBack, forgetBill, keepBill, keptBill, subscribeKept } from "@/components/checkout/kept-bill";
 import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { errorText } from "@/shared/format/errors";
@@ -96,7 +95,10 @@ function CheckoutPage() {
   const shownOrder = (target && !linkFailed) || (kept && !stays) ? undefined : orderId;
   const display = useShowOrderOnDisplay(shownOrder);
 
-  if (kept && !stays) return <ComeBackToBill key={kept} orderId={kept} />;
+  if (kept && !stays) {
+    const { ComeBack, tabKey } = comeBack();
+    return <ComeBack key={kept} orderId={kept} tabKey={tabKey} onNew={forgetBill} />;
+  }
   return (
     <>
       <BackToCustomer orderId={orderId} />
