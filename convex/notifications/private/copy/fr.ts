@@ -14,6 +14,7 @@ export const fr: StayCopy = {
 		ride: 'Votre trajet depuis l’aéroport est réservé. Quel est votre numéro de vol, et à quelle heure atterrissez-vous ? Répondez à cet e-mail pour que votre chauffeur le sache.',
 		pickup: 'Votre séjour comprend un accueil gratuit à l’aéroport avec transfert. Le souhaitez-vous ? Répondez avec votre numéro de vol et votre heure d’atterrissage, et nous l’organiserons.',
 	},
+	chat: { afterStay: 'Comment s’est passé votre séjour ? Dites-le-nous ici dans cette conversation, même si quelque chose n’allait pas.', afterVisit: 'Comment vous sentez-vous aujourd’hui ? Dites-le-nous ici dans cette conversation, même si quelque chose n’allait pas.', help: 'Une question ? Envoyez-la ici dans cette conversation.' },
 	chatFlight: {
 		ride: 'Votre trajet depuis l’aéroport est réservé. Quel est votre numéro de vol, et à quelle heure atterrissez-vous ? Envoyez-le ici, dans cette discussion, pour que votre chauffeur le sache.',
 		pickup: 'Votre séjour comprend un accueil gratuit à l’aéroport avec transfert. Le souhaitez-vous ? Envoyez ici, dans cette discussion, votre numéro de vol et votre heure d’atterrissage, et nous l’organiserons.',

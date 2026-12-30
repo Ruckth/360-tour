@@ -104,6 +104,7 @@ export function lineText(message: Job['message'], content: Content): string {
 		lines.push(`${values.villa} · ${values.checkIn} – ${values.checkOut}`);
 		if (message === 'before' || message === 'arrive') lines.push(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
 		if (message === 'leave') lines.push(fill(own.leave.lead, { time: values.checkOutTime, date: values.checkOut }));
+		if (message === 'leave' && values.lateCheckOutTime) lines.push(fill(own.leave.late, { time: values.lateCheckOutTime }));
 		if (message === 'arrive') lines.push(...[[own.arrive.address, values.address], [own.arrive.contact, values.contact]].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`));
 		if (values.money) lines.push(values.money, ...((values.amountPaid || message === 'receipt') && values.payLink ? [external(values.payLink)] : []));
 		if (message === 'pay' && values.amountDue) lines.push(fill(own.pay.lead, { amount: values.amountDue, villa: values.villa }), ...(values.payLink ? [external(values.payLink)] : []));
@@ -111,6 +112,9 @@ export function lineText(message: Job['message'], content: Content): string {
 	} else lines.push(...appointmentLines(locale, blocks));
 	const ask = flightAsk(message, content);
 	if (ask) lines.push(ask);
+	if (message === 'after') lines.push(own.chat.afterStay);
+	if (message === 'thanks') lines.push(own.chat.afterVisit);
+	if (message === 'cancelled' || message === 'dropped') lines.push(own.chat.help);
 	if (link) lines.push(external(link));
 	return lines.join('\n').slice(0, LINE_TEXT_MAX);
 }
