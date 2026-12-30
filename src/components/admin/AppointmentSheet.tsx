@@ -26,7 +26,7 @@ import {
   serviceMinutes,
   turnaroundMinutes,
 } from "convex/shared/appointmentWindow";
-import { CalendarClock, ChevronRight, Pencil, Repeat, X } from "lucide-react";
+import { CalendarClock, ChevronRight, Pencil, Repeat, UserPlus, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { useState, type ReactNode } from "react";
 import { AppointmentCorrectionDialog } from "@/components/admin/AppointmentCorrectionDialog";
@@ -38,6 +38,9 @@ import { CancelAppointmentDialog } from "@/components/admin/CancelAppointmentDia
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { SubjectMessages } from "@/components/admin/notifications/SubjectMessages";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
+import type { AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import { hasDurations } from "@/lib/service-options";
+import { resortTime24, resortTodayIso } from "convex/shared/time";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TurnaroundDialog } from "@/components/admin/TurnaroundDialog";
@@ -106,6 +109,7 @@ export function AppointmentSheet({
   staffById,
   serviceById,
   onBookAgain,
+  onAddPerson,
   onClose,
 }: {
   appointment: Appointment | null;
@@ -114,6 +118,8 @@ export function AppointmentSheet({
   staffById: ReadonlyMap<string, Staff>;
   serviceById: ReadonlyMap<string, Service>;
   onBookAgain: (appointment: Appointment) => void;
+  /** "Add another person, same time". Opens New appointment filled in; it books nothing by itself. */
+  onAddPerson?: (draft: AppointmentDraft) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("Commerce.calendar");
@@ -136,6 +142,7 @@ export function AppointmentSheet({
   const startEditing = () => void confirmDiscard().then((discard) => { if (discard) setEditing(true); });
   // Rebooking closes this sheet without asking again, so unsaved answers are asked about here.
   const bookAgain = (appointment: Appointment) => void confirmDiscard().then((discard) => { if (discard) onBookAgain(appointment); });
+  const addPerson = (draft: AppointmentDraft) => void confirmDiscard().then((discard) => { if (discard) onAddPerson?.(draft); });
   const [stayOpen, setStayOpen] = useState(false);
   const stay = useQuery(api.bookings.admin.getForAdmin, useForReach(appointment?.bookingId && access.capabilities.bookings ? { bookingId: appointment.bookingId } : "skip"));
   const now = useNow();
@@ -320,6 +327,16 @@ export function AppointmentSheet({
                       ) : null}
                     </span>
                   </Detail>
+                  {onAddPerson && appointment.status === "booked" && appointment.start > now && !appointment.contactHidden && service ? (
+                    <AddAnotherPerson appointment={appointment} service={service} onAdd={() => addPerson({
+                      date: resortTodayIso(appointment.start), start: appointment.start,
+                      another: {
+                        serviceId: appointment.serviceId, ...(hasDurations(service) ? { durationMin: serviceMinutes(appointment) } : {}),
+                        guestPhone: appointment.guestPhone, guestEmail: appointment.guestEmail, guestLocale: appointment.guestLocale,
+                      },
+                      ...(appointment.bookingId && stay ? { stay: { bookingId: appointment.bookingId, guestName: stay.guestName, guestPhone: appointment.guestPhone, guestEmail: appointment.guestEmail, guestLocale: appointment.guestLocale, villaName: stay.propertyName } } : {}),
+                    })} />
+                  ) : null}
                   {addOns.length ? <Detail label="Total">{formatMoney(appointmentTotalPrice(appointment), appointment.currency)}</Detail> : null}
                   {suppliesUsed?.length ? (
                     <Detail label="Supplies used"><SuppliesUsedList lines={suppliesUsed} /></Detail>
@@ -446,5 +463,22 @@ function CorrectChoiceDialog({
         </div>
       </DialogContent>
     </Modal>
+  );
+}
+
+/** Shown while the booking is still to come; greyed with its reason when no other therapist is free at that time. */
+function AddAnotherPerson({ appointment, service, onAdd }: { appointment: Appointment; service: Doc<"services">; onAdd: () => void }) {
+  const slots = useQuery(api.services.admin.findOpenSlots, {
+    serviceId: appointment.serviceId, date: resortTodayIso(appointment.start),
+    ...(hasDurations(service) ? { durationMin: serviceMinutes(appointment) } : {}),
+  });
+  const free = slots?.some((slot) => slot.start === appointment.start);
+  return (
+    <div className="grid justify-items-start gap-1 py-2">
+      <Button variant="outline" className="h-11" disabled={!free} onClick={onAdd}>
+        <UserPlus aria-hidden className="size-4" />Add another person · {resortTime24(appointment.start)}
+      </Button>
+      {free === false ? <p className="text-xs text-muted-foreground">Nobody else is free at that time.</p> : null}
+    </div>
   );
 }

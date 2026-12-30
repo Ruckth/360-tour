@@ -829,6 +829,10 @@ function StaffCalendar() {
         services={activeServices}
         staffById={staffById}
         serviceById={serviceById}
+        onAddPerson={(next) => {
+          closeAppointment();
+          setDraft(next);
+        }}
         onBookAgain={(appointment) => {
           if (activeServices.length === 0) return;
           closeAppointment();
@@ -888,7 +892,7 @@ function StaffCalendar() {
       ) : null}
       {data && draft ? (
         <NewAppointmentDialog
-          key={`${draft.date}-${draft.staffId ?? ""}-${draft.start ?? ""}-${draft.rebook?._id ?? ""}`}
+          key={`${draft.date}-${draft.staffId ?? ""}-${draft.start ?? ""}-${draft.rebook?._id ?? ""}-${draft.another ? "another" : ""}`}
           draft={draft}
           services={activeServices}
           staff={data.staff}

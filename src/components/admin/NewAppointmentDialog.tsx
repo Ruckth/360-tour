@@ -54,6 +54,8 @@ export type AppointmentDraft = {
   staffId?: Id<"staff">;
   start?: number;
   rebook?: Doc<"appointments">;
+  /** "Add another person, same time": everything of the first booking but the name. Nothing is booked until Book. */
+  another?: { serviceId: Id<"services">; durationMin?: number; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage };
   stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage; villaName: string };
 };
 
@@ -89,6 +91,9 @@ function rememberService(serviceId: string, durationMin: number) {
   }
 }
 
+/** What was just booked, for the offer to add the next person. */
+export type BookedPerson = { guestName: string; serviceId: Id<"services">; durationMin?: number; someoneElseFree: boolean };
+
 /**
  * Service → date → time; the least-busy qualified staff member is pre-assigned and can be changed.
  * Booking again creates a new appointment linked to the original, which stays as it was.
@@ -104,17 +109,17 @@ export function NewAppointmentDialog({
   services: Service[];
   staff: Staff[];
   onClose: () => void;
-  onCreated: (id: Id<"appointments">, start: number) => void;
+  onCreated: (id: Id<"appointments">, start: number, booked: BookedPerson) => void;
 }) {
   const t = useTranslations("Commerce.calendar");
   const createAppointment = useMutation(api.services.commands.createAppointment.createAppointment);
-  const { rebook, stay } = draft;
+  const { rebook, stay, another } = draft;
   const linked = useQuery(api.bookings.admin.stayAppointments, stay ? { bookingId: stay.bookingId } : "skip");
   const allServices = useQuery(api.services.admin.listServices, { includeArchived: true });
   const allStaff = useQuery(api.services.admin.listStaff, { includeArchived: true });
   const services = allServices ?? initialServices;
   const staff = allStaff ?? initialStaff;
-  const [wanted] = useState(() => rebook?.serviceId ?? readLastService());
+  const [wanted] = useState(() => another?.serviceId ?? rebook?.serviceId ?? readLastService());
   const [pickedServiceId, setServiceId] = useState<Id<"services"> | undefined>();
   // The picked service, else the rebooked or last used one (once services load), as long as the
   // staff member picked on the calendar performs it.
@@ -125,7 +130,7 @@ export function NewAppointmentDialog({
   const [pickedDuration, setDuration] = useState<number | undefined>();
   // The picked length, else the rebooked one, else the last booked for this service, else the default.
   const option = service
-    ? serviceOption(service, pickedDuration ?? (rebook?.serviceId === service._id ? serviceMinutes(rebook) : undefined) ?? lastDurations[service._id])
+    ? serviceOption(service, pickedDuration ?? (another?.serviceId === service._id ? another.durationMin : undefined) ?? (rebook?.serviceId === service._id ? serviceMinutes(rebook) : undefined) ?? lastDurations[service._id])
     : undefined;
   const multiple = service ? hasDurations(service) : false;
   // Only a service with several lengths names one, so a single-length service books as before.
@@ -173,8 +178,12 @@ export function NewAppointmentDialog({
   // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
   const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const [contact, setContact] = useState({ phone: rebook?.guestPhone ?? "", email: rebook?.guestEmail ?? "" });
-  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, rebook?.guestLocale ?? stay?.guestLocale);
+  const [opening] = useState(() => ({ phone: rebook?.guestPhone ?? another?.guestPhone ?? "", email: rebook?.guestEmail ?? another?.guestEmail ?? "" }));
+  const [contact, setContact] = useState(opening);
+  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, another?.guestLocale ?? rebook?.guestLocale ?? stay?.guestLocale);
+  // Book spa: whose massage it is. The phone, messages and money stay with whoever booked the villa.
+  const [who, setWho] = useState(another ? "" : stay?.guestName ?? "");
+  const party = [...new Set([stay?.guestName, ...(linked?.appointments ?? []).map((appointment) => appointment.guestName)].filter(Boolean))] as string[];
   const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
   /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
   const [linkedByName, setLinkedByName] = useState(false);
@@ -240,7 +249,7 @@ export function NewAppointmentDialog({
   const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : {};
   // Only what was typed is worth a question on the way out; a tap on a chip is one tap to redo.
   const [booked, setBooked] = useState(false);
-  const typed = !booked && (guestName.trim() !== (rebook?.guestName ?? "").trim() || contact.phone !== (rebook?.guestPhone ?? "") || contact.email !== (rebook?.guestEmail ?? "")
+  const typed = !booked && (guestName.trim() !== (rebook?.guestName ?? "").trim() || contact.phone !== opening.phone || contact.email !== opening.email || who !== (another ? "" : stay?.guestName ?? "")
     || Boolean(historicalReason.trim()) || Object.values(intakeAnswers).some((answer) => answer !== "" && answer !== false));
   const { confirmDiscard } = useUnsavedGuard(typed);
   const close = async () => { if (!submitting.current && await confirmDiscard()) onClose(); };
@@ -283,7 +292,7 @@ export function NewAppointmentDialog({
         // Book exactly who the preview showed.
         staffId: assignedId,
         ...(stay
-          ? { guestName: stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
+          ? { guestName: who.trim() || stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
           : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) }),
         ...(rebook ? { rebookedFromId: rebook._id } : {}),
         guestLocale: language,
@@ -291,7 +300,10 @@ export function NewAppointmentDialog({
       rememberService(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
       // Booked: nothing is lost by leaving, so where the page goes next is not asked about.
       flushSync(() => setBooked(true));
-      onCreated(result.appointmentId, selectedSlot.start);
+      onCreated(result.appointmentId, selectedSlot.start, {
+        guestName: stay ? who.trim() || stay.guestName : text("guestName"), serviceId, ...durationArg,
+        someoneElseFree: selectedSlot.staffIds.some((id) => id !== assignedId),
+      });
     } catch (err) {
       if (!typedTime) chooseStart(selectedSlot.start);
       setError(errorText(err, "Could not create the appointment."));
@@ -359,14 +371,14 @@ export function NewAppointmentDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {stay ? "Book spa" : rebook
+            {another ? "Add another person" : stay ? "Book spa" : rebook
               ? rebook.guestName
                 ? `Book ${rebook.guestName} again`
                 : "Book again"
               : "New appointment"}
           </DialogTitle>
           <DialogDescription>
-            {stay ? `For ${stay.guestName} · ${stay.villaName}` : rebook
+            {stay ? `On ${stay.guestName}’s stay · ${stay.villaName}` : rebook
               ? `Linked to ${rebook.confirmationCode} · open times only`
               : historicalDate ? "Past work · pick who did it" : "Only open times are shown."}
           </DialogDescription>
@@ -379,7 +391,7 @@ export function NewAppointmentDialog({
                   <h3 className="font-medium">Linked spa appointments</h3>
                   {!linked ? <p role="status">Loading appointments…</p> : linked.appointments.length ? (
                     <ul>{linked.appointments.map((appointment) => (
-                      <li key={appointment._id}>{appointment.serviceName} · {staffDateTime(appointment.start)} · {appointment.status.replaceAll("_", " ")}</li>
+                      <li key={appointment._id}>{[appointment.guestName, appointment.serviceName, staffDateTime(appointment.start), appointment.therapist, appointment.status.replaceAll("_", " ")].filter(Boolean).join(" · ")}</li>
                     ))}</ul>
                   ) : <p>No linked appointments.</p>}
                   {linked?.complete === false ? <p>Some linked appointments could not be shown.</p> : null}
@@ -547,23 +559,34 @@ export function NewAppointmentDialog({
               {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
               {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="na-reason">Reason for the historical overlap</Label><Input id="na-reason" required maxLength={500} value={historicalReason} onChange={event => setHistoricalReason(event.target.value)} /></div> : null}
               </div>
-              {stay ? null : (
+              {stay ? (
+                <div className="grid min-w-0 gap-2 lg:col-span-2">
+                  <Label htmlFor="na-who">Who is it for?</Label>
+                  <Input id="na-who" autoComplete="off" autoFocus={Boolean(another)} required={Boolean(another)} value={who} onChange={(event) => setWho(event.target.value)} />
+                  {party.length > 1 || (another && party.length) ? (
+                    <div role="group" aria-label="Already on this stay" className="flex flex-wrap gap-2">
+                      {party.map((name) => <Button key={name} type="button" variant={who === name ? "default" : "outline"} className="h-11 max-w-full whitespace-normal [overflow-wrap:anywhere]" aria-pressed={who === name} onClick={() => setWho(name)}>{name}</Button>)}
+                    </div>
+                  ) : null}
+                  <p className="text-xs text-muted-foreground">Messages and the bill stay with {stay.guestName}.</p>
+                </div>
+              ) : (
                 <div className="grid min-w-0 gap-4 lg:col-span-2">
                   <StayAttachPicker date={date} value={attachedStay} onChange={pickStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
-                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" defaultValue={rebook?.guestName} onChange={(event) => changeName(event.target.value)} />
+                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" autoFocus={Boolean(another)} defaultValue={rebook?.guestName} onChange={(event) => changeName(event.target.value)} />
                     {unlinked ? <p role="status" className="text-xs text-muted-foreground">{t("stayUnlinked")}</p> : null}
                     {attachedStay ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
                       <Label htmlFor="na-phone">Phone (optional)</Label>
-                      <Input id="na-phone" name="guestPhone" type="tel" defaultValue={rebook?.guestPhone} onChange={(event) => { const phone = event.target.value; setContact((current) => ({ ...current, phone })); }} />
+                      <Input id="na-phone" name="guestPhone" type="tel" defaultValue={opening.phone} onChange={(event) => { const phone = event.target.value; setContact((current) => ({ ...current, phone })); }} />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="na-email">Email (optional)</Label>
-                      <Input id="na-email" name="guestEmail" type="email" defaultValue={rebook?.guestEmail} onChange={(event) => { const email = event.target.value; setContact((current) => ({ ...current, email })); }} />
+                      <Input id="na-email" name="guestEmail" type="email" defaultValue={opening.email} onChange={(event) => { const email = event.target.value; setContact((current) => ({ ...current, email })); }} />
                     </div>
                   </div>
                 </div>

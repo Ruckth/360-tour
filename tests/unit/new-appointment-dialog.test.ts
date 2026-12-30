@@ -46,7 +46,7 @@ it.each([
   // The trusted mutation derives status; the form cannot inject a fictitious paid/completed flag.
   expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('status');
   expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('paymentStatus');
-  expect(onCreated).toHaveBeenCalledWith('created1' as Id<'appointments'>, start);
+  expect(onCreated).toHaveBeenCalledWith('created1' as Id<'appointments'>, start, expect.anything());
 });
 
 

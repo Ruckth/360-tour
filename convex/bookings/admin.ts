@@ -641,7 +641,7 @@ export const stayAppointments = adminQuery({
 			const order = await activeOrderFor(ctx, { appointmentId: appointment._id });
 			const serviceName = appointment.serviceNameSnapshot ?? (await ctx.db.get(appointment.serviceId))?.name ?? 'Spa';
 			return {
-				_id: appointment._id, serviceName, start: appointment.start, price: appointment.price,
+				_id: appointment._id, guestName: appointment.guestName, serviceName, start: appointment.start, price: appointment.price,
 				currency: appointment.currency, status: appointment.status, paymentStatus: appointment.paymentStatus,
 				therapist: appointment.staffNameSnapshot ?? (await ctx.db.get(appointment.staffId))?.name ?? '', revision: appointmentRevision(appointment),
 				/** Why it stays when the stay is cancelled; null: it can go with it. */

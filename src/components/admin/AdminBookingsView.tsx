@@ -33,7 +33,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { addDaysIso, nightsBetweenIso } from '@/lib/booking/dates';
-import { resortTodayIso } from 'convex/shared/time';
+import { resortTime24, resortTodayIso } from 'convex/shared/time';
 import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/shared/format/dates";
@@ -594,10 +594,15 @@ function HotelBookings() {
           services={[]}
           staff={[]}
           onClose={() => setSpaDraft(null)}
-          onCreated={(_id, start) => {
-            const name = spaDraft.stay?.guestName ?? "Guest";
+          onCreated={(_id, start, { guestName, someoneElseFree, serviceId, durationMin }) => {
+            const { stay } = spaDraft;
             setSpaDraft(null);
-            toast.show(`${name}: spa booked for ${staffDateTime(start)}, added to the balance due.`);
+            // Offered while another therapist is free then. It opens the form again; nothing is booked by itself.
+            const next = stay && someoneElseFree ? {
+              label: `Add another person · ${resortTime24(start)}`,
+              run: () => setSpaDraft({ date: resortTodayIso(start), start, stay, another: { serviceId, durationMin, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, guestLocale: stay.guestLocale } }),
+            } : undefined;
+            toast.show(`${guestName || "Guest"}: spa booked for ${staffDateTime(start)}, added to the balance due.`, next);
           }}
         />
       ) : null}

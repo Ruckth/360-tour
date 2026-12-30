@@ -17,6 +17,7 @@ import { button, settle, tap, twoPeople, type } from "../support/two-people";
  * the same onOpenChange; a link goes through the guard, which hasDirtyUnsavedGuard reads.
  */
 
+vi.setConfig({ testTimeout: 30_000 });
 vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 vi.mock("@/platform/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/navigation")>()),

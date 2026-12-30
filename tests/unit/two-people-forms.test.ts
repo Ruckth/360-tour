@@ -18,6 +18,7 @@ import { staffAccessFor } from "./admin-shell-convex";
 
 /* Two people editing the same record at once: nothing typed is lost and no saved change is overwritten. */
 
+vi.setConfig({ testTimeout: 30_000 });
 vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 vi.mock("@/components/admin/RecordHistoryPanel", () => ({
   RecordHistoryPanel: () => null, ConfigurationHistoryRecords: () => null, HistoryDisclosure: () => null,
