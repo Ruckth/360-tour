@@ -99,7 +99,7 @@ export function flightAsk(message: Job['message'], { locale, values }: Content):
  * or names, and nothing anyone wrote in a note or a health answer.
  */
 export function lineText(message: Job['message'], content: Content): string {
-	const { locale, subject, blocks, values, link } = content, own = STAY_COPY[locale], lines = [subject];
+	const { locale, subject, blocks, values, link } = content, own = STAY_COPY[locale], lines = [subject, ...(values.changed ? [values.changed] : [])];
 	if (values.checkIn) {
 		lines.push(`${values.villa} · ${values.checkIn} – ${values.checkOut}`);
 		const booked = message === 'confirmed' || message === 'changed';

@@ -99,6 +99,8 @@ export type StayFacts = {
 	/** Part of the price is paid: what we hold, what is left, and the page to pay it on. */
 	part?: { received: number; left: number; payLink: string | null };
 	unavailableRefund?: number;
+	/** The engine's first lines of a change: what is different from what the guest last heard. */
+	changed?: EmailBlock[];
 	/** The engine's lines under the dates: when the door opens and closes, and where it is. */
 	underDates?: EmailBlock[];
 	/** The engine's rows of what is paid, left, refunded or kept, already in words; they take the place of a part payment's two. */
@@ -149,7 +151,7 @@ export function bookingEmailParts(kind: BookingEmailKind, locale: MessageLanguag
 			const pay: EmailBlock[] = range?.payLink ? [{ type: 'button', label: range.condition ? copy.updated.reviewFinal : copy.updated.review, href: range.payLink }] : [];
 			return {
 				subject: copy.updated.subject, title: copy.updated.title,
-				blocks: [hi, text(copy.updated.lead), details, ...stay.underDates ?? [], ...(lines.length ? [{ type: 'rows' as const, rows: lines }] : []), ...pay, ...rest, ...trip, help],
+				blocks: [hi, ...stay.changed ?? [], text(copy.updated.lead), details, ...stay.underDates ?? [], ...(lines.length ? [{ type: 'rows' as const, rows: lines }] : []), ...pay, ...rest, ...trip, help],
 			};
 		},
 		pre_arrival: () => ({ subject: copy.preArrival.subject, title: copy.preArrival.title, blocks: [hi, text(copy.preArrival.lead), details, ...trip, help] }),

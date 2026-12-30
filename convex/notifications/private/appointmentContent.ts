@@ -13,14 +13,14 @@ import type { EffectiveSettings } from '../../shared/siteSettings';
 import { RESORT_OFFSET_MS, resortLocalParts } from '../../shared/time';
 import { isAirportRide } from '../../visits/model';
 import type { Content } from './content';
-import { APPOINTMENT_COPY } from './copy';
+import { APPOINTMENT_COPY, STAY_COPY } from './copy';
 import type { Person } from './people';
 
 /**
  * A message about one or several appointments of one day, as they are now. Only what the guest booked: never
  * health answers, notes or staff remarks. Of the booking questions only the flight number is read, for a ride.
  */
-type Appointment = Doc<'appointments'>;
+type Appointment = Doc<'appointments'> & { was?: number };
 
 /** The price as agreed: none while a range is open, or when a package covers it. */
 const agreed = (appointment: Appointment) =>
@@ -56,6 +56,7 @@ export async function appointmentContent(
 	const flights: { number?: string; ask: boolean }[] = [];
 	let soon = '';
 	const details: EmailBlock[] = [];
+	const changed: string[] = [];
 	const facts: { service: string; day: string; time: string; line: string }[] = [], several = new Set(list.map((item) => item.guestName.trim())).size > 1;
 	for (const [index, appointment] of list.entries()) {
 		const isRide = rides[index], date = stayDate(resortLocalParts(appointment.start).date, locale);
@@ -65,6 +66,10 @@ export async function appointmentContent(
 		if (index === 0 && message === 'remind' && !away_ && resortLocalParts(appointment.start).date === resortLocalParts(now).date) {
 			const hours = Math.round((appointment.start - now) / 3_600_000);
 			if (hours >= 1) soon = fill(hours === 1 ? words.soonHour : words.soonHours, { time: words.clock === '{time}' ? clock : time, n: String(hours) });
+		}
+		if (appointment.was !== undefined && appointment.was !== appointment.start) {
+			const at = (instant: number) => { const parts = resortLocalParts(instant); return `${stayDate(parts.date, locale)} ${fill(words.clock, { time: parts.time })}`; };
+			changed.push(fill(STAY_COPY[locale].changed.time, { now: at(appointment.start), was: at(appointment.was) }));
 		}
 		const flight = isRide && !gone && !past ? await flightOf(ctx, appointment) : { ask: false };
 		flights.push(flight);
@@ -93,13 +98,13 @@ export async function appointmentContent(
 	return {
 		locale, subject: soon || say(lines.subject), title: soon || lines.title, link: null,
 		blocks: [
-			...(person.name ? [text(fill(guest.hi, { name: person.name }))] : []), text(say(lines.lead)),
+			...(person.name ? [text(fill(guest.hi, { name: person.name }))] : []), ...changed.map((line) => text(line)), text(say(lines.lead)),
 			...(past ? [] : details), ...where, ...(ask ? [text(ask)] : []), text(guest.help, true),
 		],
 		values: {
 			name: person.name, service: facts.map((item) => item.service).join(', '), day: first.day, time: facts.map((item) => item.time).join(', '),
 			address, flight: flights.map((item) => item.number).filter(Boolean).join(', '), askFlight: ask,
-			ride: ride ? 'ride' : '', list: facts.map((item) => item.line).join('; '),
+			ride: ride ? 'ride' : '', list: facts.map((item) => item.line).join('; '), changed: changed.join('\n'),
 		},
 	};
 }

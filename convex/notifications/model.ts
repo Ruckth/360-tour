@@ -89,7 +89,7 @@ const FIRST = 'first';
  * False when sending is off, or when the stay was entered without telling the guest: the caller then does
  * what the app always did. `again`: confirmed once more after it was cancelled.
  */
-export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent | 'receipt', { again = false } = {}): Promise<boolean> {
+export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent | 'receipt', { again = false, before }: { again?: boolean; before?: Doc<'bookings'> } = {}): Promise<boolean> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	const stay = row?.on ? await ctx.db.get(bookingId) : null;
 	if (!row || !stay || stay.guestEmailsOff) return false;
@@ -102,10 +102,21 @@ export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, me
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: bookingId, version, person: personOf(stay, `stay:${bookingId}`),
 		locale: languageOf(row.config.language, stay), due: now, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now, createdAt: now,
+		...(message === 'changed' && before ? { was: await heardBefore(ctx, before) } : {}),
 		...(on ? { state: 'due' } : { state: 'skipped', reason: 'off' }),
 	});
 	if (on) await scheduleStep(ctx, jobId, now, now);
 	return true;
+}
+
+/**
+ * What the guest last heard of the stay, for a change made now: a change still to be sent never reached them, so
+ * what it was measured against stands.
+ */
+async function heardBefore(ctx: Read, { _id, propertyId, checkIn, checkOut, total }: Doc<'bookings'>) {
+	const last = (await subjectJobs(ctx, 'stay', _id)).filter((job) => job.message === 'changed').pop();
+	const unsaid = last && !last.tries.some((item) => item.state === 'sent' || item.state === 'delivered' || item.state === 'read');
+	return unsaid && last.was ? last.was : { propertyId, checkIn, checkOut, total };
 }
 
 /** The message that last confirmed this stay; null when none did while sending was on. */

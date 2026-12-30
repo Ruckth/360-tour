@@ -141,3 +141,40 @@ describe('the guest is not told the same thing twice', () => {
 		expect(last(world).text).toContain('17:00 น.');
 	});
 });
+
+describe('a change message opens with what changed', () => {
+	it('new dates and a new total, against what the guest last heard', async () => {
+		const world = await resort({});
+		const stay = await world.book();
+		await world.confirm(stay);
+		await world.until(at(0, '15:00'));
+		await world.edit(stay, { checkIn: day(11), checkOut: day(15) });
+		await world.until(at(0, '18:00'));
+		expect(last(world).text).toContain('New dates: Sat, Nov 14, 2026 – Wed, Nov 18, 2026 (was Fri, Nov 13, 2026 – Mon, Nov 16, 2026).\n\nTotal ฿40,000, was ฿30,000.');
+		expect(last(world).text.indexOf('New dates:')).toBeLessThan(last(world).text.indexOf('Here are the current details'));
+	});
+
+	it('two changes before the first message goes: what they heard last is what it was', async () => {
+		const world = await resort({});
+		const stay = await world.book();
+		await world.confirm(stay);
+		await world.until(at(0, '15:00'));
+		world.provider.does = 'busy';
+		await world.edit(stay, { checkIn: day(11), checkOut: day(14) });
+		await world.edit(stay, { checkIn: day(12), checkOut: day(15) });
+		world.provider.does = 'accept';
+		await world.until(at(0, '18:00'), []);
+		expect(world.mails()).toHaveLength(2);
+		expect(last(world).text).toContain('New dates: Sun, Nov 15, 2026 – Wed, Nov 18, 2026 (was Fri, Nov 13, 2026 – Mon, Nov 16, 2026).');
+		expect(last(world).text).not.toContain('Total ฿');
+	});
+
+	it('a moved appointment says the time it had', async () => {
+		const world = await spa({});
+		const id = await world.desk(2, '14:00');
+		await world.gathered();
+		await world.move(id, 3, '16:00');
+		await world.gathered();
+		expect(last(world).text).toContain('New time: Fri, Nov 6, 2026 16:00 (was Thu, Nov 5, 2026 14:00).');
+	});
+});

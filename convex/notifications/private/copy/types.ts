@@ -23,6 +23,8 @@ export type StayCopy = {
 	card: { text: string; button: string };
 	/** `ride`: a ride is booked, without a flight. `pickup`: they may have one for free. Only the first promises a driver. */
 	flight: { ride: string; pickup: string };
+	/** The first words of a change: only what is different from what the guest last heard. `time`: an appointment's. */
+	changed: { dates: string; villa: string; total: string; time: string };
 	/** LINE has no “reply to this email”: how a guest answers there. */
 	chat: { afterStay: string; afterVisit: string; help: string };
 	/** The same questions on LINE, answered in the chat; `ask`: an appointment's ride without a flight. */

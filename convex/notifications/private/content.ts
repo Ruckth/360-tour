@@ -1,5 +1,6 @@
+import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { bookingEmailParts, stayDate, stayEmailFacts, stayEmailParts, stayPayUrl, type EmailBlock, type EmailParts } from '../../bookings/model';
+import { bookingEmailParts, fill, formatMoney, stayDate, stayEmailFacts, stayEmailParts, stayPayUrl, type EmailBlock, type EmailParts } from '../../bookings/model';
 import { getEffectiveSettings } from '../../settings/model';
 import { directLateCheckout } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
@@ -12,7 +13,7 @@ import type { StaySubject } from './subjects';
 /** Thailand's own page for its arrival card: free, filled in within 3 days before landing. */
 const ARRIVAL_CARD = 'https://tdac.immigration.go.th';
 
-type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight' | 'money';
+type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight' | 'money' | 'changed';
 
 /** What one message says, in one language: written out for email, and fact by fact for apps with approved texts. */
 export type Content = {
@@ -31,8 +32,20 @@ const TODAY = { confirmed: 'stay_confirmed', changed: 'booking_update', cancelle
  * A message about a stay as it is now. `more`: another message is still to come before they arrive, so a
  * confirmation may say so.
  */
+/** What is different from what the guest last heard, in one line each; none when nothing they were told is. */
+async function changes(ctx: QueryCtx, stay: StaySubject['stay'], was: NonNullable<Doc<'notificationJobs'>['was']>, locale: MessageLanguage, villa: string) {
+	const words = STAY_COPY[locale].changed, date = (value: string) => stayDate(value, locale), money = (amount: number) => formatMoney(amount, stay.currency);
+	const other = was.propertyId === stay.propertyId ? null : (await ctx.db.get(was.propertyId))?.name;
+	return [
+		...(was.checkIn === stay.checkIn && was.checkOut === stay.checkOut ? [] : [fill(words.dates, { checkIn: date(stay.checkIn), checkOut: date(stay.checkOut), wasIn: date(was.checkIn), wasOut: date(was.checkOut) })]),
+		...(other ? [fill(words.villa, { villa, was: other })] : []),
+		// A price still open has rows of its own.
+		...(was.total === stay.total || stay.rangeOffer ? [] : [fill(words.total, { total: money(stay.total), was: money(was.total) })]),
+	];
+}
+
 export async function stayContent(
-	ctx: QueryCtx, message: StayMessage, subject: StaySubject, given: { locale: MessageLanguage; link: string | null; more: boolean; settings?: EffectiveSettings },
+	ctx: QueryCtx, message: StayMessage, subject: StaySubject, given: { locale: MessageLanguage; link: string | null; more: boolean; settings?: EffectiveSettings; was?: Doc<'notificationJobs'>['was'] },
 ): Promise<Content> {
 	const { stay, person, times, flight } = subject, { locale, link, more } = given, own = STAY_COPY[locale];
 	const settings = given.settings ?? await getEffectiveSettings(ctx);
@@ -50,6 +63,8 @@ export async function stayContent(
 	if (held) facts.moneyRows = moneyRows;
 	const whereRows: [string, string][] = ([[own.arrive.address, address], [own.arrive.contact, contact]] satisfies [string, string][]).filter(([, value]) => value);
 	const where: EmailBlock[] = whereRows.length ? [{ type: 'rows', rows: whereRows }] : [];
+	const changed = message === 'changed' && given.was ? await changes(ctx, stay, given.was, locale, facts.villa) : [];
+	if (changed.length) facts.changed = changed.map((line) => ({ type: 'text', text: line }));
 	if (message === 'confirmed' || message === 'changed') facts.underDates = [checkInLine, text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...where];
 	const button = (label: string, href: string): EmailBlock => ({ type: 'button', label, href });
 	// Every stay in the app is a direct booking.
@@ -79,7 +94,7 @@ export async function stayContent(
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
-			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'),
+			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'), changed: changed.join('\n'),
 		} satisfies Record<StayValue, string>,
 	};
 }

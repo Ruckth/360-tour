@@ -145,7 +145,7 @@ export const editBooking = adminMutation({
 			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email, { exact: onlyToday(ctx.operationsAccess) });
 		}
 
-		if (notify && guestFacingChange && !await notifyStay(ctx, booking._id, 'changed') && guest.guestEmail) {
+		if (notify && guestFacingChange && !await notifyStay(ctx, booking._id, 'changed', { before: booking }) && guest.guestEmail) {
 			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
 		}
 	}

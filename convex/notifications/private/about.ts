@@ -5,7 +5,7 @@ import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { Happening } from '../../shared/notifications/rules';
 import type { AppointmentMessage, NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
-import { appointmentStay, coveredNow, jobAppointment, jobStay, languageOf } from '../model';
+import { appointmentStay, coveredNow, newsOf, jobAppointment, jobStay, languageOf } from '../model';
 import { appointmentContent } from './appointmentContent';
 import { appointmentHappening, appointmentPerson, gather } from './appointments';
 import { stayContent, type Content } from './content';
@@ -53,7 +53,7 @@ async function aboutStay(ctx: MutationCtx, stay: Doc<'bookings'>): Promise<About
 		gather: async (_ctx, job) => job,
 		link: (ctx, job, locale, now) => tripLink(ctx, job, stay, locale, now),
 		content: (ctx, job, { locale, link, config, settings, now }) =>
-			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings }),
+			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings, was: job.was }),
 		sending: async (ctx, job, now) => {
 			if (job.message === 'before' || job.message === 'after') await markLifecycleEmail(ctx, stay._id, job.message, now);
 		},
@@ -68,7 +68,11 @@ async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments
 		link: async () => ({ tripGrantId: undefined, tripLink: undefined }),
 		content: async (ctx, job, { locale, settings, now }) => {
 			// The start the message is about: a cancelled one may have another by now.
-			const listed = (await coveredNow(ctx, job, now)).map((item) => ({ ...item.appointment, start: item.at }));
+			const listed = await Promise.all((await coveredNow(ctx, job, now)).map(async (item) => ({
+				...item.appointment, start: item.at,
+				// When it was, as the guest last heard it: a moved one says so.
+				...(job.message === 'moved' ? { was: (await newsOf(ctx, item.appointment, now, { except: job._id })).heard?.start } : {}),
+			})));
 			return appointmentContent(ctx, job.message as AppointmentMessage, listed, { locale, person, settings, now });
 		},
 		sending: async () => {},
