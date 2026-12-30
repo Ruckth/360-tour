@@ -50,6 +50,7 @@ class FakeViewer {
     this.loading = false;
     for (const hotspot of this.scenes[this.scene].hotSpots) {
       const div = document.createElement("div");
+      div.className = "tour-pannellum-hotspot";
       hotspot.createTooltipFunc(div);
       this.hotspotHost.append(div);
     }
@@ -197,6 +198,20 @@ it("keeps the last room on screen while the next loads, then completes the trans
   await render({ previousRoomId: null, transitioning: false });
   expect(status()).toEqual(["ready", "pool"]);
   expect(viewers).toHaveLength(1);
+});
+
+it("takes hidden arrows out of the page until the room is ready again", async () => {
+  const arrows = () => host.querySelectorAll("[data-testid=tour-hotspot]").length;
+  await act(async () => last().finish());
+  expect(arrows()).toBe(1);
+  await render({ currentRoomId: "pool", previousRoomId: "living", transitioning: true });
+  expect(arrows()).toBe(0);
+  // Back before the pool arrived: the pool finishes first, without arrows, then the living room returns.
+  await render({ currentRoomId: "living", previousRoomId: null, transitioning: false });
+  await act(async () => last().finish());
+  expect(arrows()).toBe(0);
+  await act(async () => last().finish());
+  expect(arrows()).toBe(1);
 });
 
 it("loads the latest requested room after a rapid change during a load", async () => {

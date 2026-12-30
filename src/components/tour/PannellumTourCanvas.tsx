@@ -82,7 +82,7 @@ function sceneFor(room: Room, path: string): Scene {
 }
 
 /** Pannellum's scene config: the panorama and accessible hotspot buttons to rooms still in the tour. */
-function sceneConfig(scene: Scene, picture: string, latest: { current: PannellumTourCanvasProps }) {
+function sceneConfig(scene: Scene, picture: string, latest: { current: PannellumTourCanvasProps }, buttons: WeakMap<HTMLElement, HTMLButtonElement>) {
   const activeIds = new Set(latest.current.rooms.map((item) => item.id));
   return {
     type: "equirectangular",
@@ -91,20 +91,26 @@ function sceneConfig(scene: Scene, picture: string, latest: { current: Pannellum
       id: hotspot.id,
       ...pannellumView(hotspot.position),
       cssClass: "tour-pannellum-hotspot",
-      createTooltipFunc: (div: HTMLElement) => {
-        div.append(hotspotButton(hotspot.label, () => {
+      createTooltipFunc: (holder: HTMLElement) => {
+        const button = hotspotButton(hotspot.label, () => {
           // The viewer's navigation decides whether the guest may move now.
           if (latest.current.rooms.some((item) => item.id === hotspot.targetRoomId)) {
             latest.current.onNavigate(hotspot.targetRoomId);
           }
-        }));
+        });
+        buttons.set(holder, button);
+        holder.append(button);
       },
     })),
   };
 }
 
+/**
+ * Pannellum places the holder of a hotspot and centres it by the size it measures, once; a holder
+ * measured while hidden stays off by half. So the holder has no size and the button centres itself.
+ */
 const HOTSPOT_CLASS =
-  "group pointer-events-auto flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full border border-white/20 bg-black/45 px-3 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-md transition hover:bg-white hover:text-black";
+  "group pointer-events-auto absolute left-0 top-0 w-max -translate-x-1/2 -translate-y-1/2 flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full border border-white/20 bg-black/45 px-3 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-md transition hover:bg-white hover:text-black";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** The guest hotspot button of the existing renderer, built as DOM because Pannellum positions it each frame. */
@@ -198,6 +204,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
   // Once mounted, keep the last confirmed room visible if the catalog connection drops.
   if (mountViewer && !started) setStarted(true);
 
+  /** Each hotspot holder's button: taken out of the page while arrows are hidden, as in the existing renderer. */
+  const buttons = useRef(new WeakMap<HTMLElement, HTMLButtonElement>());
   /** Fetched and checked panoramas: path → local address. Holds the one on screen and the one wanted. */
   const pictures = useRef(new Map<string, string>());
   const viewerRef = useRef<PannellumViewer | null>(null);
@@ -230,7 +238,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     const picture = pictures.current.get(next.path);
     if (!picture) return;
     loadingRef.current = next;
-    viewer.addScene(next.id, sceneConfig(next, picture, latest));
+    viewer.addScene(next.id, sceneConfig(next, picture, latest, buttons.current));
     viewer.loadScene(next.id, "same", "same", "same");
   }, []);
 
@@ -344,7 +352,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
           sceneFadeDuration: SCENE_FADE_MS,
           backgroundColor: [0, 0, 0],
         },
-        scenes: { [scene.id]: sceneConfig(scene, picture, latest) },
+        scenes: { [scene.id]: sceneConfig(scene, picture, latest, buttons.current) },
       };
       let viewer: PannellumViewer;
       try {
@@ -561,6 +569,15 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
   useEffect(() => markTourBench("canvas_mounted"), []);
 
   const showHotspots = !transitioning && currentReady;
+  useLayoutEffect(() => {
+    for (const holder of containerRef.current!.querySelectorAll<HTMLElement>(".tour-pannellum-hotspot")) {
+      const button = buttons.current.get(holder);
+      if (!button) continue;
+      if (!showHotspots) button.remove();
+      else if (button.parentNode !== holder) holder.append(button);
+    }
+  }, [showHotspots, shown]);
+
   return (
     <div
       ref={containerRef}
@@ -574,7 +591,6 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
         "[&_.pnlm-load-box]:!hidden [&_.pnlm-error-msg]:!hidden [&_.pnlm-about-msg]:!hidden",
         // Drag stops while locked; hotspot buttons still receive clicks and the viewer decides.
         inputLocked && "[&_.pnlm-dragfix]:pointer-events-none",
-        !showHotspots && "[&_.tour-pannellum-hotspot]:!hidden",
       ].filter(Boolean).join(" ")}
     />
   );
