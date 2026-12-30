@@ -706,7 +706,7 @@ export async function stayAddOnUsedByStay(
 		),
 	]);
 	if (drafts.length > MAX_TRIP_STAY_ORDERS || paid.length > MAX_TRIP_STAY_ORDERS) {
-		refuse('trip_stay_order_limit', 'Too many orders on this stay to verify stay add-on limits. Contact support.');
+		refuse('trip_stay_order_limit', 'Too many orders on this stay to add another add-on. Tell the owner.');
 	}
 	const orders = [...drafts, ...paid];
 	const counts = new Map<Id<'stayAddOns'>, number>();

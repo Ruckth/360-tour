@@ -332,7 +332,7 @@ export async function adjustIncoming(ctx: MutationCtx, branchId: Id<'branches'>,
   if (delta === 0) return;
   const row = await readIncoming(ctx, branchId, variantId);
   const next = (row?.quantity ?? 0) + delta;
-  if (next < 0) fail('INCOMING_DRIFT', 'On order would become negative. Ask an administrator to reconcile purchasing.');
+  if (next < 0) fail('INCOMING_DRIFT', 'The on-order numbers don’t add up. Tell the owner.');
   reserveWrites(ctx, 1);
   if (row) await ctx.db.patch(row._id, { quantity: next });
   else await ctx.db.insert('stockIncoming', { branchId, variantId, quantity: next });

@@ -84,7 +84,7 @@ it('charges each item once at the primary branch and exposes the appointment in 
   await f.save(f.lines);
   const appointmentId = await f.book();
   await f.complete(appointmentId);
-  await expect(f.complete(appointmentId)).rejects.toThrow('transition');
+  await expect(f.complete(appointmentId)).rejects.toThrow('no longer fits this appointment');
   const appointment = await f.t.run(ctx => ctx.db.get(appointmentId));
   expect(await f.t.run(ctx => recordAppointmentChange(ctx, appointment!, { status: 'completed' }, { actor: 'retry', kind: 'status' }))).toBe(false);
   expect((await f.level(f.oil))?.onHand).toBe(30);

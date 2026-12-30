@@ -26,7 +26,7 @@ const undoPayload = (branchId: Id<'branches'>, variantId: Id<'productVariants'>,
 function pointOf(stored: StaffTaskUndo) {
   const target = undoTargetOf(stored, 'stockReorderPoints');
   const { branchId, quantity } = target.before;
-  if (typeof branchId !== 'string' || (quantity !== null && typeof quantity !== 'number')) refuse('invalid_args', 'This undo does not match its change.');
+  if (typeof branchId !== 'string' || (quantity !== null && typeof quantity !== 'number')) refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   return { change: { branchId: branchId as Id<'branches'>, variantId: target.id, quantity }, revision: target.revisionAfter };
 }
 

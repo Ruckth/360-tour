@@ -67,7 +67,7 @@ const writer: AdjustmentWriter = {
         return;
       }
     }
-    refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+    refuse('ADJUSTMENT_UNSUPPORTED', 'This can’t be changed here. Open its receipt and change it there.');
   },
   prepare: async (ctx, actor, command) => {
     if (command.target.targetType === 'voucher') return await voucherWriter.prepare(ctx, actor, command);

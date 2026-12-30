@@ -353,7 +353,7 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
       errorContainer.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await Promise.resolve();
     });
-    expect(errorContainer.querySelector('[role="alert"]')?.textContent).toContain("Network failure");
+    expect(errorContainer.querySelector('[role="alert"]')?.textContent).toBe(en.Tour.saveError);
     expect(errInput.value).toBe("retry@example.com");
   });
 });

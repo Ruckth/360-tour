@@ -31,11 +31,11 @@ export const newOwnerInput = v.object({ customerId: v.id('customers'), consent: 
 export const GRANT_EDITS = ['extend', 'transfer', 'pause', 'resume', 'addGoodwill', 'removeGoodwill', 'narrowServices', 'shorten'] as const;
 
 /** Whether the package allows this change now, rights aside. The writer below refuses the same cases with the reason. */
-export function grantEditFits(kind: (typeof GRANT_EDITS)[number], grant: Grant, actor: Pick<StaffActor, 'role'>, now: number) {
+export function grantEditFits(kind: (typeof GRANT_EDITS)[number], grant: Grant, actor: Pick<StaffActor, 'capabilities'>, now: number) {
   const live = !grantEnded(grant, now), left = sessionsLeft(grant) > 0;
   switch (kind) {
     // Bringing an ended package back is a manager's own decision.
-    case 'extend': return left && (live || actor.role !== 'cashier');
+    case 'extend': return left && (live || actor.capabilities.approve);
     case 'transfer': return live && left && grant.issuedTerms.allowTransfer;
     case 'pause': return live && left && !grant.pause;
     case 'resume': return !!grant.pause;
@@ -75,14 +75,14 @@ type Edit = {
 
 export const grantWriter: AdjustmentWriter = {
   assertScope: async (ctx, actor, { target, kind }) => {
-    if (target.targetType !== 'grant') refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+    if (target.targetType !== 'grant') refuse('ADJUSTMENT_UNSUPPORTED', 'This can’t be changed here. Open its receipt and change it there.');
     const grant = await soldGrant(ctx, actor, target.targetId);
-    if (kind === 'extend' && actor.role === 'cashier' && grantEnded(grant, Date.now())) {
+    if (kind === 'extend' && !actor.capabilities.approve && grantEnded(grant, Date.now())) {
       refuse('NEEDS_MANAGER', 'Only a manager can bring back an expired package.');
     }
   },
   prepare: async (ctx, actor, { target, kind, input }) => {
-    if (target.targetType !== 'grant') refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+    if (target.targetType !== 'grant') refuse('ADJUSTMENT_UNSUPPORTED', 'This can’t be changed here. Open its receipt and change it there.');
     const grant = await soldGrant(ctx, actor, target.targetId);
     const now = Date.now(), ended = grantEnded(grant, now), { expiresAt, issuedTerms } = grant;
     const held: Balances = { paid: grant.paidUnits, goodwill: grant.goodwillUnits };

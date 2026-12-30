@@ -24,7 +24,7 @@ export const closedRedo = (undo: StaffTaskUndo): StaffTaskUndo => ({ ...undo, un
 /** The one record an undo payload of these tasks names. */
 export function undoTargetOf(undo: StaffTaskUndo, table: string) {
   const target = undo.type === 'fields' ? undo.targets[0] : undefined;
-  if (target?.table !== table) refuse('invalid_args', 'This undo does not match its change.');
+  if (target?.table !== table) refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   return { ...target, id: target.id as Id<'purchaseRequests'> & Id<'stockTransfers'> & Id<'productVariants'> };
 }
 

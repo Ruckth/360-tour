@@ -168,7 +168,7 @@ it('reserves without changing physical stock, excludes holds from sales, and rel
   const reservationId = await t.run(ctx => reserveStock(ctx, request));
   const another = await t.run(ctx => reserveStock(ctx, { ...request, sourceKey: 'hold-2', quantity: 1 }));
   expect(await t.run(ctx => reserveStock(ctx, request))).toBe(reservationId);
-  await expect(t.run(ctx => reserveStock(ctx, { ...request, sourceKey: 'excess-hold' }))).rejects.toThrow('insufficient sellable stock');
+  await expect(t.run(ctx => reserveStock(ctx, { ...request, sourceKey: 'excess-hold' }))).rejects.toThrow('left to hold');
   await expect(t.run(ctx => writeStockMovement(ctx, {
     ...scope, delta: -2, kind: 'sale', sourceKey: 'walk-in', actor: 'cashier',
   }))).rejects.toThrow('held for another order');
@@ -207,7 +207,7 @@ it('keeps a held lot eligible through hold expiry and excludes it from walk-in F
   expect(await owner.query(endpoints.lotBalances, scope)).toMatchObject({ onHand: 5, sellable: 0, held: 3 });
   await expect(t.run(ctx => writeStockMovement(ctx, {
     ...scope, delta: -1, kind: 'sale', actor: 'cashier', sourceKey: 'walk-in', allowNegative: true,
-  }))).rejects.toThrow('insufficient sellable stock');
+  }))).rejects.toThrow('Not enough of this item left');
   const consumed = await t.run(ctx => consumeStock(ctx, reservationId, 'online-sale', 'portal'));
   expect(await owner.query(endpoints.movementLots, { branchId, movementId: consumed.movementId }))
     .toMatchObject({ allocations: [{ code: 'tomorrow', quantity: 3 }] });

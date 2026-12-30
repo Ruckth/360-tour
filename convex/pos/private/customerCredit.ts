@@ -162,12 +162,12 @@ export const creditWriter: AdjustmentWriter = {
 			refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for credit.');
 		}
 		const [account] = await metered(ctx, ctx.db.get(target.targetId).then(row => row ? [row] : []));
-		if (!account || !isCredit(account)) refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+		if (!account || !isCredit(account)) refuse('ADJUSTMENT_UNSUPPORTED', 'This can’t be changed here. Open its receipt and change it there.');
 	},
 	prepare: async (ctx, actor, { target, kind, input }) => {
 		if (target.targetType !== 'voucher' || !validate(amountInput, input)) refuse('INVALID_ADJUSTMENT_INPUT', 'Enter an amount.');
 		const [account] = await metered(ctx, ctx.db.get(target.targetId).then(row => row ? [row] : []));
-		if (!account || !isCredit(account)) refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+		if (!account || !isCredit(account)) refuse('ADJUSTMENT_UNSUPPORTED', 'This can’t be changed here. Open its receipt and change it there.');
 		assertMoney(input.amount, 'Amount');
 		const sign = kind === 'addGoodwill' ? 1 : -1;
 		if (sign < 0 && input.amount > account.goodwillBalance) {

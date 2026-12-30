@@ -85,7 +85,7 @@ function recorded<Change>(result: { change: Change | null }): Change {
 }
 
 function costUndo(undo: StaffTaskUndo): CostUndo {
-  if (undo.type !== 'costMethodChange') refuse('changed_since', 'This undo does not match the change. Check Stock › Valuation by hand.');
+  if (undo.type !== 'costMethodChange') refuse('changed_since', 'This can’t be undone here. Change it back in Stock › Valuation.');
   return undo;
 }
 

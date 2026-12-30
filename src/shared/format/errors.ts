@@ -17,18 +17,33 @@ export function readRefusalMessage(error: unknown): string | undefined {
   return undefined;
 }
 
+/** Messages a browser, a library or a broken page writes: never for people. The raw text is already in the console and the error log. */
+const COMPUTER_TEXT = /^\[CONVEX |Server Error|\bUncaught \w|^(?:Failed to fetch|Load failed|NetworkError|Script error)|ArgumentValidationError|InvalidCursor|is not (?:a function|an object|defined|iterable)|(?:cannot|can't) (?:read propert|access)|dynamically imported module|JSON/i;
+const isComputerText = (error: Error) => !error.message || error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError || error instanceof ReferenceError || COMPUTER_TEXT.test(error.message);
+
+/**
+ * A screen's own sentence for a failure, always with a next step: one that only says what went wrong
+ * ("Could not save.") gets "Try again." A failed write saved nothing, so trying again is safe. English
+ * staff sentences only; guest texts carry their next step in every language.
+ */
+export function withNextStep(sentence: string) {
+  const text = sentence.trim();
+  if (!/^(?:Could(?:n['’]t| not)|Unable to|(?:That|The|This) .+ (?:didn['’]t|could(?:n['’]t| not))) /.test(`${text} `) || /[.!?;]\s|\bagain\b/.test(text)) return sentence;
+  return `${text.replace(/\.$/, "")}. Try again.`;
+}
+
 /**
  * The sentence to show for a failed Convex call. Refusals (`refuse()` / `ConvexError`) carry it in
- * `data` in every environment. Production redacts other server errors to "Server Error", so those
- * show `fallback`; development's "Uncaught Error: …" text is only a last resort for older errors.
+ * `data` in every environment. Everything else that a computer wrote shows `fallback` with a next step
+ * (`withNextStep`); development's "Uncaught Error: …" text is only a last resort for older errors.
  */
 export function errorText(err: unknown, fallback: string) {
   const refusal = readRefusalMessage(err);
   if (refusal) return refusal;
-  if (err instanceof ConvexError || !(err instanceof Error)) return fallback;
+  if (err instanceof ConvexError || !(err instanceof Error)) return withNextStep(fallback);
   const development = err.message.match(/Uncaught Error: (.+?)(?:\n|$)/)?.[1];
   if (development) return development;
-  return !err.message || /^\[CONVEX |Server Error/.test(err.message) ? fallback : err.message;
+  return isComputerText(err) ? withNextStep(fallback) : err.message;
 }
 
 /** A refusal's `data` object (its `code` and fields), or null for a lost answer or any other error. */

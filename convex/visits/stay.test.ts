@@ -62,7 +62,7 @@ describe('handKey', () => {
     const { world, bookingId, customerId } = await arrival();
     await world.t.run(ctx => ctx.db.patch(bookingId, { checkIn: addDays(TODAY, -1) }));
     const visit = `b_${bookingId}_${TODAY}`;
-    await expect(world.owner.mutation(api.visits.stay.handKey, hand(customerId, visit))).rejects.toThrow('Enter a reason');
+    await expect(world.owner.mutation(api.visits.stay.handKey, hand(customerId, visit))).rejects.toThrow('Add a short reason');
     await world.owner.mutation(api.visits.stay.handKey, hand(customerId, visit, { reason: 'Late flight' }));
     expect((await booking(world, bookingId)).stayStatus).toBe('checked_in');
   });

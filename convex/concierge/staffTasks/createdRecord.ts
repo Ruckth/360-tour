@@ -40,7 +40,7 @@ export function createdRecord<T extends Table, Fields extends Record<string, str
     const target = undo.type === 'fields' && undo.targets.length === 1 && undo.targets[0].table === task.table ? undo.targets[0] : undefined;
     const action = target?.before.action;
     const fields = target && task.parse(ctx, target.before);
-    if (!target || !fields || (action !== 'remove' && action !== 'add')) refuse('invalid_args', 'This undo does not match its change.');
+    if (!target || !fields || (action !== 'remove' && action !== 'add')) refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
     return { action, id: target.id, fields };
   }
 

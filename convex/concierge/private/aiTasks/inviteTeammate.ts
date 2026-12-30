@@ -60,7 +60,7 @@ function readStep(ctx: Pick<TaskReadCtx, 'db'>, undo: StaffTaskUndo): Step {
   const target = undo.type === 'fields' && undo.targets.length === 1 && undo.targets[0].table === 'staffGrants' ? undo.targets[0] : undefined;
   const { action, email, role, branches } = target?.before ?? {};
   if (!target || (action !== 'remove' && action !== 'add') || typeof email !== 'string' || (role !== 'manager' && role !== 'cashier') || !Array.isArray(branches)) {
-    refuse('invalid_args', 'This undo does not match its change.');
+    refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   }
   return { action, id: target.id, revision: target.revisionAfter, invite: { email, role, branchIds: branches.map(id => storedId(ctx, 'branches', String(id))) } };
 }

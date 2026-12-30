@@ -142,7 +142,7 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
       await navigator.share({ files: papers });
       setSelected(null);
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) toast.fail(error instanceof Error ? error.message : "Couldn’t share.");
+      if (!(error instanceof DOMException && error.name === "AbortError")) toast.fail(errorText(error, "Couldn’t share. Try again."));
     }
   }
   async function putBack(file: CustomerFile) {

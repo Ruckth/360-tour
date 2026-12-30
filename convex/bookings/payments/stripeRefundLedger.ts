@@ -390,7 +390,7 @@ export async function applyLinkRecordedStripeRefund(
   if (refund.providerChargeId === args.chargeId && refund.providerRefundId === args.providerRefundId) return;
   assertBookingRevision(booking, args.expectedRevision);
   if (refund.providerRefundId) refuse('refused', 'This refund is already linked');
-  if (refund.orderId) refuse('refused', 'This refund references POS money; review its source before linking a Stripe refund');
+  if (refund.orderId) refuse('refused', 'This refund came from the till, so it can’t be linked here. Open its receipt.');
   if (refund.paymentId) {
     const payment = await ctx.db.get(refund.paymentId);
     if (!payment || payment.origin !== 'online') refuse('refused', 'This refund references a manual or POS payment, not a provider payment');

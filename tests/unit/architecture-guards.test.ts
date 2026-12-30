@@ -109,6 +109,32 @@ it.each([
   expect(rawHtml(code)).toEqual([]);
 });
 
+const rawText = (code: string) => new Linter().verify(code, {
+  files: ['**/*.tsx'],
+  plugins: { architecture },
+  languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
+  rules: { 'architecture/raw-error-text': 'error' },
+}, 'view.tsx').map(message => message.ruleId);
+
+it.each([
+  'setError(err instanceof Error ? err.message : "Could not save.");',
+  'setError(failure instanceof Error && failure.message ? failure.message : "Could not save.");',
+  'const text = error instanceof Error && error.message;',
+  'setError(failure instanceof Error ? failure.message.replace(/^.*Uncaught /, "") : "x");',
+  'setError(error instanceof Error ? error.message.trim() : "x");',
+])('rejects showing an error’s own message: %s', code => {
+  expect(rawText(code)).toEqual(['architecture/raw-error-text']);
+});
+
+it.each([
+  'setError(errorText(err, "Could not save. Try again."));',
+  'const old = error instanceof Error && error.message.includes("InvalidCursor");',
+  'const known = failure instanceof Error && /^(Choose|Take)/.test(failure.message) ? failure.message : "Take it again.";',
+  'setError(error instanceof DocumentPhotoError ? error.message : "Try another photo.");',
+])('allows a checked or shared sentence: %s', code => {
+  expect(rawText(code)).toEqual([]);
+});
+
 const plainError = (code: string) => new Linter().verify(code, {
   files: ['**/*.ts'],
   plugins: { architecture },

@@ -83,4 +83,19 @@ describe('errorText()', () => {
     expect(errorText(new Error('[CONVEX M(x)] Uncaught Error: Dates taken\n  at handler'), 'fallback')).toBe('Dates taken');
     expect(errorText(new Error('Choose a smaller image'), 'fallback')).toBe('Choose a smaller image');
   });
+
+  it('never shows what a browser or a broken page wrote', () => {
+    for (const raw of [new TypeError('Failed to fetch'), new Error('Load failed'), new TypeError("undefined is not an object (evaluating 'a.b')"),
+      new Error('[CONVEX Q(commerce/purchasing:order)] [Request ID: 1] Server Error\n  Called by client'), new Error('InvalidCursor: Reopen the approvals queue.'),
+      new Error('error loading dynamically imported module')]) expect(errorText(raw, 'This page didn’t open. Go back.')).toBe('This page didn’t open. Go back.');
+  });
+
+  it('gives a sentence that only says what went wrong a next step, once', () => {
+    expect(errorText(new Error('Server Error'), 'Could not save.')).toBe('Could not save. Try again.');
+    expect(errorText(null, 'Couldn’t open checkout for this stay.')).toBe('Couldn’t open checkout for this stay. Try again.');
+    expect(errorText(null, 'Unable to send reply')).toBe('Unable to send reply. Try again.');
+    for (const complete of ['Couldn’t save. Check the connection and try again.', 'Couldn’t add the fee. Review existing fee orders before retrying.', 'the link didn’t save.', '', 'Диск полон.'])
+      expect(errorText(null, complete)).toBe(complete);
+    expect(errorText(new ConvexError({ code: 'refused', message: 'Could not find that villa.' }), 'Could not save.')).toBe('Could not find that villa.');
+  });
 });

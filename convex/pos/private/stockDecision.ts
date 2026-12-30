@@ -103,21 +103,21 @@ export async function decideStock(ctx: PaymentCtx, input: {
   }
   const { unassigned } = availability;
   if (unassigned !== null && quantity + availability.held > unassigned) {
-    return refuse('stock_unavailable', 'bins', `${variant.label}: move the picked units to Unassigned before taking payment.`);
+    return refuse('stock_unavailable', 'bins', `${variant.label} is kept in a location. Open it in Stock → Balances and move what you sell to Unassigned.`);
   }
   if (lotAllocations) {
     if (!availability.tracking || lotAllocations.reduce((sum, lot) => sum + lot.quantity, 0) !== quantity) {
-      return refuse('packing_changed', 'packing', 'Confirm packed lots for every row containing this variant.');
+      return refuse('packing_changed', 'packing', 'Choose which lots you are handing over, on every line with this item.');
     }
     const held = availability.reservationAllocations;
     const valid = held
       ? held.length === lotAllocations.length && held.every(lot => packed?.get(lot.lotId) === lot.quantity)
       : lotAllocations.every(lot => availability.lots.some(position =>
         position.lotId === lot.lotId && position.available >= lot.quantity && position.expiresAt > now));
-    if (!valid) return refuse('packing_changed', 'packing', 'A selected packed lot is no longer available or differs from the order hold.');
+    if (!valid) return refuse('packing_changed', 'packing', 'A lot you chose is no longer free. Choose the lots again.');
   }
   if (protectedStock && (quantity > availability.sellable || availability.reservationQuantity !== undefined && availability.reservationQuantity !== quantity)) {
-    return refuse('stock_unavailable', 'protected', `${variant.label} has insufficient sellable stock or its reserved quantity changed. Review the order.`);
+    return refuse('stock_unavailable', 'protected', `Not enough ${variant.label} left. Lower the quantity.`);
   }
   if (stockHoldUntil !== undefined && availability.tracking && !availability.reservationId) {
     const survivesHold = new Map(availability.lots.filter(lot => lot.expiresAt > stockHoldUntil).map(lot => [lot.lotId, lot.available]));
@@ -129,7 +129,7 @@ export async function decideStock(ctx: PaymentCtx, input: {
   }
   // The checkout hold placed at arm (reserveStock) has room only below the item's live-hold cap.
   if (stockHoldUntil !== undefined && !moneyTaken && holdAtArm && availability.holds.length >= maxActiveReservations) {
-    return refuse('STOCK_RESERVATION_LIMIT', 'holds', 'Too many active stock holds for this item.');
+    return refuse('STOCK_RESERVATION_LIMIT', 'holds', 'Too many unpaid orders hold this item. Close some in Orders first.');
   }
   return { ...result, refusal: undefined };
 }
