@@ -1,13 +1,12 @@
 import { api } from "convex/_generated/api";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/platform/navigation";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { orderPath } from "./checkout-source";
-import { forgetBill } from "./kept-bill";
+import { forgetBill, heldTabKey } from "./kept-bill";
 import { tillId } from "./pay-desk";
-import { currentTab, subscribeTab } from "./pay-desk-tab";
 
 /**
  * Plain Checkout, on a tab that was on a bill: opens it again if it is still open and nobody else is paying it, else a
@@ -15,7 +14,7 @@ import { currentTab, subscribeTab } from "./pay-desk-tab";
  */
 export function ComeBackToBill({ orderId }: { orderId: string }) {
   const router = useRouter();
-  const tabKey = useSyncExternalStore(subscribeTab, currentTab, () => null);
+  const tabKey = heldTabKey(); // Held already: a bill is only kept for a tab with its key.
   const answer = useQueryStatus(api.pos.commands.resumePaymentAttempt.mayReopen, tabKey ? { orderId, tillId: tillId(), tabKey } : "skip");
   const mayOpen = answer.status === "error" ? false : answer.data;
   useEffect(() => {

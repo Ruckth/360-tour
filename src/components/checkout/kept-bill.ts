@@ -1,4 +1,3 @@
-import { currentTab, claimTabKey } from "./pay-desk-tab";
 import { serverTillId, session } from "./pay-desk";
 
 /*
@@ -14,6 +13,16 @@ const NOTE_EVERY_MS = 10_000;
 
 export type Person = { userId: string; sessionId: string };
 type Kept = Person & { orderId: string; till: string | null; tab: string | null; at: number };
+
+// This tab's key loads after the page: the products and the order show first.
+let tabKeys: typeof import("./pay-desk-tab") | null = null;
+/** This tab's key, or null until it is held. */
+export const heldTabKey = () => tabKeys?.currentTab() ?? null;
+async function claimTab() {
+  tabKeys = await import("./pay-desk-tab");
+  await tabKeys.claimTabKey();
+}
+const unclaimed = () => { /* Its code did not load (no network): Checkout starts clean, as before. */ };
 
 const listeners = new Set<() => void>();
 const changed = () => { for (const listener of listeners) listener(); };
@@ -35,7 +44,7 @@ function write(kept: Kept | null) {
 export function keptBill({ userId, sessionId }: Person): string | null {
   const kept = read();
   if (!kept || kept.userId !== userId || kept.sessionId !== sessionId || !(Date.now() - kept.at < BILL_IDLE_MS)) return null;
-  const till = serverTillId(), tab = currentTab();
+  const till = serverTillId(), tab = heldTabKey();
   // A duplicated tab copies this storage, but holds a key of its own.
   if ((kept.till && till && kept.till !== till) || !tab || kept.tab !== tab) return null;
   return kept.orderId;
@@ -44,7 +53,7 @@ export function keptBill({ userId, sessionId }: Person): string | null {
 /** For useSyncExternalStore: the answer can change when this tab's key is claimed or the bill is let go. */
 export function subscribeKept(listener: () => void) {
   listeners.add(listener);
-  void claimTabKey().then(changed);
+  claimTab().then(changed, unclaimed);
   return () => { listeners.delete(listener); };
 }
 
@@ -55,14 +64,14 @@ export function forgetBill() {
 
 /** Keeps this bill while it is on screen, noting each touch; returns how to stop. */
 export function keepBill(orderId: string, person: Person) {
-  const note = () => write({ ...person, orderId, till: serverTillId(), tab: currentTab(), at: Date.now() });
+  const note = () => write({ ...person, orderId, till: serverTillId(), tab: heldTabKey(), at: Date.now() });
   const touched = () => {
     const kept = read();
     // Let go of meanwhile (paid, New order): a touch on the way out doesn't bring it back.
     if (kept?.orderId === orderId && Date.now() - kept.at >= NOTE_EVERY_MS) note();
   };
   note();
-  if (!currentTab()) void claimTabKey().then(() => { if (read()?.orderId === orderId) note(); });
+  if (!heldTabKey()) claimTab().then(() => { if (read()?.orderId === orderId) note(); }, unclaimed);
   window.addEventListener("pointerdown", touched, true);
   window.addEventListener("keydown", touched, true);
   return () => {
