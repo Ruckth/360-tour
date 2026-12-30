@@ -32,7 +32,8 @@ import { OrderLifecycle } from "./OrderLifecycle";
 import LoadFailed, { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { useCustomerLens } from "@/components/admin/customers/use-customer-lens";
 import { useForToday } from "@/components/admin/customers/use-for-today";
-import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
+import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-label";
+import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
@@ -44,6 +45,12 @@ const CustomerDetails = lazyPart(() => import("./CustomerDetails"), "CustomerDet
   waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="outline" onClick={onBack}>Back to customers</Button></>,
   failed: ({ onBack }, failure) => <><DetailsHeader /><LoadFailed {...failure} close={onBack} /></>,
 });
+/** Checks a phone with every country's rules, which weigh more than the rest of this strip. Fetched like the details. */
+const CustomerForm = lazyPart(() => import("./CustomerForm"), "CustomerForm", {
+  waiting: ({ onCancel }) => <><NewHeader /><Spinner label="Loading the form" /><Button variant="outline" onClick={onCancel}>Back</Button></>,
+  failed: ({ onCancel }, failure) => <><NewHeader /><LoadFailed {...failure} close={onCancel} /></>,
+});
+const NewHeader = () => <DialogHeader><DialogTitle>New customer</DialogTitle><DialogDescription>Saved as a reusable profile and linked to this order.</DialogDescription></DialogHeader>;
 const DetailsHeader = () => <DialogHeader><DialogTitle>Customer details</DialogTitle><DialogDescription>Correct this profile without creating a duplicate.</DialogDescription></DialogHeader>;
 
 /**
@@ -359,7 +366,7 @@ function CustomerPicker({
   const source = view?.source ?? null;
   // The order view gives cashiers contact cards only: no profiles, history or archive.
   const cashier = useStaffAccess().role === "cashier";
-  useEffect(() => { if (!cashier) CustomerDetails.preload(); }, [cashier]);
+  useEffect(() => { CustomerForm.preload(); if (!cashier) CustomerDetails.preload(); }, [cashier]);
 
   async function pick(customerId: CustomerId) {
     if (linking) return;

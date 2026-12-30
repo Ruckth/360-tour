@@ -76,7 +76,9 @@ function chosenVilla(branchId: string | undefined) {
 
 function askSpa(ask: AskEarly, { userId, phone }: Who) {
   ask(api.settings.calendarPreferences.get, { calendar: "staff" });
-  ask(api.services.admin.listSchedule, staffDays(staffView(rememberedView(userId, "staff"), phone), phone));
+  ask(api.services.admin.listSchedule, { ...staffDays(staffView(rememberedView(userId, "staff"), phone), phone), lists: false });
+  ask(api.services.admin.listStaff, {});
+  ask(api.services.admin.listServices, { includeArchived: true });
   ask(api.services.payments.stripe.pendingCaptureReviews, firstPage({}, 25));
 }
 

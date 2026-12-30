@@ -327,14 +327,14 @@ registerFixtureFunctions({
     "settings/calendarPreferences:get": ({ calendar }: { calendar: string }) => (holdPreferences ? undefined : preferences[calendar] ?? null),
     "services/admin:listServices": () => services,
     "services/admin:listStaff": () => staff,
-    "services/admin:listSchedule": ({ from, to }: { from: number; to: number }) => {
+    "services/admin:listSchedule": ({ from, to, lists }: { from: number; to: number; lists?: boolean }) => {
       const shifts = [];
       for (let start = resortMidnight(resortTodayIso(from)); start < to; start += DAY_MS) {
         const date = resortTodayIso(start + 12 * 3_600_000);
         for (const p of staff) shifts.push({ staffId: p._id, start: Math.max(from, at(date, "09:00")), end: Math.min(to, at(date, "20:00")) });
       }
       return {
-        staff, services, blocks: [], patternHistory: [], shifts: shifts.filter((s) => s.end > s.start),
+        ...(lists === false ? { staff: [], services: [] } : { staff, services }), blocks: [], shifts: shifts.filter((s) => s.end > s.start),
         appointments: desk.appointments.filter((a) => a.start < to && a.blockedUntil > from).sort((a, b) => a.start - b.start),
       };
     },
@@ -576,8 +576,9 @@ async function openStay(guest: string) {
 async function openScenario() {
   if (scenario === "new-booking-heard-from") {
     (await until(() => button("New booking"))).click();
+    // Looked up afresh each time: a frame of the same name stands in until the form's code is there.
+    typeInto(await until(() => dialogNamed("New booking")?.querySelector<HTMLInputElement>("#nb-name")), "Somchai Prasert");
     const dialog = await until(() => dialogNamed("New booking"));
-    typeInto(await until(() => dialog.querySelector<HTMLInputElement>("#nb-name")), "Somchai Prasert");
     (await until(() => button("Phone", dialog))).click();
     dialog.querySelector("[data-testid=heard-from-chips]")?.scrollIntoView({ block: "center" });
   } else if (scenario === "stay-heard-from") await openStay("Ken Tanaka");

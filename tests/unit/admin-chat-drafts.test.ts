@@ -46,6 +46,7 @@ vi.mock("convex/react", () => ({
   },
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: { sessionId?: string } }>) =>
     Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, key === "queue" ? undefined
+      : getFunctionName(request.query) === "messaging/adminChat:lastSeen" ? []
       : getFunctionName(request.query) === "messaging/adminChat:getSessionDetail" ? mocks.details.get(request.args.sessionId!) : mocks.listResult])),
   // A chat that cannot be read fails both of its reads, as on the server.
   usePaginatedQuery: (_query: unknown, args: { sessionId: string } | "skip") => {

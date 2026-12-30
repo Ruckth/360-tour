@@ -260,6 +260,16 @@ export const messagingTables = {
 		.index('by_sessionId', ['sessionId']),
 
 
+	/**
+	 * When a guest with an open web chat was last seen, kept apart from `conversations` so a heartbeat doesn't re-run
+	 * every chat list and badge. The later of this and the chat's own `lastSeenAt` counts (chatPresence.ts seenAt).
+	 */
+	chatPresence: defineTable({
+		sessionId: v.id('conversations'),
+		lastSeenAt: v.number()
+	}).index('by_sessionId', ['sessionId']).index('by_lastSeenAt', ['lastSeenAt']),
+
+
 	chatBrowserHandoffs: defineTable({
 		token: v.string(),
 		sessionId: v.id('conversations'),

@@ -1,5 +1,5 @@
 import type { Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
 import { refuse } from '../shared/refuse';
 import { clipText } from '../shared/clipText';
@@ -128,6 +128,11 @@ export function matchingLine(content: string, terms: readonly string[]) {
 	const found = terms.map(term => lower.indexOf(term)).filter(at => at >= 0);
 	const start = found.length ? Math.max(0, Math.min(...found) - 40) : 0;
 	return clipText(start ? `…${line.slice(start)}` : line, 120);
+}
+
+/** A web chat's heartbeat row (`touchSession`), or null before its first. */
+export async function presenceOf(ctx: QueryCtx, sessionId: Id<'conversations'>) {
+	return await ctx.db.query('chatPresence').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).unique();
 }
 
 export function getAdminChatSortAt(session: SortableSession) {

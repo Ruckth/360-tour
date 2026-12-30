@@ -52,25 +52,34 @@ import { useStaffAccess } from "./staff-access";
 import { StripeCaptureReviews } from "./StripeCaptureReviews";
 import { StripePaymentIssues } from "./StripePaymentIssues";
 import { DidNotArrive } from "./notifications/DidNotArrive";
-import { BookingCleanupDialog } from "./BookingCleanupDialog";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingQuickActions, type QuickAction, type QuickTarget } from "./BookingQuickActions";
-import { RecordPaymentDialog } from "./BookingFinancials";
-import { CancelStayDialog } from "./BookingCorrectionDialogs";
 import { PartyCount, PartyList, PartySpine } from "./PartyList";
 import { partiesOf } from "@/lib/admin/parties";
-import { NewAppointmentDialog, type AppointmentDraft } from "./NewAppointmentDialog";
+import { usePhoneRules } from "./use-phone-rules";
+import type { AppointmentDraft } from "./NewAppointmentDialog";
 import { TodayStrip } from "./TodayStrip";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { BookingSheet, type BookingSheetAction } from "./BookingSheet";
+import type { BookingSheetAction } from "./BookingSheet";
 import { useBookingEditQuote } from "./useBookingEditQuote";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
-import { DateBlockDialog, type BlockTarget } from "./DateBlockDialog";
-import { IcalSourcesDialog } from "./IcalSourcesDialog";
+import type { BlockTarget } from "./DateBlockDialog";
+import {
+  BookingCleanupDialog,
+  BookingSheet,
+  CancelStayDialog,
+  DateBlockDialog,
+  IcalSourcesDialog,
+  NewAppointmentDialog,
+  NewBookingDialog,
+  OtaRatesDialog,
+  RecordPaymentDialog,
+  fetchToolDialogs,
+  useDeskDialogs,
+} from "./hotel-dialogs";
 import { useNewShortcut } from "./use-new-shortcut";
 import { useOpenNewFromLink } from "./use-open-from-link";
-import { NewBookingDialog, type NewBookingPrefill } from "./NewBookingDialog";
-import { OtaRatesDialog } from "./OtaRatesDialog";
+import type { NewBookingPrefill } from "./NewBookingDialog";
 import { StatusBadge } from "./StatusBadge";
 import { sourceLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
@@ -232,9 +241,10 @@ function HotelBookings() {
   );
 
   // Villas under one phone number on overlapping nights: one party. Only from numbers this person was sent.
+  const phoneRules = usePhoneRules(data?.bookings);
   const parties = useMemo(() => partiesOf((data?.bookings ?? []).filter((booking) => booking.status !== "cancelled").map((booking) => ({
     id: booking._id, phone: booking.contactHidden ? "" : booking.guestPhone, from: booking.checkIn, to: booking.checkOut, order: booking.createdAt,
-  }))), [data?.bookings]);
+  })), phoneRules), [data?.bookings, phoneRules]);
   const familyOf = (id: string, onOpen: (id: Id<"bookings">) => void) => {
     const party = parties.get(id);
     if (!party) return null;
@@ -332,6 +342,8 @@ function HotelBookings() {
   const startNew = () => setCreating({ propertyId: villa !== "all" ? villa : undefined });
   useOpenNewFromLink(Boolean(data), startNew);
   useNewShortcut(startNew, Boolean(data));
+  useDeskDialogs(Boolean(data));
+  const openStay = selected?.id ?? linkedBookingId;
 
   return (
     // Month rows grow with their stays; the page carries the full month.
@@ -478,7 +490,7 @@ function HotelBookings() {
               : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
           )}
         >
-          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onPointerEnter={NewBookingDialog.preload} onFocus={NewBookingDialog.preload} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
             {phone ? null : (
               <VillaPicker
@@ -512,6 +524,7 @@ function HotelBookings() {
                 label="More calendar tools"
                 buttonRef={toolsTrigger}
                 disabled={!properties}
+                onOpen={operations ? fetchToolDialogs : undefined}
                 items={[
                   ...(phone
                     ? [
@@ -559,9 +572,9 @@ function HotelBookings() {
         {!notice && view !== "agenda" ? <p className="hidden px-4 pb-2 text-xs text-muted-foreground pointer-fine:sm:block">Drag across days to book or block · drag a booking to move it, or its edge to change dates</p> : null}
       </Card>
 
-      <BookingSheet
-        party={familyOf(selected?.id ?? linkedBookingId ?? "", (id) => openDetails(id))}
-        bookingId={selected?.id ?? linkedBookingId}
+      {openStay ? <BookingSheet
+        party={familyOf(openStay, (id) => openDetails(id))}
+        bookingId={openStay}
         initialAction={selected?.initialAction}
         properties={properties ?? []}
         onClose={closeBooking}
@@ -580,7 +593,7 @@ function HotelBookings() {
           closeBooking();
           setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, another: true });
         }}
-      />
+      /> : null}
       {quick ? (
         <BookingQuickActions
           key={quick.booking._id}
@@ -627,11 +640,11 @@ function HotelBookings() {
       {properties && blockTarget ? (
         <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} />
       ) : null}
-      {properties ? (
-        <IcalSourcesDialog open={calendarsOpen} onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
+      {properties && calendarsOpen ? (
+        <IcalSourcesDialog open onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
       ) : null}
-      {properties ? (
-        <OtaRatesDialog open={managingRates} onClose={() => setManagingRates(false)} properties={properties} />
+      {properties && managingRates ? (
+        <OtaRatesDialog open onClose={() => setManagingRates(false)} properties={properties} />
       ) : null}
       {properties && cleaningUp ? <BookingCleanupDialog
         properties={properties}

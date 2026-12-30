@@ -9,9 +9,9 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalMutation, eligibleChatAssignee, listChatAssignees, findStaffGrantByEmail, canAccessResortDesk, validStaffEmail, type QueryCtx } from '../auth/model';
-import { isChatSessionActive } from '../shared/chatPresence';
+import { isChatSessionActive, withLastSeen } from '../shared/chatPresence';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
-import { buildAdminSearchText, contactSearchText, getAdminChatMessageCount, getAdminChatSortAt, matchingLine, messageHoldsNumber, normalizeAdminSearchText, numberContactLine,
+import { buildAdminSearchText, contactSearchText, getAdminChatMessageCount, getAdminChatSortAt, matchingLine, messageHoldsNumber, normalizeAdminSearchText, numberContactLine, presenceOf,
 	numberSearch, type NumberSearch } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
@@ -200,12 +200,14 @@ function getSessionLatestMessageSortAt(session: Doc<'conversations'>) {
 type SessionLookups = {
 	latestMessage: (sessionId: Id<'conversations'>) => Promise<Doc<'messages'> | null>;
 	property: (propertyId: Id<'properties'>) => Promise<Doc<'properties'> | null>;
+	heartbeat: (sessionId: Id<'conversations'>) => Promise<Doc<'chatPresence'> | null>;
 };
 
 function createSessionLookups(ctx: QueryCtx): SessionLookups {
 	const latestMessages = new Map<Id<'conversations'>, Promise<Doc<'messages'> | null>>();
 	const properties = new Map<Id<'properties'>, Promise<Doc<'properties'> | null>>();
 	return {
+		heartbeat: (sessionId) => presenceOf(ctx, sessionId),
 		latestMessage(sessionId) {
 			let latest = latestMessages.get(sessionId);
 			if (!latest) {
@@ -267,9 +269,11 @@ async function sessionMatchesFilters(
 	}
 ) {
 	if (options.assignedTo !== undefined && (session.assignedAdminEmail ?? null) !== options.assignedTo) return false;
-	const active = isChatSessionActive(session, options.now);
-	if (options.status === 'active' && !active) return false;
-	if (options.status === 'inactive' && active) return false;
+	// Heartbeats are read only for the two filters that ask about them, so other lists don't re-run with them.
+	if (options.status === 'active' || options.status === 'inactive') {
+		const active = isChatSessionActive(withLastSeen(session, (await lookups.heartbeat(session._id))?.lastSeenAt), options.now);
+		if (active !== (options.status === 'active')) return false;
+	}
 	if (options.channel !== 'all' && session.channel !== options.channel) return false;
 	const adminStatus = session.adminStatus ?? 'open';
 	if (options.status === 'in_progress' && (session.inboxState ? session.inboxState !== 'processing' :
@@ -699,6 +703,22 @@ export const queueCounts = adminQuery({
 		// An open projected chat with no explicit reply state counts as in progress when nobody is waiting.
 		const [waiting, inProgress] = await Promise.all([countOpenQueue(ctx, ['needs_staff']), countOpenQueue(ctx, ['processing', undefined])]);
 		return { waiting, inProgress };
+	}
+});
+
+/** At most this many chats can read as online at once. */
+const PRESENCE_ROWS = 100;
+
+/**
+ * When the guests of the most recently seen chats were last there, newest first: what the lists and the open chat show as
+ * online. Asked on its own, as it changes with every heartbeat while the chats don't.
+ */
+export const lastSeen = adminQuery({
+	args: {},
+	handler: async ctx => {
+		await assertChatDesk(ctx);
+		const rows = await ctx.db.query('chatPresence').withIndex('by_lastSeenAt').order('desc').take(PRESENCE_ROWS);
+		return rows.map(({ sessionId, lastSeenAt }) => ({ sessionId, lastSeenAt }));
 	}
 });
 

@@ -180,7 +180,7 @@ function EventCalendarTimeGrid({
         `${viewport ? viewport.offsetWidth - viewport.clientWidth : 0}px`
       )
     }
-    syncScrollbarGutter()
+    // The observer reports once by itself, after layout and before the first paint.
     const gutterObserver = viewport
       ? new ResizeObserver(syncScrollbarGutter)
       : null

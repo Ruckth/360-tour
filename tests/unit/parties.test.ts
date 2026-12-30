@@ -3,7 +3,10 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { PartyCount, PartyList } from "@/components/admin/PartyList";
-import { partiesOf, type PartyEntry } from "@/lib/admin/parties";
+import examples from "libphonenumber-js/examples.mobile.json";
+import { getCountryCallingCode, type CountryCode } from "libphonenumber-js/min";
+import { normalizeGuestPhone } from "convex/shared/phone";
+import { oddPhone, partiesOf, type PartyEntry } from "@/lib/admin/parties";
 import { act } from "../support/checkout-act";
 
 /* Three villas for one wedding, or two massages side by side, read as one party. It is only a mark on the calendar. */
@@ -29,6 +32,19 @@ it("leaves apart a return visit, the day someone leaves, and another number", ()
     stay("other", "0898765432", "2027-02-01", "2027-02-04"),
   ]);
   expect(parties.size).toBe(0);
+});
+
+it("reads every number it doesn't call odd as the full phone rules do, and leaves the rest to them", () => {
+  const forms = Object.entries(examples).flatMap(([country, national]) => {
+    const code = getCountryCallingCode(country as CountryCode);
+    return [`+${code}${national}`, `+${code} ${national.slice(0, 3)}-${national.slice(3)}`, `+${code} (0)${national}`, `+${code}0${national}`, `00${code}${national}`, `${code}${national}`];
+  }).concat("081 234 5678", "0812345678", "02 123 4567", "+66 81 234 5678 ext 9", "+6681234567890123", "call me", "+99 12 345 678");
+  for (const phone of forms) {
+    const written = normalizeGuestPhone(phone) ?? phone;
+    const joined = partiesOf([stay("a", phone, "2027-02-01", "2027-02-02"), stay("b", written, "2027-02-01", "2027-02-02")], oddPhone(phone) || oddPhone(written) ? normalizeGuestPhone : undefined);
+    if (written.replace(/\D/g, "").length >= 8) expect(joined.size, phone).toBe(2);
+  }
+  expect(["+66812345678", "081-234-5678", "+447400123456", "+12015550123", undefined, "-"].map(oddPhone)).toEqual(Array(6).fill(false));
 });
 
 it("joins nothing on a hidden, short or placeholder number", () => {

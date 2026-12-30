@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { openDesk } from "./helpers/desk-taps";
 import { expect, test, type Page } from "@playwright/test";
 
 /*
@@ -43,7 +44,10 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["tablet
       await page.waitForFunction(() => document.querySelector("h1, h2, main button") && !document.querySelector("[data-loading]"), undefined, { timeout: 60_000 });
       await page.waitForTimeout(500);
       await expect(strip(page)).toHaveCount(0);
-      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      // Parts of a page can still be arriving on its first load: its height counts once it rests.
+      const tall = () => page.evaluate(() => document.documentElement.scrollHeight);
+      let height = await tall();
+      for (let last = -1; last !== height; height = await tall()) { last = height; await page.waitForTimeout(400); }
       await line(page, false);
       await page.waitForTimeout(1_000);
       await expect(offlineLines(page).filter({ hasText: "No connection." })).toHaveCount(0);
@@ -96,7 +100,7 @@ test("small phone: the guest header and page start below the line in every langu
   for (const lang of LANGS) {
     const words = (JSON.parse(readFileSync(`messages/${lang}.json`, "utf8")) as { Connection: { saving: string; shown: string } }).Connection;
     for (const text of [words.saving, words.shown.replace("{time}", "23 Dec, 14:05")]) {
-      await strip(page).evaluate((node, next) => { node.lang = next.lang; node.textContent = next.text; }, { lang, text });
+      await strip(page).evaluate((node, next) => { node.setAttribute("lang", next.lang); node.textContent = next.text; }, { lang, text });
       for (const width of [390, 320] as const) {
         const after = await at(width);
         expect(after, `${lang} at ${width} px: ${text}`).toEqual({ ...before[width], line: after.line, header: after.line, room: after.line });
@@ -128,6 +132,30 @@ test("phone: a view that fills the screen starts below the line", async ({ page 
   const before = await first();
   await page.evaluate(() => document.documentElement.style.setProperty("--strip", "20px"));
   expect((await first())!.y).toBe(before!.y + 20);
+});
+
+test("phone: a side sheet and the New booking window start below the line and end where the screen does", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDesk(page);
+  const dialog = page.getByRole("dialog"), box = async () => { await page.waitForTimeout(400); return (await dialog.boundingBox())!; };
+  const close = () => dialog.getByRole("button", { name: "Close" }).first().boundingBox();
+  // The desk fixture has no line, so only the room is made here.
+  const room = (px: number) => page.evaluate((height) => document.documentElement.style.setProperty("--strip", height), `${px}px`);
+  await page.getByRole("button", { name: "New booking" }).click();
+  await expect(dialog.getByRole("heading", { name: "New booking" })).toBeVisible();
+  const title = async () => (await dialog.getByRole("heading", { name: "New booking" }).boundingBox())!.y, before = await title();
+  await room(20);
+  expect(await title()).toBe(before + 20);
+  await room(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.locator("[data-slot=event-calendar-event]").first().click();
+  await expect(dialog).toBeVisible();
+  const open = await box(), x = await close();
+  await room(20);
+  const lower = await box();
+  expect([lower.y, lower.y + lower.height]).toEqual([open.y + 20, open.y + open.height]);
+  expect((await close())!.y).toBe(x!.y + 20);
 });
 
 test("phone: says what waits, in the guest's words, and a tap goes through", async ({ page }) => {

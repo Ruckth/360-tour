@@ -4,7 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { useLocale } from "use-intl";
 import { Package, Plus } from "lucide-react";
-import { lazy, Suspense, useDeferredValue, useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +17,7 @@ import { MAX_QTY } from "convex/shared/orderMath";
 import type { CommerceAccess } from "./types";
 import type { Run } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
+import { useDebounced } from "@/components/admin/admin-bulk";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Spinner } from "@/components/ui/spinner";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -28,6 +29,19 @@ const CheckoutRecount = lazy(() => import("./CheckoutRecount"));
 type Variant = FunctionReturnType<typeof api.pos.retail.browse>["page"][number];
 // A selected pickup day expires at 23:59:59 Bangkok, one second before midnight.
 const PICKUP_BEFORE_MIDNIGHT_MS = 1_000;
+
+/**
+ * The products on screen stay until the next search has its answer. Another branch's never do: they are its stock.
+ */
+function useKeptOnScreen<Found extends { status: string }>(found: Found, branchId: string | undefined) {
+  const last = useRef<{ branchId: string | undefined; found: Found }>(null);
+  const waiting = found.status === "LoadingFirstPage";
+  useLayoutEffect(() => { if (!waiting) last.current = { branchId, found }; });
+  // eslint-disable-next-line react-hooks/refs -- reads the last commit; only the effect above writes it
+  const before = last.current;
+  // eslint-disable-next-line react-hooks/refs -- as above
+  return waiting && before && before.branchId === branchId ? before.found : found;
+}
 
 export default function CheckoutProducts({ branches, orderBranchId, preferredBranchId, busy, run, onOpenOrder }: {
   /** Where this staff member sells products; it came with the switch that shows this tab. */
@@ -44,8 +58,13 @@ export default function CheckoutProducts({ branches, orderBranchId, preferredBra
   const selected = branches.find(branch => branch.branchId === (orderBranchId ?? chosen ?? preferredBranchId)) ?? (!orderBranchId ? branches[0] : undefined);
   const branchId = selected?.branchId;
   const [search, setSearch] = useState("");
-  const query = useDeferredValue(search.trim());
-  const variants = usePaginatedQuery(api.pos.retail.browse, branchId ? { branchId, search: query } : "skip", { initialNumItems: 24 });
+  const typed = search.trim();
+  const settled = useDebounced(typed, 200);
+  // An emptied field shows everything again at once; there is nothing more to wait for.
+  const query = typed ? settled : "";
+  const found = usePaginatedQuery(api.pos.retail.browse, branchId ? { branchId, search: query } : "skip", { initialNumItems: 24 });
+  const waiting = found.status === "LoadingFirstPage";
+  const variants = useKeptOnScreen(found, branchId);
   const add = useMutation(api.pos.retail.add);
   const branchLabel = useId();
   // Quick counts are the receiver's (commerce/private/stockAuthz); asked only when a product shown needs one. A
@@ -77,7 +96,7 @@ export default function CheckoutProducts({ branches, orderBranchId, preferredBra
       </div>
       {variants.status === "LoadingFirstPage" ? <p role="status" className="text-sm text-muted-foreground">{t("retail.loading")}</p> : null}
       {variants.status === "Exhausted" && !variants.results.length ? <p role="status" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{t("retail.noResults")}</p> : null}
-      <div className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
+      <div aria-busy={waiting || typed !== query} className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
           <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} firstPickupDate={firstPickupDate} busy={busy}
             onRecount={canCount && variant.needsRecount && !variant.lotTracked ? () => setRecount(last => ({ branchId: selected.branchId, branchName: selected.name, variantId: variant.variantId, attempt: (last?.attempt ?? 0) + 1 })) : undefined}
@@ -85,7 +104,7 @@ export default function CheckoutProducts({ branches, orderBranchId, preferredBra
             await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, acceptedRange: variant.rangedPrice, acceptedLocale, pickupBy, quantity, clientKey }))} />
         ))}
       </div>
-      {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}
+      {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={waiting || variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}
       {/* Outside the tiles' forms: a submit inside the sheet must never reach one of them. */}
       {recount ? (
         <InlineErrorBoundary key={recount.attempt} message={t("stock.recount.failed")}>

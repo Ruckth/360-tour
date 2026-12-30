@@ -192,11 +192,16 @@ export const listServices = adminQuery({
 	}
 });
 
-/** The Today summary needs the calendar's appointment selection without its roster metadata. */
+/**
+ * The Spa calendar's days: appointments, working time and blocks. They change with every booking, the team and the
+ * services hardly ever, so with `lists: false` the page asks those on their own (listStaff, listServices) and `staff` holds only
+ * the archived people with appointments here. A tab opened before that doesn't send it and still gets both lists.
+ * `appointmentsOnly`: Today's summary needs the same appointments without the roster.
+ */
 export const listSchedule = adminQuery({
 	args: {
 		from: v.number(), to: v.number(), staffIds: v.optional(v.array(v.id('staff'))),
-		appointmentsOnly: v.optional(v.boolean()), ...seenOnArg
+		appointmentsOnly: v.optional(v.boolean()), lists: v.optional(v.boolean()), ...seenOnArg
 	},
 	handler: async (ctx, args) => {
 		if (!Number.isSafeInteger(args.from) || !Number.isSafeInteger(args.to) || args.to <= args.from || args.to - args.from > 14 * DAY) refuse('refused', 'Schedule range must be at most 14 days');
@@ -234,18 +239,16 @@ export const listSchedule = adminQuery({
 		const appointments: Array<Doc<'appointments'> & { contactHidden?: true }> = await Promise.all(inRange.filter((appointment) => staffSet.has(appointment.staffId))
 			.map(async appointment => await reach.guestContact(appointment) ? appointment : withoutGuestContact(appointment)));
 		if (args.appointmentsOnly) {
-			return { staff: [], services: [], appointments, blocks: [], shifts: [], patternHistory: [] };
+			return { staff: [], services: [], appointments, blocks: [], shifts: [] };
 		}
-		const services = await ctx.db.query('services').take(201);
+		const services = args.lists === false ? [] : await ctx.db.query('services').take(201);
 		if (services.length > 200) refuse('refused', 'Too many services to show safely. Contact support.');
 		const blocks: ScheduleBlock[] = [];
 		// Working time from the roster (override or weekly pattern), so calendars can shade off-hours.
-		const patternHistory: Array<{ staffId: Id<'staff'>; date: string; known: boolean; knownFrom: string }> = [];
 		const shifts: Array<{ staffId: Id<'staff'>; start: number; end: number }> = [];
 		const clip = (start: number, end: number) => (start < args.to && end > args.from ? { start: Math.max(start, args.from), end: Math.min(end, args.to) } : null);
 		for (const person of staff) {
-			for (const { date, plan, override, patternHistoryKnown, patternKnownFrom } of await scheduleDays(ctx, person, args.from, args.to)) {
-				patternHistory.push({ staffId: person._id, date, known: patternHistoryKnown, knownFrom: patternKnownFrom });
+			for (const { date, plan, override } of await scheduleDays(ctx, person, args.from, args.to)) {
 				for (const [start, end] of planWorking(date, plan)) {
 					const range = clip(start, end);
 					if (range) shifts.push({ staffId: person._id, ...range });
@@ -260,7 +263,7 @@ export const listSchedule = adminQuery({
 				blocks.push({ staffId: person._id, start: Math.max(row.start, args.from), end: Math.min(row.end, args.to), label: row.label, kind: 'time_off', timeOff: row });
 			}
 		}
-		return { staff, services, appointments, blocks, shifts, patternHistory };
+		return { staff: args.lists === false ? archived : staff, services, appointments, blocks, shifts };
 	}
 });
 

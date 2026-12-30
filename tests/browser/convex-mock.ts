@@ -265,7 +265,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     const view = params.get("calendarView");
     return view ? { calendar: (args as { calendar: string }).calendar, view, updatedAt: 0 } : null;
   }
-  if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [], patternHistory: [] };
+  if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [] };
   if (name === "pos/orders:ordersForBooking") return {
     balance: { total: 28900, paid: 28900, owed: 0, refunded: 0, credit: 0 },
     activeOrder: null,

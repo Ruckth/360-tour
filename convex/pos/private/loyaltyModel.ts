@@ -198,8 +198,8 @@ export async function reconcileSource(ctx: MutationCtx, program: Program, target
 	return written;
 }
 
-/** How far back the hourly sweep re-checks finished work by date; later changes come through `schedulePointsSource` (loyaltyQueue). */
-export const LOOKBACK_DAYS = 30;
+/** How far back finished work is re-checked by date, hourly and nightly; later changes come through `schedulePointsSource` (loyaltyQueue). */
+export const LOOKBACK_DAYS = { hourly: 2, nightly: 30 };
 
 /** The kept customer a stay or service belongs to, or null (unlinked, broken or archived). */
 async function owner(ctx: QueryCtx, customerId: Id<'customers'> | undefined) {

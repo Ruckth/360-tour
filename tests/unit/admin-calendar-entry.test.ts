@@ -10,7 +10,7 @@ import type { NewBookingDialog } from "@/components/admin/NewBookingDialog";
 
 type CalendarProps = {
   resources?: { id: string }[];
-  events?: { id: string }[];
+  events?: { id: string; title?: string }[];
   canSelectSlot?: (slot: { start: Date }) => boolean;
   onSelectSlot: (slot: { start: Date; end: Date; allDay: boolean; resourceId?: string }) => void;
   onSlotClick: (slot: { date: Date; view: string; allDay: boolean; resourceId?: string }) => void;
@@ -34,6 +34,8 @@ const schedule = {
   shifts: [],
   blocks: [],
 };
+// The page asks the team and the services on their own.
+const days = { ...schedule, staff: [], services: [] };
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ branches: [{ id: "samui", key: "koh-samui" }, { id: "phuket", key: "phuket" }], current: observed.branch ? { id: observed.branch } : null }),
 }));
@@ -57,7 +59,9 @@ vi.mock("convex/react", () => ({
       const appointment = schedule.appointments.find((item) => item._id === (args as { appointmentId: string }).appointmentId);
       return appointment ? { id: appointment._id, staffId: appointment.staffId, start: appointment.start } : null;
     }
-    if (name.endsWith(":listSchedule")) return schedule;
+    if (name.endsWith(":listSchedule")) return days;
+    if (name.endsWith("services/admin:listStaff")) return schedule.staff;
+    if (name.endsWith("services/admin:listServices")) return schedule.services;
     if (name === "settings/calendarPreferences:get") return observed.prefs;
     if (name.endsWith(":listForAdmin")) return { properties: villas, bookings: [], dateBlocks: [], blocks: [], complete: true };
     return undefined;
@@ -209,6 +213,20 @@ it("opens a stay from an admin Search link and clears the link on close (D03)", 
   await act(async () => root.render(createElement(AdminBookingsView)));
   expect(document.querySelector('[data-testid="booking-sheet"]')).toBeNull();
   nav.search = "";
+});
+
+it("shows two massages under one phone number as one party, however the number was typed", async () => {
+  const [appointment] = schedule.appointments, before = days.appointments;
+  days.appointments = ["+66812345678", "+66 (0)81 234 5678"].map((guestPhone, i) => ({ ...appointment, _id: `appointment-${i + 1}`, guestPhone }));
+  try {
+    await act(async () => root.render(createElement(AdminStaffBookingsView, { tab: "calendar" })));
+    const titles = () => observed.calendar?.events?.filter(({ id }) => id.startsWith("appointment-")).map(({ title }) => title);
+    // The rules of every country's numbers are fetched once such a number is on the calendar.
+    await vi.waitFor(async () => { await act(async () => {}); expect(titles()?.[0]).toMatch(/1 of 2/); });
+    expect(titles()?.[1]).toMatch(/2 of 2/);
+  } finally {
+    days.appointments = before;
+  }
 });
 
 it("shows only open appointments starting on the linked resort day despite saved filters", async () => {
