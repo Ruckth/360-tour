@@ -192,7 +192,7 @@ export const listForAdmin = adminQuery({
 			const due = room ? await stayDue(ctx, booking, { on: member, bills }) : null;
 			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
 			if (!due?.complete) complete = false;
-			return { ...toAdminBooking(booking, contact), ...(bills ? { extras: await stayExtraRows(ctx, booking, bills, Boolean(contact)) } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
+			return { ...toAdminBooking(booking, contact), ...(bills && due ? { extras: await stayExtraRows(ctx, due.goods, bills, Boolean(contact)) } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
 		}));
 		// Today's guests first: whatever is read after them can never leave one of them looking as if nothing is owed.
 		const rows = await withMoney(bookings);
@@ -262,7 +262,7 @@ export const getForAdmin = adminQuery({
 			/** Breakfast and other extras sold for the stay, not paid yet; `extrasApart` of it is on a bill of its own. */
 			extrasDue: due.extras, extrasApart: due.extrasApart,
 			/** Each of them, unpaid first, and the stay add-ons already paid. */
-			extras: await stayExtraRows(ctx, booking, bills, Boolean(contact)),
+			extras: await stayExtraRows(ctx, due.goods, bills, Boolean(contact)),
 			/** Of spaDue: taken on the appointment itself, and still booked for today, which check-out asks about instead. */
 			spaApart: due.apart, spaBooked: due.booked,
 			/** Unpaid visits up to today still booked: check-out asks whether they were done or a no-show. */

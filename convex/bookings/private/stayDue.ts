@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readCommerceSettings } from '../../commerce/model';
-import { goodsOf, openLineCharging, openStayExtras, openVisitCharging, samePerson, stayBills, stayMember, villaDue, visitDue, type StayBills } from '../../pos/model';
+import { goodsOf, openLineCharging, openStayExtras, openVisitCharging, samePerson, stayBills, stayMember, villaDue, visitDue, type StayBills, type StayGoods } from '../../pos/model';
 import { MAX_STAY_APPOINTMENTS, readStayAppointments } from './stayAppointments';
 import { memberShares, membershipsOn } from '../../shared/membership';
 import { lineBalance, roundMoney } from '../../shared/orderMath';
@@ -31,7 +31,7 @@ export async function stayDue(ctx: Ctx, booking: Doc<'bookings'>, { on = memberP
 	const byVisit = new Map<Id<'appointments'>, number>();
 	/** Visits another customer's bill takes. */
 	const elsewhere = new Set<Id<'appointments'>>();
-	const none = { villa: 0, spa: 0, extras: 0, due: 0, booked: 0, apart: 0, extrasApart: 0, byVisit, elsewhere, unmarked: [] as Visit[], stillBooked: [] as StillBooked[], payer: undefined, complete: true };
+	const none = { villa: 0, spa: 0, extras: 0, due: 0, booked: 0, apart: 0, extrasApart: 0, byVisit, elsewhere, unmarked: [] as Visit[], stillBooked: [] as StillBooked[], payer: undefined, goods: { taken: null, apart: [] } as StayGoods, complete: true };
 	if (booking.status === 'cancelled' || booking.paymentStatus === 'failed') return none;
 	const [found, room, read] = await Promise.all([rows ?? readStayAppointments(ctx, booking._id), stayMoney(booking).owed > 0 ? openLineCharging(ctx, { bookingId: booking._id }) : null, bills ?? stayBills(ctx, booking._id)]);
 	const villa = villaDue(booking, room);
@@ -78,6 +78,8 @@ export async function stayDue(ctx: Ctx, booking: Doc<'bookings'>, { on = memberP
 		apart,
 		/** Of `extras`: on a bill of their own for the stay, which Take payment doesn't open. */
 		extrasApart,
+		/** The bills `extras` are on. */
+		goods,
 		byVisit, elsewhere,
 		/**
 		 * Visits still booked that the bill Take payment opens asks for: today's, in `spa` already, and (`ahead`)
