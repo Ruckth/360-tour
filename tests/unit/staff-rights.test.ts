@@ -53,13 +53,27 @@ const plain = (answer: unknown, name: string) => (JSON.stringify(answer) ?? '').
 /** What each person got: `null` when it was the stranger's answer every time, else the marks it showed. */
 const shown = new Map<string, Record<Person, string | null>>();
 
-/** What needs "Approve refunds and discounts" whatever is asked. New bookings, cancellations and ranges need it for part of what they do (deskSwitches.test.ts). */
+/** What needs "Approve refunds and discounts" whatever is asked. */
 const APPROVALS = ['bookings/commands/amendPayment:amendPayment', 'bookings/commands/cancelPayment:cancelPayment', 'bookings/commands/recordRefund:recordRefund',
   'bookings/payments/stripe:linkRecordedStripeRefund', 'bookings/payments/stripe:resolveCaptureReview', 'bookings/payments/stripe:resolveHostedPaymentIssue',
   'services/commands/correctAppointmentPaymentEntry:correctAppointmentPaymentEntry', 'services/commands/refundAppointment:refundAppointment',
   'services/payments/stripe:linkRecordedStripeRefund', 'services/payments/stripe:resolveCaptureReview'];
 /** Who got past the refusal there, or into it for another reason. */
 const approved = new Map<string, Set<Person>>(APPROVALS.map(name => [name, new Set()]));
+/** What needs it for part of what it does: money back or a price of their own, asked with a screen too old to save. A guest who leaves early: deskSwitches.test.ts. */
+const back = { amount: 1, currency: 'THB', method: 'cash', reason: 'Friend', idempotencyKey: 'rights-back-1' }, price = { priceOverride: { total: 1, reason: 'Friend' } };
+const PARTS: [endpoint: string, part: string, more: Record<string, unknown>][] = [
+  ['bookings/commands/cancelStay:cancelStay', 'money back', { refunds: [{ ...back, effectiveAt: 1 }] }],
+  ['bookings/commands/cancelStay:cancelStay', 'against the policy', { policyExceptionReason: 'Friend' }],
+  ['bookings/commands/editBooking:editBooking', 'money back', { refunds: [{ ...back, effectiveAt: 1 }] }],
+  ['bookings/commands/editBooking:editBooking', 'own price', price],
+  ['bookings/commands/createBooking:createBooking', 'own price', price],
+  ['services/commands/cancelAppointment:cancelAppointment', 'money back', { refunds: [back] }],
+  ['pos/commands/addStayFee:addStayFee', 'without the cashier rule', { idempotencyKey: 'rights-fee-1' }],
+];
+const parts: string[] = [];
+const NEEDS_APPROVAL = /special prices need someone who approves|approve this action|Not authorized/;
+const cells = (cell: (who: Person) => string) => NAMES.map(who => cell(who).padEnd(who.length + 2)).join('').trimEnd();
 
 beforeAll(async () => {
   const endpoints = await publicEndpoints(modules, '../../convex/'), clock: StockClock = { now: 0 };
@@ -102,6 +116,15 @@ beforeAll(async () => {
     const people = {} as Record<Person, Client>;
     for (const name of NAMES) people[name] = await sign(name, PEOPLE[name]);
     for (const endpoint of endpoints) shown.set(endpoint.name, await measure(endpoint, people, stranger));
+    for (const [name, part, more] of PARTS) {
+      const endpoint = endpoints.find(one => one.name === name)!, got = {} as Record<Person, string>;
+      const [asked] = questions({ ...endpoint, name: '' }, world.ids);
+      for (const who of NAMES) {
+        const answer = await ask(people[who], endpoint, { ...asked, ...('expectedRevision' in asked ? { expectedRevision: 999 } : {}), ...more });
+        got[who] = 'refused' in answer && NEEDS_APPROVAL.test(answer.refused) ? '-' : 'yes';
+      }
+      parts.push(`${`${name} (${part})`.padEnd(66)}${cells(who => got[who])}`);
+    }
     async function measure(endpoint: Endpoint, clients: Record<Person, Client>, nobody: Client) {
       const row = Object.fromEntries(NAMES.map(name => [name, null])) as Record<Person, string | null>;
       for (const args of questions(endpoint, world.ids)) {
@@ -111,7 +134,7 @@ beforeAll(async () => {
         const theirs = 'value' in passerBy ? marksIn(passerBy.value).map(mark => mark[0]) : [];
         for (const name of NAMES) {
           const answer = await ask(clients[name], endpoint, args);
-          if (!('refused' in answer) || !/special prices need someone who approves|Not authorized/.test(answer.refused)) approved.get(endpoint.name)?.add(name);
+          if (!('refused' in answer) || !NEEDS_APPROVAL.test(answer.refused)) approved.get(endpoint.name)?.add(name);
           if (plain(answer, name) === common) continue;
           const marks = 'value' in answer ? marksIn(answer.value).map(mark => mark[0]).filter(mark => mark !== '$' && !theirs.includes(mark)) : [];
           row[name] = [...new Set([...row[name] ?? '', ...marks])].sort((a, b) => 'NCEWG'.indexOf(a) - 'NCEWG'.indexOf(b)).join('');
@@ -126,8 +149,8 @@ afterAll(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 describe('who may do what', () => {
   it('answers each person as the list says', async () => {
     const lines = [...shown].filter(([, row]) => NAMES.some(name => row[name] !== null))
-      .map(([name, row]) => `${name.padEnd(66)}${NAMES.map(who => (row[who] === null ? '-' : row[who] || 'yes').padEnd(who.length + 2)).join('').trimEnd()}`);
-    await expect(`${''.padEnd(66)}${NAMES.map(who => `${who}  `).join('').trimEnd()}\n${lines.join('\n')}\n`).toMatchFileSnapshot('./staff-rights.answers.txt');
+      .map(([name, row]) => `${name.padEnd(66)}${cells(who => row[who] === null ? '-' : row[who] || 'yes')}`);
+    await expect(`${''.padEnd(66)}${NAMES.map(who => `${who}  `).join('').trimEnd()}\n${lines.join('\n')}\n\nParts that need "Approve refunds and discounts"\n${parts.join('\n')}\n`).toMatchFileSnapshot('./staff-rights.answers.txt');
   });
   it.each(['elsewhere', 'listAway', 'cashierAway'] as const)('shows %s, who works at another branch only, no phone, email, note or answer of the resort\'s guests, on any way in', who => {
     expect([...shown].filter(([, row]) => /[CWG]/.test(row[who] ?? '')).map(([name, row]) => `${name} ${row[who]}`)).toEqual([]);

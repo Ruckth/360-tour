@@ -54,6 +54,16 @@ it("cancels and records a refund for each way it was paid in one save", async ()
   expect(new Set(args.refunds.map((row: { idempotencyKey: string }) => row.idempotencyKey)).size).toBe(2);
 });
 
+it("keeps the payment for somebody who does not approve refunds, and says who can give it back", async () => {
+  mocks.finance = finance({ ...paid, orders: [splitBill] });
+  const access = staffAccessFor("manager");
+  await show({ ...access, capabilities: { ...access.capabilities, approve: false } });
+  expect(button("Record a refund")).toBeUndefined();
+  expect(text()).toContain("Someone who approves refunds can give money back afterwards.");
+  await click("Cancel appointment");
+  expect(mocks.cancel.mock.calls[0][0]).not.toHaveProperty("refunds");
+});
+
 it("sends the same refund again after a lost answer", async () => {
   mocks.finance = finance({ ...paid, orders: [splitBill] });
   mocks.cancel.mockRejectedValueOnce(new Error("Connection lost"));
