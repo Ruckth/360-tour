@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { FunctionReturnType } from "convex/server";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminTillOnly, CASHIER_HOME } from "@/components/admin/admin-access";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useNow } from "@/lib/staff-bookings";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { cn } from "@/lib/utils";
 import { parseMoneyInput } from "@/lib/money-input";
 import { errorText } from "@/shared/format/errors";
@@ -42,7 +43,7 @@ const CLOSED: Record<NonNullable<Row["closeReason"]>, string> = {
  * Money no check posted is recorded to resolve, by staff who can manage bookings.
  */
 export function TransferChecksView({ linked }: { linked?: string }) {
-  const queue = useQuery(api.bookings.transferChecks.queue, {});
+  const queue = useKeptQuery(api.bookings.transferChecks.queue, {});
   const access = useStaffAccess();
   const canRecord = access.capabilities.bookings;
   const toast = useToast();
