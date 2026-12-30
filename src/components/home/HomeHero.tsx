@@ -9,10 +9,10 @@ import { shouldLoadHeroVideo } from "@/components/home/hero-video";
 import { cn } from "@/lib/utils";
 import { InviteBanner } from "@/components/invite/InviteBanner";
 
-// The resort's own pictures, already cut to size: a flat view out of the pool's 360 photo, and the loft bedroom.
+// Our own copies, cut to size, of two free-licence stock photos (a pool above the sea, loungers at dusk).
 const HERO_PICTURES = {
-  left: { phone: "/tour/hero/v1/pool-phone.webp", wide: "/tour/hero/v1/pool-wide.webp" },
-  right: { phone: "/tour/hero/v1/canopy-phone.webp", wide: "/tour/hero/v1/canopy-wide.webp" },
+  left: { phone: "/tour/hero/v2/left-phone.webp", wide: "/tour/hero/v2/left-wide.webp" },
+  right: { phone: "/tour/hero/v2/right-phone.webp", wide: "/tour/hero/v2/right-wide.webp" },
 };
 
 type NetworkInformation = { saveData?: boolean; effectiveType?: string };

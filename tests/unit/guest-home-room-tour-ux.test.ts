@@ -135,8 +135,8 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     expect(hero.getAttribute("data-hero-step")).toBe("0");
     expect(hero.querySelectorAll("video source")).toHaveLength(videoSources);
     // The still pictures are our own, one file per screen shape.
-    expect(hero.querySelector("img")?.getAttribute("src")).toBe("/tour/hero/v1/pool-wide.webp");
-    expect(hero.querySelector("source[media]")?.getAttribute("srcset")).toBe("/tour/hero/v1/pool-phone.webp");
+    expect(hero.querySelector("img")?.getAttribute("src")).toBe("/tour/hero/v2/left-wide.webp");
+    expect(hero.querySelector("source[media]")?.getAttribute("srcset")).toBe("/tour/hero/v2/left-phone.webp");
   });
 
   it("G08: HomeQuickBooking opens Check-in calendar on blank Book submit without showing an error", async () => {

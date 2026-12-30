@@ -44,7 +44,7 @@ test.describe("server-rendered hero", () => {
     const hero = page.getByTestId("home-hero");
     const picture = hero.locator("img").first();
     await expect(picture).toHaveAttribute("fetchpriority", "high");
-    await expect.poll(() => picture.evaluate((node: HTMLImageElement) => node.currentSrc)).toContain("/tour/hero/v1/pool-wide.webp");
+    await expect.poll(() => picture.evaluate((node: HTMLImageElement) => node.currentSrc)).toContain("/tour/hero/v2/left-wide.webp");
     await expect(picture.locator("xpath=../..")).toHaveCSS("opacity", "1");
     await expect(hero.locator("video source")).toHaveCount(0);
   });
@@ -58,7 +58,7 @@ test("a phone shows the still pictures and never asks for a video", async ({ pag
   const hero = page.getByTestId("home-hero");
   await expect(hero).toHaveAttribute("data-hero-motion", "full");
   const picture = hero.locator("img").first();
-  await expect.poll(() => picture.evaluate((node: HTMLImageElement) => node.currentSrc)).toContain("/tour/hero/v1/pool-phone.webp");
+  await expect.poll(() => picture.evaluate((node: HTMLImageElement) => node.currentSrc)).toContain("/tour/hero/v2/left-phone.webp");
   await page.clock.runFor(7_500);
   await expect(hero).toHaveAttribute("data-hero-step", "1");
   await page.clock.runFor(7_500);
