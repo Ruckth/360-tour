@@ -32,6 +32,15 @@ type PannellumViewer = {
 };
 type PannellumGlobal = { viewer(container: HTMLElement, config: object): PannellumViewer };
 
+/** The largest picture this graphics card holds in one piece, as the older viewer asks it. */
+function maxTextureSize() {
+  const gl = document.createElement("canvas").getContext("webgl");
+  const size = gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) as number : 4096;
+  // Give the throwaway context back at once: phones allow only a few.
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  return size;
+}
+
 /** One panorama scene: the room and source it shows, the file loaded and the hotspots it carries. */
 type Scene = { id: string; roomId: string; originalPath: string; path: string; room: Room };
 
@@ -136,7 +145,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
   // One entry size per open tour, as in the existing renderer. Pannellum splits wide images across two
   // textures and reports an oversized one as a renderer error, which falls back.
   const [panoramaWidth] = useState(() =>
-    choosePanoramaWidth(window.innerWidth, Math.min(window.devicePixelRatio || 1, TOUR_CANVAS_DPR[1]), 4096));
+    choosePanoramaWidth(window.innerWidth, Math.min(window.devicePixelRatio || 1, TOUR_CANVAS_DPR[1]), maxTextureSize()));
 
   const room = rooms.find((item) => item.id === currentRoomId);
   const rendition = room ? panoramaRendition(room.imagePath, panoramaWidth, room.lighter) : null;

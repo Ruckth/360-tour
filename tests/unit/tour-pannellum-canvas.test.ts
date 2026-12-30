@@ -114,6 +114,7 @@ afterEach(async () => {
   await act(() => root.unmount());
   host.remove();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 it("loads only the current room's rendition, then reports it drawn with an accessible hotspot", async () => {
@@ -132,6 +133,16 @@ it("loads only the current room's rendition, then reports it drawn with an acces
   expect(button?.textContent).toBe("Pool Area");
   button?.click();
   expect(cb.onNavigate).toHaveBeenCalledWith("pool");
+});
+
+it("asks a card that only takes small textures for the small rendition", async () => {
+  await act(() => root.unmount());
+  root = createRoot(host);
+  viewers = [];
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ MAX_TEXTURE_SIZE: 1, getParameter: () => 2048, getExtension: () => null } as never);
+  await render();
+  expect(last().path).toBe(LIVING);
 });
 
 it("waits for a confirmed open and holds the last room while the feed is disconnected", async () => {
