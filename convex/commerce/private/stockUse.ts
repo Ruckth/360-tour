@@ -32,7 +32,7 @@ export async function readItemUse(ctx: QueryCtx, branchId: Id<'branches'>, varia
   if (!first) return { used: 0, days: 0 };
   const since = recent.length === MOVES_READ ? recent[recent.length - 1].createdAt : Math.max(from, first.createdAt);
   const used = recent.reduce((sum, row) => USE_KINDS.has(row.kind) ? sum - row.delta : sum, 0);
-  return { used: Math.max(0, used), days: Math.min(USE_DAYS, Math.max(1, Math.ceil((now - since) / DAY))) };
+  return { used: Math.max(0, used), days: Math.min(USE_DAYS, Math.max(1, Math.round((now - since) / DAY))) };
 }
 
 /**
