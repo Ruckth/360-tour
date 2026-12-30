@@ -29,7 +29,6 @@ import { isSellerLine } from "convex/shared/staffPay/lines";
 import { errorText } from "@/shared/format/errors";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
-import { SellerSheet } from "./SellerSheet";
 import type { BillCommissionLine } from "./CommissionAside";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { useCheckoutActions } from "./checkout-actions";
@@ -45,6 +44,8 @@ import type { TrackTap } from "./waiting-items";
 
 // Only for a visit whose guest has a package.
 const RowSession = lazy(() => import("./RowSession"));
+// Opens on a tap.
+const SellerSheet = lazy(() => import("./SellerSheet").then((module) => ({ default: module.SellerSheet })));
 // Only managers and the owner, with staff pay on, ever need it.
 const CommissionLineEditor = lazy(() => import("./CommissionLineEditor").then((module) => ({ default: module.CommissionLineEditor })));
 
@@ -198,7 +199,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
  */
 function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Catalog; sellers?: OrderView["sellers"]; run: Run }) {
   const actions = useCheckoutActions();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<boolean | null>(null); // null: not opened yet
   const find = (id: string) => catalog.staff.find((person) => person._id === id);
   const seller = line.sellerId ? sellers?.[line.sellerId] ?? find(line.sellerId) ?? null : null;
   const viewer = catalog.viewerStaffId ? find(catalog.viewerStaffId) ?? null : null;
@@ -226,16 +227,22 @@ function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Cat
         aria-label={`Sold by ${shown ? `${shown.name}${seller ? "" : " (default)"}` : "nobody yet"}. Choose who sold ${line.name}`}
         onClick={() => setPicking(true)}
       />
-      <SellerSheet
-        open={picking}
-        onOpenChange={setPicking}
-        lineName={line.name}
-        staff={catalog.staff}
-        current={line.sellerId ?? null}
-        viewerStaffId={catalog.viewerStaffId}
-        onSave={(sellerId) => save(sellerId)}
-        onReset={() => save(null)}
-      />
+      {picking === null ? null : (
+        <InlineErrorBoundary message="Couldn’t load the team. Reload the page to change who sold this.">
+          <Suspense fallback={null}>
+            <SellerSheet
+              open={picking}
+              onOpenChange={setPicking}
+              lineName={line.name}
+              staff={catalog.staff}
+              current={line.sellerId ?? null}
+              viewerStaffId={catalog.viewerStaffId}
+              onSave={(sellerId) => save(sellerId)}
+              onReset={() => save(null)}
+            />
+          </Suspense>
+        </InlineErrorBoundary>
+      )}
     </div>
   );
 }
