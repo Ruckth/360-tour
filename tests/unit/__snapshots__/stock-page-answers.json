@@ -230,14 +230,14 @@
   "owner": "c4a5fb25443289a6 1 rows"
  },
  "valuationItems": {
-  "full": "eb41bfff6aef96d6 25 rows",
-  "lead": "eb41bfff6aef96d6 25 rows",
+  "full": "def7b2405dd591f3 25 rows",
+  "lead": "def7b2405dd591f3 25 rows",
   "receiver": "254af594e5e66abc",
   "requester": "254af594e5e66abc",
   "approver": "254af594e5e66abc",
-  "buyer": "eb41bfff6aef96d6 25 rows",
+  "buyer": "def7b2405dd591f3 25 rows",
   "none": "254af594e5e66abc",
-  "owner": "eb41bfff6aef96d6 25 rows"
+  "owner": "def7b2405dd591f3 25 rows"
  },
  "valuationNeedsCost": {
   "full": "db1dfde91c1a2e81 8 rows",

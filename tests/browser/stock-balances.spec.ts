@@ -98,6 +98,8 @@ test("a lead changes the reorder point from the ⋯ menu, then undoes it", async
   await dialog.getByRole("textbox").fill("15");
   await dialog.getByRole("button", { name: "Save 15" }).tap();
   await expect(toast(page)).toContainText("set to 15");
+  // Focus is back on the row's ⋯, though the item that opened the dialog went with its menu.
+  await expect(menu()).toBeFocused();
   await toast(page).getByRole("button", { name: "Undo" }).tap();
   await expect(toast(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
   await menu().tap();
