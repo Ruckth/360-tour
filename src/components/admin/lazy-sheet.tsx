@@ -1,21 +1,36 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactElement } from "react";
 import { useTranslations } from "use-intl";
+import { loadPart } from "@/components/admin/customer-visit/load/load-part";
 import { EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 
 type Closable = { onClose: () => void; onCloseAutoFocus?: (event: Event) => void };
 
-export type LazySheet<P> = ((props: P) => ReactElement) & { preload: () => Promise<void> };
+export type LazySheet<P> = ((props: P) => ReactElement) & {
+  preload: () => Promise<void>;
+};
+type PropsOf<Value> = Value extends ComponentType<infer Props> ? Props : never;
+/** For a window in the middle of the screen, what stands in for it is one too: its name and the size of its box. */
+type DialogFrame = { title: string; className?: string };
 
 /**
  * A sheet whose code arrives when it is first wanted. Once fetched (the usual case: the page warms its sheets up, or
  * calls `preload` on hover, focus and touch) it renders in the same commit as the tap that opened it, so its own focus
  * rules work as before. Until then a sheet frame stands in at once, with the same ways out; a failed load says so and
  * offers Retry. The frame is open for as long as this is drawn: draw it only while the sheet should show.
+ *
+ * `lazySheet(() => import("./File"), "Name")` also tries a lost download again by itself, under a new address, and
+ * asks for nothing while offline (`loadPart`): the browser would remember the failure. `dialog`: it isn't a side sheet.
  */
-export function lazySheet<P extends Closable>(load: () => Promise<ComponentType<P>>): LazySheet<P> {
+export function lazySheet<P extends Closable>(load: () => Promise<ComponentType<P>>): LazySheet<P>;
+export function lazySheet<Module, Name extends keyof Module>(load: () => Promise<Module>, name: Name, dialog?: DialogFrame): LazySheet<PropsOf<Module[Name]>>;
+export function lazySheet<P extends Closable>(source: () => Promise<unknown>, name?: PropertyKey, dialog?: DialogFrame): LazySheet<P> {
+  const load = name === undefined ? source as () => Promise<ComponentType<P>>
+    : () => loadPart(source).then((module) => (module as Record<PropertyKey, ComponentType<P>>)[name]);
   let loaded: ComponentType<P> | null = null;
   let loading: Promise<ComponentType<P>> | null = null;
   const fetch = () => (loading ??= load().then(
@@ -52,6 +67,7 @@ export function lazySheet<P extends Closable>(load: () => Promise<ComponentType<
     if (ready) return <ready.Component {...props} />;
     return (
       <PendingSheet
+        dialog={dialog}
         failed={failed}
         retried={attempt > 0}
         onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }}
@@ -65,31 +81,46 @@ export function lazySheet<P extends Closable>(load: () => Promise<ComponentType<
   return Sheet;
 }
 
-function PendingSheet({ failed, retried, onRetry, onClose, onCloseAutoFocus }: Closable & { failed: boolean; retried: boolean; onRetry: () => void }) {
+function PendingSheet({ dialog, failed, retried, onRetry, onClose, onCloseAutoFocus }: Closable & { dialog?: DialogFrame; failed: boolean; retried: boolean; onRetry: () => void }) {
   const t = useTranslations("Commerce.stock.sheet");
   /** Closed by the person, not replaced by the loaded sheet. */
   const closed = useRef(false);
+  const close = () => { closed.current = true; onClose(); };
+  const onCloseFocus = (event: Event) => {
+    // Replaced, not closed: focus belongs to the sheet that just arrived.
+    if (!closed.current) event.preventDefault();
+    else onCloseAutoFocus?.(event);
+  };
+  const body = (
+    <div className="grid flex-1 content-center justify-items-center gap-3 p-6 text-center">
+      {failed ? (
+        <>
+          <p role="alert" className="text-sm text-muted-foreground">{t("failed")}</p>
+          <Button type="button" className="min-h-11" onClick={onRetry}>{t("retry")}</Button>
+          {/* A browser may keep a failed download for the life of the page. */}
+          {retried ? <Button type="button" variant="outline" className="min-h-11" onClick={() => window.location.reload()}>{t("reload")}</Button> : null}
+        </>
+      ) : <Spinner aria-hidden className="size-6" />}
+    </div>
+  );
+  const status = t(failed ? "failed" : "loading");
+  if (dialog) return (
+    <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent onCloseAutoFocus={onCloseFocus} className={cn("min-h-60 grid-rows-[auto_minmax(0,1fr)]", dialog.className)}>
+        <DialogTitle>{dialog.title}</DialogTitle>
+        <DialogDescription className="sr-only">{status}</DialogDescription>
+        {body}
+      </DialogContent>
+    </Dialog>
+  );
   return (
     <EditorSheet
       open
-      onClose={() => { closed.current = true; onClose(); }}
-      onCloseAutoFocus={(event) => {
-        // Replaced, not closed: focus belongs to the sheet that just arrived.
-        if (!closed.current) event.preventDefault();
-        else onCloseAutoFocus?.(event);
-      }}
-      header={<><SheetTitle>{t(failed ? "failedTitle" : "loading")}</SheetTitle><SheetDescription className="sr-only">{t(failed ? "failed" : "loading")}</SheetDescription></>}
+      onClose={close}
+      onCloseAutoFocus={onCloseFocus}
+      header={<><SheetTitle>{t(failed ? "failedTitle" : "loading")}</SheetTitle><SheetDescription className="sr-only">{status}</SheetDescription></>}
     >
-      <div className="grid flex-1 content-center justify-items-center gap-3 p-6 text-center">
-        {failed ? (
-          <>
-            <p role="alert" className="text-sm text-muted-foreground">{t("failed")}</p>
-            <Button type="button" className="min-h-11" onClick={onRetry}>{t("retry")}</Button>
-            {/* A browser may keep a failed download for the life of the page. */}
-            {retried ? <Button type="button" variant="outline" className="min-h-11" onClick={() => window.location.reload()}>{t("reload")}</Button> : null}
-          </>
-        ) : <Spinner aria-hidden className="size-6" />}
-      </div>
+      {body}
     </EditorSheet>
   );
 }

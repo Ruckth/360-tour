@@ -449,6 +449,8 @@ it("offers check-out and no-show on the Leaving row of a stay nobody recorded", 
   // The details are read only when asked for.
   expect(queries.getForAdmin).not.toHaveBeenCalled();
   await click(button("Record check-out"));
+  // Its code comes on the first press.
+  await act(async () => { await import("@/components/admin/StayStatusPanel"); });
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("still due");
 });
 
