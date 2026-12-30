@@ -2,10 +2,20 @@
 
 export type HotspotPosition = [number, number, number];
 
-/** The panorama sphere (`RoomSphere`): radius, width/height segments, and its turn around Y. */
+/** The panorama sphere (`RoomSphere`): radius, width/height segments, its turn around Y and its scale. */
 export const SPHERE_RADIUS = 500;
 export const SPHERE_SEGMENTS = [60, 40] as const;
 export const SPHERE_ROTATION_Y = Math.PI;
+/** The photo is seen from inside the sphere, so x is flipped to show it as it was taken. */
+export const SPHERE_SCALE = [-1, 1, 1] as const;
+
+/**
+ * Where a saved arrow sits in the scene. Arrows are saved as they were before the sphere was flipped
+ * (all bundled and stored ones), so saved and scene positions differ by the sign of x, both ways.
+ */
+export function arrowInScene([x, y, z]: readonly number[]): HotspotPosition {
+  return [-x || 0, y, z];
+}
 
 /** Distance from the viewer where new hotspots go: inside the sphere, like the seeded ones (~360). */
 export const HOTSPOT_RADIUS = 360;
@@ -14,12 +24,11 @@ export const HOTSPOT_RADIUS = 360;
 const MAX_HOTSPOT_ELEVATION_DEG = 85;
 
 /**
- * A world-space point on (or towards) the panorama → the stored hotspot position:
- * same direction, at `HOTSPOT_RADIUS`, rounded to 0.1.
- * Raycast hits are world-space (three applies the sphere's π turn), and hotspots render
- * at world-space positions, so the turn needs no extra handling here.
+ * A scene point on (or towards) the panorama, such as a raycast hit → the stored hotspot position:
+ * same place, at `HOTSPOT_RADIUS`, rounded to 0.1.
  */
-export function toHotspotPosition([x, y, z]: readonly number[]): HotspotPosition {
+export function toHotspotPosition(point: readonly number[]): HotspotPosition {
+  const [x, y, z] = arrowInScene(point);
   const length = Math.hypot(x, y, z);
   if (!length) return [0, 0, -HOTSPOT_RADIUS];
   const scale = HOTSPOT_RADIUS / length;
@@ -40,8 +49,9 @@ function clampElevation(degrees: number): number {
   return round(Math.max(-MAX_HOTSPOT_ELEVATION_DEG, Math.min(MAX_HOTSPOT_ELEVATION_DEG, degrees)));
 }
 
-/** Converts a world-space hotspot position to compass heading [0, 360) and elevation [-85, 85] degrees. */
-export function hotspotPositionToAngles([x, y, z]: readonly number[]): { heading: number; elevation: number } {
+/** Converts a stored hotspot position to the viewer's heading [0, 360, to the right) and elevation [-85, 85]. */
+export function hotspotPositionToAngles(position: readonly number[]): { heading: number; elevation: number } {
+  const [x, y, z] = arrowInScene(position);
   const length = Math.hypot(x, y, z);
   if (!length) return { heading: 0, elevation: 0 };
   const elevationRad = Math.asin(Math.max(-1, Math.min(1, y / length)));
@@ -52,7 +62,7 @@ export function hotspotPositionToAngles([x, y, z]: readonly number[]): { heading
   };
 }
 
-/** Converts compass heading and elevation degrees to a world-space hotspot position at `HOTSPOT_RADIUS`. */
+/** Converts the viewer's heading and elevation degrees to a stored hotspot position at `HOTSPOT_RADIUS`. */
 export function anglesToHotspotPosition(headingDeg: number, elevationDeg: number): HotspotPosition {
   const heading = (normalizeHeading(headingDeg) * Math.PI) / 180;
   const elevation = (clampElevation(elevationDeg) * Math.PI) / 180;

@@ -5,7 +5,7 @@ import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { CustomerPermission } from '../shared/customerPermissions';
 import { addDays } from '../shared/dates';
-import { inspectFile } from './private/fileBytes';
+import { inspectFile } from '../shared/pictureBytes';
 import { FILE_USES, requireAttachedFile } from './private/fileRules';
 import schema from '../schema';
 import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';

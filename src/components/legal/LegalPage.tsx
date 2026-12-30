@@ -20,7 +20,7 @@ export function LegalPage({ kind, initialFacts }: { kind: 'privacy' | 'terms'; i
   const privacy = kind === 'privacy';
   const { email } = useResortContact();
   const mail = (chunks: ReactNode) => <a className="underline" href={`mailto:${email}`}>{chunks}</a>;
-  const heading = 'mb-2 scroll-mt-24 text-xl font-semibold text-foreground';
+  const heading = 'mb-2 scroll-mt-28 text-xl font-semibold text-foreground';
   const sections = privacy
     ? [
         ['information', t('privacy.collectTitle')],

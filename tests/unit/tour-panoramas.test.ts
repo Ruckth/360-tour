@@ -61,3 +61,24 @@ describe("tour panorama renditions", () => {
     }
   });
 });
+
+describe("an uploaded room with lighter copies", () => {
+  const original = "https://resort.convex.cloud/api/storage/original";
+  const lighter = { width: 8192, at2048: "https://resort.convex.cloud/api/storage/small", at4096: "https://resort.convex.cloud/api/storage/big" };
+
+  it("gives a phone and a big screen their copy, and keeps the original for full detail", () => {
+    expect(panoramaRendition(original, 2048, lighter)).toEqual({ path: lighter.at2048, originalWidth: 8192 });
+    expect(panoramaRendition(original, 4096, lighter)).toEqual({ path: lighter.at4096, originalWidth: 8192 });
+    expect(earlyMobilePanoramaPath(original, 390, lighter)).toBe(lighter.at2048);
+  });
+
+  it("uses the original where no narrower copy exists", () => {
+    const narrow = { width: 4096, at2048: lighter.at2048 };
+    expect(panoramaRendition(original, 4096, narrow)).toEqual({ path: original, originalWidth: null });
+    expect(panoramaRendition(original, 2048, { width: 2048 })).toEqual({ path: original, originalWidth: null });
+  });
+
+  it("never lets a stored copy replace a bundled room's own rendition", () => {
+    expect(panoramaRendition("/pool-villa-living.webp", 2048, lighter).path).toBe("/tour/panoramas/v1/pool-villa-living-2048.webp");
+  });
+});

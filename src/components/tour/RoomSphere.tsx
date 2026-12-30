@@ -1,7 +1,7 @@
 import type { ThreeEvent } from "@react-three/fiber";
 import type { Ref } from "react";
 import { BackSide, type Mesh, type MeshBasicMaterial, type Texture } from "three";
-import { SPHERE_RADIUS, SPHERE_ROTATION_Y, SPHERE_SEGMENTS } from "@/lib/tour-geometry";
+import { SPHERE_RADIUS, SPHERE_ROTATION_Y, SPHERE_SCALE, SPHERE_SEGMENTS } from "@/lib/tour-geometry";
 
 export function RoomSphere({
   texture,
@@ -19,7 +19,7 @@ export function RoomSphere({
   onClick?: (event: ThreeEvent<MouseEvent>) => void;
 }) {
   return (
-    <mesh {...(onAfterRender && {onAfterRender})} ref={meshRef} onClick={onClick} rotation={[0, SPHERE_ROTATION_Y, 0]}>
+    <mesh {...(onAfterRender && {onAfterRender})} ref={meshRef} onClick={onClick} rotation={[0, SPHERE_ROTATION_Y, 0]} scale={SPHERE_SCALE}>
       <sphereGeometry args={[SPHERE_RADIUS, ...SPHERE_SEGMENTS]} />
       <meshBasicMaterial
         ref={materialRef}

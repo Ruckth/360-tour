@@ -17,6 +17,7 @@ import { HotspotEditorButton } from "./HotspotEditorButton";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { RoomHotspotList } from "./RoomHotspotList";
 import { TONES } from "./status-tones";
+import { isUploadedPicture, LighterCopiesBar, useLighterCopies, type LighterCopies } from "./lighter-copies";
 import { Field, IMAGE_ACCEPT, panoramaWarning, SaveBar, SaveStatus, Section, Thumb, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
@@ -24,6 +25,8 @@ type Room = Doc<"tourScenes">;
 /** 360° tour rooms in tour order: add, rename, replace panorama, reorder, delete, edit hotspots. */
 export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { propertyId: Id<"properties">; rooms: Room[]; r2Uploads?: boolean }) {
   const upload = usePropertyMediaUpload(propertyId, r2Uploads);
+  const copies = useLighterCopies(upload);
+  const heavy = rooms.filter((room) => isUploadedPicture(room.imagePath) && room.lighter?.of !== room.imagePath);
   const reorderRooms = useMutation(api.catalog.adminProperties.reorderRooms);
   const reorder = useSaver();
 
@@ -40,12 +43,14 @@ export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { 
         description="Rooms in tour order; the first is where the tour starts. Panoramas are 2:1 equirectangular JPEG, PNG or WebP up to 12 MB."
         actions={<SaveStatus save={reorder} />}
       >
+        <LighterCopiesBar copies={copies} waiting={heavy.map((room) => ({ roomId: room._id, name: room.name, of: room.imagePath }))} />
         {rooms.length ? (
           <ol className="grid gap-3">
             {rooms.map((room, index) => (
               <RoomCard
                 key={room._id}
                 upload={upload}
+                copies={copies}
                 room={room}
                 rooms={rooms}
                 position={index + 1}
@@ -59,7 +64,7 @@ export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { 
           <p className="text-sm text-muted-foreground">No rooms yet. Add the first panorama under “Add a room” below.</p>
         )}
       </Section>
-      <AddRoomForm upload={upload} propertyId={propertyId} />
+      <AddRoomForm upload={upload} copies={copies} propertyId={propertyId} />
       <ConfigurationHistoryRecords propertyId={propertyId} />
     </>
   );
@@ -67,6 +72,7 @@ export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { 
 
 function RoomCard({
   upload,
+  copies,
   room,
   rooms,
   position,
@@ -75,6 +81,7 @@ function RoomCard({
   reordering,
 }: {
   upload: ReturnType<typeof usePropertyMediaUpload>;
+  copies: LighterCopies;
   room: Room;
   rooms: Room[];
   position: number;
@@ -103,11 +110,12 @@ function RoomCard({
     await save.run(async () => {
       setRetryFile(file);
       setWarning(await panoramaWarning(file));
-      const url = await upload(file, "panorama");
+      const { url } = await upload(file, "panorama");
       // Put the upload in the field first: if saving the room fails, Save retries with it instead of re-uploading.
       setRetryFile(undefined);
       setImagePath(url);
       await updateRoom({ roomId: room._id, imagePath: url });
+      copies.add([{ roomId: room._id, name: room.name, of: url, source: file }]);
     });
   }
 
@@ -182,7 +190,7 @@ function RoomCard({
   );
 }
 
-function AddRoomForm({ propertyId, upload }: { propertyId: Id<"properties">; upload: ReturnType<typeof usePropertyMediaUpload> }) {
+function AddRoomForm({ propertyId, upload, copies }: { propertyId: Id<"properties">; upload: ReturnType<typeof usePropertyMediaUpload>; copies: LighterCopies }) {
   const createRoom = useMutation(api.catalog.adminProperties.createRoom);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -231,10 +239,11 @@ function AddRoomForm({ propertyId, upload }: { propertyId: Id<"properties">; upl
     try {
       let imagePath = url.trim();
       if (file) {
-        imagePath = uploaded?.file === file ? uploaded.url : await upload(file, "panorama");
+        imagePath = uploaded?.file === file ? uploaded.url : (await upload(file, "panorama")).url;
         setUploaded({ file, url: imagePath });
       }
-      await createRoom({ propertyId, name, slug: slug.trim() || undefined, imagePath });
+      const roomId = await createRoom({ propertyId, name, slug: slug.trim() || undefined, imagePath });
+      if (file) copies.add([{ roomId, name, of: imagePath, source: file }]);
       setUploaded(null);
       setName("");
       setSlug("");

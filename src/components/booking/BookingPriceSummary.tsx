@@ -116,7 +116,7 @@ export function BookingPriceSummary({
   const money = (amount: number) => formatMoney(amount, property.currency, { locale });
   return (
     <Card className={cn("h-fit min-w-0 p-4 shadow-lg md:p-5", hasInlinePrice && !comparison && "hidden lg:block")}>
-      <div className="flex gap-3 lg:block">
+      <div className="flex flex-wrap gap-3 lg:block">
         <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg lg:aspect-[4/3] lg:h-auto lg:w-full lg:rounded-xl">
           <PropertyImage
             images={property.images}
@@ -124,7 +124,7 @@ export function BookingPriceSummary({
             sizes="(min-width: 1024px) 360px, 96px"
           />
         </div>
-        <div className="min-w-0 lg:contents">
+        <div className="min-w-[min(8rem,100%)] flex-1 lg:contents">
           <h2 className="font-serif text-xl font-semibold leading-tight text-foreground lg:mt-4 lg:text-2xl">
             {property.name}
           </h2>

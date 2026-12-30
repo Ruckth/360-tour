@@ -3,7 +3,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -193,9 +193,14 @@ describe('villa create, slug and delete', () => {
 });
 
 describe('image uploads', () => {
-	async function storeFile(t: Awaited<ReturnType<typeof setup>>['t'], contentType: string, size: number) {
+	/** The smallest whole pictures: 16 × 8 pixels. A JPEG may carry an Exif block that points to a place. */
+	const JPEG = [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 8, 0, 16, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 1, 2, 3, 0xff, 0xd9];
+	const PLACE = [0xff, 0xe1, 0, 34, ...[...'Exif\0\0'].map((c) => c.charCodeAt(0)), 0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x25, 0x88, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+	const WEBP = [...'RIFF'].map((c) => c.charCodeAt(0)).concat([18, 0, 0, 0], [...'WEBPVP8L'].map((c) => c.charCodeAt(0)), [5, 0, 0, 0, 0x2f, 15, 0xc0, 1, 0, 0]);
+
+	async function storeFile(t: Awaited<ReturnType<typeof setup>>['t'], contentType: string, size: number, bytes = contentType === 'image/webp' ? WEBP : JPEG) {
 		return await t.run(async (ctx) => {
-			const storageId = await ctx.storage.store(new Blob(['image-bytes']));
+			const storageId = await ctx.storage.store(new Blob([new Uint8Array(bytes)]));
 			// convex-test doesn't record these; patch them to stand in for a real upload.
 			const patchStorage = ctx.db.patch as unknown as (id: typeof storageId, fields: { contentType: string; size: number }) => Promise<void>;
 			await patchStorage(storageId, { contentType, size });
@@ -209,33 +214,53 @@ describe('image uploads', () => {
 		await expect(stranger.mutation(api.catalog.adminProperties.generateUploadUrl, {})).rejects.toThrow('Not authorized');
 		expect(await admin.mutation(api.catalog.adminProperties.generateUploadUrl, {})).toMatch(/^https:\/\//);
 		const storageId = await storeFile(t, 'image/webp', 1000);
-		await expect(stranger.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId, kind: 'photo' })).rejects.toThrow('Not authorized');
+		await expect(stranger.action(api.catalog.adminProperties.saveUploadedImage, { storageId, kind: 'photo' })).rejects.toThrow('Not authorized');
 	});
 
 	it('returns a URL for valid images and deletes rejected ones', async () => {
 		const { t, admin } = await setup();
 		const good = await storeFile(t, 'image/jpeg', 7 * 1024 * 1024);
-		const result = await admin.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId: good, kind: 'photo' });
-		expect(result).toEqual({ url: expect.stringMatching(/^https:\/\/.+\.convex\.cloud\//) });
+		const result = await admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId: good, kind: 'photo' });
+		expect(result).toEqual({ url: expect.stringMatching(/^https:\/\/.+\.convex\.cloud\//), storageId: good });
 
 		const pdf = await storeFile(t, 'application/pdf', 1000);
-		expect(await admin.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId: pdf, kind: 'photo' })).toEqual({
+		expect(await admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId: pdf, kind: 'photo' })).toEqual({
 			error: 'Images must be JPEG, PNG or WebP'
 		});
 		const bigPhoto = await storeFile(t, 'image/png', 9 * 1024 * 1024);
-		expect(await admin.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId: bigPhoto, kind: 'photo' })).toEqual({
+		expect(await admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId: bigPhoto, kind: 'photo' })).toEqual({
 			error: 'Photos must be 8 MB or smaller'
 		});
 		const panorama = await storeFile(t, 'image/webp', 11 * 1024 * 1024);
-		expect(await admin.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId: panorama, kind: 'panorama' })).toHaveProperty('url');
+		expect(await admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId: panorama, kind: 'panorama' })).toHaveProperty('url');
 		const bigPanorama = await storeFile(t, 'image/webp', 13 * 1024 * 1024);
-		expect(await admin.mutation(api.catalog.adminProperties.saveUploadedImage, { storageId: bigPanorama, kind: 'panorama' })).toEqual({
+		expect(await admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId: bigPanorama, kind: 'panorama' })).toEqual({
 			error: 'Panoramas must be 12 MB or smaller'
 		});
 		const remaining = await t.run(async (ctx) =>
 			Promise.all([pdf, bigPhoto, bigPanorama, good].map(async (id) => (await ctx.db.system.get(id)) !== null))
 		);
 		expect(remaining).toEqual([false, false, false, true]);
+	});
+
+	it.each(['photo', 'panorama'] as const)('takes no %s that still says where it was taken, or is not what it says', async (kind) => {
+		const { t, admin } = await setup();
+		const placed = await storeFile(t, 'image/jpeg', 1000, [...JPEG.slice(0, 2), ...PLACE, ...JPEG.slice(2)]);
+		const disguised = await storeFile(t, 'image/png', 1000);
+		const save = (storageId: typeof placed) => admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId, kind });
+		expect(await save(placed)).toEqual({ error: expect.stringContaining('where or when it was taken') });
+		expect(await save(disguised)).toEqual({ error: 'Images must be JPEG, PNG or WebP' });
+		expect(await t.run((ctx) => Promise.all([placed, disguised].map((id) => ctx.db.system.get(id))))).toEqual([null, null]);
+	});
+
+	it('refuses an older file without deleting it: guests may be looking at it', async () => {
+		const { t, admin } = await setup();
+		const older = await storeFile(t, 'image/jpeg', 1000, [...JPEG.slice(0, 2), ...PLACE, ...JPEG.slice(2)]);
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 60 * 60_000 });
+		try {
+			expect(await admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId: older, kind: 'photo' })).toHaveProperty('error');
+			expect(await t.run((ctx) => ctx.db.system.get(older))).not.toBeNull();
+		} finally { vi.useRealTimers(); }
 	});
 });
 

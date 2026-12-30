@@ -124,6 +124,7 @@ import type * as branches_tables from "../branches/tables.js";
 import type * as branches_validators from "../branches/validators.js";
 import type * as catalog_adminProperties from "../catalog/adminProperties.js";
 import type * as catalog_model from "../catalog/model.js";
+import type * as catalog_private_lighterCopies from "../catalog/private/lighterCopies.js";
 import type * as catalog_private_propertyEdits from "../catalog/private/propertyEdits.js";
 import type * as catalog_private_tourRooms from "../catalog/private/tourRooms.js";
 import type * as catalog_private_villaInvalidation from "../catalog/private/villaInvalidation.js";
@@ -933,6 +934,7 @@ import type * as shared_partnerPayout from "../shared/partnerPayout.js";
 import type * as shared_partnerPortal from "../shared/partnerPortal.js";
 import type * as shared_phone from "../shared/phone.js";
 import type * as shared_phoneText from "../shared/phoneText.js";
+import type * as shared_pictureBytes from "../shared/pictureBytes.js";
 import type * as shared_pictures from "../shared/pictures.js";
 import type * as shared_posCoupons from "../shared/posCoupons.js";
 import type * as shared_pricing from "../shared/pricing.js";
@@ -1032,7 +1034,6 @@ import type * as visits_private_erasure_restart from "../visits/private/erasure/
 import type * as visits_private_erasure_rules from "../visits/private/erasure/rules.js";
 import type * as visits_private_erasure_run from "../visits/private/erasure/run.js";
 import type * as visits_private_erasure_whose from "../visits/private/erasure/whose.js";
-import type * as visits_private_fileBytes from "../visits/private/fileBytes.js";
 import type * as visits_private_fileHttp from "../visits/private/fileHttp.js";
 import type * as visits_private_fileRules from "../visits/private/fileRules.js";
 import type * as visits_private_gate from "../visits/private/gate.js";
@@ -1185,6 +1186,7 @@ declare const fullApi: ApiFromModules<{
   "branches/validators": typeof branches_validators;
   "catalog/adminProperties": typeof catalog_adminProperties;
   "catalog/model": typeof catalog_model;
+  "catalog/private/lighterCopies": typeof catalog_private_lighterCopies;
   "catalog/private/propertyEdits": typeof catalog_private_propertyEdits;
   "catalog/private/tourRooms": typeof catalog_private_tourRooms;
   "catalog/private/villaInvalidation": typeof catalog_private_villaInvalidation;
@@ -1994,6 +1996,7 @@ declare const fullApi: ApiFromModules<{
   "shared/partnerPortal": typeof shared_partnerPortal;
   "shared/phone": typeof shared_phone;
   "shared/phoneText": typeof shared_phoneText;
+  "shared/pictureBytes": typeof shared_pictureBytes;
   "shared/pictures": typeof shared_pictures;
   "shared/posCoupons": typeof shared_posCoupons;
   "shared/pricing": typeof shared_pricing;
@@ -2093,7 +2096,6 @@ declare const fullApi: ApiFromModules<{
   "visits/private/erasure/rules": typeof visits_private_erasure_rules;
   "visits/private/erasure/run": typeof visits_private_erasure_run;
   "visits/private/erasure/whose": typeof visits_private_erasure_whose;
-  "visits/private/fileBytes": typeof visits_private_fileBytes;
   "visits/private/fileHttp": typeof visits_private_fileHttp;
   "visits/private/fileRules": typeof visits_private_fileRules;
   "visits/private/gate": typeof visits_private_gate;

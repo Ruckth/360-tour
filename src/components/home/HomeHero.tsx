@@ -1,9 +1,7 @@
-import Image from "@/platform/image";
 import Link from "@/platform/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useRef, useState } from "react";
-import { preload } from "react-dom";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import { getLocalizedResort } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
@@ -11,18 +9,31 @@ import { shouldLoadHeroVideo } from "@/components/home/hero-video";
 import { cn } from "@/lib/utils";
 import { InviteBanner } from "@/components/invite/InviteBanner";
 
-const desktopImages = {
-  left: "https://images.unsplash.com/photo-1540541338287-41700207dee6?w=960&h=1080&fit=crop",
-  right:
-    "https://images.unsplash.com/photo-1582719508461-905c673771fd?w=960&h=1080&fit=crop",
+// Our own copies, cut to size, of two free-licence stock photos (a pool above the sea, loungers at dusk).
+const HERO_PICTURES = {
+  left: { phone: "/tour/hero/v2/left-phone.webp", wide: "/tour/hero/v2/left-wide.webp" },
+  right: { phone: "/tour/hero/v2/right-phone.webp", wide: "/tour/hero/v2/right-wide.webp" },
 };
 
 type NetworkInformation = { saveData?: boolean; effectiveType?: string };
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const NARROW_QUERY = "(max-width: 767px)";
+/** No video on a phone, also when it is held sideways. */
+const PHONE_QUERY = `${NARROW_QUERY}, (max-height: 500px) and (pointer: coarse)`;
 
-/** Read the client's reduced-motion / Save-Data / effective-connection signals. */
-function readHeroMediaPreferences(reducedMotion: boolean): {
+function HeroPicture({ side, first, className }: { side: keyof typeof HERO_PICTURES; first?: boolean; className?: string }) {
+  return (
+    <picture>
+      <source media={NARROW_QUERY} srcSet={HERO_PICTURES[side].phone} />
+      {/* eslint-disable-next-line react-app/no-raw-img -- one file per screen shape, already sized */}
+      <img src={HERO_PICTURES[side].wide} alt="" fetchPriority={first ? "high" : "low"} className={cn("absolute inset-0 h-full w-full object-cover", className)} />
+    </picture>
+  );
+}
+
+/** Read the client's screen / reduced-motion / Save-Data / effective-connection signals. */
+function readHeroMediaPreferences(reducedMotion: boolean, narrow: boolean): {
   videoAllowed: boolean;
   reducedMotion: boolean;
 } {
@@ -30,6 +41,7 @@ function readHeroMediaPreferences(reducedMotion: boolean): {
   return {
     reducedMotion,
     videoAllowed: shouldLoadHeroVideo({
+      narrow,
       reducedMotion,
       saveData: connection?.saveData ?? false,
       effectiveType: connection?.effectiveType ?? null,
@@ -53,8 +65,8 @@ export function HomeHero() {
   const resort = getLocalizedResort(usePublicMessages());
   const [desktopStep, setDesktopStep] = useState(0);
   const [videosEnabled, setVideosEnabled] = useState(false);
-  // False for reduced-motion, Save-Data, or a slow connection → poster only. Reduced motion is
-  // tracked live; Save-Data / connection are read with it. Save-Data alone still cycles posters
+  // False on a narrow screen, for reduced-motion, Save-Data or a slow connection → poster only. Screen
+  // width and reduced motion are tracked live; Save-Data / connection are read with them. Save-Data alone still cycles posters
   // (it limits data, not motion), while reduced motion holds the first poster still.
   const [videoAllowed, setVideoAllowed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -63,9 +75,6 @@ export function HomeHero() {
   const video0 = useRef<HTMLVideoElement>(null);
   const video1 = useRef<HTMLVideoElement>(null);
 
-  // The first poster is visible on the server-rendered page, before the video can play.
-  preload(desktopImages.left, { as: "image", fetchPriority: "high" });
-
   // The active video only gets a real source; the inactive one stays at preload="none".
   const playVideo = videoAllowed && videosEnabled;
   const video0Active = playVideo && desktopStep === 0;
@@ -73,8 +82,9 @@ export function HomeHero() {
 
   useEffect(() => {
     const query = window.matchMedia?.(REDUCED_MOTION_QUERY);
+    const narrow = window.matchMedia?.(PHONE_QUERY);
     const apply = () => {
-      const preferences = readHeroMediaPreferences(query?.matches ?? false);
+      const preferences = readHeroMediaPreferences(query?.matches ?? false, narrow?.matches ?? false);
       setVideoAllowed(preferences.videoAllowed);
       setReducedMotion(preferences.reducedMotion);
       // Reduced motion: return to (and hold) the first poster.
@@ -82,7 +92,11 @@ export function HomeHero() {
     };
     apply();
     query?.addEventListener?.("change", apply);
-    return () => query?.removeEventListener?.("change", apply);
+    narrow?.addEventListener?.("change", apply);
+    return () => {
+      query?.removeEventListener?.("change", apply);
+      narrow?.removeEventListener?.("change", apply);
+    };
   }, []);
 
   // When a clip stops being the active one (cycle advanced, or video was turned off live), stop it
@@ -144,14 +158,15 @@ export function HomeHero() {
     >
       <div className="absolute inset-0">
         <div className={cn("absolute inset-0 transition-opacity duration-[2000ms] motion-reduce:transition-none", desktopStep === 0 ? "z-[1] opacity-100" : "z-0 opacity-0")}>
+          <HeroPicture side="left" first />
+          {/* No poster: the picture underneath is it, until the clip has a frame. */}
           <video
             ref={video0}
             muted
             playsInline
             preload={video0Active ? "metadata" : "none"}
-            poster={desktopImages.left}
             onEnded={() => { if (!reducedMotion) setDesktopStep(1); }}
-            className="h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover"
           >
             {video0Active ? <source src="/videos/hero-left-v2.mp4" type="video/mp4" /> : null}
           </video>
@@ -159,34 +174,23 @@ export function HomeHero() {
         <div className={cn("absolute inset-0 transition-opacity duration-[2000ms] motion-reduce:transition-none", desktopStep === 1 ? "z-[1] opacity-100" : "z-0 opacity-0")}>
           <div className="flex h-full w-full flex-col md:flex-row">
             <div className="relative h-1/2 w-full overflow-hidden md:h-full md:w-1/2">
-              <Image
-                src={desktopImages.left}
-                alt=""
-                fill
-                sizes="(min-width: 768px) 50vw, 100vw"
-                className={cn("object-cover", desktopStep === 1 && !reducedMotion && "hero-ken-burns")}
-              />
+              <HeroPicture side="left" className={desktopStep === 1 && !reducedMotion ? "hero-ken-burns" : undefined} />
             </div>
             <div className="relative h-1/2 w-full overflow-hidden md:h-full md:w-1/2">
-              <Image
-                src={desktopImages.right}
-                alt=""
-                fill
-                sizes="(min-width: 768px) 50vw, 100vw"
-                className={cn("object-cover", desktopStep === 1 && !reducedMotion && "hero-ken-burns")}
-              />
+              <HeroPicture side="right" className={desktopStep === 1 && !reducedMotion ? "hero-ken-burns" : undefined} />
             </div>
           </div>
         </div>
         <div className={cn("absolute inset-0 transition-opacity duration-[2000ms] motion-reduce:transition-none", desktopStep === 2 ? "z-[1] opacity-100" : "z-0 opacity-0")}>
+          <HeroPicture side="right" />
+          {/* No poster: the picture underneath is it, until the clip has a frame. */}
           <video
             ref={video1}
             muted
             playsInline
             preload={video1Active ? "metadata" : "none"}
-            poster={desktopImages.right}
             onEnded={() => { if (!reducedMotion) setDesktopStep(0); }}
-            className="h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover"
           >
             {video1Active ? <source src="/videos/hero-right-v2.mp4" type="video/mp4" /> : null}
           </video>

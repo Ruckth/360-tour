@@ -45,11 +45,19 @@ export const propertiesFields = {
 		revision: v.optional(v.number())
 	};
 
+/** A lighter copy of a 360 picture. `storageId` is set for Convex storage; without it the file is in the media store. */
+export const lighterCopyValidator = v.object({ url: v.string(), storageId: v.optional(v.id('_storage')) });
+
 export const tourScenesFields = {
 		propertyId: v.id('properties'),
 		slug: v.string(),
 		name: v.string(),
 		imagePath: v.string(),
+		// Copies of `of`, `width` pixels wide. They count only while the room still shows `of`.
+		lighter: v.optional(v.object({
+			of: v.string(), width: v.number(),
+			at2048: v.optional(lighterCopyValidator), at4096: v.optional(lighterCopyValidator),
+		})),
 		hotspots: v.array(
 			v.object({
 				id: v.string(),
@@ -91,7 +99,10 @@ const publicPropertyFields = {
 };
 export const publicProperty = v.object({ ...publicPropertyFields, _id: v.id('properties'), _creationTime: v.number(), status: v.literal('active') });
 export const propertiesListResult = v.array(publicProperty);
-export const propertiesGetTourRoomsResult = v.union(v.null(), v.array(v.object({ slug: tourScenesFields.slug, name: tourScenesFields.name, imagePath: tourScenesFields.imagePath, hotspots: tourScenesFields.hotspots })));
+export const propertiesGetTourRoomsResult = v.union(v.null(), v.array(v.object({
+	slug: tourScenesFields.slug, name: tourScenesFields.name, imagePath: tourScenesFields.imagePath, hotspots: tourScenesFields.hotspots,
+	lighter: v.optional(v.object({ width: v.number(), at2048: v.optional(v.string()), at4096: v.optional(v.string()) })),
+})));
 export const propertiesGetOtaComparisonResult = v.union(v.null(), v.object({ currency: v.string(), pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator), directDiscountPercent: v.number(), rates: v.array(v.object({ platform: otaRatesFields.platform, nightlyRate: otaRatesFields.nightlyRate, url: otaRatesFields.url, updatedAt: otaRatesFields.updatedAt })) }));
 const publicVilla = v.object({ ...publicPropertyFields, _id: v.id('properties'), translations: v.array(v.object({ locale: v.string(), tagline: v.optional(v.string()), description: v.optional(v.string()), amenities: v.optional(v.array(v.string())) })), contentEditedAt: v.union(v.number(), v.null()), englishEditedAt: v.union(v.number(), v.null()), changedAt: v.union(v.number(), v.null()) });
 export const publicPropertiesListResult = v.object({ hasProperties: v.boolean(), villas: v.array(publicVilla) });

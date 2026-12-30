@@ -88,7 +88,9 @@ export function GuestCountsPanel({
               <p className="text-sm font-semibold text-foreground">{row.label}</p>
               <p className="text-xs text-muted-foreground">{row.age}</p>
             </div>
+            {/* The buttons give up width, not below 44px, before they run off a narrow page with large text. */}
             <QuantityStepper
+              className="max-w-full gap-[min(0.5rem,8px)] [&>button]:min-w-[44px] [&>button]:shrink"
               value={row.value}
               min={row.min}
               max={row.max}

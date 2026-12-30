@@ -67,12 +67,12 @@ Full verification, unit suites, builds and end-to-end runs share a three-slot qu
 For end-to-end tests, configure the three Clerk test fields from [`.env.example`](.env.example) in a private `.env.e2e.local` file (mode `600`). Run `bun run test:e2e` to use a fresh isolated backend and dedicated test users. Production Clerk keys are refused.
 
 <details>
-<summary>Compare the tour renderers in Preview</summary>
+<summary>The two tour viewers</summary>
 
-On a Vercel Preview, open `/rooms/pool-villa?tour=1&tourRenderer=pannellum` to try Pannellum. The control is `/rooms/pool-villa?tour=1`. For the tap and reopen paths, omit `tour=1` and use the room's Explore button. The current viewer handles a failed trial load and full-detail requests. Pannellum displays the source panorama orientation, including scenes the current renderer mirrors. Production URLs always use the current viewer.
+The 360 tour uses the Pannellum viewer. `/rooms/pool-villa?tour=1&tourRenderer=three` opens the older three.js viewer, which also takes over when Pannellum cannot run or load. Both viewers and the hotspot editor show a panorama as it was taken. Arrow positions are saved as before; `src/lib/tour-geometry.ts` places them in the scene.
 
 When guests opt in to measurement, PostHog records `guest_performance` timings for the first interactive tour frame, the homepage calendar opening, and two booking milestones. Booking durations start when the funnel mounts. The first villa change includes the time the guest spends deciding. The date controls count as ready once mounted and the requested months have loaded. Timing properties exclude URLs, coupon codes, and booking details.
 
-`tests/e2e/tour-renderer-trial.spec.ts` covers the trial renderer and its fallback in the `e2e-anon` Playwright project; Vercel Preview builds always include the trial; local builds include it only with `START_PANNELLUM_TRIAL=1`.
+`tests/e2e/tour-renderer.spec.ts` covers both viewers and the fallback in the `e2e-anon` Playwright project.
 
 </details>

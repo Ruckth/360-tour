@@ -31,6 +31,7 @@ function roomFromDb(room: NonNullable<DbTourRooms>[number]): Room {
     id: room.slug,
     name: room.name,
     imagePath: room.imagePath,
+    ...(room.lighter && { lighter: room.lighter }),
     hotspots: room.hotspots.map(({ id, position, targetRoomSlug, label }) => ({
       id,
       position: position as Hotspot["position"],

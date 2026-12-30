@@ -92,7 +92,7 @@ describe("RoomTourViewer", () => {
     vi.unstubAllGlobals();
   });
 
-  it("falls back to the existing viewer if the trial entry fails to load", async () => {
+  it("falls back to the other viewer if the default one fails to load", async () => {
     const { React, RoomTourViewer, MockTourViewer, render, container } = await fresh();
     mockLoadTourViewer.mockRejectedValueOnce(new Error("Could not load trial")).mockResolvedValueOnce(MockTourViewer);
     await render(React.createElement(RoomTourViewer, { ...props, renderer: "pannellum" }));
@@ -177,7 +177,8 @@ describe("RoomTourViewer", () => {
     const rects = document.createElement("button").getClientRects();
     vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue({ ...rects, length: 1 });
     const onClose = vi.fn();
-    mockLoadTourViewer.mockRejectedValueOnce(new Error("chunk failed"));
+    // The lighter viewer and then the older one.
+    mockLoadTourViewer.mockRejectedValueOnce(new Error("chunk failed")).mockRejectedValueOnce(new Error("chunk failed"));
 
     await render(React.createElement(RoomTourViewer, { ...props, onClose }));
     const dialog = container.querySelector('[role="dialog"]');
@@ -201,7 +202,7 @@ describe("RoomTourViewer", () => {
     expect(document.body.style.overflow).toBe("");
     mockLoadTourViewer.mockResolvedValueOnce(MockTourViewer);
     await render(viewer());
-    expect(mockLoadTourViewer).toHaveBeenCalledTimes(2);
+    expect(mockLoadTourViewer).toHaveBeenCalledTimes(3);
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.querySelector('[data-testid="viewer"]')?.textContent).toBe("360:pool-villa");
   });

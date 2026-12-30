@@ -366,7 +366,9 @@ export function TourCanvas({
       current.retrySignal === retrySignal && current.detailRequest === detailRequest &&
       current.prefetchAllowed === true && !current.transitioning && !current.inputLocked;
   }, [currentRoomId, detailRequest, retrySignal, rooms]);
-  const originalPath = rooms.find(room => room.id === currentRoomId)?.imagePath;
+  const requested = rooms.find(room => room.id === currentRoomId);
+  const originalPath = requested?.imagePath;
+  const lighter = requested?.lighter;
   const isRequestedSource = useCallback((roomId: string, path: string) => {
     const current = latest.current;
     // The last confirmed scene can remain visible while reconnecting; navigation and
@@ -388,10 +390,10 @@ export function TourCanvas({
     initialSelection.current ??= { roomId: props.currentRoomId, originalPath };
     if (!initialTextureConfirmed || initialSelection.current.roomId !== props.currentRoomId ||
       initialSelection.current.originalPath !== originalPath) return;
-    const path = earlyMobilePanoramaPath(originalPath, window.innerWidth);
+    const path = earlyMobilePanoramaPath(originalPath, window.innerWidth, lighter);
     if (path) firstTexture.start(path);
     return firstTexture.release;
-  }, [firstTexture, originalPath, props.currentRoomId, initialTextureConfirmed]);
+  }, [firstTexture, lighter, originalPath, props.currentRoomId, initialTextureConfirmed]);
   useEffect(() => markTourBench("canvas_mounted"), []);
   return (
     <Canvas
