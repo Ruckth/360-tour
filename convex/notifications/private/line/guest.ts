@@ -116,6 +116,7 @@ export function lineText(message: Job['message'], content: Content): string {
 	if (message === 'after') lines.push(own.chat.afterStay);
 	if (message === 'thanks') lines.push(own.chat.afterVisit);
 	if (message === 'cancelled' || message === 'dropped') lines.push(own.chat.help);
+	if (values.directions) lines.push(`${own.directions}: ${external(values.directions)}`);
 	if (link) lines.push(external(link));
 	return lines.join('\n').slice(0, LINE_TEXT_MAX);
 }

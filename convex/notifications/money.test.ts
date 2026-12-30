@@ -220,3 +220,34 @@ describe('one button stands out in an email', () => {
 		expect(buttons(last(world))).toEqual(['Pay the rest', 'Open My trip (quiet)']);
 	});
 });
+
+describe('buttons of the appointment and arrival messages', () => {
+	const MAPS = 'https://maps.example/sample-resort';
+	const withMap = (world: Pick<World, 't'>) => world.t.run(async (ctx) => { const row = (await ctx.db.query('siteSettings').first())!; await ctx.db.patch(row._id, { mapsUrl: MAPS }); });
+
+	it('a guest staying here gets their My trip page, and directions once the map link is filled in', async () => {
+		const world = await spa({});
+		await withMap(world);
+		const bookingId = await world.book({ status: 'confirmed', checkIn: day(1), checkOut: day(5) });
+		await world.desk(2, '14:00', { bookingId });
+		await world.gathered();
+		expect(last(world).text).toContain(`Get directions: ${MAPS}`);
+		expect(last(world).text).toMatch(/Open My trip: https:\/\/resort\.example\/trip\/[\w-]{43}/);
+	});
+
+	it('nothing in their place without a map link, and no trip page for somebody else’s contact', async () => {
+		const world = await spa({});
+		const bookingId = await world.book({ status: 'confirmed', checkIn: day(1), checkOut: day(5) });
+		await world.desk(2, '14:00', { bookingId, guestEmail: 'friend@example.com', guestPhone: '+66810000009' });
+		await world.gathered();
+		expect(last(world).text).not.toMatch(/directions|\/trip\//i);
+	});
+
+	it('the arrival message has directions', async () => {
+		const world = await resort({});
+		await withMap(world);
+		await world.book({ status: 'confirmed', checkIn: day(2), checkOut: day(5) });
+		await world.until(at(2, '09:01'), [9]);
+		expect(last(world).text).toContain(`Get directions: ${MAPS}`);
+	});
+});

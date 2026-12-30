@@ -1,3 +1,5 @@
+import { canonicalPhone } from '../../shared/phone';
+import { normalizeEmail } from '../../shared/validation';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { guestSiteBase, isForContact, issueTripLink, markLifecycleEmail, tripLinkUrl } from '../../bookings/model';
@@ -40,6 +42,12 @@ async function tripLink(ctx: MutationCtx, job: Job, stay: Doc<'bookings'>, local
 	return { tripGrantId: issued?.grantId, tripLink: base && issued ? tripLinkUrl(base, locale, issued.token) : undefined };
 }
 
+/** Whether an appointment's messages go to the stay's own stored contact: only they may carry its My trip link. */
+function isStaysContact(appointment: Doc<'appointments'>, stay: Doc<'bookings'>) {
+	const email = normalizeEmail(appointment.guestEmail ?? ''), phone = appointment.guestPhone.trim(), written = (value: string) => canonicalPhone(value) ?? value.trim();
+	return (!!email || !!phone) && (!email || email === normalizeEmail(stay.guestEmail ?? '')) && (!phone || written(phone) === written(stay.guestPhone));
+}
+
 /** Whether another message is still to come before this guest arrives, as things are now. */
 function moreToCome(subject: StaySubject, config: NotificationConfig, now: number) {
 	const { stay, times, flight } = subject;
@@ -65,15 +73,15 @@ async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments
 	return {
 		person, happening: await appointmentHappening(ctx, appointment, stay), locale: (config) => config.language === 'guest' ? person.locale : 'en',
 		gather: (ctx, job, now) => gather(ctx, job, appointment, now),
-		link: async () => ({ tripGrantId: undefined, tripLink: undefined }),
-		content: async (ctx, job, { locale, settings, now }) => {
+		link: (ctx, job, locale, now) => stay && stay.status !== 'cancelled' && isStaysContact(appointment, stay) ? tripLink(ctx, job, stay, locale, now) : Promise.resolve({ tripGrantId: undefined, tripLink: undefined }),
+		content: async (ctx, job, { locale, link, settings, now }) => {
 			// The start the message is about: a cancelled one may have another by now.
 			const listed = await Promise.all((await coveredNow(ctx, job, now)).map(async (item) => ({
 				...item.appointment, start: item.at,
 				// When it was, as the guest last heard it: a moved one says so.
 				...(job.message === 'moved' ? { was: (await newsOf(ctx, item.appointment, now, { except: job._id })).heard?.start } : {}),
 			})));
-			return appointmentContent(ctx, job.message as AppointmentMessage, listed, { locale, person, settings, now });
+			return appointmentContent(ctx, job.message as AppointmentMessage, listed, { locale, person, settings, now, link });
 		},
 		sending: async () => {},
 	};

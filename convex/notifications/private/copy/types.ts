@@ -25,6 +25,8 @@ export type StayCopy = {
 	flight: { ride: string; pickup: string };
 	/** The first words of a change: only what is different from what the guest last heard. `time`: an appointment's. */
 	changed: { dates: string; villa: string; total: string; time: string };
+	/** The button to the resort's map link, when Settings has one. */
+	directions: string;
 	/** LINE has no “reply to this email”: how a guest answers there. */
 	chat: { afterStay: string; afterVisit: string; help: string };
 	/** The same questions on LINE, answered in the chat; `ask`: an appointment's ride without a flight. */

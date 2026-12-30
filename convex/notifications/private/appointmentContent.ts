@@ -46,9 +46,9 @@ async function away(ctx: QueryCtx, appointment: Appointment, person: Person, now
 }
 
 export async function appointmentContent(
-	ctx: QueryCtx, message: AppointmentMessage, list: readonly Appointment[], given: { locale: MessageLanguage; person: Person; settings: EffectiveSettings; now: number },
+	ctx: QueryCtx, message: AppointmentMessage, list: readonly Appointment[], given: { locale: MessageLanguage; person: Person; settings: EffectiveSettings; now: number; link: string | null },
 ): Promise<Content> {
-	const { locale, person, settings, now } = given, copy = APPOINTMENT_COPY[locale], { words } = copy, guest = GUEST_EMAIL_COPY[locale];
+	const { locale, person, settings, now, link } = given, copy = APPOINTMENT_COPY[locale], { words } = copy, guest = GUEST_EMAIL_COPY[locale];
 	const rides = await Promise.all(list.map((appointment) => isAirportRide(ctx, appointment)));
 	const ride = message !== 'thanks' && rides.every(Boolean);
 	const text = (value: string, muted?: boolean): EmailBlock => ({ type: 'text', text: value, ...(muted ? { muted } : {}) });
@@ -95,17 +95,21 @@ export async function appointmentContent(
 	const first = facts[0], say = (value: string) => fill(value, { date: first.day });
 	const where: EmailBlock[] = !gone && !past && !rides.every(Boolean) && address ? [{ type: 'rows', rows: [[words.where, address]] }] : [];
 	const ask = flights.some((flight) => flight.ask) ? words.askFlight : '';
+	// Where to go while there is still somewhere to go, and the guest's own page when they stay here. The first stands out.
+	const directions = where.length ? settings.mapsUrl.trim() : '';
+	const buttons = [...(directions ? [{ label: STAY_COPY[locale].directions, href: directions }] : []), ...(link ? [{ label: guest.myTrip, href: link }] : [])]
+		.map((button, index): EmailBlock => ({ type: 'button', ...button, ...(index ? { quiet: true } : {}) }));
 	return {
-		locale, subject: soon || say(lines.subject), title: soon || lines.title, link: null,
+		locale, subject: soon || say(lines.subject), title: soon || lines.title, link,
 		preview: changed.join(' ') || `${first.day} ${first.time} · ${facts.map((item) => item.service).join(', ')}`,
 		blocks: [
 			...(person.name ? [text(fill(guest.hi, { name: person.name }))] : []), ...changed.map((line) => text(line)), text(say(lines.lead)),
-			...(past ? [] : details), ...where, ...(ask ? [text(ask)] : []), text(guest.help, true),
+			...(past ? [] : details), ...where, ...(ask ? [text(ask)] : []), ...buttons, text(guest.help, true),
 		],
 		values: {
 			name: person.name, service: facts.map((item) => item.service).join(', '), day: first.day, time: facts.map((item) => item.time).join(', '),
 			address, flight: flights.map((item) => item.number).filter(Boolean).join(', '), askFlight: ask,
-			ride: ride ? 'ride' : '', list: facts.map((item) => item.line).join('; '), changed: changed.join('\n'),
+			ride: ride ? 'ride' : '', list: facts.map((item) => item.line).join('; '), changed: changed.join('\n'), directions,
 		},
 	};
 }

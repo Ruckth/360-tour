@@ -15,6 +15,7 @@ export const it: StayCopy = {
 		pickup: 'Il tuo soggiorno include il trasferimento gratuito dall’aeroporto. Lo vuoi? Rispondi con il numero del volo e l’ora di atterraggio, e lo organizziamo noi.',
 	},
 	changed: { dates: 'Nuove date: {checkIn} – {checkOut} (prima {wasIn} – {wasOut}).', villa: 'Nuova villa: {villa} (prima {was}).', total: 'Totale {total}, prima {was}.', time: 'Nuovo orario: {now} (prima {was}).' },
+	directions: 'Indicazioni',
 	chat: { afterStay: 'Com’è andato il soggiorno? Raccontacelo qui in questa chat, anche se qualcosa non è andato bene.', afterVisit: 'Come ti senti oggi? Raccontacelo qui in questa chat, anche se qualcosa non è andato bene.', help: 'Domande? Scrivile qui in questa chat.' },
 	chatFlight: {
 		ride: 'Il tuo trasferimento dall’aeroporto è prenotato. Qual è il numero del tuo volo, e a che ora atterri? Scrivilo qui in questa chat, così il tuo autista lo sa.',

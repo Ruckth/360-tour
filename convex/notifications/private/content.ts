@@ -13,7 +13,7 @@ import type { StaySubject } from './subjects';
 /** Thailand's own page for its arrival card: free, filled in within 3 days before landing. */
 const ARRIVAL_CARD = 'https://tdac.immigration.go.th';
 
-type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight' | 'money' | 'changed';
+type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight' | 'money' | 'changed' | 'directions';
 
 /** What one message says, in one language: written out for email, and fact by fact for apps with approved texts. */
 export type Content = {
@@ -63,6 +63,7 @@ export async function stayContent(
 	const moneyBlock: EmailBlock[] = moneyRows.length ? [{ type: 'rows', rows: moneyRows }] : [];
 	// The booking emails show them where today's have their own two; a price still open keeps its own rows.
 	if (held) facts.moneyRows = moneyRows;
+	const directions = settings.mapsUrl.trim();
 	const whereRows: [string, string][] = ([[own.arrive.address, address], [own.arrive.contact, contact]] satisfies [string, string][]).filter(([, value]) => value);
 	const where: EmailBlock[] = whereRows.length ? [{ type: 'rows', rows: whereRows }] : [];
 	const changed = message === 'changed' && given.was ? await changes(ctx, stay, given.was, locale, facts.villa) : [];
@@ -88,6 +89,7 @@ export async function stayContent(
 			text(own.arrive.lead), checkInLine,
 			...where,
 			...moneyBlock,
+			...(directions ? [button(own.directions, directions)] : []),
 		]),
 		receipt: () => written(own.receipt, [text(own.receipt.lead), ...moneyBlock, ...(payLink ? [button(own.pay.button, payLink)] : [])]),
 		leave: () => written(own.leave, [text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...(late ? [text(own.leave.late, { time: late })] : [])]),
@@ -116,7 +118,7 @@ export async function stayContent(
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
-			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'), changed: changed.join('\n'),
+			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'), changed: changed.join('\n'), directions: message === 'arrive' ? directions : '',
 		} satisfies Record<StayValue, string>,
 	};
 }
