@@ -110,8 +110,11 @@ export function AppointmentSheet({
   serviceById,
   onBookAgain,
   onAddPerson,
+  party,
   onClose,
 }: {
+  /** The other massages under this phone number that day. */
+  party?: ReactNode;
   appointment: Appointment | null;
   /** Active services, for changing the service. */
   services: Service[];
@@ -261,6 +264,7 @@ export function AppointmentSheet({
                 <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close" disabled={feePending || editorSaving}><X aria-hidden className="size-4" /></Button></SheetClose>
               </div>
             </header>
+            {editing ? null : party}
             {editing ? (
               <AppointmentEditForm
                 key={appointment._id}

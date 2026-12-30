@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -52,6 +52,7 @@ export function BookingQuickActions({
   onOpenDetails,
   onAction,
   onNotice,
+  children,
 }: {
   target: QuickTarget;
   villaName: string;
@@ -59,6 +60,8 @@ export function BookingQuickActions({
   onOpenDetails: () => void;
   onAction: (action: QuickAction) => void;
   onNotice: (notice: { text: string; error?: boolean }) => void;
+  /** The rest of the party, when there is one. */
+  children?: ReactNode;
 }) {
   const { booking, rect } = target;
   const detail = useQuery(api.bookings.admin.getForAdmin, useForReach({ bookingId: booking._id }));
@@ -202,6 +205,7 @@ export function BookingQuickActions({
             </Button>
           </div>
         ) : null}
+        {children}
       </PopoverContent>
     </Popover>
   );

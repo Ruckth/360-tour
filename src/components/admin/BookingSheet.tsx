@@ -115,7 +115,10 @@ export function BookingSheet({
   onCloseAutoFocus,
   onBookSpa,
   onAnotherVilla,
+  party,
 }: {
+  /** The other bookings under this phone number on these days. */
+  party?: ReactNode;
   bookingId: string | null;
   initialAction?: BookingSheetAction;
   properties: AdminProperty[];
@@ -186,6 +189,7 @@ export function BookingSheet({
             beforeLeave={confirmDiscard}
             onBookSpa={onBookSpa && operations && canBookStaySpa(booking) ? bookSpa : undefined}
             onAnotherVilla={onAnotherVilla ? anotherVilla : undefined}
+            party={party}
           />
         )}
       </SheetContent>
@@ -204,7 +208,9 @@ function BookingDetails({
   beforeLeave,
   onBookSpa,
   onAnotherVilla,
+  party,
 }: {
+  party?: ReactNode;
   booking: BookingDetail;
   initialAction?: BookingSheetAction;
   properties: AdminProperty[];
@@ -367,6 +373,7 @@ function BookingDetails({
           <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close"><X aria-hidden className="size-4" /></Button></SheetClose>
         </div>
       </header>
+      {party}
       {booking.status === "confirmed" && booking.confirmationDeliveries?.length ? (
         <section className="grid gap-2 rounded-lg border p-3" aria-label="Confirmation emails">
           <h3 className="text-sm font-medium">Confirmation emails</h3>
