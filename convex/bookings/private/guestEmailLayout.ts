@@ -71,10 +71,12 @@ function blockText(item: EmailBlock): string {
 }
 
 /** One email in the common layout, with a plain-text part that says the same. */
-export function renderEmail(input: { lang: string; subject: string; title: string; blocks: EmailBlock[]; settings: EffectiveSettings }): RenderedEmail {
+export function renderEmail(input: { lang: string; subject: string; title: string; blocks: EmailBlock[]; settings: EffectiveSettings; preview?: string }): RenderedEmail {
+	// What an inbox shows under the subject, unseen in the email itself; the filler keeps the greeting out of it.
+	const preview = input.preview ? `<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">${escapeHtml(input.preview)}${'&#847;&zwnj;&nbsp;'.repeat(60)}</div>` : '';
 	const foot = footer(input.settings);
 	const html = `<!doctype html><html lang="${escapeHtml(input.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${escapeHtml(input.subject)}</title></head>`
-		+ `<body style="margin: 0; padding: 0; background: ${CREAM};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: ${CREAM};"><tr><td align="center" style="padding: 24px 12px;">`
+		+ `<body style="margin: 0; padding: 0; background: ${CREAM};">${preview}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: ${CREAM};"><tr><td align="center" style="padding: 24px 12px;">`
 		+ `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; background: #ffffff; border-radius: 12px;">`
 		+ `<tr><td style="padding: 24px 24px 0; font-family: ${SERIF}; color: ${NAVY}; font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase;">${escapeHtml(input.settings.businessName)}</td></tr>`
 		+ `<tr><td style="padding: 12px 24px 0;"><div style="height: 2px; line-height: 2px; font-size: 0; background: ${GOLD};">&nbsp;</div></td></tr>`

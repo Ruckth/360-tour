@@ -21,6 +21,8 @@ export type Content = {
 	subject: string; title: string; blocks: EmailBlock[];
 	/** Every value the message can hold, ready to print; empty when there is none. Appointments: name, service, day, time, address, flight, askFlight. */
 	values: Record<string, string>;
+	/** What an inbox shows under an email's subject: the one thing to know. */
+	preview?: string;
 	/** The guest's My trip page. A secret: never stored outside the job, never logged. */
 	link: string | null;
 };
@@ -89,8 +91,18 @@ export async function stayContent(
 		receipt: () => written(own.receipt, [text(own.receipt.lead), ...moneyBlock, ...(payLink ? [button(own.pay.button, payLink)] : [])]),
 		leave: () => written(own.leave, [text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...(late ? [text(own.leave.late, { time: late })] : [])]),
 	};
+	const said = (block: EmailBlock) => block.type === 'text' ? block.text : '';
+	const dates = `${checkIn} – ${checkOut}`;
+	const previews: Partial<Record<StayMessage, string>> = {
+		pay: said(text(own.pay.lead, { amount: money(owes) })),
+		leave: said(text(own.leave.lead, { time: times.checkOutLocal, date: checkOut })),
+		receipt: moneyRows.map(([label, value]) => `${label}: ${value}`).join(' · '),
+		cancelled: [dates, ...moneyRows.map(([label, value]) => `${label}: ${value}`)].join(' · '),
+		after: dates,
+		changed: changed.join(' ') || `${dates} · ${said(checkInLine)}`,
+	};
 	return {
-		locale, ...parts[message](), link,
+		locale, ...parts[message](), link, preview: previews[message] ?? `${dates} · ${said(checkInLine)}`,
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',

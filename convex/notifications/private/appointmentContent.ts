@@ -97,6 +97,7 @@ export async function appointmentContent(
 	const ask = flights.some((flight) => flight.ask) ? words.askFlight : '';
 	return {
 		locale, subject: soon || say(lines.subject), title: soon || lines.title, link: null,
+		preview: changed.join(' ') || `${first.day} ${first.time} · ${facts.map((item) => item.service).join(', ')}`,
 		blocks: [
 			...(person.name ? [text(fill(guest.hi, { name: person.name }))] : []), ...changed.map((line) => text(line)), text(say(lines.lead)),
 			...(past ? [] : details), ...where, ...(ask ? [text(ask)] : []), text(guest.help, true),

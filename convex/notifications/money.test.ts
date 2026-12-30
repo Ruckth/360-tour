@@ -178,3 +178,26 @@ describe('a change message opens with what changed', () => {
 		expect(last(world).text).toContain('New time: Fri, Nov 6, 2026 16:00 (was Thu, Nov 5, 2026 14:00).');
 	});
 });
+
+describe('the line an inbox shows under the subject', () => {
+	const preview = (mail: { html: string }) => /<div[^>]*display: none[^>]*>([^<]*?)(?:&#847;|<\/div>)/.exec(mail.html)?.[1];
+
+	it('gives the dates and the time, the amount, or what changed', async () => {
+		const world = await resort({ config: config({ pay: { on: true, times: [{ n: 7, unit: 'day', at: '10:00' }] } }) });
+		const stay = await world.book({ amountPaid: 900_000 });
+		await world.confirm(stay);
+		expect(preview(last(world))).toBe('Fri, Nov 13, 2026 – Mon, Nov 16, 2026 · Check-in is from 14:00 on Fri, Nov 13, 2026.');
+		await world.until(at(3, '13:00'), [9, 10, 11, 12]);
+		expect(world.mails().map(preview)).toContain('You still have ฿21,000 to pay for your stay at Villa Sample.');
+		await world.edit(stay, { checkIn: day(11), checkOut: day(14) });
+		await world.settle();
+		expect(preview(last(world))).toBe('New dates: Sat, Nov 14, 2026 – Tue, Nov 17, 2026 (was Fri, Nov 13, 2026 – Mon, Nov 16, 2026).');
+	});
+
+	it('for an appointment: the day, the time and what it is', async () => {
+		const world = await spa({});
+		await world.desk(2, '14:00');
+		await world.gathered();
+		expect(preview(last(world))).toBe('Thu, Nov 5, 2026 14:00 · Thai massage');
+	});
+});
