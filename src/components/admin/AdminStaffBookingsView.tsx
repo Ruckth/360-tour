@@ -247,7 +247,14 @@ function StaffCalendar() {
     }
   }, [linkKey, targetDay]);
 
-  const data = useKeptQuery(api.services.admin.listSchedule, useForReach(openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS }));
+  const days = useKeptQuery(api.services.admin.listSchedule, useForReach({ ...(openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS }), lists: false }));
+  // Asked on their own: a booking changes the days, hardly ever these.
+  const team = useKeptQuery(api.services.admin.listStaff, {});
+  const services = useKeptQuery(api.services.admin.listServices, { includeArchived: true });
+  // Archived people come with the days they still have appointments on.
+  const archived = days?.staff;
+  const staff = useMemo(() => team && archived ? [...team, ...archived] : undefined, [team, archived]);
+  const data = useMemo(() => days && staff && services ? { ...days, staff, services } : undefined, [days, staff, services]);
 
   const staffById = useMemo(() => new Map((data?.staff ?? []).map((s) => [s._id as string, s])), [data?.staff]);
   const serviceById = useMemo(() => new Map((data?.services ?? []).map((s) => [s._id as string, s])), [data?.services]);

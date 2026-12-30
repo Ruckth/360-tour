@@ -34,6 +34,8 @@ const schedule = {
   shifts: [],
   blocks: [],
 };
+// The page asks the team and the services on their own.
+const days = { ...schedule, staff: [], services: [] };
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ branches: [{ id: "samui", key: "koh-samui" }, { id: "phuket", key: "phuket" }], current: observed.branch ? { id: observed.branch } : null }),
 }));
@@ -57,7 +59,9 @@ vi.mock("convex/react", () => ({
       const appointment = schedule.appointments.find((item) => item._id === (args as { appointmentId: string }).appointmentId);
       return appointment ? { id: appointment._id, staffId: appointment.staffId, start: appointment.start } : null;
     }
-    if (name.endsWith(":listSchedule")) return schedule;
+    if (name.endsWith(":listSchedule")) return days;
+    if (name.endsWith("services/admin:listStaff")) return schedule.staff;
+    if (name.endsWith("services/admin:listServices")) return schedule.services;
     if (name === "settings/calendarPreferences:get") return observed.prefs;
     if (name.endsWith(":listForAdmin")) return { properties: villas, bookings: [], dateBlocks: [], blocks: [], complete: true };
     return undefined;
