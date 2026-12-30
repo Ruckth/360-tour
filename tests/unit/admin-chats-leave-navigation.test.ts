@@ -40,6 +40,7 @@ vi.mock("convex/react", () => ({
   },
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) =>
     Object.fromEntries(Object.entries(requests).map(([key, { query }]) => [key, key === "queue" ? undefined
+      : getFunctionName(query) === "messaging/adminChat:lastSeen" ? []
       : getFunctionName(query) === "messaging/adminChat:getSessionDetail" ? mocks.detail : mocks.listResult])),
   usePaginatedQuery: () => mocks.transcript,
 }));
