@@ -449,8 +449,18 @@ function Field({ label, htmlFor, children, className }: { label: string; htmlFor
   );
 }
 
-type Hours = { days: number[]; start: string; end: string };
-type Rest = { on: boolean; start: string; end: string; label: string };
+/** `mixed`: the saved rows when they differ from day to day, which the one shift and break can't show. Else empty. */
+type Hours = { days: number[]; start: string; end: string; mixed: string };
+type Rest = { on: boolean; start: string; end: string; label: string; mixed: string };
+
+const rowText = (row: Staff["breaks"][number] | Staff["workingHours"][number]) =>
+  `${WEEKDAYS[row.weekday]} ${row.start}–${row.end}`;
+
+function mixedRows(rows: readonly { weekday: number; start: string; end: string; label?: string }[]) {
+  const same = new Set(rows.map((row) => `${row.start} ${row.end} ${row.label ?? ""}`)).size <= 1
+    && new Set(rows.map((row) => row.weekday)).size === rows.length;
+  return same ? "" : rows.map((row) => `${row.weekday} ${row.start} ${row.end} ${row.label ?? ""}`).sort().join();
+}
 
 /** What the form holds about a person. Hours and the break each count as one field. */
 function staffFields(staff?: Staff) {
@@ -467,8 +477,9 @@ function staffFields(staff?: Staff) {
       days: staff ? [...new Set(staff.workingHours.map((row) => row.weekday))].sort() : [0, 1, 2, 3, 4, 5, 6],
       start: shift?.start ?? "09:00",
       end: shift?.end ?? "18:00",
+      mixed: mixedRows(staff?.workingHours ?? []),
     } as Hours,
-    rest: { on: staff ? Boolean(rest) : true, start: rest?.start ?? "12:00", end: rest?.end ?? "13:00", label: rest?.label ?? "Lunch" } as Rest,
+    rest: { on: staff ? Boolean(rest) : true, start: rest?.start ?? "12:00", end: rest?.end ?? "13:00", label: rest?.label ?? "Lunch", mixed: mixedRows(staff?.breaks ?? []) } as Rest,
   };
 }
 type StaffFields = ReturnType<typeof staffFields>;
@@ -477,11 +488,11 @@ type StaffField = keyof StaffFields;
 function staffFieldKey(key: StaffField, value: StaffFields[StaffField]): string {
   if (typeof value === "string") return value.trim();
   if (key === "hours") {
-    const { days, start, end } = value as Hours;
-    return `${days} ${start} ${end}`;
+    const { days, start, end, mixed } = value as Hours;
+    return `${days} ${start} ${end} ${mixed}`;
   }
-  const { on, start, end, label } = value as Rest;
-  return on ? `${start} ${end} ${label.trim()}` : "off";
+  const { on, start, end, label, mixed } = value as Rest;
+  return `${on ? `${start} ${end} ${label.trim()}` : "off"} ${mixed}`;
 }
 
 const STAFF_LABELS: Record<StaffField, string> = { name: "Name", role: "Role", color: "Colour", photo: "Photo", hours: "Working hours", rest: "Break" };
@@ -536,6 +547,9 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
 
   const say = (key: StaffField, values: StaffFields) => {
+    // A colleague's week that differs from day to day is listed day by day.
+    if (key === "hours" && values.hours.mixed) return staff?.workingHours.map(rowText).join(", ") ?? "";
+    if (key === "rest" && values.rest.mixed) return staff?.breaks.map(rowText).join(", ") ?? "";
     if (key === "hours") return `${values.hours.days.map((day) => WEEKDAYS[day]).join(", ") || "no days"} ${values.hours.start}–${values.hours.end}`;
     if (key === "rest") return values.rest.on ? `${values.rest.label} ${values.rest.start}–${values.rest.end}` : "no break";
     if (key === "color") return isCalendarColorKey(values.color) ? calendarT(`colours.${values.color}`) : calendarT("currentColour");

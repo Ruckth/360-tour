@@ -83,6 +83,17 @@ describe("the therapist editor", () => {
     expect((await stored())!.name).toBe("Mali Gold");
   });
 
+  it("counts a colleague's change to any day's hours as a clash, not only the first day's", async () => {
+    const { staffId, stored } = await therapist();
+    await tap("Sat");
+    const theirs = hours("09:00", "18:00").map((row) => row.weekday === 2 ? { ...row, start: "12:00" } : row);
+    await desk.colleagueSaves(updateStaff, { staffId, workingHours: theirs });
+    expect(clashNotice()).toContain("Working hoursTheirs: ");
+    expect(clashNotice()).toContain("Tue 12:00–18:00");
+    await submit();
+    expect((await stored())!.workingHours).toEqual(theirs);
+  });
+
   it("can take theirs and keep the rest of my typing", async () => {
     const { staffId, stored } = await therapist();
     await type("Name", "Mali Gold");
