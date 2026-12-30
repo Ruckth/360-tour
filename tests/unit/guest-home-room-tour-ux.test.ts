@@ -113,12 +113,13 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
   });
 
   it.each([
-    { motion: "full", reducedMotion: false, elapsed: 900, videoSources: 1 },
-    { motion: "reduced", reducedMotion: true, elapsed: 15_000, videoSources: 0 },
-  ])("G07: HomeHero shows no playback button with $motion motion", async ({ motion, reducedMotion, elapsed, videoSources }) => {
+    { motion: "full", reducedMotion: false, narrow: false, elapsed: 900, videoSources: 1 },
+    { motion: "reduced", reducedMotion: true, narrow: false, elapsed: 15_000, videoSources: 0 },
+    { motion: "full", reducedMotion: false, narrow: true, elapsed: 900, videoSources: 0 },
+  ])("G07: HomeHero shows no playback button with $motion motion, narrow $narrow", async ({ motion, reducedMotion, narrow, elapsed, videoSources }) => {
     vi.useFakeTimers();
-    vi.stubGlobal("matchMedia", () => ({
-      matches: reducedMotion,
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width") ? narrow : reducedMotion,
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
@@ -133,6 +134,9 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     expect(hero.getAttribute("data-hero-motion")).toBe(motion);
     expect(hero.getAttribute("data-hero-step")).toBe("0");
     expect(hero.querySelectorAll("video source")).toHaveLength(videoSources);
+    // The still pictures are our own, one file per screen shape.
+    expect(hero.querySelector("img")?.getAttribute("src")).toBe("/tour/hero/v1/pool-wide.webp");
+    expect(hero.querySelector("source[media]")?.getAttribute("srcset")).toBe("/tour/hero/v1/pool-phone.webp");
   });
 
   it("G08: HomeQuickBooking opens Check-in calendar on blank Book submit without showing an error", async () => {
