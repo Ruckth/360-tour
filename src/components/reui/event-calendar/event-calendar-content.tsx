@@ -61,7 +61,9 @@ function EventCalendarContent({
     "data-view": view,
     "data-loading": loading || undefined,
     className: cn(
-      "relative flex min-h-0 min-w-0 flex-1 flex-col",
+      // `isolate`: the pinned hour column and drag layers stack inside the calendar, never over the
+      // phone tab bar or anything else on the page.
+      "relative isolate flex min-h-0 min-w-0 flex-1 flex-col",
       view === "resource" && viewConfig.scrollMode === "contained" &&
         "overflow-x-auto overflow-y-hidden",
       "data-loading:pointer-events-none data-loading:opacity-60",

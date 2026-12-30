@@ -99,6 +99,7 @@ export const marketingTables = {
 	}).index('by_sourceKey', ['sourceKey'])
 		.index('by_affiliateId_and_state', ['affiliateId', 'state'])
 		.index('by_state', ['state'])
+		.index('by_state_and_stage', ['state', 'stage'])
 		.index('by_stage_and_releaseAt', ['stage', 'releaseAt'])
 		.index('by_inviterCustomerId_and_createdAt', ['inviterCustomerId', 'createdAt'])
 		.index('by_deviceKey_and_createdAt', ['deviceKey', 'createdAt'])

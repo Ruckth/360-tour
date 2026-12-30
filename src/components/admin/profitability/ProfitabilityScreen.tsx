@@ -326,7 +326,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             {detailPage ? metricNames[metric] + ' transactions' : 'Service profitability'}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Visits by visit day, fees by day paid · THB excl. VAT · Bangkok time
+            Visits by visit day, till massages and fees by day paid · THB excl. VAT · Bangkok time
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

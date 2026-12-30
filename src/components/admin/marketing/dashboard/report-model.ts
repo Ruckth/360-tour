@@ -8,6 +8,8 @@ import {
   type ReportData,
   type ReportSale,
   type ReportTouch,
+  monthEnd,
+  type HeldPart,
 } from "convex/shared/marketingReport";
 import { heardFromLabel } from "../../heard-from";
 
@@ -710,3 +712,21 @@ export function formatRoas(value: number) {
 export function formatPercent(value: number | null) {
   return value === null ? "—" : `${(value * 100).toFixed(2)}%`;
 }
+
+export type HeldMoney = { after: string; earned: number; held: number; parts: (HeldPart & { id: string; label: string; ref?: string })[] };
+
+/**
+ * Finance: the part of the money in these dates that is earned after their last month (`held` on each sale: stays
+ * checking in and appointments taking place later). `earned` and `held` add up to `net` to the satang: nothing is
+ * moved, only told apart. Null when nothing is held, or when not every sale was looked at.
+ */
+export function heldForLater(p: Prepared, net: number): HeldMoney | null {
+  if (!p.cash || !p.report.heldRead) return null;
+  const parts = p.lines.flatMap(({ sale }) => (sale.held ?? []).map((part) => ({ ...part, id: sale.id, label: sale.label, ref: sale.ref })));
+  if (!parts.length) return null;
+  const held = parts.reduce((sum, part) => sum + part.amount, 0);
+  return { after: monthEnd(p.report.to), earned: net - held, held, parts: parts.sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id)) };
+}
+
+/** Marketing: what was given back after the last day chosen, already taken off the totals. */
+export const refundedAfter = (p: Prepared) => (p.cash ? 0 : p.lines.reduce((sum, line) => sum + (line.sale.refundedLater ?? 0), 0));

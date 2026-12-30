@@ -178,7 +178,7 @@ async function sale(ctx: MutationCtx, r: Random, n: Names) {
       ...(ranged ? { 'retailRange.quantity': qty, ...(sourceLineId ? { 'retailRange.sourceLineId': sourceLineId } : {}) } : {}), ...(chance(0.2) ? { deposit: int(0, price) } : {}),
       // Now and then a package paid earlier for the visit on the row: its VAT is then worked out by itself.
       ...(type === 'service' && price % 3 === 0 ? { coverage: { grantId: n.session, attendeeId: n.customers[0], priceBefore: price } } : {}),
-      ...(type === 'service' && chance(0.4) ? { staffId: n.staff[0] } : {}), ...(type !== 'service' && chance(0.4) ? { sellerId: n.staff[1] } : {}) });
+      ...(type === 'service' && chance(0.4) ? { staffId: n.staff[0] } : {}), ...(type !== 'service' && chance(0.4) ? { sellerId: n.staff[1] } : {}), ...(type === 'service' ? { serviceId: pick(n.services) } : {}) });
     lines.push((await ctx.db.get(lineId))!);
   }
   // Given back by the line, or as a return: then the line's row only mirrors a payout of the same day.
@@ -193,6 +193,8 @@ async function sale(ctx: MutationCtx, r: Random, n: Names) {
   if (returnId) await ctx.db.patch(orderId, { returnedTotal: given });
   const service = lines.find(line => line.kind === 'service');
   if (service && chance(0.4)) await add('orderLineLinks', { orderId, lineId: service._id, status: pick(['active', 'unlinked']), appointmentId: await visit({}) });
+  // What the therapist earned on a walk-in massage.
+  if (service && chance(0.4)) await add('commissionEntries', { sourceKey: `line:${service._id}`, orderId, lineId: service._id, amount: int(1, 9000) });
   if (service && chance(0.3)) await add('commissionSourceRules', { sourceKey: `line:${service._id}`, ...(chance(0.7) ? { shares: [{ staffId: n.staff[0], bps: 10000 }] } : {}) });
   if (chance(0.2)) {
     // A visit's refund through this bill counts here, or on the visit when the bill counts nothing.
@@ -238,7 +240,7 @@ async function change(ctx: MutationCtx, { int, pick, chance }: Random, n: Names,
   // A line has at most one rule, and a link names the bill of its line.
   if (field === 'sourceKey' || table === 'orderLineLinks' && (field === 'lineId' || field === 'orderId')) {
     const ruled = (await ctx.db.query('commissionSourceRules').collect()).map(rule => rule.sourceKey), line = pick((await ctx.db.query('orderLines').collect()).filter(line => !ruled.includes(`line:${line._id}`)));
-    if (field === 'sourceKey') value = `line:${line._id}`; else { value = line[field === 'lineId' ? '_id' : 'orderId']; more = { lineId: line._id, orderId: line.orderId }; }
+    if (field === 'sourceKey') { value = `line:${line._id}`; if (table === 'commissionEntries') more = { orderId: line.orderId, lineId: line._id }; } else { value = line[field === 'lineId' ? '_id' : 'orderId']; more = { lineId: line._id, orderId: line.orderId }; }
   }
   const { _id } = row;
   if (chance(0.8)) await ctx.db.patch(_id, { ...more, [field]: value } as never);

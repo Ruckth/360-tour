@@ -49,6 +49,16 @@ test("opens a stay on the first click within the drag suppression window", async
   await expect(page.getByRole("dialog", { name: "Anna Schmidt", exact: true })).toBeVisible();
 });
 
+for (const view of ["hotel", "staff"]) {
+  test(`the ${view} calendar runs edge to edge on a phone`, async ({ page }) => {
+    await page.setViewportSize(DESK_VIEWPORTS.phone);
+    await openDesk(page, `?view=${view}`);
+    const bar = (await page.getByTestId("calendar-toolbar").boundingBox())!;
+    expect([bar.x, bar.width]).toEqual([0, DESK_VIEWPORTS.phone.width]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(DESK_VIEWPORTS.phone.width);
+  });
+}
+
 for (const width of [360, 390, 430]) {
   test(`hotel agenda opens stay details in one tap and restores focus at ${width}px`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
@@ -56,7 +66,7 @@ for (const width of [360, 390, 430]) {
       const page = await context.newPage();
       await openDesk(page);
       const toolbar = page.getByTestId("calendar-toolbar");
-      expect((await toolbar.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(112);
+      expect((await toolbar.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(60);
       const row = chip(page, "Anna Schmidt");
       await expect(row).toBeVisible();
       expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -117,7 +127,7 @@ test("books spa from a searched stay after resolving unsaved notes", async ({ pa
   await bookSpa.click();
   await guard.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(stay).toHaveCount(0);
-  await expect(appointment).toContainText("For Maya Lin · Garden Villa");
+  await expect(appointment).toContainText("On Maya Lin’s stay · Garden Villa");
   await appointment.getByRole("button", { name: /^Hot stone 60/ }).click();
   await appointment.getByRole("button", { name: "15:00", exact: true }).click();
   await appointment.getByRole("button", { name: "Book Hot stone 60 · 15:00" }).click();
@@ -262,7 +272,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect(t.summary()).toMatchObject({ taps: 3, typed: 0, scrolls: 0 });
     });
 
-    test("Today strip: two tiles to a row on phones, one row on wider screens, nothing clipped", async ({ page }) => {
+    test("Today strip: one plain line of numbers, no boxes, nothing clipped", async ({ page }) => {
       await openDesk(page);
       const tiles = page.getByRole("region", { name: "Today" }).locator("button[aria-controls=today-list]");
       await expect(tiles).toHaveCount(4);
@@ -275,18 +285,27 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
         expect(box.right).toBeLessThanOrEqual(viewport.width);
         expect(box.clipped).toBe(false);
       }
-      // Phones: two rows of two. Four across squeezed the tiles and left an empty band under three of them (F-17).
-      const tops = boxes.map((b) => b.top);
-      const perRow = [...new Set(tops)].map((top) => tops.filter((t) => t === top).length);
-      expect(perRow).toEqual(viewport.width < 640 ? [2, 2] : [4]);
+      expect(new Set(boxes.map((b) => b.top)).size).toBe(1);
+      const edges = await tiles.evaluateAll((els) => els.map((el) => getComputedStyle(el).borderTopWidth));
+      expect(edges).toEqual(["0px", "0px", "0px", "0px"]);
     });
 
     test("hotel toolbar shares navigation; villa, search and cancelled tools stay reachable", async ({ page }) => {
       await openDesk(page);
       const toolbar = page.getByTestId("calendar-toolbar");
+      const today = page.getByRole("region", { name: "Today" });
+      await expect(today).not.toContainText("all villas");
       if (size === "phone") {
         await expect(page.locator('[data-slot="event-calendar-agenda-view"]')).toBeVisible();
-        await expect(toolbar.getByRole("combobox", { name: "Calendar view" })).toBeVisible();
+        // Nothing on screen names the open view, so the date title does for a screen reader.
+        await expect(toolbar.getByRole("button", { name: /, List view, go to date$/ })).toBeVisible();
+        // One row, and only New booking looks like a button.
+        expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(60);
+        const outlined = await toolbar.getByRole("button").evaluateAll((els) => els.filter((el) => {
+          const { borderTopColor, borderTopWidth } = getComputedStyle(el);
+          return borderTopWidth !== "0px" && !/, 0\)$|\/ 0\)$/.test(borderTopColor);
+        }).map((el) => el.getAttribute("aria-label")));
+        expect(outlined).toEqual([]);
         await toolbar.getByRole("button", { name: "Search bookings", exact: true }).click();
         await expect(page.getByRole("searchbox", { name: "Search bookings" })).toBeFocused();
         await page.keyboard.press("Escape");
@@ -305,10 +324,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(page.getByRole("menuitemcheckbox", { name: "Show cancelled" })).toHaveAttribute("aria-checked", "true");
       if (size === "phone") {
         await page.getByRole("menuitemcheckbox", { name: "Garden Villa" }).click();
+        await expect(today).toContainText("Counts and balance due: all villas");
         await expect(chip(page, "Maya Lin")).toBeVisible();
         await expect(chip(page, "Anna Schmidt")).toHaveCount(0);
         await page.getByRole("button", { name: /Show all villas/ }).click();
         await expect(chip(page, "Anna Schmidt")).toBeVisible();
+        await expect(today).not.toContainText("all villas");
       }
     });
 
@@ -318,7 +339,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await t.tap(chip(page, "Maya Lin"), "Maya's stay");
       await t.tap(popover(page, "Maya Lin").getByRole("button", { name: "Book spa" }), "Book spa");
       const dialog = page.getByRole("dialog", { name: "Book spa" });
-      await expect(dialog).toContainText("For Maya Lin · Garden Villa");
+      await expect(dialog).toContainText("On Maya Lin’s stay · Garden Villa");
       await expect(dialog.getByLabel(/Guest name|Phone|Email/)).toHaveCount(0);
       await t.tap(dialog.getByRole("button", { name: /^Hot stone 60/ }), "Hot stone 60");
       // Later today is a normal booking: 24-hour chips plus "Other time…", no time box, Auto staff.
@@ -653,8 +674,9 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await openDesk(page);
       await expect(page.locator(`[data-slot=event-calendar-${size === "phone" ? "agenda" : "month"}-view]`)).toBeVisible();
       if (size === "phone") {
-        await page.getByRole("combobox", { name: "Calendar view" }).click();
-        await page.getByRole("option", { name: "Month", exact: true }).click();
+        await page.getByRole("button", { name: "More calendar tools" }).click();
+        await page.getByRole("menuitemcheckbox", { name: "Month", exact: true }).click();
+        await page.locator('[data-slot="event-calendar-month-view"]').waitFor();
         await page.reload();
         await expect(page.locator('[data-slot="event-calendar-month-view"]')).toBeVisible();
       }
@@ -859,3 +881,41 @@ test("resource and agenda appointment shortcuts work independently of the opener
     await expect(page.getByRole("dialog", { name: /Ken Tanaka/ })).toBeVisible();
   }
 });
+
+// Finding 154: the villa view's hour column is pinned over the columns beside it, and no further.
+for (const { width, text } of [{ width: 320, text: 100 }, { width: 390, text: 100 }, { width: 430, text: 100 }, { width: 320, text: 200 }, { width: 430, text: 200 }]) {
+  test(`the villa view's hour column stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
+    try {
+      const page = await context.newPage();
+      const prefs = JSON.stringify({ hotel: { calendar: "hotel", view: "resource", updatedAt: 1 } });
+      await openDesk(page, `?tabbar&prefs=${encodeURIComponent(prefs)}`);
+      await page.locator("[data-slot=event-calendar-resource-view]").waitFor();
+      if (text !== 100) {
+        await page.addStyleTag({ content: `html { font-size: ${text}% !important }` });
+        await page.waitForTimeout(750);
+      }
+      const nav = page.getByRole("navigation", { name: "Admin sections" });
+      const top = (await nav.boundingBox())!.y;
+      // Bring the end of the calendar to the end of the screen, where the bar is.
+      const resource = page.locator("[data-slot=event-calendar-resource-view]");
+      await resource.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
+      const calendar = (await resource.boundingBox())!;
+      expect(calendar.y).toBeLessThan(top);
+      // With large text the calendar really runs under the bar, so this is no pass by being out of reach.
+      // At the usual size it now ends above it.
+      if (text !== 100) expect(calendar.y + calendar.height).toBeGreaterThan(top + 40);
+      const covered = await nav.getByRole("button").or(nav.getByRole("link")).evaluateAll((controls) => controls.flatMap((control) => {
+        const r = control.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].flatMap((across) => [0.2, 0.5, 0.8].map((down) => {
+          const hit = document.elementFromPoint(r.left + r.width * across, r.top + r.height * down);
+          return hit && control.contains(hit) ? null : `${control.textContent}: ${hit?.className}`;
+        })).filter(Boolean);
+      }));
+      expect(covered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}

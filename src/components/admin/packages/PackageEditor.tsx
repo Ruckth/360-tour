@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { parseMoneyInput } from "@/lib/money-input";
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { lengthsOf, needsWorth, offSaleInput, packageInput, partDrafts, type PackageRow, type PartDraft, type Services } from "./package-form";
 
 const History = lazy(() => import("@/components/checkout/EditHistory").then((module) => ({ default: module.HistoryList })));
@@ -43,6 +44,10 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
   const input = onlyOffSale ? offSaleInput(item) : services ? packageInput({ name, price, days, allowTransfer, onSale, parts }, services) : null;
   const wrongDays = days !== "" && !isVoucherDays(Number(days));
   const full = parts.length >= COMMERCE_LIMITS.package.contents;
+  const dirty = name !== (item?.name ?? "") || price !== (item ? String(item.price / 100) : "") || days !== String(item?.days ?? defaultDays)
+    || allowTransfer !== (item?.allowTransfer ?? true) || onSale !== (item?.onSale ?? true) || JSON.stringify(parts) !== JSON.stringify(saved);
+  const { confirmDiscard } = useUnsavedGuard(dirty);
+  const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -61,7 +66,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
   const change = (key: string, part: PartDraft) => setParts((all) => all.map((row) => (row.key === key ? part : row)));
   const add = (part: PartDraft) => setParts((all) => [...all, part]);
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) void close(); }}>
       <DialogContent data-testid="package-editor" onEscapeKeyDown={escapeClosesInfoTipFirst} className="sm:max-w-2xl [&_[data-slot=dialog-close]]:size-11">
         <DialogHeader>
           <DialogTitle>{item ? "Change package" : "Add package"}</DialogTitle>
@@ -124,7 +129,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
           ? <Suspense fallback={<Spinner label="Loading history" />}><History target={{ targetType: "package", targetId: item.packageId }} audience="staff" /></Suspense>
           : <Button type="button" variant="ghost" className="h-11 justify-self-start" onClick={() => setHistory(true)}>Show history</Button> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={() => void close()}>Cancel</Button>
           <Button type="submit" form={`${id}-form`} className="h-11" disabled={saving || !input}>{saving ? <Spinner label="Saving" className="text-current" /> : null}Save</Button>
         </DialogFooter>
       </DialogContent>

@@ -29,6 +29,11 @@ import { BreakEditDialog } from "@/components/admin/BreakEditDialog";
 import { adminStaffTabPath, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import { PartyCount, PartyList, PartySpine } from "@/components/admin/PartyList";
+import { partiesOf, type Party } from "@/lib/admin/parties";
+import { appointmentTotalPrice } from "convex/shared/serviceAddOns";
+import { addDaysIso } from "convex/shared/dates";
+import { formatMoney } from "@/shared/format";
 import { useNewShortcut } from "@/components/admin/use-new-shortcut";
 import { useOpenNewFromLink } from "@/components/admin/use-open-from-link";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
@@ -282,6 +287,10 @@ function StaffCalendar() {
     [data?.appointments, openDayStart, now, revealed, hiddenStaff, hiddenServices, hiddenStatuses, showCancelled, search, serviceById, staffById],
   );
 
+  // Massages under one phone number on the same day: one party, whatever the filters show.
+  const parties = useMemo(() => partiesOf((data?.appointments ?? []).filter((a) => a.status !== "cancelled" && a.status !== "no_show").map((a) => ({
+    id: a._id, phone: a.contactHidden ? "" : a.guestPhone, from: resortTodayIso(a.start), to: addDaysIso(resortTodayIso(a.start), 1), order: a.start,
+  }))), [data?.appointments]);
   const appointmentsInRange = appointments.filter(a => a.start < range.to && a.end > range.from);
   const noSearchMatches = !scopedDay && data !== undefined && search.trim() !== "" && appointmentsInRange.length === 0;
   const visibleStarts = appointmentsInRange.filter(a => a.status !== "cancelled").map(a => Number(staffTime(a.start).split(":")[0]));
@@ -324,7 +333,7 @@ function StaffCalendar() {
       const staff = staffById.get(ghost?.staffId ?? appointment.staffId);
       return {
         id: appointment._id,
-        title: `${appointmentGuestLabel(appointment)} · ${appointmentServiceLabel(service, appointment)}${staff ? ` · ${staff.name}` : ""}`,
+        title: `${appointmentGuestLabel(appointment)} · ${appointmentServiceLabel(service, appointment)}${staff ? ` · ${staff.name}` : ""}${partyWords(parties.get(appointment._id))}`,
         start: new Date(ghost?.start ?? appointment.start),
         end: new Date(ghost?.end ?? appointment.end),
         resourceId: ghost?.staffId ?? appointment.staffId,
@@ -409,7 +418,7 @@ function StaffCalendar() {
           })
       : [];
     return [...offEvents, ...blockEvents, ...turnaroundEvents, ...appointmentEvents];
-  }, [data, appointments, proposal, serviceById, staffById, hiddenStaff, now, view, visibleStaff, range, scopedDay, prefs.colorBy, serviceColors, staffColors]);
+  }, [data, appointments, proposal, serviceById, staffById, hiddenStaff, now, view, visibleStaff, range, scopedDay, prefs.colorBy, serviceColors, staffColors, parties]);
 
   const renderEvent = useCallback(
     ({ occurrence, view: currentView }: { occurrence: { event: CalendarEvent<EventData> }; view: CalendarView }) => {
@@ -432,6 +441,7 @@ function StaffCalendar() {
       const staffName = currentView === "resource" ? null : staffById.get(occurrence.event.resourceId ?? appointment.staffId)?.name;
       const status = displayStatus(appointment);
       const StatusIcon = STATUS_ICONS[status];
+      const party = parties.get(appointment._id);
       // Short timed chips only have room for one row. Keep their identity visible.
       if (!appointment.guestName && currentView !== "agenda" && occurrence.event.end.getTime() - occurrence.event.start.getTime() < 45 * 60_000) {
         return (
@@ -445,9 +455,10 @@ function StaffCalendar() {
         );
       }
       if (currentView === "agenda") return (
-        <span className="flex w-full min-w-0 items-center justify-between gap-3">
+        <span className={cn("flex w-full min-w-0 items-center justify-between gap-3", party && "ps-1.5")}>
+          {party ? <PartySpine party={party} /> : null}
           <span className="grid min-w-0 gap-1 text-left">
-            <span className={cn("text-[15px] font-medium", appointment.status === "cancelled" && "line-through")}>{appointment.guestName || "Unnamed guest"}</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5"><span className={cn("text-[15px] font-medium", appointment.status === "cancelled" && "line-through")}>{appointment.guestName || "Unnamed guest"}</span>{party ? <PartyCount party={party} /> : null}</span>
             {!appointment.guestName ? <span className="font-mono text-xs text-muted-foreground">Ref {appointment.confirmationCode.slice(-6)}</span> : null}
             <span className="text-xs text-muted-foreground">{staffTime(occurrence.event.start.getTime())}–{staffTime(occurrence.event.end.getTime())} · {appointmentServiceLabel(service, appointment)}{staffName ? ` · ${staffName}` : ""}</span>
           </span>
@@ -457,12 +468,14 @@ function StaffCalendar() {
       // w-full: tall chips stack items-start, so without it the chip takes its text's width and runs
       // under the inline action instead of truncating inside the space the chip keeps for it.
       return (
-        <span data-appointment-chip className="flex h-full w-full min-w-0 flex-1 flex-col gap-0.5">
+        <span data-appointment-chip className={cn("flex h-full w-full min-w-0 flex-1 flex-col gap-0.5", party && "ps-1")}>
+          {party ? <PartySpine party={party} /> : null}
           <span className="flex min-w-0 items-center gap-1.5">
             <StatusIcon aria-label={appointmentStatus(status).label} className="size-3 shrink-0 @[12rem]:hidden" />
             <span className={cn("truncate text-sm font-semibold", !appointment.guestName && "text-muted-foreground", appointment.status === "cancelled" && "line-through")}>
               {appointment.guestName || "Unnamed guest"}
             </span>
+            {party ? <PartyCount party={party} /> : null}
             <StatusBadge {...appointmentStatus(status)} className={cn("hidden @[12rem]:inline-flex", appointment.status === "cancelled" && "border border-current bg-transparent")} />
           </span>
           {!appointment.guestName ? <span className="font-mono text-xs text-muted-foreground" title={appointment.confirmationCode}>Ref {appointment.confirmationCode.slice(-6)}</span> : null}
@@ -473,7 +486,7 @@ function StaffCalendar() {
         </span>
       );
     },
-    [serviceById, staffById],
+    [serviceById, staffById, parties],
   );
 
   const renderEventAction = useCallback(
@@ -565,6 +578,16 @@ function StaffCalendar() {
   );
 
   const selected = data?.appointments.find((a) => a._id === (selectedId ?? linked?.id)) ?? null;
+  const familyOf = (id: string) => {
+    const party = parties.get(id);
+    if (!party) return null;
+    const members = party.ids.flatMap((memberId) => {
+      const member = data?.appointments.find((a) => a._id === memberId);
+      return member ? [{ id: memberId, name: member.guestName || "Unnamed guest", owes: owesWords(member),
+        detail: [appointmentServiceLabel(serviceById.get(member.serviceId), member), staffTime(member.start), staffById.get(member.staffId)?.name].filter(Boolean).join(" · ") }] : [];
+    });
+    return <PartyList party={party} members={members} current={id} onOpen={(memberId) => setSelectedId(memberId as Id<"appointments">)} />;
+  };
   const filterCount = hiddenServices.size + hiddenStatuses.size;
   const proposedAppointment = proposal && proposal.kind !== "break"
     ? proposal.appointment
@@ -609,7 +632,7 @@ function StaffCalendar() {
           <Button size="sm" variant="outline" onClick={() => setDismissedScope(scopedDay)}>Show full calendar</Button>
         </div>
       )}
-      <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 [&_*]:border-border">
+      <Card className="max-sm:-mx-4 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
           view={view}
@@ -820,10 +843,15 @@ function StaffCalendar() {
       {linked === null ? <p role="alert" className="text-sm text-destructive">This appointment is unavailable.</p> : null}
       <AppointmentSheet
         key={selected?._id ?? "closed"}
+        party={selected ? familyOf(selected._id) : null}
         appointment={selected}
         services={activeServices}
         staffById={staffById}
         serviceById={serviceById}
+        onAddPerson={(next) => {
+          closeAppointment();
+          setDraft(next);
+        }}
         onBookAgain={(appointment) => {
           if (activeServices.length === 0) return;
           closeAppointment();
@@ -883,7 +911,7 @@ function StaffCalendar() {
       ) : null}
       {data && draft ? (
         <NewAppointmentDialog
-          key={`${draft.date}-${draft.staffId ?? ""}-${draft.start ?? ""}-${draft.rebook?._id ?? ""}`}
+          key={`${draft.date}-${draft.staffId ?? ""}-${draft.start ?? ""}-${draft.rebook?._id ?? ""}-${draft.another ? "another" : ""}`}
           draft={draft}
           services={activeServices}
           staff={data.staff}
@@ -897,6 +925,16 @@ function StaffCalendar() {
       ) : null}
     </>
   );
+}
+
+const partyWords = (party: Party | undefined) => (party ? ` · ${party.index} of ${party.size} under this number` : "");
+
+/** What one massage of a party still owes. An amount only where nothing else (a stay, a package, a deposit) changes it. */
+function owesWords(a: Appointment) {
+  if (a.paymentStatus !== "unpaid") return a.paymentStatus === "paid" ? "Paid" : "Refunded";
+  if (a.coverage) return "Package";
+  if (a.bookingId) return "On the stay bill";
+  return a.rangeOffer || a.amountPaid > 0 ? "Unpaid" : `${formatMoney(appointmentTotalPrice(a), a.currency)} unpaid`;
 }
 
 function scopeLabel(range: { from: number; to: number }) {

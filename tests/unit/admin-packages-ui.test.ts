@@ -13,6 +13,8 @@ import { packageDesk } from "../support/package-desk-fixture";
 /* Staff bookings › Packages & vouchers: the packages, over the registered Convex functions. */
 
 vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
+// The leave question is the admin frame's; leave-questions.test.ts covers it.
+vi.mock("@/hooks/use-unsaved-guard", () => ({ useUnsavedGuard: () => ({ confirmDiscard: async () => true }) }));
 
 let root: Root;
 let desk: Awaited<ReturnType<typeof packageDesk>>;

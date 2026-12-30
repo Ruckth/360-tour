@@ -21,7 +21,9 @@ export const setServiceStaffMatrix = adminMutation({
 			if (row.staffIds.length > 200) refuse('refused', 'Assign at most 200 staff to one service');
 			const service = await ctx.db.get(row.serviceId);
 			if (!service) refuse('not_found', 'Service not found');
-			const revision = catalogueRevision({ targetType: 'service', targetId: row.serviceId }, service, row.expectedRevision);
+			// A row already stored as asked (a lost answer sent again) is not refused for its age.
+			const stored = row.staffIds.length === service.staffIds.length && row.staffIds.every((id) => service.staffIds.includes(id));
+			const revision = catalogueRevision({ targetType: 'service', targetId: row.serviceId }, service, stored ? undefined : row.expectedRevision);
 			if (new Set(row.staffIds).size !== row.staffIds.length) refuse('refused', `Choose distinct staff members for ${service.name}`);
 			for (const id of row.staffIds) {
 				if (!staffCache.has(id)) staffCache.set(id, await ctx.db.get(id));

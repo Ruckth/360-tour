@@ -10,7 +10,7 @@ import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
 import { reportHealth } from './private/reportHealth';
-import { readMarketingReport, reportSpend } from './reportRead';
+import { addHeldMoney, readMarketingReport, reportSpend } from './reportRead';
 import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
 
@@ -22,6 +22,8 @@ export const getReport = marketingQuery({
 		const access = ctx.marketing;
 		const personal = canReadMarketingPersonalData(access);
 		const report = await readMarketingReport(ctx, args), health = await reportHealth(ctx, 'marketing', personal);
+		// Before the ids are replaced below.
+		if (args.basis === 'cash') await addHeldMoney(ctx, report);
     if (!personal) {
       const ids = new Map<string, string>();
       for (const [index, sale] of report.sales.entries()) {
@@ -57,7 +59,11 @@ export const listSpend = marketingQuery({
 export const saveSpend = marketingMutation({
   permission: 'spend',
 	args: { id: v.optional(v.id('marketingSpend')), campaignId: v.id('marketingCampaigns'), amount: v.number(), from: v.string(), to: v.string(), note: v.optional(v.string()) },
-	handler: async (ctx, args): Promise<Id<'marketingSpend'>> => await saveSpendEntry(ctx, ctx.marketing, args)
+	handler: async (ctx, args): Promise<Id<'marketingSpend'>> => {
+		// Someone who isn't shown the note of a saved entry can't change it: it stays as it is.
+		const hidden = args.id && !canReadMarketingPersonalData(ctx.marketing) ? await ctx.db.get(args.id) : null;
+		return await saveSpendEntry(ctx, ctx.marketing, hidden ? { ...args, note: hidden.note } : args);
+	}
 });
 
 export const deleteSpend = marketingMutation({

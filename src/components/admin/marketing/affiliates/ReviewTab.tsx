@@ -29,7 +29,7 @@ import { usePageSearchParams } from "@/platform/navigation";
 import { CreditList, CreditReview } from "../AffiliatesView";
 import { Callout } from "../MarketingBits";
 import { useMarketingAccess } from "../MarketingAccess";
-import { FLAG_LABEL, GROUP_CHIPS, GROUP_LABEL, plural } from "./programme-copy";
+import { DECISION_CHIPS, FLAG_LABEL, GROUP_CHIPS, GROUP_LABEL, plural } from "./programme-copy";
 
 type Credit = FunctionReturnType<typeof api.marketing.referralLedger.list>["rows"][number];
 type Pick = { kind: "partner"; affiliateId: Id<"marketingAffiliates"> } | { kind: "guest" } | { kind: "nobody" };
@@ -55,6 +55,8 @@ function claimants(credit: Credit, order: readonly Claimant[]): Option[] {
 
 /** The option the sale's frozen pick points at, if any. */
 function frozenValue(credit: Credit) {
+  // A manual credit has no payee yet: the sale's own partner is the pick.
+  if (credit.manual) return credit.affiliateId ?? null;
   return credit.payee?.kind === "partner" ? credit.payee.affiliateId : credit.payee?.kind === "guest" ? "guest" : null;
 }
 
@@ -63,7 +65,8 @@ const groupsOf = (credit: Credit): ReviewGroup[] =>
   reviewGroups({ flags: credit.flags, candidates: credit.candidates, invite: credit.snapshot.invite, moneyMoved: credit.moneyMoved });
 /** The batch a waiting row may join: one reason only, no money moved on it; else it is decided on its own. */
 const bulkOf = (credit: Credit): BulkGroup | null =>
-  bulkGroup({ flags: credit.flags, candidates: credit.candidates, invite: credit.snapshot.invite, moneyMoved: credit.moneyMoved });
+  // A manual credit is not in the programme's lifecycle: decided on its own.
+  credit.manual ? null : bulkGroup({ flags: credit.flags, candidates: credit.candidates, invite: credit.snapshot.invite, moneyMoved: credit.moneyMoved });
 
 /** "Khun Somchai ×2, Phuket Tours ×1": who a batch approval credits, by each row's frozen pick. */
 function picksText(rows: readonly Credit[], order: readonly Claimant[]) {
@@ -264,7 +267,8 @@ function Decisions() {
       ...(option.pick.kind === "partner" ? { affiliateId: option.pick.affiliateId } : option.pick.kind === "guest" ? { pick: "guest" as const } : {}),
     });
     // Undo puts the credit back with the frozen pick; a credit approved as picked has nothing to go back to.
-    const back = options.find((o) => o.value === frozenValue(row) && o.value !== option.value);
+    // A manual credit has no way back: the server undoes programme credits only.
+    const back = row.manual ? undefined : options.find((o) => o.value === frozenValue(row) && o.value !== option.value);
     toast.show(`Credited to ${option.name}`, back ? {
       label: "Undo",
       run: () => change({ creditId: row._id, expectedRevision: row.revision + 1, pick: back.pick, reason: "Undo" }),
@@ -273,7 +277,7 @@ function Decisions() {
 
   const refuse = (row: Credit, why: string, message: string) => act(async () => {
     await decide({ creditId: row._id, decision: "rejected", reason: why, expectedRevision: row.revision });
-    toast.show(message, reopenUndo(row));
+    toast.show(message, row.manual ? undefined : reopenUndo(row));
   });
 
   const moveTo = (row: Credit, options: Option[], option: Option | undefined, why: string) => act(async () => {
@@ -322,6 +326,10 @@ function Decisions() {
     const flags = row.flags.filter((flag) => FLAG_LABEL[flag]);
     const groups = groupsOf(row);
     const group = groups[0]!;
+    // "Over limit" is what a programme credit with no other reason waits for; a manual one has no such reason.
+    const badge = row.manual && group === "over_limit" ? "Manual review" : groups.map((item) => GROUP_LABEL[item]).join(" · ");
+    // The server approves only a settled sale; say so here for a manual credit that is still unpaid.
+    const unsettled = row.manual && !row.eligible;
     const batch = bulkById.get(row._id) ?? null;
     // The frozen pick: who "Allow" and a batch approval credit.
     const frozen = options.find((o) => o.value === frozenValue(row));
@@ -333,7 +341,7 @@ function Decisions() {
         {conflict ? (
           <>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void refuse(row, "Nobody gets this sale", "No commission on this sale")}>Nobody</Button>
-            <Button size="sm" disabled={busy || !pick} onClick={() => pick && void credit(row, options, pick, `Picked ${pick.label}`)}>
+            <Button size="sm" disabled={busy || !pick || unsettled} onClick={() => pick && void credit(row, options, pick, `Picked ${pick.label}`)}>
               <Check className="size-4" aria-hidden="true" />Credit my pick
             </Button>
           </>
@@ -343,7 +351,7 @@ function Decisions() {
               const why = needReason();
               if (why) void refuse(row, why, payee ? `No credit for ${payee.name}` : "No credit on this sale");
             }}>No credit</Button>
-            <Button size="sm" disabled={busy || !payee} onClick={() => {
+            <Button size="sm" disabled={busy || !payee || unsettled} onClick={() => {
               const why = needReason();
               if (why && payee) void credit(row, options, payee, why);
             }}>
@@ -362,7 +370,7 @@ function Decisions() {
         leading={<AlertTriangle className="size-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />}
         title={`${row.ref} · ${formatMoney(row.eligibleNet)}`}
         subtitle={`${row.label} · ${options.map((o) => o.label).join(", ") || "No eligible claimant"}${conflict ? ` → ${frozen?.name ?? "nobody picked"}` : ""}`}
-        meta={<StatusBadge tone={self || group === "money_moved" ? "danger" : "warning"} label={groups.map((item) => GROUP_LABEL[item]).join(" · ")} />}
+        meta={<StatusBadge tone={self || group === "money_moved" ? "danger" : "warning"} label={badge} />}
         trailing={joinable ? (
           <TickBox
             checked={isTicked}
@@ -385,9 +393,10 @@ function Decisions() {
                 {flags.length ? (
                   <div className="flex flex-wrap gap-1.5">{flags.map((flag) => <StatusBadge key={flag} tone="warning" label={FLAG_LABEL[flag]!} />)}</div>
                 ) : null}
-                {canReview ? reasonField(row, GROUP_CHIPS[group]) : null}
+                {canReview ? reasonField(row, row.manual ? DECISION_CHIPS : GROUP_CHIPS[group]) : null}
               </>
             )}
+            {unsettled ? <p className="text-xs text-muted-foreground">Not eligible for approval yet: nothing is collected on this sale.</p> : null}
             {actions}
           </div>
         ) : undefined}

@@ -1,8 +1,8 @@
 import { ArrowDown, ArrowUp, GripVertical, SlidersHorizontal } from "lucide-react";
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { CALENDAR_DENSITIES, type CalendarColorBy, type CalendarDensity } from "convex/shared/calendarColors";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTranslations } from "use-intl";
 import { dropColumn, moveColumn } from "@/lib/admin/calendar-colors";
 import { cn } from "@/lib/utils";
@@ -54,7 +54,7 @@ export function CalendarLegend({ items, className }: { items: LegendItem[]; clas
  * The calendar's layout controls in one popover beside the filters: what colour means, the zoom,
  * and which columns show in which order. Any change is one tap once the popover is open.
  */
-export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density, onDensity, legend, columns, columnsTitle, hidden, onColumns, onReset, customised, error, disabled, lockedVisible, lockedNote }: {
+export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density, onDensity, legend, columns, columnsTitle, hidden, onColumns, onReset, customised, error, disabled, lockedVisible, lockedNote, menu }: {
   colorBy: CalendarColorBy;
   colorByOptions: Array<{ value: CalendarColorBy; label: string }>;
   onColorBy: (value: CalendarColorBy) => void;
@@ -74,6 +74,8 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
   /** A filter decides which columns show (one villa): the ticks show it and can't be changed. */
   lockedVisible?: ReadonlySet<string>;
   lockedNote?: string;
+  /** Opened from a menu item (phones): no button of its own, it hangs from the menu's and gives the focus back there. */
+  menu?: { open: boolean; onOpenChange: (open: boolean) => void; button: RefObject<HTMLButtonElement | null> };
 }) {
   const t = useTranslations("Commerce.calendar");
   const ids = columns.map((column) => column.id);
@@ -111,14 +113,19 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
   };
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" aria-label={t("customise")} data-testid="calendar-customise" disabled={disabled}>
+    <Popover open={menu?.open} onOpenChange={menu?.onOpenChange}>
+      {menu ? <PopoverAnchor virtualRef={menu.button as RefObject<HTMLButtonElement>} /> : <PopoverTrigger asChild>
+        <Button size="sm" variant="ghost" aria-label={t("customise")} data-testid="calendar-customise" disabled={disabled}>
           <SlidersHorizontal aria-hidden className="size-4" />
           <span className="hidden lg:inline">{t("customise")}</span>
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="grid grid-cols-[minmax(0,1fr)] max-h-[min(40rem,75dvh,var(--radix-popover-content-available-height))] w-[min(21rem,calc(100vw-2rem))] gap-4 overflow-y-auto p-3" aria-label={t("title")}>
+      </PopoverTrigger>}
+      <PopoverContent
+        align="end"
+        // The menu gives its button the focus as it closes; that is not a reason to close this again.
+        onFocusOutside={menu ? (event) => { if (event.target === menu.button.current) event.preventDefault(); } : undefined}
+        onCloseAutoFocus={menu ? (event) => { event.preventDefault(); menu.button.current?.focus(); } : undefined}
+        className="grid grid-cols-[minmax(0,1fr)] max-h-[min(40rem,75dvh,var(--radix-popover-content-available-height))] w-[min(21rem,calc(100vw-2rem))] gap-4 overflow-y-auto p-3" aria-label={t("title")}>
         <section className="grid gap-2">
           <h3 className="admin-eyebrow px-1">{t("colourBy")}</h3>
           <PressedChoice label={t("colourBy")} value={colorBy} options={colorByOptions} onChange={onColorBy} />

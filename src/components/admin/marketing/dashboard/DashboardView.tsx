@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import type { Id } from "convex/_generated/dataModel";
 import type { ReportBasis, ReportData, SpendDraft } from "convex/shared/marketingReport";
 import { BarChart3, CalendarRange, Check, ChevronDown, Download, Link2, Megaphone, RotateCw, SlidersHorizontal } from "lucide-react";
-import { useId, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
+import { Fragment, useId, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -89,7 +89,11 @@ export const initialRequest = (today: string): ReportRequest => {
   return range ? { ...DEFAULT_REQUEST(today), range } : DEFAULT_REQUEST(today);
 };
 
-function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoice; today: string; onChange: (range: RangeChoice) => void; triggerRef: Ref<HTMLButtonElement> }) {
+function RangePicker({ range, today, onChange, accounts, onAccounts, triggerRef }: {
+  range: RangeChoice; today: string; onChange: (range: RangeChoice) => void; triggerRef: Ref<HTMLButtonElement>;
+  /** Last month on cash dates, as the accounts are kept: whether it is chosen, and choosing it. */
+  accounts: boolean; onAccounts: (range: RangeChoice) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(range.from);
   const [to, setTo] = useState(range.to);
@@ -126,8 +130,8 @@ function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoic
         <ul aria-label="Date range presets" className="grid">
           {PRESETS.map((preset) => {
             const r = presetRange(preset.id, today);
-            const selected = range.preset === preset.id;
-            return (
+            const selected = range.preset === preset.id && !(accounts && preset.id === "lastmonth");
+            const row = (
               <li key={preset.id}>
                 <button
                   type="button"
@@ -143,6 +147,27 @@ function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoic
                   <span className="text-xs text-muted-foreground">{formatDateRange(r.from, r.to)}</span>
                 </button>
               </li>
+            );
+            if (preset.id !== "lastmonth") return row;
+            return (
+              <Fragment key={preset.id}>
+                {row}
+                <li>
+                  <button
+                    type="button"
+                    aria-pressed={accounts}
+                    onClick={() => {
+                      onAccounts({ preset: "lastmonth", ...r });
+                      setOpen(false);
+                    }}
+                    className="flex min-h-10 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-foreground transition hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex size-4 items-center justify-center">{accounts ? <Check aria-hidden className="size-4" /> : null}</span>
+                    <span className={cn("flex-1", accounts && "font-semibold")}>Last month (accounts)</span>
+                    <span className="text-xs text-muted-foreground">Cash dates</span>
+                  </button>
+                </li>
+              </Fragment>
             );
           })}
         </ul>
@@ -361,7 +386,12 @@ export function DashboardView({
   const toolbar = (
     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
       <div className="min-w-0">
-        <RangePicker range={request.range} today={today} onChange={changeRange} triggerRef={rangeTrigger} />
+        <RangePicker range={request.range} today={today} onChange={changeRange} triggerRef={rangeTrigger}
+          accounts={request.basis === "cash" && request.range.preset === "lastmonth"}
+          onAccounts={(range) => {
+            rememberRange(range);
+            onRequestChange({ ...request, range, basis: "cash" });
+          }} />
       </div>
       <div className="min-w-0">
         <Select value={propertyFilter} onValueChange={setProperty} disabled={!report}>

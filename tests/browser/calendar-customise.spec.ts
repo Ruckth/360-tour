@@ -51,6 +51,25 @@ for (const [size, viewport] of Object.entries(VIEWPORTS)) {
   });
 }
 
+test("phone hotel calendar: Customise opens from ⋯, stays open, and gives the focus back", async ({ page }) => {
+  await page.setViewportSize(VIEWPORTS.phone);
+  await openDesk(page);
+  const more = page.getByRole("button", { name: "More calendar tools" });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Customise" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Villa", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Villa", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(await calls(page)).toContainEqual({ name: "updateCalendarPreferences", args: { calendar: "hotel", colorBy: "resource" } });
+  const box = (await dialog.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(VIEWPORTS.phone.width);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(more).toBeFocused();
+});
+
 test.describe("desktop columns", () => {
   test.use({ viewport: VIEWPORTS.desktop });
 
