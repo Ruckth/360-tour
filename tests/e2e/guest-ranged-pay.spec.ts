@@ -36,19 +36,19 @@ test("a real ranged stay pay link shows the current deposit and terms before Str
       try {
         const href = `/th/booking/pay?bookingId=${bookingId}&token=${accessToken}`;
         await page.goto(href);
-        const pay = page.getByRole("button", { name: th.Booking.stayPayDeposit.replace("{amount}", "฿1,500"), exact: true });
+        const pay = page.getByTestId("no-online-pay"); // Card is a ranged stay's one way to pay online, and it is off here.
         await expect(page.getByText(offer.conditions, { exact: true })).toBeVisible();
         await expect(page.getByText(th.Booking.stayPriceRange.replace("{range}", "฿9,000 – ฿13,500"), { exact: true })).toBeVisible();
-        await expect(pay).toBeDisabled();
+        await expect(page.getByTestId("pay-amount-due")).toContainText("฿1,500");
+        await expect(pay).toBeVisible();
         await page.locator("#payment-terms-agree").check();
-        await expect(pay).toBeEnabled();
 
         const revised = { ...offer, conditions: "ราคาขึ้นอยู่กับห้องพักและการเข้าใช้สระว่ายน้ำ" };
         await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: revised });
         await page.reload();
         await expect(page.getByText(revised.conditions, { exact: true })).toBeVisible();
         await expect(page.getByText(offer.conditions, { exact: true })).toHaveCount(0);
-        await expect(pay).toBeDisabled();
+        await expect(page.locator("#payment-terms-agree")).not.toBeChecked();
       } finally {
         const booking = await owner.query(api.bookings.admin.getForAdmin, { bookingId });
         if (booking) await owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: booking.revision, notifyGuest: false });
