@@ -18,7 +18,7 @@ import { stayMoney } from '../shared/stayMoney';
 import { calculateDirectQuote } from '../shared/pricing';
 import { assertCapacity, assertStayDates, assertStayFree } from './private/bookingWrites';
 import { addDaysIso, nightsBetween } from '../shared/dates';
-import { inGroups, readBudget } from '../lib/readBudget';
+import { inGroups, readBudget, whileRoom } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
 import { memberPrices, stayDue } from './private/stayDue';
 import { rangedPriceValidator } from '../shared/rangedPrice';
@@ -78,6 +78,68 @@ async function roomForMoney(ctx: QueryCtx) {
 	return databaseQueries.remaining > MONEY_RESERVE && documentsRead.remaining > 8 * MONEY_RESERVE && bytesRead.remaining > 2 * 1024 * 1024;
 }
 
+/** Rows of one range up to `limit`, within the read budget; `whole` is false when there are more or the budget ran out. */
+async function rowsUpTo<T>(ctx: QueryCtx, range: AsyncIterable<T>, limit: number) {
+	const budget = readBudget(ctx), rows: T[] = [];
+	if (!budget.range()) return { rows, whole: false };
+	for await (const row of range) {
+		if (!budget.document(row) || rows.length === limit) return { rows, whole: false };
+		rows.push(row);
+	}
+	return { rows, whole: true };
+}
+
+type CalendarBlock = { propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string };
+/** Villas read side by side. */
+const VILLAS_AT_ONCE = 10;
+
+/** What `listForAdmin` shows of one villa. `complete` is false when a limit or the read budget cut it short; null when nothing was left to start it. */
+async function calendarVilla(
+	ctx: QueryCtx, propertyId: Id<'properties'>,
+	{ from, to, bookingsOnly, includeRecordedStays }: { from: string; to: string; bookingsOnly?: boolean; includeRecordedStays?: boolean }
+) {
+	const budget = readBudget(ctx);
+	if (budget.exhausted) return null;
+	if (bookingsOnly) {
+		const none = { rows: [], whole: true };
+		const [overlap, overdue, early] = await Promise.all([
+			scanOverlappingBookings(ctx, propertyId, from, to),
+			// Recorded in-house guests outside the scheduled date window.
+			includeRecordedStays ? rowsUpTo(ctx, ctx.db.query('bookings').withIndex('by_property_stayStatus_checkOut',
+				q => q.eq('propertyId', propertyId).eq('stayStatus', 'checked_in').lte('checkOut', from)), MAX_ROWS_PER_NIGHT) : none,
+			includeRecordedStays ? rowsUpTo(ctx, ctx.db.query('bookings').withIndex('by_property_stayStatus_checkIn',
+				q => q.eq('propertyId', propertyId).eq('stayStatus', 'checked_in').gte('checkIn', to)), MAX_ROWS_PER_NIGHT) : none,
+		]);
+		return { bookings: [...overlap.bookings, ...overdue.rows, ...early.rows], blocks: [], dateBlocks: [], complete: overlap.complete && overdue.whole && early.whole };
+	}
+	const [overlap, hostBlocks, nights] = await Promise.all([
+		scanOverlappingBookings(ctx, propertyId, from, to),
+		// Host blocks come from both their start and end indexes, so a long block whose nights
+		// were never mirrored still shows.
+		scanOverlappingDateBlocks(ctx, propertyId, from, to),
+		// OTA/iCal nights (read-only here).
+		rowsUpTo(ctx, ctx.db.query('availability').withIndex('by_property_date',
+			q => q.eq('propertyId', propertyId).gte('date', from).lt('date', to)), nightsBetween(from, to) * MAX_ROWS_PER_NIGHT),
+	]);
+	const ours = [
+		...overlap.bookings.filter(booking => booking.status !== 'cancelled').map(booking => ({ start: booking.checkIn, end: booking.checkOut })),
+		...hostBlocks.blocks,
+	];
+	const imported = nights.rows.filter(row => row.status !== 'available' && !row.bookingId && !row.dateBlockId
+		// Our own stay or block, closed there because we told that site: it is on the calendar already.
+		&& !(isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end)));
+	// Which stay each night belongs to, so two guests in a row are two bars with their own names.
+	const stays = imported.some(row => row.icalSourceId) && budget.range()
+		? (await ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', propertyId).gt('end', from)).take(500))
+			.filter(stay => budget.document(stay) && !stay.goneAt && stay.start < to)
+		: [];
+	const blocks = imported.map((row): CalendarBlock => {
+		const stay = stays.find(item => item.sourceId === row.icalSourceId && item.start <= row.date && row.date < item.end);
+		return { propertyId: row.propertyId, date: row.date, source: row.source, ...(stay ? { stay: stay._id, ...(stay.guestName ? { name: stay.guestName } : {}) } : {}) };
+	});
+	return { bookings: overlap.bookings, blocks, dateBlocks: hostBlocks.blocks, complete: overlap.complete && hostBlocks.complete && nights.whole };
+}
+
 /**
  * Villas, bookings, OTA blocks and host date blocks overlapping [from, to) for the admin calendar.
  * The Today strip requests bookings only and skips both block reads and villa projections.
@@ -103,91 +165,38 @@ export const listForAdmin = adminQuery({
 
 		const budget = readBudget(ctx);
 		budget.range();
-		const villas = args.propertyId ? [await ctx.db.get(args.propertyId)] : ctx.db.query('properties');
 		const properties: ReturnType<typeof calendarProperty>[] = [];
-		let villaCount = 0;
-		let complete = true;
-
 		const bookings: Doc<'bookings'>[] = [];
-		const blocks: Array<{ propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string }> = [];
+		const blocks: CalendarBlock[] = [];
 		const dateBlocks: Doc<'dateBlocks'>[] = [];
 		const villaIds: Id<'properties'>[] = [];
-		for await (const property of villas) {
+		let complete = true;
+		const atOnce = whileRoom(ctx, VILLAS_AT_ONCE);
+		// A group at a time from the list itself, so a long one never leaves the first villas' guests without room.
+		let group: Doc<'properties'>[] = [];
+		const readGroup = async () => {
+			const read = await inGroups(group.map(property => () => calendarVilla(ctx, property._id, args)), group.length);
+			for (const [index, villa] of read.entries()) {
+				complete &&= villa?.complete ?? false;
+				if (!villa) continue;
+				if (!args.bookingsOnly) properties.push(calendarProperty(group[index]));
+				bookings.push(...villa.bookings);
+				blocks.push(...villa.blocks);
+				dateBlocks.push(...villa.dateBlocks);
+			}
+			group = [];
+		};
+		for await (const property of args.propertyId ? [await ctx.db.get(args.propertyId)] : ctx.db.query('properties')) {
 			if (!property) continue;
-			if (!budget.document(property) || ++villaCount > MAX_CALENDAR_VILLAS) {
+			if (!budget.document(property) || villaIds.length === MAX_CALENDAR_VILLAS) {
 				complete = false;
 				break;
 			}
-			if (!args.bookingsOnly) properties.push(calendarProperty(property));
 			villaIds.push(property._id);
-			const overlap = await scanOverlappingBookings(ctx, property._id, args.from, args.to);
-			bookings.push(...overlap.bookings);
-			complete &&= overlap.complete;
-			if (args.bookingsOnly) {
-				if (!args.includeRecordedStays) continue;
-				// Include recorded in-house guests outside the scheduled date window.
-				const overdue = ctx.db.query('bookings').withIndex('by_property_stayStatus_checkOut',
-					q => q.eq('propertyId', property._id).eq('stayStatus', 'checked_in').lte('checkOut', args.from));
-				const early = ctx.db.query('bookings').withIndex('by_property_stayStatus_checkIn',
-					q => q.eq('propertyId', property._id).eq('stayStatus', 'checked_in').gte('checkIn', args.to));
-				for (const range of [overdue, early]) {
-					if (!budget.range()) {
-						complete = false;
-						break;
-					}
-					let count = 0;
-					for await (const booking of range) {
-						if (!budget.document(booking) || ++count > MAX_ROWS_PER_NIGHT) {
-							complete = false;
-							break;
-						}
-						bookings.push(booking);
-					}
-				}
-				continue;
-			}
-
-			// Host blocks come from both their start and end indexes, so a long block whose nights
-			// were never mirrored still shows.
-			const hostBlocks = await scanOverlappingDateBlocks(ctx, property._id, args.from, args.to);
-			dateBlocks.push(...hostBlocks.blocks);
-			complete &&= hostBlocks.complete;
-
-			// OTA/iCal nights (read-only here).
-			let rows = 0;
-			if (!budget.range()) {
-				complete = false;
-				break;
-			}
-			const ours = [
-				...overlap.bookings.filter(booking => booking.status !== 'cancelled').map(booking => ({ start: booking.checkIn, end: booking.checkOut })),
-				...hostBlocks.blocks,
-			];
-			const imported: Doc<'availability'>[] = [];
-			for await (const row of ctx.db
-				.query('availability')
-				.withIndex('by_property_date', (q) =>
-					q.eq('propertyId', property._id).gte('date', args.from).lt('date', args.to)
-				)) {
-				if (!budget.document(row) || ++rows > days * MAX_ROWS_PER_NIGHT) {
-					complete = false;
-					break;
-				}
-				if (row.status === 'available' || row.bookingId || row.dateBlockId) continue;
-				// Our own stay or block, closed there because we told that site: it is on the calendar already.
-				if (isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end)) continue;
-				imported.push(row);
-			}
-			// Which stay each night belongs to, so two guests in a row are two bars with their own names.
-			const stays = imported.some(row => row.icalSourceId) && budget.range()
-				? (await ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', property._id).gt('end', args.from)).take(500))
-					.filter(stay => budget.document(stay) && !stay.goneAt && stay.start < args.to)
-				: [];
-			for (const row of imported) {
-				const stay = stays.find(item => item.sourceId === row.icalSourceId && item.start <= row.date && row.date < item.end);
-				blocks.push({ propertyId: row.propertyId, date: row.date, source: row.source, ...(stay ? { stay: stay._id, ...(stay.guestName ? { name: stay.guestName } : {}) } : {}) });
-			}
+			group.push(property);
+			if (group.length >= atOnce()) await readGroup();
 		}
+		await readGroup();
 
 		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx), lateDay = lateArrivalDay(Date.now());
 		const withMoney = (list: Doc<'bookings'>[]) => inGroups(list.map(booking => async () => {
@@ -212,22 +221,10 @@ export const listForAdmin = adminQuery({
 			// A guest who should have left, was never recorded as leaving and still owes stays listed for a month.
 			// `to` is the day after the one listed.
 			const since = addDaysIso(args.to, -1 - OVERDUE_DEPARTURE_DAYS);
-			const owing: Doc<'bookings'>[] = [];
-			for (const propertyId of villaIds) {
-				if (!budget.range()) {
-					complete = false;
-					break;
-				}
-				let looked = 0;
-				for await (const booking of ctx.db.query('bookings').withIndex('by_property_stayStatus_checkOut',
-					q => q.eq('propertyId', propertyId).eq('stayStatus', undefined).gte('checkOut', since).lte('checkOut', args.from)).order('desc')) {
-					if (++looked > MAX_UNRECORDED_DEPARTED || !budget.document(booking)) {
-						complete = false;
-						break;
-					}
-					if (booking.status === 'confirmed' && stayMoney(booking).owed > 0) owing.push(booking);
-				}
-			}
+			const departed = await inGroups(villaIds.map(propertyId => () => rowsUpTo(ctx, ctx.db.query('bookings').withIndex('by_property_stayStatus_checkOut',
+				q => q.eq('propertyId', propertyId).eq('stayStatus', undefined).gte('checkOut', since).lte('checkOut', args.from)).order('desc'), MAX_UNRECORDED_DEPARTED)), atOnce);
+			complete &&= departed.every(villa => villa.whole);
+			const owing = departed.flatMap(villa => villa.rows).filter(booking => booking.status === 'confirmed' && stayMoney(booking).owed > 0);
 			owing.sort((a, b) => b.checkOut.localeCompare(a.checkOut));
 			if (owing.length > MAX_UNRECORDED_OWING) complete = false;
 			// One whose money can't be worked out is left out, never listed as owing nothing.
