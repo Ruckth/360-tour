@@ -4,7 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
+import { insertFixture } from '../testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { issueGuestPayGrant } from '../pos/guestPay';
 import { stripeGateway } from './payments/stripeGateway';
 
 // Guests are offered card here; who is offered it is guestCard.test.ts.
@@ -286,6 +288,51 @@ it('keeps an embedded Thai QR that is processing at the hold\'s end locked, then
   await expect(h.owner.mutation(api.pos.onlinePayments.confirmEmbeddedPromptPayProof, { paymentIntentId: 'pi_other' })).rejects.toThrow(/Pay a bill/);
   await h.owner.mutation(api.pos.onlinePayments.confirmEmbeddedPromptPayProof, { paymentIntentId: intent });
   expect((await h.owner.query(api.settings.guestPayments.get, {})).readiness.embeddedPromptpay).toBe('on');
+});
+
+it('asks a massage and its add-ons at their own prices, posts both, and gives one add-on row back alone', async () => {
+  const h = await setup();
+  const MASSAGE = 120050, STONES = 30025, ALL = 60000 + MASSAGE + STONES;
+  const { customerId } = await h.order();
+  const appointmentId = await h.t.run(async ctx => {
+    const serviceId = await ctx.db.insert('services', { slug: 'massage', name: 'Massage', description: '', category: 'Wellness', durationMin: 60, bufferMin: 0, price: MASSAGE, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    const staffId = await ctx.db.insert('staff', { name: 'Example Therapist', role: 'Therapist', color: '#abc', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    const addOnId = await ctx.db.insert('serviceAddOns', { name: 'Hot stones', price: STONES, currency: 'THB', durationMin: 15, categories: ['Wellness'], serviceIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    return await insertFixture(ctx, 'appointments', {
+      serviceId, staffId, start: NOW + HOUR, end: NOW + 2.25 * HOUR, blockedUntil: NOW + 2.25 * HOUR, guestName: 'Owner', guestPhone: '0800000000', price: MASSAGE, currency: 'THB',
+      addOns: [{ addOnId, name: 'Hot stones', minutes: 15, price: STONES }], status: 'booked', paymentStatus: 'unpaid', source: 'admin', confirmationCode: 'VISIT', accessToken: 'visit', createdAt: 1, attendeeId: customerId,
+    });
+  });
+  await h.owner.mutation(api.pos.commands.attach.attach, { orderId: h.orderId, appointmentId });
+  await h.t.run(async ctx => {
+    const row = (await ctx.db.query('siteSettings').withIndex('by_key', q => q.eq('key', 'default')).unique())!;
+    await ctx.db.patch(row._id, { guestPaymentConfig: { ...row.guestPaymentConfig!, guestPayPages: true } });
+  });
+  const grant = (await h.t.run(ctx => issueGuestPayGrant(ctx, { orderId: h.orderId, saleOrigin: 'guest_web', source: GIFT, actor: 'system:test' })))!;
+  const page = await h.t.query(api.pos.guestPay.view, { token: grant.token });
+  if (page.state !== 'ok') throw new Error('expected a page');
+  expect([page.dueMinor, page.lines.map(line => line.amountMinor)]).toEqual([ALL, [60000, MASSAGE, STONES]]);
+  expect(page.lines[2].label).toBe('Hot stones');
+
+  await expect(h.start()).resolves.toMatchObject({ state: 'presented', amountMinor: ALL });
+  expect(new URLSearchParams(h.stripe.routeCalls('POST /checkout/sessions')[0].body).get('line_items[0][price_data][unit_amount]')).toBe(String(ALL));
+  h.stripe.paySession('cs_test_1');
+  expect(await deliver(h.t, 'checkout.session.completed', h.stripe.object('cs_test_1'))).toBe(200);
+  await h.drainEvents();
+  expect(await h.order()).toMatchObject({ status: 'paid', due: 0 });
+  expect(await h.payments()).toMatchObject([{ method: 'card', amount: ALL }]);
+  expect(await h.refunds()).toEqual([]);
+  const visit = () => h.t.run(ctx => ctx.db.get(appointmentId));
+  expect(await visit()).toMatchObject({ paymentStatus: 'paid', amountPaid: MASSAGE, addOnsBilled: STONES });
+
+  const stones = (await h.owner.query(api.pos.orders.getOrder, { orderId: h.orderId }))!.lines.find(line => line.addOnAppointmentId)!;
+  await h.owner.mutation(api.pos.commands.refundLine.refundLine, { orderId: h.orderId, lineId: stones._id, amount: STONES, currency: 'THB', method: 'card', reason: 'Stones were cold', idempotencyKey: 'stones-back-1' });
+  expect(await visit()).toMatchObject({ paymentStatus: 'paid', amountPaid: MASSAGE, amountRefunded: 0, addOnsBilled: STONES, addOnsRefunded: STONES });
+  // A late second event of the same payment changes nothing.
+  expect(await deliver(h.t, 'checkout.session.completed', h.stripe.object('cs_test_1'))).toBe(200);
+  await h.drainEvents();
+  expect(await h.payments()).toHaveLength(1);
+  expect(await visit()).toMatchObject({ addOnsRefunded: STONES });
 });
 
 it('cancels an open page at the hold\'s end and frees the bill', async () => {

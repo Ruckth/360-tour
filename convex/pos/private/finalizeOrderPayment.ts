@@ -99,8 +99,9 @@ export async function writeOrderPayment(
 			return rows.length ? { addOnsBilled: rows.reduce((sum, row) => sum + row.amount, 0), addOnsRefunded: 0, addOnsVat: rows.reduce((sum, row) => sum + row.vat, 0) } : null;
 		};
 		if (order.promotion) await consumeOrderCoupon(ctx, order._id, order.promotion);
+		// Every row before the first is written: a massage paid below would make its own add-on rows read as paid already.
+		if (!paidShares) for (const line of lines) if (isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
 		for (const [index, line] of lines.entries()) {
-			if (!paidShares && isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
 			if (line.bookingId) {
 				// Charged at the booked price, so what the stay still owed is what this order collected for it.
 				await markBookingPaid(ctx, line.bookingId, 'pos', { actor: admin.email, effectiveAt, orderId: order._id, notifyGuest });
