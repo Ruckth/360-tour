@@ -26,6 +26,7 @@ import {
   validateShellInput,
 } from "../guest/shell-data";
 import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
+import { preconnectLinks } from "../preconnect";
 import { documentLang, pathLocale } from "../request-locale";
 import cssUrl from "../start.css?url";
 
@@ -108,6 +109,7 @@ export const Route = createRootRoute({
         ] : []),
       ], match),
       links: [
+        ...preconnectLinks({ convexUrl: import.meta.env.VITE_CONVEX_URL, clerkKey: import.meta.env.VITE_CLERK_PUBLISHABLE_KEY }),
         { rel: "stylesheet", href: cssUrl },
         { rel: "icon", href: "/favicon.ico", sizes: "256x256" },
         { rel: "icon", href: "/icon.png", type: "image/png", sizes: "512x512" },
