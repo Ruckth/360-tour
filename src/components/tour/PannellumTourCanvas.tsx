@@ -139,14 +139,14 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     choosePanoramaWidth(window.innerWidth, Math.min(window.devicePixelRatio || 1, TOUR_CANVAS_DPR[1]), 4096));
 
   const room = rooms.find((item) => item.id === currentRoomId);
-  const rendition = room ? panoramaRendition(room.imagePath, panoramaWidth) : null;
+  const rendition = room ? panoramaRendition(room.imagePath, panoramaWidth, room.lighter) : null;
   const roomKey = room ? `${room.id}\n${room.imagePath}` : null;
   // A rendition that fails to load is replaced by the original, as in the existing renderer.
   const [originalFor, setOriginalFor] = useState<string | null>(null);
   const wanted = useMemo(() => {
     if (!room) return null;
     const useOriginal = originalFor === `${room.id}\n${room.imagePath}`;
-    return sceneFor(room, useOriginal ? room.imagePath : panoramaRendition(room.imagePath, panoramaWidth).path);
+    return sceneFor(room, useOriginal ? room.imagePath : panoramaRendition(room.imagePath, panoramaWidth, room.lighter).path);
   }, [originalFor, panoramaWidth, room]);
   const hasScene = wanted !== null;
 
@@ -464,8 +464,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
       orderedRoomIds: rooms.map((item) => item.id),
     });
     return order.slice(0, PREFETCH_LIMIT).flatMap((id) => {
-      const image = rooms.find((item) => item.id === id)?.imagePath;
-      return image ? [panoramaRendition(image, panoramaWidth).path] : [];
+      const next = rooms.find((item) => item.id === id);
+      return next ? [panoramaRendition(next.imagePath, panoramaWidth, next.lighter).path] : [];
     });
   }, [inputLocked, panoramaWidth, prefetchAllowed, room, rooms, status]);
   const prefetchKey = prefetchPaths.join("\n");

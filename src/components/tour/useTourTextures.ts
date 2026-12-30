@@ -157,7 +157,7 @@ export function useTourTextures({
 
   const invalidate = useCallback(() => onInvalidate?.(), [onInvalidate]);
   const originalPath = roomById.get(currentRoomId)?.imagePath;
-  const rendition = originalPath ? panoramaRendition(originalPath, panoramaWidth) : null;
+  const rendition = originalPath ? panoramaRendition(originalPath, panoramaWidth, roomById.get(currentRoomId)?.lighter) : null;
   const entryPath = rendition?.path;
   const canLoadDetail = Boolean(
     rendition?.originalWidth && Math.min(rendition.originalWidth, maxTextureSize) > panoramaWidth,
@@ -275,8 +275,8 @@ export function useTourTextures({
     const hotspotTargetIds = current.hotspots.map((hotspot) => hotspot.targetRoomId);
     const order = nextRoomPrefetchOrder({ currentRoomId, hotspotTargetIds, orderedRoomIds });
     const paths = order.flatMap((id) => {
-      const image = roomById.get(id)?.imagePath;
-      return image ? [panoramaRendition(image, panoramaWidth).path] : [];
+      const next = roomById.get(id);
+      return next ? [panoramaRendition(next.imagePath, panoramaWidth, next.lighter).path] : [];
     });
     return { ...shownState, paths, isDrawnAndInteractive, contextEpoch };
   }, [activeDetailRequest, contextEpoch, currentReady, currentRoomId, isDrawnAndInteractive, orderedRoomIds,
