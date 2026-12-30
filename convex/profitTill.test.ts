@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 import { afterEach, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import { commissionSetup, paidAt, resetCommission } from './testing/staffCommission.test-support';
 
 afterEach(resetCommission);
@@ -35,4 +35,41 @@ it('counts paid walk-in massages in December Profitability, and changes no figur
   expect(sales.sales.reduce((sum, sale) => sum + sale.collected, 0)).toBe(321000);
   const pays = await t.run(ctx => ctx.db.query('commissionEntries').withIndex('by_staffId_and_month_and_saleType', q => q.eq('staffId', a).eq('month', '2026-12')).collect());
   expect(pays.reduce((sum, entry) => sum + entry.amount, 0)).toBe(10000);
+});
+
+const december = { from: '2026-12-01', to: '2026-12-31', overview: { join: 'and' as const, rules: [] }, additional: { join: 'and' as const, rules: [] }, search: '', category: '', descending: true, page: 0 };
+it('a till massage half given back, filled twice, then linked to a visit: counted once, refund taken off', async () => {
+  const s = await commissionSetup();
+  vi.stubEnv('MARKETING_ENABLED', 'true');
+  const sale = await s.owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId: s.serviceId } });
+  await s.owner.mutation(api.pos.commands.updateLine.updateLine, { lineId: sale.lineId, staffId: s.a });
+  await s.pay(sale.orderId);
+  await s.drain();
+  const lines = () => s.t.run(async ctx => (await ctx.db.query('profitLines').collect()).map(r => [r.day, r.line?.kind, r.line?.revenue, r.line?.visit?.commission]));
+  expect((await lines()).filter(l => l[1] === 'Service').reduce((n, l) => n + (l[2] as number), 0)).toBe(100000);
+  await s.t.run(ctx => ctx.db.insert('orderRefunds', { orderId: sale.orderId, lineId: sale.lineId, amount: 53500, currency: 'THB', method: 'cash', reason: 'Half', idempotencyKey: 'half', createdBy: 'owner', createdByEmail: 'owner@example.com', createdAt: paidAt, businessDate: '2026-12-17' }));
+  await s.t.mutation(internal.marketing.reportRows.remake, { sources: [sale.orderId] });
+  expect((await lines()).reduce((n, l) => n + (l[2] as number), 0)).toBe(50000);
+  // Filled twice at once, and read while it runs.
+  await s.t.mutation(internal.marketing.reportRows.fill, {}); await s.t.mutation(internal.marketing.reportRows.fill, {});
+  const during = await s.owner.query(api.marketing.profitability.report, { ...december, metric: 'revenue' }).catch((e: Error) => 'ERR ' + e.message);
+  expect(during).toMatchObject({ health: { ready: true } });
+  const before = JSON.stringify(await lines());
+  await s.drain();
+  expect(JSON.stringify(await lines())).toBe(before);
+  const v = await s.visit({ status: 'booked' });
+  await s.t.run(ctx => ctx.db.insert('orderLineLinks', { orderId: sale.orderId, lineId: sale.lineId, kind: 'appointment', appointmentId: v, amount: 107000, currency: 'THB', status: 'active', effectiveAt: 0, reason: 'Linked', linkedAt: 0, linkedBy: 'test', sequence: 1 }));
+  await s.t.mutation(internal.marketing.reportRows.remake, { sources: [sale.orderId] });
+  expect((await lines()).filter(l => l[1] === 'Service')).toEqual([]);
+});
+it('rows of the older rules: Profitability waits for the refill, Reports do not', async () => {
+  const s = await commissionSetup();
+  vi.stubEnv('MARKETING_ENABLED', 'true');
+  const w = await s.walkIn(); await s.pay(w.orderId); await s.drain();
+  await s.t.run(async ctx => { const st = (await ctx.db.query('reportState').first())!; await ctx.db.patch(st._id, { profitRules: 1 }); for (const r of await ctx.db.query('profitLines').collect()) await ctx.db.delete(r._id); });
+  const read = async () => { const r = await s.owner.query(api.marketing.profitability.report, { ...december, metric: 'revenue' }); return [r.health.ready, r.detail?.rows.length]; };
+  const sales = async () => (await s.owner.query(api.marketing.report.getReport, { from: '2026-12-01', to: '2026-12-31', basis: 'cash' })).health.ready;
+  expect([await read(), await sales()]).toEqual([[false, 0], true]);
+  await s.t.mutation(internal.marketing.reportRows.check, {}); await s.drain();
+  expect([await read(), await sales()]).toEqual([[true, 1], true]);
 });

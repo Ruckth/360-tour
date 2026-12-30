@@ -8,6 +8,8 @@ import {
   type ReportData,
   type ReportSale,
   type ReportTouch,
+  monthEnd,
+  type HeldPart,
 } from "convex/shared/marketingReport";
 import { heardFromLabel } from "../../heard-from";
 
@@ -711,27 +713,19 @@ export function formatPercent(value: number | null) {
   return value === null ? "—" : `${(value * 100).toFixed(2)}%`;
 }
 
-/** The last day of the month `day` is in. */
-export const monthEnd = (day: string) => addDays(`${addDays(`${day.slice(0, 7)}-28`, 4).slice(0, 7)}-01`, -1);
-
-export type HeldMoney = { after: string; earned: number; held: number; stays: { id: string; label: string; ref?: string; checkIn: string; amount: number }[] };
+export type HeldMoney = { after: string; earned: number; held: number; parts: (HeldPart & { id: string; label: string; ref?: string })[] };
 
 /**
- * Finance: the part of the money in these dates that is for stays checking in after their last month. `earned` and
- * `held` add up to `net` to the satang: nothing is moved, only told apart. Null when nothing is held, or when a
- * stay's check-in is not known.
+ * Finance: the part of the money in these dates that is earned after their last month (`held` on each sale: stays
+ * checking in and appointments taking place later). `earned` and `held` add up to `net` to the satang: nothing is
+ * moved, only told apart. Null when nothing is held, or when not every sale was looked at.
  */
 export function heldForLater(p: Prepared, net: number): HeldMoney | null {
-  if (!p.cash) return null;
-  const after = monthEnd(p.report.to), stays: HeldMoney["stays"] = [];
-  for (const { sale, collected, refunded } of p.lines) {
-    if (sale.kind !== "stay" || (!collected && !refunded)) continue;
-    if (sale.checkIn === undefined) return null;
-    if (sale.checkIn > after) stays.push({ id: sale.id, label: sale.label, ref: sale.ref, checkIn: sale.checkIn, amount: collected - refunded });
-  }
-  if (!stays.length) return null;
-  const held = stays.reduce((sum, stay) => sum + stay.amount, 0);
-  return { after, earned: net - held, held, stays: stays.sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id.localeCompare(b.id)) };
+  if (!p.cash || !p.report.heldRead) return null;
+  const parts = p.lines.flatMap(({ sale }) => (sale.held ?? []).map((part) => ({ ...part, id: sale.id, label: sale.label, ref: sale.ref })));
+  if (!parts.length) return null;
+  const held = parts.reduce((sum, part) => sum + part.amount, 0);
+  return { after: monthEnd(p.report.to), earned: net - held, held, parts: parts.sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id)) };
 }
 
 /** Marketing: what was given back after the last day chosen, already taken off the totals. */

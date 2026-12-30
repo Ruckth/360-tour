@@ -1,3 +1,4 @@
+import { monthEnd } from "convex/shared/marketingReport";
 import type { Href } from "@/platform/href";
 import { Info } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -13,7 +14,7 @@ import { formatDateRange, formatMoney } from "@/shared/format";
 import { useMarketingAccess } from "../MarketingAccess";
 import type { FigureChange, HeadlineChanges } from "./period-change";
 import { PeriodChange } from "./PeriodChange";
-import { formatPercent, formatRoas, heldForLater, monthEnd, refundedAfter, type BusinessTotals, type HeldMoney, type Prepared, type Roas } from "./report-model";
+import { formatPercent, formatRoas, heldForLater, refundedAfter, type BusinessTotals, type HeldMoney, type Prepared, type Roas } from "./report-model";
 import { formatResort, staffDate } from "@/shared/format/dates";
 import { resortMidnight } from "convex/shared/time";
 
@@ -143,6 +144,8 @@ const shortDay = (day: string) => staffDate(resortMidnight(day));
 /** "December" where the dates end with their month, else the last day. */
 const periodEnd = (to: string) => (monthEnd(to) === to ? formatResort(resortMidnight(to), "MMMM") : shortDay(to));
 
+const HELD_WORDS: Record<HeldMoney["parts"][number]["what"], string> = { check_in: "Check-in", appointment: "Appointment", cancelled: "Cancelled" };
+
 function HeldSplit({ split }: { split: HeldMoney }) {
   const parts = [
     { key: "earned", amount: split.earned, color: "var(--primary)" },
@@ -164,17 +167,17 @@ function HeldSplit({ split }: { split: HeldMoney }) {
         contentClassName="grid gap-2 pt-1"
       >
         <ul aria-label="Held for later months" className="grid gap-2">
-          {split.stays.map((stay) => (
-            <li key={stay.id} className="flex items-start justify-between gap-3">
+          {split.parts.map((part, index) => (
+            <li key={`${part.id}:${index}`} className="flex items-start justify-between gap-3">
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span className="block text-foreground">{stay.label}{stay.ref ? ` · ${stay.ref}` : ""}</span>
-                <span className="text-muted-foreground">Check-in {shortDay(stay.checkIn)}</span>
+                <span className="block text-foreground">{part.label}{part.ref ? ` · ${part.ref}` : ""}</span>
+                <span className="text-muted-foreground">{HELD_WORDS[part.what]} {shortDay(part.day)}</span>
               </span>
-              <span className="money shrink-0 font-medium text-foreground">{formatMoney(stay.amount)}</span>
+              <span className="money shrink-0 font-medium text-foreground">{formatMoney(part.amount)}</span>
             </li>
           ))}
         </ul>
-        <p className="text-muted-foreground">Money counts on the day it was paid; a stay is earned in the month it checks in.</p>
+        <p className="text-muted-foreground">Money counts on the day it was paid; a stay is earned in the month it checks in, an appointment in the month it takes place, a cancelled one when it was cancelled. Packages and gift vouchers count when sold.</p>
       </Disclosure>
     </div>
   );

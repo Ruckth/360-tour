@@ -130,7 +130,8 @@ describe("dashboard view", () => {
     });
     return {
       ...firstRunReport(), from: "2026-12-01", to: "2026-12-31", basis,
-      sales: [stay("jan", "Dana", 3_000_000, basis === "cash" ? { checkIn: "2027-01-05" } : {}), stay("dec", "Nok", 214_000, basis === "cash" ? { checkIn: "2026-12-12" } : { refunded: 107_000, refundedLater: 107_000 })],
+      sales: [stay("jan", "Dana", 3_000_000, basis === "cash" ? { held: [{ day: "2027-01-05", what: "check_in", amount: 3_000_000 }] } : {}), stay("dec", "Nok", 214_000, basis === "cash" ? {} : { refunded: 107_000, refundedLater: 107_000 })],
+      ...(basis === "cash" ? { heldRead: true } : {}),
       events: basis === "cash" ? [{ saleId: "jan", kind: "payment", day: "2026-12-10", amount: 3_000_000 }, { saleId: "dec", kind: "payment", day: "2026-12-10", amount: 214_000 }] : [],
     };
   };
@@ -145,8 +146,14 @@ describe("dashboard view", () => {
     expect(text()).toContain("฿32,140");
     const rows = [...split.querySelectorAll('ul[aria-label="Held for later months"] li')].map((li) => li.textContent);
     expect(rows).toEqual(["Dana · JANCheck-in 5 Jan฿30,000"]);
+    expect(split.textContent).toContain("an appointment in the month it takes place");
     expect(document.querySelector('[data-slot="refunded-after"]')).toBeNull();
     vi.useRealTimers();
+  });
+
+  it("Finance shows no split when not every sale could be looked at", () => {
+    render(ready({ ...december("cash"), heldRead: undefined }), { ...january, request: { ...january.request, basis: "cash" } });
+    expect(document.querySelector('[data-slot="held-split"]')).toBeNull();
   });
 
   it("Marketing says what was refunded after the period, and Last month (accounts) opens Finance", () => {

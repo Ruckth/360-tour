@@ -1,7 +1,7 @@
 import { roundRatio } from "./money";
 import { v, type Infer } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
-import { isIsoDate } from './dates';
+import { addDays, isIsoDate } from './dates';
 import { ATTRIBUTION_MODEL } from './marketingAttribution';
 import { heardFromValidator, type HeardFrom } from './heardFrom';
 
@@ -95,11 +95,14 @@ export type ReportSale = {
 	refunded: number;
 	/** Coupon discount granted; 0 before first payment or checkout settlement. */
 	discount: number;
-  /** Finance, stays: the check-in, so money held for a later month can be told apart. */
-  checkIn?: string;
+  /** Finance: the parts of this money that are earned after the last month chosen. */
+  held?: HeldPart[];
   /** Marketing: the part of `refunded` that was given back after the last day chosen. */
   refundedLater?: number;
 };
+
+/** Money of the chosen dates that is earned later: on the check-in, the day of the appointment, or the day it was cancelled. */
+export type HeldPart = { day: string; what: 'check_in' | 'appointment' | 'cancelled'; amount: number };
 
 /** Cash basis only: one dated payment or refund. Amounts are positive. */
 export type ReportMoneyEvent = { saleId: string; kind: 'payment' | 'refund'; day: string; amount: number };
@@ -129,6 +132,8 @@ export type ReportData = {
 	sales: ReportSale[];
 	/** Cash basis: payments and refunds dated in the range, each pointing at a sale above. Empty for cohort. */
 	events: ReportMoneyEvent[];
+	/** Finance: `held` was looked up for every sale. Without it nothing is known about what is earned later. */
+	heldRead?: boolean;
 	/** Consented visit sessions per day and link (linkId absent = arrived without a link). Diagnostic, not people. */
 	sessions: { day: string; linkId?: Id<'marketingLinks'>; campaignId?: Id<'marketingCampaigns'>; count: number }[];
 	/** Paid-stay sessions started in range, independently of the selected money dates. */
@@ -168,8 +173,8 @@ const reportSale = v.object({
   saleValue: v.optional(v.number()), vatBase: v.optional(v.number()), vat: v.optional(v.number()),
   // Ranged POS return credits dated within the cash selection, or lifetime for cohort views.
   refundedVatBase: v.optional(v.number()), refundedVat: v.optional(v.number()),
-  /** Finance, stays: the check-in, so money held for a later month can be told apart. */
-  checkIn: v.optional(v.string()),
+  /** Finance: the parts of this money that are earned after the last month chosen. */
+  held: v.optional(v.array(v.object({ day: v.string(), what: v.union(v.literal('check_in'), v.literal('appointment'), v.literal('cancelled')), amount: v.number() }))),
   /** Marketing: the part of `refunded` that was given back after the last day chosen. */
   refundedLater: v.optional(v.number())
 });
@@ -178,7 +183,7 @@ const reportSale = v.object({
  * A sale as `reportSales` keeps it: what the report shows, without what the reader looks up fresh (a scanned link's
  * campaign, a coupon's campaign) or works out for the chosen dates (VAT given back).
  */
-export const storedSaleValidator = reportSale.omit('id', 'createdDay', 'coupon', 'session', 'refundedVatBase', 'refundedVat', 'checkIn', 'refundedLater').extend({
+export const storedSaleValidator = reportSale.omit('id', 'createdDay', 'coupon', 'session', 'refundedVatBase', 'refundedVat', 'held', 'refundedLater').extend({
   coupon: v.optional(v.object({ couponId: v.id('coupons'), code: v.string() })),
   /** Bills: the link whose code was scanned. */
   viaLinkId: v.optional(v.id('marketingLinks')),
@@ -220,6 +225,7 @@ export const reportDataValidator = v.object({
   currency: v.literal('THB'), model: v.literal(ATTRIBUTION_MODEL),
   sales: v.array(reportSale),
   events: v.array(v.object({ saleId: v.string(), kind: v.union(v.literal('payment'), v.literal('refund')), day: v.string(), amount: v.number() })),
+  heldRead: v.optional(v.boolean()),
   sessions: v.array(v.object({ day: v.string(), linkId: v.optional(v.id('marketingLinks')), campaignId: v.optional(v.id('marketingCampaigns')), count: v.number() })),
   convertedSessions: v.optional(v.array(reportSession)),
   campaigns: v.array(v.object({ id: v.id('marketingCampaigns'), name: v.string(), source: v.string(), medium: v.string(), status: v.string(), budget: v.optional(v.number()) })),
@@ -242,6 +248,9 @@ export function reportDayCount(from: string, to: string): number | null {
 }
 
 import { DAY_MS, resortMidnight } from './time';
+/** The last day of the month `day` is in. */
+export const monthEnd = (day: string) => addDays(`${addDays(`${day.slice(0, 7)}-28`, 4).slice(0, 7)}-01`, -1);
+
 /** [start, end) instants of a Bangkok day range. */
 export function reportRangeBounds(from: string, to: string): { start: number; end: number } {
 	return {
