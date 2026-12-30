@@ -23,6 +23,9 @@ import { useTranslations } from "use-intl";
 import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin/StaffAvatarPhoto";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
+import { useLiveDraft } from "@/components/admin/use-live-draft";
+import { ConflictNotice, showClash } from "@/components/admin/ConflictNotice";
+import { isCalendarColorKey } from "convex/shared/calendarColors";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
@@ -352,7 +355,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         <BulkTimeOffDialog staff={staff.filter((s) => s.status === "active")} onClose={() => setBulkTimeOff(false)} />
       ) : null}
       {editing?.kind === "staff" ? (
-        <StaffDialog key={editing.staff?._id ?? "new"} staff={editing.staff} onClose={() => setEditing(null)} />
+        <StaffDialog key={editing.staff?._id ?? "new"} staff={staff.find((person) => person._id === editing.staff?._id) ?? editing.staff} onClose={() => setEditing(null)} />
       ) : null}
       {editing?.kind === "service" ? (
         <ServiceDialog
@@ -446,6 +449,43 @@ function Field({ label, htmlFor, children, className }: { label: string; htmlFor
   );
 }
 
+type Hours = { days: number[]; start: string; end: string };
+type Rest = { on: boolean; start: string; end: string; label: string };
+
+/** What the form holds about a person. Hours and the break each count as one field. */
+function staffFields(staff?: Staff) {
+  const shift = staff?.workingHours[0];
+  const rest = staff?.breaks[0];
+  return {
+    name: staff?.name ?? "",
+    role: staff?.role ?? "",
+    // Older profiles keep their hex colour until someone picks a preset.
+    color: staff?.color ?? "green",
+    /** The saved photo's address; "new" once one is chosen here. */
+    photo: staff?.avatarUrl ?? "",
+    hours: {
+      days: staff ? [...new Set(staff.workingHours.map((row) => row.weekday))].sort() : [0, 1, 2, 3, 4, 5, 6],
+      start: shift?.start ?? "09:00",
+      end: shift?.end ?? "18:00",
+    } as Hours,
+    rest: { on: staff ? Boolean(rest) : true, start: rest?.start ?? "12:00", end: rest?.end ?? "13:00", label: rest?.label ?? "Lunch" } as Rest,
+  };
+}
+type StaffFields = ReturnType<typeof staffFields>;
+type StaffField = keyof StaffFields;
+
+function staffFieldKey(key: StaffField, value: StaffFields[StaffField]): string {
+  if (typeof value === "string") return value.trim();
+  if (key === "hours") {
+    const { days, start, end } = value as Hours;
+    return `${days} ${start} ${end}`;
+  }
+  const { on, start, end, label } = value as Rest;
+  return on ? `${start} ${end} ${label.trim()}` : "off";
+}
+
+const STAFF_LABELS: Record<StaffField, string> = { name: "Name", role: "Role", color: "Colour", photo: "Photo", hours: "Working hours", rest: "Break" };
+
 /** The form edits one shift and one break for the chosen days; anything richer is kept as-is. */
 function isSimpleSchedule(staff?: Staff) {
   if (!staff) return true;
@@ -467,42 +507,59 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const linkSignIn = useMutation(api.services.intake.setFulfillmentAccount);
   const [signIn, setSignIn] = useState("");
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  // What the form opened with: the time pickers keep its minute steps.
+  const [opened] = useState(() => staffFields(staff));
+  // A new person has nothing saved yet, so the form compares with what it opened with.
+  const live = staff ? staffFields(staff) : opened;
+  const form = useLiveDraft<StaffFields>(live, staff?.updatedAt ?? 0, staffFieldKey);
+  const { draft, set } = form;
   // The form edits one shift and one daily break applied to the chosen days.
-  const firstShift = staff?.workingHours[0];
-  const firstBreak = staff?.breaks[0];
-  const [days, setDays] = useState<Set<number>>(
-    () => new Set(staff ? staff.workingHours.map((row) => row.weekday) : [0, 1, 2, 3, 4, 5, 6]),
-  );
-  const [hasBreak, setHasBreak] = useState(staff ? Boolean(firstBreak) : true);
-  const simpleSchedule = isSimpleSchedule(staff);
+  const simpleSchedule = isSimpleSchedule(staff) || form.mine.some((key) => key === "hours" || key === "rest");
+  const days = new Set(draft.hours.days);
+  const setHours = (patch: Partial<Hours>) => set("hours", { ...draft.hours, ...patch });
+  const setRest = (patch: Partial<Rest>) => set("rest", { ...draft.rest, ...patch });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Set once a new person is saved, so retrying a failed time off updates them instead of adding them again.
   const [createdId, setCreatedId] = useState<Id<"staff"> | null>(null);
+  const [createdAs, setCreatedAs] = useState("");
   const photo = usePhotoDraft(staff?.avatarUrl);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  const [offTyped, setOffTyped] = useState(false);
   const calendarT = useTranslations("Commerce.calendar");
-  // Older profiles keep their hex colour until someone picks a preset.
-  const [color, setColor] = useState(staff?.color ?? "green");
+
+  // Closing mid-save would hide whether the save (and its photo upload) went through.
+  const busy = saving || photoBusy;
+  const unsaved = createdAs ? JSON.stringify(draft) !== createdAs : form.mine.length > 0 || photo.changed;
+  const { confirmDiscard } = useUnsavedGuard(unsaved || signIn !== "" || offTyped);
+  const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
+
+  const say = (key: StaffField, values: StaffFields) => {
+    if (key === "hours") return `${values.hours.days.map((day) => WEEKDAYS[day]).join(", ") || "no days"} ${values.hours.start}–${values.hours.end}`;
+    if (key === "rest") return values.rest.on ? `${values.rest.label} ${values.rest.start}–${values.rest.end}` : "no break";
+    if (key === "color") return isCalendarColorKey(values.color) ? calendarT(`colours.${values.color}`) : calendarT("currentColour");
+    if (key === "photo") return values.photo ? "a new photo" : "no photo";
+    return values[key];
+  };
+  const useTheirs = () => {
+    if (form.clash.includes("photo")) photo.reset();
+    form.takeTheirs();
+    setError("");
+  };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (name: string) => String(form.get(name) ?? "").trim();
     const weekdays = [...days].sort();
-    const profile = {
-      name: text("name"),
-      role: text("role"),
-      color: text("color"),
-    };
+    const profile = { name: draft.name.trim(), role: draft.role.trim(), color: draft.color };
+    const { hours, rest } = draft;
     const schedule = {
-      workingHours: weekdays.map((weekday) => ({ weekday, start: text("start"), end: text("end") })),
-      breaks: hasBreak
-        ? weekdays.map((weekday) => ({ weekday, start: text("breakStart"), end: text("breakEnd"), label: text("breakLabel") }))
+      workingHours: weekdays.map((weekday) => ({ weekday, start: hours.start, end: hours.end })),
+      breaks: rest.on
+        ? weekdays.map((weekday) => ({ weekday, start: rest.start, end: rest.end, label: rest.label.trim() }))
         : [],
     };
-    const off = readTimeOff(form);
+    const off = readTimeOff(new FormData(event.currentTarget));
     const offFrom = off.from;
     const offRange = timeOffRange(off);
     // Check before saving anything, so a bad range can't leave a half-saved new person behind.
@@ -523,12 +580,32 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       // failed time-off insert (e.g. a clash with a booking) can't duplicate the time off.
       // No photo argument keeps the current photo, including one set by URL.
       const saveStaff = async (avatarStorageId?: Id<"_storage"> | null) => {
+        if (staff) {
+          // Only what this person changed is sent: hours nobody touched here can never put an old roster back.
+          const changed = new Set(form.mine);
+          const daysMoved = changed.has("hours") && String(form.base.hours.days) !== String(weekdays);
+          const args = {
+            ...(changed.has("name") ? { name: profile.name } : {}),
+            ...(changed.has("role") ? { role: profile.role } : {}),
+            ...(changed.has("color") ? { color: profile.color } : {}),
+            ...(changed.has("hours") ? { workingHours: schedule.workingHours } : {}),
+            ...(changed.has("rest") || daysMoved ? { breaks: schedule.breaks } : {}),
+            ...(avatarStorageId === undefined ? {} : { avatarStorageId }),
+          };
+          if (Object.keys(args).length) {
+            await form.send(Object.fromEntries(form.mine.map((key) => [key, draft[key]])) as Partial<StaffFields>,
+              () => updateStaff({ staffId: staff._id, ...args, expectedUpdatedAt: form.revision }));
+          }
+          return staff._id;
+        }
         if (existingId) {
-          await updateStaff({ staffId: existingId, ...profile, ...(simpleSchedule ? schedule : {}), avatarStorageId });
+          await updateStaff({ staffId: existingId, ...profile, ...schedule, avatarStorageId });
+          setCreatedAs(JSON.stringify(draft));
           return existingId;
         }
         const staffId = await createStaff({ ...profile, ...schedule, avatarStorageId: avatarStorageId ?? undefined });
         setCreatedId(staffId);
+        setCreatedAs(JSON.stringify(draft));
         return staffId;
       };
       const staffId = await photo.save(saveStaff);
@@ -537,28 +614,32 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       onClose();
     } catch (err) {
       setError(errorText(err, "Could not save."));
+      showClash();
     } finally {
       setSaving(false);
     }
   }
 
-  // Closing mid-save would hide whether the save (and its photo upload) went through.
-  const busy = saving || photoBusy;
-
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && void close()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{staff ? `Edit ${staff.name}` : "Add staff"}</DialogTitle>
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
+          {form.clash.length && !saving ? (
+            <ConflictNotice onReload={() => { form.keepMine(); setError(""); }} onTakeTheirs={useTheirs}
+              differences={form.clash.map((key) => ({ label: STAFF_LABELS[key], theirs: say(key, live), mine: say(key, draft) }))}>
+              Someone else changed this while you were editing. Choose which to keep.
+            </ConflictNotice>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name" htmlFor="st-name">
-              <Input id="st-name" name="name" defaultValue={staff?.name} required />
+              <Input id="st-name" name="name" value={draft.name} onChange={(event) => set("name", event.target.value)} required />
             </Field>
             <Field label="Role" htmlFor="st-role">
-              <Input id="st-role" name="role" defaultValue={staff?.role} placeholder="Massage therapist" required />
+              <Input id="st-role" name="role" value={draft.role} onChange={(event) => set("role", event.target.value)} placeholder="Massage therapist" required />
             </Field>
           </div>
           {staff && canManageTeam ? <>
@@ -571,7 +652,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           {!staff && canManageTeam ? <SignInPicker value={signIn} onChange={setSignIn} disabled={saving} /> : null}
           <div className="grid gap-2">
             <p className="text-sm font-medium">{calendarT("calendarColour")}</p>
-            <CalendarColorPicker label={calendarT("calendarColour")} name="color" value={color} onChange={(next) => next && setColor(next)} disabled={saving} />
+            <CalendarColorPicker label={calendarT("calendarColour")} value={draft.color} onChange={(next) => next && set("color", next)} disabled={saving} />
             <p className="text-xs text-muted-foreground">{calendarT("staffColourHelp")}</p>
           </div>
           <div className="grid justify-items-start gap-2">
@@ -580,13 +661,13 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               label
               staff={{
                 name: staff?.name ?? "",
-                color,
+                color: draft.color,
                 avatarUrl: photo.url,
               }}
               avatarClassName="size-14"
               disabled={saving}
-              onPhoto={photo.choose}
-              onRemove={photo.remove}
+              onPhoto={(blob) => { photo.choose(blob); set("photo", "new"); }}
+              onRemove={() => { photo.remove(); set("photo", ""); }}
               onError={setPhotoError}
               onBusyChange={setPhotoBusy}
             />
@@ -610,14 +691,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
                       size="sm"
                       variant={days.has(weekday) ? "default" : "outline"}
                       aria-pressed={days.has(weekday)}
-                      onClick={() =>
-                        setDays((current) => {
-                          const next = new Set(current);
-                          if (next.has(weekday)) next.delete(weekday);
-                          else next.add(weekday);
-                          return next;
-                        })
-                      }
+                      onClick={() => setHours({ days: (days.has(weekday) ? draft.hours.days.filter((day) => day !== weekday) : [...draft.hours.days, weekday]).sort() })}
                     >
                       {label}
                     </Button>
@@ -626,26 +700,26 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               </fieldset>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Starts" htmlFor="st-start">
-                  <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={firstShift?.start ?? "09:00"} required />
+                  <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={opened.hours.start} value={draft.hours.start} onValueChange={(start) => setHours({ start })} required />
                 </Field>
                 <Field label="Ends" htmlFor="st-end">
-                  <TimePicker id="st-end" label="Shift end" name="end" minuteStep={15} defaultValue={firstShift?.end ?? "18:00"} required />
+                  <TimePicker id="st-end" label="Shift end" name="end" minuteStep={15} defaultValue={opened.hours.end} value={draft.hours.end} onValueChange={(end) => setHours({ end })} required />
                 </Field>
               </div>
               <label className="flex items-center gap-2 text-sm font-medium">
-                <input type="checkbox" className="size-4 accent-foreground" checked={hasBreak} onChange={(e) => setHasBreak(e.target.checked)} />
+                <input type="checkbox" className="size-4 accent-foreground" checked={draft.rest.on} onChange={(e) => setRest({ on: e.target.checked })} />
                 Daily break
               </label>
-              {hasBreak ? (
+              {draft.rest.on ? (
                 <div className="grid grid-cols-3 gap-3">
                   <Field label="Label" htmlFor="st-break-label">
-                    <Input id="st-break-label" name="breakLabel" defaultValue={firstBreak?.label ?? "Lunch"} required />
+                    <Input id="st-break-label" name="breakLabel" value={draft.rest.label} onChange={(event) => setRest({ label: event.target.value })} required />
                   </Field>
                   <Field label="From" htmlFor="st-break-start">
-                    <TimePicker id="st-break-start" label="Break start" name="breakStart" minuteStep={15} defaultValue={firstBreak?.start ?? "12:00"} required />
+                    <TimePicker id="st-break-start" label="Break start" name="breakStart" minuteStep={15} defaultValue={opened.rest.start} value={draft.rest.start} onValueChange={(start) => setRest({ start })} required />
                   </Field>
                   <Field label="To" htmlFor="st-break-end">
-                    <TimePicker id="st-break-end" label="Break end" name="breakEnd" minuteStep={15} defaultValue={firstBreak?.end ?? "13:00"} required />
+                    <TimePicker id="st-break-end" label="Break end" name="breakEnd" minuteStep={15} defaultValue={opened.rest.end} value={draft.rest.end} onValueChange={(end) => setRest({ end })} required />
                   </Field>
                 </div>
               ) : null}
@@ -663,7 +737,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           </> : null}
           <fieldset className="grid gap-3 border-t border-border pt-4">
             <legend className="text-sm font-medium">Add time off (optional)</legend>
-            <TimeOffFields idPrefix="st-off" />
+            <TimeOffFields idPrefix="st-off" onTyped={setOffTyped} />
           </fieldset>
           {simpleSchedule && days.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one working day to save.</p> : null}
           {createdId ? (
@@ -671,7 +745,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           ) : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            <Button type="button" variant="outline" onClick={() => void close()} disabled={busy}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || (simpleSchedule && days.size === 0)}>
@@ -758,6 +832,9 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
   const busy = useRef(false);
   const [error, setError] = useState("");
   const confirm = useConfirm();
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(typed);
+  const close = async () => { if (!busy.current && await confirmDiscard()) onClose(); };
 
   async function act(kind: "save" | "remove", action: () => Promise<unknown>) {
     if (busy.current) return;
@@ -798,14 +875,14 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy.current && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && void close()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Edit time off{staffName ? ` · ${staffName}` : ""}</DialogTitle>
           <DialogDescription>{formatTimeOff(timeOff)}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          <TimeOffFields idPrefix="to-edit" defaults={{ ...timeOffInput(timeOff), label: timeOff.label }} required />
+          <TimeOffFields idPrefix="to-edit" defaults={{ ...timeOffInput(timeOff), label: timeOff.label }} required onTyped={setTyped} />
           <HistoryDisclosure>
             <RecordHistoryPanel entityType="timeOff" entityId={timeOff._id} title="Time off history" />
           </HistoryDisclosure>
@@ -816,7 +893,7 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
               Remove
             </Button>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={onClose} disabled={pending !== null}>
+              <Button type="button" variant="outline" onClick={() => void close()} disabled={pending !== null}>
                 Cancel
               </Button>
               <Button type="submit" disabled={pending !== null}>

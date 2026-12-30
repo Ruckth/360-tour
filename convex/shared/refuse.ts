@@ -5,6 +5,11 @@ const PLAIN: Record<string, string> = {
   'Chat desk access required': 'Chats aren’t open to you. Ask the owner.',
 };
 
+/** A save made over an older version than the stored one would undo a colleague's change. No version: an older client, which still saves. */
+export function refuseOlderSave(stored: number, opened: number | undefined) {
+  if (opened !== undefined && opened !== stored) refuse('stale_save', 'Someone else saved this while you had it open, so nothing was saved. Check their change, then save again.');
+}
+
 /**
  * Throws a refusal that guests and staff can read. Production redacts a plain `Error` to
  * "Server Error", while a `ConvexError` keeps its data, so every user-facing refusal uses this.

@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { TONES } from "@/components/admin/status-tones";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
 import { timeOffRange, timeOffRangeProblem, type TimeOffInput } from "convex/shared/timeOff";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 import { staffDate, staffTime } from "@/shared/format/dates";
@@ -61,27 +62,39 @@ export function TimeOffFields({
   idPrefix,
   defaults,
   required,
+  onTyped,
 }: {
   idPrefix: string;
   defaults?: Partial<TimeOffInput> & { label?: string };
   required?: boolean;
+  /** Says whether anything differs from what the fields opened with. */
+  onTyped?: (typed: boolean) => void;
 }) {
   const initial = defaults?.label ?? PRESETS[0];
   const [preset, setPreset] = useState<string>(PRESETS.includes(initial as (typeof PRESETS)[number]) ? initial : "Custom");
+  const [opened] = useState(() => ({
+    from: defaults?.from ?? "", startTime: defaults?.startTime ?? "", to: defaults?.to ?? "", endTime: defaults?.endTime ?? "",
+    preset, custom: preset === "Custom" ? initial : "",
+  }));
+  const values = useRef(opened);
+  const change = (patch: Partial<typeof opened>) => {
+    values.current = { ...values.current, ...patch };
+    onTyped?.((Object.keys(opened) as (keyof typeof opened)[]).some((key) => values.current[key] !== opened[key]));
+  };
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="From" htmlFor={`${idPrefix}-from`}>
-          <DatePicker id={`${idPrefix}-from`} name="offFrom" clearable defaultValue={defaults?.from} required={required} />
+          <DatePicker id={`${idPrefix}-from`} name="offFrom" clearable defaultValue={defaults?.from} required={required} onValueChange={(from) => change({ from })} />
         </Field>
         <Field label="Start time (optional)" htmlFor={`${idPrefix}-start`}>
-          <TimePicker id={`${idPrefix}-start`} label="Start time" name="offStartTime" minuteStep={15} allowEmpty defaultValue={defaults?.startTime} />
+          <TimePicker id={`${idPrefix}-start`} label="Start time" name="offStartTime" minuteStep={15} allowEmpty defaultValue={defaults?.startTime} onValueChange={(startTime) => change({ startTime })} />
         </Field>
         <Field label="To" htmlFor={`${idPrefix}-to`}>
-          <DatePicker id={`${idPrefix}-to`} name="offTo" clearable defaultValue={defaults?.to} />
+          <DatePicker id={`${idPrefix}-to`} name="offTo" clearable defaultValue={defaults?.to} onValueChange={(to) => change({ to })} />
         </Field>
         <Field label="End time (optional)" htmlFor={`${idPrefix}-end`}>
-          <TimePicker id={`${idPrefix}-end`} label="End time" name="offEndTime" minuteStep={15} allowEmpty defaultValue={defaults?.endTime} />
+          <TimePicker id={`${idPrefix}-end`} label="End time" name="offEndTime" minuteStep={15} allowEmpty defaultValue={defaults?.endTime} onValueChange={(endTime) => change({ endTime })} />
         </Field>
       </div>
       <fieldset className="grid gap-2">
@@ -94,7 +107,7 @@ export function TimeOffFields({
               size="sm"
               variant={preset === option ? "default" : "outline"}
               aria-pressed={preset === option}
-              onClick={() => setPreset(option)}
+              onClick={() => { setPreset(option); change({ preset: option }); }}
             >
               {option}
             </Button>
@@ -106,6 +119,7 @@ export function TimeOffFields({
             aria-label="Custom label"
             placeholder="Doctor, family event…"
             defaultValue={PRESETS.includes(initial as (typeof PRESETS)[number]) ? "" : initial}
+            onChange={(event) => change({ custom: event.target.value })}
             required={required}
           />
         ) : (
@@ -157,6 +171,9 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const today = resortTodayIso(useNow());
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(!results && (selected.size > 0 || typed));
+  const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
   const allSelected = staff.length > 0 && selected.size === staff.length;
 
   function toggle(id: Id<"staff">, on: boolean) {
@@ -192,7 +209,7 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
   const saved = results?.filter((r) => r.timeOffId).length ?? 0;
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && void close()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add time off</DialogTitle>
@@ -268,11 +285,11 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
                 ))}
               </div>
             </div>
-            <TimeOffFields idPrefix="bulk-off" defaults={{ from: today }} required />
+            <TimeOffFields idPrefix="bulk-off" defaults={{ from: today }} required onTyped={setTyped} />
             {selected.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one person.</p> : null}
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={onClose}>
+              <Button type="button" variant="outline" onClick={() => void close()}>
                 Cancel
               </Button>
               <Button type="submit" disabled={saving || selected.size === 0}>
