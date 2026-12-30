@@ -63,7 +63,7 @@ export const listCalendarProperties = adminQuery({
 });
 
 /** How many of a villa's newest never-recorded departures the Today lists look through for money still owed. */
-const MAX_UNRECORDED_DEPARTED = 100;
+const MAX_UNRECORDED_DEPARTED = 50;
 
 /**
  * Villas, bookings, OTA blocks and host date blocks overlapping [from, to) for the admin calendar.

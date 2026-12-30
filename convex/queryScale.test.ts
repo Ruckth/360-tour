@@ -200,7 +200,8 @@ describe('admin calendar', () => {
 			...booking(propertyId, '2030-02-27', args.from), stayStatus: 'checked_in',
 		}));
 		const today = await measure({ ...args, bookingsOnly: true, includeRecordedStays: true });
-		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings'), ...Array<string>(21).fill('appointments')]);
+		// Five ranges a villa, one of them the departures nobody recorded that may still owe.
+		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(100).fill('bookings'), ...Array<string>(21).fill('appointments')]);
 		expect(today.data).toMatchObject({ properties: [], dateBlocks: [], blocks: [], complete: true });
 		expect(today.data.bookings.map(row => row._id).sort()).toEqual([...all.data.bookings.map(row => row._id), overdue].sort());
 		expect(selected.tables).toEqual(['staffGrants', 'bookings', 'bookings', 'dateBlocks', 'dateBlocks', 'availability', 'appointments']);
