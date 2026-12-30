@@ -7,6 +7,9 @@ import schema from './schema';
 import { stayPaymentReversalPatch } from './bookings/private/stayCorrections';
 import { reserveOnlineAttempt } from './pos/private/onlinePayment';
 import { takePayment } from './testing/takePayment.test-support';
+
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 1, 5);
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
@@ -223,6 +226,7 @@ async function thaiQr(deposit = 0) {
   const base = await setup(deposit);
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_qr');
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_test_qr');
+  vi.stubEnv('SITE_URL', 'https://example.com');
   const { stripeConfigKey, STRIPE_API_VERSION } = await import('./bookings/model');
   const configKey = (await stripeConfigKey())!;
   await base.t.run(async ctx => {

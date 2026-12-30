@@ -37,7 +37,7 @@ export type App = (typeof APPS)[number];
 /** Which apps tell us later whether a message arrived. On the others, sent is all we ever know, until it comes back. */
 export const TELLS: Record<App, boolean> = { whatsapp: true, email: false, line: false };
 
-export const STAY_MESSAGES = ['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled'] as const;
+export const STAY_MESSAGES = ['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled', 'receipt'] as const;
 export const APPOINTMENT_MESSAGES = ['booked', 'remind', 'thanks', 'moved', 'dropped'] as const;
 export const STAFF_MESSAGES = ['newb', 'help', 'transfer', 'approval', 'smoved', 'tomorrow'] as const;
 export const MESSAGES = [...STAY_MESSAGES, ...APPOINTMENT_MESSAGES, ...STAFF_MESSAGES] as const;
@@ -50,7 +50,7 @@ export type AppointmentEvent = Extract<AppointmentMessage, 'booked' | 'moved' | 
 
 export const appId = v.union(v.literal('whatsapp'), v.literal('email'), v.literal('line'));
 export const messageId = v.union(
-	v.literal('confirmed'), v.literal('pay'), v.literal('trip'), v.literal('before'), v.literal('arrive'), v.literal('leave'), v.literal('after'), v.literal('changed'), v.literal('cancelled'),
+	v.literal('confirmed'), v.literal('pay'), v.literal('trip'), v.literal('before'), v.literal('arrive'), v.literal('leave'), v.literal('after'), v.literal('changed'), v.literal('cancelled'), v.literal('receipt'),
 	v.literal('booked'), v.literal('remind'), v.literal('thanks'), v.literal('moved'), v.literal('dropped'),
 	v.literal('newb'), v.literal('help'), v.literal('transfer'), v.literal('approval'), v.literal('smoved'), v.literal('tomorrow'),
 );
@@ -69,6 +69,8 @@ const sentTime = v.object({ id: v.optional(v.string()), ...timeFields });
 
 const settingOf = <Time extends typeof savedTime | typeof sentTime>(time: Time) => v.object({
 	on: v.boolean(),
+	/** When the owner last switched it on; the server notes it, whatever a screen sends. None: it is as it was from the start. */
+	onAt: v.optional(v.number()),
 	/** Days or hours before or after; only for messages that have a time. */
 	times: v.optional(v.array(time)),
 	/** This message's own apps, instead of the usual ones. */
@@ -93,7 +95,7 @@ function configOf<Time extends typeof savedTime | typeof sentTime>(time: Time) {
 		allowed: v.object({ whatsapp: v.boolean(), email: v.boolean(), line: v.boolean() }),
 		usual: v.object({ guest: plan, staff: plan }),
 		messages: v.object({
-			confirmed: setting, pay: setting, trip: setting, before: setting, arrive: setting, leave: setting, after: setting, changed: setting, cancelled: setting,
+			confirmed: setting, pay: setting, trip: setting, before: setting, arrive: setting, leave: setting, after: setting, changed: setting, cancelled: setting, receipt: setting,
 			booked: setting, remind: setting, thanks: setting, moved: setting, dropped: setting, newb: setting, help: setting, transfer: setting, approval: setting, smoved: setting, tomorrow: setting,
 		}),
 	});
@@ -122,6 +124,7 @@ export const MESSAGE_KINDS: Record<MessageId, MessageKind> = {
 	after: { kind: 'after', night: 'move', audience: 'guest', call: false },
 	changed: { kind: 'if', change: true, night: 'send', audience: 'guest', call: true },
 	cancelled: { kind: 'if', night: 'send', audience: 'guest', call: true },
+	receipt: { kind: 'if', night: 'send', audience: 'guest', call: false },
 	booked: { kind: 'now', night: 'send', audience: 'guest', call: false },
 	remind: { kind: 'before', late: 'skip', night: 'move', audience: 'guest', call: true },
 	thanks: { kind: 'after', night: 'move', audience: 'guest', call: false },
@@ -151,13 +154,15 @@ function defaultConfig(today: { preArrivalDaysBefore: number; reviewDaysAfter: n
 		messages: {
 			confirmed: { on: true, plan: withEmail() },
 			pay: { on: false, times: [days(7, '10:00')] },
-			trip: { on: true, times: [days(7, '09:00')] },
+			// Off until the owner wants it: three days ahead the same question goes out, with the arrival card.
+			trip: { on: false, times: [days(7, '09:00')] },
 			before: { on: true, times: [days(today.preArrivalDaysBefore, '09:00')] },
 			arrive: { on: true, times: [days(0, '09:00')], plan: withEmail() },
 			leave: { on: true, times: [days(1, '18:00')] },
 			after: { on: true, times: [days(today.reviewDaysAfter === BOOKING_RULE_DEFAULTS.reviewDaysAfter ? 2 : today.reviewDaysAfter, '10:00')] },
 			changed: { on: true },
 			cancelled: { on: true, plan: withEmail() },
+			receipt: { on: false, plan: withEmail() },
 			booked: { on: true },
 			remind: { on: true, times: [days(1, '10:00'), { id: 'second', n: 2, unit: 'hour' }] },
 			thanks: { on: false, times: [days(1, '10:00')] },
@@ -200,8 +205,10 @@ function idsOf(times: SentTime[], saved: Time[] = [], fresh: () => string, now: 
 /** Settings someone saves `now`, with the ids of their times: a new one from `fresh`. A message left out stays as it is. */
 export function withTimeIds(sent: SentConfig, saved: NotificationConfig, fresh: () => string, now: number): NotificationConfig {
 	const messages = Object.fromEntries(MESSAGES.map((id) => {
-		const { times, ...setting } = sent.messages[id] ?? saved.messages[id];
-		return [id, times ? { ...setting, times: idsOf(times, saved.messages[id].times, fresh, now) } : setting];
+		const { times, ...setting } = sent.messages[id] ?? saved.messages[id], was = saved.messages[id];
+		const onAt = setting.on && !was.on ? now : was.onAt;
+		delete setting.onAt;
+		return [id, { ...setting, ...(onAt === undefined ? {} : { onAt }), ...(times ? { times: idsOf(times, was.times, fresh, now) } : {}) }];
 	})) as NotificationConfig['messages'];
 	return { ...sent, messages };
 }
@@ -244,6 +251,7 @@ export function configProblem(config: SentConfig): string | null {
 /** These messages as the timing rules read them, on the resort's clock. */
 export const messageRules = <Id extends MessageId>(config: NotificationConfig, ids: readonly Id[]): MessageRule<Id>[] => ids.map((id) => ({
 	id, ...MESSAGE_KINDS[id], on: config.messages[id].on,
+	since: config.messages[id].onAt === undefined ? undefined : config.messages[id].onAt + RESORT_OFFSET_MS,
 	times: config.messages[id].times?.map((time) => ({ ...time, setAt: time.setAt === undefined ? undefined : time.setAt + RESORT_OFFSET_MS })),
 }));
 

@@ -5,6 +5,7 @@ import { at, closeResort, config, day, HOUR, openResort, resort } from '../testi
 import { ACCOUNT, both, onWhatsapp, whatsappResort, yes } from '../testing/whatsapp.test-support';
 import { removeNotifications } from './model';
 import { ALL_TEXTS } from './private/whatsapp/template';
+import { TEXT_IDS, TEXT_LANGUAGES } from './private/whatsapp/texts';
 
 /** Before a guest gets anything on WhatsApp: the keys, the texts at Meta, the owner's page about both, and that nothing changes until then. */
 beforeEach(openResort);
@@ -146,7 +147,7 @@ describe('sending the texts to Meta', () => {
 	});
 
 	it('shows what Meta refused, with its reason as a code, and what differs from ours', async () => {
-		const world = await whatsappResort(), { meta, readTexts } = world;
+		const world = await whatsappResort(undefined, TEXT_LANGUAGES), { meta, readTexts } = world;
 		const [refused, odd, changed, marketing, ...rest] = meta.templates;
 		meta.templates = [
 			{ ...refused, status: 'REJECTED', rejected_reason: 'PROMOTIONAL' }, { ...odd, status: 'REJECTED', rejected_reason: 'Private words of the provider' },
@@ -175,7 +176,7 @@ describe('sending the texts to Meta', () => {
 		await settle();
 		expect(await admin.action(owner.sendTest, { phone: '+66 81 000 0077', text: 'stay_confirmed_link_v1', language: 'en' })).toEqual({ ok: true, code: null });
 		await readTexts();
-		expect([await settings(), world.asked.length, sent.length]).toEqual([before, ALL_TEXTS.length * 2 / 3, 1]);
+		expect([await settings(), world.asked.length, sent.length]).toEqual([before, ALL_TEXTS.length - TEXT_IDS.length, 1]);
 	});
 
 	it('the owner’s look now is limited', async () => {

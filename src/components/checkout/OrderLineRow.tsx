@@ -10,7 +10,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { StaffTag } from "@/components/admin/StaffTag";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
+import { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { REASON_CHIPS } from "@/components/ui/reason-chips";
@@ -29,7 +29,6 @@ import { isSellerLine } from "convex/shared/staffPay/lines";
 import { errorText } from "@/shared/format/errors";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
-import { SellerSheet } from "./SellerSheet";
 import type { BillCommissionLine } from "./CommissionAside";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { useCheckoutActions } from "./checkout-actions";
@@ -45,8 +44,13 @@ import type { TrackTap } from "./waiting-items";
 
 // Only for a visit whose guest has a package.
 const RowSession = lazy(() => import("./RowSession"));
+// Opens on a tap.
+const SellerSheet = lazy(() => import("./SellerSheet").then((module) => ({ default: module.SellerSheet })));
 // Only managers and the owner, with staff pay on, ever need it.
 const CommissionLineEditor = lazy(() => import("./CommissionLineEditor").then((module) => ({ default: module.CommissionLineEditor })));
+
+// Its calendar comes with the first schedule that is opened.
+const DatePicker = lazyPart(() => import("@/components/ui/date-picker"), "DatePicker", { waiting: () => <div className="h-9 w-40 rounded-md border bg-muted/40" /> });
 
 /** A request the cashier is about to send: what it is, its exact payload, and a reason to start from. */
 type Ask = { what: string; payload: ApprovalPayload; reason?: string };
@@ -84,7 +88,7 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, commission, session, sessionLocked = false, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, commission, session, sessionLocked = false, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity, most }: {
   line: OrderLine;
   /** Quantity taps still being saved: the count shows them, and the amounts are marked as updating. */
   waitingQty?: number;
@@ -103,6 +107,8 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
   onSent: () => void;
   takeBack: ReactNode;
   canEditProductQuantity: boolean;
+  /** The most this row may hold where the branch blocks sales past its stock (use-sellable-limits). */
+  most?: number;
 }) {
   const actions = useCheckoutActions();
   const send = useSendApproval();
@@ -158,7 +164,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
         {catalog?.sellerEnabled && isSellerLine(line) ? <SoldBy line={line} catalog={catalog} sellers={sellers} run={run} /> : null}
         {line.fee ? <div className="text-xs text-muted-foreground"><p>{line.feeAppointmentId ? "Appointment fee · service not given. Appointment status, price and payment are unchanged." : "No-show fee · the guest did not stay. The stay and its payments are unchanged."}</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
         {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
-        {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} waitingQty={waitingQty} onTap={onTap} run={run} /> : null}
+        {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} waitingQty={waitingQty} most={most} onTap={onTap} run={run} /> : null}
         {issue ? (
           <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
             <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -196,7 +202,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
  */
 function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Catalog; sellers?: OrderView["sellers"]; run: Run }) {
   const actions = useCheckoutActions();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<boolean | null>(null); // null: not opened yet
   const find = (id: string) => catalog.staff.find((person) => person._id === id);
   const seller = line.sellerId ? sellers?.[line.sellerId] ?? find(line.sellerId) ?? null : null;
   const viewer = catalog.viewerStaffId ? find(catalog.viewerStaffId) ?? null : null;
@@ -224,16 +230,22 @@ function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Cat
         aria-label={`Sold by ${shown ? `${shown.name}${seller ? "" : " (default)"}` : "nobody yet"}. Choose who sold ${line.name}`}
         onClick={() => setPicking(true)}
       />
-      <SellerSheet
-        open={picking}
-        onOpenChange={setPicking}
-        lineName={line.name}
-        staff={catalog.staff}
-        current={line.sellerId ?? null}
-        viewerStaffId={catalog.viewerStaffId}
-        onSave={(sellerId) => save(sellerId)}
-        onReset={() => save(null)}
-      />
+      {picking === null ? null : (
+        <InlineErrorBoundary message="Couldn’t load the team. Reload the page to change who sold this.">
+          <Suspense fallback={null}>
+            <SellerSheet
+              open={picking}
+              onOpenChange={setPicking}
+              lineName={line.name}
+              staff={catalog.staff}
+              current={line.sellerId ?? null}
+              viewerStaffId={catalog.viewerStaffId}
+              onSave={(sellerId) => save(sellerId)}
+              onReset={() => save(null)}
+            />
+          </Suspense>
+        </InlineErrorBoundary>
+      )}
     </div>
   );
 }
@@ -245,16 +257,19 @@ const STEPPER_WORDS = {
 } as const;
 
 /** A room's nights or an extra's quantity, shown at once and stepped on the server so quick taps add up. Removing the row is in its editor. */
-function QtyStepper({ line, waitingQty, onTap, run }: { line: OrderLine; waitingQty: number; onTap?: TrackTap; run: Run }) {
+function QtyStepper({ line, waitingQty, most, onTap, run }: { line: OrderLine; waitingQty: number; most?: number; onTap?: TrackTap; run: Run }) {
   const actions = useCheckoutActions();
   const words = STEPPER_WORDS[line.kind === "room" ? "room" : "extra"];
   const qty = line.qty + waitingQty;
   const unit = words.unit(qty);
+  const limitId = useId();
+  const atLimit = most !== undefined && qty >= most;
   const step = (qtyChange: 1 | -1) => {
     const saving = run(() => actions.updateLine({ lineId: line._id, qtyChange }));
     onTap?.({ step: line._id, by: qtyChange }, saving);
   };
   return (
+    <div className="grid justify-items-end gap-1">
     <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center justify-end gap-1">
       <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
         <Minus aria-hidden className="size-3.5" />
@@ -263,9 +278,11 @@ function QtyStepper({ line, waitingQty, onTap, run }: { line: OrderLine; waiting
         {qty}
         {unit ? <span className="font-normal text-muted-foreground"> {unit}</span> : null}
       </output>
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} disabled={qty >= MAX_QTY} onClick={() => step(1)}>
+      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} aria-describedby={atLimit ? limitId : undefined} disabled={qty >= MAX_QTY || atLimit} onClick={() => step(1)}>
         <Plus aria-hidden className="size-3.5" />
       </Button>
+    </div>
+    {atLimit ? <p id={limitId} role="status" className="text-xs text-muted-foreground">{most > 0 ? `Only ${most} here` : "None left here"}</p> : null}
     </div>
   );
 }
@@ -355,6 +372,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
         type="button"
         aria-expanded={open}
         aria-controls={`${id}-schedule`}
+        onPointerDown={DatePicker.preload}
         onClick={() => setOpen(!open)}
         className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
       >

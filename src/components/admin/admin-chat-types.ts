@@ -129,6 +129,8 @@ export type AdminSession = {
   resolvedAt?: number;
   archivedAt?: number;
   aiPaused?: boolean;
+  /** The AI is off for this chat app (Settings, Channels). */
+  aiOff?: boolean;
   assignedAdminEmail?: string;
   assignedStaffName?: string;
   latestGuestMessageId?: Id<'messages'>;

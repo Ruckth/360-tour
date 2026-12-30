@@ -7,6 +7,9 @@ import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { stripeGateway } from './payments/stripeGateway';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./payments/config', async original => ({ ...await original<typeof import('./payments/config')>(), cardOfferedTo: async () => true }));
+
 /**
  * W1b-2 conformance: Stripe behind the gateway contract, driven through a fake Stripe that keeps
  * idempotency keys like the real one. A lost create reply, a webhook whose read fails once, a payment
@@ -122,6 +125,7 @@ function fakeStripe() {
 async function setup({ embedded = false } = {}) {
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_gateway');
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', SECRET);
+  vi.stubEnv('SITE_URL', 'https://example.com');
   const stripe = fakeStripe();
   vi.stubGlobal('fetch', stripe.fetch);
   const t = convexTest(schema, modules);
@@ -343,6 +347,7 @@ it('reports no gateway without Stripe keys and gives Stripe\'s capabilities per 
   await expect(stripeGateway()).resolves.toBeNull();
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_gateway');
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', SECRET);
+  vi.stubEnv('SITE_URL', 'https://example.com');
   const gateway = (await stripeGateway())!;
   expect(gateway.identity()).toMatchObject({ providerId: 'stripe', channel: 'web' });
   expect(gateway.capabilities().map(entry => [entry.method, entry.mode, entry.lookupByAttemptRef, entry.idempotencyWindowMs, entry.sessionExpiry !== null]))
@@ -659,6 +664,7 @@ it('sweeps lost work in bounded batches, leases what it schedules and continues 
 it('lists settlement lines for charges and refunds only, and refuses to cut a busy range short (NIT-4)', async () => {
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_gateway');
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', SECRET);
+  vi.stubEnv('SITE_URL', 'https://example.com');
   const page = (data: unknown[], hasMore: boolean) => new Response(JSON.stringify({ object: 'list', data, has_more: hasMore }), { status: 200 });
   const day = 1_765_000_000;
   const charge = {

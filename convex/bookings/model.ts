@@ -18,7 +18,7 @@ export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/m
 export { recordStayStatusChange } from './private/stayStatus';
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
-export { TRIP_RECEIPT_DAYS, confirmTripLink, isForContact, issueTripLink, withdrawTripLink } from './private/tripAccess';
+export { TRIP_RECEIPT_DAYS, isForContact, issueTripLink, tripLinkStands, withdrawTripLink } from './private/tripAccess';
 export { stayByCapability, type GuestCapability } from './private/guestCapability';
 export { applyGuestRule, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
 export {
@@ -37,8 +37,9 @@ export { STRIPE_IDEMPOTENCY_WINDOW_MS, validStripeSignature } from './payments/s
 export { handleStripeWebhook } from './payments/stripeWebhook';
 export { handleIcalExport } from './calendar/icalExport';
 export {
-  STRIPE_API_VERSION, checkPromptPayEventVersion, currentPromptPayProof, embeddedPromptPayReadiness, notePromptPayProof, promptPayReadiness,
-  recordEmbeddedPromptPayProof, stripeConfigKey, stripeConfigured, type PromptPayReadiness,
+  STRIPE_API_VERSION, cardOfferedTo, cardReadiness, currentCardProof, guestStripeKey, onLiveSite, stripeTestMode,
+  checkPromptPayEventVersion, currentPromptPayProof, embeddedPromptPayReadiness, notePromptPayProof, promptPayReadiness,
+  recordEmbeddedPromptPayProof, stripeConfigKey, type PromptPayReadiness,
 } from './payments/config';
 export { latestRefunds } from './private/stripeHostedEvents';
 export { stayRegisterState } from './private/guestRegister';

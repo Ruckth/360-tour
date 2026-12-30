@@ -13,7 +13,7 @@ const MAX_REFUNDS = 10;
 
 /** Keeps the record and its payment state; frees the staff member's time. `refunds`: money already given back, one row for each payment, recorded in the same save. */
 export const cancelAppointment = adminMutation({
-	args: { appointmentId: v.id('appointments'), expectedRevision: v.number(), reason: v.optional(v.string()),
+	args: { appointmentId: v.id('appointments'), expectedRevision: v.number(), reason: v.optional(v.string()), tellGuest: v.optional(v.boolean()),
 		refunds: v.optional(v.array(v.object({
 			amount: v.number(), currency: v.string(), method: refundMethod, reason: v.string(), idempotencyKey: v.string(), effectiveAt: v.optional(v.number()),
 			paymentId: v.optional(v.id('appointmentPayments')), orderId: v.optional(v.id('orders')), pendingProvider: v.optional(v.boolean()),
@@ -38,7 +38,7 @@ export const cancelAppointment = adminMutation({
 		}
 		assertFresh(appointment, args.expectedRevision);
 		if (appointment.status !== 'booked' && appointment.status !== 'arrived') refuse('refused', 'Appointment cannot be cancelled');
-		await cancelAppointmentRecord(ctx, appointment, { actor: admin.email, reason: args.reason });
+		await cancelAppointmentRecord(ctx, appointment, { actor: admin.email, reason: args.reason, tellGuest: args.tellGuest });
 		await recordRefunds();
 	}
 });

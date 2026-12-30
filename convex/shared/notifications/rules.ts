@@ -35,6 +35,8 @@ export type MessageRule<Id extends string = string> = {
 	times?: MessageTime[];
 	/** Why it has nothing to say to this guest; empty when it has. */
 	need?: (happening: Happening) => string | null | undefined;
+	/** When the owner switched this message on. One that looks back says nothing about what was over by then. */
+	since?: number;
 };
 
 /** What the messages are about. An appointment within a stay has that stay's arrival and check-out in `from` and `to`. */
@@ -198,7 +200,8 @@ export function schedule<Id extends string>(msgs: readonly MessageRule<Id>[], ev
 		const add = (i: number, s: Partial<Row<Id>>) => {
 			const row: Row<Id> = { key: `${m.id}:${p}:${i}`, m, i, time: m.times?.[i].id ?? '0', ev: part, last: Infinity, off: 0, due: null, ...s }, none = m.need?.(part);
 			if (none) Object.assign(row, { planned: row.due ?? row.planned, due: null, note: 'nothing_to_say', need: none });
-			else if (row.due !== null && !row.maybe && ev.since && row.due < ev.since) Object.assign(row, { planned: row.due, due: null, note: 'before_start' });
+			// Nothing due before sending started goes, and a thank-you only for what ended after it and after the message was switched on.
+			else if (row.due !== null && !row.maybe && (ev.since && row.due < ev.since || m.kind === 'after' && part.end < Math.max(ev.since ?? 0, m.since ?? 0))) Object.assign(row, { planned: row.due, due: null, note: 'before_start' });
 			rows.push(row);
 		};
 		if (m.kind === 'now') { if (!p) add(0, { due: part.booked }); }

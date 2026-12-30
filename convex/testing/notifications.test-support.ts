@@ -39,19 +39,24 @@ export function closeResort() {
 }
 
 type SettingsRow = Doc<'notificationSettings'>;
-/** The settings in force before the owner changes any, with these messages changed. */
+/**
+ * The settings in force before the owner changes any, with these messages changed. “Before your trip” is on, as an
+ * owner may switch it on: the timing tests need a message a week ahead.
+ */
 export function config(messages: Partial<Record<MessageId, SentMessageSetting>> = {}, change: Partial<NotificationConfig> = {}): NotificationConfig {
 	const usual = configFrom(undefined, BOOKING_RULE_DEFAULTS);
 	let made = 0;
-	return withTimeIds({ ...usual, ...change, messages: { ...usual.messages, ...messages } }, usual, () => `time-${++made}`, 0);
+	const messagesNow = { ...usual.messages, trip: { ...usual.messages.trip, on: true }, ...messages };
+	// As if it had always been on: what was switched on only counts from then.
+	return withTimeIds({ ...usual, ...change, messages: messagesNow }, { ...usual, messages: { ...usual.messages, trip: { ...usual.messages.trip, on: messagesNow.trip.on } } }, () => `time-${++made}`, 0);
 }
 
 export type Mail = { at: number; to: string; subject: string; text: string; html: string; reply_to?: string; key: string };
 /** `accept` takes a mail; `refuse` says no for good; `lose` takes it, but the answer never comes back. */
 type Provider = 'accept' | 'refuse' | 'busy' | 'lose';
 
-/** `row`: the owner's settings; none at all when left out. */
-export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationTime'>>, { limits = false } = {}) {
+/** `row`: the owner's settings; none at all when left out. `checksOut`: the desk checks each guest out on their last day. */
+export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationTime'>>, { limits = false, checksOut = false } = {}) {
 	const all: Mail[] = [], taken = new Map<string, string>();
 	/** `takes`: each request it took, also one it took before, whose answer was lost. */
 	const provider = { does: 'accept' as Provider, takes: [] as { at: number; mail: Mail; again: boolean }[] };
@@ -74,6 +79,7 @@ export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationT
 	await t.run(async (ctx) => {
 		await seedTestBranch(ctx);
 		await ctx.db.insert('siteSettings', {
+			channelAi: { line: true, whatsapp: true, facebook: true, instagram: true },
 			key: 'default', businessName: 'Sample Resort', address: '1 Sample Road', contactEmail: 'stay@example.com', contactPhone: '+66 81 000 0000',
 			updatedAt: start, updatedByEmail: 'desk@example.com',
 		});
@@ -103,7 +109,13 @@ export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationT
 		}
 		throw new Error('The server keeps scheduling work for now.');
 	};
-	const tick = async () => { await t.mutation(internal.notifications.run.tick, {}); await settle(); };
+	const tick = async () => {
+		if (checksOut) await t.run(async (ctx) => {
+			for (const stay of await ctx.db.query('bookings').collect()) if (stay.status === 'confirmed' && stay.stayStatus !== 'checked_out' && stay.checkOut <= resortTodayIso(Date.now())) await ctx.db.patch(stay._id, { stayStatus: 'checked_out' });
+		});
+		await t.mutation(internal.notifications.run.tick, {});
+		await settle();
+	};
 	/** Lets time pass until then, with every scheduled step and the crons that send guest emails: at these hours of the resort, for speed. */
 	const until = async (target: number, hours: readonly number[] = [8, 9, 10, 18]) => {
 		for (;;) {

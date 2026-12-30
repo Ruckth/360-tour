@@ -5,6 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import schema from './schema';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -163,7 +166,7 @@ it('offers Thai QR only with its switch on, and only to the owner\'s own stay un
   expect(off.calls).toHaveLength(0);
   expect((await off.t.query(api.bookings.transferChecks.stayPayOptions, { bookingId: off.bookingId, accessToken: off.accessToken })).hosted)
     .toEqual({ card: true, promptpay: { offered: false, blocker: 'off' }, processing: false });
-  expect((await off.owner.query(api.settings.guestPayments.get, {})).readiness).toMatchObject({ card: true, promptpay: 'off', newStayHoldMinutes: 30 });
+  expect((await off.owner.query(api.settings.guestPayments.get, {})).readiness).toMatchObject({ card: 'off', promptpay: 'off', newStayHoldMinutes: 30 });
 
   const guest = await hostedSetup({ guestEmail: 'guest@example.com' });
   expect((await guest.owner.query(api.settings.guestPayments.get, {})).readiness.promptpay).toBe('trial');

@@ -55,6 +55,7 @@ function timeWords(id: MessageId, time: MessageTime) {
 const RIGHT_AWAY: Partial<Record<MessageId, string>> = {
   changed: "Right away, when it changes",
   cancelled: "Right away, when it is cancelled",
+  receipt: "Right away, on a payment or a refund",
   moved: "Right away, when it changes",
   dropped: "Right away, when it is cancelled",
 };
@@ -156,10 +157,11 @@ const REASONS: Record<string, string> = {
   already_sent: "an earlier email already said it",
   already_left: "the guest had left",
   already_here: "the guest had arrived",
+  never_came: "nobody checked the guest in",
   messages_off: "messages are off for this booking",
   no_contact: "there is no phone or email",
   never_told: "it was cancelled before the guest heard",
-  together: "it is in one message with another appointment",
+  together: "it is in one message with another booking",
   staff: "staff skipped it",
   reminded: "already reminded earlier",
   unchanged: "nothing changed for the guest",

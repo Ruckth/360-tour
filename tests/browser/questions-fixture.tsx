@@ -110,7 +110,7 @@ registerFixtureFunctions({
   mutations: {
     "concierge/businessFacts:adminResolveUnknownGroups": (args: { normalizedQuestions: string[]; factId?: string; structuredSource?: string }) => {
       record("adminResolveUnknownGroups", args);
-      if (failResolve) { failResolve = false; throw new Error("Fixture resolve unavailable"); }
+      if (failResolve) { failResolve = false; throw new Error("[CONVEX M(concierge/questions:resolve)] [Request ID: fixture] Server Error"); }
       const title = facts.find((item) => item._id === args.factId)?.title;
       const touched = reports.filter((item) => item.status === "new" && args.normalizedQuestions.includes(item.normalizedQuestion));
       for (const item of touched) Object.assign(item, { status: "resolved", resolvedFactTitle: title, resolvedSource: args.structuredSource });

@@ -43,7 +43,8 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - A package that can't be used now is shown with the reason: ended, paused, used up, another branch, a return is open.
 - A bill that charges the stay itself can't take a session. Pay the stay on its own bill.
 - The balance is read again in the step that closes the bill, so two tills can't use the same session: the second one is
-  told, and nothing is taken.
+  told, and nothing is taken. While another bill's guest is paying with the session, the second till is told before its
+  own guest is asked for money.
 - A session used by mistake goes back with "Return items" on that visit's receipt. The visit can then be paid with money
   or with another session; it counts on the day of the visit either way. A goodwill session given back after the last day is
   gone: a gift ends with the package.

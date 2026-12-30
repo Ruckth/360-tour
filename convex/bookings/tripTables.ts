@@ -34,7 +34,7 @@ export const tripTables = {
 		revokedReason: v.optional(v.union(v.literal('replaced'), v.literal('revoked'))),
 		/** Hash of the email, phone and customer the stay had when this link was made for them (private/tripAccess.ts). */
 		sentTo: v.optional(v.string()),
-		/** The link that reached the guest instead. Should that turn out not to have, this one may open again. */
+		/** The newer link this one made room for. Should that turn out not to have reached the guest, this one may open again. */
 		replacedBy: v.optional(v.id('tripLinkGrants')),
 	})
 		.index('by_tokenHash', ['tokenHash'])
@@ -43,9 +43,8 @@ export const tripTables = {
 
 	/**
 	 * "Find my trip" sends (W2a-2), in the delivery-job shape W5a takes over (contract D). One row per
-	 * accepted dispatch: a fresh link for one stay, emailed only to the address stored on that stay. The
-	 * new link replaces the old one only once the provider accepts the email. Rows are deleted a week
-	 * after they were queued; no endpoint returns them.
+	 * accepted dispatch: a fresh link for one stay, emailed only to the address stored on that stay.
+	 * Rows are deleted a week after they were queued; no endpoint returns them.
 	 */
 	tripRecoveryDeliveries: defineTable({
 		/** `trip_recovery:<bookingId>`: the newest row of a key is the stay's current dispatch. */

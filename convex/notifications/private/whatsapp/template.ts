@@ -1,5 +1,5 @@
 import type { MessageId } from '../../../shared/notifications/types';
-import { BUTTONS, EXAMPLES, FOOTER, TEXTS, TEXT_IDS, TEXT_LANGUAGES, type Text, type TextButton, type TextId, type TextLanguage } from './texts';
+import { BUTTONS, CARD, EXAMPLES, FOOTER, TEXTS, TEXT_IDS, TEXT_LANGUAGES, type Text, type TextButton, type TextId, type TextLanguage } from './texts';
 
 /**
  * Our texts as Meta's message templates: how one is asked for, how an approved one is compared with ours, which
@@ -15,6 +15,8 @@ const PLACE = /\{\{(\w+)\}\}/g;
 
 export const isTextLanguage = (locale: string): locale is TextLanguage => (TEXT_LANGUAGES as readonly string[]).includes(locale);
 const textOf = (id: TextId): Text => TEXTS[id];
+/** A text's button in one language: none for the card where the words have none. */
+export const buttonOf = (id: TextId, language: TextLanguage): TextButton | undefined => { const { button } = textOf(id); return button === 'card' && !CARD[language] ? undefined : button; };
 export const textName = (id: TextId) => `${id}_v${textOf(id).version}`;
 const BY_NAME = new Map(TEXT_IDS.map((id) => [textName(id), id]));
 export const textByName = (name: string) => BY_NAME.get(name);
@@ -36,17 +38,17 @@ const example = (name: string, language: TextLanguage) => { const value = EXAMPL
 
 /** What to post to Meta to ask for approval of one text; null when it has a button and the site has no https address. */
 export function approvalRequest(id: TextId, language: TextLanguage, site: string | null) {
-	const text = textOf(id), body = text.body[language], address = text.button && buttonAddress(text.button, language, site);
-	if (text.button && !address) return null;
+	const text = textOf(id), body = text.body[language], button = buttonOf(id, language), address = button && buttonAddress(button, language, site);
+	if (button && !address) return null;
 	return {
 		name: textName(id), language, category: 'UTILITY', parameter_format: 'NAMED',
 		...(text.timed ? { message_send_ttl_seconds: TIMED_SECONDS } : {}),
 		components: [
 			{ type: 'BODY', text: body, example: { body_text_named_params: placesOf(body).map((name) => ({ param_name: name, example: example(name, language) })) } },
 			{ type: 'FOOTER', text: FOOTER[language] },
-			...(text.button && address ? [{ type: 'BUTTONS', buttons: [{
-				type: 'URL', text: BUTTONS[text.button][language],
-				...(address.own ? { url: `${address.start}{{${PAGE_END}}}`, example: [EXAMPLE_END[text.button]] } : { url: address.start }),
+			...(button && address ? [{ type: 'BUTTONS', buttons: [{
+				type: 'URL', text: BUTTONS[button][language],
+				...(address.own ? { url: `${address.start}{{${PAGE_END}}}`, example: [EXAMPLE_END[button]] } : { url: address.start }),
 			}] }] : []),
 		],
 	};
@@ -103,7 +105,8 @@ export function chooseText(message: MessageId, values: Values, link: string | nu
 		case 'after': return 'stay_after';
 		case 'booked': return ride ? ask ? 'appointment_booked_flight' : 'appointment_booked_ride' : ask ? null : 'appointment_booked';
 		case 'remind': return ride ? ask ? 'appointment_remind_flight' : 'appointment_remind_ride' : ask ? null : 'appointment_remind';
-		case 'moved': return ask ? ride ? 'appointment_moved_flight' : null : 'appointment_moved';
+		// Somebody else does it, at the same time: our approved text names no therapist, so another app says it.
+		case 'moved': return values.onlyTherapist ? null : ask ? ride ? 'appointment_moved_flight' : null : 'appointment_moved';
 		case 'dropped': return 'appointment_dropped';
 		case 'thanks': return 'appointment_thanks';
 		default: return null;
@@ -126,15 +129,15 @@ const tidy = (value: string | undefined) => (value ?? '').normalize('NFC').repla
 export type Filled = { values: Values; suffix?: string };
 /** A text with this guest's values; a code when it can't say what it must. */
 export function fillText(id: TextId, language: TextLanguage, content: { values: Values; link: string | null }, site: string | null): Filled | { code: string } {
-	const text = textOf(id), body = text.body[language], values: Values = {};
+	const body = textOf(id).body[language], button = buttonOf(id, language), values: Values = {};
 	for (const place of placesOf(body)) {
 		const value = tidy(content.values[ourName(place)]);
 		if (!value) return { code: 'value_missing' };
 		values[place] = value;
 	}
 	if (readText(body, values).length > LIMITS.body || Object.values(values).some((value) => value.length > LIMITS.value)) return { code: 'too_long' };
-	if (!text.button) return { values };
-	const address = buttonAddress(text.button, language, site), link = text.button === 'trip' ? content.link : text.button === 'pay' ? content.values.payLink : content.values.arrivalCard;
+	if (!button) return { values };
+	const address = buttonAddress(button, language, site), link = button === 'trip' ? content.link : button === 'pay' ? content.values.payLink : content.values.arrivalCard;
 	if (!address || !link?.startsWith(address.start)) return { code: 'value_missing' };
 	if (!address.own) return { values };
 	const suffix = link.slice(address.start.length);
@@ -160,6 +163,6 @@ export function sendBody(id: TextId, language: TextLanguage, { values, suffix }:
 export const ALL_TEXTS = TEXT_IDS.flatMap((id) => TEXT_LANGUAGES.map((language) => ({ id, language })));
 /** An invented guest's values, for a test. */
 export function sampleValues(id: TextId, language: TextLanguage): Filled {
-	const { button, body } = textOf(id);
+	const button = buttonOf(id, language), { body } = textOf(id);
 	return { values: Object.fromEntries(placesOf(body[language]).map((name) => [name, example(name, language) ?? name])), ...(button && button !== 'card' ? { suffix: EXAMPLE_END[button] } : {}) };
 }

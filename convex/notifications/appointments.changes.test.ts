@@ -141,7 +141,7 @@ describe('the flight question for a ride nobody said the way of', () => {
 });
 
 describe('the last reminder', () => {
-	const reminders = <Mail extends { subject: string }>(list: Mail[]) => list.filter((mail) => mail.subject.startsWith('Reminder: your appointment'));
+	const reminders = <Mail extends { subject: string }>(list: Mail[]) => list.filter((mail) => /^(Reminder: your appointment|Today )/.test(mail.subject));
 
 	it.each([[5, '10:00'], [5, '10:30'], [2, '10:30']])('goes although another email just went (day %i, %s)', async (days, time) => {
 		const { book, desk, until, mails } = await world({});

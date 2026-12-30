@@ -4,12 +4,15 @@ import { holdForTransferCheck } from './testing/transferCheck.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 import { resortDay } from './shared/time';
 import { takePayment } from './testing/takePayment.test-support';
+
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
 
 /**
  * Booking corrections and financial records: refunds, payment entries and their corrections,

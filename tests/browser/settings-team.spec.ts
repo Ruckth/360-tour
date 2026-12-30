@@ -346,6 +346,8 @@ test.describe("Round 1 settings drafts", () => {
     await open(page, "?view=settings&tab=business");
     await page.getByRole("combobox", { name: "Currency", exact: true }).click();
     await page.getByRole("option", { name: "THB", exact: true }).click();
+    // The closing list gives the focus back first; typing before that would be undone by it.
+    await expect(page.getByRole("combobox", { name: "Currency", exact: true })).toBeFocused();
     const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
     await zone.fill("Tokyo");
     await page.getByRole("option", { name: "Asia/Tokyo", exact: true }).click();
