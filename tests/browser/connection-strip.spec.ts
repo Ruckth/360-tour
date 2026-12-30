@@ -44,10 +44,7 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["tablet
       await page.waitForFunction(() => document.querySelector("h1, h2, main button") && !document.querySelector("[data-loading]"), undefined, { timeout: 60_000 });
       await page.waitForTimeout(500);
       await expect(strip(page)).toHaveCount(0);
-      // Parts of a page can still be arriving on its first load: its height counts once it rests.
       const tall = () => page.evaluate(() => document.documentElement.scrollHeight);
-      let height = await tall();
-      for (let last = -1; last !== height; height = await tall()) { last = height; await page.waitForTimeout(400); }
       await line(page, false);
       await page.waitForTimeout(1_000);
       await expect(offlineLines(page).filter({ hasText: "No connection." })).toHaveCount(0);
@@ -57,13 +54,16 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["tablet
         wrong.push(...(await covered(page)).map((part) => `${address}: ${part}`));
         // One row, whole.
         expect(await strip(page).evaluate((node) => [node.getBoundingClientRect().height <= 24, node.scrollWidth <= node.clientWidth]), address).toEqual([true, true]);
-        expect(Math.abs(await page.evaluate(() => document.documentElement.scrollHeight) - height), address).toBeLessThanOrEqual(20);
       }
+      const height = await tall();
       if (process.env.STRIP_SHOTS) await page.screenshot({ path: `${process.env.STRIP_SHOTS}/strip-${size}-${address.replace(/.*%2Fadmin%2F|\.html\?/g, "").replace(/\W+/g, "-")}.png` });
       await line(page, true);
       await expect(strip(page)).toHaveCount(0);
-      // The room goes with it.
-      expect(await page.evaluate(() => document.documentElement.scrollHeight), address).toBe(height);
+      // The room was the line's and goes with it. Measured afterwards: on a first visit the letters' font still arrives
+      // after the page is there and makes some pages 8 px taller by itself.
+      const room = height - await tall();
+      expect([room >= 0, room <= 20], `${address}: ${room} px`).toEqual([true, true]);
+      expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--strip")), address).toBe("");
     }
     expect(wrong).toEqual([]);
   });
