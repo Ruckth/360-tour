@@ -368,7 +368,7 @@ export async function prepareCommercePayment(
   const gifts = await checkFundingVouchers(ctx, order, lines, giftVouchers, issuesValue, now, branch);
   const rewards = gifts.filter(entry => isOwnReward(entry.voucher));
   if (rewards.length) {
-    const payer = await creditPayer(ctx, order);
+    const payer = await creditPayer(ctx, order, moneyTaken);
     // As for prepaid credit: a payment already reviewed and under way still finishes.
     if (planning && !await reachReader(ctx, actor).customer(payer._id)) paymentError('customer_unavailable', 'Ask someone who can open any customer.');
     await Promise.all(rewards.map(entry => assertOwnReward(ctx, entry.voucher, payer)));

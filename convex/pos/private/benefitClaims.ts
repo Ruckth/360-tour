@@ -2,10 +2,16 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { CHECKOUT_STOCK_HOLD_MS } from '../../shared/commerce/caps';
 import { orderLines } from './orderLines';
-import { paymentError, paymentRange, type FundingVoucher } from './paymentAttempt';
+import { needsPaymentCheck, paymentError, paymentRange, type FundingVoucher } from './paymentAttempt';
 
-/** Payments in progress looked at for one benefit, the newest first. More than this never overlap in ten minutes. */
+/** Open payments looked at for one benefit, the newest first of each kind. */
 const LIVE_ATTEMPTS = 50;
+
+/** Whether the guest has paid part of this open payment. A recovery carries on one that was paid into (its parent). */
+function moneyTaken({ parentAttemptId, legs, resolution }: Doc<'paymentAttempts'>) {
+  const taken = (rows: typeof legs) => rows.reduce((sum, leg) => sum + (leg.state === 'taken' ? leg.amount : 0), 0);
+  return Boolean(parentAttemptId) || taken(legs) > taken(resolution?.giveBackLegs ?? []);
+}
 
 type Benefits = {
   /** Vouchers and credit this payment takes from, as the sale review found them. */
@@ -19,17 +25,17 @@ type Benefits = {
  * bill's guest is paying with right now. Two bills may both name a benefit, and the last step gives it to the
  * first that ends; without this the second learns of it after its card was charged.
  *
- * Nothing is reserved. The other bill counts only while an instruction is out on it (or was answered) and no more
- * than ten minutes old, as long as its products are held, so a till that was closed blocks nobody for long, and Not
- * taken or a cancelled payment frees the benefit at once. Read in the transaction that shows the instruction, so of
+ * Nothing is reserved. The other bill counts while an instruction is out on it and no more than ten minutes old, as
+ * long as its products are held, so a till that was closed blocks nobody for long; once its guest has paid a part, it
+ * counts until that payment ends. Not taken, money given back or a cancelled payment frees the benefit at once. Read in the transaction that shows the instruction, so of
  * two tills at the same moment one sees the other. A payment without a voucher, credit or session reads nothing here.
  */
 export async function assertBenefitsFree(ctx: MutationCtx, orderId: Id<'orders'>, sale: Benefits, now: number) {
   if (!sale.funding.length && !sale.usedGrants.size) return;
-  const groups = await Promise.all((['collecting', 'recovering'] as const).map(status => paymentRange(ctx, () =>
+  const groups = await Promise.all((['collecting', 'recovering', 'refused'] as const).map(status => paymentRange(ctx, () =>
     ctx.db.query('paymentAttempts').withIndex('by_status', q => q.eq('status', status)).order('desc').take(LIVE_ATTEMPTS))));
-  const live = groups.flat().filter(attempt => attempt.orderId !== orderId && attempt.legs.some(leg =>
-    leg.state !== 'planned' && leg.state !== 'declined' && leg.instructedAt !== undefined && now < leg.instructedAt + CHECKOUT_STOCK_HOLD_MS));
+  const live = groups.flat().filter(attempt => attempt.orderId !== orderId && (moneyTaken(attempt) || attempt.legs.some(leg =>
+    needsPaymentCheck(leg) && leg.instructedAt !== undefined && now < leg.instructedAt + CHECKOUT_STOCK_HOLD_MS)));
   if (!live.length) return;
 
   for (const { funding, voucher } of sale.funding) {

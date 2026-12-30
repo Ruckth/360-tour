@@ -175,6 +175,27 @@ describe('paying', () => {
     expect(await s.settle(withCard)).toMatchObject({ status: 'settled' });
   });
 
+  it('keeps a voucher for the guest whose card was charged until that payment ends, however long it takes', async () => {
+    const s = await voucherDesk();
+    const { voucherId, code } = await s.sell({ item: { amount: 300_00 } });
+    const [charged, other] = [await s.bill(500_00), await s.bill(500_00)];
+    for (const orderId of [charged, other]) await s.enter(orderId, code);
+    const part = [{ voucherId, paid: 300_00, goodwill: 0 }];
+    const [first, second] = [await s.start(charged, part), await s.start(other, part)];
+    await s.arm(first);
+    await s.record(first, 'taken');
+    s.at(NOON + 5 * 3_600_000);
+    expect(await s.arm(second)).toMatchObject({ status: 'refused', code: 'benefit_in_use' });
+    // Also while its bill is being changed after the payment, the guest's card money still on it.
+    const attemptId = (first as { attempt: { attemptId: Id<'paymentAttempts'> } }).attempt.attemptId;
+    await s.t.run(ctx => ctx.db.patch(attemptId, { status: 'refused' }));
+    expect(await s.arm(second)).toMatchObject({ status: 'refused', code: 'benefit_in_use' });
+    // The card given back in full: nobody is owed the voucher any more.
+    const [leg] = (await s.t.run(ctx => ctx.db.get(attemptId)))!.legs;
+    await s.t.run(ctx => ctx.db.patch(attemptId, { resolution: { resolvedAt: Date.now(), giveBackLegs: [{ ...leg, key: 'back' }] } }));
+    expect(await s.arm(second)).toMatchObject({ status: 'instruct' });
+  });
+
   it('needs the code on this bill: an id seen on a receipt pays nothing', async () => {
     const s = await voucherDesk();
     const { voucherId, code } = await s.sell();
@@ -786,6 +807,24 @@ describe('an invite reward', () => {
     const orderId = await s.bill(600_00, kept);
     expect(await s.offered(orderId)).toEqual([[voucherId, 200_00]]);
     expect(await s.pay(orderId, part)).toMatchObject({ status: 'settled' });
+  });
+
+  it('finishes a payment whose card was taken before its guest\'s profiles began to merge', async () => {
+    const s = await desk();
+    const mia = await s.guest('Mia'), kept = await s.guest('Mia Again');
+    const voucherId = await s.reward(mia, 200_00, 30);
+    const part = [{ voucherId, paid: 0, goodwill: 200_00 }];
+    const [paid, next] = [await s.bill(600_00, mia), await s.bill(600_00, mia)];
+    const started = await s.start(paid, part);
+    await s.arm(started);
+    await s.record(started, 'taken');
+    await s.t.run(ctx => ctx.db.insert('customerMergeJobs', {
+      sourceId: kept, destinationId: mia, reason: 'Same guest', actor: 'owner@example.com', status: 'running', movedOrders: 0, movedBookings: 0, createdAt: 1, updatedAt: 1,
+      before: { sourceId: kept, destinationId: mia, source: { name: 'Mia Again' }, destination: { name: 'Mia' } },
+    }));
+    expect(await s.start(next, part)).toMatchObject({ status: 'refused', code: 'credit_merging' });
+    expect(await s.settle(started)).toMatchObject({ status: 'settled' });
+    expect((await s.voucher(voucherId)).goodwillBalance).toBe(0);
   });
 
   it('is not offered once it ended, at another branch, or to staff who may not open the guest', async () => {
