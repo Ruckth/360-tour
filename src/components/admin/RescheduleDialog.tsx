@@ -199,7 +199,7 @@ export function RescheduleDialog({
         </fieldset>
       )}
       {date === today ? (
-        <Button type="button" variant={recordPast ? "secondary" : "outline"} size="sm" className="h-11 justify-self-start" aria-pressed={recordPast} onClick={() => setRecordPast(!recordPast)}>
+        <Button type="button" variant={recordPast ? "secondary" : "ghost"} size="sm" className="h-11 justify-self-start" aria-pressed={recordPast} onClick={() => setRecordPast(!recordPast)}>
           Record past work
         </Button>
       ) : null}

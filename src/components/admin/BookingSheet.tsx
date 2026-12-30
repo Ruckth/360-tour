@@ -473,7 +473,7 @@ function BookingDetails({
             </DisabledReason>
           ) : null}
           {onAnotherVilla && !booking.contactHidden && booking.status !== "cancelled" && booking.checkIn >= today ? (
-            <Button size="sm" variant="outline" className="mt-2 flex h-11 max-w-full whitespace-normal" disabled={pending !== null} onClick={() => void onAnotherVilla()}>
+            <Button size="sm" variant="ghost" className="mt-2 flex h-11 max-w-full whitespace-normal" disabled={pending !== null} onClick={() => void onAnotherVilla()}>
               + Another villa, same dates
             </Button>
           ) : null}

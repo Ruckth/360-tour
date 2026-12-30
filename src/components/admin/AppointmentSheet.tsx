@@ -479,7 +479,7 @@ function AddAnotherPerson({ appointment, service, onAdd }: { appointment: Appoin
   const free = slots?.some((slot) => slot.start === appointment.start);
   return (
     <div className="grid justify-items-start gap-1 py-2">
-      <Button variant="outline" className="h-11" disabled={!free} onClick={onAdd}>
+      <Button variant="ghost" className="h-11" disabled={!free} onClick={onAdd}>
         <UserPlus aria-hidden className="size-4" />Add another person · {resortTime24(appointment.start)}
       </Button>
       {free === false ? <p className="text-xs text-muted-foreground">Nobody else is free at that time.</p> : null}
