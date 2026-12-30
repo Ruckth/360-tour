@@ -3,6 +3,9 @@ import { api } from "convex/_generated/api";
 import { createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BulkTimeOffDialog } from "@/components/admin/AdminStaffTimeOff";
+import { AdminStaffServicesManager } from "@/components/admin/AdminStaffServicesManager";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { BusinessFactFormDialog } from "@/components/admin/BusinessFactFormDialog";
 import { InvitePartnerSheet } from "@/components/admin/marketing/affiliates/InvitePartnerSheet";
 import { NewAppointmentDialog } from "@/components/admin/NewAppointmentDialog";
@@ -11,6 +14,7 @@ import { ServiceDialog } from "@/components/admin/ServiceDialog";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { act } from "../support/checkout-act";
 import { button, settle, tap, twoPeople, type } from "../support/two-people";
+import { staffAccessFor } from "./admin-shell-convex";
 
 /*
  * Typed work is asked about before it is lost. X, Escape, a tap outside and Back all reach a dialog through
@@ -127,6 +131,31 @@ describe("typed work is asked about", () => {
     await asksOnlyForTyping(
       () => show((close) => createElement(BusinessFactFormDialog, { target: {}, properties: [], onClose: close })),
       "Fact", "Breakfast is at seven.", input("#fact-body"));
+  });
+
+  // Finding 472.
+  it("the therapist editor", async () => {
+    await spa();
+    const access = { ...staffAccessFor("owner"), capabilities: { ...staffAccessFor("owner").capabilities, manageTeam: false } };
+    await desk.render(root, createElement(StaffAccessProvider, { access }, createElement(AdminStaffServicesManager, { section: "staff" })));
+    await settle();
+    await tap("Edit Mali");
+    await type("Name", "Mali Gold");
+    await escape();
+    expect(asked()).toBe(true);
+    await tap("Keep editing");
+    expect(document.querySelector<HTMLInputElement>("#st-name")?.value).toBe("Mali Gold");
+  });
+
+  // Finding 473.
+  it("time off for several people", async () => {
+    const { staff } = await spa();
+    await show((close) => createElement(BulkTimeOffDialog, { staff, onClose: close }));
+    await act(async () => document.querySelector<HTMLElement>("[role='checkbox'], input[type='checkbox']")!.click());
+    await escape();
+    expect(asked()).toBe(true);
+    await tap("Discard");
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 
   it("a saved fact closes without the question", async () => {
