@@ -76,6 +76,30 @@ export const staffLabel = (email: string) => email ? email.split("@")[0].replace
 
 const NEXT = { collect: "collect", finish: "finish", give_back: "giveBack", swap_or_give_back: "swapOrGiveBack" } as const;
 
+type ConfirmStock = Extract<FunctionReturnType<Fns["arm"]>, { status: "confirm_stock" }>;
+const stockQuestion = ({ shortages }: ConfirmStock): PayRefusal => {
+  const [first] = shortages;
+  return { code: "STOCK_CONFIRM_NEEDED", variantId: first.variantId, variantLabel: first.label, onHand: first.onHand, quantity: first.quantity, shortages };
+};
+
+/** Only "instruct" is a fresh instruction; "check_previous" means another call armed a part first. */
+function armAnswer(result: FunctionReturnType<Fns["arm"]>): Awaited<ReturnType<PayActions["armLeg"]>> | { refusal: PayRefusal } {
+  if (result.status === "refused") return { refusal: payRefusal(result) };
+  if (result.status === "confirm_stock") return { refusal: stockQuestion(result) };
+  if (result.status === "tendered") throw new Error("Unexpected cash tender update");
+  return { attempt: attemptView(result.attempt), instructed: result.status === "instruct" };
+}
+
+function settleAnswer(orderId: OrderId, result: Exclude<FunctionReturnType<Fns["settle"]>, ConfirmStock>): Awaited<ReturnType<PayActions["settleAttempt"]>> {
+  return result.status === "settled" ? { status: "settled", orderId, receiptNumber: result.receiptNumber } : { status: "refused", refusal: payRefusal(result) };
+}
+
+function startAnswer(result: FunctionReturnType<Fns["start"]>): PaymentAttemptView {
+  if (result.status === "refused") refuse(result);
+  if (result.status === "in_progress_elsewhere") refuse({ status: "refused", code: "in_progress_elsewhere", message: `Payment in progress on ${tillLabelOf(result) || "another till"} · ${ownerName(result)}` });
+  return attemptView(result.attempt);
+}
+
 /** The attempt commands, each refusal thrown in the client's terms. */
 export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): PayActions {
   const till = tillId;
@@ -84,12 +108,30 @@ export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): P
     ({ attemptId: ref.attemptId, ownerRevision: ref.ownerRevision, tillId: till(), tabKey: await claimTabKey() });
   const review = (args: { orderRevision: number; customers: { customerId: Id<"customers">; revision: number }[]; vouchers: { voucherId: Id<"vouchers">; paid: number; goodwill: number }[] }) =>
     ({ expectedRevision: args.orderRevision, customers: args.customers, vouchers: args.vouchers });
+  const startArgs = async ({ clientKey, orderId, orderRevision, due, businessDate, customers, legs, vouchers, credit }: Parameters<PayActions["startAttempt"]>[0]) =>
+    ({ orderId, tillId: till(), tabKey: await claimTabKey(), clientKey, expectedRevision: orderRevision, expectedDue: due, businessDate, customers, legs, vouchers, ...(credit ? { credit } : {}), ...readTillLoad() });
+  const recordArgs = async ({ legKey, direction, outcome, received, reference, ...ref }: Parameters<PayActions["recordLeg"]>[0]) => ({
+    ...await owner(ref), legKey, kind: direction === "giveBack" ? "give_back" as const : "collection" as const,
+    outcome: outcome === "notTaken" ? "declined" as const : outcome, received, reference,
+  });
+  const recordAnswer = (result: FunctionReturnType<Fns["record"]>) => {
+    if (result.status === "refused") refuse(result);
+    return attemptView(result.attempt);
+  };
   return {
-    async startAttempt({ clientKey, orderId, orderRevision, due, businessDate, customers, legs, vouchers, credit }) {
-      const result = await call.start({ orderId, tillId: till(), tabKey: await claimTabKey(), clientKey, expectedRevision: orderRevision, expectedDue: due, businessDate, customers, legs, vouchers, ...(credit ? { credit } : {}), ...readTillLoad() });
-      if (result.status === "refused") refuse(result);
-      if (result.status === "in_progress_elsewhere") refuse({ status: "refused", code: "in_progress_elsewhere", message: `Payment in progress on ${tillLabelOf(result) || "another till"} · ${ownerName(result)}` });
-      return attemptView(result.attempt);
+    async startAttempt(quote) {
+      return startAnswer(await call.start(await startArgs(quote)));
+    },
+    async startAndArm({ legKey, stockReview, ...quote }) {
+      const args = await startArgs(quote);
+      let both;
+      try {
+        both = await call.startAndArm({ ...args, legKey, stockReview });
+      } catch {
+        // Nothing of it was saved, or its answer was lost. The key is the same, so this start is the first or the one it made.
+        return { attempt: startAnswer(await call.start(args)), armed: null };
+      }
+      return { attempt: startAnswer(both.started), armed: both.armed && armAnswer(both.armed) };
     },
     async changePlan({ legs, ...ref }) {
       const result = await call.change({ ...await owner(ref), legs });
@@ -97,36 +139,34 @@ export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): P
       return attemptView(result.attempt);
     },
     async armLeg({ legKey, stockReview, tendered, ...ref }) {
-      const result = await call.arm({ ...await owner(ref), ...readTillLoad(), legKey, stockReview, tendered });
-      if (result.status === "refused") refuse(result);
-      if (result.status === "tendered") throw new Error("Unexpected cash tender update");
-      if (result.status === "confirm_stock") {
-        const [first] = result.shortages;
-        throw new ConvexError({ code: "STOCK_CONFIRM_NEEDED", variantId: first.variantId, variantLabel: first.label, onHand: first.onHand, quantity: first.quantity, shortages: result.shortages } satisfies CommerceRefusal);
-      }
-      // Only "instruct" is a fresh instruction; "check_previous" means another call armed a part first.
-      return { attempt: attemptView(result.attempt), instructed: result.status === "instruct" };
+      const armed = armAnswer(await call.arm({ ...await owner(ref), ...readTillLoad(), legKey, stockReview, tendered }));
+      if ("refusal" in armed) throw new ConvexError(armed.refusal);
+      return armed;
     },
     async saveCashTendered({ legKey, tendered, ...ref }) {
       const result = await call.arm({ ...await owner(ref), ...readTillLoad(), legKey, tendered, updateTendered: true });
       if (result.status === "refused") refuse(result);
     },
-    async recordLeg({ legKey, direction, outcome, received, reference, ...ref }) {
-      const result = await call.record({
-        ...await owner(ref), legKey, kind: direction === "giveBack" ? "give_back" : "collection",
-        outcome: outcome === "notTaken" ? "declined" : outcome, received, reference,
-      });
-      if (result.status === "refused") refuse(result);
-      return attemptView(result.attempt);
+    async recordLeg(part) {
+      return recordAnswer(await call.record(await recordArgs(part)));
     },
     async settleAttempt({ orderId, stockReview, notifyGuest, ...ref }) {
       const result = await call.settle({ ...await owner(ref), stockReview, ...(notifyGuest === undefined ? {} : { notifyGuest }) });
-      if (result.status === "settled") return { status: "settled", orderId, receiptNumber: result.receiptNumber };
-      if (result.status === "confirm_stock") {
-        const [first] = result.shortages;
-        throw new ConvexError({ code: "STOCK_CONFIRM_NEEDED", variantId: first.variantId, variantLabel: first.label, onHand: first.onHand, quantity: first.quantity, shortages: result.shortages } satisfies CommerceRefusal);
+      if (result.status === "confirm_stock") throw new ConvexError(stockQuestion(result));
+      return settleAnswer(orderId, result);
+    },
+    async recordAndSettle({ orderId, stockReview, notifyGuest, ...part }) {
+      const args = await recordArgs(part);
+      let both;
+      try {
+        both = await call.recordAndSettle({ ...args, stockReview, ...(notifyGuest === undefined ? {} : { notifyGuest }) });
+      } catch {
+        // Nothing of it was saved, or its answer was lost: what the guest paid goes on record first, whatever the sale needs.
+        recordAnswer(await call.record(args));
+        return null;
       }
-      return { status: "refused", refusal: payRefusal(result) };
+      recordAnswer(both.recorded);
+      return both.settled && both.settled.status !== "confirm_stock" ? settleAnswer(orderId, both.settled) : null;
     },
     async setEmailChoice({ notifyGuest, ...ref }) {
       const result = await call.emailChoice({ ...await owner(ref), notifyGuest });

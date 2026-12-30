@@ -4,7 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
 import { CommissionAside, useBillCommission } from "./CommissionAside";
 import { CloseNothingDue } from "./CloseNothingDue";
-import { PayPanel } from "./PayPanel";
+import { loadPayDeskPanel, PayPanel } from "./PayPanel";
 import { COMMERCE_LIMITS } from "convex/shared/commerce/caps";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { CreditOff, UseVoucher, useOrderVouchers } from "./OrderVoucher";
@@ -46,7 +46,7 @@ import { Row } from "@/components/ui/layout/row";
 
 /** Warm the new panel before its first payment, including when the till later loses its connection. */
 function preloadPayDesk() {
-  void Promise.all([import("./PayDeskPanel"), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
+  void Promise.all([loadPayDeskPanel(), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
 }
 const UseReward = lazy(() => import("./UseReward"));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));

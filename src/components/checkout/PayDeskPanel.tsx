@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useNow } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
+import { ConvexError } from "convex/values";
 import { cn } from "@/lib/utils";
 import { satangToBaht } from "convex/shared/money";
 import type { Id } from "convex/_generated/dataModel";
@@ -20,7 +21,7 @@ import type { ExternalMethod, InHandConfirmation, LegOutcome, OrderId, OrderView
 import { amountInput, cashNotes } from "./checkout-ui";
 import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { useCommerceCopy } from "./commerce-copy";
-import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
+import { collected, deskStep, externalTenderSlots, isLastPart, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 import { useScanIgnored } from "./cash-scan";
@@ -81,7 +82,8 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
   const actions = usePayActions();
   const orderId = view.order._id;
   const active = view.paymentAttempt?._id;
-  const live = usePaymentAttempt(active ? orderId : null, active);
+  // Asked from the start: what a payment that begins here is, then comes with the answer that begins it.
+  const live = usePaymentAttempt(orderId, active);
   const attempt = active ? live ?? null : null;
   // An attempt already running (a reload, the sheet reopening) shows once the server's copy is in,
   // so a split reopens exactly as planned rather than as a fresh one.
@@ -207,19 +209,30 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
     }
   }
 
-  /** Quote, start (which locks the order everywhere), then arm: only then is the instruction shown. */
+  /**
+   * Quote, start (which locks the order everywhere) and arm, in one call where the payment begins: only then is the
+   * instruction shown.
+   */
   async function charge(plan: PayLegPlan[], legKey: string) {
     let current = attempt;
+    /** What arming answered, when it came with the start. */
+    let came: Awaited<ReturnType<typeof actions.startAndArm>>["armed"] = null;
     if (!current) {
       startKey.current ??= newAttemptKey();
+      const quote = {
+        clientKey: startKey.current, orderId, orderRevision: view.order.revision, due: view.totals.due, businessDate,
+        customers: reviewedCustomers(view), legs: plan, vouchers: [...vouchers],
+        ...(credit ? { credit: { amount: credit, ...(creditOwner ? { customerId: creditOwner.customerId, branchId: creditOwner.branchId } : {}) } } : {}),
+      };
       try {
-        current = await actions.startAttempt({
-          clientKey: startKey.current, orderId, orderRevision: view.order.revision, due: view.totals.due, businessDate,
-          customers: reviewedCustomers(view), legs: plan, vouchers: [...vouchers],
-          ...(credit ? { credit: { amount: credit, ...(creditOwner ? { customerId: creditOwner.customerId, branchId: creditOwner.branchId } : {}) } } : {}),
-        });
+        if (legKey) {
+          // The part can be out on the server before this tab hears that it is the one that put it there.
+          setArming(legKey);
+          ({ attempt: current, armed: came } = await actions.startAndArm({ ...quote, legKey, stockReview: stockReview.current }));
+        } else current = await actions.startAttempt(quote);
       } catch (err) {
         if (!("lost" in payProblem(err))) startKey.current = null;
+        if (mounted.current) setArming(null);
         throw err;
       }
       startKey.current = null;
@@ -232,7 +245,13 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
     const armed = current;
     async function armAfterReview(review?: InHandConfirmation[]) {
       reviewStock.current = armAfterReview;
-      await arm(legKey, async () => (await actions.armLeg({ ...ref(armed), legKey, stockReview: review ?? stockReview.current })).instructed);
+      const answer = came;
+      came = null;
+      await arm(legKey, async () => {
+        const out = answer ?? await actions.armLeg({ ...ref(armed), legKey, stockReview: review ?? stockReview.current });
+        if ("refusal" in out) throw new ConvexError(out.refusal);
+        return out.instructed;
+      });
     }
     await armAfterReview();
   }
@@ -284,12 +303,17 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
 
   async function record(leg: PaymentLeg, outcome: LegOutcome, extra: { received?: number; reference?: string } = {}) {
     if (!attempt) return;
+    const paying = attempt;
+    // Nothing is decided between the last part and saving the sale, so both go in one call.
+    const last = outcome === "taken" && isLastPart(paying, leg);
     await run(async () => {
-      await actions.recordLeg({ ...ref(attempt), legKey: leg.key, direction: leg.direction, outcome, ...extra });
+      const part = { ...ref(paying), legKey: leg.key, direction: leg.direction, outcome, ...extra };
+      const sale = last ? await actions.recordAndSettle({ ...part, orderId, stockReview: stockReview.current, notifyGuest }) : (await actions.recordLeg(part), null);
       if (outcome !== "unknown" && leg.method === "cash") {
-        try { sessionStorage.removeItem(cashDraftKey(attempt, leg)); } catch { /* Storage is optional. */ }
+        try { sessionStorage.removeItem(cashDraftKey(paying, leg)); } catch { /* Storage is optional. */ }
       }
       if (outcome !== "taken") setArmedHere((armed) => { const next = new Set(armed); next.delete(leg.key); return next; });
+      if (last) await finishSale(paying, sale);
     });
   }
 
@@ -309,19 +333,27 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
 
   // Everything is taken: settle, once per attempt. A lost answer retries the same settle.
   const settled = useRef<string | null>(null);
-  useEffect(() => {
-    if (step?.kind !== "settle" || !attempt || busy || problem) return;
-    if (settled.current === attempt.attemptId) return;
-    settled.current = attempt.attemptId;
-    const finishing = attempt;
+  /** `sale`: what saving it answered, when that came with the last part. */
+  async function finishSale(finishing: PaymentAttemptView, sale: Awaited<ReturnType<typeof actions.recordAndSettle>> = null) {
+    settled.current = finishing.attemptId;
     async function settleAfterReview(review?: InHandConfirmation[]) {
       reviewStock.current = settleAfterReview;
-      const result = await actions.settleAttempt({ ...ref(finishing), orderId, stockReview: review ?? stockReview.current, notifyGuest });
+      const answer = sale;
+      sale = null;
+      const result = answer ?? await actions.settleAttempt({ ...ref(finishing), orderId, stockReview: review ?? stockReview.current, notifyGuest });
       if (!mounted.current) return;
       if (result.status === "settled") onPaid(orderId);
       else setProblem({ refusal: result.refusal });
     }
-    void run(settleAfterReview);
+    await settleAfterReview();
+  }
+  // Not from here: a reload, another till, or vouchers and credit that cover the bill.
+  useEffect(() => {
+    if (step?.kind !== "settle" || !attempt || busy || problem) return;
+    if (settled.current === attempt.attemptId) return;
+    const finishing = attempt;
+    settled.current = finishing.attemptId;
+    void run(() => finishSale(finishing));
   });
 
   async function back() {
@@ -445,7 +477,7 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
 
       {booking && !elsewhere ? (
         <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" className="size-5" checked={notifyGuest} disabled={step?.kind === "settle" || !connected} onChange={(e) => setEmailChoice({ value: e.target.checked, revision: attempt?.ownerRevision ?? 0 })} />
+          <input type="checkbox" className="size-5" checked={notifyGuest} disabled={step?.kind === "settle" || (busy && moneyHeld) || !connected} onChange={(e) => setEmailChoice({ value: e.target.checked, revision: attempt?.ownerRevision ?? 0 })} />
           {t("pay.notifyGuest")}
         </label>
       ) : null}
