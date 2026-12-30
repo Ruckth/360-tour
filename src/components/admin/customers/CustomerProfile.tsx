@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { ChevronLeft } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
@@ -18,6 +17,7 @@ import { ProfileView } from "./ProfileView";
 import { useCustomerLens } from "./use-customer-lens";
 import { useForToday } from "./use-for-today";
 import { ProfileTabsOnly } from "./use-profile-data";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 const NOTICE = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 outline-none sm:p-6";
 
@@ -51,7 +51,7 @@ const NotOpen = ({ customerId }: { customerId: string }) => (
 );
 
 function ProfileLoader({ customerId, tab, onTab }: { customerId: CustomerId; tab?: ProfileTab; onTab?: (tab: ProfileTab) => void }) {
-  const profile = useQuery(api.pos.customers.getCustomer, useForToday({ customerId }));
+  const profile = useKeptQuery(api.pos.customers.getCustomer, useForToday({ customerId }));
   const [own, setOwn] = useState<ProfileTab | undefined>(undefined);
   // An old `#packages` link also scrolls to the ledger once Balances has drawn.
   const [scrollTo] = useState<"packages" | undefined>(() => (typeof window !== "undefined" && window.location.hash === "#packages" ? "packages" : undefined));

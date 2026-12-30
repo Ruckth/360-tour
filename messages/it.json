@@ -762,6 +762,10 @@
     "stripe": "Stripe",
     "other": "Altro"
   },
+  "Connection": {
+    "saving": "Nessuna connessione. Non ancora salvato, tieni aperta questa pagina.",
+    "shown": "Nessuna connessione. Contenuto caricato alle {time}."
+  },
   "Consent": {
     "label": "Scelta sulla misurazione",
     "message": "Possiamo contare le visualizzazioni di pagina e ricordare le tue visite per 30 giorni, per capire quali dei nostri link e codici QR funzionano? Nulla viene condiviso con gli inserzionisti e tutto resta disattivato finché non acconsenti.",

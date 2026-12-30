@@ -226,7 +226,7 @@ export function HotspotEditorDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && void requestClose()}>
       <DialogContent
-        className="flex h-[90dvh] max-w-6xl flex-col gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none max-sm:[&>[data-slot=dialog-close]]:hidden"
+        className="flex h-[90dvh] max-w-6xl flex-col gap-0 overflow-hidden p-0 max-sm:pt-(--strip) max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none max-sm:[&>[data-slot=dialog-close]]:hidden"
         onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={(event) => {
           if (selectedKey === null) return;

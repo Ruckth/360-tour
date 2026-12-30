@@ -23,7 +23,7 @@ import { looksLikePhone } from "convex/shared/phoneText";
 import { Failure } from "./customer-parts";
 import { useOpenNewFromLink } from "@/components/admin/use-open-from-link";
 import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type ChaseFilter, type DirectorySort, type ValueView } from "./customer-ui";
-import { allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
+import { CUSTOMERS_PAGE, allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
 import { CustomerSearch } from "./CustomerSearch";
 import { DirectoryFilterBar, SortMenu } from "./DirectoryFilterBar";
 import { FILTER_SCAN, filterSource, SEARCH_CHECKED } from "convex/shared/customerFilters";
@@ -53,7 +53,6 @@ type Row = Result["page"][number];
 type Source = { kind: "search"; query: string; archived: boolean } | { kind: "value"; view: ValueResultView };
 type ValueResultView = ValueView | "byLastStay" | "bySpend";
 
-const PAGE_SIZE = 20;
 /**
  * "Needs review (3)", "(99+)" from 100 on; just the name while the count loads or is zero. And
  * whether this person sees the VIP view (finance). Either failing only drops it from the view options.
@@ -367,7 +366,7 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
   source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; /** The spend column. */ money: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
-  const paginationOpts = { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null };
+  const paginationOpts = { numItems: CUSTOMERS_PAGE, cursor: cursors.at(-1) ?? null };
   // Filters only when set, so an unfiltered list asks exactly what it always did.
   const filterArgs = filters ? { filters } : {};
   const searched = useKeptQuery(api.pos.customers.listCustomers, !paused && source.kind === "search" ? { query: source.query, archived: source.archived, today, ...filterArgs, paginationOpts } : "skip");

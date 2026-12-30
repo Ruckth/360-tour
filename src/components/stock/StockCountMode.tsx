@@ -487,7 +487,7 @@ export function StockCountMode({
           event.preventDefault();
           inputRef.current.focus();
         }}
-        className="fixed inset-0 top-0 left-0 z-50 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none max-md:inset-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0"
+        className="fixed inset-0 top-0 left-0 z-50 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 pt-(--strip) text-foreground shadow-none max-md:inset-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0"
       >
         {scan.marker}
         <DialogDescription className="sr-only">

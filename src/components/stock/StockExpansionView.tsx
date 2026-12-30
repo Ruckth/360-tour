@@ -54,6 +54,9 @@ import { useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
 import { CreateTransferSheet, ItemFilterPicker, MovementInspectSheet, nearby } from "./lazy-sheets";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
+import { arrivingArgs, askOutgoing } from "./ask-stock-pages";
+import { firstPage } from "@/shared/convex/first-page";
+import { useAskBeforePage, useKeepAfterClose, useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type TransferState = FunctionReturnType<typeof api.commerce.stockExpansion.listTransfers>["page"][number]["state"];
 
@@ -102,7 +105,7 @@ export function StockExpansionView() {
   const tab = viewParam === "transfers" || viewParam === "lots" || viewParam === "holds"
     ? viewParam : !activeTransferId && variantIdParam ? "lots" : "transfers";
   const { newTransferVariantId } = readStockJobParams(searchParams);
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   // The list opens on Incoming when something is on its way here and the person can receive or close it. Decided once
   // per branch, so receiving the last one doesn't switch the list; a direction in the URL always wins.
   const [arriving, setArriving] = useState<{ branchId: Id<"branches">; incoming: boolean } | null>(null);
@@ -112,8 +115,16 @@ export function StockExpansionView() {
   const mayReceive = access ? access.receiver || access.lead : mayRead;
   const askArriving = Boolean(branch && mayReceive && tab === "transfers" && !listNamed && !activeTransferId &&
     !newTransferVariantId && arriving?.branchId !== branch.id);
+  // The Incoming list itself, and Outgoing beside it: whichever the answer says to show is there already.
   const { results: arrivingTransfers, status: arrivingStatus } = usePaginatedQuery(api.commerce.stockExpansion.listTransfers,
-    branch && askArriving ? { branchId: branch.id, direction: "destination", state: "inTransit" } : "skip", { initialNumItems: 1 });
+    branch && askArriving ? arrivingArgs(branch.id) : "skip", { initialNumItems: STOCK_PAGE_SIZE });
+  // The next visit asks it again first, though this one has moved on from it.
+  useKeepAfterClose(api.commerce.stockExpansion.listTransfers, [branch && mayReceive && !listNamed && tab === "transfers" ? firstPage(arrivingArgs(branch.id), STOCK_PAGE_SIZE) : "skip"]);
+  const askEarly = useAskBeforePage();
+  const outgoingFor = askArriving && mayRead ? branch?.id : undefined;
+  useEffect(() => {
+    if (outgoingFor) askOutgoing(askEarly(), outgoingFor);
+  }, [askEarly, outgoingFor]);
   if (branch && askArriving && access && arrivingStatus !== "LoadingFirstPage") setArriving({ branchId: branch.id, incoming: arrivingTransfers.length > 0 });
   const incomingFirst = arriving !== null && arriving.branchId === branch?.id && arriving.incoming;
   const direction: TransferDirection = searchParams.get("direction") === "destination" || (!listNamed && incomingFirst) ? "destination" : "origin";
@@ -195,7 +206,7 @@ export function StockExpansionView() {
   const selectedLotVariant = resolvedUrlVariants[0];
   const urlVariantMissing = variantIdParam && !urlVariantLoading && !selectedLotVariant;
 
-  const { results: transfers, status: transferStatus, loadMore } = usePaginatedQuery(
+  const { results: transfers, status: transferStatus, loadMore } = useKeptPaginatedQuery(
     api.commerce.stockExpansion.listTransfers,
     branch && mayRead && tab === "transfers" && !askArriving ? { branchId: branch.id, direction, state: state === "all" ? undefined : state } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },

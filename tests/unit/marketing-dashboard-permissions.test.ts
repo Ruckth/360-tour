@@ -48,17 +48,19 @@ it("retains operational booking details for system administrators", async () => 
   expect(mocked.query).toHaveBeenCalledWith("catalog/properties:adminList", {});
 });
 
-it.each(["range", "basis"] as const)("clears previous figures while a different %s loads", async (change) => {
+it.each(["range", "basis"] as const)("keeps the previous figures as their own while a different %s loads", async (change) => {
   mocked.client.query.mockImplementationOnce((_ref, args) => Promise.resolve({ ...firstRunReport(), ...args }));
   await render("admin");
-  expect(mocked.view!.state.status).toBe("ready");
+  const before = mocked.view!.state;
+  expect(before.status).toBe("ready");
   const request = mocked.view!.request;
   let finish!: (report: ReturnType<typeof firstRunReport>) => void;
   mocked.client.query.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   await act(async () => mocked.view!.onRequestChange(change === "basis"
     ? { ...request, basis: "cash" }
     : { ...request, range: { preset: "custom", from: "2026-10-01", to: "2026-10-31" } }));
-  expect(mocked.view!.state).toEqual({ status: "loading" });
+  // Still the report of the dates before, with its own dates in it: the page says whose figures these are.
+  expect(mocked.view!.state).toEqual({ ...before, refreshing: true });
   const next = mocked.view!.request;
   await act(async () => finish({ ...firstRunReport(), from: next.range.from, to: next.range.to, basis: next.basis }));
   expect(mocked.view!.state).toMatchObject({ status: "ready", report: { from: next.range.from, to: next.range.to, basis: next.basis } });
@@ -116,7 +118,7 @@ it("reads the previous period in parallel, waits for the current report to show 
   await act(async () => mocked.view!.onRequestChange({ ...mocked.view!.request, range: { preset: "custom", from, to: today } }));
   expect(mocked.client.query.mock.calls.slice(1).map((call) => call[1])).toEqual([{ from, to: today, basis: "cohort" }, before]);
   await act(async () => finishPrevious({ ...firstRunReport(), ...before }));
-  expect(mocked.view!.state).toEqual({ status: "loading" });
+  expect(mocked.view!.state).toMatchObject({ status: "ready", refreshing: true, report: { from: today, to: today } });
   expect(mocked.view!.previous).toBeUndefined();
   await act(async () => finishCurrent({ ...firstRunReport(), from, to: today, basis: "cohort" }));
   expect(mocked.view!.previous).toMatchObject(before);

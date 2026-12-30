@@ -1,12 +1,12 @@
 import { api } from "convex/_generated/api";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 /** A failed or inaccessible purchasing count must leave navigation and POS approvals usable. */
 export function useOpenHoldLabel() {
   const { current } = useAdminBranch();
   const branchId = current?.id;
-  const { data: holds } = useQueryStatus(api.commerce.purchasing.openHoldCount, branchId ? { branchId } : "skip");
+  const { data: holds } = useKeptQueryStatus(api.commerce.purchasing.openHoldCount, branchId ? { branchId } : "skip");
   if (!holds || !(holds.count > 0)) return null;
   return `${holds.count}${holds.capped ? "+" : ""} open ${holds.count === 1 && !holds.capped ? "hold" : "holds"}`;
 }

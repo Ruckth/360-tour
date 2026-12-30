@@ -1224,7 +1224,6 @@
           "warn": "Vendre après que le caissier a confirmé la présence de la marchandise, et l'ajouter à À traiter.",
           "block": "Impossible de vendre plus que la quantité vendable."
         },
-        "asOf": "à {time}",
         "offline": "Connexion perdue. Affichage des données chargées à {time}. Les modifications attendent le retour de la connexion.",
         "offlineSheet": "Connexion perdue. Vous pourrez enregistrer une fois la connexion revenue.",
         "ownerOnly": "Seul le propriétaire peut changer le mode de stock.",

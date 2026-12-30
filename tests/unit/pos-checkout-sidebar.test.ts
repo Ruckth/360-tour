@@ -15,6 +15,7 @@ import { createFixtureBackend } from '../support/checkout-backend';
 const route = vi.hoisted(() => ({ pathname: '/admin/checkout', push: vi.fn() }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: 'user_1' }),
   UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
   useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,

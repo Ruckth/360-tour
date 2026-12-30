@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { createContext, useContext } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -8,6 +7,7 @@ import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { moneyText } from "./customer-transactions";
 import type { ProfileTab } from "./customer-ui";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 /** The visit page's Profile tab keeps to some of the profile's tabs; its Money tab holds the rest. Null elsewhere. */
 export const ProfileTabsOnly = createContext<readonly ProfileTab[] | null>(null);
@@ -21,10 +21,10 @@ export const ProfileTabsOnly = createContext<readonly ProfileTab[] | null>(null)
 export function useProfileData(customerId: Id<"customers">, lens: CustomerLens | null, enabled: boolean) {
   const today = useResortBusinessDate();
   const on = enabled && lens !== null;
-  const value = useQuery(api.pos.customerValue.customerValue, on && lens.money ? { customerId, today } : "skip");
-  const unpaid = useQuery(api.pos.customerHistory.customerUnpaid, on && (lens.due || lens.money) ? { customerId, today } : "skip");
-  const balances = useQuery(api.pos.customerHistory.customerBalances, on && lens.due ? { customerId, today } : "skip");
-  const chase = useQuery(api.pos.customerFollowUps.customerChase, on && lens.queues ? { customerId, today } : "skip");
+  const value = useKeptQuery(api.pos.customerValue.customerValue, on && lens.money ? { customerId, today } : "skip");
+  const unpaid = useKeptQuery(api.pos.customerHistory.customerUnpaid, on && (lens.due || lens.money) ? { customerId, today } : "skip");
+  const balances = useKeptQuery(api.pos.customerHistory.customerBalances, on && lens.due ? { customerId, today } : "skip");
+  const chase = useKeptQuery(api.pos.customerFollowUps.customerChase, on && lens.queues ? { customerId, today } : "skip");
   const toPay = useToPay(customerId, on, today);
   return { today, value, unpaid, balances, chase, toPay };
 }

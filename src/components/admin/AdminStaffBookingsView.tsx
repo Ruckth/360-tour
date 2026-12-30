@@ -1,5 +1,6 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { STAFF_VIEWS, staffDays, staffListDays, staffView } from "./calendar-days";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
 import { closeAddressPanel } from "@/platform/address-panel";
@@ -103,12 +104,6 @@ const MAX_SCHEDULE_DAYS = 14;
 // Stable reference: the calendar rebuilds its settings when this object changes.
 const CALENDAR_I18N = { viewNames: { resource: "Day", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
 
-function todayRange() {
-  const from = resortMidnight(resortTodayIso(Date.now()));
-  return { from, to: from + DAY_MS };
-}
-
-const STAFF_VIEWS = ["resource", "week", "agenda"] as const satisfies CalendarView[];
 
 /** A set of ids remembered on this device (JSON in localStorage). */
 function useStoredSet(key: string): [Set<string>, (next: Set<string>) => void] {
@@ -182,7 +177,6 @@ function StaffCalendar() {
   // A deep link (?date=&staff=&appointment=) opens that day, shows that person and the appointment once on arrival.
   const searchParams = useSearchParams();
   const link = parseStaffCalendarLink(searchParams);
-  const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : todayRange());
   const [dismissedScope, setDismissedScope] = useState<string>();
   const scopedDay = link.openOnly && link.date !== dismissedScope ? link.date : undefined;
   const openDayStart = scopedDay ? resortMidnight(scopedDay) : undefined;
@@ -194,7 +188,8 @@ function StaffCalendar() {
   const setView = (next: CalendarView) => layout.update({ view: next });
   const t = useTranslations("Commerce.calendar");
   const phone = useIsMobile(640);
-  const view: CalendarView = scopedDay ? "agenda" : prefs.view && (STAFF_VIEWS as readonly string[]).includes(prefs.view) ? prefs.view : phone ? "agenda" : "resource";
+  const view: CalendarView = scopedDay ? "agenda" : staffView(prefs.view, phone);
+  const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : staffDays(staffView(prefs.view, phone), phone));
   const [date, setDate] = useState(() => (link.date ? new Date(resortMidnight(link.date)) : new Date()));
   const savedHiddenStaff = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
   const setHiddenStaff = (next: Set<string>) => layout.update({ hiddenColumns: [...next] });
@@ -653,7 +648,7 @@ function StaffCalendar() {
           onDateChange={(next) => { if (scopedDay && resortTodayIso(next.getTime()) !== scopedDay) setDismissedScope(scopedDay); setDate(next); }}
           views={[...STAFF_VIEWS]}
           // listSchedule serves at most 14 days; the list defaults to 30.
-          agendaDayCount={scopedDay || phone ? 1 : 7}
+          agendaDayCount={scopedDay ? 1 : staffListDays(phone)}
           resources={resources}
           timeZone={RESORT_TIME_ZONE}
           dayStartHour={6}

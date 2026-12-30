@@ -4,11 +4,11 @@ import type { Id } from "convex/_generated/dataModel";
 import { useRef, useState } from "react";
 import { TagChip } from "@/components/ui/tag-chip";
 import type { useToast } from "@/components/ui/toast";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { TagPicker } from "./TagPicker";
 import { useCustomerLens } from "./use-customer-lens";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 /** Tags drawn before "+N"; the rest open from that chip. */
 const SHOWN = 6;
@@ -26,7 +26,7 @@ export function CustomerTagRow({ customerId, editable, toast, className }: {
 }) {
   const { lens } = useCustomerLens();
   const tagsView = Boolean(lens?.tagsView);
-  const { data, status } = useQueryStatus(api.pos.customerTags.customerTags, tagsView ? { customerId } : "skip");
+  const { data, status } = useKeptQueryStatus(api.pos.customerTags.customerTags, tagsView ? { customerId } : "skip");
   const addTag = useMutation(api.pos.customerTags.addTag);
   const removeTag = useMutation(api.pos.customerTags.removeTag);
   const [pending, setPending] = useState(false);

@@ -22,6 +22,7 @@ import { Callout } from '../marketing/MarketingBits';
 import { healthNotes, notReadyNote, VISITS } from '../report-health';
 import { formatMoney } from '@/shared/format';
 import { errorText } from '@/shared/format/errors';
+import { useKeptAnswers } from '@/shared/convex/kept-queries';
 import { FinanceInputs, type FinanceInputsHandle } from './FinanceInputs';
 import { readGroup, RuleEditor, ruleLabel } from './report-controls';
 import { retryTransactionPreparation } from './prepare-transaction-retry';
@@ -117,7 +118,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
   const opened = view?.key === viewKey ? view.id : undefined;
   const notReady = opened === null, openedViewId = opened ?? undefined;
   const sourceStatus = useQuery(api.marketing.profitViews.sourceStatus, openedViewId ? { id: openedViewId } : 'skip');
-  const viewId = sourceStatus === 'ready' ? openedViewId : undefined;
+  // The report is asked with the id: it checks the view itself. This only tells when the view runs out under an open page.
+  const viewId = sourceStatus === 'expired' ? undefined : openedViewId;
   const sourceError = sourceStatus === 'expired' ? 'The report view expired. Refresh the report.' : null;
   const category = params.get('category') ?? '';
   const request: Request = useMemo(
@@ -178,6 +180,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
   const preparationError = prepared?.key === transactionKey ? prepared.error : undefined;
   const accessKey = JSON.stringify([access.email, access.role]);
   const key = JSON.stringify([accessKey, request, revision, preparedViewId]);
+  const kept = useKeptAnswers<Report>('service profitability');
+  const keptKey = JSON.stringify([accessKey, { ...request, viewId: undefined }]);
   const refreshKey = JSON.stringify([params.toString(), detailPage, submitted, access.email, revision]);
   const stampScope = JSON.stringify([access.email, access.role, from, to, detailPage]);
   const [state, setState] = useState<{
@@ -196,6 +200,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
         if (active) {
           const refreshed = pendingRefresh.current === refreshKey;
           pendingRefresh.current = null;
+          if (!detailPage) kept.set(keptKey, data);
           setState({
             key,
             data,
@@ -224,7 +229,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
     return () => {
       active = false;
     };
-  }, [refreshKey, convex, key, request, stampScope, accessKey, valid, viewId, invalidRules, detailPage, preparedViewId]);
+  }, [kept, keptKey, refreshKey, convex, key, request, stampScope, accessKey, valid, viewId, invalidRules, detailPage, preparedViewId]);
   const href: Href = (detail, updates) => {
     const next = new URLSearchParams();
     for (const k of ['rules', 'metric', 'additional', 'page', 'sort', 'lookup', 'category']) {
@@ -258,7 +263,10 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
     if (correctionGuardRef.current) correctionGuardRef.current(navigate);
     else navigate();
   }
-  const report = valid && !invalidRules && state?.key === key && !state.error ? state.data : undefined;
+  const failed = Boolean(preparationError || sourceError || (view?.key === viewKey && view.error));
+  // Back on a report just looked at: it shows as it was, with its time, while it is read again.
+  const again = !detailPage && !revision && !notReady && !failed && state?.key !== key ? kept.get(keptKey) : undefined;
+  const report = valid && !invalidRules ? state?.key === key && !state.error ? state.data : again : undefined;
   // Visits that were being added at that moment are in a few seconds later: read once more, so the note goes by itself.
   // Not in the transactions, where someone may be typing in a row.
   const updating = !detailPage && (report?.health.updating ?? 0) > 0;
@@ -271,15 +279,15 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
     }, READ_AGAIN_MS);
     return () => window.clearTimeout(timer);
   }, [updating, revision]);
-  const options = state?.data ?? { services: [], sources: [] };
+  const options = state?.data ?? again ?? { services: [], sources: [] };
   const loading =
     valid &&
     !invalidRules &&
     !notReady &&
     state?.key !== key &&
-    !preparationError && !sourceError &&
-    !(view?.key === viewKey && view.error);
-  const lastStamp = state?.lastSuccess?.scope === stampScope ? staffDateTime(state.lastSuccess.asOf) : null;
+    !again &&
+    !failed;
+  const lastStamp = again ? staffDateTime(again.asOf) : state?.lastSuccess?.scope === stampScope ? staffDateTime(state.lastSuccess.asOf) : null;
   const group = detailPage ? additional : overview;
   // Keep the previous render mounted for a correction draft while a new scope loads,
   // but hide its figures until the snapshot and applied scope match again.

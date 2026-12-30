@@ -73,6 +73,8 @@ export function SiteHeader() {
 
   return (
     <header
+      // Below the line that says "No connection". The page moves down with it, except under the home page's photo.
+      style={{ top: tall ? undefined : "var(--strip)", marginTop: isHome && !tall ? undefined : "var(--strip)" }}
       className={cn(
         // Pages keep a top space for a header of 4.5rem. This one takes the height it really has, over only that much
         // of the page, so a long name or large text never lies on the first line. On the home page it lies on the photo.

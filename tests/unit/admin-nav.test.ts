@@ -10,6 +10,7 @@ import { ADMIN_NAV, ADMIN_TAB_BAR } from '@/components/admin/admin-routes';
 const route = vi.hoisted(() => ({ pathname: '/admin/chats' }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: 'user_1' }),
   UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
   useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,

@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -46,7 +46,9 @@ import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker"
 import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { useMayReadStock } from "./use-may-read-stock";
 import { ItemFilterPicker, nearby, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet } from "./lazy-sheets";
-
+import { firstPage } from "@/shared/convex/first-page";
+import { askPurchasingLists, suppliersArgs } from "./ask-stock-pages";
+import { useAskBeforePage, useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 type OrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
@@ -92,7 +94,7 @@ export function StockPurchasingHubView() {
   // A link without a tab opens where this person has work. The URL then says so, so Back and links return to it.
   const plain = opensPlain(linked);
   const [remembered, setRemembered] = useState(rememberedTab);
-  const jobs = useQuery(api.commerce.stockToday.summary, branch && plain && remembered?.day !== today ? { branchId: branch.id, today } : "skip");
+  const jobs = useKeptQuery(api.commerce.stockToday.summary, branch && plain && remembered?.day !== today ? { branchId: branch.id, today } : "skip");
   const start = plain ? startingTab(remembered, today, jobs) : undefined;
   const opening = plain && !start;
   const queue = start ? { ...linked, ...start } : linked;
@@ -126,14 +128,27 @@ export function StockPurchasingHubView() {
   const detailHref = (path: `${"requests" | "orders" | "receipts"}/${string}`) => purchasingDetailHref(`${PURCHASING_HUB_PATH}/${path}`, searchParams);
 
   const { notice, show, clear } = useNotice();
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchWideRequests = Boolean(access?.approver || access?.buyer || access?.lead);
-  // Orders and receipts are asked alongside `access`. Requests wait for it: the default view depends on the role.
+  // Orders, receipts and suppliers are asked alongside `access`. The default list of requests waits for it: which one
+  // that is depends on the role. The other lists of requests anyone who reads stock may see are not held back.
   const mayRead = useMayReadStock(branch?.id, access);
+  const askEarly = useAskBeforePage();
+  const askFor = mayRead ? branch?.id : undefined;
+  const fallback = remembered?.tab ?? "orders";
+  useEffect(() => {
+    // Which queue has work is still on its way: its list comes with the answer, not after it.
+    if (askFor && opening) askPurchasingLists(askEarly(), askFor, access, fallback, today);
+  }, [askEarly, askFor, opening, access, fallback, today]);
+  const suppliersFor = tab === "suppliers" && !access ? askFor : undefined;
+  useEffect(() => {
+    if (suppliersFor) askEarly()(api.commerce.purchasing.suppliers, firstPage(suppliersArgs(suppliersFor), STOCK_PAGE_SIZE));
+  }, [askEarly, suppliersFor]);
 
   const requestFilter = queue.requestFilter ?? "default";
   const reqFilterMode = !branchWideRequests && (requestFilter === "approved" || requestFilter === "fully_ordered" || requestFilter === "all" || requestFilter === "awaiting_approval")
     ? "default" : requestFilter;
+  const anyonesRequests = ["mine", "needs_changes", "draft", "declined", "closed"].includes(reqFilterMode);
   const orderFilterMode = queue.orderFilter ?? (queue.variantId ? "item" : "open");
   const orderItemOpenOnly = queue.allItemOrders !== "1";
   const holdStatusFilter = queue.holdStatus ?? "open";
@@ -296,7 +311,7 @@ export function StockPurchasingHubView() {
     }
   }
 
-  const requestCounts = useQuery(api.commerce.purchasing.myRequestCountsAt,
+  const requestCounts = useKeptQuery(api.commerce.purchasing.myRequestCountsAt,
     branch && mayRead && tab === "requests" ? { branchId: branch.id } : "skip");
   const changesCount = requestCounts?.needsChanges;
   const changesLabel = changesCount === undefined ? "" : changesCount >= 100 ? " (100+)" : ` (${changesCount})`;
@@ -338,9 +353,9 @@ export function StockPurchasingHubView() {
     results: requestRows,
     status: reqStatus,
     loadMore: loadMoreRequests,
-  } = usePaginatedQuery(
+  } = useKeptPaginatedQuery(
     api.commerce.purchasing.requests,
-    branch && access?.read && !opening && tab === "requests" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedRequestView } : "skip",
+    branch && (access ? access.read : mayRead && anyonesRequests) && !opening && tab === "requests" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedRequestView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
@@ -348,7 +363,7 @@ export function StockPurchasingHubView() {
     results: orderRows,
     status: orderStatus,
     loadMore: loadMoreOrders,
-  } = usePaginatedQuery(
+  } = useKeptPaginatedQuery(
     api.commerce.purchasing.orders,
     branch && mayRead && !opening && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
@@ -362,14 +377,14 @@ export function StockPurchasingHubView() {
   const receiptSearchArgs = branch && mayRead && tab === "receipts" && (!rawSupplier || filter?.supplier)
     ? { branchId: branch.id, supplierId: rawSupplier ? filter?.supplier?.id : undefined, ...(receiptExceptions ? { exceptionsOnly: true } : {}) } : null;
   const searchingReceipts = !rawSupplier && !receiptExceptions && receiptTerm.trim() !== "";
-  const receiptList = usePaginatedQuery(
+  const receiptList = useKeptPaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs
       ? { ...receiptSearchArgs, match: searchingReceipts ? { kind: "delivery", reference: receiptTerm } : undefined }
       : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
-  const receiptByReference = usePaginatedQuery(
+  const receiptByReference = useKeptPaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs && searchingReceipts
       ? { ...receiptSearchArgs, match: { kind: "receipt", reference: receiptTerm } }

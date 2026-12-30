@@ -24,7 +24,7 @@ function Content({ guide, start, from, onUse }: { guide: Guide; start?: number; 
   const [language] = useGuideLanguage(), { narrow, sharing, tools } = useGuideScreen(guide), { screen } = tools, saw = useSawGuide(guide.id);
   const here = usePathname() === guide.page.href;
   return (
-    <DialogContent lang={language} data-how-to={guide.id} className={cn("flex flex-col gap-0 overflow-hidden p-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0 max-md:pt-[env(safe-area-inset-top)]", screen === "computer" ? "md:max-w-[76rem]" : "md:max-w-4xl")}>
+    <DialogContent lang={language} data-how-to={guide.id} className={cn("flex flex-col gap-0 overflow-hidden p-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0 max-md:pt-[calc(env(safe-area-inset-top)+var(--strip))]", screen === "computer" ? "md:max-w-[76rem]" : "md:max-w-4xl")}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-2.5 pl-4 pr-12 pointer-coarse:pr-14">
         <div className="min-w-0 flex-1">
           <DialogTitle className="text-base leading-snug">{guide.title[language]}</DialogTitle>

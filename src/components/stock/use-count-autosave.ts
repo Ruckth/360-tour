@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { useConnected } from "@/components/checkout/pay-desk-backend";
+import { useConnected } from "@/shared/convex/use-connected";
 import { COUNT_SAVE_BATCH, COUNT_SAVE_DELAY, parseCount, type CountEntryProblem } from "./count-display";
 import {
   answerOutbox, asShown, holdsOutbox, loadOutbox, releaseOutbox, restoreOutbox, saveOutbox, sheetLockName, watchOutbox,

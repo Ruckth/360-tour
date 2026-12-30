@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: { id: state.user } }),
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: state.user }),
   UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
   useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,

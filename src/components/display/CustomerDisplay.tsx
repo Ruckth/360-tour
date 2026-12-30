@@ -289,7 +289,7 @@ function Connection({ children, hideStale = false }: { children: ReactNode; hide
   if (offline && stale && hideStale) {
     return (
       <Message>
-        <span className="flex flex-col items-center gap-4">
+        <span data-offline-line="" className="flex flex-col items-center gap-4">
           <span className="text-4xl font-semibold tracking-tight text-foreground">{t("reconnecting")}</span>
           <span>{t("reconnectingBody")}</span>
         </span>
@@ -301,7 +301,7 @@ function Connection({ children, hideStale = false }: { children: ReactNode; hide
       {children ?? <Message>{t("connecting")}</Message>}
       {offline ? (
         // A slim strip inside the screens' top padding, so it never covers the header (business name, order number).
-        <div role="status" className="fixed inset-x-0 top-0 z-10 flex items-center justify-center gap-2.5 border-b border-amber-200 bg-amber-50/95 py-1.5 text-sm font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-200">
+        <div role="status" data-offline-line="" className="fixed inset-x-0 top-0 z-10 flex items-center justify-center gap-2.5 border-b border-amber-200 bg-amber-50/95 py-1.5 text-sm font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-200">
           <span aria-hidden className="size-2.5 animate-pulse rounded-full bg-amber-500" />
           {t("reconnecting")}
         </div>

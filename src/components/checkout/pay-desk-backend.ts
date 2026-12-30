@@ -1,11 +1,12 @@
-import { useConvexConnectionState, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { CommerceAccess, OrderId, PayActions, PaymentAttemptView } from "./types";
-import { deviceKey, rememberTill, serverTillId, tillId, useOnline, useServerTillId, type PayMode } from "./pay-desk";
+import { deviceKey, rememberTill, serverTillId, tillId, useServerTillId, type PayMode } from "./pay-desk";
 import { useTimedActions } from "./timing-gate";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 /*
  * The pay desk's hooks over Convex, kept small because every checkout loads them: what this till may
@@ -112,7 +113,7 @@ export function tillLoad() {
 export function useCommerceAccess(): CommerceAccess | undefined {
   const remembered = useServerTillId();
   const refused = useSyncExternalStore(subscribeAdmission, () => admission === "refused", () => false);
-  const result = useQuery(api.commerce.settings.getAccess, { deviceKey: deviceKey() });
+  const result = useKeptQuery(api.commerce.settings.getAccess, { deviceKey: deviceKey() });
   const acknowledge = useMutation(api.commerce.tills.acknowledge);
   const unknown = result?.till === null;
   const till = result?.till && !result.till.retired ? result.till.tillId : null;
@@ -172,14 +173,6 @@ export function useOrderMembership(orderId: OrderId | null, customerId?: Id<"cus
 /** The other admitted tills a payment can be handed over to, and this till's label; read only while `wanted`. */
 export function useHandoverTills(wanted: boolean) {
   return useQuery(api.pos.commands.handoverPaymentAttempt.handoverTills, wanted ? { tillId: tillId() } : "skip");
-}
-
-/** Whether payments can reach the server now: the browser is online and the live connection is up. */
-export function useConnected() {
-  const online = useOnline();
-  const state = useConvexConnectionState();
-  // Before the first connection the page is still loading, not disconnected.
-  return online && (!state.hasEverConnected || state.isWebSocketConnected);
 }
 
 /** The pay desk's writes: the attempt flow (loaded on first use), credit and memberships. Timed under ?timing=1. */

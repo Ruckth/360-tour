@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -40,6 +40,7 @@ import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantP
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useMayReadStock } from "./use-may-read-stock";
 import { MovementInspectSheet, nearby } from "./lazy-sheets";
+import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -102,7 +103,7 @@ export function StockActivityView() {
 
   const { notice, show, clear } = useNotice();
 
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
   const mayRead = useMayReadStock(branchId, access);
   const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
@@ -158,7 +159,7 @@ export function StockActivityView() {
     results: movements,
     status: movementStatus,
     loadMore: loadMoreMovements,
-  } = usePaginatedQuery(api.commerce.stock.listActivity, queryArgs, { initialNumItems: STOCK_PAGE_SIZE });
+  } = useKeptPaginatedQuery(api.commerce.stock.listActivity, queryArgs, { initialNumItems: STOCK_PAGE_SIZE });
 
   // Staff, and any two of item, type and reason, are matched row by row on the server, a bounded number of rows a step. The list
   // keeps stepping until its page is full or it ends; many steps in a row with nothing new stop it at "Keep looking".
@@ -195,7 +196,7 @@ export function StockActivityView() {
   );
 
   // Asked with the lists, before the role is known; it answers null to anyone but a stock lead.
-  const openCount = useQuery(api.commerce.stock.openReportCount, branch && mayRead && access?.lead !== false ? { branchId: branch.id } : "skip");
+  const openCount = useKeptQuery(api.commerce.stock.openReportCount, branch && mayRead && access?.lead !== false ? { branchId: branch.id } : "skip");
   const hasFilters = Boolean(fromDate || toDate || selectedVariant || kindFilter !== "all" || actorFilter || reasonCodeFilter);
   const groups = new Map<string, typeof movements>();
   for (const row of movements) {
