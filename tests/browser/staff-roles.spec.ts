@@ -136,6 +136,39 @@ test.describe("cashier checkout", () => {
     await expect(picker.getByRole("button", { name: "Show archived customers" })).toHaveCount(0);
   });
 
+  test("a manager's View / edit fetches its code with the customer window, and says it is loading on a slow line", async ({ page }) => {
+    await open(page, "?role=manager&scenario=spa");
+    await page.getByRole("button", { name: "Orders", exact: true }).click();
+    const lookup = page.getByRole("dialog").getByRole("textbox", { name: "Order or receipt number" });
+    await lookup.fill("1042");
+    await lookup.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // From here every piece of code takes 2 s.
+    const asked: string[] = [];
+    await page.route("**/*.js", async (route) => {
+      asked.push(route.request().url());
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await route.continue();
+    });
+    await page.getByRole("button", { name: /^Customer: / }).click();
+    const picker = page.getByRole("dialog");
+    const edit = picker.getByRole("button", { name: "View / edit" });
+    await expect(edit).toBeVisible();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    // Tapped at once: the window answers right away, with a way back.
+    await edit.click();
+    await expect(picker.getByRole("heading", { name: "Customer details" })).toBeVisible({ timeout: 500 });
+    await expect(picker.getByRole("status", { name: "Loading customer" })).toBeAttached();
+    await picker.getByRole("button", { name: "Back to customers" }).click();
+    await expect(edit).toBeVisible();
+    await page.waitForTimeout(2500);
+    // The code has come meanwhile: this tap waits for nothing.
+    const before = asked.length;
+    await edit.click();
+    await expect(picker.getByRole("button", { name: "Edit profile" })).toBeVisible({ timeout: 1000 });
+    expect(asked.length).toBe(before);
+  });
+
   test("a cashier's void of a paid sale is sent as a request", async ({ page }) => {
     await open(page, "?role=cashier&scenario=paid");
     await page.getByRole("button", { name: "More receipt actions" }).click();

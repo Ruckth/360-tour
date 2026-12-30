@@ -29,7 +29,7 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
-import { CustomerDetails } from "./CustomerDetails";
+import LoadFailed, { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { useCustomerLens } from "@/components/admin/customers/use-customer-lens";
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
@@ -38,6 +38,13 @@ type Panel = "customer" | "booking" | "orders" | "display" | null;
 
 /** The customer quick view (Customers redesign PR 6), loaded when first opened so Checkout's bundle doesn't carry the profile. */
 const CustomerQuickView = lazy(() => import("@/components/admin/customers/CustomerQuickView").then((module) => ({ default: module.CustomerQuickView })));
+
+/** "View / edit", so Checkout's bundle doesn't carry it. Fetched when the customer window opens, so a tap doesn't wait. */
+const CustomerDetails = lazyPart(() => import("./CustomerDetails"), "CustomerDetails", {
+  waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="outline" onClick={onBack}>Back to customers</Button></>,
+  failed: ({ onBack }, failure) => <><DetailsHeader /><LoadFailed {...failure} close={onBack} /></>,
+});
+const DetailsHeader = () => <DialogHeader><DialogTitle>Customer details</DialogTitle><DialogDescription>Correct this profile without creating a duplicate.</DialogDescription></DialogHeader>;
 
 /**
  * The order on screen: its number (or "New order", on narrow screens only; wide ones show it in
@@ -352,6 +359,7 @@ function CustomerPicker({
   const source = view?.source ?? null;
   // The order view gives cashiers contact cards only: no profiles, history or archive.
   const cashier = useStaffAccess().role === "cashier";
+  useEffect(() => { if (!cashier) CustomerDetails.preload(); }, [cashier]);
 
   async function pick(customerId: CustomerId) {
     if (linking) return;
@@ -378,7 +386,7 @@ function CustomerPicker({
           <CustomerLabel customer={current} />
           <div className="flex flex-wrap items-center gap-2">
             {lens?.quickView ? <Button ref={quickButton} variant="outline" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
-            {cashier ? null : <Button variant="outline" size="sm" onClick={() => setProfileId(current._id)}>View / edit</Button>}
+            {cashier ? null : <Button variant="outline" size="sm" onPointerEnter={CustomerDetails.preload} onFocus={CustomerDetails.preload} onClick={() => setProfileId(current._id)}>View / edit</Button>}
             <Button variant="outline" size="sm" onClick={onUnlink}>
               <X aria-hidden className="size-3.5" /> Remove
             </Button>

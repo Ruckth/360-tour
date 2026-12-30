@@ -32,8 +32,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** A bill with two hats at a branch that has three, in this mode. */
-async function bill(sellMode: "warn" | "block") {
+/** A bill with two hats at a branch that has three, in this mode; `kit`: and a package with one more in it. */
+async function bill(sellMode: "warn" | "block", kit = false) {
   const { branchId, variantId } = await desk.t.run(async (ctx) => {
     const branchId = await seedTestBranch(ctx);
     const categoryId = await ctx.db.insert("productCategories", { name: "Retail", sort: 0 });
@@ -46,6 +46,12 @@ async function bill(sellMode: "warn" | "block") {
     return { branchId, variantId: variantId as Id<"productVariants"> };
   });
   const { orderId } = await desk.rawMutation(api.pos.retail.add, { branchId, variantId, quantity: 2, expectedPrice: 30000, clientKey: "only-three-hats-on-shelf" });
+  if (kit) await desk.t.run(async (ctx) => {
+    const packageId = await ctx.db.insert("packages", { name: "Beach kit", status: "active", sort: 0, revision: 0 });
+    const packageVersionId = await ctx.db.insert("packageVersions", { packageId, version: 1, name: "Beach kit", price: 45000, validityDays: 180, allowTransfer: false, estimatedSplit: [], contents: [{ kind: "product", contentKey: "hat", variantId, units: 1 }] });
+    await ctx.db.patch(packageId, { currentVersionId: packageVersionId });
+    await ctx.db.insert("orderLines", { orderId, kind: "package", name: "Beach kit", packageVersionId, qty: 1, unitPrice: 45000, catalogUnitPrice: 45000, currency: "THB", createdAt: Date.now() });
+  });
   await desk.refresh();
   await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(ConfirmProvider, null,
     createElement(CheckoutView, { orderId, retail: true, onOrderChange: vi.fn(), onPaid: vi.fn() })))));
@@ -64,6 +70,12 @@ it("greys the plus at what the branch can sell, and says how many, where it bloc
   await tapMore("3");
   expect(more().disabled).toBe(true);
   expect(document.body.textContent).toContain("Only 3 here");
+});
+
+it("counts the products inside a package on the same bill", async () => {
+  await bill("block", true);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Only 2 here"));
+  expect(more().disabled).toBe(true);
 });
 
 it("keeps selling past the shelf where it only warns", async () => {

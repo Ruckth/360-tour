@@ -931,3 +931,15 @@ test("reviews a Thai product deposit and collects it with a fixed product", asyn
   await expect(receipt).toContainText(policy);
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 35000 }]);
 });
+
+for (const width of ["phone", "desktop"] as const) test(`an empty list under Orders says what to do next, at ${width}`, async ({ page }) => {
+  await open(page, width, "scenario=shop&role=manager");
+  await page.getByRole("button", { name: /^(Orders|Open orders)/ }).first().click();
+  const orders = page.getByRole("dialog");
+  await orders.getByText("Paid", { exact: true }).click();
+  await expect(orders.getByText("No paid orders yet. An order shows here once it is paid; open one still to pay under Unpaid.")).toBeVisible();
+  await orders.getByText("Returned", { exact: true }).click();
+  await expect(orders.getByText("No returned orders yet.")).toBeVisible();
+  await orders.getByText("Discarded", { exact: true }).click();
+  await expect(orders.getByText("No discarded orders.")).toBeVisible();
+});
