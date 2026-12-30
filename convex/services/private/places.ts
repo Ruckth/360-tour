@@ -1,0 +1,113 @@
+import { type Infer, v } from 'convex/values';
+import type { Doc, Id } from '../../_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { blockMinutes, canCorrectAppointmentTime } from '../../shared/appointmentWindow';
+import { bedsClosed, bedsShort, usesBed, type BedRule, type BedsShort } from '../../shared/beds';
+import { MAX_TOGETHER, openRanges, startsIn, type Choosing, type OpenRange, type Person, type Therapist } from '../../shared/places';
+import { refuse } from '../../shared/refuse';
+import { blocksTime, type Range } from '../../shared/schedule';
+import { appointmentAddOnsMinutes } from '../../shared/serviceAddOns';
+import { appointmentAddOns } from './addOns';
+import { bedsFor } from './beds';
+import { findServiceOption } from './serviceCatalog';
+import { choosingFor, readDays } from './serviceSlots';
+
+/**
+ * Where a massage fits, for one to four people who start together, over a day or a week. Built on the read
+ * and the rules the other offers use (serviceSlots readDays, shared/places, shared/beds), so an empty place
+ * here is one the save accepts.
+ */
+
+type ReadCtx = QueryCtx | MutationCtx;
+type StaffId = Id<'staff'>;
+
+const MINUTE = 60_000;
+
+/** Somebody to book, or a booking to move with its own length. `staffId`: the therapist asked for; anybody who does it otherwise. */
+export const placePersonValidator = v.union(
+	v.object({ serviceId: v.id('services'), durationMin: v.optional(v.number()), addOnIds: v.optional(v.array(v.id('serviceAddOns'))), staffId: v.optional(v.id('staff')) }),
+	v.object({ appointmentId: v.id('appointments'), staffId: v.optional(v.id('staff')) }),
+);
+export type PlacePerson = Infer<typeof placePersonValidator>;
+
+/** The people as the rules see them, who can take them, and the bookings that are moved. */
+export type PlaceAsk = { people: Person<StaffId>[]; bed: boolean[]; staff: Doc<'staff'>[]; moving: Doc<'appointments'>[]; beds: BedRule | null; choosing: Choosing };
+
+/** Why one of these people fits nowhere at all (`person`: which one), or what to look for. */
+export async function placeAsk(ctx: ReadCtx, wanted: readonly PlacePerson[]): Promise<PlaceAsk | { person: number; problem: string }> {
+	if (!wanted.length || wanted.length > MAX_TOGETHER) refuse('refused', `Choose 1 to ${MAX_TOGETHER} people`);
+	const moving: Doc<'appointments'>[] = [];
+	const found: { occupyMs: number; service: Doc<'services'> | null; ids: StaffId[] }[] = [];
+	for (const [person, one] of wanted.entries()) {
+		if ('appointmentId' in one) {
+			const appointment = await ctx.db.get(one.appointmentId);
+			if (!appointment || !blocksTime(appointment) || !canCorrectAppointmentTime(appointment, Date.now())) return { person, problem: 'This appointment cannot be rescheduled' };
+			if (moving.some(row => row._id === appointment._id)) refuse('refused', 'Choose each booking once');
+			moving.push(appointment);
+			const service = await ctx.db.get(appointment.serviceId);
+			// Whoever has it keeps it, also when they no longer do this service.
+			const ids = [...new Set([...(service?.status === 'active' ? service.staffIds : []), appointment.staffId])];
+			found.push({ occupyMs: appointment.blockedUntil - appointment.start, service, ids });
+			continue;
+		}
+		const service = await ctx.db.get(one.serviceId);
+		if (!service || service.status !== 'active') return { person, problem: 'Service unavailable' };
+		const option = findServiceOption(service, one.durationMin);
+		if (!option) return { person, problem: 'This duration is no longer offered. Choose another length.' };
+		const { addOns, problem } = await appointmentAddOns(ctx, service, one.addOnIds ?? [], { serviceMin: option.durationMin, turnaroundMin: service.bufferMin });
+		if (problem) return { person, problem };
+		found.push({ occupyMs: blockMinutes(option.durationMin + appointmentAddOnsMinutes({ addOns }), service.bufferMin) * MINUTE, service, ids: service.staffIds });
+	}
+	const everybody = await Promise.all([...new Set(found.flatMap(one => one.ids))].map(id => ctx.db.get(id)));
+	const active = everybody.filter((one): one is Doc<'staff'> => one?.status === 'active');
+	const people = found.map(({ occupyMs, ids }, i) => {
+		const wish = wanted[i].staffId;
+		return { occupyMs, can: active.filter(one => ids.includes(one._id) && (!wish || one._id === wish)).map(one => one._id) };
+	});
+	const nobody = people.findIndex(person => !person.can.length);
+	if (nobody >= 0) {
+		const wish = wanted[nobody].staffId, name = wish && (await ctx.db.get(wish))?.name;
+		const what = found[nobody].service?.name ?? 'this service';
+		return { person: nobody, problem: name ? `${name} doesn't perform ${what}` : `Nobody performs ${what}` };
+	}
+	const bed = found.map(({ service }) => usesBed(service ?? {}));
+	return {
+		people, bed, moving,
+		staff: active.filter(one => people.some(person => person.can.includes(one._id))),
+		beds: bed.includes(true) ? await bedsFor(ctx, {}) : null,
+		choosing: await choosingFor(ctx),
+	};
+}
+
+export type PlaceDay = {
+	date: string;
+	/** Somebody who can take one of them works that day. */
+	rostered: boolean;
+	/** `open`: the starts they can take somebody at while all the others fit too, joined. `free` and `massages`: what shared/places chooses with. */
+	therapists: Array<Omit<Therapist<StaffId>, 'free'> & { free: Range[]; open: OpenRange[] }>;
+	/** Starts that need more beds than there are. In `open` too, unless Settings says never. */
+	short: Array<BedsShort & { start: number }>;
+};
+
+/** Each day's open places from `since` on: every start all of them can be saved at. */
+export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds, choosing }: PlaceAsk, days: readonly Range[], since: number): Promise<PlaceDay[]> {
+	const occupyMs = Math.max(...people.map(person => person.occupyMs));
+	const read = await readDays(ctx, staff, days, { occupyMs, moving, around: choosing.shortestMs, everybody: beds !== null });
+	return read.map(({ date, starts, therapists, rostered, inUse, held }) => {
+		const later = starts.filter(start => start >= since);
+		const wanted = (start: number) => people.filter((_, i) => bed[i]).map((person): Range => [start, start + person.occupyMs]);
+		const missing = new Map(!beds ? [] : later.flatMap(start => {
+			const short = bedsShort(beds.have, inUse, wanted(start), held);
+			return short ? [[start, short] as const] : [];
+		}));
+		const never = beds !== null && bedsClosed(beds, false);
+		const open = openRanges(people, therapists, never ? later.filter(start => !missing.has(start)) : later);
+		// Only where a bed is all that is missing: elsewhere nobody is free either.
+		const free = startsIn([...(never ? openRanges(people, therapists, [...missing.keys()]) : open).values()].flat());
+		return {
+			date, rostered,
+			therapists: therapists.map(one => ({ ...one, free: [...one.free], open: open.get(one.id) ?? [] })),
+			short: free.flatMap(start => missing.has(start) ? [{ start, ...missing.get(start)! }] : []),
+		};
+	});
+}

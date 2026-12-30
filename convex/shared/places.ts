@@ -136,17 +136,33 @@ export function firstPlace<Id extends string>(people: readonly Person<Id>[], the
 /** Starts a therapist can take, joined: every quarter hour from `first` to `last`. */
 export type OpenRange = { first: number; last: number };
 
+/** Whether each of these people can have a therapist of their own, out of those free for them. */
+function eachHasOne<Id extends string>(freeFor: readonly (readonly Id[])[], taken: readonly Id[] = []): boolean {
+	if (!freeFor.length) return true;
+	const [next, ...rest] = [...freeFor].sort((a, b) => a.length - b.length);
+	return next.some(id => !taken.includes(id) && eachHasOne(rest, [...taken, id]));
+}
+
 /** For each therapist, the starts among `starts` where somebody of these people can be theirs and all the others fit too. */
 export function openRanges<Id extends string>(people: readonly Person<Id>[], therapists: readonly Therapist<Id>[], starts: readonly number[]): Map<Id, OpenRange[]> {
-	const anyTeam: Choosing = { rule: 'soonest', shortestMs: 0 };
-	return new Map(therapists.map(({ id }) => {
-		const ranges: OpenRange[] = [];
-		for (const start of starts) {
-			if (!bestTeam(people, therapists, start, anyTeam, id)) continue;
+	const open = new Map(therapists.map(({ id }) => [id, [] as OpenRange[]]));
+	const able = people.map(person => therapists.filter(one => person.can.includes(one.id)));
+	for (const start of starts) {
+		const freeFor = people.map((person, i) => able[i].filter(one => fitsAt(one, start, person.occupyMs)).map(one => one.id));
+		if (!eachHasOne(freeFor)) continue;
+		for (const [id, ranges] of open) {
+			if (!freeFor.some((ids, i) => ids.includes(id) && eachHasOne(freeFor.filter((_, other) => other !== i), [id]))) continue;
 			const last = ranges[ranges.length - 1];
 			if (last && last.last + START_STEP_MS === start) last.last = start;
 			else ranges.push({ first: start, last: start });
 		}
-		return [id, ranges] as const;
-	}));
+	}
+	return open;
+}
+
+/** Every start in these ranges once, in time order: what `firstPlace` chooses from. */
+export function startsIn(ranges: readonly OpenRange[], since = 0): number[] {
+	const starts = new Set<number>();
+	for (const { first, last } of ranges) for (let start = first; start <= last; start += START_STEP_MS) if (start >= since) starts.add(start);
+	return [...starts].sort((a, b) => a - b);
 }

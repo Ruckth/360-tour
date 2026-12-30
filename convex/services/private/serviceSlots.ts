@@ -265,48 +265,55 @@ export async function choosingFor(ctx: ReadCtx): Promise<Choosing> {
 }
 
 /**
- * The future 15-minute starts of each day in `days` (in time order), from one read per therapist: when each
- * is free, how many massages start that day, and whether anybody works. When beds are counted, `inUse` is
- * who else holds one, and a start that is short of beds is left out where Settings says so.
+ * What is known about each day in `days` (in time order, within a week or so), from one read per therapist:
+ * when each is free, how many massages start that day, and whether anybody works. `everybody`: also who
+ * uses a bed when, from one read of all appointments, which then serves the therapists too. `around`: how
+ * far outside the day a small hole still matters.
  */
-export async function daysAvailability(ctx: ReadCtx, staff: Doc<'staff'>[], days: readonly Range[], ask: SlotAsk & { countBeds?: boolean }) {
-	const { occupyMs, beds, moving = [], since = Date.now(), guest = false, choosing } = ask;
-	const around = choosing?.shortestMs ?? 0;
+export async function readDays(ctx: ReadCtx, staff: Doc<'staff'>[], days: readonly Range[], { occupyMs, moving = [], around = 0, everybody = false }: {
+	occupyMs: number; moving?: readonly Doc<'appointments'>[]; around?: number; everybody?: boolean;
+}) {
 	const last = days[days.length - 1];
 	const from = days[0][0] - around;
 	// Only read into the next day as far as the final possible start could occupy.
-	const to = Math.max(last[1], last[1] - START_STEP_MS + occupyMs) + around;
-	const closed = beds !== null && bedsClosed(beds, guest);
-	const everybody = beds && (closed || ask.countBeds) ? await appointmentsAround(ctx, from, to) : undefined;
+	const until = (dayEnd: number) => Math.max(dayEnd, dayEnd - START_STEP_MS + occupyMs) + around;
+	const to = until(last[1]);
+	const all = everybody ? await appointmentsAround(ctx, from, to) : undefined;
 	const ids = moving.map(row => row._id);
 	const [availability, inUse, held] = await Promise.all([
-		Promise.all(staff.map(person => staffAvailability(ctx, person, from, to, ids, everybody))),
-		everybody ? bedTimes(ctx, everybody.filter(row => !ids.includes(row._id)), to).then(bedSteps) : [],
-		everybody ? bedTimes(ctx, moving, to) : [],
+		Promise.all(staff.map(person => staffAvailability(ctx, person, from, to, ids, all))),
+		all ? bedTimes(ctx, all.filter(row => !ids.includes(row._id)), to).then(bedSteps) : [],
+		all ? bedTimes(ctx, moving, to) : [],
 	]);
 	const free = availability.map(({ busy }) => freeStretches(busy, [from, to]));
 	return days.map(([dayStart, dayEnd]) => {
 		const date = resortLocalParts(dayStart).date;
-		const until = Math.max(dayEnd, dayEnd - START_STEP_MS + occupyMs) + around;
+		const starts: number[] = [];
+		for (let start = dayStart; start < dayEnd; start += START_STEP_MS) starts.push(start);
 		const therapists = staff.map((person, i): Therapist<Id<'staff'>> => ({
 			id: person._id, name: person.name,
 			massages: availability[i].starts.filter(start => start >= dayStart && start < dayEnd).length,
-			free: free[i].filter(([a, b]) => b > dayStart - around && a < until),
+			free: free[i].filter(([a, b]) => b > dayStart - around && a < until(dayEnd)),
 		}));
-		const slots: Slot[] = [];
-		for (let start = dayStart; start < dayEnd; start += START_STEP_MS) {
-			if (start < since || (closed && bedsShort(beds.have, inUse, [[start, start + occupyMs]], held))) continue;
-			const staffIds = therapists.filter(person => fitsAt(person, start, occupyMs)).map(person => person.id);
-			if (staffIds.length) slots.push({ start, staffIds });
-		}
 		const rostered = availability.some(person => person.days.find(day => day.date === date)?.plan.shifts.length);
-		return { date, slots, therapists, rostered, inUse, held };
+		return { date, starts, therapists, rostered: Boolean(rostered), inUse, held };
 	});
 }
 
-/** Future 15-minute starts of one day, with who is free then. */
-export async function serviceDayAvailability(ctx: ReadCtx, staff: Doc<'staff'>[], day: Range, ask: SlotAsk) {
-	return (await daysAvailability(ctx, staff, [day], ask))[0];
+/**
+ * Future 15-minute starts of one day for one person, with who is free then. A start that is short of beds is
+ * left out where Settings says so. For people who come together, and for a week: private/places.ts.
+ */
+export async function serviceDayAvailability(ctx: ReadCtx, staff: Doc<'staff'>[], day: Range, { occupyMs, beds, moving, since = Date.now(), guest = false, choosing }: SlotAsk) {
+	const closed = beds !== null && bedsClosed(beds, guest);
+	const [{ starts, therapists, rostered, inUse, held }] = await readDays(ctx, staff, [day], { occupyMs, moving, around: choosing?.shortestMs, everybody: closed });
+	const slots: Slot[] = [];
+	for (const start of starts) {
+		if (start < since || (closed && bedsShort(beds.have, inUse, [[start, start + occupyMs]], held))) continue;
+		const staffIds = therapists.filter(person => fitsAt(person, start, occupyMs)).map(person => person.id);
+		if (staffIds.length) slots.push({ start, staffIds });
+	}
+	return { slots, therapists, rostered };
 }
 
 /** Who is chosen at this start: the same rule in the form's preview, the ways out it offers and the save. */
