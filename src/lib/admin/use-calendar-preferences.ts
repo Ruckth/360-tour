@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarColorBy, CalendarDensity, CalendarSurface } from "convex/shared/calendarColors";
 import { useStoredState } from "@/lib/use-stored-state";
 import { errorText } from "@/shared/format/errors";
-import { useAuth } from "@clerk/tanstack-react-start";
+import { useHeldAuth } from "@/lib/react/held-session";
 
 type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar">;
 export type CalendarPreferences = {
@@ -87,7 +87,7 @@ function clearRetiredCalendarKeys() {
  *   another deployment on this browser never sees it.
  */
 export function useCalendarPreferences(calendar: CalendarSurface) {
-  const { userId } = useAuth();
+  const { userId } = useHeldAuth();
   const server = useQuery(api.settings.calendarPreferences.get, { calendar });
   const save = useMutation(api.settings.calendarPreferences.update);
   const clear = useMutation(api.settings.calendarPreferences.reset);

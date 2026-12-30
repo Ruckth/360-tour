@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { useAuth } from "@clerk/tanstack-react-start";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
+import { HeldSessionProvider, useConvexSession } from "./held-session";
 
 /** Configuration errors are fatal: every product view uses the actual backend. */
 export function ConvexClientProvider({
@@ -13,8 +13,10 @@ export function ConvexClientProvider({
 }) {
   const [client] = useState(() => new ConvexReactClient(convexUrl));
   return (
-    <ConvexProviderWithClerk client={client} useAuth={useAuth}>
-      {children}
-    </ConvexProviderWithClerk>
+    <HeldSessionProvider>
+      <ConvexProviderWithClerk client={client} useAuth={useConvexSession}>
+        {children}
+      </ConvexProviderWithClerk>
+    </HeldSessionProvider>
   );
 }

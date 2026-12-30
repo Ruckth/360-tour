@@ -24,9 +24,8 @@ export function useAuth() {
 export function ClerkProvider({ children }: { children?: ReactNode }) {
   return <>{children}</>;
 }
-export function UserButton() {
-  return <span aria-hidden className="inline-block size-7 rounded-full bg-muted" />;
-}
+const None = () => null;
+export const UserButton = Object.assign(() => <span aria-hidden className="inline-block size-7 rounded-full bg-muted" />, { MenuItems: None, Action: None });
 export function SignInButton({ children }: { children?: ReactNode }) {
   return <>{children}</>;
 }

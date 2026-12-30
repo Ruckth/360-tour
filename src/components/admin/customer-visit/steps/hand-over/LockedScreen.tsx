@@ -1,4 +1,5 @@
 import { useClerk } from "@clerk/tanstack-react-start";
+import { releaseSession } from "@/lib/react/held-session";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useQuery } from "convex/react";
@@ -73,7 +74,7 @@ function Code({ lock, onClose }: { lock: HandOver; onClose: () => void }) {
             <Button type="submit" className="min-h-11" disabled={busy || code.length !== 4}>Unlock</Button>
           </form>
         )}
-        <Button type="button" variant="ghost" className="min-h-11" onClick={() => void signOut({ redirectUrl: "/admin" })}>Sign in again</Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={() => { releaseSession(); void signOut({ redirectUrl: "/admin" }); }}>Sign in again</Button>
       </DialogContent>
     </Dialog>
   );

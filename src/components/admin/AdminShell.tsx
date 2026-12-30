@@ -3,7 +3,7 @@ import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Shield } from "lucide-react";
 import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
 import { AdminApprovalsProvider, AdminApprovalsQueue } from "@/components/admin/AdminApprovals";
 import { AdminMain, SkipToContent } from "@/components/admin/AdminMain";
@@ -16,20 +16,31 @@ import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChooser, BranchLinkRefusedBanner, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
 import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
-import { ROLE_LABELS, StaffAccessProvider, useStaffAccess, VISIT_TEAM_LABEL } from "@/components/admin/staff-access";
+import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useHandOver } from "@/components/admin/customer-visit/steps/hand-over/lock";
+import { useHoldSession, useSignedOut } from "@/lib/react/held-session";
 import { KeptQueriesProvider } from "@/shared/convex/kept-queries";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 
 /** Auth gates and navigation for every `/admin/*` page. Pages render only once the admin is connected. */
 export function AdminShell({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { signedOut, replaced } = useSignedOut();
+  const handedOver = useHandOver();
+  // Who the page belongs to, kept while their sign-in is gone.
+  const [last, setLast] = useState<{ id: string; email?: string }>();
+  const email = user?.primaryEmailAddress?.emailAddress;
+  if (user && !replaced && (last?.id !== user.id || last?.email !== email)) setLast({ id: user.id, email });
+  // Someone else signed in over it. A reload is the one way to be sure nothing of the first person is left, or sent.
+  useEffect(() => { if (replaced) window.location.reload(); }, [replaced]);
 
-  if (!isLoaded) {
+  if (!isLoaded || replaced) {
     return (
       <div className="grid min-h-dvh place-items-center">
         <Spinner label="Loading admin" className="size-6" />
@@ -37,15 +48,20 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
+  if (signedOut && last) {
+    return <>
+      <AdminAccessGate key={last.id} userEmail={last.email}>{children}</AdminAccessGate>
+      {/* Never over the form a customer is filling in; it comes once the device is back. */}
+      {handedOver ? null : <Suspense fallback={null}><SignedOutWindow email={last.email} /></Suspense>}
+    </>;
+  }
+
   if (!isSignedIn) {
     return (
       <div className="grid min-h-dvh place-items-center bg-[linear-gradient(135deg,var(--background),var(--secondary))] px-5">
         <section className="w-full max-w-md border border-border bg-card p-6 shadow-xl">
           <Shield aria-hidden="true" className="mb-5 h-8 w-8 text-gold-text" />
-          <h1 className="font-serif text-4xl font-semibold text-foreground">Admin</h1>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Sign in with an admin account to view visitor chat activity and transcripts.
-          </p>
+          <h1 className="font-serif text-4xl font-semibold text-foreground">Sign in to work</h1>
           <SignInButton mode="modal">
             <Button className="mt-6 w-full">Sign in</Button>
           </SignInButton>
@@ -55,7 +71,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   // Keyed: a session that changes without signing out starts the next person from nothing.
-  return <AdminAccessGate key={user.id} userEmail={user.primaryEmailAddress?.emailAddress}>{children}</AdminAccessGate>;
+  return <><AdminAccessGate key={user.id} userEmail={email}>{children}</AdminAccessGate>{null}</>;
 }
 
 /**
@@ -73,7 +89,7 @@ function AdminAccessGate({ userEmail, children }: { userEmail?: string; children
       <div className="grid min-h-dvh place-items-center">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner label="Connecting" className="size-5" />
-          Connecting secure admin session
+          Connecting
         </div>
       </div>
     );
@@ -81,19 +97,11 @@ function AdminAccessGate({ userEmail, children }: { userEmail?: string; children
 
   if (!convexAuth.isAuthenticated) {
     return (
-      <div className="grid min-h-dvh place-items-center px-5">
-        <section className="max-w-lg border border-border bg-card p-6 shadow-xl">
-          <Shield aria-hidden="true" className="mb-5 h-8 w-8 text-gold-text" />
-          <h1 className="font-serif text-3xl font-semibold">
-            Convex auth is not connected
-          </h1>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Clerk is signed in, but Convex could not validate the Clerk token. Check
-            the Convex `CLERK_JWT_ISSUER_DOMAIN` environment variable and the Clerk
-            `convex` JWT template.
-          </p>
-        </section>
-      </div>
+      <GateCard title="Sign-in didn’t finish">
+        <p>Check your connection and try again. If it keeps happening, sign out and in again.</p>
+        <Button className="w-full" onClick={() => window.location.reload()}>Try again</Button>
+        <SignOutButton redirectUrl="/admin"><Button variant="ghost">Sign out</Button></SignOutButton>
+      </GateCard>
     );
   }
 
@@ -127,7 +135,7 @@ function AdminAccess({ userEmail, children }: { userEmail?: string; children: Re
   if (access.marketingInvitation && (!allowed || adminNavItem(pathname)?.href.startsWith("/admin/marketing"))) {
     return <MarketingInvitation email={access.email} role={access.marketingInvitation.role} />;
   }
-  if (!allowed) return <NoAccessCard email={access.email ?? userEmail ?? null} changed={hadAccess} />;
+  if (!allowed) return <NoAccessCard email={access.email ?? userEmail ?? null} changed={hadAccess} expired={access.invitationExpired === true} />;
   return (
     <StaffAccessProvider access={access}>
       <KeptQueriesProvider off={access.ownList === true}>
@@ -137,16 +145,24 @@ function AdminAccess({ userEmail, children }: { userEmail?: string; children: Re
   );
 }
 
+const SignedOutWindow = lazy(() => import("@/components/admin/SignedOutWindow").then((module) => ({ default: module.SignedOutWindow })));
+const TodayStockLine = lazy(() => import("@/components/admin/TodayStockLine").then((module) => ({ default: module.TodayStockLine })));
+function TillStockLine() {
+  const today = useResortBusinessDate();
+  return <div className="shrink-0 px-4 pt-2 empty:hidden sm:px-6"><Suspense fallback={null}><TodayStockLine today={today} /></Suspense></div>;
+}
+
 /** As Marketing invitations: the invited account activates its own access, explicitly. */
 function ClaimInvitation({ access }: { access: StaffAccessView }) {
   const claim = useMutation(api.auth.staffAccess.claimInvite);
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState("");
   const invited = access.pendingInvitation;
-  const role = !invited ? "" : "visitTeam" in invited && invited.visitTeam ? VISIT_TEAM_LABEL : ROLE_LABELS[invited.role];
+  // Without Checkout they are no cashier, whatever is stored.
+  const as = !invited ? "" : "visitTeam" in invited && invited.visitTeam ? " without Checkout" : ` as ${ROLE_LABELS[invited.role]}`;
   return (
     <GateCard title="Activate your access">
-      <p>{access.email} is invited as {role}{access.pendingInvitation?.branches.length
+      <p>{access.email} is invited{as}{access.pendingInvitation?.branches.length
         ? ` at ${access.pendingInvitation.branches.map(branch => branch.name).join(", ")}`
         : ""}.</p>
       {access.pendingInvitation?.role === "owner" ? <p>Activating company owner access replaces your previous desk and Marketing grants for this account.</p> : null}
@@ -179,6 +195,7 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
  * every page.
  */
 export function AdminFrame(props: { userEmail?: string; children: ReactNode }) {
+  useHoldSession();
   // Above the sidebar and header too, so the branch switcher can ask before discarding changes.
   // The one unsaved-changes blocker for every admin page, so nested editors ask once per navigation.
   return (
@@ -303,6 +320,8 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
             <ButtonLink href="/admin/marketing" variant="outline" size="sm">Review invitation</ButtonLink>
           </div>
         ) : null}
+        {/* A cashier who keeps stock starts at the till, so what waits in Stock shows above it. */}
+        {access.role === "cashier" && access.capabilities.stock && page === "/admin/checkout" ? <TillStockLine /> : null}
         {pageBlocked ? (
           <div className="grid flex-1 place-items-center p-10">
             <Spinner label="Loading" className="size-6" />
