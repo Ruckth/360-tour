@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { ConvexProvider, ConvexReactClient, usePaginatedQuery } from "convex/react";
+import { ConvexProvider, ConvexReactClient, usePaginatedQuery, useQuery } from "convex/react";
 import { makeFunctionReference, type PaginationOptions, type PaginationResult } from "convex/server";
 import { act, Component, createElement, useEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { firstPage } from "@/shared/convex/first-page";
-import { KEEP_LIMIT, KEEP_MS, KeptQueriesProvider, useAskBeforePage, useKeptAnswers, useKeptPaginatedQuery, useKeptQuery, useKeptQueryStatus } from "@/shared/convex/kept-queries";
+import { KEEP_LIMIT, KEEP_MS, KeptQueriesProvider, useAskAlongside, useAskBeforePage, useKeptAnswers, useKeptPaginatedQuery, useKeptQuery, useKeptQueryStatus, type AskEarly } from "@/shared/convex/kept-queries";
 import { SharedPagesClient } from "@/shared/convex/shared-pages";
 
 /*
@@ -425,4 +425,60 @@ it("keeps the last six reports for the same person only", async () => {
   answers.set("week 7", "report 7");
   await show(createElement(Frame), "nok");
   expect(answers.get("week 7")).toBeUndefined();
+});
+
+/** A page that may only draw its part once it hears whose it is, and asks for that part beside the question. */
+const askPart = (early: AskEarly) => early(get, { day: "part" });
+function GatedPage() {
+  const mine = useQuery(get, { day: "mine?" });
+  useAskAlongside(askPart);
+  return mine === "yes" ? createElement(TryAgain, null, createElement(PlainPage, { day: "part" })) : null;
+}
+function PlainPage({ day }: { day: string }) {
+  drawn.push(useQuery(get, { day }) ?? "loading");
+  return null;
+}
+class TryAgain extends Component<{ children?: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static last: TryAgain;
+  static getDerivedStateFromError = () => ({ failed: true });
+  componentDidMount() { TryAgain.last = this; }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+const showPlain = (page: ReactNode) => act(async () => root.render(createElement(ConvexProvider, { client }, page)));
+
+it("asks for a part beside the question that opens it, without a provider, and once: the part draws with the answer", async () => {
+  await showPlain(createElement(GatedPage));
+  await settle();
+  expect(days().sort()).toEqual(["mine?", "part"]);
+  await answer("part", "฿12,000");
+  expect(drawn).toEqual([]);
+  await answer("mine?", "yes");
+  expect(new Set(drawn)).toEqual(new Set(["฿12,000"]));
+  expect(adds()).toHaveLength(2);
+  // The part keeps it from there on, and with the page everything goes.
+  await settle(KEEP_MS + 1);
+  await answer("part", "฿13,000");
+  expect(drawn.at(-1)).toBe("฿13,000");
+  await showPlain(null);
+  expect(days()).toEqual([]);
+});
+
+it("lets a part the server refuses go: the part asks anew, says it failed, and trying again asks once more", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await showPlain(createElement(GatedPage));
+  await settle();
+  await act(async () => PretendSocket.last.answer("part", { errorMessage: "Not yours" }));
+  expect(days()).toEqual(["mine?"]);
+  await settle();
+  await answer("mine?", "yes");
+  await settle();
+  expect(days().sort()).toEqual(["mine?", "part"]);
+  await act(async () => PretendSocket.last.answer("part", { errorMessage: "Not yours" }));
+  expect(TryAgain.last.state.failed).toBe(true);
+  await settle();
+  await act(async () => TryAgain.last.setState({ failed: false }));
+  await settle();
+  await answer("part", "฿12,000");
+  expect(drawn.at(-1)).toBe("฿12,000");
 });

@@ -1,6 +1,6 @@
 import { useConvex, usePaginatedQuery, useQuery, type ConvexReactClient, type OptionalRestArgsOrSkip, type PaginatedQueryArgs, type PaginatedQueryReference } from "convex/react";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type OptionalRestArgs } from "convex/server";
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { firstPage } from "./first-page";
 import { useQueryStatus } from "./use-query-status";
 
@@ -95,6 +95,24 @@ export type AskEarly = <Q extends Query>(query: Q, args: FunctionArgs<Q>) => voi
 export function useAskBeforePage(): (ms?: number) => AskEarly {
   const keep = useContext(KeepContext)?.keep;
   return useCallback((ms = EARLY_MS) => (query, args) => keep?.(query, [args] as never, ms), [keep]);
+}
+
+/**
+ * Asks now for what a part of this page reads once another answer lets it draw, such as whether the page is this person's:
+ * both come in one wait. Works without a `KeptQueriesProvider`. Nothing shows from it: a read the server refuses is let go,
+ * so the part itself asks anew and says why. `questions` must be the same function until what it asks changes; null: nothing.
+ */
+export function useAskAlongside(questions: ((ask: AskEarly) => void) | null) {
+  const client = useConvex();
+  useEffect(() => {
+    if (!questions) return;
+    const holds = new Set<Hold>();
+    questions((query, args) => {
+      const held = hold(client, query, [args] as never, KEEP_MS, (gone) => holds.delete(gone));
+      if (held) holds.add(held);
+    });
+    return () => { for (const { drop } of [...holds]) drop(); };
+  }, [client, questions]);
 }
 
 /**
