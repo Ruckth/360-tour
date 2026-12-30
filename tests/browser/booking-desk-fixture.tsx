@@ -576,8 +576,9 @@ async function openStay(guest: string) {
 async function openScenario() {
   if (scenario === "new-booking-heard-from") {
     (await until(() => button("New booking"))).click();
+    // Looked up afresh each time: a frame of the same name stands in until the form's code is there.
+    typeInto(await until(() => dialogNamed("New booking")?.querySelector<HTMLInputElement>("#nb-name")), "Somchai Prasert");
     const dialog = await until(() => dialogNamed("New booking"));
-    typeInto(await until(() => dialog.querySelector<HTMLInputElement>("#nb-name")), "Somchai Prasert");
     (await until(() => button("Phone", dialog))).click();
     dialog.querySelector("[data-testid=heard-from-chips]")?.scrollIntoView({ block: "center" });
   } else if (scenario === "stay-heard-from") await openStay("Ken Tanaka");
