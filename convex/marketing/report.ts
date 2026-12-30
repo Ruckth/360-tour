@@ -10,7 +10,7 @@ import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
 import { reportHealth } from './private/reportHealth';
-import { readMarketingReport, reportSpend } from './reportRead';
+import { addCheckIns, readMarketingReport, reportSpend } from './reportRead';
 import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
 
@@ -22,6 +22,8 @@ export const getReport = marketingQuery({
 		const access = ctx.marketing;
 		const personal = canReadMarketingPersonalData(access);
 		const report = await readMarketingReport(ctx, args), health = await reportHealth(ctx, 'marketing', personal);
+		// Before the ids are replaced below.
+		if (args.basis === 'cash') await addCheckIns(ctx, report);
     if (!personal) {
       const ids = new Map<string, string>();
       for (const [index, sale] of report.sales.entries()) {

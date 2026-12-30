@@ -134,7 +134,8 @@ export async function expectSameReports(t: Test, where: string, ranges: readonly
       const budget = () => new ReadBudget(1e6, 1e6, 1e9);
       return [await oldReport(ctx, { ...range, basis }, budget()), await readMarketingReport(ctx, { ...range, basis }, budget())];
     });
-    const shape = (data: typeof now) => Object.fromEntries(LISTS.map(list => [list, sorted(data[list]!)]));
+    // The old reader did not say what was given back after the period (marketingReport.test).
+    const shape = (data: typeof now) => Object.fromEntries(LISTS.map(list => [list, sorted(list === 'sales' ? data.sales.map(sale => omit(sale, ['refundedLater'])) : data[list]!)]));
     const at = `${where}: ${basis} ${range.from} to ${range.to}`;
     expect(shape(now), at).toEqual(shape(was));
     expect([now.excluded.nonThb, now.truncated], at).toEqual([await t.run(ctx => foreign(ctx, range, basis)), false]);

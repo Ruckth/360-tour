@@ -95,6 +95,10 @@ export type ReportSale = {
 	refunded: number;
 	/** Coupon discount granted; 0 before first payment or checkout settlement. */
 	discount: number;
+  /** Finance, stays: the check-in, so money held for a later month can be told apart. */
+  checkIn?: string;
+  /** Marketing: the part of `refunded` that was given back after the last day chosen. */
+  refundedLater?: number;
 };
 
 /** Cash basis only: one dated payment or refund. Amounts are positive. */
@@ -163,14 +167,18 @@ const reportSale = v.object({
   paid: v.boolean(), collected: v.number(), refunded: v.number(), discount: v.number(),
   saleValue: v.optional(v.number()), vatBase: v.optional(v.number()), vat: v.optional(v.number()),
   // Ranged POS return credits dated within the cash selection, or lifetime for cohort views.
-  refundedVatBase: v.optional(v.number()), refundedVat: v.optional(v.number())
+  refundedVatBase: v.optional(v.number()), refundedVat: v.optional(v.number()),
+  /** Finance, stays: the check-in, so money held for a later month can be told apart. */
+  checkIn: v.optional(v.string()),
+  /** Marketing: the part of `refunded` that was given back after the last day chosen. */
+  refundedLater: v.optional(v.number())
 });
 
 /**
  * A sale as `reportSales` keeps it: what the report shows, without what the reader looks up fresh (a scanned link's
  * campaign, a coupon's campaign) or works out for the chosen dates (VAT given back).
  */
-export const storedSaleValidator = reportSale.omit('id', 'createdDay', 'coupon', 'session', 'refundedVatBase', 'refundedVat').extend({
+export const storedSaleValidator = reportSale.omit('id', 'createdDay', 'coupon', 'session', 'refundedVatBase', 'refundedVat', 'checkIn', 'refundedLater').extend({
   coupon: v.optional(v.object({ couponId: v.id('coupons'), code: v.string() })),
   /** Bills: the link whose code was scanned. */
   viaLinkId: v.optional(v.id('marketingLinks')),

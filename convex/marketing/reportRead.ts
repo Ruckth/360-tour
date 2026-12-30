@@ -32,7 +32,7 @@ export type ReportScope = 'full' | 'sales';
  * goodwill, then the sales in one range of their stored rows (`reportSales`, made by
  * marketing/private/saleRows, where the rules of a sale are). An archived link, coupon or campaign that a
  * sale points at comes from a small reserve budget, so they still have names when the main budget ran out.
- * It never reads a bill, stay or visit. Until every one of them has its rows it answers no sales at all;
+ * It never reads a bill, stay or visit (`addCheckIns` adds what Finance needs beside it). Until every one of them has its rows it answers no sales at all;
  * `reportHealth` says that, and which sales are still to be made again. Callers show it beside the figures.
  * Pass `scope: 'sales'` for callers that only aggregate sales (skipping names, spend, sessions,
  * vouchers, goodwill, conversions and the reserve pass).
@@ -184,6 +184,11 @@ export async function readMarketingReport(
 			// A bill is paid at once, whatever it was paid with.
 			const events: ReportMoneyEvent[] = moves.filter(move => sale.kind !== 'order' || move.kind === 'refund').map(({ kind, day, amount }) => ({ saleId: sourceId, kind, day, amount }));
 			if (sale.kind === 'order' && sale.collected && inRange(createdDay)) events.unshift({ saleId: sourceId, kind: 'payment', day: createdDay, amount: sale.collected });
+			if (basis === 'cohort' && sale.refunded > 0) {
+				// Only the days chosen were read, so what was given back on others came after them.
+				const later = sale.refunded - moves.reduce((sum, move) => sum + (move.kind === 'refund' ? move.amount : 0), 0);
+				if (later > 0) sale.refundedLater = later;
+			}
 			if (basis === 'cash') {
 				const saleActivity = sale.discount > 0 || (sale.saleValue ?? 0) > 0 || (sale.vatBase ?? 0) > 0;
 				const settledSale = (sale.kind !== 'order' || saleActivity) && sale.settlementDay !== undefined && inRange(sale.settlementDay);
@@ -246,6 +251,22 @@ export async function readMarketingReport(
 	}
 	data.tenderByDay = [...tenderDays.values()].filter(row => row.moneyIn || row.moneyOut);
 	return data;
+}
+
+/**
+ * Finance only: the check-in of each stay that moved money in these dates, as the stay stands now. Past its
+ * budget the rest stay without one, and the page then shows no split.
+ */
+export async function addCheckIns(ctx: QueryCtx, report: Pick<ProjectedReport, 'sales' | 'events'>) {
+	const moved = new Set(report.events.map(event => event.saleId)), budget = new ReadBudget(1_000, 1_000, 4 * 1024 * 1024);
+	for (const sale of report.sales) {
+		if (sale.kind !== 'stay' || !moved.has(sale.id)) continue;
+		const id = ctx.db.normalizeId('bookings', sale.id);
+		if (!id || !budget.range()) return;
+		const booking = await ctx.db.get(id);
+		if (!booking || !budget.document(booking)) return;
+		sale.checkIn = booking.checkIn;
+	}
 }
 
 /**

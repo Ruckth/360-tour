@@ -123,6 +123,42 @@ describe("dashboard view", () => {
     [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (typeof name === "string" ? b.textContent?.trim() === name || b.getAttribute("aria-label") === name : name.test(b.getAttribute("aria-label") ?? b.textContent ?? "")));
   const click = (el: Element) => act(() => (el as HTMLElement).click());
 
+  // December: ฿32,140 came in, ฿30,000 of it for 5-8 January; ฿1,070 was given back on 3 January.
+  const december = (basis: "cash" | "cohort"): ReportData => {
+    const stay = (id: string, label: string, collected: number, more: Partial<ReportSale>): ReportSale => ({
+      kind: "stay", id, label, ref: id.toUpperCase(), channel: "web", bucket: "unknown", createdDay: "2026-12-10", paidDay: "2026-12-10", paid: true, collected, refunded: 0, discount: 0, ...more,
+    });
+    return {
+      ...firstRunReport(), from: "2026-12-01", to: "2026-12-31", basis,
+      sales: [stay("jan", "Dana", 3_000_000, basis === "cash" ? { checkIn: "2027-01-05" } : {}), stay("dec", "Nok", 214_000, basis === "cash" ? { checkIn: "2026-12-12" } : { refunded: 107_000, refundedLater: 107_000 })],
+      events: basis === "cash" ? [{ saleId: "jan", kind: "payment", day: "2026-12-10", amount: 3_000_000 }, { saleId: "dec", kind: "payment", day: "2026-12-10", amount: 214_000 }] : [],
+    };
+  };
+  const january = { request: { ...DEFAULT_REQUEST("2027-01-10"), range: { preset: "lastmonth" as const, from: "2026-12-01", to: "2026-12-31" } }, today: "2027-01-10" };
+
+  it("Finance tells the money held for later months apart, adding up to the total", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-01-10T03:00:00Z") });
+    render(ready(december("cash")), { ...january, request: { ...january.request, basis: "cash" } });
+    const split = document.querySelector('[data-slot="held-split"]')!;
+    expect(split.textContent).toContain("Earned by 31 Dec 2026฿2,140");
+    expect(split.textContent).toContain("Held for later months฿30,000");
+    expect(text()).toContain("฿32,140");
+    const rows = [...split.querySelectorAll('ul[aria-label="Held for later months"] li')].map((li) => li.textContent);
+    expect(rows).toEqual(["Dana · JANCheck-in 5 Jan฿30,000"]);
+    expect(document.querySelector('[data-slot="refunded-after"]')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("Marketing says what was refunded after the period, and Last month (accounts) opens Finance", () => {
+    render(ready(december("cohort")), january);
+    expect(document.querySelector('[data-slot="refunded-after"]')!.textContent).toBe("By sale date: ฿1,070 refunded after December is taken off.");
+    expect(text()).toContain("฿31,070");
+    expect(document.querySelector('[data-slot="held-split"]')).toBeNull();
+    click(buttons(/^Dates:/)[0]!);
+    click(buttons(/Last month \(accounts\)/)[0]!);
+    expect(calls.request.at(-1)).toMatchObject({ basis: "cash", range: { preset: "lastmonth", from: "2026-12-01", to: "2026-12-31" } });
+  });
+
   it.each(["viewer", "finance"] as const)("does not offer setup actions to %s", role => {
     render(ready(firstRunReport()), {}, role);
     expect([...document.querySelectorAll("a")].some(a => /Create a campaign|Make a link/.test(a.textContent ?? ""))).toBe(false);

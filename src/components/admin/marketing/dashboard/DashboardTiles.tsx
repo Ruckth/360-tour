@@ -13,7 +13,9 @@ import { formatDateRange, formatMoney } from "@/shared/format";
 import { useMarketingAccess } from "../MarketingAccess";
 import type { FigureChange, HeadlineChanges } from "./period-change";
 import { PeriodChange } from "./PeriodChange";
-import { formatPercent, formatRoas, type BusinessTotals, type Prepared, type Roas } from "./report-model";
+import { formatPercent, formatRoas, heldForLater, monthEnd, refundedAfter, type BusinessTotals, type HeldMoney, type Prepared, type Roas } from "./report-model";
+import { formatResort, staffDate } from "@/shared/format/dates";
+import { resortMidnight } from "convex/shared/time";
 
 // Short captions stay on the surface; attribution and formulas live in the information tip.
 const HINTS: Record<string, string> = {
@@ -137,6 +139,47 @@ function RoasTile({ roas, change, eligible, campaignsHref, onAddSpend, inlineDef
 
 const ALL_ONLY = "All properties only";
 
+const shortDay = (day: string) => staffDate(resortMidnight(day));
+/** "December" where the dates end with their month, else the last day. */
+const periodEnd = (to: string) => (monthEnd(to) === to ? formatResort(resortMidnight(to), "MMMM") : shortDay(to));
+
+function HeldSplit({ split }: { split: HeldMoney }) {
+  const parts = [
+    { key: "earned", amount: split.earned, color: "var(--primary)" },
+    { key: "held", amount: split.held, color: "var(--chart-s5)" },
+  ];
+  const dot = (color: string) => <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color }} />;
+  return (
+    <div data-slot="held-split" className="grid gap-1.5 text-[13px]">
+      <div aria-hidden className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full">
+        {parts.filter((part) => part.amount > 0).map((part) => <span key={part.key} className="block h-2 rounded-full" style={{ flex: `${part.amount} 1 0`, background: part.color }} />)}
+      </div>
+      <p className="flex items-center gap-2">
+        {dot(parts[0]!.color)}
+        <span className="flex-1 text-muted-foreground">Earned by {shortDay(split.after)}</span>
+        <span className="money font-medium text-foreground">{formatMoney(split.earned)}</span>
+      </p>
+      <Disclosure
+        label={<span className="flex flex-wrap items-center gap-2">{dot(parts[1]!.color)}<span>Held for later months</span><span className="money font-semibold">{formatMoney(split.held)}</span></span>}
+        contentClassName="grid gap-2 pt-1"
+      >
+        <ul aria-label="Held for later months" className="grid gap-2">
+          {split.stays.map((stay) => (
+            <li key={stay.id} className="flex items-start justify-between gap-3">
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="block text-foreground">{stay.label}{stay.ref ? ` · ${stay.ref}` : ""}</span>
+                <span className="text-muted-foreground">Check-in {shortDay(stay.checkIn)}</span>
+              </span>
+              <span className="money shrink-0 font-medium text-foreground">{formatMoney(stay.amount)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-muted-foreground">Money counts on the day it was paid; a stay is earned in the month it checks in.</p>
+      </Disclosure>
+    </div>
+  );
+}
+
 /** What the change on each figure compares, or why there is none. */
 export type ComparedWith =
   | { state: "shown"; latest: { from: string; to: string }; previous: { from: string; to: string }; throughYesterday: boolean }
@@ -208,6 +251,8 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
     { key: "told", label: "Told staff", money: totals.told, color: "var(--muted-foreground)" },
   ].filter((part) => part.key === "tracked" || part.money.sales > 0 || part.money.net < 0);
   const hasNegativeNet = parts.some((part) => part.money.net < 0);
+  const split = heldForLater(p, all.net);
+  const later = refundedAfter(p);
 
   const trackingBreakdown = <>
     {hasNegativeNet ? <p className="text-[13px] text-muted-foreground">Refunds exceed income for some sources.</p> : (
@@ -253,6 +298,8 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
                 <PeriodChange change={changes?.business} />
               </span>
             </div> : null}
+            {later > 0 ? <p data-slot="refunded-after" className="text-[13px] text-muted-foreground">By sale date: <span className="money">{formatMoney(later)}</span> refunded after {periodEnd(p.report.to)} is taken off.</p> : null}
+            {split ? <HeldSplit split={split} /> : null}
             {hasNegativeNet ? <div className="grid gap-3">{trackingBreakdown}</div> : <>
               <Disclosure label="Tracking breakdown" className="sm:hidden" contentClassName="grid gap-3">{trackingBreakdown}</Disclosure>
               <div className="hidden gap-3 sm:grid">{trackingBreakdown}</div>

@@ -710,3 +710,29 @@ export function formatRoas(value: number) {
 export function formatPercent(value: number | null) {
   return value === null ? "—" : `${(value * 100).toFixed(2)}%`;
 }
+
+/** The last day of the month `day` is in. */
+export const monthEnd = (day: string) => addDays(`${addDays(`${day.slice(0, 7)}-28`, 4).slice(0, 7)}-01`, -1);
+
+export type HeldMoney = { after: string; earned: number; held: number; stays: { id: string; label: string; ref?: string; checkIn: string; amount: number }[] };
+
+/**
+ * Finance: the part of the money in these dates that is for stays checking in after their last month. `earned` and
+ * `held` add up to `net` to the satang: nothing is moved, only told apart. Null when nothing is held, or when a
+ * stay's check-in is not known.
+ */
+export function heldForLater(p: Prepared, net: number): HeldMoney | null {
+  if (!p.cash) return null;
+  const after = monthEnd(p.report.to), stays: HeldMoney["stays"] = [];
+  for (const { sale, collected, refunded } of p.lines) {
+    if (sale.kind !== "stay" || (!collected && !refunded)) continue;
+    if (!sale.checkIn) return null;
+    if (sale.checkIn > after) stays.push({ id: sale.id, label: sale.label, ref: sale.ref, checkIn: sale.checkIn, amount: collected - refunded });
+  }
+  if (!stays.length) return null;
+  const held = stays.reduce((sum, stay) => sum + stay.amount, 0);
+  return { after, earned: net - held, held, stays: stays.sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id.localeCompare(b.id)) };
+}
+
+/** Marketing: what was given back after the last day chosen, already taken off the totals. */
+export const refundedAfter = (p: Prepared) => (p.cash ? 0 : p.lines.reduce((sum, line) => sum + (line.sale.refundedLater ?? 0), 0));
