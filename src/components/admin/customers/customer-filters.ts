@@ -23,6 +23,9 @@ export type UrlFilters = {
   consent?: ConsentChannel[];
 };
 
+/** Customers asked at a time. */
+export const CUSTOMERS_PAGE = 20;
+
 /** Convex ids are lower-case letters and digits. */
 const ID = /^[a-z0-9]{8,64}$/;
 

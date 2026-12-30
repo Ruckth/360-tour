@@ -18,7 +18,8 @@ import { dueSoon, REFUNDS_TO_PAY_PATH, useRefundsToPay } from "@/components/chec
 import { balanceTotals, stayBalance } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
-import { dueSince, todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
+import { todayBookingArgs } from "./calendar-days";
+import { dueSince, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
 import { customerPath } from "./customers/customer-ui";
 import { PageLink } from "./customers/PageLink";

@@ -17,6 +17,7 @@ import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { useStayCheckout } from "./stay-spa";
+import { todayBookingArgs } from "./calendar-days";
 import { BookedOnBill } from "./BookedOnBill";
 import { lazySheet } from "./lazy-sheet";
 import Link from "@/platform/link";
@@ -55,11 +56,6 @@ export function todayGroups(bookings: readonly AdminBooking[], today: string, la
   const inHouse = live.filter((b) => b.stayStatus === "checked_in");
   const balanceDue = live.filter((b) => stayBalance(b) > 0 && (b.stayStatus === "checked_in" || (b.checkIn <= today && b.checkOut >= today)));
   return { notArrived, arriving, leaving, inHouse, balanceDue };
-}
-
-/** A week back, so a guest who never came stays listed until somebody says what happened, also after their last night. */
-export function todayBookingArgs(today: string) {
-  return { from: addDaysIso(today, -7), to: addDaysIso(today, 1), bookingsOnly: true, includeRecordedStays: true };
 }
 
 /** Where a listed guest is, in a few words. */
