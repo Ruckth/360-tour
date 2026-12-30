@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import { ChevronDown } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { addDaysIso } from "@/lib/booking/dates";
 import { Row } from "@/components/ui/layout/row";
@@ -24,7 +24,7 @@ import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useStaffAccess } from "./staff-access";
 import { PageLink } from "./customers/PageLink";
 import { visitKey } from "convex/shared/visitKey";
-import { didNotArrive } from "convex/shared/stayCancel";
+import { didNotArrive, OVERDUE_DEPARTURE_DAYS } from "convex/shared/stayCancel";
 import { LATE_ARRIVAL_MS } from "convex/shared/time";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
@@ -42,13 +42,16 @@ const GROUPS: { key: TodayGroup; label: string }[] = [
 /** `lateDay`: the hotel day late arrivals belong to (lateArrivalDay). Everything else is the calendar day. */
 export function todayGroups(bookings: readonly AdminBooking[], today: string, lateDay = today): Record<TodayGroup, AdminBooking[]> {
   const live = bookings.filter((b) => b.status !== "cancelled").sort((a, b) => a.guestName.localeCompare(b.guestName));
-  // Said to be still coming: they arrive on that hotel day. Otherwise somebody has to decide, for a week.
+  // Said to be still coming: they arrive on that hotel day. Otherwise somebody has to decide while the stay runs.
   const late = live.filter((b) => didNotArrive(b, lateDay));
-  const notArrived = late.filter((b) => b.stillComingOn !== lateDay && b.checkOut > addDaysIso(today, -7));
-  const arriving = live.filter((b) => (!b.stayStatus && (b.checkIn === today || b.checkIn === lateDay)) || (b.stillComingOn === lateDay && late.includes(b)));
-  // Should have gone: still checked in, or never recorded as leaving while money is owed.
-  const overdue = (b: AdminBooking) => b.checkOut < today && (b.stayStatus === "checked_in" || (!b.stayStatus && b.status === "confirmed" && stayBalance(b) > 0));
-  const leaving = live.filter((b) => b.checkOut === today || overdue(b));
+  const notArrived = late.filter((b) => b.checkOut > today && b.stillComingOn !== lateDay);
+  const arriving = live.filter((b) => b.checkOut >= today && ((!b.stayStatus && (b.checkIn === today || b.checkIn === lateDay)) || (b.stillComingOn === lateDay && late.includes(b))));
+  // Should have gone: still checked in, or nobody recorded anything. Without money owed those are listed for a
+  // week, with it for a month; older debts are on the customer debt list.
+  const overdue = (b: AdminBooking) => b.checkOut < today && (b.stayStatus === "checked_in" || (!b.stayStatus && b.status === "confirmed"
+    && (b.checkOut > addDaysIso(today, -7) || (stayBalance(b) > 0 && b.checkOut >= addDaysIso(today, -OVERDUE_DEPARTURE_DAYS)))));
+  // From its check-out day a stay nobody recorded is a departure: it is here and in no other of these three lists.
+  const leaving = live.filter((b) => (b.checkOut === today && !arriving.includes(b)) || overdue(b));
   const inHouse = live.filter((b) => b.stayStatus === "checked_in");
   const balanceDue = live.filter((b) => stayBalance(b) > 0 && (b.stayStatus === "checked_in" || (b.checkIn <= today && b.checkOut >= today)));
   return { notArrived, arriving, leaving, inHouse, balanceDue };
@@ -141,7 +144,8 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
                   <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
                   <TierBadge tier={profiles.get(booking._id)!.tier} />
                 </span> : null}
-                {open === "balanceDue" ? <StayPayment booking={booking} /> : open === "notArrived" ? <NotArrived booking={booking} today={today} /> : null}
+                {open === "balanceDue" ? <StayPayment booking={booking} />
+                  : open === "notArrived" || (open === "leaving" && didNotArrive(booking, lateDay)) ? <NotArrived booking={booking} today={today} leaving={open === "leaving"} /> : null}
               </>}
             />
           ))}
@@ -151,12 +155,16 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
   );
 }
 
+const StayStatusButtons = lazy(() => import("./StayStatusPanel").then((module) => ({ default: module.StayStatusButtons })));
 const LazyCancelStayDialog = lazySheet(() => import("./BookingCorrectionDialogs").then((module) => module.CancelStayDialog));
 
-/** A guest who should have been here yesterday: on the way after all, or a no-show. Nothing is charged by itself. */
-function NotArrived({ booking, today }: { booking: AdminBooking; today: string }) {
+/**
+ * A guest who should have arrived and nobody checked in: on the way after all, or a no-show. Nothing is charged by
+ * itself. `leaving`: their check-out day has come too, so the stay is checked out or a no-show.
+ */
+function NotArrived({ booking, today, leaving }: { booking: AdminBooking; today: string; leaving: boolean }) {
   const stillComing = useMutation(api.bookings.commands.updateBooking.stillComing);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"checkOut" | "noShow" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const detail = useQuery(api.bookings.admin.getForAdmin, useForReach(asking ? { bookingId: booking._id } : "skip"));
@@ -171,15 +179,19 @@ function NotArrived({ booking, today }: { booking: AdminBooking; today: string }
       setBusy(false);
     }
   }
+  const checkOutButton = <Button size="sm" variant="outline" className="min-h-11" disabled={asking === "checkOut"} onClick={() => setAsking("checkOut")}>Record check-out</Button>;
   return (
     <div className="grid gap-1">
       <div className="flex flex-wrap gap-2">
-        {booking.checkOut >= today ? <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button> : null}
-        <Button size="sm" variant="outline" className="min-h-11" disabled={busy || asking} onClick={() => setAsking(true)}>Cancel as no-show</Button>
+        {leaving ? detail
+          ? <Suspense fallback={checkOutButton}><StayStatusButtons stay={detail} only="checked_out" ask={asking === "checkOut"} className="min-h-11" onDone={() => setAsking(null)} /></Suspense>
+          : checkOutButton
+          : booking.checkOut >= today ? <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button> : null}
+        <Button size="sm" variant="outline" className="min-h-11" disabled={busy || asking === "noShow"} onClick={() => setAsking("noShow")}>Cancel as no-show</Button>
       </div>
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
-      {asking && detail && !detail.checkoutLive ? <LazyCancelStayDialog booking={detail} noShow onClose={() => setAsking(false)} /> : null}
+      {asking === "noShow" && detail && !detail.checkoutLive ? <LazyCancelStayDialog booking={detail} noShow onClose={() => setAsking(null)} /> : null}
     </div>
   );
 }

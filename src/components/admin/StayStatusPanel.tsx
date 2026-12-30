@@ -47,12 +47,15 @@ const ACTIONS: Record<Status, { title: string; save: string; done: string }> = {
  * visit still booked has no amount yet: check-out asks whether it was done, with both answers in place. One tapped
  * by mistake is taken back with a reason, so the stay can be cancelled or be a no-show again.
  */
-export function StayStatusButtons({ stay, only, size = "sm", variant = "outline", beforeTakePayment, onDone }: {
+export function StayStatusButtons({ stay, only, size = "sm", variant = "outline", className, ask, beforeTakePayment, onDone }: {
   stay: StayAtDesk;
   /** Just this one, where the other makes no sense (the receipt). */
   only?: "checked_in" | "checked_out";
   size?: "sm" | "default";
   variant?: "outline" | "default";
+  className?: string;
+  /** Open `only`'s question at once: its button was already pressed, before the stay was read. For a press that always asks. */
+  ask?: boolean;
   beforeTakePayment?: () => Promise<boolean>;
   onDone: (notice: string) => void;
 }) {
@@ -62,7 +65,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   const mark = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const openCheckout = useStayCheckout();
   const now = useNow();
-  const [asking, setAsking] = useState<Status | null>(null);
+  const [asking, setAsking] = useState<Status | null>(ask && only ? only : null);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState<Status | "pay" | Id<"appointments"> | null>(null);
   const [error, setError] = useState("");
@@ -98,7 +101,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
     } else void save(next);
   };
   const button = (next: Status, label: string) => (
-    <Button size={size} variant={variant} disabled={pending !== null} onClick={() => press(next)}>
+    <Button size={size} variant={variant} className={className} disabled={pending !== null} onClick={() => press(next)}>
       {pending === next && !asking ? <Spinner className="text-current" /> : null}
       {label}
     </Button>
@@ -174,14 +177,14 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   );
 }
 
-/** Where the guest is, with the buttons to record it. */
-export function StayStatusPanel({ stay, beforeTakePayment, children }: { stay: StayAtDesk; beforeTakePayment: () => Promise<boolean>; children?: ReactNode }) {
+/** Where the guest is, with the buttons to record it. `onNoShow`: offered for a guest who should have arrived and did not. */
+export function StayStatusPanel({ stay, beforeTakePayment, onNoShow, children }: { stay: StayAtDesk; beforeTakePayment: () => Promise<boolean>; onNoShow?: () => void; children?: ReactNode }) {
   const [notice, setNotice] = useState("");
   return (
     <section className="grid gap-2 rounded-lg border border-border p-3" aria-label="Guest stay status">
       <p className="text-sm font-medium">{stay.stayStatus === "checked_in" ? "Checked in" : stay.stayStatus === "checked_out" ? "Checked out" : "Scheduled · attendance unrecorded"}</p>
       {children}
-      {stay.status === "confirmed" ? <div className="flex flex-wrap items-center gap-2"><StayStatusButtons stay={stay} beforeTakePayment={beforeTakePayment} onDone={setNotice} /></div> : null}
+      {stay.status === "confirmed" ? <div className="flex flex-wrap items-center gap-2"><StayStatusButtons stay={stay} beforeTakePayment={beforeTakePayment} onDone={setNotice} />{onNoShow ? <Button size="sm" variant="outline" disabled={stay.checkoutLive} onClick={onNoShow}>Cancel as no-show</Button> : null}</div> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
     </section>
   );

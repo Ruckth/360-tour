@@ -350,13 +350,14 @@ describe("Today home (D01)", () => {
     await act(async () => (pressed[0] as HTMLElement).click());
     expect(mocks.saved).toEqual([["bookings/commands/updateBooking:stillComing", { bookingId: "d", expectedRevision: 4 }]]);
 
-    // Once the stay is over nobody can still be coming: only the no-show is left to say.
+    // Once the stay is over it is a departure to settle, in that list only: check it out, or a no-show.
     mocks.late = [{ ...missed, checkIn: addDaysIso(today, -4), checkOut: addDaysIso(today, -2) }];
+    mocks.search = "today=leaving";
     await act(async () => root.unmount());
     root = createRoot(host);
     await act(async () => root.render(strip()));
-    expect(tiles()[0]).toBe("Did not arrive1");
-    expect([...host.querySelectorAll("#today-list button")].map((button) => button.textContent).filter((text) => /Still coming|Cancel as no-show/.test(text ?? ""))).toEqual(["Cancel as no-show"]);
+    expect(tiles()).toEqual(["Arriving2", "Leaving2", "In house1", expect.stringContaining("Balance due")]);
+    expect([...host.querySelectorAll("#today-list button")].map((button) => button.textContent).filter((text) => /Still coming|Record check-out|Cancel as no-show/.test(text ?? ""))).toEqual(["Record check-out", "Cancel as no-show"]);
 
     // Said to be coming today: they are expected with today's arrivals.
     mocks.late = [{ ...missed, stillComingOn: today }];

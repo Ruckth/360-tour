@@ -1306,3 +1306,28 @@ describe("a stay that changes or leaves", () => {
     expect(document.body.textContent).not.toMatch(/Guest paying|Held for/);
   });
 });
+
+describe("a stay nobody recorded", () => {
+  const unrecorded = { ...booking, status: "confirmed", stayStatus: undefined, checkIn: "2026-10-20", checkOut: "2026-10-22", money: { ...money, credit: 0, refundable: 0 } } as BookingDetail;
+
+  it("offers check-out and no-show on the sheet once its arrival day has passed", async () => {
+    queries.getForAdmin.mockReturnValue(unrecorded);
+    await render(createElement(BookingSheet, { bookingId: unrecorded._id, properties: [], onClose: vi.fn() }));
+    expect(button("Record check-out")).toBeDefined();
+    await click(button("Cancel as no-show"));
+    expect(document.body.textContent).toContain("Mark as a no-show?");
+    // It was due to leave days ago: nobody is "still coming".
+    expect(button("Still coming")).toBeUndefined();
+    expect(button("Keep stay")).toBeDefined();
+  });
+
+  it.each([
+    ["arrives today", { checkIn: "2026-10-28", checkOut: "2026-10-30" }],
+    ["is checked in", { stayStatus: "checked_in" as const }],
+    ["is cancelled", { status: "cancelled" as const }],
+  ])("offers no no-show for a stay that %s", async (_name, more) => {
+    queries.getForAdmin.mockReturnValue({ ...unrecorded, ...more });
+    await render(createElement(BookingSheet, { bookingId: unrecorded._id, properties: [], onClose: vi.fn() }));
+    expect(button("Cancel as no-show")).toBeUndefined();
+  });
+});

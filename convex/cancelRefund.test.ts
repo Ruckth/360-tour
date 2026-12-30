@@ -412,9 +412,11 @@ describe('a guest who arrives after midnight', () => {
     expect(await s.get(s.stay)).toMatchObject({ stillComingOn: '2026-11-11' });
   });
 
-  it('lists a departed, unrecorded stay that still owes, however old', async () => {
+  it('lists a departed, unrecorded stay that still owes, for a month', async () => {
     const s = await setup();
-    const owes = await s.stay({}, ['2026-10-01', '2026-10-03']);
+    const owes = await s.stay({}, ['2026-10-12', '2026-10-14']);
+    // Older than that: the customer debt list has it.
+    await s.stay({}, ['2026-10-01', '2026-10-03']);
     await s.stay({ paymentStatus: 'paid', amountPaid: 10000 }, ['2026-10-05', '2026-10-07']);
     await s.stay({ stayStatus: 'checked_out' }, ['2026-10-09', '2026-10-11']);
     const listed = await s.owner.query(api.bookings.admin.listForAdmin, { from: '2026-11-03', to: '2026-11-11', bookingsOnly: true, includeRecordedStays: true });

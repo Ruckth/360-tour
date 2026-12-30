@@ -86,3 +86,24 @@ it("still takes today’s guest without a reason after midnight, and asks about 
   expect(stayStatusReason({ checkIn: "2027-01-01", checkOut: "2027-01-03" }, "checked_in", "2027-01-01", 0, false, "2026-12-31")).toBeNull();
   expect(stayStatusReason({ stayStatus: "checked_in", checkIn: "2026-12-30", checkOut: "2026-12-31" }, "checked_out", "2027-01-01", 0, false, "2026-12-31")).toBe("timing");
 });
+
+const lists = (groups: ReturnType<typeof todayGroups>) => ({ notArrived: names(groups.notArrived), arriving: names(groups.arriving), leaving: names(groups.leaving) });
+
+it("lists a stay whose check-out day has come, and that nobody recorded, in Leaving only", () => {
+  const rows = [
+    stay("Ended", "2026-12-28", "2026-12-30"),
+    stay("Held", "2026-12-28", "2026-12-30", { stillComingOn: "2027-01-01" }),
+    stay("Leaves today", "2026-12-31", "2027-01-01"),
+    stay("Owes", "2026-12-01", "2026-12-02", { villaDue: 500 }),
+    stay("Owes older", "2026-11-30", "2026-12-01", { villaDue: 500 }),
+    stay("Paid older", "2026-12-20", "2026-12-25"),
+    stay("Still here", "2026-12-30", "2027-01-03"),
+  ];
+  expect(lists(todayGroups(rows, "2027-01-01", "2027-01-01"))).toEqual({ notArrived: ["Still here"], arriving: [], leaving: ["Ended", "Held", "Leaves today", "Owes"] });
+});
+
+it("keeps a one-night guest in Arriving, not also in Leaving, until 06:00", () => {
+  const rows = [stay("Night", "2026-12-31", "2027-01-01")];
+  expect(lists(todayGroups(rows, "2027-01-01", "2026-12-31"))).toEqual({ notArrived: [], arriving: ["Night"], leaving: [] });
+  expect(lists(todayGroups(rows, "2027-01-01", "2027-01-01"))).toEqual({ notArrived: [], arriving: [], leaving: ["Night"] });
+});

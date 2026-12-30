@@ -23,7 +23,7 @@ import { RefundRows, useRefundRows } from "./RefundRows";
 import { useStaffAccess } from "./staff-access";
 import { formatMoney } from "@/shared/format";
 import { governingPolicy } from "./BookingTermsAccepted";
-import { displayDate, newAttemptKey, parseAmount } from "./admin-bookings-shared";
+import { displayDate, newAttemptKey, parseAmount, serverTodayIso } from "./admin-bookings-shared";
 
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
 
@@ -142,7 +142,7 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
       description={`${booking.propertyName} · ${displayDate(booking.checkIn)} → ${displayDate(booking.checkOut)}. ${noShow ? "The nights left are free to sell again." : `${booking.nights === 1 ? "Its night is" : `Its ${nights} are`} free to sell again.`}`}
       rows={[]}
       confirmLabel={cancelled ? "Add the fee again" : fullRefund ? "Cancel & start full refund" : refunding ? stripeRange ? "Cancel & request Stripe refund" : `Cancel & record refund ${formatMoney(refund.total, money.currency)}` : noShow ? charging ? "Mark no-show & open the fee" : "Mark as no-show" : "Cancel stay"}
-      keepLabel={cancelled ? "Close" : noShow ? "Still coming" : "Keep stay"}
+      keepLabel={cancelled ? "Close" : noShow && booking.checkOut > serverTodayIso() ? "Still coming" : "Keep stay"}
       destructive
       confirmDisabled={!attempt && !cancelled && (when.at === null || visits.loading || !feeReady || (exception && !exceptionReason.trim()) || (refunding && (!reason.trim() || !data?.complete || !refund.ready)))}
       footnote={refunding ? stripeRange ? "The refund is pending until Stripe confirms the return." : thaiQr ? THAI_QR_REFUND_NOTE : refund.stripe ? "Refund online payments in Stripe first. This only records it." : "Give the money back yourself. This only records it." : undefined}
