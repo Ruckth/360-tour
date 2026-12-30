@@ -310,7 +310,14 @@ export async function prepareStockExpansionMovement(ctx: MutationCtx, args: Stoc
 
 export async function invalidateLotExpiry(ctx: MutationCtx, lotId: Id<'stockLots'>) {
   const lot = await ctx.db.get(lotId);
-  if (!lot || !lotExpired(lot.expiresAt, Date.now())) return;
+  if (!lot) return;
+  const now = Date.now();
+  if (!lotExpired(lot.expiresAt, now)) {
+    // A job planned for 00:00 of the printed day, before a lot was good through it, runs a day early: plan the
+    // real moment. Jobs planned now run only once it has passed.
+    if (now >= lot.expiresAt) await ctx.scheduler.runAt(lotExpiredFrom(lot.expiresAt), internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
+    return;
+  }
   const config = await readsTracking(ctx, lot.variantId);
   // Availability also checks current time. This write updates existing subscriptions at the deadline.
   if (config && (config.lastExpiryAt ?? 0) < lot.expiresAt) {
