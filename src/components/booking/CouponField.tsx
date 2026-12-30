@@ -104,7 +104,7 @@ export function CouponField({
   return (
     <section aria-label={t("label")} className="space-y-3">
       {attached && code ? (
-        <AttachedCode code={code} source={source} phase={phase} onRemove={onRemove} disabled={disabled}>
+        <AttachedCode code={code} source={source} phase={phase} priceLater={priceLater} onRemove={onRemove} disabled={disabled}>
           <PhaseMessage code={code} phase={phase} priceLater={priceLater} currency={currency} onRetry={onRetry} onAddNights={onAddNights} onChangeStay={onChangeStay} />
         </AttachedCode>
       ) : null}
@@ -235,6 +235,7 @@ function AttachedCode({
   code,
   source,
   phase,
+  priceLater,
   disabled,
   onRemove,
   children,
@@ -242,6 +243,7 @@ function AttachedCode({
   code: string;
   source: CouponSource;
   phase: CouponPhase;
+  priceLater?: boolean;
   disabled?: boolean;
   onRemove: () => void;
   children: ReactNode;
@@ -249,7 +251,8 @@ function AttachedCode({
   const t = useTranslations("Coupon");
   const applied = phase.kind === "applied";
   const pill =
-    phase.kind === "applied" ? (
+    // Nothing is taken off yet; the line below says when.
+    applied && priceLater ? null : applied ? (
       <Pill tone="gold" icon={<Check aria-hidden className="size-3" />}>{t("applied")}</Pill>
     ) : phase.kind === "checking" ? (
       <Pill tone="muted" icon={<Spinner label={t("checking")} className="size-3 text-current" />}>{t("checking")}</Pill>

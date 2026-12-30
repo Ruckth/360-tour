@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import de from "../../messages/de.json" with { type: "json" };
 import en from "../../messages/en.json" with { type: "json" };
+import th from "../../messages/th.json" with { type: "json" };
 
 // The guest funnel is two steps: the stay (villa, dates, party), then contact details with the
 // price and Continue to Pay. Its one primary action sits in a sticky bar at every size.
@@ -538,6 +540,31 @@ test("the villa picker shows the direct price with the full one struck through",
   await expect(villa).toContainText("฿7,225");
 });
 
+for (const [lang, copy] of Object.entries({ th, de })) test(`the prices read right on a phone in ${lang}`, async ({ page }) => {
+  await page.setViewportSize(viewports[0]);
+  // Germans write ฿8.500.
+  const baht = (amount: string) => `฿${lang === "de" ? amount.replace(",", ".") : amount}`;
+  const fits = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  const next = () => actions(page).getByRole("button", { name: copy.Booking.continue, exact: true }).click();
+  const shot = async (name: string) => { if (process.env.SCREENS) await page.screenshot({ path: `${process.env.SCREENS}/${name}-${lang}-390.png`, fullPage: true }); };
+  await page.goto(`/tests/browser/guest-booking.html?lang=${lang}&compare&allIn`);
+  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ }).locator("visible=true").first();
+  await expect(villa.locator("s")).toHaveText(baht("8,500"));
+  await expect(villa).toContainText(baht("7,225"));
+  await fits();
+  await shot("villa-picker");
+  await next();
+  await expect(page.getByTestId("price-total").last()).toHaveText(baht("14,450"));
+  await expect(page.getByText(copy.Booking.includesTax).locator("visible=true").first()).toBeVisible();
+  await fits();
+  await shot("total-vat");
+  await page.goto(`/tests/browser/guest-booking.html?lang=${lang}&ranged&unit=garden-suite&coupon=SPRING`);
+  await next();
+  await expect(page.getByTestId("coupon-attached")).toContainText(copy.Booking.stayCouponLater.replace("{code}", "SPRING"));
+  await fits();
+  await shot("range-code");
+});
+
 test.describe("a code on a price-range villa", () => {
   test.use({ viewport: viewports[0] });
 
@@ -546,6 +573,7 @@ test.describe("a code on a price-range villa", () => {
     await toDetails(page);
     await expect(page.getByTestId("coupon-attached")).toContainText(en.Booking.stayCouponLater.replace("{code}", "SPRING"));
     await expect(page.getByTestId("coupon-attached")).not.toContainText("฿");
+    await expect(page.getByTestId("coupon-attached").getByText(en.Coupon.applied, { exact: true })).toHaveCount(0);
     await fillContact(page);
     await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
     await expect(page.locator("body")).toHaveAttribute("data-writes", "1");

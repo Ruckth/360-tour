@@ -10,6 +10,7 @@ import { ConvexError } from "convex/values";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
+import de from "../../messages/de.json";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import "@/app.css";
@@ -92,13 +93,13 @@ if (params.has("coupon")) registerFixtureFunctions({
 window.__fixtureProductionLinks = true;
 
 const checkIn = addDaysIso(resortTodayIso(), 30);
-const locale = params.get("lang") === "th" ? "th" : "en";
+const MESSAGES = { en, th, de }, lang = params.get("lang"), locale = lang === "th" || lang === "de" ? lang : "en";
 
 // ?layout (layout suite): a long resort name in the site header.
 if (layoutMode) resort.name = LONG.brand;
 
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={locale === "th" ? th : en}>
+  <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={MESSAGES[locale]}>
     {params.has("header") ? <SiteHeader /> : null}
     <BookingFunnel
       initialProperty={params.get("unit") ?? "pool-villa"}
