@@ -23,8 +23,8 @@ const NO_USE: ItemUse = { used: 0, days: 0 };
 /** With "Far off" on, pages load by themselves until this many show. */
 const FILL = 10;
 
-/** "used 42 in 30 days", or nothing while the item's history is too short to say. */
-const usedText = ({ used, days }: ItemUse) => days === 0 ? "" : used > 0 ? `used ${formatNumber(used)} in ${days} ${days === 1 ? "day" : "days"}` : days >= 7 ? `not used in ${days} days` : "";
+/** "used 42 in 30 days". No use is worth saying only of an item that has a reorder point. */
+const usedText = ({ used, days }: ItemUse, point: number | undefined) => days === 0 ? "" : used > 0 ? `used ${formatNumber(used)} in ${days} ${days === 1 ? "day" : "days"}` : point && days >= 7 ? `not used in ${days} days` : "";
 
 /**
  * Low stock › Set reorder points: every item with one box. A level saves as its box is left, and Next (Enter) goes to the box
@@ -63,14 +63,12 @@ export function StockLevelsList({ branchId, onClose }: { branchId: Id<"branches"
   }
 
   return (
-    <section aria-label="Set reorder points" className="grid gap-3">
+    <section aria-label="Set reorder points" className="grid max-w-3xl gap-3">
       {scanGuard.marker}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-serif text-xl font-semibold text-foreground">Reorder points</h2>
-          <p className="text-sm text-muted-foreground">Low stock lists an item at or below this. Suggestions cover {COVER_DAYS} days of use.</p>
-        </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
+        <h2 className="font-serif text-xl font-semibold text-foreground">Reorder points</h2>
         <Button type="button" variant="ghost" className="max-sm:min-h-11" onClick={onClose}>Done</Button>
+        <p className="col-span-2 text-sm text-muted-foreground">Low stock lists an item at or below this. Suggestions cover {COVER_DAYS} days of use.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <SearchBox value={search} onChange={setSearch} label="Search items by name or SKU" placeholder="Name or SKU…" />
@@ -141,7 +139,7 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
       <div className="min-w-0">
         <label htmlFor={`level-${row.variantId}`} className="block text-sm font-medium wrap-anywhere">{name}</label>
         <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          <span className="tabular-nums">{[`${formatPackQuantity(row.onHand, row)} on hand`, usedText(use)].filter(Boolean).join(" · ")}</span>
+          <span className="tabular-nums">{[`${formatPackQuantity(row.onHand, row)} on hand`, usedText(use, row.reorderPoint)].filter(Boolean).join(" · ")}</span>
           {offered !== null ? (
             <button type="button" className="min-h-8 font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11" aria-label={`Set ${name} to ${offered}`}
               onClick={() => { setDraft({ text: String(offered), revision }); void write(String(offered), revision); }}>

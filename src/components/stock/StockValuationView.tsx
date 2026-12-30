@@ -350,7 +350,7 @@ function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFil
           </EmptyState>
         ) : (
           <>
-            <ul className="divide-y lg:hidden">
+            <ul className="divide-y divide-border lg:hidden">
               {results.map((row) => (
                 <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-2">
                   <span className="text-sm font-medium wrap-anywhere">{row.itemLabel}</span>
@@ -372,7 +372,7 @@ function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFil
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-border">
                 {results.map((row) => <ItemTableRow key={row.id} top={top} row={row} showBranch={showBranch} words={words} />)}
               </tbody>
             </table>

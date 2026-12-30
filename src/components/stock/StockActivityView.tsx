@@ -337,9 +337,9 @@ export function StockActivityView() {
               </EmptyState>
             ) : (
               <>
-                <div className="divide-y lg:hidden">
+                <div className="divide-y divide-border lg:hidden">
                   {activityGroups.map(({ key, rows, heading }) => (
-                    <div key={key} className="divide-y">
+                    <div key={key} className="divide-y divide-border">
                       {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
                         <div key={row._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-muted/40">
@@ -367,7 +367,7 @@ export function StockActivityView() {
                       {access.lead ? <th scope="col" className="w-24 px-3 py-2"><span className="sr-only">{t("correct")}</span></th> : null}
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className="divide-y divide-border">
                     {activityGroups.map(({ key, rows, heading }) => (
                       <Fragment key={key}>
                         {heading ? <tr><th colSpan={access.lead ? 7 : 6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}

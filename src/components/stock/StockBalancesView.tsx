@@ -565,6 +565,7 @@ export function StockBalancesView() {
             <Button
               type="button"
               variant="ghost"
+              className="h-auto min-h-10 max-w-full whitespace-normal max-sm:min-h-11"
               {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", [])}
             >
               <ShoppingCart aria-hidden className="size-4" />

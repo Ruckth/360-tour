@@ -81,7 +81,7 @@ function FigureRow({ items, soft, short }: { items: readonly StatStripItem[]; so
     <dl data-slot="valuation-figures" className="flex flex-wrap gap-x-4 gap-y-3">
       {items.map((item) => (
         <div key={item.label} className="min-w-fit flex-1 basis-24">
-          <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+          <dt className="flex min-h-5 items-center gap-1 text-xs text-muted-foreground">
             {item.label}
             {item.info ? <InfoTip label={item.infoLabel}>{item.info}</InfoTip> : null}
           </dt>

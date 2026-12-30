@@ -315,7 +315,6 @@ function KeptUnits({ held, inBins }: { held: number; inBins: number }) {
  */
 function LotParts({ lot }: { lot: ExpiredLot }) {
   const t = useTranslations("Commerce.stock.lots");
-  if (!lot.held && !lot.inBins) return <p className="text-sm tabular-nums">{t("onHand")} <strong className="font-semibold">{lot.onHand}</strong></p>;
   const link = "ml-auto max-sm:min-h-11 pointer-coarse:min-h-11";
   return (
     <div className="grid gap-1 text-sm">
@@ -375,13 +374,16 @@ function ReviewLot({ lot, found, onChange, onFixDate }: {
           {t("typedWrongHint", { date: staffDate(lot.receivedAt), days: Math.abs(days), direction: days < 0 ? "before" : "after" })}
         </p>
       ) : null}
-      {lot.unchecked ? <Callout tone="warning">{t("unchecked")}</Callout> : <LotParts lot={lot} />}
+      {lot.unchecked ? <Callout tone="warning">{t("unchecked")}</Callout> : lot.held || lot.inBins ? <LotParts lot={lot} /> : null}
       {/* Fix date is a second answer beside the write-off, one tap away. */}
-      {onFixDate ? (
-        <Button type="button" size="sm" variant="ghost" className="-my-1 min-h-11 justify-self-end sm:min-h-9" aria-label={t("fixDateFor", { code })} onClick={onFixDate}>
-          {t("fixDate")}
-        </Button>
-      ) : null}
+      <div className="flex items-center justify-between gap-3">
+        {lot.unchecked || lot.held || lot.inBins ? <span /> : <p className="text-sm tabular-nums">{t("onHand")} <strong className="font-semibold">{lot.onHand}</strong></p>}
+        {onFixDate ? (
+          <Button type="button" size="sm" variant="ghost" className="-my-1 min-h-11 sm:min-h-9" aria-label={t("fixDateFor", { code })} onClick={onFixDate}>
+            {t("fixDate")}
+          </Button>
+        ) : null}
+      </div>
       {ticked ? (
         <div className="grid gap-1">
           <div className="flex items-center gap-2">

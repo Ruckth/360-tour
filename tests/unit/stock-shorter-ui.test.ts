@@ -155,10 +155,10 @@ async function openLevels(rows: ReturnType<typeof row>[]) {
 }
 
 it("reorder points: Next saves the box and goes to the one below; an unchanged box sends nothing", async () => {
-  await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 }), row("Mug", { use: { used: 0, days: 30 } })]);
+  await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 }), row("Mug", { use: { used: 0, days: 30 } }), row("Oil", { reorderPoint: 3, use: { used: 0, days: 30 } })]);
   expect(host.textContent).toContain("Suggestions cover 14 days of use.");
   expect(host.textContent).toContain("used 42 in 30 days");
-  expect(host.textContent).toContain("not used in 30 days");
+  expect(host.textContent!.match(/not used in 30 days/g)).toHaveLength(1);
   await fill(box("Balm"), "12");
   await enter(box("Balm"));
   expect(document.activeElement).toBe(box("Cap"));

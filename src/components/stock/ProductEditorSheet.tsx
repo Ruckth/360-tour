@@ -577,10 +577,12 @@ function ProductEditorForm({
                 const label = [row.label || `Variant ${index + 1}`, row.sku].filter(Boolean).join(" · ");
                 const expanded = expandedVariants.has(row.key);
                 const archived = row.status === "archived";
-                const collapsible = Boolean(row.variantId) || archived;
+                // The only variant is simply open: nothing to fold it away from.
+                const alone = variants.length === 1 && !archived;
+                const collapsible = !alone && (Boolean(row.variantId) || archived);
                 const error = variantErrors[row.key];
                 return (
-                  <VariantEditorRows key={row.key} {...{ row, label, expanded, archived, collapsible, error }}
+                  <VariantEditorRows key={row.key} {...{ row, label, expanded, archived, collapsible, alone, error }}
                     canRemove={!row.variantId && variants.length > 1}
                     onToggle={() => toggleVariant(row.key)}
                     index={index}
@@ -621,11 +623,12 @@ function SkuPriceFields({ row, error, onChange }: { row: VariantDraft; error: st
 }
 
 function VariantEditorRows({
-  row, label, expanded, archived, collapsible, error, canRemove, index, onToggle, onChange, onRemove,
+  row, label, expanded, archived, collapsible, alone, error, canRemove, index, onToggle, onChange, onRemove,
 }: {
   row: VariantDraft;
   label: string;
   expanded: boolean;
+  alone: boolean;
   archived: boolean;
   collapsible: boolean;
   error: string | undefined;
@@ -642,14 +645,15 @@ function VariantEditorRows({
         <tr className={cn("block", archived ? "text-muted-foreground sm:table-row" : "sm:hidden")}>
           <td colSpan={5} className="block sm:table-cell">
             <button type="button" aria-expanded={expanded} onClick={onToggle}
-              className="min-h-11 w-full rounded border px-3 text-left text-sm font-medium">
+              className="min-h-11 w-full rounded border border-border px-3 text-left text-sm font-medium">
               {label} · {CATALOGUE_STATUS_META[row.status].label} · {row.rangedPrice ? `${formatMoney(row.rangedPrice.minimum)}–${formatMoney(row.rangedPrice.maximum)}` : row.priceBaht ? `฿${row.priceBaht}` : "No price"}
             </button>
           </td>
         </tr>
       ) : null}
       <tr className={cn(
-        "grid gap-2 rounded-lg border p-3 sm:border-0 sm:p-0",
+        "grid gap-2 sm:border-0 sm:p-0",
+        !alone && "rounded-lg border border-border p-3",
         collapsible && !expanded && "hidden",
         archived ? expanded && "sm:table-row" : "sm:table-row",
       )}>

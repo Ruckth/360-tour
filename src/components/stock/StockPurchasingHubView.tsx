@@ -811,9 +811,13 @@ export function StockPurchasingHubView() {
               <Button variant="outline" size="sm" onClick={() => updateSearch({ supplierId: undefined })}>Clear supplier</Button>
             </div>
           ) : (
-            <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {receiptExceptions ? null : (
+                <Input type="search" aria-label="Receipt or delivery reference" placeholder="Receipt or delivery no." className="h-11 min-w-0 flex-1 basis-40 sm:max-w-72 lg:h-10" value={receiptReference} maxLength={64}
+                  onChange={(event) => updateSearch({ receiptReference: event.target.value })} />
+              )}
               <Select value={queue.receiptFilter ?? "all"} onValueChange={(v) => updateSearch({ receiptFilter: v === "all" ? undefined : v })}>
-                <SelectTrigger aria-label="Receipt filter" className="w-52">
+                <SelectTrigger aria-label="Receipt filter" className="max-w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -821,13 +825,6 @@ export function StockPurchasingHubView() {
                   <SelectItem value="exceptions">Has rejections or holds</SelectItem>
                 </SelectContent>
               </Select>
-              {receiptExceptions ? null : (
-                <Label className="grid max-w-sm gap-1.5">
-                  Receipt or delivery reference
-                  <Input type="search" value={receiptReference} maxLength={64}
-                    onChange={(event) => updateSearch({ receiptReference: event.target.value })} />
-                </Label>
-              )}
             </div>
           )}
           <Card className={cn("overflow-hidden", PHONE_LIST)}>
@@ -843,17 +840,14 @@ export function StockPurchasingHubView() {
                       {receipt.reference}
                     </Link>
                     <span className="text-xs text-muted-foreground">{staffDateTime(receipt.createdAt)}</span>
-                    <span className="col-span-2 wrap-anywhere">
-                      {receipt.supplier?.name ?? "No supplier"}{receipt.deliveryReference ? ` · ${receipt.deliveryReference}` : ""}
-                      {receipt.kind !== "direct" ? null : <span className="text-muted-foreground"> · {RECEIPT_KIND_META[receipt.kind].label}</span>}
-                    </span>
-                    <span className="col-span-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                    <span className="col-span-2 flex flex-wrap items-center gap-x-2">
+                      <span className="wrap-anywhere">{[receipt.supplier?.name, receipt.deliveryReference, receipt.kind === "direct" ? RECEIPT_KIND_META.direct.label : ""].filter(Boolean).join(" · ")}</span>
                       {receipt.rejectedUnits > 0 || receipt.heldUnits > 0 ? (
                         <SplitBar className="w-20" parts={[{ units: receipt.acceptedUnits, tone: "done" }, { units: receipt.heldUnits, tone: "held" }, { units: receipt.rejectedUnits, tone: "bad" }]} />
                       ) : null}
-                      <span>{deliveryWords(receipt)}</span>
+                      <span className="text-xs text-muted-foreground">{deliveryWords(receipt)}</span>
                       {receipt.orderId ? (
-                        <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center" href={detailHref(`orders/${receipt.orderId}`)}>
+                        <Link className="text-xs text-muted-foreground underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center" href={detailHref(`orders/${receipt.orderId}`)}>
                           {receipt.orderReference ?? "Order"}
                         </Link>
                       ) : null}

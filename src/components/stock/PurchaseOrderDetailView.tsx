@@ -33,7 +33,7 @@ import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { deliveryWords, latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { PurchaseOrderPrintDialog, type PrintableOrderRevision } from "./PurchaseOrderPrintView";
 import { awaitsDelivery } from "./PurchasingRowActions";
-import { formatMoney } from "@/shared/format";
+import { formatMoney, formatNumber } from "@/shared/format";
 import {
   createOperationKey,
   holdAge,
@@ -47,7 +47,8 @@ import {
 } from "./stock-format";
 import { SplitBar } from "./SplitBar";
 import { sanitizeStockReturnTo } from "./stock-return";
-import { formatPackQuantity, formatUnitCost, formatUnits, packDraft } from "./purchase-pack";
+import { PHONE_LIST } from "./phone-list";
+import { formatPackQuantity, formatUnitCost, formatUnits, packBreakdown, packDraft } from "./purchase-pack";
 import { AmendOrderSheet, CloseRemainderSheet, nearby, OrderEditorSheet, ReasonSheet, ReceiveDeliverySheet, whenOpened } from "./lazy-sheets";
 
 
@@ -67,7 +68,7 @@ function LineDelivery({ line }: { line: OrderDetailResult["lines"][number] }) {
     <div className="grid gap-1">
       <SplitBar parts={[{ units: Math.max(0, ordered - Math.max(0, line.due)), tone: "done" }, { units: Math.max(0, line.due), tone: "rest" }]} />
       <span className="flex flex-wrap justify-between gap-x-3 text-sm tabular-nums">
-        <span>{formatUnits(line.accepted, line)} of {formatPackQuantity(ordered, line)}</span>
+        <span>{packBreakdown(ordered, line) ? formatUnits(line.accepted, line) : formatNumber(line.accepted)} of {formatPackQuantity(ordered, line)}</span>
         {line.due > 0 ? <span className="font-semibold">{formatPackQuantity(line.due, line)} still due</span> : null}
       </span>
       {rejected > 0 ? <span className="text-xs text-destructive">{formatPackQuantity(rejected, line)} rejected on delivery{line.due > 0 ? ", still due unless closed" : ""}</span> : null}
@@ -482,7 +483,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
 
       {tab === "overview" ? (
         <div {...tabPanelProps("po-detail", "overview")} className="grid gap-4">
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             <table className={STOCK_TABLE.table}>
               <thead className={STOCK_TABLE.head}>
                 <tr>
@@ -551,7 +552,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
         </div>
       ) : tab === "receipts" ? (
         <div {...tabPanelProps("po-detail", "receipts")} className="grid gap-4">
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {receiptsStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading order receipts" rows={4} />
             ) : receipts.length === 0 ? (
@@ -559,12 +560,12 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             ) : (
               <ul className="divide-y divide-border">
                 {receipts.map((rec) => (
-                  <li key={rec._id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <li key={rec._id} className="px-4 py-2.5">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={stockDetailHref(`/admin/stock/purchasing/receipts/${rec._id}`, currentOrderHref)}
-                          className="font-mono text-sm font-semibold text-foreground hover:underline"
+                          className="inline-flex items-center font-mono text-sm font-semibold text-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
                         >
                           {rec.reference}
                         </Link>
@@ -588,9 +589,6 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                         {rec.actorLabel} · {staffDateTime(rec.createdAt)}
                       </p>
                     </div>
-                    <ButtonLink href={stockDetailHref(`/admin/stock/purchasing/receipts/${rec._id}`, currentOrderHref)} variant="outline" size="sm">
-                      Open receipt
-                    </ButtonLink>
                   </li>
                 ))}
               </ul>

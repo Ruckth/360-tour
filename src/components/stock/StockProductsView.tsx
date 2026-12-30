@@ -5,6 +5,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowRight, PackagePlus, Plus } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { EmptyState, pluralize, SearchBox, SkeletonRows, useDebounced, useSelection } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -86,6 +87,8 @@ export function StockProductsView() {
   /** The list's order when a product was opened: Save and next follows it, wherever a save moves the rows. */
   const [order, setOrder] = useState<readonly string[]>([]);
   const [pasting, setPasting] = useState(false);
+  /** The open list has added drafts. */
+  const pasted = useRef(false);
   const [selecting, setSelecting] = useState(false);
   const [historyProduct, setHistoryProduct] = useState<ProductRow | null>(null);
   const [savedProductId, setSavedProductId] = useState<Id<"products"> | null>(null);
@@ -273,6 +276,18 @@ export function StockProductsView() {
     }
   }
 
+  /** Closes the pasted list; once it added something, its drafts show. The page's address changes only after the sheet is gone, or its text would hold the page. */
+  function closePaste() {
+    sheetClosing.current = true;
+    flushSync(() => setPasting(false));
+    if (!pasted.current) return;
+    pasted.current = false;
+    setTyped("");
+    setTab("draft");
+    writePlace("", "draft");
+    selection.clear();
+  }
+
   return (
     <div ref={screen} className="grid gap-3 sm:gap-4">
       <NoticeBar notice={archiveToast.current && notice?.tone === "success" ? null : notice} onClose={clear} />
@@ -281,7 +296,7 @@ export function StockProductsView() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-serif text-xl font-semibold text-foreground">Products</h2>
         {access.canManageProducts ? (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
           <Button type="button" {...nearby(ProductEditorSheet)} onClick={event => openEditor("new", event.currentTarget)}>
             <PackagePlus aria-hidden className="size-4" />
             New product
@@ -372,7 +387,7 @@ export function StockProductsView() {
                       </Button>
                     ) : <span className="font-medium text-foreground">{product.name}</span>}
                   </td>
-                  <td className="text-muted-foreground max-sm:text-xs">{productFacts(product)}</td>
+                  <td className={cn("text-muted-foreground max-sm:text-xs", selecting && "max-sm:indent-8")}>{productFacts(product)}</td>
                   <td className="text-right tabular-nums">
                     {product.minPrice == null
                       ? "—"
@@ -413,7 +428,7 @@ export function StockProductsView() {
 
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="ghost" className="max-sm:min-h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+          <Button type="button" variant="ghost" className="h-auto max-w-full whitespace-normal py-2 max-sm:min-h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
             Load more products
           </Button>
         </div>
@@ -426,16 +441,10 @@ export function StockProductsView() {
       ) : null}
 
       {pasting ? (
-        <PasteProductsSheet branchId={branch.id} onCloseAutoFocus={restoreSheetFocus} onClose={() => { sheetClosing.current = true; setPasting(false); }}
+        <PasteProductsSheet branchId={branch.id} onCloseAutoFocus={restoreSheetFocus} onClose={closePaste}
           onAdded={(count, left) => {
-            if (!left) {
-              sheetClosing.current = true;
-              setPasting(false);
-            }
-            setTyped("");
-            setTab("draft");
-            writePlace("", "draft");
-            selection.clear();
+            pasted.current = true;
+            if (!left) closePaste();
             show(`Added ${pluralize(count, "draft")}.`, "success");
           }} />
       ) : null}

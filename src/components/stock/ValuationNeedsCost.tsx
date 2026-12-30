@@ -142,7 +142,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
         ) : results.length === 0 ? (
           <EmptyState compact>{status === "CanLoadMore" ? t("moreOnPage") : t("allDone")}</EmptyState>
         ) : (
-          <ul className="divide-y">
+          <ul className="divide-y divide-border">
             {results.map((row) => (
               <li key={row.layerId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 px-3 py-3">
                 <div className="grid min-w-0 gap-0.5">
