@@ -28,6 +28,7 @@ import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDat
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { lateArrivalDay } from '../shared/time';
 import { realPictures } from '../shared/pictures';
 import { chatGuestDetails } from '../notifications/model';
 import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
@@ -188,15 +189,15 @@ export const listForAdmin = adminQuery({
 			}
 		}
 
-		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
+		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx), lateDay = lateArrivalDay(Date.now());
 		const withMoney = (list: Doc<'bookings'>[]) => inGroups(list.map(booking => async () => {
 			// Its visits, and the bills with something of it: its own, those naming it, those charging its villa. What else
 			// they take grows with its bills, so what the function really has left is asked too.
 			const room = [1, 2, 3, 4].every(() => budget.range()) && await roomForMoney(ctx);
 			// Somebody still to arrive: what was sold for them already, their pick-up too, paid or not.
 			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to
-				// One leaving today only when they were due last night or are said to be still coming, as the lists have it.
-				&& (booking.checkOut > args.from || booking.checkOut === args.from && (booking.checkIn >= addDaysIso(args.from, -1) || booking.stillComingOn))) && room;
+				// One leaving today only when they are a late arrival of last night or said to be still coming, as the lists have it.
+				&& (booking.checkOut > args.from || booking.checkOut === args.from && (booking.checkIn >= lateDay || booking.stillComingOn))) && room;
 			const bills = arriving ? await stayBills(ctx, booking, { list: true }) : undefined;
 			const contact = await reach.guestContact(booking);
 			const due = room ? await stayDue(ctx, booking, { on: member, bills }) : null;

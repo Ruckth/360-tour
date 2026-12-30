@@ -177,3 +177,14 @@ it('Today with the most guests it can list and three bills each stays within Con
   expect(result.bookings.filter(b => b.checkOut >= TODAY)).toHaveLength(200);
   expect(result.complete).toBe(false);
 }, 120_000);
+
+it('a one-night guest who comes after midnight still has their breakfast on Today', async () => {
+  const s = await world(), stay = await s.stay('2026-11-09', TODAY, { customerId: s.customerId });
+  await s.owner.mutation(commands.addItem.addItem, { item: { kind: 'stay_addon', stayAddOnId: s.breakfast, qty: 2, tripBookingId: stay } });
+  const listed = async () => (await s.today()).bookings.find(b => b._id === stay)!.extras?.map(e => e.name);
+  vi.setSystemTime(new Date(`${TODAY}T01:00:00+07:00`));
+  expect(await listed()).toEqual(['Breakfast']);
+  // From 06:00 they are among those leaving, whose extras are on the stay.
+  vi.setSystemTime(new Date(`${TODAY}T10:00:00+07:00`));
+  expect(await listed()).toBeUndefined();
+});
