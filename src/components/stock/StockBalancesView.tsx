@@ -710,7 +710,7 @@ export function StockBalancesView() {
               role="toolbar"
               aria-label={selectedRows.length === 1 ? "Actions for selected item" : "Actions for selected items"}
               data-admin-bottom-bar="lg"
-              className="gap-1 px-3 py-1.5 max-sm:flex-nowrap sm:inset-x-auto sm:right-4 sm:bottom-[calc(var(--admin-tab-bar,0px)+0.5rem)] lg:sticky lg:inset-auto lg:top-0 lg:gap-2 lg:px-4"
+              className="gap-1 px-3 py-1.5 max-sm:flex-nowrap sm:inset-x-auto sm:right-4 sm:bottom-[calc(var(--admin-tab-bar,0px)+0.5rem)] lg:sticky lg:inset-auto lg:top-(--strip) lg:gap-2 lg:px-4"
             >
               <span className="mr-auto text-sm font-medium">{selectedRows.length} selected</span>
               {selectedOnOrderTotal > 0 ? <span className="text-xs text-muted-foreground max-lg:sr-only">({selectedOnOrderTotal} already on order)</span> : null}

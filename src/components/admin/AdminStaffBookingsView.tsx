@@ -31,6 +31,7 @@ import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
 import { PartyCount, PartyList, PartySpine } from "@/components/admin/PartyList";
 import { partiesOf, type Party } from "@/lib/admin/parties";
+import { usePhoneRules } from "./use-phone-rules";
 import { visitCost } from "convex/shared/serviceAddOns";
 import { addDaysIso } from "convex/shared/dates";
 import { formatMoney } from "@/shared/format";
@@ -295,9 +296,10 @@ function StaffCalendar() {
   );
 
   // Massages under one phone number on the same day: one party, whatever the filters show.
+  const phoneRules = usePhoneRules(data?.appointments);
   const parties = useMemo(() => partiesOf((data?.appointments ?? []).filter((a) => a.status !== "cancelled" && a.status !== "no_show").map((a) => ({
     id: a._id, phone: a.contactHidden ? "" : a.guestPhone, from: resortTodayIso(a.start), to: addDaysIso(resortTodayIso(a.start), 1), order: a.start,
-  }))), [data?.appointments]);
+  })), phoneRules), [data?.appointments, phoneRules]);
   const appointmentsInRange = appointments.filter(a => a.start < range.to && a.end > range.from);
   const noSearchMatches = !scopedDay && data !== undefined && search.trim() !== "" && appointmentsInRange.length === 0;
   const visibleStarts = appointmentsInRange.filter(a => a.status !== "cancelled").map(a => Number(staffTime(a.start).split(":")[0]));

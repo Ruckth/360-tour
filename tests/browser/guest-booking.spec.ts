@@ -616,3 +616,61 @@ for (const width of [390, 1280]) test(`the villas show before the live list answ
   expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(2);
   expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(2);
 });
+
+test.describe("a villa tapped before the live list", () => {
+  const villa = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(name) }).filter({ visible: true });
+  const tell = (page: Page, event: string, detail = "") => page.evaluate(([name, value]) => window.dispatchEvent(new CustomEvent(name, { detail: value })), [event, detail]);
+  const open = async (page: Page, unit: string) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(`/tests/browser/guest-booking.html?opening&unit=${unit}`);
+  };
+
+  test("that has just been taken off sale is not swapped for another", async ({ page }) => {
+    await open(page, "");
+    await villa(page, "Mossbell").click();
+    await tell(page, "fixture-archive", "garden-suite");
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await expect(page.locator("button[aria-pressed=true]")).toHaveCount(0);
+    await expect(page.getByTestId("booking-villa-missing")).toHaveText(en.Booking.villaNoLongerAvailable);
+    await expect(page.getByTestId("booking-actions").getByRole("button", { name: en.Booking.continue, exact: true })).toBeDisabled();
+    await villa(page, "Tideglass").click();
+    await expect(villa(page, "Tideglass")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("counts once: the guest's later choice and a link come before it", async ({ page }) => {
+    await open(page, "pool-villa");
+    await villa(page, "Mossbell").click();
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await expect(villa(page, "Mossbell")).toHaveAttribute("aria-pressed", "true");
+    await villa(page, "Tideglass").click();
+    await tell(page, "fixture-follow");
+    await tell(page, "fixture-follow", "pool-villa");
+    await expect(villa(page, "Tideglass")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("is still chosen after a refresh", async ({ page }) => {
+    await open(page, "pool-villa");
+    await villa(page, "Mossbell").click();
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await page.reload();
+    await expect(villa(page, "Mossbell")).toHaveAttribute("aria-pressed", "true");
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await expect(villa(page, "Mossbell")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("is not asked of a guest who refreshes on their details", async ({ page }) => {
+    await open(page, "pool-villa");
+    await tell(page, "fixture-villas-live");
+    await page.locator("button[data-booking-continue]").filter({ visible: true }).first().click();
+    await page.locator("[data-testid=booking-details] input").first().fill("Nok Dee");
+    await page.reload();
+    await expect(page.getByRole("status").filter({ hasText: /./ }).first()).toBeAttached();
+    await expect(villa(page, "Mossbell")).toHaveCount(0);
+    await tell(page, "fixture-villas-live");
+    await expect(page.locator("[data-testid=booking-details] input").first()).toHaveValue("Nok Dee");
+  });
+});

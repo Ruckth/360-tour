@@ -48,7 +48,6 @@ import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-
 import { CalendarCustomize, CalendarLegend, type LegendItem } from "@/components/admin/CalendarCustomize";
 import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
-import { loadPart } from "./customer-visit/load/load-part";
 import { useStaffAccess } from "./staff-access";
 import { StripeCaptureReviews } from "./StripeCaptureReviews";
 import { StripePaymentIssues } from "./StripePaymentIssues";
@@ -56,7 +55,8 @@ import { DidNotArrive } from "./notifications/DidNotArrive";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingQuickActions, type QuickAction, type QuickTarget } from "./BookingQuickActions";
 import { PartyCount, PartyList, PartySpine } from "./PartyList";
-import { oddPhone, partiesOf, type PhoneRules } from "@/lib/admin/parties";
+import { partiesOf } from "@/lib/admin/parties";
+import { usePhoneRules } from "./use-phone-rules";
 import type { AppointmentDraft } from "./NewAppointmentDialog";
 import { TodayStrip } from "./TodayStrip";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -241,7 +241,7 @@ function HotelBookings() {
   );
 
   // Villas under one phone number on overlapping nights: one party. Only from numbers this person was sent.
-  const phoneRules = usePhoneRules(data?.bookings.some((booking) => oddPhone(booking.guestPhone)) ?? false);
+  const phoneRules = usePhoneRules(data?.bookings);
   const parties = useMemo(() => partiesOf((data?.bookings ?? []).filter((booking) => booking.status !== "cancelled").map((booking) => ({
     id: booking._id, phone: booking.contactHidden ? "" : booking.guestPhone, from: booking.checkIn, to: booking.checkOut, order: booking.createdAt,
   })), phoneRules), [data?.bookings, phoneRules]);
@@ -690,18 +690,6 @@ function HotelBookings() {
       <Toast {...toast} />
     </div>
   );
-}
-
-/** The full phone rules, once a number on the calendar needs them; until then (or offline) it joins only its like. */
-function usePhoneRules(needed: boolean) {
-  const [rules, setRules] = useState<PhoneRules>();
-  useEffect(() => {
-    if (!needed) return;
-    let live = true;
-    void loadPart(() => import("convex/shared/phone")).then((phone) => { if (live) setRules(() => phone.normalizeGuestPhone); }, () => undefined);
-    return () => { live = false; };
-  }, [needed]);
-  return rules;
 }
 
 function HotelLegend({ villas }: { villas: LegendItem[] | null }) {
