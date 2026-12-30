@@ -4,7 +4,7 @@ import { Resend } from 'resend';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { adminAction, adminMutation, adminQuery, canAccessResortDesk, customerQuery, internalMutation } from '../auth/model';
+import { adminAction, adminMutation, adminQuery, canAccessResortDesk, deskCustomerQuery, internalMutation } from '../auth/model';
 import { readEnv } from '../lib/env';
 import { enforceRateLimit } from '../messaging/model';
 import { reachReader } from '../pos/model';
@@ -15,7 +15,7 @@ import { messageLanguage } from '../shared/guestProfileOptions';
 import { fromResortClock } from '../shared/notifications/clock';
 import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
-import { requireCustomerSubject } from '../visits/model';
+import { customerProfiles, requireReach } from '../pos/model';
 import { DAY_MS, resortTodayIso } from '../shared/time';
 import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, stillRight, STUCK, subjectJobs } from './model';
 import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
@@ -272,14 +272,16 @@ export const beforeVisitChange = adminQuery({
 });
 
 /** The same on the customer page, for someone who may book there. */
-export const beforeCustomerVisitChange = customerQuery({
+export const beforeCustomerVisitChange = deskCustomerQuery({
+	capability: 'operations',
 	permission: 'book',
 	args: { customerId: v.id('customers'), ...visitChange },
 	returns: heardValidator,
 	handler: async (ctx, { customerId, appointmentId, start, staffId }) => {
-		const { customerIds } = await requireCustomerSubject(ctx, 'book', customerId);
+		await requireReach(ctx, ctx.staff, customerId);
 		const appointment = await ctx.db.get(appointmentId);
-		return appointment?.attendeeId && customerIds.includes(appointment.attendeeId) ? await visitHears(ctx, appointment, start, staffId) : null;
+		const theirs = appointment?.attendeeId && (await customerProfiles(ctx, customerId)).some((profile) => profile._id === appointment.attendeeId);
+		return appointment && theirs ? await visitHears(ctx, appointment, start, staffId) : null;
 	},
 });
 
