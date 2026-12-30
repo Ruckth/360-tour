@@ -134,7 +134,7 @@ export function NewStayAddOnPanel({
                 unnamed="new stay add-on"
                 thumb={<AddOnThumb imageUrl={photo.url} name={draft.name} className="size-12" />}
                 title="Stay add-on photo"
-                description="Shown to guests in My trip and after booking."
+                description="Shown to the desk in Checkout."
                 disabled={saving}
                 onPhoto={photo.choose}
                 onRemove={photo.remove}

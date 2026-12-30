@@ -90,7 +90,7 @@ export function StayAddOnsCatalogueView() {
         <div className="min-w-0 space-y-1">
           <h2 className="text-xl font-semibold tracking-tight text-foreground">Stay add-ons</h2>
           <p className="text-sm text-muted-foreground">
-            Guests buy these in My trip and right after booking. The desk sells them in Checkout.
+            The desk sells these in Checkout. Chat can mention them.
           </p>
         </div>
         <Button type="button" size="sm" onClick={openNewPanel}>
@@ -112,7 +112,7 @@ export function StayAddOnsCatalogueView() {
             </span>
             <h3 className="text-base font-semibold text-foreground">No stay add-ons yet</h3>
             <p className="text-sm text-muted-foreground">
-              Add breakfast, an extra bed or anything else guests can buy for their stay. Until you add one, guests don&apos;t see a Stay add-ons section.
+              Add breakfast, an extra bed or anything else the desk sells for a stay.
             </p>
             <Button type="button" size="sm" onClick={openNewPanel}>
               <Plus aria-hidden className="size-4" />
