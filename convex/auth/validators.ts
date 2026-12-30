@@ -15,6 +15,10 @@ export const stockGrantRoles = v.object({
 const branchIds = v.array(v.id('branches'));
 const invitedBranches = v.array(v.object({ id: v.id('branches'), name: v.string() }));
 const expiry = v.union(v.null(), v.number());
+const marketingCapabilities = v.object({
+  view: v.boolean(), sales: v.boolean(), draft: v.boolean(), publish: v.boolean(), spend: v.boolean(), partners: v.boolean(),
+  reviewCredits: v.boolean(), manageAccess: v.boolean(), serviceFinance: v.boolean(), programme: v.boolean(), payouts: v.boolean(),
+});
 
 export const staffAccessMyAccessResult = v.object({
   needsNameSync: v.optional(v.boolean()),
@@ -77,6 +81,8 @@ export const staffAccessMyAccessResult = v.object({
   cashierRules: resolvedCashierRulesValidator,
   marketingInvitation: v.union(v.null(), v.object({ role: marketingRole, expiresAt: v.number() })),
   marketingRole: v.union(v.null(), v.literal('admin'), marketingRole),
+  /** What Marketing opens to them, as marketing/access.current says it, so its pages don't ask again. Absent without Marketing. */
+  marketingCapabilities: v.optional(marketingCapabilities),
 });
 
 const grantStatus = { claimed: v.boolean(), expiresAt: expiry, expired: v.boolean(), updatedAt: v.number() };

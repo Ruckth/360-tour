@@ -542,6 +542,17 @@ describe("dashboard view", () => {
     expect(document.querySelector('[aria-label="Report results"]')?.getAttribute("aria-busy")).toBe("false");
   });
 
+  it("says whose figures are on screen while other dates load, and exports nothing under the wrong dates", () => {
+    const report = dashboardReport();
+    render({ status: "ready", report, refreshing: true }, { request: { ...DEFAULT_REQUEST(FIXTURE_TODAY), range: { preset: "custom", from: "2026-08-01", to: "2026-08-31" } } });
+    expect(document.querySelector('[role="status"]')?.textContent).toMatch(/^Loading .*Aug.*These figures are for .*Oct.*Nov/);
+    // The heading names the dates of the figures; the picker names the dates asked for.
+    expect(document.querySelector('[aria-label="Report scope"] strong')?.textContent).not.toContain("Aug");
+    expect(text()).toContain("฿1,515,900");
+    expect(document.querySelector('[aria-label="Report results"]')?.className).toContain("opacity-60");
+    expect(buttons("Export CSV")[0].disabled).toBe(true);
+  });
+
   it("keeps the figures on screen when a refresh fails", () => {
     render({ status: "ready", report: dashboardReport(), refreshError: "Server timed out." });
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t update the figures");
