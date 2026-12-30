@@ -9,7 +9,7 @@ import { COMMERCE_LIMITS } from "convex/shared/commerce/caps";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { CreditOff, UseVoucher, useOrderVouchers } from "./OrderVoucher";
 import { useOrderSessions } from "./order-sessions";
-import { AddCredit, UseCredit, UseReward, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
+import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
@@ -47,6 +47,7 @@ import { Row } from "@/components/ui/layout/row";
 function preloadPayDesk() {
   void Promise.all([import("./PayDeskPanel"), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
 }
+const UseReward = lazy(() => import("./UseReward"));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
 const FinancialHistory = lazy(() => import("./FinancialHistory").then((module) => ({ default: module.FinancialHistory })));
 const RecollectionTakeBack = lazy(() => import("./RecollectionTakeBack").then((module) => ({ default: module.RecollectionTakeBack })));
@@ -472,7 +473,7 @@ export function OrderPanel({
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
               {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
-              {view && !payDesk ? <UseReward view={view} reward={vouchers.reward} use={useReward} disabled={payLocked} onUseChange={(use) => setRewardFor(use ? rewardKey : null)} /> : null}
+              {view && !payDesk && vouchers.reward.available > 0 ? <Suspense fallback={null}><UseReward view={view} reward={vouchers.reward} use={useReward} disabled={payLocked} onUseChange={(use) => setRewardFor(use ? rewardKey : null)} /></Suspense> : null}
               {view && payerCredit && !payDesk ? <>
                 <UseCredit view={view} credit={payerCredit} first={vouchers} blocked={creditFits ? undefined : <CreditOff />} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
                   onUseChange={(use) => setCreditFor(use ? creditKey : null)} />

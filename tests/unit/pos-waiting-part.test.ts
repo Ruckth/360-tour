@@ -191,6 +191,8 @@ describe("a guest's invite credit", () => {
     });
     await desk.refresh();
     await show(orderId);
+    // The row's code loads once there is credit to offer.
+    await vi.waitFor(async () => { await act(async () => {}); expect(document.querySelector('[data-testid="use-reward"]')).toBeTruthy(); }, { timeout: 10_000 });
     const offer = document.querySelector('[data-testid="use-reward"]')!;
     expect(offer.textContent).toContain("Use invite credit · ฿200 available");
     expect(offer.textContent).toContain("Until 26 Jan");
