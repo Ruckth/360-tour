@@ -12,7 +12,7 @@ test("Owner reviews today's activity and balances due", { tag: "@wf-owner-day-to
 
   await step(overview, async () => {
     await page.goto("/admin/today");
-    await expect(page.getByText(/Bangkok business date/)).toBeVisible();
+    await expect(page.locator("time[datetime]").first()).toBeVisible();
     await expect(balance.getByRole("status")).toHaveText(/^\d/);
   });
   await step(balanceDue, async () => {

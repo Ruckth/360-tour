@@ -10,6 +10,9 @@ export function visitStays(visit: Visit): 'over' | 'done' | 'session' | 'paid' |
   return visit.paymentStatus === 'paid' || (visit.amountPaid ?? 0) > (visit.amountRefunded ?? 0) ? 'paid' : null;
 }
 
-/** A guest who should have arrived on an earlier day and nobody checked in. `today`: the resort's day. */
-export const didNotArrive = (stay: { status: string; stayStatus?: string; checkIn: string }, today: string) =>
-  stay.status === 'confirmed' && !stay.stayStatus && stay.checkIn < today;
+/** A guest who should have arrived on an earlier day and nobody checked in. `lateDay`: lateArrivalDay, so from 06:00. */
+export const didNotArrive = (stay: { status: string; stayStatus?: string; checkIn: string }, lateDay: string) =>
+  stay.status === 'confirmed' && !stay.stayStatus && stay.checkIn < lateDay;
+
+/** How far back Today's Leaving looks for a departure nobody recorded that still owes; older debts are on the customer debt list. */
+export const OVERDUE_DEPARTURE_DAYS = 30;

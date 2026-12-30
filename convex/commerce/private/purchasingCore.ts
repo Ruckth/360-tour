@@ -1,5 +1,5 @@
 /** Shared purchasing rules: access, replay, references, bounded input, snapshots, On order and history. */
-import { purchaseValue, type PurchasePack } from '../../shared/commerce/stock';
+import { lotExpired, purchaseValue, type PurchasePack } from '../../shared/commerce/stock';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -235,7 +235,7 @@ export async function receiptLotEvidence(
     ? [lots.lotReceipt.expiresAt]
     : await Promise.all((lots.lotAllocations ?? []).map(async ({ lotId }) => (await ctx.db.get(lotId))?.expiresAt));
   // A missing lot is refused by the stock ledger when the movement posts.
-  if (expiries.some(expiresAt => expiresAt !== undefined && expiresAt <= now)) {
+  if (expiries.some(expiresAt => expiresAt !== undefined && lotExpired(expiresAt, now))) {
     fail('LOT_ALREADY_EXPIRED', 'This lot has already expired. Check the date on the box.', line);
   }
   return lots;

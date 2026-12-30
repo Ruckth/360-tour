@@ -1044,7 +1044,7 @@
         "nothingLeft": "Nothing left to check",
         "nothingLeftBody": "Nothing else has expired at {branch}.",
         "emptyTitle": "Nothing has expired",
-        "emptyBody": "Lots show here from midnight on their expiry date.",
+        "emptyBody": "Lots show here from the day after their expiry date.",
         "staleTitle": "{product} · {code} changed while you were looking.",
         "staleBody": "Nothing was written off.",
         "reload": "Reload and check again",
@@ -1176,7 +1176,7 @@
           "shelfHint": "Put {code} at the front of the shelf. The till sells it next."
         },
         "receiving": {
-          "expiresSoon": "This lot expires in {count, plural, one {# day} other {# days}}. Check the date on the box. If it's right, you can still receive it.",
+          "expiresSoon": "This lot expires {count, plural, =0 {today} one {in # day} other {in # days}}. Check the date on the box. If it's right, you can still receive it.",
           "alreadyExpired": "This lot has already expired. Check the date on the box."
         },
         "off": {

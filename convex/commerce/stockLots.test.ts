@@ -95,7 +95,7 @@ async function seedTrackedItem(ctx: MutationCtx, branchId: Id<'branches'>, name:
   await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
   const lotIds: Id<'stockLots'>[] = [];
   for (let index = 0; index < shape.lots; index++) {
-    const expiresAt = index === 0 ? now - minute : now + (index + 1) * day;
+    const expiresAt = index === 0 ? now - day : now + (index + 1) * day;
     const lotId = await ctx.db.insert('stockLots', { variantId, code: `${name}-${index}`, expiresAt, receivedAt: now - 300 * day });
     await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt, onHand: 10, inStock: true, revision: 1 });
     lotIds.push(lotId);
@@ -113,10 +113,10 @@ async function seedTrackedItem(ctx: MutationCtx, branchId: Id<'branches'>, name:
 it('lists only expired lots with stock, flags likely typos, shows the legacy lot as unidentified, flagged first then oldest', async () => {
   const { t, owner, receiver, scope, receive, branchId, variantId } = await setup();
   const now = Date.now();
-  const old = await receive('L-0377', now - 2 * minute, 2);
-  const typo = await receive('L-0412', now - minute, 6);
+  const old = await receive('L-0377', now - day - 2 * minute, 2);
+  const typo = await receive('L-0412', now - day, 6);
   await receive('L-0440', now + 100 * day, 3);
-  const empty = await receive('L-0300', now - 3 * minute, 1);
+  const empty = await receive('L-0300', now - day - 3 * minute, 1);
   await owner.mutation(expansion.adjustLot, { ...scope, requestId: 'empty', reason: 'Gone', quantity: 1, change: { kind: 'remove', lotId: empty } });
   // L-0377 arrived months before it expired; the legacy lot has no real date.
   const legacy = await t.run(async ctx => {
@@ -175,7 +175,7 @@ it('keeps Balances and the card working when one item drifts or has too many hol
 
 it('writes off each lot once with the missing units as lost, and records one umbrella operation', async () => {
   const { t, owner, receive, balance, branchId, variantId } = await setup();
-  const lotId = await receive('L-0412', Date.now() - minute, 6);
+  const lotId = await receive('L-0412', Date.now() - day, 6);
   const { revision } = await balance(lotId);
   const result = await owner.mutation(lots.writeOffExpiredLots, {
     branchId, operationKey: 'expired-1', lots: [{ lotId, expectedRevision: revision!, free: 6, found: 5 }],
@@ -203,8 +203,8 @@ it('writes off each lot once with the missing units as lost, and records one umb
 
 it('writes off two lots of one item in one batch', async () => {
   const { t, owner, receive, balance, branchId, variantId } = await setup();
-  const first = await receive('L-0001', Date.now() - 2 * minute, 3);
-  const second = await receive('L-0002', Date.now() - minute, 4);
+  const first = await receive('L-0001', Date.now() - day - 2 * minute, 3);
+  const second = await receive('L-0002', Date.now() - day, 4);
   await receive('L-0003', Date.now() + 30 * day, 5);
   const result = await owner.mutation(lots.writeOffExpiredLots, {
     branchId, operationKey: 'two-lots', lots: [
@@ -222,7 +222,7 @@ it('writes off two lots of one item in one batch', async () => {
 
 it('skips held units and units in bins and reports them, also on a replay', async () => {
   const { owner, receive, balance, holdAndBin, branchId } = await setup();
-  const lotId = await receive('L-0377', Date.now() - minute, 4);
+  const lotId = await receive('L-0377', Date.now() - day, 4);
   await holdAndBin(lotId, 1, 1);
   const review = await owner.query(lots.expiredLotsToWriteOff, { branchId });
   expect(review.lots[0]).toMatchObject({ onHand: 4, held: 1, inBins: 1, writable: 2 });
@@ -235,7 +235,7 @@ it('skips held units and units in bins and reports them, also on a replay', asyn
 
 it('counts only free units as found: held and binned units stay, and more than the free units is refused', async () => {
   const { t, owner, receive, holdAndBin, branchId, variantId } = await setup();
-  const lotId = await receive('L-0412', Date.now() - minute, 10);
+  const lotId = await receive('L-0412', Date.now() - day, 10);
   await holdAndBin(lotId, 4, 4);
   const review = await owner.query(lots.expiredLotsToWriteOff, { branchId });
   expect(review.lots[0]).toMatchObject({ onHand: 10, held: 4, inBins: 4, writable: 2 });
@@ -258,7 +258,7 @@ it('counts only free units as found: held and binned units stay, and more than t
 
 it('refuses a write-off when the lot\'s free units changed after the review, though its revision did not', async () => {
   const { t, owner, receive, balance, holdAndBin, branchId, variantId } = await setup();
-  const lotId = await receive('L-0377', Date.now() - minute, 10);
+  const lotId = await receive('L-0377', Date.now() - day, 10);
   await holdAndBin(lotId, 0, 6);
   const review = (await owner.query(lots.expiredLotsToWriteOff, { branchId })).lots[0]!;
   expect(review).toMatchObject({ onHand: 10, inBins: 6, writable: 4 });
@@ -300,8 +300,8 @@ it('flags a likely typo from the arrival day: 7 days after it is fine, earlier i
 
 it('refuses stale lots, another branch\'s lot, unexpired lots, a receiver, and a batch with nothing free', async () => {
   const { t, owner, receiver, receive, balance, holdAndBin, branchId, variantId } = await setup();
-  const first = await receive('L-0001', Date.now() - 2 * minute, 3);
-  const second = await receive('L-0002', Date.now() - minute, 2);
+  const first = await receive('L-0001', Date.now() - day - 2 * minute, 3);
+  const second = await receive('L-0002', Date.now() - day, 2);
   const [a, b] = [await balance(first), await balance(second)];
   await expect(owner.mutation(lots.writeOffExpiredLots, {
     branchId, operationKey: 'stale', lots: [
@@ -338,7 +338,7 @@ it('refuses stale lots, another branch\'s lot, unexpired lots, a receiver, and a
 
 it('replays the same request key without writing twice, and refuses a reused key with other details', async () => {
   const { t, owner, receive, balance, branchId } = await setup();
-  const lotId = await receive('L-0412', Date.now() - minute, 6);
+  const lotId = await receive('L-0412', Date.now() - day, 6);
   const request = { branchId, operationKey: 'expired-replay', lots: [{ lotId, expectedRevision: (await balance(lotId)).revision!, free: 6, found: 6 }] };
   const first = await owner.mutation(lots.writeOffExpiredLots, request);
   const count = () => t.run(async ctx => (await ctx.db.query('stockMovements').withIndex('by_sourceKey').collect()).length);
@@ -351,7 +351,7 @@ it('replays the same request key without writing twice, and refuses a reused key
 
 it('undoing a write-off through the correction flow puts the units back into the same lot', async () => {
   const { t, owner, receive, balance, branchId, scope } = await setup();
-  const lotId = await receive('L-0377', Date.now() - minute, 4);
+  const lotId = await receive('L-0377', Date.now() - day, 4);
   await receive('L-0390', Date.now() + 20 * day, 3);
   const { operationId } = await owner.mutation(lots.writeOffExpiredLots, {
     branchId, operationKey: 'undo-me', lots: [{ lotId, expectedRevision: (await balance(lotId)).revision!, free: 4, found: 4 }],

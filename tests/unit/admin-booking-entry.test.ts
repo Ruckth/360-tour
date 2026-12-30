@@ -11,8 +11,9 @@ import ChatBooking from "@/components/admin/ChatBooking";
 import { todayBookingArgs, todayGroups, TodayStrip } from "@/components/admin/TodayStrip";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
+import { addDaysIso } from "@/lib/booking/dates";
 
-const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn() }));
+const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn(), recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), stillComing: vi.fn() }));
 const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn(), adminList: vi.fn(), chatBooking: vi.fn() }));
 // Availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
 const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }), query: vi.fn() }));
@@ -434,6 +435,23 @@ describe("Today's balances", () => {
   });
 });
 
+it("offers check-out and no-show on the Leaving row of a stay nobody recorded", async () => {
+  const today = serverTodayIso();
+  const gone = { _id: "b9", guestName: "Gone", propertyId: "p1", checkIn: addDaysIso(today, -5), checkOut: addDaysIso(today, -3), revision: 4,
+    status: "confirmed", paymentStatus: "pending", villaDue: 20000, spaDue: 0, spaApart: 0, currency: "THB" };
+  queries.listForAdmin.mockReturnValue({ bookings: [gone], complete: true });
+  queries.getForAdmin.mockReturnValue({ ...gone, spaBooked: 0, unmarked: [], stillBooked: [], checkoutLive: false, spaComplete: true });
+  await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen: vi.fn() }));
+  await click([...document.querySelectorAll("button[aria-expanded]")].find((tile) => tile.textContent?.startsWith("Leaving")));
+  expect(document.querySelector("#today-list")?.textContent).toContain(`Due out`);
+  expect(button("Cancel as no-show")).toBeDefined();
+  expect(button("Still coming")).toBeUndefined();
+  // The details are read only when asked for.
+  expect(queries.getForAdmin).not.toHaveBeenCalled();
+  await click(button("Record check-out"));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("still due");
+});
+
 it("groups recorded and missing attendance independently of payments at today's boundaries", () => {
   const today = "2026-11-21";
   const base: Move["booking"] = {
@@ -453,11 +471,12 @@ it("groups recorded and missing attendance independently of payments at today's 
     { ...base, guestName: "Missed", checkIn: "2026-11-17", checkOut: "2026-11-18", stillComingOn: "2026-11-18" },
   ], today);
   expect(groups.arriving.map((row) => row.guestName)).toEqual(["Arrival"]);
-  expect(groups.leaving.map((row) => row.guestName)).toEqual(["Departed", "Due", "Overdue"]);
+  // "Missed" was due to leave and nobody recorded anything: it is a departure to settle, in that one list.
+  expect(groups.leaving.map((row) => row.guestName)).toEqual(["Departed", "Due", "Missed", "Overdue"]);
   expect(groups.inHouse.map((row) => row.guestName)).toEqual(["Due", "Early", "Overdue"]);
   // Nobody checked this guest in and their first night is over: somebody has to say what happened.
-  expect(groups.notArrived.map((row) => row.guestName)).toEqual(["Legacy", "Missed"]);
-  // It stays there until somebody answers, also after the stay itself is over: the list reads a week back.
+  expect(groups.notArrived.map((row) => row.guestName)).toEqual(["Legacy"]);
+  // Somebody has to say what happened, also after the stay itself is over: the list reads a week back.
   expect(todayBookingArgs(today)).toMatchObject({ from: "2026-11-14", to: "2026-11-22" });
   // Villa paid, spa not: still a balance due.
   const spaOnly = todayGroups([{ ...base, guestName: "Spa", paymentStatus: "paid", spaDue: 1200 }, { ...base, guestName: "Paid" }], today);

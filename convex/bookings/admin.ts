@@ -1,5 +1,5 @@
 import { appointmentRevision } from '../shared/appointmentWindow';
-import { visitStays } from '../shared/stayCancel';
+import { OVERDUE_DEPARTURE_DAYS, visitStays } from '../shared/stayCancel';
 import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
 import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
@@ -17,7 +17,7 @@ import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../share
 import { stayMoney } from '../shared/stayMoney';
 import { calculateDirectQuote } from '../shared/pricing';
 import { assertCapacity, assertStayDates, assertStayFree } from './private/bookingWrites';
-import { nightsBetween } from '../shared/dates';
+import { addDaysIso, nightsBetween } from '../shared/dates';
 import { readBudget } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
 import { memberPrices, stayDue } from './private/stayDue';
@@ -64,6 +64,11 @@ export const listCalendarProperties = adminQuery({
 	handler: async (ctx) => (await ctx.db.query('properties').take(MAX_CALENDAR_VILLAS)).map(calendarProperty)
 });
 
+/** How many of a villa's newest never-recorded departures of the last month the Today lists look through for money still owed. */
+const MAX_UNRECORDED_DEPARTED = 50;
+/** How many of those, newest first over all villas, get their money worked out: each takes a few reads of its own. */
+const MAX_UNRECORDED_OWING = 100;
+
 /**
  * Villas, bookings, OTA blocks and host date blocks overlapping [from, to) for the admin calendar.
  * The Today strip requests bookings only and skips both block reads and villa projections.
@@ -96,6 +101,7 @@ export const listForAdmin = adminQuery({
 		const bookings: Doc<'bookings'>[] = [];
 		const blocks: Array<{ propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string }> = [];
 		const dateBlocks: Doc<'dateBlocks'>[] = [];
+		const villaIds: Id<'properties'>[] = [];
 		for await (const property of villas) {
 			if (!property) continue;
 			if (!budget.document(property) || ++villaCount > MAX_CALENDAR_VILLAS) {
@@ -103,6 +109,7 @@ export const listForAdmin = adminQuery({
 				break;
 			}
 			if (!args.bookingsOnly) properties.push(calendarProperty(property));
+			villaIds.push(property._id);
 			const overlap = await scanOverlappingBookings(ctx, property._id, args.from, args.to);
 			bookings.push(...overlap.bookings);
 			complete &&= overlap.complete;
@@ -173,13 +180,40 @@ export const listForAdmin = adminQuery({
 		}
 
 		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
-		const rows = await Promise.all(bookings.map(async booking => {
+		const withMoney = (list: Doc<'bookings'>[]) => Promise.all(list.map(async booking => {
 			// Its visits, and the bill its villa is on.
 			const due = budget.range() && budget.range() ? await stayDue(ctx, booking, { on: member }) : null;
 			// Said, never dropped quietly: without its spa a balance looks smaller than it is.
 			if (!due?.complete) complete = false;
 			return { ...toAdminBooking(booking, await reach.guestContact(booking)), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0 };
 		}));
+		// Today's guests first: whatever is read after them can never leave one of them looking as if nothing is owed.
+		const rows = await withMoney(bookings);
+		if (args.bookingsOnly && args.includeRecordedStays) {
+			// A guest who should have left, was never recorded as leaving and still owes stays listed for a month.
+			// `to` is the day after the one listed.
+			const since = addDaysIso(args.to, -1 - OVERDUE_DEPARTURE_DAYS);
+			const owing: Doc<'bookings'>[] = [];
+			for (const propertyId of villaIds) {
+				if (!budget.range()) {
+					complete = false;
+					break;
+				}
+				let looked = 0;
+				for await (const booking of ctx.db.query('bookings').withIndex('by_property_stayStatus_checkOut',
+					q => q.eq('propertyId', propertyId).eq('stayStatus', undefined).gte('checkOut', since).lte('checkOut', args.from)).order('desc')) {
+					if (++looked > MAX_UNRECORDED_DEPARTED || !budget.document(booking)) {
+						complete = false;
+						break;
+					}
+					if (booking.status === 'confirmed' && stayMoney(booking).owed > 0) owing.push(booking);
+				}
+			}
+			owing.sort((a, b) => b.checkOut.localeCompare(a.checkOut));
+			if (owing.length > MAX_UNRECORDED_OWING) complete = false;
+			// One whose money can't be worked out is left out, never listed as owing nothing.
+			rows.push(...(await withMoney(owing.slice(0, MAX_UNRECORDED_OWING))).filter(row => row.villaDue + row.spaDue > 0));
+		}
 		return {
 			properties,
 			bookings: rows,

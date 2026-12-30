@@ -240,3 +240,16 @@ it('ignores refunds on pre-launch sales, skips non-THB visits, links cross-month
   expect(netByStaff.get(s.a)).toBe(0);
   expect(netByStaff.get(s.b)).toBe(10000);
 });
+
+// What Pay › Month says about visits paid ahead.
+it('counts a visit paid ahead in the month it was paid, not the month it was done', async () => {
+  const s = await commissionSetup();
+  const appointmentId = await s.visit();
+  await s.t.run(ctx => ctx.db.patch(appointmentId, { start: nextMonth, end: nextMonth + 3_600_000 }));
+  await s.owner.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, { appointmentId, expectedRevision: 0, method: 'cash', effectiveAt: paidAt, idempotencyKey: 'paid-ahead-001' });
+  await s.drain();
+  vi.setSystemTime(nextMonth + 3_600_000);
+  await s.t.run(async ctx => recordAppointmentChange(ctx, (await ctx.db.get(appointmentId))!, { status: 'completed' }, { actor: 'desk', kind: 'status' }));
+  await s.drain();
+  expect((await s.rows('appointment:' + appointmentId)).map(row => row.month)).toEqual(['2026-12']);
+});

@@ -6,7 +6,7 @@ import { readPreferences } from '../../pos/model';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { refuse } from '../../shared/refuse';
-import { resortDayRange, resortTodayIso } from '../../shared/time';
+import { resortDayRange } from '../../shared/time';
 import { stayRideRows } from './stayRide';
 import { sourceKey, appointmentSource } from './visits';
 import type { VisitSubject } from './visits';
@@ -50,8 +50,6 @@ export async function stayDetails(ctx: QueryCtx, subject: VisitSubject) {
     checkIn: booking.checkIn, checkOut: booking.checkOut, nights: booking.nights, guests: booking.guests,
     status: booking.status === 'cancelled' ? 'cancelled' as const : booking.stayStatus ?? 'booked' as const,
     bookingRevision: booking.revision ?? 0,
-    /** Check-in on another day than the booked one needs a reason (recordStayStatusChange). */
-    needsReason: resortTodayIso() !== booking.checkIn,
     canEdit: await canAccessResortDesk({ ...ctx, operationsAccess: actor }, 'bookings'),
     car, preferences: saved,
   };

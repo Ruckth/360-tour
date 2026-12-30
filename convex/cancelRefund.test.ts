@@ -388,6 +388,43 @@ describe('a guest expected later than booked', () => {
   });
 });
 
+describe('a guest who arrives after midnight', () => {
+  const record = api.bookings.commands.updateBooking.recordStayStatus;
+  const stillComing = api.bookings.commands.updateBooking.stillComing;
+  /** 00:10 and 06:00 on the night after TODAY. */
+  const NIGHT = Date.parse('2026-11-10T17:10:00Z'), MORNING = Date.parse('2026-11-10T23:00:00Z');
+  const booked = async () => { const s = await setup(); const stay = await s.stay({}, [TODAY, '2026-11-14']); return { ...s, stay }; };
+
+  it('is checked in without a reason, and is not yet a guest who never came', async () => {
+    const s = await booked();
+    vi.setSystemTime(NIGHT);
+    await expect(s.owner.mutation(stillComing, { bookingId: s.stay, expectedRevision: await s.revision(s.stay) })).rejects.toThrow('should have arrived');
+    await expect(s.owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId: s.stay, expectedRevision: await s.revision(s.stay), noShow: true, notifyGuest: false })).rejects.toThrow('06:00');
+    await s.owner.mutation(record, { bookingId: s.stay, expectedRevision: await s.revision(s.stay), status: 'checked_in' });
+    expect(await s.get(s.stay)).toMatchObject({ stayStatus: 'checked_in' });
+  });
+
+  it('did not arrive from 06:00, and checking them in then needs a reason', async () => {
+    const s = await booked();
+    vi.setSystemTime(MORNING);
+    await expect(s.owner.mutation(record, { bookingId: s.stay, expectedRevision: await s.revision(s.stay), status: 'checked_in' })).rejects.toThrow('reason');
+    await s.owner.mutation(stillComing, { bookingId: s.stay, expectedRevision: await s.revision(s.stay) });
+    expect(await s.get(s.stay)).toMatchObject({ stillComingOn: '2026-11-11' });
+  });
+
+  it('lists a departed, unrecorded stay that still owes, for a month', async () => {
+    const s = await setup();
+    const owes = await s.stay({}, ['2026-10-12', '2026-10-14']);
+    // Older than that: the customer debt list has it.
+    await s.stay({}, ['2026-10-01', '2026-10-03']);
+    await s.stay({ paymentStatus: 'paid', amountPaid: 10000 }, ['2026-10-05', '2026-10-07']);
+    await s.stay({ stayStatus: 'checked_out' }, ['2026-10-09', '2026-10-11']);
+    const listed = await s.owner.query(api.bookings.admin.listForAdmin, { from: '2026-11-03', to: '2026-11-11', bookingsOnly: true, includeRecordedStays: true });
+    expect(listed.bookings.map(row => row._id)).toEqual([owes]);
+    expect(listed.complete).toBe(true);
+  });
+});
+
 describe('cancelling a massage', () => {
   const cancel = api.services.commands.cancelAppointment.cancelAppointment;
 

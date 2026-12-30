@@ -6,7 +6,7 @@ import { api } from '../_generated/api';
 import { reserveStock, resolveCommerceSettings, writeStockMovement } from '../commerce/model';
 import schema from '../schema';
 import type { StockSellMode } from '../shared/commerce/stock';
-import { resortTodayIso } from '../shared/time';
+import { resortDateTime, resortMidnight, resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 
 /*
@@ -303,9 +303,11 @@ async function twoLots(fx: Fixture, soon: number) {
 
 it('packed lots: the panel checks the packed lot as payment does, and names packing that no longer adds up', async () => {
   vi.useFakeTimers();
+  // Five to midnight: today's lot ends inside the ten-minute checkout hold.
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:55'));
   const fx = await fixture(3, { tracked: true });
   const { t, variantId } = fx;
-  const lots = await twoLots(fx, Date.now() + 5 * 60_000);
+  const lots = await twoLots(fx, resortMidnight('2026-11-20'));
   const orderId = await addLines(fx, 'packed', [{ variantId, quantity: 1 }]);
   const [line] = (await rowOf(fx, orderId)).lines;
   await t.run(ctx => ctx.db.patch(line.lineId, { packing: [{ contentKey: 'product', allocations: [{ lotId: lots.soon, quantity: 1 }] }] }));
@@ -324,9 +326,11 @@ it('packed lots: the panel checks the packed lot as payment does, and names pack
 
 it('nothing to charge: lots expiring within ten minutes stop only a sale that places a checkout hold', async () => {
   vi.useFakeTimers();
+  // Five to midnight: today's lot ends inside the ten-minute checkout hold.
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:55'));
   const fx = await fixture(0, { tracked: true });
   const { t, owner, branchId, variantId } = fx;
-  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'only-soon', lotReceipt: { code: 'L-SOON', expiresAt: Date.now() + 5 * 60_000 } }));
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'only-soon', lotReceipt: { code: 'L-SOON', expiresAt: resortMidnight('2026-11-20') } }));
   const orderId = await addLines(fx, 'zero-due', [{ variantId, quantity: 1 }]);
   const [line] = (await rowOf(fx, orderId)).lines;
   await owner.mutation(payments.updateLine.updateLine, { lineId: line.lineId, discount: { type: 'percent', value: 10000 } });
@@ -380,9 +384,11 @@ it('a branch suspended after the first part was armed: payment goes on with the 
 
 it('a started payment decides by what it stored, not by what this till holds: its credit branch and its parts still to charge', async () => {
   vi.useFakeTimers();
+  // Five to midnight: today's lot ends inside the ten-minute checkout hold.
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:55'));
   const fx = await fixture(0, { tracked: true });
   const { t, owner, branchId, variantId } = fx;
-  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'soon', lotReceipt: { code: 'L-SOON', expiresAt: Date.now() + 5 * 60_000 } }));
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'soon', lotReceipt: { code: 'L-SOON', expiresAt: resortMidnight('2026-11-20') } }));
   const orderId = await addLines(fx, 'stored', [{ variantId, quantity: 1 }]);
   await payOrder(fx, orderId, 'stored');
   // As payment reads it: the attempt pinned this branch as the order's credit branch, and a card part is still to arm.
@@ -449,13 +455,17 @@ it('an order without a stock branch keeping an old credit branch sells from the 
 });
 
 it('the answer says when it next changes by time alone: a lot crossing the hold\'s edge', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:00'));
   const fx = await fixture(0, { tracked: true });
   const { t, owner, branchId, variantId } = fx;
-  const expiresAt = Date.now() + 60 * 60_000;
+  const expiresAt = resortMidnight('2026-11-20');
+  // The lot is good through that day: it expires at the next midnight, an hour from now.
+  const expired = resortMidnight('2026-11-21');
   await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'hour-lot', lotReceipt: { code: 'L-HOUR', expiresAt } }));
   const orderId = await addLines(fx, 'recheck', [{ variantId, quantity: 1 }]);
-  await expect(owner.query(stockLines, { orderId })).resolves.toMatchObject({ recheckAt: expiresAt - 10 * 60_000 });
-  await expect(owner.query(stockLines, { orderId, charge: false })).resolves.toMatchObject({ recheckAt: expiresAt });
+  await expect(owner.query(stockLines, { orderId })).resolves.toMatchObject({ recheckAt: expired - 10 * 60_000 });
+  await expect(owner.query(stockLines, { orderId, charge: false })).resolves.toMatchObject({ recheckAt: expired });
 });
 
 it('an item a count pauses: the panel names the count and its leads as payment refuses it, in every mode, until the count is cancelled', async () => {

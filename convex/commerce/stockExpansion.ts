@@ -3,7 +3,7 @@ import { readOnce, reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
-import { stockExpiryWindowValidator, type StockExpiryWindow } from '../shared/commerce/stock';
+import { lotExpired, lotExpiredFrom, stockExpiryWindowValidator, type StockExpiryWindow } from '../shared/commerce/stock';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
@@ -379,7 +379,7 @@ export const convertLotTracking = staffMutation({
           const lotId = existing?._id ?? await ctx.db.insert('stockLots', { variantId: args.variantId, code, expiresAt: lot.expiresAt });
           definition = { lotId, expiresAt: existing?.expiresAt ?? lot.expiresAt };
           seenLots.set(code, definition);
-          if (!existing && lot.expiresAt > now) await ctx.scheduler.runAt(lot.expiresAt, internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
+          if (!existing && !lotExpired(lot.expiresAt, now)) await ctx.scheduler.runAt(lotExpiredFrom(lot.expiresAt), internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
         }
         if (definition.expiresAt !== lot.expiresAt) expansionError('LOT_EXPIRY_CONFLICT', 'Use the same expiry for each shared lot code.');
         reserveWrites(ctx, 1);
@@ -453,15 +453,15 @@ export const lotBalances = staffQuery({
     const blocker = mayEnable ? await lotEnablement(ctx, args.variantId) : undefined;
     return {
       tracking, sellable, held, assigned, onHand, canAdjust: access.lead, canCorrect: access.lead || ctx.staff.role === 'owner',
-      expired: lots.reduce((sum, row) => sum + (row.expiresAt <= now ? row.available : 0), 0),
+      expired: lots.reduce((sum, row) => sum + (lotExpired(row.expiresAt, now) ? row.available : 0), 0),
       canEnable: mayEnable && !blocker, canConvert: blocker?.canConvert ?? false, enableBlocker: blocker?.reason,
       sellsFirst: saleLotHint(lots, now),
       lots: await Promise.all(lots.map(async row => {
         const code = (await ctx.db.get(row.lotId))?.code;
         return {
           lotId: row.lotId, code, expiresAt: row.expiresAt,
-          onHand: row.onHand, available: row.expiresAt > now ? row.available : 0,
-          reserved: row.reserved, assigned: row.assigned, expired: row.expiresAt <= now, revision: row.revision ?? 0,
+          onHand: row.onHand, available: lotExpired(row.expiresAt, now) ? 0 : row.available,
+          reserved: row.reserved, assigned: row.assigned, expired: lotExpired(row.expiresAt, now), revision: row.revision ?? 0,
           unidentified: isPlaceholderLot(code),
         };
       })),
@@ -538,7 +538,7 @@ export const branchExpiry = staffQuery({
     // hold can never sell first, so the expired tab reads no item stock.
     const nextLots = new Map<Id<'productVariants'>, Promise<Id<'stockLots'> | undefined>>();
     for (const row of page.page) {
-      if (row.expiresAt > now + CHECKOUT_STOCK_HOLD_MS && !nextLots.has(row.variantId)) {
+      if (!lotExpired(row.expiresAt, now + CHECKOUT_STOCK_HOLD_MS) && !nextLots.has(row.variantId)) {
         nextLots.set(row.variantId, sellsFirstLot(ctx, { branchId: args.branchId, variantId: row.variantId }, now));
       }
     }
@@ -546,7 +546,7 @@ export const branchExpiry = staffQuery({
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
       const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), itemOf(row.variantId), nextLots.get(row.variantId)]);
       return { _id: row._id, lotId: row.lotId, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
-        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId,
+        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: lotExpired(row.expiresAt, now), sellsFirst: next === row.lotId,
         /** The placeholder lot for units returned before tracking: no real code or date. */
         unidentified: isPlaceholderLot(lot?.code) };
     })) };

@@ -691,7 +691,8 @@ async function countOpenQueue(ctx: QueryCtx, states: Array<'needs_staff' | 'proc
 }
 
 export const queueCounts = adminQuery({
-	args: {},
+	// `again` changes nothing here: a screen sends it to ask a failed count as a new read.
+	args: { again: v.optional(v.number()) },
 	handler: async ctx => {
 		if (!(await canAccessResortDesk(ctx, 'chats'))) return null;
 		// An open projected chat with no explicit reply state counts as in progress when nobody is waiting.

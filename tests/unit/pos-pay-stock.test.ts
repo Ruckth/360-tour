@@ -19,6 +19,7 @@ import { CloseWithAttempt } from "@/components/checkout/PayDeskNotices";
 import { writeStockMovement } from "../../convex/commerce/model";
 import { seedTestBranch } from "../../convex/testing/staff.test-support";
 import { createPayDeskBackend } from "../support/paydesk-backend";
+import { resortDateTime, resortMidnight } from "convex/shared/time";
 
 /*
  * S4 · The Products box in the pay panel, on the real backend (pos.payDesk.stockLines): each stock
@@ -392,11 +393,13 @@ describe("pay panel · Products box", () => {
   }, 30000);
 
   it("a lot crossing the hold's edge is re-checked on time, keeping the last answer meanwhile", async () => {
+    // A quarter to midnight: today's lot is good for fifteen more minutes.
+    vi.setSystemTime(resortDateTime("2026-11-19", "23:45"));
     const desk = await createPayDeskBackend();
     const store = await shop(desk, "warn", [0]);
     await desk.t.run(async (ctx) => {
       await ctx.db.insert("stockTracking", { variantId: store.variants[0], enabledBy: "seed", enabledAt: Date.now() });
-      await writeStockMovement(ctx, { branchId: store.branchId, variantId: store.variants[0], delta: 3, kind: "opening", actor: "seed", sourceKey: "quarter", lotReceipt: { code: "L-QTR", expiresAt: Date.now() + 15 * 60_000 } });
+      await writeStockMovement(ctx, { branchId: store.branchId, variantId: store.variants[0], delta: 3, kind: "opening", actor: "seed", sourceKey: "quarter", lotReceipt: { code: "L-QTR", expiresAt: resortMidnight("2026-11-19") } });
     });
     const orderId = await order(desk, store, [1]);
     await mount(desk, orderId, "split");

@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
+import { ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -181,6 +182,7 @@ export function RescheduleDialog({
       {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
       {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="rs-reason">Reason for the historical overlap</Label><Input id="rs-reason" required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></div> : null}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
+      {review && "shiftDay" in review && review.shiftDay ? <ShiftHoursLink name={staffName(staffId)} staffId={staffId} date={review.shiftDay} /> : null}
       {!proposal && !problem ? <p className="text-sm text-muted-foreground">Choose a different date, time or staff member.</p> : null}
     </ChangeConfirmDialog>
   );

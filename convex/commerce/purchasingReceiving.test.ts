@@ -371,31 +371,31 @@ it('records handoff evidence when declined goods leave, and older declines still
   expect(legacy.handoff).toBeUndefined();
 });
 
-it('refuses a lot that has already expired, from today\'s resort midnight, on orders and direct receipts', async () => {
+it('takes a lot through its printed last day and refuses it from the next, on orders and direct receipts', async () => {
   const day = 86_400_000;
   vi.useFakeTimers({ toFake: ['Date'] });
-  // One minute into the resort's day: a lot dated today expired at midnight.
+  // One minute into the resort's day: a lot dated yesterday ran out at midnight, one dated today is still good.
   vi.setSystemTime(resortMidnight(resortTodayIso()) + 60_000);
   const today = resortMidnight(resortTodayIso());
   const { t, ann, branchId, variantId, order, receive, onHand } = await setup();
   await t.run(ctx => ctx.db.insert('stockTracking', { variantId, enabledBy: 'owner', enabledAt: Date.now() }));
   const orderId = await order(10);
-  for (const expiresAt of [today - day, today]) {
+  for (const expiresAt of [today - 2 * day, today - day]) {
     expect(await code(receive(orderId, { accepted: 2, lotReceipt: { code: `L-${expiresAt}`, expiresAt } }))).toBe('LOT_ALREADY_EXPIRED');
     expect(await code(ann.mutation(p.receiveWithoutOrder, {
       branchId, reason: 'Walk-in', lines: [{ variantId, accepted: 1, lotReceipt: { code: `D-${expiresAt}`, expiresAt } }], operationKey: key(),
     }))).toBe('LOT_ALREADY_EXPIRED');
   }
-  await expect(receive(orderId, { accepted: 2, lotReceipt: { code: 'L-today', expiresAt: today } })).rejects.toThrow('This lot has already expired. Check the date on the box.');
+  await expect(receive(orderId, { accepted: 2, lotReceipt: { code: 'L-yesterday', expiresAt: today - day } })).rejects.toThrow('This lot has already expired. Check the date on the box.');
   expect(await onHand()).toBe(0);
-  await receive(orderId, { accepted: 2, lotReceipt: { code: 'L-tomorrow', expiresAt: today + day } });
+  await receive(orderId, { accepted: 2, lotReceipt: { code: 'L-today', expiresAt: today } });
   await ann.mutation(p.receiveWithoutOrder, {
-    branchId, reason: 'Walk-in', bypassOpenOrders: true, lines: [{ variantId, accepted: 1, lotReceipt: { code: 'D-tomorrow', expiresAt: today + day } }], operationKey: key(),
+    branchId, reason: 'Walk-in', bypassOpenOrders: true, lines: [{ variantId, accepted: 1, lotReceipt: { code: 'D-today', expiresAt: today } }], operationKey: key(),
   });
   expect(await onHand()).toBe(3);
 });
 
-it('refuses a lot dated exactly now, and receipts into a named lot that has expired, including the placeholder lot', async () => {
+it('refuses yesterday\'s lot at midnight, and receipts into a named lot that has expired, including the placeholder lot', async () => {
   const day = 86_400_000;
   vi.useFakeTimers({ toFake: ['Date'] });
   const today = resortMidnight(resortTodayIso());
@@ -407,10 +407,10 @@ it('refuses a lot dated exactly now, and receipts into a named lot that has expi
   const direct = (line: Record<string, unknown>) => ann.mutation(p.receiveWithoutOrder, {
     branchId, reason: 'Walk-in', bypassOpenOrders: true, lines: [{ variantId, accepted: 2, ...line }], operationKey: key(),
   } as never);
-  // At the resort's midnight a lot dated today expires this very millisecond.
-  expect(await refusal(receive(orderId, { accepted: 2, lotReceipt: { code: 'NOW', expiresAt: today } })))
+  // At the resort's midnight a lot dated yesterday expires this very millisecond.
+  expect(await refusal(receive(orderId, { accepted: 2, lotReceipt: { code: 'NOW', expiresAt: today - day } })))
     .toMatchObject({ code: 'LOT_ALREADY_EXPIRED', orderLineId });
-  expect(await refusal(direct({ lotReceipt: { code: 'NOW', expiresAt: today } }))).toMatchObject({ code: 'LOT_ALREADY_EXPIRED', variantId });
+  expect(await refusal(direct({ lotReceipt: { code: 'NOW', expiresAt: today - day } }))).toMatchObject({ code: 'LOT_ALREADY_EXPIRED', variantId });
 
   const [expiredLot, placeholder, goodLot] = await t.run(async ctx => Promise.all([
     ctx.db.insert('stockLots', { variantId, code: 'OLD', expiresAt: today - day }),

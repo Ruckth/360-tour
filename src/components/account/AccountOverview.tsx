@@ -126,7 +126,7 @@ function GuestPass({ overview, today }: { overview: Overview; today: string }) {
   const { points, membership } = overview;
   const expiryDays = points.expiresOn ? daysBetween(today, points.expiresOn) : null;
   const expiry = points.expiresOn && points.balance > 0
-    ? t("pointsExpireOn", { date: formatDate(points.expiresOn, { locale, year: false }) })
+    ? t("pointsExpireOn", { date: formatDate(points.expiresOn, { locale }) })
     : null;
   const pointsLabel = [t("pointsBalance", { points: formatNumber(points.balance, { locale }) }), expiry, t("pointsHistory")].filter(Boolean).join(". ");
 

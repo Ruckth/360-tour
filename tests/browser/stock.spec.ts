@@ -47,7 +47,7 @@ async function showIncoming(page: Page) {
 
 /** Every page, how to reach it from `path`, and something only its loaded data can show. */
 const PAGES: { name: string; path: string; go?: (page: Page) => Promise<void>; shows: string | RegExp }[] = [
-  { name: "Today", path: "/admin", shows: /Bangkok business date\s+2026-11-07/ },
+  { name: "Today", path: "/admin", shows: "Sat 7 Nov" },
   { name: "Balances", path: "/admin/stock", shows: "SPA-OIL-LEM" },
   { name: "Counts", path: "/admin/stock/counts", shows: "Review" },
   { name: "Activity", path: "/admin/stock/activity", shows: "Lemongrass soy candle · 180 g" },

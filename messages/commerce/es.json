@@ -1044,7 +1044,7 @@
         "nothingLeft": "Nada más que revisar",
         "nothingLeftBody": "No ha caducado nada más en {branch}.",
         "emptyTitle": "No ha caducado nada",
-        "emptyBody": "Los lotes aparecen aquí desde la medianoche de su fecha de caducidad.",
+        "emptyBody": "Los lotes aparecen aquí a partir del día siguiente a su fecha de caducidad.",
         "staleTitle": "{product} · {code} cambió mientras lo revisabas.",
         "staleBody": "No se dio de baja nada.",
         "reload": "Recargar y revisar de nuevo",
@@ -1176,7 +1176,7 @@
           "shelfHint": "Pon {code} al frente del estante. La caja lo venderá a continuación."
         },
         "receiving": {
-          "expiresSoon": "Este lote caduca en {count, plural, one {# día} other {# días}}. Revisa la fecha en la caja. Si es correcta, puedes recibirlo igualmente.",
+          "expiresSoon": "Este lote caduca {count, plural, =0 {hoy} one {en # día} other {en # días}}. Revisa la fecha en la caja. Si es correcta, puedes recibirlo igualmente.",
           "alreadyExpired": "Este lote ya ha caducado. Revisa la fecha en la caja."
         },
         "off": {

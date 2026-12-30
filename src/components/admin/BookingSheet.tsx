@@ -2,6 +2,8 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { PageLink } from "@/components/admin/customers/PageLink";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { visitKey } from "convex/shared/visitKey";
+import { didNotArrive } from "convex/shared/stayCancel";
+import { LATE_ARRIVAL_MS } from "convex/shared/time";
 import { stayToday } from "convex/shared/customerToday";
 import { Switch } from "@/components/ui/switch";
 import { calculateDirectQuote } from "convex/shared/pricing";
@@ -181,7 +183,7 @@ export function BookingSheet({
   );
 }
 
-type OpenDialog = "edit" | "extraNight" | "leavingEarly" | "cancel" | "reopen" | null;
+type OpenDialog = "edit" | "extraNight" | "leavingEarly" | "cancel" | "noShow" | "reopen" | null;
 
 function BookingDetails({
   booking,
@@ -201,6 +203,7 @@ function BookingDetails({
   onBookSpa?: () => Promise<void>;
 }) {
   const today = useResortBusinessDate();
+  const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const updateBooking = useMutation(api.bookings.commands.updateBooking.updateBooking);
   const resendBookingEmails = useMutation(api.bookings.commands.resendBookingEmails.resendBookingEmails);
   const deleteBooking = useMutation(api.bookings.commands.deleteBooking.deleteBooking);
@@ -374,7 +377,7 @@ function BookingDetails({
           })}
         </section>
       ) : null}
-      <StayStatusPanel stay={booking} beforeTakePayment={discardNotes}>
+      <StayStatusPanel stay={booking} beforeTakePayment={discardNotes} onNoShow={didNotArrive(booking, lateDay) ? () => setDialog("noShow") : undefined}>
         <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
       </StayStatusPanel>
 
@@ -555,7 +558,7 @@ function BookingDetails({
 
       {dialog === "edit" || dialog === "extraNight" ? <EditBookingDialog booking={booking} properties={properties} checkOut={dialog === "extraNight" ? addDaysIso(booking.checkOut, 1) : undefined} onClose={() => setDialog(null)} /> : null}
       {dialog === "leavingEarly" ? <LeavingEarlyDialog booking={booking} properties={properties} onClose={() => setDialog(null)} /> : null}
-      {dialog === "cancel" ? <CancelStayDialog booking={booking} onClose={() => setDialog(null)} /> : null}
+      {dialog === "cancel" || dialog === "noShow" ? <CancelStayDialog booking={booking} noShow={dialog === "noShow"} onClose={() => setDialog(null)} /> : null}
       {dialog === "reopen" ? <ReopenBookingDialog booking={booking} onClose={() => setDialog(null)} /> : null}
     </div>
   );

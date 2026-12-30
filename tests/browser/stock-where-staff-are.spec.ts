@@ -45,7 +45,7 @@ test("Today shows each role only its own jobs, and nothing without one", async (
   await open(page, "/admin/today", "approver");
   await expect(stockLine(page).getByRole("link")).toHaveText([/requests? to approve/]);
   await open(page, "/admin/today", "none");
-  await expect(page.getByText("Bangkok business date")).toBeVisible();
+  await expect(page.locator("time[datetime]").first()).toBeVisible();
   await expect(stockLine(page)).toHaveCount(0);
 });
 
@@ -63,7 +63,7 @@ for (const [as, jobs] of [["none", 0], ["receiver", 1], ["lead", 1]] as const) {
     await open(page, "/admin/today", as);
     await expect.poll(() => asked).toBe(true);
     const tile = page.getByRole("region", { name: "Hotel" });
-    const top = async () => (await tile.boundingBox())!.y - (await page.getByText("Bangkok business date").boundingBox())!.y;
+    const top = async () => (await tile.boundingBox())!.y - (await page.locator("time[datetime]").first().boundingBox())!.y;
     const before = await top();
     const answered = page.waitForResponse((response) => !!response.request().postData()?.includes("commerce/stockToday:summary"));
     release();

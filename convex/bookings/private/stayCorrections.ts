@@ -8,7 +8,7 @@ import { keepStayRefund, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
 import { didNotArrive } from '../../shared/stayCancel';
-import { resortTodayIso } from '../../shared/time';
+import { lateArrivalDay } from '../../shared/time';
 import { isSettledOrder } from '../../shared/tenderProjection';
 import { assertMoney } from '../../shared/money';
 import { releaseBookingDates } from './availabilityWrites';
@@ -222,7 +222,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 		return booking;
 	}
 	if (booking.stayStatus) refuse('refused', booking.stayStatus === 'checked_in' ? 'The guest is checked in. Use Leaving early to end the stay sooner.' : 'The guest stayed and checked out, so this stay can’t be cancelled. Change its price to give money back.');
-	if (input.noShow && !didNotArrive(booking, resortTodayIso())) refuse('refused', 'A stay can be marked as a no-show from the day after its check-in day.');
+	if (input.noShow && !didNotArrive(booking, lateArrivalDay())) refuse('refused', 'A stay can be marked as a no-show from the day after its check-in day, from 06:00.');
 	if (checkoutExpiresAt(booking) > Date.now()) {
 		refuse('refused', 'The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}

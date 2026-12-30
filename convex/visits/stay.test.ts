@@ -97,7 +97,7 @@ describe('details', () => {
     await world.t.run(ctx => ctx.db.patch(car, { bookingId, serviceNameSnapshot: 'Airport Transfer' }));
     const details = await world.owner.query(api.visits.stay.details, { visit });
     expect(details.car).toMatchObject({ visit: `a_${car}`, what: 'Airport Transfer', status: 'booked' });
-    expect(details).toMatchObject({ place: 'Villa', needsReason: false, status: 'booked', reference: 'VISIT' });
+    expect(details).toMatchObject({ place: 'Villa', status: 'booked', reference: 'VISIT' });
     expect(JSON.stringify(details)).not.toMatch(/total|10000|price/i);
     // Past the limit, rows are not read: a ride behind 50 others is not found.
     await world.t.run(async ctx => {

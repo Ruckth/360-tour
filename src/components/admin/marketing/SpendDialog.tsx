@@ -17,7 +17,7 @@ import { useConfirm } from "../ConfirmDialog";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
-import { SPEND_CHIPS, chipFor, rememberSpendChip, rememberedSpendChip, spendChipRange, type SpendChip } from "./spend-chips";
+import { SPEND_CHIPS, chipFor, rememberSpendChip, spendChipRange, startingSpendChip, type SpendChip } from "./spend-chips";
 import { formatDateRange, formatMoney } from "@/shared/format";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
@@ -67,7 +67,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const confirm = useConfirm();
   const [today] = useState(() => resortTodayIso(now ?? Date.now()));
   // The chip picked (or remembered). Kept by name, since two chips can cover the same dates (on a Monday, Last week = Last 7 days).
-  const [picked, setPicked] = useState<SpendChip | null>(() => (entry || defaults?.from || defaults?.to ? null : (rememberedSpendChip() ?? "thisMonth")));
+  const [picked, setPicked] = useState<SpendChip | null>(() => (entry || defaults?.from || defaults?.to ? null : startingSpendChip(today)));
   const [form, setForm] = useState(() => {
     const start = entry ?? defaults;
     const chip = spendChipRange(picked ?? "thisMonth", today);
@@ -216,7 +216,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
 
         <fieldset className="grid min-w-0 gap-2" aria-describedby={`${id}-dates-error ${id}-dates-hint`}>
           <legend className="mb-2 text-sm font-medium text-foreground">Dates the spend covers</legend>
-          <ToggleGroup variant="segmented" tone="subtle" sizing="grid" value={chip} onValueChange={pickChip} aria-label="Quick dates">
+          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" value={chip} onValueChange={pickChip} aria-label="Quick dates">
             {SPEND_CHIPS.map(({ id: value, label }) => (
               <ToggleGroupItem key={value} value={value} className="px-3">
                 {label}

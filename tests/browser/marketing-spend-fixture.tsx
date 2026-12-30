@@ -23,7 +23,7 @@ function Fixture() {
   return <ConfirmProvider><main className="min-h-dvh bg-background p-4 text-foreground"><h1 className="text-xl">Marketing spend and refusals</h1>
 
     <div className="mt-4 max-w-sm"><h2 className="sr-only">Coupon details</h2><CouponRefusalsCard summary={{ since: "2026-10-10", total: empty ? 0 : 14, byProblem: empty ? [] : [{ problem: "expired", count: 7 }, { problem: "wrong_property", count: 3 }, { problem: "coupon_worse", count: 4 }], bySurface: empty ? [] : [{ surface: "booking", count: 8 }, { surface: "pos", count: 2 }] }} /></div>
-    <CampaignsView campaigns={[campaign]} links={[]} coupons={[]} today="2026-11-09" results={results} linksHref={unsafeHref("/links")} couponHref={() => unsafeHref("/coupon")} actions={{ saveCampaign: async () => campaign._id, setCampaignStatus: async () => null }} spend={(selected) => <CampaignSpendSection campaign={selected} spend={empty ? [] : entries} now={Date.parse("2026-11-08T18:30:00Z")} onSave={async (draft) => { document.body.dataset.spend = JSON.stringify(draft); }} onDelete={async () => {}} />} />
+    <CampaignsView campaigns={[campaign]} links={[]} coupons={[]} today="2026-11-09" results={results} linksHref={unsafeHref("/links")} couponHref={() => unsafeHref("/coupon")} actions={{ saveCampaign: async () => campaign._id, setCampaignStatus: async () => null }} spend={(selected) => <CampaignSpendSection campaign={selected} spend={empty ? [] : entries} now={Date.parse(params.get("now") ?? "2026-11-08T18:30:00Z")} onSave={async (draft) => { document.body.dataset.spend = JSON.stringify(draft); }} onDelete={async () => {}} />} />
   </main></ConfirmProvider>;
 }
 createRoot(document.getElementById("root")!).render(<Fixture />);

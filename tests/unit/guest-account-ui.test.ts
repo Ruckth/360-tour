@@ -166,7 +166,8 @@ describe("overview", () => {
     const pass = $('[data-testid="pass-points"]')!;
     expect(pass.getAttribute("href")).toBe("/account/points");
     expect(pass.getAttribute("aria-label")).toContain("1,240 points");
-    expect(pass.getAttribute("aria-label")).toContain("Expire Jun 30");
+    expect(pass.getAttribute("aria-label")).toContain("Expire Jun 30, 2027");
+    expect(pass.textContent).toContain("Jun 30, 2027");
     const bookings = $('[data-testid="overview-bookings"]')!;
     expect(bookings.getAttribute("href")).toBe("/account/bookings");
     expect(bookings.textContent).toContain("2");

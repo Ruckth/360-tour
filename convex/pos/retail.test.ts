@@ -8,7 +8,7 @@ import schema from '../schema';
 import { readMarketingReport } from '../marketing/reportRead';
 import { ReadBudget } from '../lib/readBudget';
 import { projectOrderSale } from '../shared/tenderProjection';
-import { resortTodayIso } from '../shared/time';
+import { resortDateTime, resortMidnight, resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { reportsOn } from '../testing/reports.test-support';
 
@@ -260,7 +260,9 @@ it('holds tracked stock before arming, excludes competing payment and transfers,
 
 it('won’t arm stock whose lots expire during the hold, and a paid sale after its hold expired finishes with an exception', async () => {
   vi.useFakeTimers();
-  const near = await stockFixture(2, Date.now() + 5 * 60_000);
+  // Five to midnight: today's lot ends inside the ten-minute checkout hold.
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:55'));
+  const near = await stockFixture(2, resortMidnight('2026-11-20'));
   const soon = await openRetailPayment(near, 'soon-expiring');
   await expect(near.owner.mutation(payments.armPaymentLeg.armPaymentLeg, { ...soon.attempt, load: near.load, legKey: 'card' }))
     .resolves.toMatchObject({ status: 'refused', code: 'STOCK_HOLD_LOT_EXPIRY', message: expect.stringContaining('ten-minute checkout hold') });

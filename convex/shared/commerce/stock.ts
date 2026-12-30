@@ -1,4 +1,5 @@
 import { v, type Infer } from 'convex/values';
+import { DAY_MS, resortDay } from '../time';
 
 /** A positive stock balance at or below its configured reorder point. */
 export function isLowStock(onHand: number, reorderPoint?: number): boolean {
@@ -47,6 +48,15 @@ export function formatStockQuantity(
   const unit = item.stockUnit || (word || item.packed ? (units === 1 ? 'unit' : 'units') : undefined);
   return unit ? `${formatNumber(units)} ${unit}` : formatNumber(units);
 }
+
+/**
+ * A lot is good through its printed last day. Its stored expiry is that day's Bangkok midnight, so it is expired
+ * from 00:00 the day after. Selling, receiving, counting, transfers, the expiry list and alerts all ask these.
+ */
+export const lotExpiredFrom = (expiresAt: number) => resortDay(expiresAt) + DAY_MS;
+export const lotExpired = (expiresAt: number, now: number) => now >= lotExpiredFrom(expiresAt);
+/** For an index range on the stored expiry: from this value on a lot is still good at `now`, below it expired. */
+export const lotGoodFrom = (now: number) => resortDay(now);
 
 /** The Lots expiry windows: expired lots, and lots expiring within 7 or 30 days. */
 export const STOCK_EXPIRY_WINDOWS = ['expired', 'week', 'month'] as const;
