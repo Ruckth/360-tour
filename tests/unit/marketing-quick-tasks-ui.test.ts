@@ -363,6 +363,22 @@ describe("Spend dialog chips", () => {
     expect(window.localStorage.getItem("marketing.spend.chip")).toBe("lastWeek");
   });
 
+  it.each([
+    ["1 January at 00:10", "2026-12-31T17:10:00Z", "Last month", { from: "2026-12-01", to: "2026-12-31" }],
+    ["5 January at 23:59", "2027-01-05T16:59:00Z", "Last month", { from: "2026-12-01", to: "2026-12-31" }],
+    ["6 January at 00:00", "2027-01-05T17:00:00Z", "Yesterday", { from: "2027-01-05", to: "2027-01-05" }],
+  ])("starts on last month's bill on days 1 to 5: %s", async (_, at, chip, dates) => {
+    window.localStorage.setItem("marketing.spend.chip", "yesterday");
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    await render(createElement(SpendDialog, { open: true, onOpenChange: vi.fn(), campaigns: [{ id: campaign._id, name: campaign.name }], onSave, now: Date.parse(at) }));
+    expect(pressed()).toEqual([chip]);
+    await type(document.querySelector<HTMLInputElement>('input[placeholder="12,000"]'), "900");
+    await click(document.querySelector('form [type="submit"]'));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining(dates));
+    // The days 1 to 5 choice is not the person's habit: the rest of the month starts as before.
+    expect(window.localStorage.getItem("marketing.spend.chip")).toBe("yesterday");
+  });
+
   it("keeps dates it was given, such as the Dashboard's range", async () => {
     window.localStorage.setItem("marketing.spend.chip", "yesterday");
     const { onSave, node } = dialog({ from: "2026-10-08", to: "2026-11-06" });

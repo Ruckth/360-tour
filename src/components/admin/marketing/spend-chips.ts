@@ -10,6 +10,7 @@ export const SPEND_CHIPS: readonly { id: SpendChip; label: string }[] = [
   { id: "last7", label: "Last 7 days" },
   { id: "lastWeek", label: "Last week" },
   { id: "thisMonth", label: "This month" },
+  { id: "lastMonth", label: "Last month" },
 ];
 
 /** The chip whose dates these are, or "" (hand-picked dates). */
@@ -22,6 +23,9 @@ export function chipFor(from: string, to: string, today: string): SpendChip | ""
 
 const KEY = "marketing.spend.chip";
 
+/** Days 1 to 5 are when last month's bill arrives. */
+export const billsLastMonth = (today: string) => Number(today.slice(8)) <= 5;
+
 /** The chip this device used last, or null. */
 export function rememberedSpendChip(): SpendChip | null {
   if (typeof window === "undefined") return null;
@@ -33,7 +37,9 @@ export function rememberedSpendChip(): SpendChip | null {
   }
 }
 
+/** Last month is never remembered: recording a bill early in the month is not the chip for the rest of it. */
 export function rememberSpendChip(chip: SpendChip) {
+  if (chip === "lastMonth") return;
   try {
     window.localStorage.setItem(KEY, chip);
   } catch {

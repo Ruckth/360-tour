@@ -161,6 +161,8 @@ describe("spend date chips", () => {
     expect(spendChipRange("lastWeek", "2026-11-08")).toEqual({ from: "2026-10-26", to: "2026-11-01" });
     // Across a year end.
     expect(spendChipRange("lastWeek", "2027-01-01")).toEqual({ from: "2026-12-21", to: "2026-12-27" });
+    expect(spendChipRange("lastMonth", "2027-01-01")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+    expect(spendChipRange("lastMonth", "2027-03-31")).toEqual({ from: "2027-02-01", to: "2027-02-28" });
   });
 
   it("names the chip that matches the dates, first match wins", () => {

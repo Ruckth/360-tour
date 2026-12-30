@@ -133,6 +133,7 @@ export const PRESETS = [
   { id: "last30", label: "Last 30 days" },
   { id: "last90", label: "Last 90 days" },
   { id: "month", label: "This month" },
+  { id: "lastmonth", label: "Last month" },
   { id: "prev30", label: "Previous 30 days" },
 ] as const;
 export type PresetId = (typeof PRESETS)[number]["id"];
@@ -140,7 +141,7 @@ export type RangeChoice = { preset: PresetId | "custom"; from: string; to: strin
 
 /**
  * Rolling ranges end yesterday, so every day in them is complete; This month runs to today. Last
- * week is the previous Monday to Sunday.
+ * week is the previous Monday to Sunday, Last month the whole calendar month before this one.
  */
 export function presetRange(id: PresetId, today: string): { from: string; to: string } {
   const yesterday = addDays(today, -1);
@@ -159,6 +160,10 @@ export function presetRange(id: PresetId, today: string): { from: string; to: st
       return { from: addDays(today, -90), to: yesterday };
     case "month":
       return { from: `${today.slice(0, 7)}-01`, to: today };
+    case "lastmonth": {
+      const last = addDays(`${today.slice(0, 7)}-01`, -1);
+      return { from: `${last.slice(0, 7)}-01`, to: last };
+    }
     case "prev30":
       return { from: addDays(today, -60), to: addDays(today, -31) };
   }
