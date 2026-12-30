@@ -34,6 +34,7 @@ describe("adminChat.queueCounts (D02)", () => {
       { inboxState: "done" },
     ]);
     expect(await owner.query(api.messaging.adminChat.queueCounts, {})).toMatchObject({ waiting: 12 });
+    expect(await owner.query(api.messaging.adminChat.queueCounts, { again: 1 })).toMatchObject({ waiting: 12 });
     // The queue's first page holds fewer rows than the total; the badge doesn't depend on paging.
     const page = await owner.query(api.messaging.adminChat.listSessions, { status: "needs_reply", adminStatus: "open", paginationOpts: { numItems: 10, cursor: null } });
     expect(page.sessions.length).toBeLessThan(12);

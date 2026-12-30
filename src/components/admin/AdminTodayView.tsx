@@ -2,12 +2,13 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
 import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { appointmentGuestLabel, isOpenAppointmentOn, useNow } from "@/lib/staff-bookings";
 import { useResortBusinessDate, staffTime } from "@/shared/format/dates";
 import { LATE_ARRIVAL_MS, resortMidnight } from "convex/shared/time";
 import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { serviceWithAddOnsLabel } from "@/lib/service-options";
 import Link from "@/platform/link";
@@ -50,6 +51,28 @@ function Tile({ title, icon: Icon, className, children }: { title: string; icon:
   );
 }
 
+/** Asks a failed read again without reloading: skipped for one turn, Convex lets it go and then runs it anew. */
+function useAskAgain() {
+  const [skipped, setSkipped] = useState(false);
+  useEffect(() => {
+    if (!skipped) return;
+    const id = setTimeout(() => setSkipped(false));
+    return () => clearTimeout(id);
+  }, [skipped]);
+  return [skipped, () => setSkipped(true)] as const;
+}
+
+/** Under a tile's counts when they could not be read. */
+function TryAgain({ what, onClick }: { what: string; onClick: () => void }) {
+  return (
+    <Button variant="outline" className="min-h-11 justify-self-start" aria-label={`Try again: ${what}`} onClick={(event: MouseEvent<HTMLButtonElement>) => {
+      // The button goes while it asks: focus stays on the tile.
+      event.currentTarget.closest("section")?.querySelector("a")?.focus();
+      onClick();
+    }}>Try again</Button>
+  );
+}
+
 /** "Refunds to pay: 2 · ฿4,300", only when one is due within two days (or late). */
 function RefundsDueLink({ now }: { now: number }) {
   const due = dueSoon(useRefundsToPay(true)?.rows ?? [], now);
@@ -84,13 +107,16 @@ export function AdminTodayView() {
   const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const now = useNow();
   const start = resortMidnight(today);
-  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, useForReach(canOpenHotel ? todayBookingArgs(today) : "skip"));
-  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, useForReach(canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip"));
+  const [hotelSkipped, askHotel] = useAskAgain();
+  const [spaSkipped, askSpa] = useAskAgain();
+  const [chatsAsked, setChatsAsked] = useState(0);
+  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, useForReach(canOpenHotel && !hotelSkipped ? todayBookingArgs(today) : "skip"));
+  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, useForReach(canOpenSpa && !spaSkipped ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip"));
   const hotelFailed = stayResult.status === "error";
   const spaFailed = scheduleResult.status === "error";
   const stays = stayResult.data;
   const schedule = scheduleResult.data;
-  const queue = useSafeQueueCounts(canOpenChats);
+  const queue = useSafeQueueCounts(canOpenChats, chatsAsked);
 
   const groups = stays ? todayGroups(stays.bookings, today, lateDay) : null;
   const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentOn(appointment, start, start + DAY_MS, now));
@@ -132,16 +158,19 @@ export function AdminTodayView() {
               <CountLink href={hotelTodayHref("inHouse")} label="In house" count={hotelCount("inHouse")} />
               <CountLink href={hotelTodayHref("balanceDue")} label="Balance due" count={hotelCount("balanceDue")} sum={groups?.balanceDue.length ? balanceTotals(groups.balanceDue).map(({ text }) => text).join(" + ") : undefined} />
             </div>
+            {hotelFailed ? <TryAgain what="Hotel counts" onClick={askHotel} /> : null}
           </Tile>
         ) : null}
         {canOpenChats ? (
           <Tile title="Chats" icon={MessageCircle} className={soloDesk ? "col-span-2" : undefined}>
             <CountLink href="/admin/chats" label={queue === null ? "Open chat queue" : "Needs you"} count={waitingText} />
+            {queue === null ? <TryAgain what="Chats count" onClick={() => setChatsAsked(asked => asked + 1)} /> : null}
           </Tile>
         ) : null}
         {canOpenSpa ? (
           <Tile title="Spa" icon={CalendarClock} className={soloDesk ? "col-span-2" : undefined}>
             <CountLink href={staffCalendarHref({ date: today, openOnly: true })} label="Open appointments" count={spaFailed ? "Count unavailable" : appointments?.length} />
+            {spaFailed ? <TryAgain what="Spa count" onClick={askSpa} /> : null}
           </Tile>
         ) : null}
       </div>

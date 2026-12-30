@@ -7,7 +7,7 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], overnight: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][] }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], overnight: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][], dropped: [] as string[] }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
@@ -33,7 +33,11 @@ vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>) => {
     // Convex's subscription hook refreshes synchronously when the request identity changes.
     const [previous, setPrevious] = useState(requests);
-    if (requests !== previous) setPrevious(requests);
+    if (requests !== previous) {
+      // A read that is no longer asked for is unsubscribed: asking again then runs it anew.
+      for (const [key, request] of Object.entries(previous)) if (!requests[key]) mocks.dropped.push(getFunctionName(request.query));
+      setPrevious(requests);
+    }
     return Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, readMock(getFunctionName(request.query), request.args)]));
   },
 }));
@@ -61,6 +65,7 @@ beforeEach(() => {
   mocks.sites = undefined;
   mocks.transfers = undefined;
   mocks.saved = [];
+  mocks.dropped = [];
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -113,6 +118,32 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/hotel?today=arriving")).toBe(tile === "hotel" ? "ArrivingCount unavailable" : "Arriving2");
     expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe(tile === "spa" ? "Open appointmentsCount unavailable" : "Open appointments1");
+    expect(linkCount("/admin/chats")).toBe("Needs you3");
+  });
+
+  it.each([["hotel", "Hotel counts", "bookings/admin:listForAdmin"], ["spa", "Spa count", "services/admin:listSchedule"]] as const)("asks a failed %s read again from its tile, without reloading", async (tile, what, read) => {
+    mocks.failHotel = tile === "hotel";
+    mocks.failSpa = tile === "spa";
+    await act(async () => root.render(createElement(AdminTodayView)));
+    const retry = host.querySelector<HTMLButtonElement>(`button[aria-label="Try again: ${what}"]`)!;
+    expect(retry.textContent).toBe("Try again");
+    mocks.failHotel = mocks.failSpa = false;
+    await act(async () => retry.click());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(mocks.dropped).toContain(read);
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
+    expect(host.querySelector('button[aria-label^="Try again"]')).toBeNull();
+    // Focus stays on the tile, not on the page.
+    expect(document.activeElement?.getAttribute("href")).toContain(tile === "hotel" ? "/admin/hotel" : "/admin/staff/calendar");
+  });
+
+  it("asks a failed chat count again as a new read, since the menu's badge still holds the old one", async () => {
+    mocks.queue = new Error("Count unavailable");
+    await act(async () => root.render(createElement(AdminTodayView)));
+    mocks.queue = { waiting: 3, inProgress: 0 };
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Try again: Chats count"]')!.click());
+    expect(mocks.calls).toContainEqual(["messaging/adminChat:queueCounts", { again: 1 }]);
     expect(linkCount("/admin/chats")).toBe("Needs you3");
   });
 
