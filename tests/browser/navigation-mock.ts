@@ -100,6 +100,8 @@ const latestLocation = () => ({ pathname, search: currentParams.toString() });
 /** The router every fixture page uses, also as `window.fixtureRouter`. */
 export const fixtureRouter = {
   push: (href: string, options?: NavigateOptions) => navigate(href, options, true), replace: (href: string, options?: NavigateOptions) => navigate(href, options), latestLocation,
+  /** The browser's own entries, so Back leaves a step here too. */
+  pushStep: (state: object) => history.pushState({ ...history.state, ...state }, ""),
   back: () => { if (livePaths) history.back(); }, forward: () => { if (livePaths) history.forward(); }, refresh: () => undefined, prefetch: () => undefined,
 };
 const subscribe = (listener: () => void) => {

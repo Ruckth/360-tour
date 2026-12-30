@@ -10,26 +10,29 @@ import { stayDue } from './stayDue';
 import { loadBooking } from './stays';
 
 /**
- * Records check-in (key handed over) or check-out. The caller must have checked that the actor may record
+ * Records check-in (key handed over) or check-out, or takes one back that was tapped by mistake
+ * (`not_checked_in`, always with a reason). The caller must have checked that the actor may record
  * it (today: an operations admin account). `actor.tokenIdentifier` recognises a repeated tap;
  * `actor.email` is written to the history. Observations only: availability, billing and access are unchanged.
  */
 export async function recordStayStatusChange(ctx: MutationCtx, { bookingId, expectedRevision, status, reason }: {
-	bookingId: Id<'bookings'>; expectedRevision: number; status: 'checked_in' | 'checked_out'; reason?: string;
+	bookingId: Id<'bookings'>; expectedRevision: number; status: 'checked_in' | 'checked_out' | 'not_checked_in'; reason?: string;
 }, actor: { tokenIdentifier: string; email: string }): Promise<void> {
 	const booking = await loadBooking(ctx, bookingId);
 	if (booking.status !== 'confirmed') refuse('refused', 'Only confirmed bookings can record a stay status.');
 	const revision = bookingRevision(booking);
 	const note = reason?.trim() || undefined;
 	const replay = booking.stayStatusTransition;
-	if (booking.stayStatus === status && revision === expectedRevision + 1
+	const stayStatus = status === 'not_checked_in' ? undefined : status;
+	if (booking.stayStatus === stayStatus && revision === expectedRevision + 1
 		&& replay?.revision === revision && replay.actor === actor.tokenIdentifier && replay.reason === note) return;
 	assertBookingRevision(booking, expectedRevision);
-	if (booking.stayStatus === status) refuse('refused', 'This stay status is already recorded.');
+	if (booking.stayStatus === stayStatus) refuse('refused', stayStatus ? 'This stay status is already recorded.' : 'This guest is not checked in.');
 
 	const now = Date.now();
 	const today = resortTodayIso(now);
 	if (!note) {
+		if (status === 'not_checked_in') refuse('refused', 'Enter a reason for taking the check-in back.');
 		const leaving = status === 'checked_out' ? await stayDue(ctx, booking, { now }) : null;
 		// A visit still booked is asked about, never charged: one that has started by now, and none later.
 		const why = stayStatusReason(booking, status, today, leaving ? leaving.due - leaving.booked : 0, leaving?.unmarked.some(visit => visit.start <= now));
@@ -39,12 +42,12 @@ export async function recordStayStatusChange(ctx: MutationCtx, { bookingId, expe
 	}
 	if (note && note.length > 500) refuse('refused', 'Use at most 500 characters for the reason.');
 	await ctx.db.patch(bookingId, {
-		stayStatus: status, revision: revision + 1,
+		stayStatus, revision: revision + 1,
 		stayStatusTransition: { revision: revision + 1, actor: actor.tokenIdentifier, reason: note, at: now }
 	});
 	await appendBookingHistory(ctx, bookingId, {
 		kind: 'stay_status_changed', actor: actor.email, reason: note, effectiveAt: now,
-		before: { stayStatus: booking.stayStatus ?? null }, after: { stayStatus: status }
+		before: { stayStatus: booking.stayStatus ?? null }, after: { stayStatus: stayStatus ?? null }
 	});
 	// Check-in and check-out change the guest's stay status, last stay and lifecycle.
 	await markCustomerValueStale(ctx, [booking.customerId]);

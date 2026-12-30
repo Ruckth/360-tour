@@ -2,6 +2,7 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { ConvexError } from "convex/values";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
@@ -268,6 +269,13 @@ describe("GuestPayPage and shared pay components (W1b-3)", () => {
     await click(hostedFallbacks?.querySelector("button"));
     expect(state.cancelOpenAttempt).toHaveBeenCalledWith({ token: "a".repeat(43), attemptKey: "gp-hosted-1" });
     expect(state.startTransfer).toHaveBeenCalledTimes(1);
+
+    // Another transfer of theirs is still with us: said in plain words, not "try again".
+    state.startTransfer.mockRejectedValueOnce(new ConvexError({ code: "another_waiting", message: "Server words" }));
+    state.view = okView({ choices: [{ method: "transfer", providerId: null, mode: "embedded" }] });
+    await renderPage();
+    await click(host.querySelector('[data-testid="sticky-pay-bar"] button'));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("still checking another bank transfer from you. Please wait for our answer");
 
     // Settled late-money refund on a still-draft order shows both the refund banner and fresh payment choices.
     state.view = okView({

@@ -17,7 +17,9 @@ export type Person = FunctionReturnType<typeof api.notifications.staff.choices>[
 const THERAPIST_ONLY = new Set<MessageId>(["smoved", "tomorrow"]);
 
 const isTicked = (person: Person, setting: MessageSetting) => person.refs.some((ref) => setting.people?.includes(ref));
-const offered = (id: MessageId, people: readonly Person[]) => THERAPIST_ONLY.has(id) ? people.filter((person) => person.therapist) : people;
+/** Only people who can do something about it: therapists, those with Checkout, those who approve. */
+const offered = (id: MessageId, people: readonly Person[]) => THERAPIST_ONLY.has(id) ? people.filter((person) => person.therapist)
+  : id === "transfer" ? people.filter((person) => person.checkout) : id === "approval" ? people.filter((person) => person.approve) : people;
 
 /** "2 people", for the closed row: those who can be reached now. Empty while the people load. */
 export function peopleWords(id: MessageId, setting: MessageSetting, people: readonly Person[] | undefined, apps: StaffApps) {

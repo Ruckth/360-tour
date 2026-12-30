@@ -25,7 +25,7 @@ import { withCommerceMessages } from "../support/commerce-intl";
 import { createTestConvex, FixtureProvider } from "../support/convex-client";
 import { packageDesk } from "../support/package-desk-fixture";
 import { NOON } from "../support/voucher-desk-fixture";
-import { receiptActions } from "./receipt-menu";
+import { pickReceiptAction, receiptActions } from "./receipt-menu";
 
 /* Session packages as staff use them, on Checkout's own screens over the registered Convex functions. */
 
@@ -207,7 +207,7 @@ describe("a session on a visit's bill", () => {
     expect((await desk.visitRow(appointmentId)).paymentStatus).toBe("paid");
   }, LIMIT);
 
-  it("says on the visit's receipt that Return items gives the session back, instead of offering a void", async () => {
+  it("opens Return items on a receipt a session paid for, instead of offering a void that always fails", async () => {
     const { grantId } = await desk.sellPackage(maya);
     const { orderId } = await desk.useOne(grantId, maya);
     const { orderId: plain } = await desk.visitBill(await desk.visit(maya));
@@ -215,9 +215,9 @@ describe("a session on a visit's bill", () => {
     const actions = async (id: OrderId) => {
       await show(createElement(ReceiptView, { key: id, orderId: id, onNewSale: vi.fn(), onOpenOrder: vi.fn() } as ComponentProps<typeof ReceiptView>));
       await until(() => document.querySelector('[aria-label="More receipt actions"]'));
-      return (await receiptActions()).filter((item) => item.label.startsWith("Void"));
+      return (await receiptActions()).filter((item) => /^(Void|Return items)/.test(item.label));
     };
-    expect(await actions(orderId)).toEqual([{ label: "Void… · give the session back with Return items", disabled: true }]);
+    expect(await actions(orderId)).toEqual([{ label: "Return items · give the session back", disabled: false }]);
     expect(await actions(plain)).toEqual([{ label: "Void…", disabled: false }]);
   }, LIMIT);
 
@@ -321,6 +321,52 @@ describe("changing a sold package", () => {
     await tap(buttons().find((item) => item.textContent?.startsWith("Authorize ฿5,400"))!.textContent!.trim());
     const [saved] = await desk.t.run((ctx) => ctx.db.query("orderReturns").collect());
     expect(JSON.stringify(saved)).toContain("Ton called the desk");
+  }, LIMIT);
+});
+
+describe("giving money back on a package bill", () => {
+  it("goes back the way it was paid, and a manager may split it otherwise", async () => {
+    const { orderId, lineId } = await desk.sellPackage(maya);
+    // Paid ฿3,000 cash and ฿2,400 by card.
+    await desk.t.run(async (ctx) => {
+      const [row] = await ctx.db.query("orderPayments").withIndex("by_orderId", (q) => q.eq("orderId", orderId)).collect();
+      await ctx.db.patch(row._id, { method: "cash", amount: 300000 });
+      await ctx.db.insert("orderPayments", { orderId, method: "card", amount: 240000, idempotencyKey: `${row.idempotencyKey}:2`, createdAt: row.createdAt, createdBy: row.createdBy });
+    });
+    await show(createElement(ReturnItemsSheet, { view: await desk.view(orderId), lineId, onClose: vi.fn() }));
+    await tap("Changed mind");
+    const asPaid = "Authorize ฿3,000 to Cash · ฿2,400 to Card";
+    await until(() => button(asPaid));
+    expect(part("paid-bar")!.textContent).toContain("Paid ฿5,400Cash ฿3,000 · Card ฿2,400");
+    expect(button(asPaid)!.disabled).toBe(false);
+    await tap("Change how it goes back");
+    const amount = async (row: number, value: string) => {
+      await act(async () => {
+        const input = document.querySelector<HTMLInputElement>(`[aria-label="Amount ${row} (THB)"]`)!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await settle();
+    };
+    await amount(1, "2000");
+    expect(text()).toContain("฿1,000 is still to place."); expect(button("Fix how it goes back")!.disabled).toBe(true);
+    await amount(2, "3400");
+    await tap("Authorize ฿2,000 to Cash · ฿3,400 to Card");
+    const [saved] = await desk.t.run((ctx) => ctx.db.query("orderReturns").collect());
+    expect(saved.claims.map(({ method, amount: owed }) => [method, owed])).toEqual([["cash", 200000], ["card", 340000]]);
+  }, LIMIT);
+
+  it("sends money that was received to Return items instead of a void the server refuses", async () => {
+    const { orderId } = await desk.sellPackage(maya);
+    await show(createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() } as ComponentProps<typeof ReceiptView>));
+    await until(() => document.querySelector('[aria-label="More receipt actions"]'));
+    await pickReceiptAction("Void…");
+    await settle();
+    expect(document.querySelector('[data-void-choice="received"]')).toBeNull();
+    expect(document.querySelector('[data-void-choice="unreceived"]')).not.toBeNull();
+    await tap("Yes · Return items");
+    await until(() => document.querySelector("[data-return-sheet]"));
+    expect(document.querySelector("[data-return-sheet]")!.textContent).toContain("Return items");
   }, LIMIT);
 });
 

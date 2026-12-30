@@ -114,8 +114,11 @@ describe("signed-out and sign-out", () => {
     backend.search = "from=%2Fservices";
     backend.results.set("pos/guestAccount:overview", undefined);
     await show(createElement(AccountShell, null, createElement("p", null, "private")));
+    sessionStorage.setItem("booking-draft:v1", "{}");
     await click(byText("button", A.signOut));
     expect(backend.signOut).toHaveBeenCalledTimes(1);
+    // The next guest at this browser finds no booking form filled in.
+    expect(sessionStorage.getItem("booking-draft:v1")).toBeNull();
     expect(backend.replace).toHaveBeenCalledWith("/services");
   });
 

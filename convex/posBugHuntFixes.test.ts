@@ -21,7 +21,7 @@ async function setup() {
 	const t = convexTest(schema, modules);
 	const admin = await asTestOwner(t, { emailVerified: true, email: 'audit@example.com', tokenIdentifier: 'audit' });
 	const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Audit Villa', slug: 'audit-villa' });
-	await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 100000, status: 'active' });
+	await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 100000, images: ['/pool-villa-veranda-view.webp'], status: 'active' });
 	const view = (orderId: Id<'orders'>) => admin.query(api.pos.orders.getOrder, { orderId }).then((order) => order!);
 	const booking = () => admin.mutation(api.bookings.commands.createBooking.createBooking, {
 		propertySlug: 'audit-villa', guestName: 'Guest X', guestPhone: '+66 81 234 5678', guestEmail: 'regular@example.com',

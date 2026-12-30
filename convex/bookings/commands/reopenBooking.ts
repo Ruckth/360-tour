@@ -51,12 +51,13 @@ export const reopenBooking = adminMutation({
 		const notify = resolveNotify(args.notifyGuest, booking);
 		await writeBooking(ctx, booking, {
 			status: confirmed ? 'confirmed' : 'pending',
-			paymentStatus: paid ? 'paid' : 'pending',
+			paymentStatus: paid && money.owed === 0 ? 'paid' : 'pending',
 
 			refundedAt: undefined,
 			cancelledAt: undefined,
 			cancelledBy: undefined,
 			cancelReason: undefined,
+			noShow: undefined,
 			cancellationException: undefined,
 			cancellationEmailQueuedAt: undefined,
 			confirmationCode: booking.confirmationCode ?? demoCode('CONF', booking._id as string),

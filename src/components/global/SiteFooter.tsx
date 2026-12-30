@@ -6,6 +6,7 @@ import { localizeHref } from "@/i18n/routing";
 import { usePathname } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { useResortContact } from "@/components/global/ResortContact";
 import { GoogleReviewLink, useGoogleReviewLinks } from "@/components/social/GoogleReviewLink";
 import { buildEmailHref } from "@/lib/contact-links";
 import { getLocalizedResort } from "@/lib/i18n/public-content";
@@ -42,6 +43,7 @@ export function SiteFooter() {
   const locale = useLocale();
   const pathname = usePathname();
   const resort = getLocalizedResort(usePublicMessages());
+  const contact = useResortContact();
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
 
@@ -55,7 +57,7 @@ export function SiteFooter() {
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
             {resort.tagline}. {resort.location}
           </p>
-          <p className="mt-4 text-xs text-muted-foreground">{resort.address}</p>
+          <p className="mt-4 text-xs text-muted-foreground">{contact.address}</p>
         </div>
         <div className="flex flex-col gap-2 text-sm text-muted-foreground md:text-right">
           <Link
@@ -99,9 +101,9 @@ export function SiteFooter() {
           </InlineErrorBoundary>
           <a
             className="transition hover:text-foreground"
-            href={buildEmailHref(resort.contactEmail, enquiryBody, enquirySubject)}
+            href={buildEmailHref(contact.email, enquiryBody, enquirySubject)}
           >
-            {resort.contactEmail}
+            {contact.email}
           </a>
         </div>
       </div>

@@ -1,9 +1,10 @@
-import { CalendarPlus, Mail, MapPin, Share2 } from "lucide-react";
+import { CalendarPlus, Copy, Mail, MapPin, Share2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { type PublicBooking } from "@/lib/booking/backend-types";
-import { resort } from "@/lib/data/resort-config";
-import { downloadStayCalendar, resortDirectionsHref } from "@/lib/stay-actions";
+import { useResortContact } from "@/components/global/ResortContact";
+import { useCopyAddress } from "@/components/global/use-copy-address";
+import { downloadStayCalendar } from "@/lib/stay-actions";
 import { cn } from "@/lib/utils";
 import { formatDate, formatMoney } from "@/shared/format";
 import { isoMonthShort } from "@/shared/format/dates";
@@ -151,6 +152,8 @@ function StayPassActions({ booking, reference }: { booking: PublicBooking; refer
   const navT = useTranslations("Nav");
   const locale = useLocale();
   const [notice, setNotice] = useState("");
+  const contact = useResortContact();
+  const copy = useCopyAddress(contact.address);
   const villa = booking.propertyName ?? "";
 
   // Shares the stay as text, never this page's link: it holds the booking's access token.
@@ -184,19 +187,26 @@ function StayPassActions({ booking, reference }: { booking: PublicBooking; refer
     <>
       {/* Four across only from 460 px: narrower, long ru/de/th labels would break mid-word. */}
       <div className="mt-4 grid grid-cols-2 gap-x-1 gap-y-3 min-[460px]:grid-cols-4">
-        <button type="button" onClick={() => downloadStayCalendar({ ...booking, reference }, t)} className={action}>
+        <button type="button" onClick={() => downloadStayCalendar({ ...booking, reference }, t, contact.address)} className={action}>
           <ActionTile icon={<CalendarPlus aria-hidden />} />{t("addToCalendar")}
         </button>
-        <a href={resortDirectionsHref} target="_blank" rel="noopener noreferrer" className={action}>
-          <ActionTile icon={<MapPin aria-hidden />} />{t("directions")}
-        </a>
+        {contact.mapsUrl ? (
+          <a href={contact.mapsUrl} target="_blank" rel="noopener noreferrer" className={action}>
+            <ActionTile icon={<MapPin aria-hidden />} />{t("directions")}
+          </a>
+        ) : (
+          <button type="button" onClick={copy.copy} className={action}>
+            <ActionTile icon={<Copy aria-hidden />} /><span aria-live="polite">{copy.label}</span>
+          </button>
+        )}
         <button type="button" onClick={() => void share()} className={action}>
           <ActionTile icon={<Share2 aria-hidden />} />{t("passShare")}
         </button>
-        <a href={`mailto:${resort.contactEmail}`} className={action}>
+        <a href={`mailto:${contact.email}`} className={action}>
           <ActionTile icon={<Mail aria-hidden />} />{navT("contact")}
         </a>
       </div>
+      {contact.mapsUrl ? null : <p className="mt-2 text-center text-xs text-muted-foreground">{contact.address}</p>}
       <p role="status" aria-live="polite" data-testid="stay-pass-notice" className="mt-2 text-xs text-muted-foreground">{notice}</p>
     </>
   );

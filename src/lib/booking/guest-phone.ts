@@ -1,5 +1,5 @@
 import { getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js/min";
-import { parseGuestPhoneInput } from "convex/shared/phone";
+import { parseGuestPhoneInput, plainPhoneText } from "convex/shared/phone";
 
 /** The booking phone field's draft: the guest's text exactly as typed and the country for national digits. */
 export type GuestPhoneDraft = { country: CountryCode; text: string };
@@ -23,7 +23,7 @@ export const phoneCountries = [
 export const phoneCountryLabel = (country: CountryCode) =>
   phoneCountries.find((item) => item.country === country)?.label ?? `${country} +${getCountryCallingCode(country)}`;
 
-const isExplicitPhone = (text: string) => /^\s*(\+|00)/.test(text);
+const isExplicitPhone = (text: string) => /^(\+|00)/.test(plainPhoneText(text));
 
 /** Valid E.164 for submission, else undefined (the text stays in the field for correction). */
 export const guestPhoneE164 = (draft: GuestPhoneDraft) => parseGuestPhoneInput(draft.text, draft.country).e164;
@@ -40,7 +40,7 @@ export function shownPhoneCountry(draft: GuestPhoneDraft): CountryCode {
 /** Choosing a country rewrites a recognised `+…` number as national digits so it follows the new pick. */
 export function chooseGuestPhoneCountry(draft: GuestPhoneDraft, country: CountryCode): GuestPhoneDraft {
   if (!isExplicitPhone(draft.text)) return { country, text: draft.text };
-  const parsed = parsePhoneNumberFromString(`+${draft.text.trim().replace(/^(\+|00)/, "")}`);
+  const parsed = parsePhoneNumberFromString(`+${plainPhoneText(draft.text).replace(/^(\+|00)/, "")}`);
   return { country, text: parsed?.country === country ? draft.text : parsed?.nationalNumber ?? draft.text };
 }
 

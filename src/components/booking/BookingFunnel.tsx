@@ -23,16 +23,21 @@ import { VillaSelector } from "@/components/booking/VillaSelector";
 import { BookingActionBar, BookingDatePickerSkeleton, SavedBooking } from "@/components/booking/BookingFunnelChrome";
 import {
   beginGuestRetry,
+  firstMissing,
   forgetRetry,
   GuestFacingError,
   PAY_LINK_DELAY_MS,
   paymentHref,
   restorePaymentLink,
   retryFromHistory,
+  showField,
+  TERMS_ID,
   useFocusClearOfStickyBar,
   type BookingMetric,
   type GuestRetry,
 } from "@/components/booking/booking-funnel-helpers";
+import { useAccountDetails } from "@/components/booking/useAccountDetails";
+import { useBookingSteps } from "@/components/booking/useBookingSteps";
 import { useBookingCouponState } from "@/components/booking/useBookingCouponState";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
@@ -45,8 +50,9 @@ import {
   isValidGuestInfo,
   stayRefusal,
   type BookingProperty,
-  type BookingStep,
 } from "@/lib/booking/booking";
+import { keepDraft, readDraft } from "@/lib/booking/booking-draft";
+import { dropDraft } from "@/lib/booking/drop-draft";
 import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import { addDaysIso, dateToIso, isDateInIsoList, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
@@ -59,6 +65,7 @@ import {
   couponUnavailableError,
 } from "@/lib/booking/coupon";
 import { useStayBlockedDates, useVillaBlockedMonths } from "@/lib/booking/use-blocked-dates";
+import { readStayDates, saveStayDates } from "@/lib/booking/stay-dates";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import {
   localizePropertyLike,
@@ -109,6 +116,8 @@ export function BookingFunnel(props: FunnelProps) {
   const [savedShown, setSavedShown] = useState(false);
   useEffect(() => {
     if (!savedHref) return;
+    // Written: what the guest typed has done its work in this tab.
+    dropDraft();
     const timer = setTimeout(() => setSavedShown(true), PAY_LINK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [savedHref]);
@@ -165,7 +174,7 @@ function LiveBookingFunnel({
   initialGuests = "",
   initialAdults = "",
   initialChildren = "",
-  initialProperty = "garden-suite",
+  initialProperty = "",
   initialCoupon = "",
   rows,
   bookingRules,
@@ -189,33 +198,45 @@ function LiveBookingFunnel({
   const couponT = useTranslations("Coupon");
   const villaT = useTranslations("Villa");
   const convex = useConvex();
+  const [submitting, setSubmitting] = useState(false);
+  const { step, visit, goTo, setStep, keepVisit } = useBookingSteps(submitting);
+  // A refresh, or Back from another page: what was chosen on this visit goes before the link's own stay.
+  const [{ stay: keptStay, contact: keptContact }] = useState(() => readDraft(visit));
+  // Typed next to an account: it waits for that account (useAccountDetails).
+  const keptGuest = keptContact?.account ? undefined : keptContact?.guest;
   const todayIso = todayIsoResort();
   const maxCheckIn = addDaysIso(todayIso, bookingRules.maxAdvanceDays);
-  const validArrival = isCalendarDate(initialCheckIn) && initialCheckIn >= todayIso && initialCheckIn <= maxCheckIn;
-  const startingCheckIn = validArrival ? initialCheckIn : "";
+  // A link without dates (the header's Book button) takes the ones picked earlier on this tab. This
+  // component only mounts in the browser.
+  const [picked] = useState(() => (keptStay || initialCheckIn || initialCheckOut ? null : readStayDates()));
+  const arrival = keptStay ? keptStay.checkIn : initialCheckIn || picked?.checkIn || "";
+  const validArrival = isCalendarDate(arrival) && arrival >= todayIso && arrival <= maxCheckIn;
+  const startingCheckIn = validArrival ? arrival : "";
   const parsedInitialNights = Number(initialNights);
-  const checkoutFromLink =
-    initialCheckOut ||
+  const checkoutFromLink = keptStay ? keptStay.checkOut :
+    initialCheckOut || picked?.checkOut ||
     (Number.isInteger(parsedInitialNights) && parsedInitialNights >= bookingRules.minNights && parsedInitialNights <= MAX_STAY_NIGHTS
       ? addDaysIso(startingCheckIn, parsedInitialNights)
       : "");
   const startingNights = nightsBetweenIso(startingCheckIn, checkoutFromLink);
   const startingCheckOut = startingNights >= bookingRules.minNights && startingNights <= MAX_STAY_NIGHTS ? checkoutFromLink : "";
-  const { adults: startingAdults, children: startingChildren } = initialGuestCounts({
+  const { adults: startingAdults, children: startingChildren } = keptStay ?? initialGuestCounts({
     guests: initialGuests,
     adults: initialAdults,
     children: initialChildren,
     maxGuests: (rows.find(row => row.slug === initialProperty) ?? rows[0]).maxGuests,
   });
 
-  const [step, setStep] = useState<BookingStep>("select");
   const actionsRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   useFocusClearOfStickyBar(rootRef, actionsRef);
   const [datePickerMounted, setDatePickerMounted] = useState(false);
   const handleDatePickerReady = useCallback(() => setDatePickerMounted(true), []);
   const propertyList = useMemo(() => rows.map(row => localizePropertyLike({ ...row, id: row.slug, source: "live" as const }, messages, locale)), [rows, messages, locale]);
-  const [selectedId, setSelectedId] = useState(() => rows.some(row => row.slug === initialProperty) ? initialProperty : rows[0].slug);
+  const namedVilla = rows.some(row => row.slug === initialProperty);
+  const [selectedId, setSelectedId] = useState(() => keptStay?.property ?? (namedVilla ? initialProperty : rows[0].slug));
+  // With no villa in the link or from before a refresh, and none tapped yet, a taken first villa gives way to a free one, once.
+  const [maySuggest, setMaySuggest] = useState(!namedVilla && !keptStay);
   const selectionPending = useRef(false);
   useEffect(() => {
     if (!selectionPending.current) return;
@@ -226,16 +247,26 @@ function LiveBookingFunnel({
   const [checkOut, setCheckOut] = useState(startingCheckOut);
   const [adults, setAdults] = useState(startingAdults);
   const [children, setChildren] = useState(startingChildren);
-  const [guestName, setGuestName] = useState("");
-  const [guestEmail, setGuestEmail] = useState("");
-  const [guestPhone, setGuestPhone] = useState<GuestPhoneDraft>(emptyGuestPhone);
+  const [guestName, setGuestName] = useState(keptGuest?.name ?? "");
+  const [guestEmail, setGuestEmail] = useState(keptGuest?.email ?? "");
+  const [guestPhone, setGuestPhone] = useState<GuestPhoneDraft>(keptGuest?.phone ?? emptyGuestPhone);
   const guestPhoneValue = guestPhoneE164(guestPhone);
   const [whatsappUpdates, setWhatsappUpdates] = useState(false);
-  const rememberMe = useRememberMe({ name: guestName, email: guestEmail, phone: guestPhone, setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone });
+  const contact = { name: guestName, email: guestEmail, phone: guestPhone, setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone };
+  const { reading: readingAccount, keep: contactToKeep } = useAccountDetails(contact, keptContact);
+  const rememberMe = useRememberMe(contact, readingAccount);
+  const opened = useRef(false);
+  useEffect(() => {
+    // Nothing is kept until something changes, nor once the booking is written.
+    if (opened.current && !savedHref && contactToKeep) {
+      keepVisit();
+      keepDraft(visit, { property: selectedId, checkIn, checkOut, adults, children }, contactToKeep);
+    }
+    opened.current = true;
+  }, [visit, keepVisit, savedHref, selectedId, checkIn, checkOut, adults, children, contactToKeep]);
   const [visibleMonth, setVisibleMonth] = useState(() =>
     monthOf(startingCheckOut || startingCheckIn || todayIso),
   );
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   // The guest agrees to one terms version and policy revision (hold and times, from Settings); if
   // either changes while the page is open, the box clears and the new hold and times are shown.
@@ -244,6 +275,7 @@ function LiveBookingFunnel({
   const [agreed, setAgreed] = useState<{ version: string; revision?: number } | null>(null);
   const policyMoved = agreed?.revision !== undefined && policy !== undefined && agreed.revision !== policy.policyRevision;
   const termsAgreed = Boolean(terms) && agreed?.version === terms?.version && !policyMoved;
+  const [showMissing, setShowMissing] = useState(false);
   const [policyReview, setPolicyReview] = useState(false);
   if (policyMoved && !policyReview) setPolicyReview(true);
   // A refused coupon raised the price at submit: shown beside Pay until the guest pays the new total.
@@ -329,11 +361,12 @@ function LiveBookingFunnel({
   const infoValid = isValidGuestInfo(guestName, guestEmail, guestPhoneValue ?? "");
   const invalidRange = Boolean(checkIn && checkOut && nights <= 0);
   const selectedStepIndex = bookingSteps.findIndex((item) => item.key === step);
-  const selectValid = Boolean(
-    !villaMissing && checkIn && checkOut && nights > 0 && !invalidRange && !conflicts && !stayDatesUnknown,
-  );
+  const stayChosen = Boolean(!villaMissing && checkIn && checkOut && nights > 0 && !invalidRange && !conflicts);
+  const selectValid = stayChosen && !stayDatesUnknown;
+  // After a refresh the stay's months are read again: the guest keeps their step, and Pay waits.
+  const checkingDates = step === "info" && stayChosen && stayDatesUnknown && !stayMonths(checkIn, checkOut).some((month) => failedMonths.includes(month));
   const guestsValid = adults >= 1 && children >= 0 && guests >= 1 && guests <= property.maxGuests;
-  const highestAllowedStepIndex = getHighestAllowedStepIndex({ selectValid, guestsValid });
+  const highestAllowedStepIndex = getHighestAllowedStepIndex({ selectValid: selectValid || checkingDates, guestsValid });
   const nightHelperText =
     !checkIn
       ? t("chooseDates")
@@ -360,6 +393,13 @@ function LiveBookingFunnel({
     return ids;
   }, [stayBlockedByProperty, checkIn, checkOut, propertyList]);
 
+  if (maySuggest && step === "select" && stayBlockedByProperty) {
+    setMaySuggest(false);
+    const free = propertyList.filter((item) => availablePropertyIds.has(item.slug));
+    const suggestion = free.find((item) => item.maxGuests >= guests);
+    if (!availablePropertyIds.has(selectedId) && suggestion) setSelectedId(suggestion.slug);
+  }
+
   function isStayDateDisabled(date: Date) {
     const iso = dateToIso(date);
     return iso < todayIso || unknownMonths.has(monthOf(iso)) || isDateInIsoList(date, blockedDateSet);
@@ -372,6 +412,7 @@ function LiveBookingFunnel({
       return;
     }
     // The price warning ends only with a real change to the stay.
+    setMaySuggest(false);
     if (item.slug !== selectedId) setPriceRaise(null);
     if (item.slug !== selectedId) selectionPending.current = true;
     setSelectedId(item.slug);
@@ -387,6 +428,7 @@ function LiveBookingFunnel({
     setError("");
     setCheckIn(nextRange.checkIn);
     setCheckOut(nextRange.checkOut);
+    saveStayDates(nextRange);
     setDateWarning("");
   }
 
@@ -406,12 +448,12 @@ function LiveBookingFunnel({
   function next() {
     if (!currentStepValid()) return;
     setError("");
-    setStep(bookingSteps[Math.min(bookingSteps.length - 1, selectedStepIndex + 1)].key);
+    goTo(bookingSteps[Math.min(bookingSteps.length - 1, selectedStepIndex + 1)].key);
   }
 
   function previous() {
     setError("");
-    setStep(bookingSteps[Math.max(0, selectedStepIndex - 1)].key);
+    goTo(bookingSteps[Math.max(0, selectedStepIndex - 1)].key);
   }
 
   // Keep the credential across uncertain writes. The recovery button also works when the hold itself makes the dates unavailable.
@@ -425,6 +467,14 @@ function LiveBookingFunnel({
       onRecoveryState("failed");
     }
     return true;
+  }
+
+  /** Pay with something missing goes to the first of it and marks it. */
+  function pay() {
+    const missing = firstMissing({ name: guestName, email: guestEmail, phone: guestPhoneValue, agreed: termsAgreed });
+    if (!missing) return void submitBooking();
+    setShowMissing(true);
+    showField(missing);
   }
 
   async function submitBooking() {
@@ -534,7 +584,7 @@ function LiveBookingFunnel({
           <BookingStepNav
             currentStep={step}
             highestAllowedStepIndex={highestAllowedStepIndex}
-            onSelectStep={setStep}
+            onSelectStep={goTo}
             disabled={submitting}
           />
 
@@ -600,6 +650,7 @@ function LiveBookingFunnel({
                 onGuestNameChange={setGuestName}
                 onGuestEmailChange={setGuestEmail}
                 onGuestPhoneChange={setGuestPhone}
+                showErrors={showMissing}
               >
                 <WhatsappUpdatesChoice label={(resort) => t("whatsappUpdates", { resort })} checked={whatsappUpdates} onChange={setWhatsappUpdates} />
                 <RememberMeChoice memory={rememberMe} />
@@ -610,7 +661,7 @@ function LiveBookingFunnel({
                 nights={nights}
                 checkIn={checkIn}
                 checkOut={checkOut}
-                onChangeStay={() => setStep("select")}
+                onChangeStay={() => goTo("select")}
                 price={
                   range ? <StayRangeSummary offer={{ ...range, couponCode: activeCouponCode, cancellationPolicy: terms?.cancellationPolicy }} /> : <PriceLines
                     currency={property.currency}
@@ -646,14 +697,15 @@ function LiveBookingFunnel({
                           }
                         : undefined
                     }
-                    onChangeStay={() => setStep("select")}
+                    onChangeStay={() => goTo("select")}
                   />
                 }
               />
               {terms && agreed && !termsAgreed ? <p role="status">{t("termsChanged")}</p> : null}
               {terms ? (
                 <BookingTermsAgreement
-                  id="booking-terms-agree"
+                  id={TERMS_ID}
+                  missing={showMissing && !termsAgreed}
                   cancellationPolicy={terms.cancellationPolicy}
                   changedPolicy={policyReview ? policy : undefined}
                   checked={termsAgreed}
@@ -683,12 +735,11 @@ function LiveBookingFunnel({
             formatMoney={couponCopy.format.money}
             step={step}
             submitting={submitting}
-            couponChecking={couponChecking}
+            checking={couponChecking || checkingDates || !terms}
             canContinue={currentStepValid()}
-            canSubmit={Boolean(currentStepValid() && terms && termsAgreed)}
             onPrevious={previous}
             onNext={next}
-            onSubmit={submitBooking}
+            onSubmit={pay}
           />
         </Card>
 

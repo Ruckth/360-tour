@@ -1,6 +1,6 @@
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
-import { customerPhoneError, phoneLast4 } from '../../shared/phone';
+import { customerPhoneError, phoneLast4, plainPhoneText } from '../../shared/phone';
 import { assertValidEmail } from '../../shared/validation';
 
 // What a profile edit accepts. A leaf: the write functions are exported through the model, so nothing
@@ -21,9 +21,10 @@ export function text(value: string | undefined, label: string, max: number) {
 export function cleanCustomer(input: { name: string; phone?: string; email?: string; notes?: string }, previousPhone?: string) {
 	const name = text(input.name, 'Name', NAME_MAX);
 	if (!name) throw new ConvexError('Enter the customer name');
-	const phone = text(input.phone, 'Phone', PHONE_MAX);
+	// A pasted number is kept without the marks nobody can see, so search and messages read it as typed.
+	const phone = text(plainPhoneText(input.phone ?? ''), 'Phone', PHONE_MAX);
 	// Unrelated edits must still work for profiles saved before phone validation existed.
-	const phoneError = phone !== previousPhone?.trim() ? customerPhoneError(phone) : undefined;
+	const phoneError = phone !== plainPhoneText(previousPhone ?? '') ? customerPhoneError(phone) : undefined;
 	if (phoneError) throw new ConvexError(phoneError);
 	const email = text(input.email, 'Email', EMAIL_MAX);
 	if (email) assertValidEmail(email);

@@ -18,6 +18,7 @@ vi.mock("convex/react", () => ({
     return state.results[name];
   },
   useConvexAuth: () => state.auth,
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
 }));
 vi.mock("@clerk/tanstack-react-start", () => ({

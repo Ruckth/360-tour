@@ -18,7 +18,9 @@
     "book": "예약",
     "language": "언어",
     "services": "서비스",
-    "account": "내 계정"
+    "account": "내 계정",
+    "copyAddress": "주소 복사",
+    "addressCopied": "주소가 복사되었습니다"
   },
   "Home": {
     "welcome": "환영합니다",
@@ -28,15 +30,15 @@
     "villasIntro": "세 가지 특별한 경험, 각 빌라는 몰입형 360° 가상 투어를 제공합니다.",
     "experience": "경험",
     "amenitiesTitle": "리조트 편의시설",
-    "amenitiesIntro": "잊지 못할 숙박을 위해 필요한 모든 것이 모든 빌라에 포함되어 있습니다.",
+    "amenityFrom": "{price}부터",
+    "amenityPickup": "{nights}박 이상 시 도착 픽업 무료",
     "location": "위치",
     "locationCopy": "{resortName} 은 태국만을 내려다보는 언덕에 자리하며, 깨끗한 해변, 세계적인 다이빙 포인트, 활기찬 현지 시장까지 몇 분 거리입니다. 리조트 안으로 들어오면 바깥세상은 자연스럽게 멀어집니다.",
     "beginStay": "숙박 시작하기",
     "readyTitle": "{resortName} 을 경험할 준비가 되셨나요?",
     "contactUs": "문의하기",
     "viewVillas": "빌라 보기",
-    "openInMaps": "Google 지도에서 열기",
-    "showInteractiveMap": "대화형 지도 보기"
+    "openInMaps": "Google 지도에서 열기"
   },
   "Experiences": {
     "eyebrow": "경험",
@@ -138,7 +140,8 @@
     "loadErrorDetail": "지금은 이 빌라를 불러올 수 없습니다. 다시 시도해 주세요.",
     "tryAgain": "다시 시도",
     "pageUnavailableTitle": "페이지를 일시적으로 사용할 수 없습니다",
-    "pageUnavailableDetail": "다시 시도해 주세요."
+    "pageUnavailableDetail": "다시 시도해 주세요.",
+    "pageTitle": "{name} — 코사무이 빌라"
   },
   "Booking": {
     "confirmAndPay": "확인 및 결제",
@@ -148,6 +151,7 @@
     "cancellationPolicy": "취소 정책",
     "loadingTerms": "예약 약관을 불러오는 중…",
     "agreeTerms": "<link>예약 약관</link>과 위의 취소 정책을 읽었으며 이에 동의합니다.",
+    "agreeFirst": "결제로 넘어가려면 이 칸에 체크해 주세요.",
     "termsChanged": "예약 약관 또는 취소 정책이 방금 변경되었습니다. 내용을 확인하고 다시 동의해 주세요.",
     "holdAfterConfirm": "확인 후 {minutes}분 동안 날짜가 확보됩니다. 결제를 시작하면 결제 세션이 만료될 때까지 연장됩니다.",
     "holdUntil": "날짜는 {time}까지 확보됩니다.",
@@ -191,6 +195,7 @@
     "fullNameError": "2자 이상 입력하세요.",
     "emailExample": "maya@example.com",
     "emailError": "유효한 이메일 주소를 입력하세요.",
+    "emailSlip": "{domain}이(가) 맞나요?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "선택한 국가의 올바른 전화 또는 WhatsApp 번호를 입력하거나 +와 국가 번호를 포함하세요.",
     "livePaymentNote": "다음 단계에서 날짜를 임시로 확보하고 결제 전에 결제 금액을 보여 드립니다.",
@@ -460,7 +465,6 @@
     "tagline": "바다와 고요함이 만나는 곳",
     "description": "Koh Samui 언덕 위의 부티크 럭셔리 빌라 컬렉션으로, 태국만 파노라마 전망, 프라이빗 풀, 기억에 남는 여유로운 서비스를 제공합니다.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Koh Samui, Thailand 항공 전망",
     "amenities": {
       "infinityPool": "인피니티 풀",
       "spaWellness": "스파 & 웰니스",
@@ -682,6 +686,12 @@
       "none": "예약 당시 정해진 취소 조건이 없었습니다. 결제 전에 저희 팀에 문의해 주세요.",
       "unavailable": "이 예약과 함께 저장된 취소 조건은 여기에 표시할 수 없습니다. 저희 팀에 문의해 주세요.",
       "noPolicySet": "이 예약에는 취소 정책이 정해지지 않았습니다."
+    },
+    "payBy": "{methods} 결제 가능",
+    "payWith": {
+      "card": "카드",
+      "promptpay": "태국 QR (PromptPay)",
+      "transfer": "계좌 이체"
     }
   },
   "ServiceCatalog": {
@@ -1231,6 +1241,7 @@
     "tryAgain": "다시 시도",
     "error": "처리하지 못했습니다. 다시 시도하거나 카드로 결제해 주세요.",
     "sentError": "송금 완료를 기록하지 못했습니다. 다시 시도해 주세요. 이미 송금하셨다면 다시 결제하지 마시고 아래의 ‘문의’를 눌러 참조 번호를 알려 주세요.",
+    "anotherWaiting": "고객님의 다른 계좌 이체를 아직 확인하고 있습니다. 추가로 송금하기 전에 저희 답변을 기다려 주세요. 이번 건도 이미 송금하셨다면 문의해 주세요.",
     "loadError": "계좌 이체 정보를 불러오지 못했습니다. 페이지를 새로고침해 다시 시도해 주세요.",
     "reload": "페이지 새로고침",
     "copy": "복사",
@@ -1248,6 +1259,8 @@
     "sendBy": "{time}까지 송금하고 ‘송금 완료’를 눌러 주세요.",
     "sent": "송금 완료",
     "checking": "저희가 이체를 확인할 때까지 기다려 주세요. {time}까지 확인을 마칩니다.",
+    "checkingStay": "감사합니다. 저희 계좌에서 이체 내역을 확인하고 있습니다. 답변드릴 때까지 날짜는 그대로 유지되니 더 하실 일은 없습니다.",
+    "partPaid": "{received}을(를) 받았습니다. 아직 결제할 금액은 {left}입니다.",
     "confirmed": "이체를 받았습니다. 영수증 번호는 {receipt}입니다.",
     "closed": {
       "not_found": "이체를 찾지 못했습니다. 송금하셨다면 아래의 ‘문의’를 눌러 참조 번호를 알려 주세요. 확인해 드리겠습니다.",
@@ -1610,7 +1623,13 @@
     "paperAsk": "올바른 문서가 필요하시면 프런트 데스크에 문의해 주세요.",
     "paperShow": "자세히 보기",
     "paperHidden": "내용은 누르기 전까지 표시되지 않습니다.",
-    "paperKeep": "이 링크는 1년 동안 사용할 수 있습니다. 더 오래 보관하려면 PDF로 저장하세요."
+    "paperKeep": "이 링크는 1년 동안 사용할 수 있습니다. 더 오래 보관하려면 PDF로 저장하세요.",
+    "helpTitle": "도움이 필요하신가요?",
+    "chat": "채팅 문의",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "이메일",
+    "call": "{phone} 전화하기"
   },
   "Invite": {
     "title": "친구 초대",

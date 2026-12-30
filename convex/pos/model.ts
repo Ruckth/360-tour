@@ -1,12 +1,13 @@
 // POS model interface. Implementations stay private; endpoints are never re-exported.
 export { orderLineLinks, sourceLineLinks, activeSourceLink } from './private/lineLinks';
-export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, isOpenOrder, openLineCharging, openOrderCharging } from './private/orderLinks';
+export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, dropSourceRow, isOpenOrder, openLineCharging, openOrderCharging } from './private/orderLinks';
 export { assertDeskStayReleased } from './private/deskStays';
 export { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
-export { draftExemptVariants, readOrderProjection, receiptPaidBy, type DraftVat, type PackageVat } from './private/orderLifecycle';
+export { draftExemptVariants, readOrderProjection, receiptPaidBy, receiptWaysBack, type DraftVat, type PackageVat } from './private/orderLifecycle';
 // W1b-1: one payment claim per bill (a leaf). Admission and finishPaidOrder stay POS-private: exporting
 // them here would make import cycles through bookings and services; POS endpoints import them directly.
-export { assertExistingMoneyFlow } from './private/returnGuards';
+export { assertExistingMoneyFlow, usesReturnItems } from './private/returnGuards';
+export { visitSession } from './private/sessionDesk';
 export {
   ensurePaymentTill, findDevicePaymentTill, findPaymentTill, openPaymentAttempts,
   paymentTillLabel, paymentTills, retirePaymentTill, validPaymentDeviceKey,

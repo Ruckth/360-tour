@@ -5,6 +5,7 @@ import { assertCapacity, assertStayDates } from '../../bookings/model';
 import { capacityFor } from '../../shared/guestCapacity';
 import { calculateStayRange } from '../../shared/stayRange';
 import { calculateDirectQuote, maxSavings } from '../../shared/pricing';
+import { realPictures } from '../../shared/pictures';
 import { humanToolResult } from './presentation';
 import { ToolArgs } from './types';
 
@@ -99,7 +100,7 @@ export async function getPropertyDetails(fnArgs: ToolArgs, properties: Doc<'prop
 
   return humanToolResult({
     name: property.name,
-    imageUrl: property.images[0],
+    imageUrl: realPictures(property.images)[0],
     slug: property.slug,
     tagline: property.tagline,
     description: property.description,
@@ -119,7 +120,7 @@ export async function listProperties(properties: Doc<'properties'>[]): Promise<s
     const oneNightQuote = calculateDirectQuote(p, 1);
     return {
       name: p.name,
-      imageUrl: p.images[0],
+      imageUrl: realPictures(p.images)[0],
       currency: p.currency,
       slug: p.slug,
       tagline: p.tagline,
@@ -149,7 +150,7 @@ export async function findAvailableVillas(ctx: ActionCtx, fnArgs: ToolArgs, prop
     return {
       name: p.name,
       slug: p.slug,
-      imageUrl: p.images[0],
+      imageUrl: realPictures(p.images)[0],
       tagline: p.tagline,
       maxGuests: p.maxGuests,
       bedrooms: p.bedrooms,

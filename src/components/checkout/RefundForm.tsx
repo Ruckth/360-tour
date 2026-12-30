@@ -64,7 +64,9 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const [typed, setTyped] = useState<string | null>(null);
   const amount = typed ?? "";
   const setAmount = setTyped;
-  const [method, setMethod] = useState<RefundMethod>(() => defaultRefundMethod(view));
+  // Follows the amount until staff pick one.
+  const [picked, setMethod] = useState<RefundMethod | null>(null);
+  const method = picked ?? defaultRefundMethod(view, refundAmountSatang(amount) ?? 0);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -82,8 +84,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const alertRef = useRef<HTMLParagraphElement>(null);
   useCatchFocus(alertRef, error);
 
-  const [initialMethod] = useState(method);
-  const dirty = typed !== null || method !== initialMethod || Boolean(reason.trim());
+  const dirty = typed !== null || picked !== null || Boolean(reason.trim());
   // Cleared on unmount too (e.g. the order is voided on another till while the form is open).
   useEffect(() => { onDraftChange(dirty); return () => onDraftChange(false); }, [dirty, onDraftChange]);
   useEffect(() => { onBusyChange(saving); return () => onBusyChange(false); }, [saving, onBusyChange]);
@@ -111,6 +112,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
     attempt.current ??= { amountSatang: satang, method, reason: reason.trim(), ask };
     const submitted = attempt.current;
     setTyped(amount);
+    setMethod(submitted.method);
     setSaving(true);
     setError("");
     const clean = submitted.reason;

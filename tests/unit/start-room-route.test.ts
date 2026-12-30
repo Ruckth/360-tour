@@ -233,7 +233,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     expect(getTourModulePreloads).toHaveBeenCalledExactlyOnceWith(enabled ? "pannellum" : "three");
   });
 
-  it("reads getStartVilla once, falls back to resort description without og:image, and hides x-villa-cache in production", async () => {
+  it("reads getStartVilla once, falls back to resort description and the plain link card, and hides x-villa-cache in production", async () => {
     const getStartVilla = vi.fn().mockResolvedValue({
       page: { villa: { ...sampleVilla, description: "", images: [] } },
       cache: "hit",
@@ -264,7 +264,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     expect(result.data.meta.description).toBe(getLocalizedResort("en").description);
     // Staff-typed reviews are retired (W9): the loader carries none to the page.
     expect(result.data).not.toHaveProperty("reviews");
-    expect(result.data.meta.ogImage).toBeUndefined();
+    expect(result.data.meta.ogImage).toBe("https://tour.helpgueststay.com/link-card.png");
     expect(result.data.meta.canonicalUrl).toBe("https://tour.helpgueststay.com/rooms/pool-villa");
     expect(result.data.cacheHeader).toBeUndefined();
     expect(buildRoomHeaders(result.data)).toEqual({});
@@ -547,7 +547,7 @@ describe("start room route static boundary and wiring", () => {
             params: { locale?: string; id: string };
             context: { roomLocale: string };
           }) => Promise<unknown>;
-          head: (args: { loaderData: unknown; match?: { status: string } }) => { meta: unknown[]; links?: unknown[] };
+          head: (args: { loaderData: unknown; match?: { status: string }; matches: never[] }) => { meta: unknown[]; links?: unknown[] };
           headers: (args: { loaderData: unknown }) => Record<string, string>;
         };
       };
@@ -605,7 +605,7 @@ describe("start room route static boundary and wiring", () => {
         context: ctx,
       });
       expect(getStartVilla).toHaveBeenCalledTimes(1);
-      expect(route.options.head({ loaderData }).links).toEqual([
+      expect(route.options.head({ loaderData, matches: [] }).links).toEqual([
         { rel: "canonical", href: "https://tour.helpgueststay.com/th/rooms/pool-villa" },
       ]);
       expect(route.options.headers({ loaderData })).toEqual({ "x-villa-cache": "hit" });
@@ -626,7 +626,7 @@ describe("start room route static boundary and wiring", () => {
       });
       expect(setResponseStatus).toHaveBeenCalledWith(404, "Not Found");
       // The villa boundary keeps the root's localized title and adds noindex.
-      expect(route.options.head({ loaderData: undefined, match: { status: "notFound" } })).toEqual({
+      expect(route.options.head({ loaderData: undefined, match: { status: "notFound" }, matches: [] })).toEqual({
         meta: [{ name: "robots", content: "noindex" }],
       });
 

@@ -47,6 +47,12 @@
       "tr": "Músculo del tronco",
       "rl": "Músculo de la pierna derecha",
       "ll": "Músculo de la pierna izquierda"
-    }
+    },
+    "helpTitle": "¿Necesitas ayuda?",
+    "chat": "Chatear con nosotros",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Correo",
+    "call": "Llamar a {phone}"
   }
 }

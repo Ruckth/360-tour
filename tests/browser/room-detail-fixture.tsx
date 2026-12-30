@@ -23,8 +23,6 @@ document.documentElement.classList.toggle("dark", params.get("theme") === "dark"
 if (layoutMode) resort.name = LONG.brand;
 
 const photo = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="3"%3E%3Crect width="4" height="3" fill="teal"/%3E%3C/svg%3E';
-// Offline: the gallery's last fallback is the resort photo, which would load from the internet.
-resort.heroImage = photo;
 const villa: PublicVilla = {
   id: "fixture-villa", slug: "fixture-villa", name: layoutMode ? LONG.property : "Tideglass Pool Residence",
   tagline: "Private pool above the bay", description: "Two bedrooms around a private pool.", pricePerNight: 850000,

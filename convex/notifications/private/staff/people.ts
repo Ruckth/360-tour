@@ -1,6 +1,7 @@
 /** Who staff messages go to, read again every time: somebody who left gets nothing. */
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { QueryCtx } from '../../../_generated/server';
+import { actorOfGrant } from '../../../auth/model';
 import { newestLink, samePerson } from './links';
 
 type Read = Pick<QueryCtx, 'db'>;
@@ -69,6 +70,33 @@ export async function chosen(ctx: Read, people: readonly string[] | undefined, {
 		found.set(one.ref, one);
 	}
 	return [...found.values()];
+}
+
+/** What this person may do as staff now; null for someone without a staff sign-in. */
+async function actorOf(ctx: QueryCtx, ref: string) {
+	const [type, id] = ref.split(':');
+	const grantId = type === 'staffGrant' ? ctx.db.normalizeId('staffGrants', id ?? '') : null;
+	return grantId ? (await actorOfGrant(ctx, grantId))?.actor ?? null : null;
+}
+
+/** Which desk messages can be for them. */
+export async function deskRights(ctx: QueryCtx, ref: string) {
+	const can = (await actorOf(ctx, ref))?.capabilities;
+	return { checkout: can?.checkout === true, approve: can?.approve === true };
+}
+
+/** Whether they can open and answer this transfer. */
+export async function mayAnswer(ctx: QueryCtx, ref: string, check: Pick<Doc<'guestTransferChecks'>, 'branchId'>) {
+	const actor = await actorOf(ctx, ref);
+	return !!actor?.capabilities.checkout && (actor.companyScope || actor.branchIds.includes(check.branchId));
+}
+
+/** Whether they can decide this request: somebody else's, in their branch. The approvals page asks again. */
+export async function mayApprove(ctx: QueryCtx, ref: string, request: Doc<'staffApprovalRequests'>) {
+	const actor = await actorOf(ctx, ref);
+	if (!actor?.capabilities.approve || actor.email === request.requesterEmail || actor.tokenIdentifier === request.requesterTokenIdentifier) return false;
+	const branchId = request.kind === 'adjustment' ? undefined : request.stockBranchId;
+	return actor.companyScope || !branchId || actor.branchIds.includes(branchId);
 }
 
 export const isChosen = (one: Recipient, people: readonly string[] | undefined) => one.refs.some((ref) => people?.includes(ref));

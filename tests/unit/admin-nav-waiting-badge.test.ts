@@ -4,9 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 
-const mocks = vi.hoisted(() => ({ result: undefined as unknown, args: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ result: undefined as unknown, transfers: undefined as unknown, args: [] as unknown[] }));
 vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) => {
+    if (requests.data && getFunctionName(requests.data.query) === "bookings/transferChecks:waiting") return { data: mocks.transfers };
     mocks.args.push(Object.keys(requests));
     if (!requests.data) return {};
     expect(getFunctionName(requests.data.query)).toBe("messaging/adminChat:queueCounts");
@@ -17,7 +18,8 @@ const route = vi.hoisted(() => ({ pathname: "/admin/hotel" }));
 vi.mock("@/platform/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("@/platform/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => createElement("a", { href, ...props }, children) }));
 vi.mock("@/components/ui/sidebar", () => ({ useSidebar: () => ({ setOpenMobile: () => {} }) }));
-import { AdminTabBar } from "@/components/admin/AdminNav";
+import { AdminTabBar, RailTiles } from "@/components/admin/AdminNav";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { waitingBadge } from "@/components/admin/waiting-chats";
 import { PHUKET, staffAccessFor } from "./admin-shell-convex";
@@ -87,5 +89,18 @@ describe("Needs you badge in navigation (D02)", () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTabBar))));
     expect(chatsLink()).toBeNull();
     expect(mocks.args.flat()).toEqual([]);
+  });
+
+  it("counts the sent transfers nobody answered on Guest transfers, and drops the count when it fails", async () => {
+    const link = () => host.querySelector<HTMLAnchorElement>('a[href="/admin/transfers"]')!;
+    const render = () => act(async () => root.render(createElement(TooltipProvider, null, createElement(RailTiles, { first: { icon: () => null, label: "Menu", onClick: () => {} } as never, onSearch: () => {}, approvals: false }))));
+    mocks.transfers = { count: 2, more: false, rows: [] };
+    await render();
+    expect(link().querySelector('[data-testid="nav-waiting-badge"]')?.textContent).toBe("2");
+    expect(link().textContent).toContain(", 2 transfers to check");
+    mocks.transfers = new Error("down");
+    await render();
+    expect(link().querySelector('[data-testid="nav-waiting-badge"]')).toBeNull();
+    mocks.transfers = undefined;
   });
 });

@@ -605,6 +605,13 @@ describe('Round 6 guards', () => {
 });
 
 describe('Free-text phones', () => {
+	it('a pasted number is saved without the marks nobody can see, and finds the guest', async () => {
+		const { t, create, book, link } = await setup();
+		const ann = await create('Ann', { phone: '\u202a+66\u00a081\u2011234\u20115678\u202c' });
+		expect(await t.run(ctx => ctx.db.get(ann))).toMatchObject({ phone: '+66 81-234-5678', phoneDigits: '66812345678', phoneLast4: '5678' });
+		expect(await link(await book({ guestPhone: '0812345678' }))).toMatchObject({ customerId: ann, source: 'auto' });
+	});
+
 	it('never confirm identity in either direction: such a match goes to review', async () => {
 		const { t, create, book, link } = await setup();
 		await create('Ann', { phone: '0812345678' });

@@ -556,6 +556,16 @@ export function useRouter() {
     return {
       push: (href: Href, options?: NavigationOptions) => navigate(href, false, options),
       replace: (href: Href, options?: NavigationOptions) => navigate(href, true, options),
+      /**
+       * One more entry on this same page, for a step of a form: Back leaves it (or `goBack()`). `state` is kept in
+       * `history.state` of the entry with what the one below holds. Nothing loads and the page doesn't scroll.
+       */
+      pushStep: (state: Record<string, unknown>) => void router.navigate({
+        href: window.location.pathname + window.location.search + window.location.hash,
+        state: (below: object) => ({ ...below, ...state }),
+        resetScroll: false,
+        hashScrollIntoView: false,
+      }),
       /** Where the router is, or is heading during a pending navigation. `search` has no leading "?". */
       latestLocation,
       prefetch(href: Href) {

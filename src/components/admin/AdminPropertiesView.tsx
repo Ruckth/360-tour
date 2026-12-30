@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
+import { realPictures } from "convex/shared/pictures";
 import { slugify } from "convex/shared/slug";
 import { ChevronRight, Plus } from "lucide-react";
 import Link from "@/platform/link";
@@ -97,7 +98,7 @@ export function AdminPropertiesView() {
                   className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   {/* Only the picture fades for archived villas: faded text would fail contrast. */}
-                  <Thumb src={property.images[0]} className={cn("size-10", property.status === "archived" && "opacity-50 grayscale")} />
+                  <Thumb src={realPictures(property.images)[0]} className={cn("size-10", property.status === "archived" && "opacity-50 grayscale")} />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-foreground">
                       <span className="min-w-0 break-words [overflow-wrap:anywhere]">{property.name}</span>

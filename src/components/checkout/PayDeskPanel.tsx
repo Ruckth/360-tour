@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -469,6 +469,19 @@ function CheckoutStockHold({ until }: { until: number }) {
   </p>;
 }
 
+/** Says "Saving" with a spinner from the tap until the answer is there, so the grey sheet has a reason. */
+function ConfirmButton({ busy, disabled, onConfirm, children, ref }: { busy: boolean; disabled?: boolean; onConfirm: () => void; children: ReactNode; ref?: Ref<HTMLButtonElement> }) {
+  const [tapped, setTapped] = useState(false);
+  // The answer came, also a refused one: the next wait may be another button's.
+  if (tapped && !busy) setTapped(false);
+  return (
+    <Button ref={ref} className="h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy || disabled} data-testid="pay-confirm"
+      onClick={() => { setTapped(true); onConfirm(); }}>
+      {tapped && busy ? <><Spinner aria-hidden className="text-current" /><span role="status">{t("pay.savingPayment")}</span></> : children}
+    </Button>
+  );
+}
+
 function Instruction({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: PaymentLeg; busy: boolean; onRecord: (outcome: LegOutcome, extra?: { received?: number }) => void }) {
   const cash = leg.method === "cash";
   const confirm = useRef<HTMLButtonElement>(null);
@@ -479,9 +492,9 @@ function Instruction({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: P
     <section data-testid="pay-instruction" className="grid gap-3">
       <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
       <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
-        <Button ref={confirm} className="h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy} data-testid="pay-confirm" onClick={() => onRecord("taken")}>
+        <ConfirmButton ref={confirm} busy={busy} onConfirm={() => onRecord("taken")}>
           {leg.direction === "giveBack" ? t("pay.givenBack") : t("pay.confirmAmount", { amount: money(leg.amount) })}
-        </Button>
+        </ConfirmButton>
         <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{leg.direction === "giveBack" ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
       </div>
     </section>
@@ -534,10 +547,9 @@ function CashParts({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: Pay
         </>
       )}
       <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
-        <Button className="h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums" disabled={busy || (!giveBack && value < leg.amount)} data-testid="pay-confirm"
-          onClick={() => onRecord("taken", giveBack ? {} : { received: value })}>
+        <ConfirmButton busy={busy} disabled={!giveBack && value < leg.amount} onConfirm={() => onRecord("taken", giveBack ? {} : { received: value })}>
           {giveBack ? t("pay.givenBack") : value < leg.amount ? t("pay.short", { amount: money(leg.amount - value) }) : t("buttons.confirmCashReceived", { amount: money(leg.amount) })}
-        </Button>
+        </ConfirmButton>
         <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{giveBack ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
       </div>
     </section>

@@ -191,6 +191,8 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     // No message job behind it: an email of a message staff already told the guest about is not listed.
     await more('guestEmailDeliveries', { state: 'failed', sourceId: ids.bookings, jobId: undefined });
     await more('notificationJobs', { key: 'arrive:stay:canary', message: 'arrive', audience: 'guest', subjectType: 'stay', subjectId: ids.bookings, version: '2026-12-28', state: 'failed', due: at('27T09:00'), last: at('28T14:00'), nextAt: at('28T14:00'), contactAt: at('27T10:00'), contacted: undefined });
+    // In every shape a transfer the guest says is sent, so the list of the waiting ones has something to say.
+    await more('guestTransferChecks', { state: 'submitted', attemptKey: 'waiting', bookingId: ids.bookings });
     const details = { guestName: CANARY.name, guestPhone: CANARY.phone, adminNotes: CANARY.words, total: CANARY.money };
     const profile = { name: CANARY.name, phone: CANARY.phone, notes: CANARY.words };
     for (const [entityType, entityId, was] of [['booking', ids.bookings, details], ['customer', ids.customers, profile], ['bookingCustomer', ids.bookings, profile], ['customerOccasions', ids.customers, profile]] as const) {

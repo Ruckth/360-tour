@@ -21,7 +21,7 @@ import { peopleWords, StaffEditor, StaffFailed, staffPlan } from "./StaffMessage
 import { anchorWords, APP_NAMES, crowdedWords, hasSameTimes, isTimed, LANGUAGES, MESSAGE_GROUPS, planOf, resultWords, sameTime, staffApps, usedApps, whenWords, type Ready } from "./words";
 
 /** Every message but the staff ones can be read and tried. */
-type Testable = Exclude<MessageId, "newb" | "help" | "smoved" | "tomorrow">;
+type Testable = Exclude<MessageId, "newb" | "help" | "transfer" | "approval" | "smoved" | "tomorrow">;
 
 export type Change = (config: NotificationConfig) => NotificationConfig;
 type Props = {

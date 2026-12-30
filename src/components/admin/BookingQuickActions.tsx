@@ -4,7 +4,6 @@ type AdminBooking = import("convex/server").FunctionReturnType<typeof import("co
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -19,8 +18,8 @@ import { HeldForGuest } from "./HeldForGuest";
 import { BookedOnBill } from "./BookedOnBill";
 import {
   canBookStaySpa,
+  canCancelStay,
   canEditBooking,
-  cancelConfirmOptions,
   displayDate,
   hotelStatus,
   payLink,
@@ -64,7 +63,6 @@ export function BookingQuickActions({
   const { booking, rect } = target;
   const detail = useQuery(api.bookings.admin.getForAdmin, useForReach({ bookingId: booking._id }));
   const updateBooking = useMutation(api.bookings.commands.updateBooking.updateBooking);
-  const confirm = useConfirm();
   const editable = canEditBooking(booking);
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
@@ -100,19 +98,11 @@ export function BookingQuickActions({
     }
   }
 
-  /** A stay holding money opens the cancel dialog, which asks whether to keep it or record a refund. */
-  async function cancel() {
+  /** The cancel dialog says what happens to the money and to the stay's spa bookings. */
+  function cancel() {
     if (!detail || checkoutLive) return;
     onClose();
-    if (detail.money.net > 0) {
-      onAction({ kind: "cancel", booking: detail });
-      return;
-    }
-    if (!(await confirm(cancelConfirmOptions(detail)))) return;
-    await run(
-      () => updateBooking({ bookingId: booking._id, action: "cancel", expectedRevision: detail.revision }),
-      `${booking.guestName}: cancelled.`,
-    );
+    onAction({ kind: "cancel", booking: detail });
   }
 
   return (
@@ -198,7 +188,7 @@ export function BookingQuickActions({
                 hidden: !booking.confirmationCode,
                 onSelect: () => void run(() => navigator.clipboard.writeText(booking.confirmationCode!), `Copied ${booking.confirmationCode}.`),
               },
-              { label: "Cancel stay", destructive: true, hidden: !editable, disabled: !detail || checkoutLive, onSelect: () => void cancel() },
+              { label: "Cancel stay", destructive: true, hidden: !canCancelStay(booking), disabled: !detail || checkoutLive, onSelect: cancel },
             ]}
           />
         </div>

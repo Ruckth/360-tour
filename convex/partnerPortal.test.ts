@@ -496,6 +496,19 @@ describe('media kit', () => {
     expect(await shown()).toEqual([]);
   });
 
+  it('neither offers nor shows a retired demo picture', async () => {
+    const s = await setup();
+    const anna = await s.partner('anna');
+    const one = await s.property(['/garden-image.webp', 'https://cdn.example/pool.jpg']);
+    await s.property(['/garden-image.webp']);
+    expect((await s.owner.query(api.marketing.partnerKit.list, {})).photos).toMatchObject([{ propertyId: one, urls: ['https://cdn.example/pool.jpg'] }]);
+    const add = (url: string) => s.owner.mutation(api.marketing.partnerKit.add, { propertyId: one, url, alt: 'Garden', caption: {} });
+    await expect(add('/garden-image.webp')).rejects.toThrow('published photos');
+    // Put in the kit before it was retired.
+    await s.t.run(async ctx => { await ctx.db.insert('partnerKitItems', { url: '/garden-image.webp', propertyId: one, alt: 'Garden', caption: {}, order: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' }); });
+    expect((await anna.as.query(api.marketing.portal.mediaKit, {})).items).toEqual([]);
+  });
+
   it('lets only partner managers curate it, from the villas’ own photos', async () => {
     const s = await setup();
     const anna = await s.partner('anna');

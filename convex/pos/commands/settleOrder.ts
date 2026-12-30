@@ -103,6 +103,8 @@ export const settleTransferCheck = staffMutation({
   args: {
     checkId: v.id('guestTransferChecks'), expectedBookingRevision: v.number(), amountMinor: v.number(),
     creditReference: v.string(), receivedAt: v.number(), note: v.optional(v.string()),
+    /** The credit is not what was asked, and staff said to record it as it is. A bill still takes only the exact amount. */
+    otherAmount: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const target = await ctx.db.get(args.checkId);

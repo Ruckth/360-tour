@@ -1,7 +1,7 @@
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { guestCheckView, MAX_ORDER_TRANSFER_MINOR, reserveOrderTransferCheck, submitOrderTransferCheck, transferSetup, transferSubjectOf, embeddedPromptPayReadiness, promptPayReadiness, stripeConfigKey } from '../../bookings/model';
+import { guestCheckView, MAX_ORDER_TRANSFER_MINOR, reserveOrderTransferCheck, submitOrderTransferCheck, transferSetup, transferPhone, transferSubjectOf, embeddedPromptPayReadiness, promptPayReadiness, stripeConfigKey } from '../../bookings/model';
 import { assertVisitReturnAvailable } from '../../services/model';
 import { readGuestPayments } from '../../settings/model';
 import { onlineRangeMinimum } from '../../shared/rangedPrice';
@@ -262,7 +262,7 @@ export async function startOrderTransfer(ctx: MutationCtx, input: {
   const check = await reserveOrderTransferCheck(ctx, {
     orderId: attempt.orderId, attemptKey: attempt.attemptKey, amountMinor: attempt.quote.amountMinor, currency: attempt.quote.currency,
     revision: attempt.quote.revision, dueAt: attempt.holdUntil, branchId: attempt.branchId,
-    subjectHash: await transferSubjectOf({ email: payer.emailNormalized, phoneDigits: payer.phoneDigits }),
+    subjectHash: await transferSubjectOf({ email: payer.emailNormalized, phoneDigits: payer.phoneDigits }), phoneHash: await transferPhone(payer.phoneDigits),
   });
   await noteOnlineAttemptPresented(ctx, attempt.attemptKey, { transferCheckId: check._id });
   return await guestCheckView(ctx, check);

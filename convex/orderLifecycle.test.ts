@@ -492,8 +492,8 @@ describe('payment reversal on a cancelled stay', () => {
 		const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
 		await settle({ orderId });
 		await admin.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: 'void-unreceived-2', reason: 'Entered twice' });
-		// The online deposit stays; the stay keeps its status (and nights) and owes the balance again.
-		expect(await admin.query(api.bookings.admin.getForAdmin, { bookingId })).toMatchObject({ status: 'confirmed', paymentStatus: 'paid', amountPaid: 1000000, money: { owed: 2000000 } });
+		// The online deposit stays; the stay keeps its status (and nights) and owes the balance again, so it is not a paid stay: as before the mistake.
+		expect(await admin.query(api.bookings.admin.getForAdmin, { bookingId })).toMatchObject({ status: 'confirmed', paymentStatus: 'pending', amountPaid: 1000000, money: { owed: 2000000 } });
 	});
 });
 

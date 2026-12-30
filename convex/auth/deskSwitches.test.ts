@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { DeskSwitches } from '../shared/customerPermissions';
-import { NOON, visitWorld } from '../testing/customerVisit.test-support';
+import { NOON, TODAY, visitWorld } from '../testing/customerVisit.test-support';
 
 /**
  * "No till", "Bookings and check-in" and "Approve refunds and discounts": switches on one person in Team, never a
@@ -70,6 +70,52 @@ describe('the desk switches', () => {
     await expect(cancel({ policyExceptionReason: 'Friend' })).rejects.toThrow(need);
     await expect(cancel({ refund: { idempotencyKey: 'refund-attempt-1', amount: 1, currency: 'THB', method: 'cash', effectiveAt: NOON, reason: 'Friend' } })).rejects.toThrow(need);
     expect(await cancel({})).toEqual({ replayed: false });
+  });
+
+  it('let the front desk record what happened to a stay, and leave a cheaper stay and money back to who approves', async () => {
+    const world = await visitWorld(modules), desk = await world.person('desk', ['today', 'bookings']), manager = await world.person('manager', undefined, { role: 'manager' });
+    await set(world, 'manager', { noTill: false, bookings: true, approve: false });
+    const need = 'need someone who approves them', { editBooking } = api.bookings.commands.editBooking, { recordStayStatus, stillComing } = api.bookings.commands.updateBooking;
+    const read = (id: Id<'bookings'>) => world.t.run(async ctx => (await ctx.db.get(id))!), revision = async (id: Id<'bookings'>) => (await read(id)).revision ?? 0;
+    // In the villa since the day before yesterday, for ฿400 in all, ฿300 of it paid.
+    const bookingId = await world.stay('2026-11-08', '2026-11-12');
+    const paymentId = await world.t.run(async ctx => {
+      await ctx.db.patch(bookingId, { stayStatus: 'checked_in', nights: 4, subtotal: 40000, total: 40000, amountPaid: 30000 });
+      return ctx.db.insert('bookingPayments', { bookingId, origin: 'manual', amount: 30000, currency: 'THB', method: 'cash', effectiveAt: NOON, recordedAt: NOON, recordedBy: 'test', refunded: 0, status: 'recorded' });
+    });
+    const edit = async (client: Client, checkOut: string, more: object = {}) => client.mutation(editBooking, {
+      bookingId, propertyId: world.propertyId, checkIn: '2026-11-08', checkOut, guests: 1, guestName: 'Guest', guestPhone: (await read(bookingId)).guestPhone, expectedRevision: await revision(bookingId), notifyGuest: false, ...more,
+    });
+    const refunds = [{ paymentId, method: 'cash', amount: 10000, currency: 'THB', reason: 'Left early', idempotencyKey: 'leaving-early-1' }], leavingEarly = { reason: 'Unwell' };
+    for (const client of [desk, manager]) for (const more of [{ leavingEarly, refunds }, { leavingEarly }, { refunds }, {}]) await expect(edit(client, TODAY, more)).rejects.toThrow(need);
+    expect(await read(bookingId)).toMatchObject({ checkOut: '2026-11-12', total: 40000, amountRefunded: 0 });
+    // Before anybody arrives the dates move at the villa's own price, as always.
+    const later = await world.stay('2026-12-20', '2026-12-22');
+    await desk.mutation(editBooking, { bookingId: later, propertyId: world.propertyId, checkIn: '2026-12-20', checkOut: '2026-12-21', guests: 1, guestName: 'Guest', guestPhone: '0800000001', expectedRevision: await revision(later) });
+    // Taking a check-in back, "Still coming" and a no-show move no money.
+    await desk.mutation(recordStayStatus, { bookingId, expectedRevision: await revision(bookingId), status: 'not_checked_in', reason: 'Tapped on the wrong stay' });
+    await desk.mutation(stillComing, { bookingId, expectedRevision: await revision(bookingId) });
+    const cancel = async (more: object) => desk.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: await revision(bookingId), reason: 'Never came', notifyGuest: false, noShow: true, ...more });
+    await expect(cancel({ refunds })).rejects.toThrow(need);
+    await cancel({});
+    expect(await read(bookingId)).toMatchObject({ status: 'cancelled', noShow: true, amountPaid: 30000, amountRefunded: 0 });
+    // The fee is an amount typed at the till: the cashier rule of the resort decides, as for any other.
+    const fee = (client: Client) => client.mutation(api.pos.commands.addStayFee.addStayFee, { bookingId, amount: 5000, idempotencyKey: 'no-show-fee-1' });
+    await expect(fee(desk)).rejects.toThrow('approve this action');
+    await set(world, 'desk', { noTill: false, bookings: true, approve: true });
+    expect(await fee(desk)).toMatchObject({ replayed: false });
+  });
+
+  it('keep the payment when somebody who does not approve cancels a paid massage', async () => {
+    const world = await visitWorld(modules), manager = await world.person('manager', undefined, { role: 'manager' }), appointmentId = await world.appointment({ customerId: world.customerId, time: '10:00' });
+    const revision = async () => (await world.t.run(ctx => ctx.db.get(appointmentId)))!.revision ?? 0;
+    await world.owner.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, { appointmentId, expectedRevision: await revision(), method: 'cash', idempotencyKey: 'pay-visit-1' });
+    const { payments } = await world.owner.query(api.services.admin.getAppointmentFinancials, { appointmentId });
+    await set(world, 'manager', { noTill: false, bookings: true, approve: false });
+    const cancel = async (more: object) => manager.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId, expectedRevision: await revision(), reason: 'Unwell', ...more });
+    await expect(cancel({ refunds: [{ amount: 100, currency: 'THB', method: 'cash', reason: 'Unwell', idempotencyKey: 'back-visit-1', effectiveAt: NOON, paymentId: payments[0]._id }] })).rejects.toThrow('need someone who approves them');
+    await cancel({});
+    expect(await world.t.run(ctx => ctx.db.get(appointmentId))).toMatchObject({ status: 'cancelled', amountPaid: 1000 });
   });
 
   it('take the till away with "No till", with the visit page off, and give it back only after a second yes', async () => {

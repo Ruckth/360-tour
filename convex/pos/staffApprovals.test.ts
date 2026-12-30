@@ -1,4 +1,5 @@
 // @vitest-environment edge-runtime
+import { DAY_MS } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { omit } from 'convex-helpers';
@@ -527,4 +528,44 @@ it('checks active queue state per request and retains bounded expired history', 
   const history = await s.manager.query(approvals.recentExpired, {});
   expect(history.map(row => [row._id, row.actionable, row.status])).toEqual([[expiredPending, false, 'expired'], [expiredStored, false, 'expired']]);
   await expect(s.cashier.query(approvals.recentExpired, {})).rejects.toThrow('Not authorized');
+});
+
+it('says who is looking once somebody who may decide opens it, and a missed one says who asked, for what, and whether they asked again', async () => {
+  const s = await setup();
+  const serviceId = await s.t.run(ctx => ctx.db.insert('services', {
+    slug: 'seen-service', name: 'Massage', description: '', category: 'Spa', durationMin: 60, bufferMin: 0,
+    price: 30000, currency: 'THB', staffIds: [], status: 'active', createdAt: now, updatedAt: now,
+  }));
+  const { orderId, lineId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
+  const ask = () => s.cashier.mutation(approvals.create, { orderId, payload: { kind: 'discount', lineId, discount: { type: 'percent', value: 3000 } }, reason: 'Discount request' });
+  const { requestId } = await ask();
+  // Not yet: nobody opened it. The one who asked can't say so for a manager.
+  expect((await s.cashier.query(approvals.forOrder, { orderId }))[0].seenByEmail).toBeUndefined();
+  await expect(s.cashier.mutation(approvals.markSeen, { requestId })).rejects.toThrow('Not authorized');
+  await s.manager.mutation(approvals.markSeen, { requestId });
+  // The first who opened it stays; looking decides nothing.
+  await s.owner.mutation(approvals.markSeen, { requestId });
+  expect((await s.cashier.query(approvals.forOrder, { orderId }))[0]).toMatchObject({ status: 'pending', seenByEmail: 'manager@example.com' });
+  expect(await s.cashier.query(approvals.myStatus, { requestId })).toMatchObject({ status: 'pending', seenByEmail: 'manager@example.com' });
+
+  const later = now + APPROVAL_TTL_MS + 1;
+  vi.mocked(Date.now).mockReturnValue(later);
+  await s.manager.mutation(approvals.markSeen, { requestId });
+  const missed = () => s.manager.query(approvals.recentExpired, {});
+  expect(await missed()).toMatchObject([{ _id: requestId, requesterEmail: 'cashier@example.com', kind: 'discount', summary: { amount: 9000, percent: 3000 }, reason: 'Discount request', askedAgain: false }]);
+  // Running out approves nothing.
+  await s.t.mutation(internal.pos.staffApprovals.expirePending, {});
+  expect((await s.t.run(ctx => ctx.db.get(orderId)))?.total).toBe(30000);
+  // The same discount for another treatment on the bill is another question.
+  const second = await s.cashier.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'service', serviceId } });
+  await s.cashier.mutation(approvals.create, { orderId, payload: { kind: 'discount', lineId: second.lineId, discount: { type: 'percent', value: 3000 } }, reason: 'The second one' });
+  const again = async () => (await missed()).find(row => row._id === requestId)?.askedAgain;
+  expect(await again()).toBe(false);
+  vi.mocked(Date.now).mockReturnValue(later + APPROVAL_TTL_MS + 1);
+  await s.t.mutation(internal.pos.staffApprovals.expirePending, {});
+  await ask();
+  expect(await again()).toBe(true);
+  // Missed is about the last day, like its badge.
+  vi.mocked(Date.now).mockReturnValue(now + APPROVAL_TTL_MS + DAY_MS + 1);
+  expect((await missed()).map(row => row._id)).not.toContain(requestId);
 });

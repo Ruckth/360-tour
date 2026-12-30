@@ -64,8 +64,8 @@ vi.mock('convex/react', () => ({
       summary: { amount: 100 },
     }));
     return { results, status: 'Exhausted', loadMore: () => undefined };
-  }, useQueries: (queries: Record<string, unknown>) => Object.fromEntries(
-    Object.keys(queries).map((id) => [id, state.stale && id === `appr${state.pending + 1}` ? 'revoked' : 'pending']),
+  }, useQueries: (queries: Record<string, { query: FunctionReference<'query'> }>) => Object.fromEntries(
+    Object.entries(queries).map(([id, { query }]) => [id, getFunctionName(query) === 'pos/staffApprovals:recentExpired' ? [] : state.stale && id === `appr${state.pending + 1}` ? 'revoked' : 'pending']),
   ) }));
 vi.mock('@/platform/navigation', () => ({
   useSettledEntry: () => 0,

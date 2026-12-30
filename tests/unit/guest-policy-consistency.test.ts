@@ -17,6 +17,7 @@ import type { GuestFacts } from "@/lib/booking/use-guest-facts";
 import { getLocalizedDirectBenefits } from "@/lib/i18n/direct-benefits";
 import { getLocationBullets, withGuestPolicyFallback, type PublicMessages } from "@/lib/i18n/public-content";
 import en from "../../messages/en.json";
+import { SITE_DEFAULTS } from "convex/shared/siteSettings";
 
 /**
  * W11 "one set of facts": the Terms, the AI concierge prompt and the chat booking summary state the
@@ -165,6 +166,11 @@ describe("site mode", () => {
 });
 
 describe("direct-booking claims", () => {
+  it("never lists the example cancellation text from the code as a perk", () => {
+    const perks = getLocalizedDirectBenefits(en, { checkOutLocal: "11:00", cancellationText: SITE_DEFAULTS.cancellationPolicy });
+    expect(perks.map((item) => item.benefit)).not.toContain(SITE_DEFAULTS.cancellationPolicy);
+  });
+
   it.each(locales)("%s: perks carry the pickup condition, and the cancellation rule is the Settings text", (locale) => {
     const messages = readMessages(locale);
     const perks = getLocalizedDirectBenefits(messages, { checkOutLocal: "11:00", allInRates: true, cancellationText: CANCEL }).map((item) => item.benefit);

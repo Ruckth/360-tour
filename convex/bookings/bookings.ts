@@ -194,10 +194,10 @@ export const getById = publicQuery({
 		// Read only after access is established, so an unauthorized link learns nothing about the stay.
 		const property = await ctx.db.get(booking.propertyId);
 		const { rangeOffer, payState, amountDue } = await guestPayment(ctx, booking, property, Date.now());
-		// An open bank transfer check keeps the dates until staff decide (bookings/transferChecks.ts).
-		const transferDueAt = (await activeCheck(ctx, booking))?.dueAt ?? 0;
-		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer)
-			? Math.max(bookingHoldExpiresAt(booking), transferDueAt) : undefined;
+		// An open bank transfer check keeps the dates; a sent one until staff answer, so there is no time to name (bookings/transferChecks.ts).
+		const transfer = await activeCheck(ctx, booking);
+		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && transfer?.state !== 'submitted'
+			? Math.max(bookingHoldExpiresAt(booking), transfer?.dueAt ?? 0) : undefined;
 		const pendingTerms = args.accessToken && payState === 'payable'
       ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
         ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }

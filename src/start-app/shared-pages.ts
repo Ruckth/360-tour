@@ -12,15 +12,16 @@ import { defaultLocale, locales, type Locale } from "../i18n/routing";
 
 /** Internal mark from a loader to `sharedResponses`; never sent to a visitor. */
 export const SHARED_ANSWER_HEADER = "x-shared-answer";
+/** Internal mark that keeps an answer private whatever else marked it; never sent to a visitor. */
+export const SHARED_HELD_HEADER = "x-shared-answer-held";
 
 /**
  * What an answer was built from. `static`: only text shipped with the build. `villas` and `services` are
- * cleared when staff edit one (villa-invalidation.server.ts). `settings`: nothing clears it.
+ * cleared when staff edit one (villa-invalidation.server.ts). Every guest page shows the resort's contacts
+ * too, so a change to them in Settings clears all four.
  */
 export type SharedContent = "static" | "villas" | "services" | "settings";
 const SHARED_CONTENT: readonly string[] = ["static", "villas", "services", "settings"] satisfies SharedContent[];
-/** Content a staff edit clears, by its CDN tag. */
-export type ClearedContent = Extract<SharedContent, "villas" | "services">;
 
 const translated = locales.filter((locale) => locale !== defaultLocale);
 const PAGE = "/(?:services|experiences|terms|privacy|trip|rooms/[a-z0-9-]+)";
@@ -88,10 +89,12 @@ export function sharedResponses<A extends unknown[]>(entry: { fetch: Fetch<A> },
     async fetch(request, ...rest) {
       const response = await entry.fetch(request, ...rest);
       const content = response.headers.get(SHARED_ANSWER_HEADER);
-      if (content === null) return response;
+      const held = response.headers.has(SHARED_HELD_HEADER);
+      if (content === null && !held) return response;
       const headers = new Headers(response.headers);
       headers.delete(SHARED_ANSWER_HEADER);
-      const shared = response.status === 200 && SHARED_CONTENT.includes(content) &&
+      headers.delete(SHARED_HELD_HEADER);
+      const shared = !held && content !== null && response.status === 200 && SHARED_CONTENT.includes(content) &&
         !headers.has("set-cookie") && !request.headers.has("authorization") &&
         (isSharedPageRequest(request) || isSharedDataRequest(request));
       let body: BodyInit | null = response.body;

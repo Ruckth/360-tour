@@ -61,7 +61,7 @@ export function HostedPayChoice({ bookingId, accessToken, locale, acceptedTerms,
 
   return (
     <div className="space-y-2">
-      <Button type="button" variant={selected ? "default" : "outline"} className="h-auto w-full justify-start py-3" disabled={disabled || opening} onClick={open} aria-busy={opening}>
+      <Button type="button" variant={selected ? "default" : "outline"} className="h-auto w-full justify-start whitespace-normal py-3" disabled={disabled || opening} onClick={open} aria-busy={opening}>
         <QrCode aria-hidden />
         <span className="text-left">
           <span className="block">{opening ? t("opening") : t("promptpay")}</span>

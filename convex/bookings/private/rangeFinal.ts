@@ -1,9 +1,14 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { couponVersion, inviteProblem, quoteCouponBooking, resolveCouponCode } from '../../marketing/model';
+import { assertStayPrice, type BookingPatch } from '../../shared/bookingMoney';
+import { demoCode } from '../../shared/codes';
 import { evaluateOffer } from '../../shared/offers';
 import { calculateDirectQuote } from '../../shared/pricing';
+import { refuse } from '../../shared/refuse';
+import { stayMoney } from '../../shared/stayMoney';
 import { resortTodayIso } from '../../shared/time';
+import { reviseStayRangeOffer } from './stayRange';
 
 /**
  * What a ranged stay costs at this nightly rate, with its direct discount or its coupon. Read-only: staff see it
@@ -37,4 +42,29 @@ export async function planStayFinal(ctx: QueryCtx | MutationCtx, booking: Doc<'b
     code, quote, priorCoupon, invite, coupon: applied ? coupon : null, discount: applied,
     total: priorCoupon?.pricing.total ?? applied?.total ?? quote.directTotal,
   };
+}
+
+/**
+ * A price-range stay whose guest leaves early, ended by staff: it costs `total`, which is what is kept of the payment, or
+ * the nights slept when its final rate is known and not paid yet. Nobody asks the guest to agree again. `slept`: those
+ * nights at the final rate, null while there is none. Without `total` nothing is planned, only `slept` is said.
+ */
+export async function planRangeEnd(ctx: QueryCtx | MutationCtx, booking: Doc<'bookings'>, previous: NonNullable<Doc<'bookings'>['rangeOffer']>, stay: { checkIn: string; checkOut: string; nights: number }, total: number | undefined, actor: string) {
+  const rangeOffer = reviseStayRangeOffer(previous, stay), final = booking.rangeFinal, { net } = stayMoney(booking);
+  // A code that never became this stay's coupon gives nothing now.
+  const plan = final ? await planStayFinal(ctx, booking, { ...rangeOffer, couponCode: booking.promotion ? rangeOffer.couponCode : undefined }, final.rate) : null;
+  const slept = plan?.total ?? null;
+  if (total === undefined) return { slept, pricing: {} satisfies BookingPatch as BookingPatch, coupon: null };
+  assertStayPrice(total);
+  if (slept !== null && net <= slept ? total !== slept : total > net) {
+    refuse('refused', slept === null ? 'Set the final rate first to charge more than was paid.' : 'At its final rate the nights slept cost something else. Check the price and save again.');
+  }
+  const coupon = plan && total === slept ? plan.priorCoupon : null;
+  const subtotal = Math.max(plan?.quote.subtotal ?? 0, total), now = Date.now();
+  const pricing: BookingPatch = {
+    rangeOffer, rangeFinal: final ?? { rate: Math.round(total / stay.nights), condition: 'Left early', by: actor, at: now },
+    subtotal, discountAmount: subtotal - total, total, ...(coupon ? { promotion: coupon.pricing.promotion } : {}),
+    ...(net >= total && booking.paymentStatus !== 'paid' ? { paymentStatus: 'paid', paidAt: now, receiptNumber: booking.receiptNumber ?? demoCode('REC', booking._id) } : {}),
+  };
+  return { slept, pricing, coupon };
 }

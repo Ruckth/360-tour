@@ -96,6 +96,8 @@ export type StayFacts = {
 	/** A fresh My trip link, when links are on; the button is left out otherwise. */
 	tripLink: string | null;
 	rangeUpdate?: { minimumTotal: number; maximumTotal: number; condition?: string; credit: number; amountDue: number; payLink: string | null };
+	/** Part of the price is paid: what we hold, what is left, and the page to pay it on. */
+	part?: { received: number; left: number; payLink: string | null };
 	unavailableRefund?: number;
 	/** What a confirmation says will follow, when that is not the usual line; null: nothing. */
 	next?: string | null;
@@ -122,8 +124,13 @@ export function bookingEmailParts(kind: BookingEmailKind, locale: MessageLanguag
 	const { copy, money, say, text, hi, trip, help, details: rows } = stayEmailParts(locale, stay);
 	const details = rows(kind === 'stay_confirmed' || (kind === 'booking_update' && !stay.rangeUpdate));
 	const next = stay.next === undefined ? copy.confirmed.next : stay.next;
+	const { part } = stay, first = part ? copy.partPaid : copy.confirmed;
+	const rest: EmailBlock[] = !part ? [] : [
+		{ type: 'rows', rows: [[copy.updated.paid, money(part.received)], [copy.updated.balance, money(part.left)]] },
+		...(part.payLink ? [{ type: 'button' as const, label: copy.partPaid.pay, href: part.payLink }] : []),
+	];
 	const parts: Record<BookingEmailKind, () => EmailParts> = {
-		stay_confirmed: () => ({ subject: copy.confirmed.subject, title: copy.confirmed.title, blocks: [hi, text(copy.confirmed.lead), details, ...trip, ...(next ? [text(next)] : []), help] }),
+		stay_confirmed: () => ({ subject: copy.confirmed.subject, title: first.title, blocks: [hi, text(first.lead, part && { received: money(part.received), left: money(part.left) }), details, ...rest, ...trip, ...(next ? [text(next)] : []), help] }),
 		stay_cancelled: () => ({
 			subject: copy.cancelled.subject, title: copy.cancelled.title,
 			blocks: [hi, text(copy.cancelled.lead), details, ...(stay.unavailableRefund ? [text(copy.cancelled.refund, { amount: money(stay.unavailableRefund) })] : []), ...trip, help],
@@ -137,7 +144,7 @@ export function bookingEmailParts(kind: BookingEmailKind, locale: MessageLanguag
 			const pay: EmailBlock[] = range?.payLink ? [{ type: 'button', label: range.condition ? copy.updated.reviewFinal : copy.updated.review, href: range.payLink }] : [];
 			return {
 				subject: copy.updated.subject, title: copy.updated.title,
-				blocks: [hi, text(copy.updated.lead), details, ...(lines.length ? [{ type: 'rows' as const, rows: lines }] : []), ...pay, ...trip, help],
+				blocks: [hi, text(copy.updated.lead), details, ...(lines.length ? [{ type: 'rows' as const, rows: lines }] : []), ...pay, ...rest, ...trip, help],
 			};
 		},
 		pre_arrival: () => ({ subject: copy.preArrival.subject, title: copy.preArrival.title, blocks: [hi, text(copy.preArrival.lead), details, ...trip, help] }),

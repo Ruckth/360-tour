@@ -18,7 +18,9 @@
     "book": "Prenota",
     "language": "Lingua",
     "services": "Servizi",
-    "account": "Il mio account"
+    "account": "Il mio account",
+    "copyAddress": "Copia indirizzo",
+    "addressCopied": "Indirizzo copiato"
   },
   "Home": {
     "welcome": "Benvenuto",
@@ -28,15 +30,15 @@
     "villasIntro": "Tre esperienze diverse, ognuna con tour virtuali immersivi a 360°.",
     "experience": "Esperienza",
     "amenitiesTitle": "Servizi del resort",
-    "amenitiesIntro": "Tutto ciò che serve per un soggiorno indimenticabile, incluso in ogni villa.",
+    "amenityFrom": "da {price}",
+    "amenityPickup": "Transfer in arrivo gratis da {nights} notti",
     "location": "Posizione",
     "locationCopy": "Adagiato sulla collina con vista sul Golfo di Thailandia, {resortName} è a pochi minuti da spiagge incontaminate, immersioni di livello mondiale e mercati locali vivaci. Una volta varcati i nostri cancelli, il mondo resta fuori.",
     "beginStay": "Inizia il soggiorno",
     "readyTitle": "Pronto a vivere {resortName}?",
     "contactUs": "Contattaci",
     "viewVillas": "Vedi le ville",
-    "openInMaps": "Apri in Google Maps",
-    "showInteractiveMap": "Mostra mappa interattiva"
+    "openInMaps": "Apri in Google Maps"
   },
   "Experiences": {
     "eyebrow": "Esperienze",
@@ -138,7 +140,8 @@
     "loadErrorDetail": "Impossibile caricare questa villa in questo momento. Riprova.",
     "tryAgain": "Riprova",
     "pageUnavailableTitle": "Pagina temporaneamente non disponibile",
-    "pageUnavailableDetail": "Riprova."
+    "pageUnavailableDetail": "Riprova.",
+    "pageTitle": "{name} — villa a Koh Samui"
   },
   "Booking": {
     "confirmAndPay": "Conferma e paga",
@@ -148,6 +151,7 @@
     "cancellationPolicy": "Condizioni di cancellazione",
     "loadingTerms": "Caricamento delle condizioni di prenotazione…",
     "agreeTerms": "Ho letto e accetto le <link>condizioni di prenotazione</link> e le condizioni di cancellazione indicate sopra.",
+    "agreeFirst": "Selezioni questa casella per procedere al pagamento.",
     "termsChanged": "Le condizioni di prenotazione o di cancellazione sono appena cambiate. Rileggile e accettale di nuovo.",
     "holdAfterConfirm": "Le date vengono riservate per {minutes} minuti dopo la conferma. Avviando il pagamento, la riserva viene estesa fino alla scadenza della sessione di pagamento.",
     "holdUntil": "Le date sono riservate fino a {time}.",
@@ -191,6 +195,7 @@
     "fullNameError": "Inserisci almeno 2 caratteri.",
     "emailExample": "maya@example.com",
     "emailError": "Inserisci un indirizzo email valido.",
+    "emailSlip": "Intendeva {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Inserisci un numero di telefono o WhatsApp valido per il paese scelto, oppure aggiungi il prefisso con +.",
     "livePaymentNote": "Poi blocchiamo le tue date e mostriamo l'importo dovuto prima del pagamento.",
@@ -460,7 +465,6 @@
     "tagline": "Dove l’oceano incontra la serenità",
     "description": "Una collezione boutique di ville di lusso sulle colline di Koh Samui, con viste panoramiche sul Golfo di Thailandia, piscine private e un servizio senza fretta che trasforma il soggiorno in ricordo.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Vue aérienne de Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Piscine à débordement",
       "spaWellness": "Spa & bien-être",
@@ -682,6 +686,12 @@
       "none": "Al momento della prenotazione non erano previste condizioni di cancellazione. Chiedi al nostro team prima di pagare.",
       "unavailable": "Le condizioni di cancellazione salvate con questa prenotazione non possono essere mostrate qui. Chiedi al nostro team.",
       "noPolicySet": "Per questa prenotazione non sono state stabilite condizioni di cancellazione."
+    },
+    "payBy": "Paga con {methods}",
+    "payWith": {
+      "card": "carta",
+      "promptpay": "QR thailandese (PromptPay)",
+      "transfer": "bonifico bancario"
     }
   },
   "ServiceCatalog": {
@@ -1231,6 +1241,7 @@
     "tryAgain": "Riprova",
     "error": "Non è andato a buon fine. Riprova oppure paga con carta.",
     "sentError": "Non siamo riusciti a registrare che hai inviato il bonifico. Riprova. Se hai già inviato il denaro, non pagare di nuovo: tocca «Contatti» qui sotto e comunicaci il tuo riferimento.",
+    "anotherWaiting": "Stiamo ancora verificando un altro tuo bonifico. Attendi la nostra risposta prima di inviare altro denaro, oppure contattaci, per esempio se hai già inviato anche questo.",
     "loadError": "Non siamo riusciti a caricare i dati del bonifico. Ricarica la pagina per riprovare.",
     "reload": "Ricarica la pagina",
     "copy": "Copia",
@@ -1248,6 +1259,8 @@
     "sendBy": "Invia il denaro e tocca «Ho inviato il bonifico» entro {time}.",
     "sent": "Ho inviato il bonifico",
     "checking": "In attesa che verifichiamo il tuo bonifico. Avremo finito entro {time}.",
+    "checkingStay": "Grazie. Stiamo verificando il tuo bonifico presso la nostra banca. Le tue date restano riservate finché non rispondiamo; non devi fare altro.",
+    "partPaid": "Abbiamo ricevuto {received}. Restano da pagare {left}.",
     "confirmed": "Bonifico ricevuto. Il numero della tua ricevuta è {receipt}.",
     "closed": {
       "not_found": "Non abbiamo trovato il tuo bonifico. Se l'hai inviato, tocca «Contatti» qui sotto e comunicaci il tuo riferimento così possiamo abbinarlo.",
@@ -1610,7 +1623,13 @@
     "paperAsk": "Se ti serve quello corretto, chiedi alla reception.",
     "paperShow": "Mostra i dettagli",
     "paperHidden": "Il contenuto resta nascosto finché non tocchi.",
-    "paperKeep": "Questo link funziona per un anno. Salva un PDF per conservare il documento più a lungo."
+    "paperKeep": "Questo link funziona per un anno. Salva un PDF per conservare il documento più a lungo.",
+    "helpTitle": "Hai bisogno di aiuto?",
+    "chat": "Chatta con noi",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Email",
+    "call": "Chiama {phone}"
   },
   "Invite": {
     "title": "Invita amici",

@@ -7,20 +7,22 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, sites: undefined as unknown, saved: [] as [string, unknown][] }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][] }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
   mocks.calls.push([name, args]);
   if (args === "skip") return undefined;
-  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), stay("c", addDaysIso(today, -2), today)] };
+  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
+  if (name === "bookings/transferChecks:waiting") return mocks.transfers;
   if (name === "bookings/calendar/siteStays:today") return mocks.sites;
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
+  if (name === "pos/commands/returnItems:toPay") return { rows: mocks.refunds, more: false };
   if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
   return undefined;
 }
@@ -53,7 +55,10 @@ beforeEach(() => {
   mocks.failHotel = false;
   mocks.failSpa = false;
   mocks.spaAddOns = undefined;
+  mocks.late = [];
+  mocks.refunds = [];
   mocks.sites = undefined;
+  mocks.transfers = undefined;
   mocks.saved = [];
   host = document.createElement("div");
   document.body.append(host);
@@ -143,12 +148,36 @@ describe("Today home (D01)", () => {
     expect(count?.className).toContain("text-sm");
   });
 
+  it("lists sent transfers nobody answered, each opening its own check, with how long it waited", async () => {
+    const DAY = 86_400_000;
+    const row = (checkId: string, waited: number) => ({ checkId, guestName: "Mia", villa: "Sea Villa", amountMinor: 2_167_500, submittedAt: Date.now() - waited });
+    mocks.transfers = { count: 5, more: false, rows: [row("c1", 2 * DAY), row("c2", 2 * 3_600_000), row("c3", 60_000)] };
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView))));
+    expect(linkCount("/admin/transfers?check=c1")).toBe("Check the bank: ฿21,675 from Mia, Sea Villawaiting 2 days");
+    expect(linkCount("/admin/transfers?check=c2")).toContain("waiting 2 hours");
+    expect(host.querySelector('a[href="/admin/transfers?check=c1"]')!.className).toContain("destructive");
+    expect(host.querySelector('a[href="/admin/transfers?check=c2"]')!.className).not.toContain("destructive");
+    expect(linkCount("/admin/transfers")).toBe("2 more to check");
+  });
+
   it("links a cashier directly to Checkout with no queries for other desks", async () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView))));
     expect(host.querySelectorAll("a")).toHaveLength(1);
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
     expect(host.textContent).toContain("Use the navigation to open a workspace");
-    expect(mocks.calls).toHaveLength(0);
+    // A cashier answers guest transfers and pays out refunds; nothing else is asked.
+    expect(new Set(mocks.calls.map(([name]) => name))).toEqual(new Set(["bookings/transferChecks:waiting", "pos/commands/returnItems:toPay"]));
+  });
+
+  it("names refunds to pay only when one is late or due within two days", async () => {
+    const refund = (amount: number, days: number) => ({ returnId: `r${amount}`, orderId: "o", title: "Order", receiptNumber: 1, amount, methods: [], dueAt: Date.now() + days * 86_400_000 });
+    mocks.refunds = [refund(50000, 9)];
+    const cashier = () => createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView));
+    await act(async () => root.render(cashier()));
+    expect(linkCount("/admin/checkout?refunds=1")).toBeUndefined();
+    mocks.refunds = [refund(240000, 1), refund(50000, 9)];
+    await act(async () => root.render(cashier()));
+    expect(linkCount("/admin/checkout?refunds=1")).toBe("Refunds to pay: 1 · ฿2,400");
   });
 
   it("refreshes its appointment date and stay range across Bangkok midnight", async () => {
@@ -166,7 +195,7 @@ describe("Today home (D01)", () => {
       from: resortMidnight(tomorrow), to: resortMidnight(addDaysIso(tomorrow, 1)), appointmentsOnly: true,
     }]);
     expect(mocks.calls).toContainEqual(["bookings/admin:listForAdmin", {
-      from: today, to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
+      from: addDaysIso(tomorrow, -7), to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
     }]);
   });
 
@@ -217,6 +246,44 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
     expect(mocks.calls.some(([name]) => name === "pos/customerFollowUps:chaseDueCount")).toBe(false);
     expect(host.querySelector('a[href="/admin/customers?view=chase&filter=dueNow"]')).toBeNull();
+  });
+
+  it("asks about a guest who never came from the next morning, apart from those in house (197)", async () => {
+    const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
+    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
+    const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
+
+    mocks.late = [missed];
+    mocks.search = "today=notArrived";
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    expect(linkCount("/admin/hotel?today=notArrived")).toBe("Did not arrive1");
+    expect(linkCount("/admin/hotel?today=inHouse")).toBe("In house1");
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Did not arrive1", "Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
+    const pressed = [...host.querySelectorAll("#today-list button")].filter((button) => /Still coming|Cancel as no-show/.test(button.textContent ?? ""));
+    expect(pressed.map((button) => button.textContent)).toEqual(["Still coming", "Cancel as no-show"]);
+    await act(async () => (pressed[0] as HTMLElement).click());
+    expect(mocks.saved).toEqual([["bookings/commands/updateBooking:stillComing", { bookingId: "d", expectedRevision: 4 }]]);
+
+    // Once the stay is over nobody can still be coming: only the no-show is left to say.
+    mocks.late = [{ ...missed, checkIn: addDaysIso(today, -4), checkOut: addDaysIso(today, -2) }];
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(strip()));
+    expect(tiles()[0]).toBe("Did not arrive1");
+    expect([...host.querySelectorAll("#today-list button")].map((button) => button.textContent).filter((text) => /Still coming|Cancel as no-show/.test(text ?? ""))).toEqual(["Cancel as no-show"]);
+
+    // Said to be coming today: they are expected with today's arrivals.
+    mocks.late = [{ ...missed, stillComingOn: today }];
+    mocks.search = "";
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Arriving3", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
   });
 
   it("opens Hotel's Today strip on the linked group", async () => {

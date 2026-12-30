@@ -19,7 +19,7 @@
  * stayRowsBlock — a bill that charges a stay takes no package and no session.
  * PACKAGE_SALE / packageSwitch — what a package may be, and which sale switch it follows.
  * splitBenefitUse — separate paid and goodwill use so undo can restore both.
- * assertExternalCorrection / routeReceiptRefund — preserve sale cells and plan receipt-wide destinations.
+ * assertExternalCorrection / routeReceiptRefund / splitExternalRefund — preserve sale cells and plan receipt-wide destinations.
  *
  * Callers own persistence, replay keys, eligibility against live records, and application of effects.
  */
@@ -43,7 +43,7 @@ export { addIssuingOrder, isCredit } from './credit';
 export { freezePackageVatBases, freezeRowVatBase, packageRules, packageShares, receiptVat, type FrozenVatBase, type ReceiptVatInput } from './vat';
 export {
   assertExternalCorrection, incrementalShare, quotePackageVoucherReturn, quoteSessionReturn,
-  quoteStandaloneVoucherReturn, routeReceiptRefund, splitBenefitUse,
+  quoteStandaloneVoucherReturn, routeReceiptRefund, splitBenefitUse, splitExternalRefund,
   type BenefitBuckets, type SessionRefundMode, type SessionReturn, type UnitProgress,
   type VoucherRefundBalance, type VoucherRefundStatus,
   nextSessionUnit,

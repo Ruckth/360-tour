@@ -8,7 +8,11 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { uploadProblem } from '../shared/imageUploads';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN, slugify } from '../shared/slug';
 import { amount, required } from '../shared/validation';
-import { catalogueRevision } from '../commerce/model';
+import { catalogueRevision, staleRecord } from '../commerce/model';
+import { MESSAGE_LANGUAGES, messageLanguage } from '../shared/guestProfileOptions';
+import { publishBlocker } from '../shared/villaPublish';
+import { sameHotspots } from '../shared/hotspots';
+import { tourScenesFields } from './validators';
 import { propertyImageUrl, savePropertyEdit } from './private/propertyEdits';
 import { MAX_TOUR_ROOMS, propertyRooms, sortTourRooms } from './private/tourRooms';
 import { refuse } from '../shared/refuse';
@@ -167,6 +171,7 @@ export const duplicate = adminMutation({
 			amenities: source.amenities,
 			tourRoomIds: [],
 			directDiscountPercent: source.directDiscountPercent,
+			...(source.translations ? { translations: source.translations } : {}),
 			status: 'draft'
 		});
 
@@ -254,9 +259,8 @@ export const setStatus = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const property = await getProperty(ctx, args.propertyId);
-		if (args.status === 'active' && property.pricePerNight <= 0) {
-			refuse('refused', 'Set a price per night before publishing');
-		}
+		const blocker = args.status === 'active' && property.status !== 'active' ? publishBlocker(property) : null;
+		if (blocker) refuse('refused', blocker);
 		await savePropertyEdit(ctx, property, { status: args.status }, admin.email, args.expectedRevision);
 	}
 });
@@ -378,17 +382,61 @@ export const reorderRooms = adminMutation({
 	}
 });
 
+const translationText = v.object({ tagline: v.string(), description: v.string(), amenities: v.array(v.string()) });
+
+/**
+ * One language's villa copy. Empty fields are dropped, so guests see what they saw before. `expected` is what
+ * the editor opened with: a colleague's newer text for this language is refused, not overwritten.
+ */
+export const setTranslation = adminMutation({
+	args: {
+		propertyId: v.id('properties'), locale: messageLanguage,
+		tagline: v.string(), description: v.string(), amenities: v.array(v.string()), expected: translationText,
+	},
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		if (args.locale === MESSAGE_LANGUAGES[0]) refuse('refused', 'English is edited in the villa details.');
+		const property = await getProperty(ctx, args.propertyId);
+		const stored = property.translations ?? [];
+		const isLocale = (entry: { locale: string }) => entry.locale.toLowerCase() === args.locale.toLowerCase();
+		const current = stored.find(isLocale);
+		const copy = (value: { tagline?: string; description?: string; amenities?: string[] } | undefined) => ({
+			tagline: value?.tagline?.trim() ?? '',
+			description: value?.description?.trim() ?? '',
+			amenities: (value?.amenities ?? []).map((line) => line.trim()).filter(Boolean),
+		});
+		if (JSON.stringify(copy(current)) !== JSON.stringify(copy(args.expected))) staleRecord({ targetType: 'property', targetId: property._id });
+		const next = copy(args);
+		if (next.amenities.length > 100) refuse('refused', 'Amenities: at most 100 items');
+		const entry = {
+			locale: args.locale,
+			...(next.tagline ? { tagline: next.tagline } : {}),
+			...(next.description ? { description: next.description } : {}),
+			...(next.amenities.length ? { amenities: next.amenities } : {}),
+		};
+		const written = Object.keys(entry).length > 1 ? [entry] : [];
+		const translations = current
+			? stored.flatMap((item) => (item === current ? written : [item]))
+			: [...stored, ...written];
+		await savePropertyEdit(ctx, property, { translations }, ctx.admin.email);
+		return null;
+	}
+});
+
 export const setHotspots = adminMutation({
 	args: {
 		roomId: v.id('tourScenes'),
 		hotspots: v.array(
 			v.object({ id: v.optional(v.string()), label: v.string(), targetRoomSlug: v.string(), position: v.array(v.number()) })
-		)
+		),
+		/** The arrows the editor opened with. When given, newer arrows are refused instead of replaced. */
+		expected: v.optional(tourScenesFields.hotspots),
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const history = configurationWriter(ctx, admin.email);
 		const room = await getRoom(ctx, args.roomId);
+		if (args.expected && !sameHotspots(args.expected, room.hotspots)) staleRecord({ targetType: 'property', targetId: room.propertyId });
 		if (args.hotspots.length > MAX_HOTSPOTS) refuse('refused', `A room can have at most ${MAX_HOTSPOTS} hotspots`);
 		const rooms = await propertyRooms(ctx, room.propertyId);
 		const targets = new Set(rooms.map((other) => other.slug));

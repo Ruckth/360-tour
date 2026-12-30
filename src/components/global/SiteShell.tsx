@@ -4,6 +4,8 @@ import { MessageCircle } from "lucide-react";
 import { ChatContextProvider, useChatPageContext } from "@/components/chat/ChatContext";
 import { SiteFooter } from "@/components/global/SiteFooter";
 import { SiteHeader } from "@/components/global/SiteHeader";
+import { ResortContactProvider, useResortContact } from "@/components/global/ResortContact";
+import type { ContactFacts } from "@/lib/server/contact-facts";
 import { stripLocalePrefix } from "@/i18n/routing";
 import { usesFloatingChatOnMobile } from "@/lib/chat/navigation";
 import { loadAIChatWidget, preloadAIChatWidget } from "@/lib/chat/preload";
@@ -45,6 +47,7 @@ function IntentionalChatWidget() {
   const chatContext = useChatPageContext();
   const propertySlug = chatContext?.context.propertySlug;
   const launcherDescriptionId = useId();
+  const contact = useResortContact();
 
   const [activated, setActivated] = useState(false);
   const mobileLauncherRef = useRef<HTMLDivElement>(null);
@@ -96,11 +99,11 @@ function IntentionalChatWidget() {
       // The widget opens itself and moves focus into the overlay once mounted.
       <LazyAIChatWidget
         initialOpen
-        contactEmail={resort.contactEmail}
-        whatsappNumber={resort.whatsapp}
-        lineId={resort.lineId}
-        lineUrl={resort.lineUrl}
-        lineQrImage={resort.lineQrImage}
+        contactEmail={contact.email}
+        whatsappNumber={contact.whatsapp}
+        lineId={contact.lineId}
+        lineUrl={contact.lineUrl}
+        lineQrImage={contact.lineQrImage}
       />
     );
   }
@@ -150,20 +153,16 @@ function IntentionalChatWidget() {
  * Header, footer and chat launcher for public guest and auth pages.
  * Lazy-loaded from `__root.tsx` so admin and display routes never pull guest chrome into their entry chunk.
  */
-export function PublicSiteShell({ children }: { children: ReactNode }) {
+export function PublicSiteShell({ children, contact }: { children: ReactNode; contact?: ContactFacts | null }) {
   const pathname = usePathname();
   const normalizedPath = stripLocalePrefix(pathname);
   useEffect(() => rememberPageLocale(pathname), [pathname]);
 
-  if (normalizedPath === "/chat") {
-    return (
-      <div className="min-h-[100dvh] overflow-hidden bg-background text-foreground">
-        <main tabIndex={-1} className="min-h-[100dvh]">{children}</main>
-      </div>
-    );
-  }
-
-  return (
+  const page = normalizedPath === "/chat" ? (
+    <div className="min-h-[100dvh] overflow-hidden bg-background text-foreground">
+      <main tabIndex={-1} className="min-h-[100dvh]">{children}</main>
+    </div>
+  ) : (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <SiteHeader />
       <ChatContextProvider>
@@ -173,4 +172,5 @@ export function PublicSiteShell({ children }: { children: ReactNode }) {
       </ChatContextProvider>
     </div>
   );
+  return <ResortContactProvider initial={contact}>{page}</ResortContactProvider>;
 }

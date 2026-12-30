@@ -9,7 +9,7 @@ import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
-import { resort } from "@/lib/data/resort-config";
+import { useResortContact } from "@/components/global/ResortContact";
 import { formatDate } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import { TripHelp } from "./TripHelp";
@@ -116,7 +116,8 @@ function TripUnavailable() {
   const t = useTranslations("Trip");
   const locale = useLocale();
   const findTrip = useQuery(api.bookings.tripRecovery.status, {});
-  const mail = `mailto:${resort.contactEmail}?subject=${encodeURIComponent(t("freshLinkSubject"))}`;
+  const { email } = useResortContact();
+  const mail = `mailto:${email}?subject=${encodeURIComponent(t("freshLinkSubject"))}`;
   return (
     <section data-testid="trip-unavailable" className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
       <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-gold/10">

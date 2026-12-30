@@ -359,6 +359,25 @@ async function coveredVisit(
   return { appointmentId, grantId, useId, serviceProjection, part: { kind: 'restoreSession' as const, lineId, useId } };
 }
 
+it('names the package session a visit was paid with, and gives it back after the visit is cancelled', async () => {
+  const { t, owner } = await setup();
+  const saved = await t.run(async ctx => {
+    const orderId = await receipt(ctx, 1, 0);
+    const covered = await coveredVisit(ctx, orderId);
+    await ctx.db.patch(covered.appointmentId, { status: 'booked' });
+    return { orderId, ...covered };
+  });
+  const session = async () => (await owner.query(api.services.admin.getAppointmentFinancials, { appointmentId: saved.appointmentId })).session;
+  expect(await session()).toEqual({ packageName: 'Thai', total: 1, left: 0, orderId: saved.orderId });
+  const visit = (await t.run(ctx => ctx.db.get(saved.appointmentId)))!;
+  await owner.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: visit._id, expectedRevision: visit.revision ?? 0 });
+  expect(await session()).toMatchObject({ left: 0 });
+  await owner.mutation(command.authorize, selection(saved.orderId, [saved.part]));
+  expect(await t.run(ctx => ctx.db.get(saved.grantId))).toMatchObject({ paidUnits: 1, used: 0 });
+  expect(await t.run(ctx => ctx.db.get(saved.appointmentId))).toMatchObject({ status: 'cancelled' });
+  expect(await session()).toBeNull();
+});
+
 it('reverses both a restored session and a returned product once in the commission ledger', async () => {
   vi.useFakeTimers();
   vi.stubEnv('STAFF_PAY_ENABLED', 'true');

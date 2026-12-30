@@ -46,7 +46,7 @@ describe('off, staff get exactly what they always got', () => {
 		await world.t.run(async (ctx) => {
 			const row = (await ctx.db.query('notificationSettings').first())!;
 			const messages = { ...row.config.messages };
-			for (const id of ['newb', 'help', 'smoved', 'tomorrow'] as const) messages[id] = { ...messages[id], on: false, people: [world.refs.owner, world.refs.mali] };
+			for (const id of ['newb', 'help', 'transfer', 'approval', 'smoved', 'tomorrow'] as const) messages[id] = { ...messages[id], on: false, people: [world.refs.owner, world.refs.mali] };
 			await ctx.db.patch(row._id, { config: { ...row.config, messages } });
 		});
 	};
@@ -753,4 +753,74 @@ it('deleting a booking takes the staff messages about it, and their words', asyn
 	await world.t.run((ctx) => ctx.db.patch(stay, { status: 'cancelled' }));
 	await world.admin.mutation(api.bookings.commands.deleteBooking.deleteBooking, { bookingId: stay });
 	expect(await rows()).toEqual({ about: [], sends: 0 });
+});
+
+describe('a transfer to check and an approval to give', () => {
+	const TOKEN = 'guest-link-token';
+	/** A web stay whose guest says the transfer is sent. */
+	const sentTransfer = async (world: World) => {
+		const { t, admin } = world;
+		const { revision } = await admin.query(api.settings.guestPayments.get, {});
+		await admin.mutation(api.settings.guestPayments.update, { expectedRevision: revision, stayGuestTransfer: true, transferAccount: { bankName: 'Sample Bank', accountName: 'Resort Co., Ltd.', accountNumber: '123-4-56789-0', promptPayId: '0105555123450' } });
+		const bookingId = await world.book({ guestName: 'Emma Sample', source: 'web', accessToken: TOKEN, unpaidHoldExpiresAt: Date.now() + 2 * 3_600_000 });
+		const { checkId } = await t.mutation(api.bookings.transferChecks.startTransfer, { bookingId, accessToken: TOKEN });
+		const guest = { bookingId, accessToken: TOKEN, checkId };
+		await t.mutation(api.bookings.transferChecks.markTransferSent, guest);
+		// The same transfer reported twice is one message.
+		await t.mutation(api.bookings.transferChecks.markTransferSent, guest);
+		await world.settle();
+		return checkId;
+	};
+
+	it('a sent transfer goes at once, again after a day with how long, and never once it is answered', async () => {
+		const world = await staffResort({});
+		await world.link('owner', 'Uowner');
+		await world.choose({ transfer: ['owner', 'mali'] });
+		const checkId = await sentTransfer(world);
+		await world.later();
+		expect(world.pushes.map((push) => push.to)).toEqual(['Uowner']);
+		expect(world.pushes[0].text).toMatch(/^Emma says a bank transfer is sent for .+\. Please check the bank\./);
+		expect(world.pushes[0].text).toContain(`/admin/transfers?check=${checkId}`);
+		await world.until(Date.now() + 25 * 3_600_000, []);
+		expect(world.pushes).toHaveLength(2);
+		expect(world.pushes[1].text).toMatch(/^Still waiting after 2[4-6] hours/);
+		await world.t.run((ctx) => ctx.db.patch(checkId, { state: 'closed', closeReason: 'not_found' }));
+		await world.until(Date.now() + 50 * 3_600_000, []);
+		expect(world.pushes).toHaveLength(2);
+	});
+
+	it('an approval goes to who may give it, never to who asked, and not once it ran out', async () => {
+		const world = await staffResort({}), { t } = world;
+		await world.link('owner', 'Uowner');
+		await world.choose({ approval: ['owner'] });
+		const request = async (patch: Record<string, unknown> = {}) => {
+			const id = await t.run(async (ctx) => {
+				const orderId = await ctx.db.insert('orders', { orderNumber: 7, status: 'draft', itemCount: 0, hasItems: false, currency: 'THB', total: 30000, due: 30000, revision: 1, createdBy: 'till', createdAt: Date.now(), updatedAt: Date.now() });
+				const lineId = await ctx.db.insert('orderLines', { orderId, kind: 'service', name: 'Massage', qty: 1, unitPrice: 30000, catalogUnitPrice: 30000, currency: 'THB', createdAt: Date.now() });
+				return await ctx.db.insert('staffApprovalRequests', {
+					kind: 'discount', orderId, orderRevision: 1, orderFingerprint: '', amount: 3000, percent: 1000, totalBefore: 30000, totalAfter: 27000, reason: 'My private words', status: 'pending', createdAt: Date.now(), expiresAt: Date.now() + 300_000,
+					requesterEmail: 'till@example.com', requesterTokenIdentifier: 'till', requesterAccessFingerprint: '', rulesRevision: 0,
+					payload: { kind: 'discount', lineId, discount: { type: 'percent', value: 1000 } }, ...patch,
+				});
+			});
+			await t.mutation(internal.notifications.staff.approvalAsked, { requestId: id });
+			await world.later(1);
+			return id;
+		};
+		const id = await request();
+		expect(world.pushes.map((push) => push.to)).toEqual(['Uowner']);
+		expect(world.pushes[0].text).toContain(`/admin/today?approval=${id}`);
+		expect(world.pushes[0].text).not.toContain('private words');
+		await request({ requesterEmail: 'desk@example.com' });
+		await request({ expiresAt: Date.now() - 1 });
+		expect(world.pushes).toHaveLength(1);
+	});
+
+	it('off, nothing goes', async () => {
+		const world = await staffResort({});
+		await world.link('owner', 'Uowner');
+		await sentTransfer(world);
+		await world.until(Date.now() + 25 * 3_600_000, []);
+		expect([world.pushes, await world.staffJobs()]).toEqual([[], []]);
+	});
 });

@@ -18,7 +18,9 @@
     "book": "Book",
     "language": "Language",
     "services": "Services",
-    "account": "My account"
+    "account": "My account",
+    "copyAddress": "Copy address",
+    "addressCopied": "Address copied"
   },
   "Home": {
     "welcome": "Welcome",
@@ -28,15 +30,15 @@
     "villasIntro": "Three distinct experiences, each with immersive 360° virtual tours.",
     "experience": "Experience",
     "amenitiesTitle": "Resort Amenities",
-    "amenitiesIntro": "Everything you need for an unforgettable stay, included with every villa.",
+    "amenityFrom": "from {price}",
+    "amenityPickup": "Free arrival pickup, {nights}+ nights",
     "location": "Location",
     "locationCopy": "Perched on the hillside overlooking the Gulf of Thailand, {resortName} is minutes from pristine beaches, world-class diving, and vibrant local markets. Yet once inside our gates, the world falls away.",
     "beginStay": "Begin Your Stay",
     "readyTitle": "Ready to Experience {resortName}?",
     "contactUs": "Contact Us",
     "viewVillas": "View Villas",
-    "openInMaps": "Open in Google Maps",
-    "showInteractiveMap": "Show interactive map"
+    "openInMaps": "Open in Google Maps"
   },
   "Experiences": {
     "eyebrow": "Experiences",
@@ -138,7 +140,8 @@
     "loadErrorDetail": "We could not load this villa right now. Please try again.",
     "tryAgain": "Try again",
     "pageUnavailableTitle": "Page temporarily unavailable",
-    "pageUnavailableDetail": "Please try again."
+    "pageUnavailableDetail": "Please try again.",
+    "pageTitle": "{name} — villa in Koh Samui"
   },
   "Booking": {
     "confirmAndPay": "Confirm and pay",
@@ -148,6 +151,7 @@
     "cancellationPolicy": "Cancellation policy",
     "loadingTerms": "Loading booking terms…",
     "agreeTerms": "I have read and agree to the <link>terms of booking</link> and the cancellation policy above.",
+    "agreeFirst": "Tick this box to go on to payment.",
     "termsChanged": "The booking terms or cancellation policy just changed. Review them and agree again.",
     "holdAfterConfirm": "Dates are held for {minutes} minutes after you confirm. Starting payment extends the hold until checkout expires.",
     "holdUntil": "Your dates are held until {time}.",
@@ -191,6 +195,7 @@
     "fullNameError": "Enter at least 2 characters.",
     "emailExample": "maya@example.com",
     "emailError": "Enter a valid email address.",
+    "emailSlip": "Did you mean {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Enter a valid phone or WhatsApp number for the selected country, or include its + country code.",
     "livePaymentNote": "Next, we hold your dates and show the amount due before you pay.",
@@ -460,7 +465,6 @@
     "tagline": "Where the ocean meets serenity",
     "description": "A boutique collection of luxury villas perched on the hillside of Koh Samui, offering panoramic Gulf of Thailand views, private pools, and the kind of unhurried service that turns a stay into a memory.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Aerial view of Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Infinity Pool",
       "spaWellness": "Spa & Wellness",
@@ -682,6 +686,12 @@
       "none": "No cancellation terms were set when you booked. Please ask our team before you pay.",
       "unavailable": "The cancellation terms saved with this booking can’t be shown here. Please ask our team.",
       "noPolicySet": "No cancellation policy was set for this booking."
+    },
+    "payBy": "Pay by {methods}",
+    "payWith": {
+      "card": "card",
+      "promptpay": "Thai QR (PromptPay)",
+      "transfer": "bank transfer"
     }
   },
   "ServiceCatalog": {
@@ -1231,6 +1241,7 @@
     "tryAgain": "Try again",
     "error": "That didn't work. Try again, or pay by card.",
     "sentError": "We couldn't record that you've sent it. Try again. If you've already sent the money, don't pay again: tap Contact below and give us your reference.",
+    "anotherWaiting": "We're still checking another bank transfer from you. Please wait for our answer before you send more, or contact us, for example if you've already sent this one too.",
     "loadError": "We couldn't load the bank transfer details. Reload the page to try again.",
     "reload": "Reload page",
     "copy": "Copy",
@@ -1248,6 +1259,8 @@
     "sendBy": "Send the money and tap “I've sent it” by {time}.",
     "sent": "I've sent it",
     "checking": "Waiting for us to check your transfer. We'll finish checking by {time}.",
+    "checkingStay": "Thank you. We're checking our bank account for your transfer. Your dates are held until we answer, so you don't need to do anything else.",
+    "partPaid": "We received {received}. {left} is still to pay.",
     "confirmed": "Transfer received. Your receipt number is {receipt}.",
     "closed": {
       "not_found": "We couldn't find your transfer. If you sent it, tap Contact below and give us your reference so we can match it.",
@@ -1610,7 +1623,13 @@
     "paperAsk": "Ask the front desk if you need the right one.",
     "paperShow": "Show the details",
     "paperHidden": "What it is for stays hidden until you tap.",
-    "paperKeep": "This link works for a year. Save a PDF to keep the paper for longer."
+    "paperKeep": "This link works for a year. Save a PDF to keep the paper for longer.",
+    "helpTitle": "Need help?",
+    "chat": "Chat with us",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Email",
+    "call": "Call {phone}"
   },
   "Invite": {
     "title": "Invite friends",

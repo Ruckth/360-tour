@@ -646,7 +646,7 @@ describe("villa picker photos", () => {
     const { t, admin } = await setup();
     await t.run(async (ctx) => {
       const property = (await ctx.db.query("properties").first())!;
-      await ctx.db.patch(property._id, { images: ["https://example.com/cover.jpg", "https://example.com/bedroom.jpg"] });
+      await ctx.db.patch(property._id, { images: ["/garden-image.webp", "https://example.com/cover.jpg", "https://example.com/bedroom.jpg"] });
     });
     const result = await admin.query(api.bookings.admin.listForAdmin, { from: checkIn, to: checkOut });
     expect(result.properties[0].imageUrl).toBe("https://example.com/cover.jpg");

@@ -208,6 +208,7 @@ const REASONS: Record<string, string> = {
   email_only: "only the email can say this",
   already_told: "the shared staff chat was told",
   person_gone: "they no longer work here",
+  answered: "somebody had already answered it",
   not_chosen: "they are no longer chosen for it",
   nothing: "there was nothing to tell",
   nothing_new: "there was nothing new to tell",

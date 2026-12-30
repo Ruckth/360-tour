@@ -1,5 +1,5 @@
 import { AIChatPage } from "@/components/chat/AIChatWidget";
-import { resort } from "@/lib/data/resort-config";
+import { useResortContact } from "@/components/global/ResortContact";
 
 export type ChatPageService = { slug: string; name: string; durationMin?: number };
 export type ChatPageProperty = { id: string; name: string };
@@ -19,6 +19,7 @@ export function GuestChatPage({
   draftTemplate: string;
   minutesLabel: string;
 }) {
+  const contact = useResortContact();
   const name = service?.durationMin ? `${service.name} (${service.durationMin} ${minutesLabel})` : service?.name;
   return (
     <AIChatPage
@@ -26,11 +27,11 @@ export function GuestChatPage({
       initialDraft={name ? draftTemplate.replace("{name}", name) : undefined}
       propertySlug={property?.id}
       propertyName={property?.name}
-      contactEmail={resort.contactEmail}
-      whatsappNumber={resort.whatsapp}
-      lineId={resort.lineId}
-      lineUrl={resort.lineUrl}
-      lineQrImage={resort.lineQrImage}
+      contactEmail={contact.email}
+      whatsappNumber={contact.whatsapp}
+      lineId={contact.lineId}
+      lineUrl={contact.lineUrl}
+      lineQrImage={contact.lineQrImage}
     />
   );
 }

@@ -1,3 +1,5 @@
+import { appointmentRevision } from '../shared/appointmentWindow';
+import { visitStays } from '../shared/stayCancel';
 import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
 import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
@@ -24,8 +26,9 @@ import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
-import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
+import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
 import { refuse } from '../shared/refuse';
+import { realPictures } from '../shared/pictures';
 import { chatGuestDetails } from '../notifications/model';
 import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
 import { fill, formatMoney, stayDate } from './private/guestEmailLayout';
@@ -33,11 +36,12 @@ import { withoutContactFields } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
 
 function calendarProperty(property: Doc<'properties'>) {
+	const [imageUrl] = realPictures(property.images);
 	return {
 		_id: property._id,
 		slug: property.slug,
 		name: property.name,
-		...(property.images[0] ? { imageUrl: property.images[0] } : {}),
+		...(imageUrl ? { imageUrl } : {}),
 		maxGuests: property.maxGuests,
 		...(property.deskExtraGuests ? { deskExtraGuests: property.deskExtraGuests } : {}),
 		status: property.status,
@@ -466,6 +470,8 @@ export const quoteBookingEdit = adminQuery({
 	args: {
 		bookingId: v.id('bookings'), propertySlug: v.string(), checkIn: v.string(), checkOut: v.string(), guests: v.number(),
 		clearPriceOverride: v.optional(v.boolean()), revision: v.optional(v.number()),
+		/** For a guest in the villa who leaves sooner: a price-range stay says what the nights slept cost (`leaving`). */
+		leavingEarly: v.optional(v.boolean()),
 		// A fresh subscription when the desk explicitly requests a new quote.
 		refreshKey: v.optional(v.string())
 	},
@@ -478,11 +484,12 @@ export const quoteBookingEdit = adminQuery({
 		if (!property) refuse('not_found', 'Property not found');
 		const stayChanged = property._id !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
 		// Archived historical stays still need a reason on save; the quote has no reason input.
-		if (stayChanged) archivedVillaPolicy(property, args.checkIn, undefined, false);
-		assertCapacity(property, args.guests, { staff: true });
+		const shorter = isShorterStay(booking, { ...args, propertyId: property._id });
+		if (stayChanged && !shorter) archivedVillaPolicy(property, args.checkIn, undefined, false);
+		if (!shorter || args.guests !== booking.guests) assertCapacity(property, args.guests, { staff: true });
 		const nights = assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
-		const { pricing, nightGroups, addedNights } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.clearPriceOverride ? null : undefined, admin.email);
-		if (stayChanged) await assertStayFree(ctx, property._id, args.checkIn, args.checkOut, booking._id);
+		const { pricing, nightGroups, addedNights, slept } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.clearPriceOverride ? null : undefined, admin.email, args.leavingEarly && shorter ? {} : undefined);
+		if (stayChanged && !shorter) await assertStayFree(ctx, property._id, args.checkIn, args.checkOut, booking._id);
 		const next = { ...booking, ...pricing };
 		const promotion = next.priceOverride ? undefined : next.promotion;
 		return {
@@ -494,7 +501,8 @@ export const quoteBookingEdit = adminQuery({
 				groups: nightGroups.map((group, index) => ({ nights: group.nights, total: group.subtotal - group.discount, added: addedNights > 0 && index === nightGroups.length - 1 })),
 				rateNow: calculateDirectQuote(property, 1).directTotal,
 			} } : {}),
-			...(pricing.rangeOffer ? { rangeOffer: pricing.rangeOffer } : {})
+			...(pricing.rangeOffer ? { rangeOffer: pricing.rangeOffer } : {}),
+			...(slept !== undefined ? { leaving: { slept } } : {})
 		};
 	}
 });
@@ -601,6 +609,9 @@ export const stayAppointments = adminQuery({
 			return {
 				_id: appointment._id, serviceName, start: appointment.start, price: appointment.price,
 				currency: appointment.currency, status: appointment.status, paymentStatus: appointment.paymentStatus,
+				therapist: appointment.staffNameSnapshot ?? (await ctx.db.get(appointment.staffId))?.name ?? '', revision: appointmentRevision(appointment),
+				/** Why it stays when the stay is cancelled; null: it can go with it. */
+				stays: visitStays(appointment),
 				/** What it still costs (a member pays less); 0 when nothing is owed for it now. */
 				due: byVisit.get(appointment._id) ?? 0,
 				onOrder: order ? { _id: order._id, title: orderTitle(order.orderNumber) } : null

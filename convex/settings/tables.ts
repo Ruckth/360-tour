@@ -57,6 +57,7 @@ export const settingsTables = {
 		lineId: v.optional(settingsPublicProfileResult.fields.lineId),
 		lineUrl: v.optional(settingsPublicProfileResult.fields.lineUrl),
 		address: v.optional(settingsPublicProfileResult.fields.address),
+		mapsUrl: v.optional(settingsPublicProfileResult.fields.mapsUrl),
 		currency: v.optional(settingsPublicProfileResult.fields.currency),
 		timezone: v.optional(settingsPublicProfileResult.fields.timezone),
 		checkInTime: v.optional(settingsPublicProfileResult.fields.checkInTime),
