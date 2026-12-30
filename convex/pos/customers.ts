@@ -1,7 +1,8 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v, type Value } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminMutation, canCustomer, deskCustomerMutation, deskCustomerQuery, internalMutation } from '../auth/model';
+import type { QueryCtx } from '../_generated/server';
+import { adminMutation, canCustomer, deskCustomerMutation, deskCustomerQuery, internalMutation, worksAtResort, type StaffAccess } from '../auth/model';
 import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
@@ -50,6 +51,9 @@ export const customerLens = deskCustomerQuery({
 	handler: async ctx => await readCustomerLens(ctx, ctx.staff),
 });
 
+/** Checkout's search shows phones and emails: with their own list also only what it opens of a customer now, which is nothing while the visit page is off. */
+const showsContacts = async (ctx: QueryCtx, staff: StaffAccess) => (!hasOwnList(staff) || staffCustomerLens(staff).contact) && await seesContacts(ctx, staff);
+
 /**
  * Exact contact search, phone-ending search or name search for Checkout, with full contact details.
  * A cashier's phone-ending search ("4821") matches everyone sharing those digits, so it shows them
@@ -65,7 +69,7 @@ export const browseCustomers = deskCustomerQuery({
 		if (ctx.staff.role === 'cashier' && (args.archived || args.query.trim().length < 2)) return { page: [], isDone: true, continueCursor: '' };
 		if (onlyToday(ctx.staff) && args.archived) return { page: [], isDone: true, continueCursor: '' };
 		const result = onlyToday(ctx.staff) ? await todayPage(ctx, ctx.staff, args.query, args.paginationOpts) : await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
-		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null || !await seesContacts(ctx, ctx.staff);
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(args.query) !== null || !await showsContacts(ctx, ctx.staff);
 		return { ...result, page: (await withoutErasing(ctx, result.page, customer => customer._id)).map(customer => masked ? maskedCustomerCard(customer) : customerCard(customer)) };
 	}
 });
@@ -225,7 +229,7 @@ export const searchCustomers = deskCustomerQuery({
 		const raw = args.query.trim();
 		if (raw.length < 2) return [];
 		// A cashier's "4821" matches everyone sharing those digits, so it shows none of their contacts.
-		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(raw) !== null || !await seesContacts(ctx, ctx.staff);
+		const masked = ctx.staff.role === 'cashier' && phoneEndingQuery(raw) !== null || !await showsContacts(ctx, ctx.staff);
 		// One shape either way: without this the masked card's `contact` drops out of the returned type.
 		const card: (customer: Doc<'customers'>) => ReturnType<typeof customerCard> & { contact?: ReturnType<typeof maskContact> } = masked ? maskedCustomerCard : customerCard;
 		const read = SEARCH_LIMIT + 1;
@@ -269,7 +273,7 @@ export const customerQuickView = deskCustomerQuery({
 /**
  * A profile, with its merge progress. Orders page separately (listCustomerOrders). For someone with
  * their own list: the contact only with `book`, the notes with `book` or `care`, and no merge record
- * (it holds the other profile's details). Someone who works only at another branch: no contact, no notes.
+ * (it holds the other profile's details). Someone who works only at another branch: no contact, no notes, with a list or without.
  */
 export const getCustomer = deskCustomerQuery({
 	capability: 'operations',
@@ -286,7 +290,7 @@ export const getCustomer = deskCustomerQuery({
 			await requireReach(ctx, ctx.staff, customer._id);
 			const { contact } = staffCustomerLens(ctx.staff);
 			const card = contact ? customerCard(customer) : maskedCustomerCard(customer);
-			return { ...card, notes: contact || canCustomer(ctx.staff, 'care') ? customer.notes : undefined, mergeProgress: null };
+			return { ...card, notes: contact || canCustomer(ctx.staff, 'care') && await worksAtResort(ctx, ctx.staff) ? customer.notes : undefined, mergeProgress: null };
 		}
 		if (!await seesContacts(ctx, ctx.staff)) return { ...maskedCustomerCard(customer), notes: undefined, mergeProgress: null };
 		const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique();

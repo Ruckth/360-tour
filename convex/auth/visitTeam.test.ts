@@ -63,7 +63,7 @@ describe('inviting the Visit team', () => {
     expect(await links(world)).toEqual([{ staffId: world.staffId, tokenIdentifier: TOKEN }]);
     expect(await row(world)).toMatchObject({ claimed: true, access: CARE, staffId: world.staffId });
     expect((await history(world, grantId)).map(({ kind, actor, after }) => ({ kind, actor, after }))).toMatchObject([
-      { kind: 'invited', actor: 'owner@example.com', after: { email: EMAIL, customerAccess: [...CARE, 'noTill'], staffId: world.staffId } }, { kind: 'claimed', actor: EMAIL, after: { customerAccess: [...CARE, 'noTill'], staffId: world.staffId } },
+      { kind: 'invited', actor: 'owner@example.com', after: { email: EMAIL, customerAccess: CARE, staffId: world.staffId } }, { kind: 'claimed', actor: EMAIL, after: { customerAccess: CARE, staffId: world.staffId } },
     ]);
   });
 
@@ -137,17 +137,15 @@ describe('inviting the Visit team', () => {
 });
 
 describe('the link to a service person', () => {
-  it('opens their own assigned work and nothing more, with the page on or off; without the link there is none', async () => {
+  it('opens nothing by itself: their assigned work also needs a care switch', async () => {
     const world = await visitWorld(modules);
     await world.appointment({ customerId: world.customerId });
     await invite(world, { access: ['note'], staffId: world.staffId });
     const client = await accept(world), work = () => client.query(api.services.intake.listAssignedFulfillment, {});
-    for (const on of ['true', '']) {
-      vi.stubEnv('CUSTOMER_VISIT_ENABLED', on);
-      expect(await work()).toEqual([expect.objectContaining({ guest: 'Guest', service: 'Thai Massage' })]);
-      expect(await areas(client)).toEqual([]);
-    }
-    await world.t.run(async ctx => { for (const link of await ctx.db.query('serviceStaffIdentities').collect()) await ctx.db.delete(link._id); });
+    expect(await work()).toBeNull();
+    await save(world, EMAIL, ['care']);
+    expect(await work()).toHaveLength(1);
+    vi.stubEnv('CUSTOMER_VISIT_ENABLED', '');
     expect(await work()).toBeNull();
   });
 

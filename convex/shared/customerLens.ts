@@ -60,7 +60,9 @@ export type CustomerLens = Infer<typeof customerLensValidator>;
 export function customerLens(viewer: CustomerViewer): CustomerLens {
   const today = deskLens(viewer);
   if (!viewer.own) return today;
-  const listed = listLens(viewer.own.permissions);
+  const own = listLens(viewer.own.permissions);
+  // `book` is about the resort's guests: at another branch it opens nobody's phone, email or details to change.
+  const listed = viewer.atResort === false ? { ...own, contact: false, edit: false, consent: false, quickContact: false } : own;
   if (viewer.own.visitOn) return listed;
   // The page is off: what the list opened goes, what it closed stays closed.
   return Object.fromEntries(CUSTOMER_SECTIONS.map(section => [section, today[section] && listed[section]])) as CustomerLens;

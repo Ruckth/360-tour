@@ -410,20 +410,12 @@ beforeAll(async () => {
         for (const mark of await secondRead(ctx, world.ids)) opened.set(`${name} by ${who}`, (opened.get(`${name} by ${who}`) ?? new Set()).add(mark));
       });
       if (!first) return;
-      // With the customer page off a list doesn't close the till, so they are shown what a cashier is, but never how to reach someone the list keeps from them. "No till" closes it still.
-      // And the owner is shown only what isn't the page's own.
-      const till = await world.person('cashier', undefined, role), noTill = await world.person('cashier', ['noTill'], role);
+      // A list keeps restricting when the customer page is switched off again; and the owner is shown only what isn't the page's own.
       for (const name of VISIT_SWITCHES) vi.stubEnv(name, 'false');
       vi.stubEnv('CUSTOMER_ERASE_ENABLED', 'false');
       for (const endpoint of endpoints) if (endpoint.kind === 'query' && ROWS[endpoint.name]) for (const who of PEOPLE) {
         const { marks } = await asks(people[who], endpoint, cell());
-        const more = beyond(ROWS, endpoint.name, who, marks);
-        const cashier = more.length && (who === 'noMoney' || who === 'nothing') ? (await asks(till, endpoint, cell())).marks : new Set<string>();
-        withoutSwitches.push(...more.filter(line => {
-          const mark = line.slice(`${endpoint.name} shows ${who} `.length);
-          return !cashier.has(mark) || who === 'nothing' && /[CEWG]/.test(mark[0]);
-        }));
-        if (who === 'nothing') withoutSwitches.push(...beyond(ROWS, endpoint.name, who, (await asks(noTill, endpoint, cell())).marks).map(line => `No till: ${line}`));
+        withoutSwitches.push(...beyond(ROWS, endpoint.name, who, marks));
         if (who === 'owner') ownerWithout.set(endpoint.name, letters(marks));
       }
       // Erasing has its own switch, on top of the page's.
@@ -469,7 +461,7 @@ describe('a customer who is not here today, asked about through every public fun
   it('shows nobody more than their row', () => {
     expect([...away].flatMap(([name, row]) => PEOPLE.flatMap(who => beyond(ROWS, name, who, row[who].marks)))).toEqual([]);
   });
-  it('stays that way with the customer page switched off, but for the till, which only "No till" closes then', () => {
+  it('stays that way with the customer page switched off', () => {
     expect(withoutSwitches).toEqual([]);
     // The page's own functions, its papers and its money, and nothing else, answer the owner nothing now.
     const own = Object.keys(ROWS).filter(name => /^visits\/|^pos\/(taxDocuments|customerCompanies|customerMoney):|^pos\/customerCredit:creditOptions$/.test(name));

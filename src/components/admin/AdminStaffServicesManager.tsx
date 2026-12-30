@@ -190,7 +190,10 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
       if (!access || !endAccess) return archiveNotice.show(`${person.name} archived`, undo);
       try {
         if (access.staffGrant) await setStaffGrant({ email: access.email, role: null, branchIds: [], expectedGrant: access.staffGrant });
-        if (access.marketingGrant) await setMarketingGrant({ email: access.email, role: null, expectedGrant: access.marketingGrant });
+        if (access.marketingGrant) {
+          const { email, ...expectedGrant } = access.marketingGrant;
+          await setMarketingGrant({ email, role: null, expectedGrant });
+        }
       } catch (err) {
         archiveNotice.show(`${person.name} archived`, undo);
         setError(`${person.name} is archived but still has access. ${errorText(err, "Remove it in Settings → Team.")}`);

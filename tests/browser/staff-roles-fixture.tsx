@@ -261,15 +261,15 @@ type Grant = { id: string; revision: number; role: "manager" | "cashier"; claime
 type MarketingGrant = { id: string; revision: number; role: "manager" | "marketer" | "finance" | "viewer"; claimed: boolean; expiresAt: number | null; expired: boolean; updatedAt: number };
 type Desk = { noTill: boolean; bookings: boolean; approve: boolean };
 const deskOf = (role: "manager" | "cashier"): Desk => ({ noTill: false, bookings: role === "manager", approve: role === "manager" });
-type Person = { desk?: Desk; stockRoles?: string[]; email: string; role: "owner" | "manager" | "cashier" | null; branchIds: Id<"branches">[]; staffGrant: Grant | null; marketingGrant: MarketingGrant | null };
+type Person = { desk?: Desk; listCloses?: "till" | "bookings"; customerAccess?: string[]; stockRoles?: string[]; email: string; role: "owner" | "manager" | "cashier" | null; branchIds: Id<"branches">[]; staffGrant: Grant | null; marketingGrant: MarketingGrant | null };
 const DAY = 86_400_000;
 const now = Date.now();
 const team = {
   people: [
     { email: "lek@auraliscove.co", role: "cashier", desk: deskOf("cashier"), branchIds: [SAMUI_ID], staffGrant: { id: "grant-lek", revision: 1, role: "cashier", claimed: false, expiresAt: now + 12 * DAY, expired: false, updatedAt: now }, marketingGrant: null },
-    { email: "mint@auraliscove.co", role: "cashier", desk: deskOf("cashier"), branchIds: [SAMUI_ID], staffGrant: { id: "grant-mint", revision: 1, role: "cashier", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: null },
+    { email: "mint@auraliscove.co", role: "cashier", desk: deskOf("cashier"), ...(params.has("list") ? { desk: { ...deskOf("cashier"), noTill: true }, customerAccess: ["care"], listCloses: "till" as const } : {}), branchIds: [SAMUI_ID], staffGrant: { id: "grant-mint", revision: 1, role: "cashier", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: null },
     { email: "narin@auraliscove.co", role: "owner", branchIds: [], staffGrant: null, marketingGrant: null },
-    { email: "ploy@auraliscove.co", role: "manager", desk: deskOf("manager"), ...(params.has("stockRoles") ? { stockRoles: ["buyer", "lead"] } : {}), branchIds: [SAMUI_ID], staffGrant: { id: "grant-ploy", revision: 1, role: "manager", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: { id: "mkt-ploy", revision: 1, role: "viewer", claimed: true, expiresAt: null, expired: false, updatedAt: now } },
+    { email: "ploy@auraliscove.co", role: "manager", desk: deskOf("manager"), ...(params.has("list") ? { customerAccess: ["openAll"], listCloses: "bookings" as const } : {}), ...(params.has("stockRoles") ? { stockRoles: ["buyer", "lead"] } : {}), branchIds: [SAMUI_ID], staffGrant: { id: "grant-ploy", revision: 1, role: "manager", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: { id: "mkt-ploy", revision: 1, role: "viewer", claimed: true, expiresAt: null, expired: false, updatedAt: now } },
     { email: "sun@auraliscove.co", role: null, branchIds: [], staffGrant: null, marketingGrant: { id: "mkt-sun", revision: 1, role: "marketer", claimed: true, expiresAt: null, expired: false, updatedAt: now } },
   ] as Person[],
   rules: { ...rules },
@@ -314,7 +314,7 @@ registerFixtureFunctions({
   mutations: {
     "notifications/lineLinks:create": () => ({ url: "https://line.me/R/oaMessage/%40sample/?LINK%20SAMPLE-CODE", expiresAt: now + DAY }),
     "notifications/lineLinks:unlink": () => { line.linkedAt = null; return null; },
-    "auth/staffAccess:setGrant": ({ email, role: next, branchIds, expectedGrant, desk }: { desk?: Desk; expectedGrant: Pick<Grant, "id" | "revision"> | null; email: string; role: "manager" | "cashier" | null; branchIds: Id<"branches">[] }) => {
+    "auth/staffAccess:setGrant": ({ email, role: next, branchIds, expectedGrant, desk, dropList }: { desk?: Desk; dropList?: boolean; expectedGrant: Pick<Grant, "id" | "revision"> | null; email: string; role: "manager" | "cashier" | null; branchIds: Id<"branches">[] }) => {
       const current = team.people.find((person) => person.email === email);
       if (current?.staffGrant?.id !== expectedGrant?.id || current?.staffGrant?.revision !== expectedGrant?.revision) {
         throw new ConvexError("Desk access changed. Review the current role and branches before trying again.");
@@ -327,7 +327,7 @@ registerFixtureFunctions({
       if (!branchIds.length || branchIds.some((id) => id !== SAMUI_ID && id !== PHUKET_ID)) throw new ConvexError("Select existing branches that are not archived.");
       const grant: Grant = current?.staffGrant ? { ...current.staffGrant, revision: current.staffGrant.revision + 1, role: next } : { id: crypto.randomUUID(), revision: 1, role: next, claimed: false, expiresAt: Date.now() + 14 * DAY, expired: false, updatedAt: Date.now() };
       team.people = current
-        ? team.people.map((person) => (person.email === email ? { ...person, role: next, branchIds, staffGrant: grant, desk: desk ?? (person.role === next && person.desk ? person.desk : deskOf(next)) } : person))
+        ? team.people.map((person) => (person.email === email ? { ...person, role: next, branchIds, staffGrant: grant, ...(dropList ? { listCloses: undefined, customerAccess: undefined } : {}), desk: dropList ? deskOf(next) : desk ?? (person.role === next && person.desk ? person.desk : deskOf(next)) } : person))
         : [...team.people, { email, role: next, branchIds, staffGrant: grant, marketingGrant: null, desk: desk ?? deskOf(next) }].sort((a, b) => a.email.localeCompare(b.email));
       return grant.id;
     },

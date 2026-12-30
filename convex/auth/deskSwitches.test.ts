@@ -58,6 +58,14 @@ describe('the desk switches', () => {
     const book = (more: object) => desk.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'villa', guestName: 'New Guest', guestPhone: '0800000001', checkIn: '2027-01-10', checkOut: '2027-01-12', guests: 1, confirmed: true, ...more });
     await expect(book({ priceOverride: { total: 1, reason: 'Friend' } })).rejects.toThrow(need);
     expect(await book({})).toBeTruthy();
+    // Dropping a price somebody agreed with the guest changes it as much as setting one.
+    const moved = await world.stay('2027-01-03', '2027-01-04'), edit = (priceOverride: null) => desk.mutation(api.bookings.commands.editBooking.editBooking, {
+      bookingId: moved, propertyId: world.propertyId, checkIn: '2027-01-03', checkOut: '2027-01-04', guests: 1, guestName: 'New Guest', guestPhone: '0800000001', expectedRevision, priceOverride,
+    });
+    await world.t.run(ctx => ctx.db.patch(moved, { priceOverride: { quotedTotal: 2, total: 1, reason: 'Friend', by: 'owner@example.com', at: NOON } as never }));
+    await expect(edit(null)).rejects.toThrow(need);
+    await world.t.run(ctx => ctx.db.patch(moved, { priceOverride: undefined }));
+    await edit(null);
     const cancel = (more: object) => desk.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision, reason: 'Guest asked', notifyGuest: false, ...more });
     await expect(cancel({ policyExceptionReason: 'Friend' })).rejects.toThrow(need);
     await expect(cancel({ refund: { idempotencyKey: 'refund-attempt-1', amount: 1, currency: 'THB', method: 'cash', effectiveAt: NOON, reason: 'Friend' } })).rejects.toThrow(need);
@@ -75,11 +83,38 @@ describe('the desk switches', () => {
     expect(await stored(world, 'cashier')).toBeNull();
   });
 
-  it('keep the till open for somebody with a list while the visit page is off (352)', async () => {
-    const world = await visitWorld(modules), listed = await world.person('listed', ['care', 'note']);
-    expect((await access(listed)).capabilities).toMatchObject({ checkout: true });
-    vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
-    expect((await access(listed)).capabilities).toMatchObject({ checkout: false });
+});
+
+describe('a stored list (352)', () => {
+  const normal = async (world: World, name: string, confirmTill = true) => {
+    const { staffGrant } = await inTeam(world, name);
+    return world.owner.mutation(api.auth.staffAccess.setGrant, {
+      email: `${name}@example.com`, role: staffGrant!.role as 'manager' | 'cashier', branchIds: [world.branchId], expectedGrant: { id: staffGrant!.id, revision: staffGrant!.revision }, dropList: true, ...(confirmTill ? { confirmTill } : {}),
+    });
+  };
+  it('means the same with the visit page on and off, and Team says what else it closes', async () => {
+    const world = await visitWorld(modules), team = await world.person('team', ['care', 'note']), lead = await world.person('lead', ['money', 'refund', 'openAll'], { role: 'manager' });
+    await world.person('desk', ['book', 'money', 'openAll']);
+    await world.person('own-work', ['care', 'noTill']);
+    for (const on of ['', 'true']) {
+      vi.stubEnv('CUSTOMER_VISIT_ENABLED', on);
+      expect((await access(team)).capabilities).toMatchObject({ checkout: false, bookings: false });
+      await expect(team.query(api.pos.customers.searchCustomers, { query: 'Example' })).rejects.toThrow('Not authorized');
+      await expect(lead.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'villa', guestName: 'New Guest', guestPhone: '0800000001', checkIn: '2027-01-10', checkOut: '2027-01-12', guests: 1, confirmed: true })).rejects.toThrow();
+      expect(await Promise.all(['team', 'lead', 'desk', 'own-work'].map(async name => (await inTeam(world, name)).listCloses))).toEqual(['till', 'bookings', undefined, undefined]);
+    }
+  });
+  it('goes with one tap of the owner, while the visit page is off: the role’s normal access, after a yes', async () => {
+    const world = await visitWorld(modules), team = await world.person('team', ['care', 'note']), lead = await world.person('lead', ['money', 'refund', 'openAll', 'noApprove'], { role: 'manager' });
+    await expect(normal(world, 'team', false)).rejects.toThrow('has no Checkout');
+    await normal(world, 'team');
+    expect(await stored(world, 'team')).toBeNull();
+    expect((await access(team)).capabilities).toMatchObject({ checkout: true, operations: false, bookings: false, approve: false });
+    await normal(world, 'lead', false);
+    // A switch Team shows beside it stays as the owner set it.
+    expect(await stored(world, 'lead')).toEqual(['today', 'noApprove']);
+    expect((await access(lead)).capabilities).toMatchObject({ bookings: true, approve: false });
+    expect((await inTeam(world, 'lead')).listCloses).toBeUndefined();
   });
 });
 
@@ -110,9 +145,18 @@ describe('who signs in as which therapist', () => {
     await world.owner.mutation(api.services.intake.setFulfillmentAccount, { staffId: world.staffId, email: 'therapist@example.com' });
     expect(await world.owner.query(api.services.intake.linkedAccounts, {})).toEqual([{ staffId: world.staffId, email: 'therapist@example.com' }]);
     await expect(manager.query(api.services.intake.linkedAccounts, {})).rejects.toThrow('Not authorized');
+    // The same sign-in's Marketing access counts, whatever email it was invited under; someone else's doesn't.
+    const marketing = { role: 'viewer' as const, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' };
+    const id = await world.t.run(async ctx => {
+      const { tokenIdentifier } = (await ctx.db.query('serviceStaffIdentities').first())!;
+      await ctx.db.insert('marketingGrants', { ...marketing, email: 'other@example.com', tokenIdentifier: 'issuer|other' });
+      return ctx.db.insert('marketingGrants', { ...marketing, email: 'second@example.com', tokenIdentifier });
+    });
+    const second = { id, revision: 0, role: 'viewer', email: 'second@example.com' };
+    expect(await world.owner.query(api.services.intake.linkedAccounts, {})).toEqual([{ staffId: world.staffId, email: 'therapist@example.com', marketing: second }]);
     const { staffGrant } = await inTeam(world, 'therapist');
     await world.owner.mutation(api.auth.staffAccess.setGrant, { email: 'therapist@example.com', role: null, branchIds: [] as Id<'branches'>[], expectedGrant: { id: staffGrant!.id, revision: staffGrant!.revision } });
-    expect(await world.owner.query(api.services.intake.linkedAccounts, {})).toEqual([{ staffId: world.staffId, email: null }]);
+    expect(await world.owner.query(api.services.intake.linkedAccounts, {})).toEqual([{ staffId: world.staffId, email: null, marketing: second }]);
   });
 });
 

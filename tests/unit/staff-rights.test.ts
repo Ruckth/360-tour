@@ -35,6 +35,13 @@ const PEOPLE = {
   approver: { grant: { role: 'cashier', customerAccess: ['today', 'approve'] } },
   noBookings: { grant: { role: 'manager', customerAccess: ['today', 'noBookings'] } },
   noApprovals: { grant: { role: 'manager', customerAccess: ['today', 'noApprove'] } },
+  // Their own list for the customer page, which means the same while that page is off.
+  cashierAway: { grant: { role: 'cashier' }, at: 'elsewhere' },
+  listManager: { grant: { role: 'manager', customerAccess: ['book', 'money', 'refund', 'openAll'] } },
+  listAway: { grant: { role: 'manager', customerAccess: ['book', 'money', 'refund', 'openAll'] }, at: 'elsewhere' },
+  listNoBook: { grant: { role: 'manager', customerAccess: ['money', 'refund', 'openAll'] } },
+  listCashier: { grant: { role: 'cashier', customerAccess: ['book', 'money', 'openAll'] } },
+  visitTeam: { grant: { role: 'cashier', customerAccess: ['care', 'book', 'openAll'] } },
 } satisfies Record<string, Setup>;
 type Person = keyof typeof PEOPLE;
 const NAMES = Object.keys(PEOPLE) as Person[];
@@ -122,8 +129,13 @@ describe('who may do what', () => {
       .map(([name, row]) => `${name.padEnd(66)}${NAMES.map(who => (row[who] === null ? '-' : row[who] || 'yes').padEnd(who.length + 2)).join('').trimEnd()}`);
     await expect(`${''.padEnd(66)}${NAMES.map(who => `${who}  `).join('').trimEnd()}\n${lines.join('\n')}\n`).toMatchFileSnapshot('./staff-rights.answers.txt');
   });
-  it('shows a manager of another branch no phone, email, note or answer of the resort\'s guests, on any way in', () => {
-    expect([...shown].filter(([, row]) => /[CWG]/.test(row.elsewhere ?? '')).map(([name, row]) => `${name} ${row.elsewhere}`)).toEqual([]);
+  it.each(['elsewhere', 'listAway', 'cashierAway'] as const)('shows %s, who works at another branch only, no phone, email, note or answer of the resort\'s guests, on any way in', who => {
+    expect([...shown].filter(([, row]) => /[CWG]/.test(row[who] ?? '')).map(([name, row]) => `${name} ${row[who]}`)).toEqual([]);
+  });
+  it('opens nothing for a list without the till, and no guest\'s phone, email or note for a list without bookings', () => {
+    expect([...shown].filter(([, row]) => row.visitTeam !== null).map(([name]) => name)).toEqual(['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'settings/howTo:used']);
+    // Chats, leads and texts come with "Open any customer".
+    expect([...shown].filter(([name, row]) => !name.startsWith('messaging/') && /[CW]/.test(row.listNoBook ?? '')).map(([name, row]) => `${name} ${row.listNoBook}`)).toEqual([]);
   });
   // marketing/access:current is their own sign-in; howTo:used counts an opened guide.
   it('opens nothing for "No till" but their own work, by first name', () => {
@@ -131,7 +143,7 @@ describe('who may do what', () => {
     expect(own).toEqual(['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'marketing/access:current', 'services/intake:listAssignedFulfillment', 'settings/howTo:used']);
   });
   it('gives money back or closes a payment question only for people who approve', () => {
-    for (const [name, people] of approved) expect([name, [...people].filter(who => who !== 'elsewhere')]).toEqual([name, ['owner', 'manager', 'noBookings'].filter(who => who !== 'noBookings' || name.startsWith('services/'))]);
+    for (const [name, people] of approved) expect([name, [...people].filter(who => who !== 'elsewhere' && !who.startsWith('list'))]).toEqual([name, ['owner', 'manager', 'noBookings'].filter(who => who !== 'noBookings' || name.startsWith('services/'))]);
   });
   it('gives somebody whose invitation expired or whose access was removed nothing', () => {
     const own = ['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess'];

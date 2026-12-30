@@ -48,8 +48,9 @@ export const editBooking = adminMutation({
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
-		if (args.priceOverride) requireApproval(ctx.operationsAccess);
 		const booking = await loadBooking(ctx, args.bookingId);
+		// Setting a custom price, and dropping one somebody agreed with the guest.
+		if (args.priceOverride || args.priceOverride === null && booking.priceOverride) requireApproval(ctx.operationsAccess);
 		// A price correction always names the revision it was reviewed against.
 		assertBookingRevision(booking, args.expectedRevision, args.priceOverride !== undefined);
 		assertBookingEditable(booking);

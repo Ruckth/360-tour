@@ -18,6 +18,8 @@ export type StaffGrantChange = {
   expectedGrant: { id: Id<'staffGrants'>; revision: number } | null;
   /** Their desk switches. Left out: as they are, or what a new role opens. */
   desk?: DeskSwitches;
+  /** Take their customer page list away, for the role's normal access. The desk switches stay. */
+  dropList?: boolean;
   confirmTill?: boolean;
 };
 
@@ -61,16 +63,17 @@ export async function saveStaffGrant(ctx: MutationCtx, actor: string, args: Staf
   }
   const was = readAccess(old?.role ?? null, old?.customerAccess), kept = old?.role === args.role ? was.desk : { ...roleDesk(args.role), noTill: was.desk.noTill && args.role === 'cashier' };
   const desk = args.desk ?? kept;
-  if (was.list && args.role !== 'manager') refuseLoneRefund(was.list);
+  const list = args.dropList ? undefined : was.list;
+  if (list && args.role !== 'manager') refuseLoneRefund(list);
   const { branchIds } = args;
   const branches = await chosenBranches(ctx, branchIds);
   const closed = desk.noTill && args.role === 'cashier';
   // Someone the till was closed to: choosing a desk role with Checkout, or a manager's role, opens it.
-  const opensTill = !closed && (old ? isVisitTeam(old) && (args.role === 'manager' || args.desk !== undefined) : await leftVisitTeam(ctx, email));
+  const opensTill = !closed && (old ? isVisitTeam(old) && (args.role === 'manager' || args.desk !== undefined || args.dropList === true) : await leftVisitTeam(ctx, email));
   if (opensTill && !args.confirmTill) refuseTill();
-  const customerAccess = storeAccess(args.role, listAfter(was.list, opensTill, args.role), desk);
+  const customerAccess = storeAccess(args.role, listAfter(list, opensTill, args.role), desk);
   // Villas are a resort manager's, or anyone's who checks guests in or whose own list opens guest registration.
-  const opensRegister = args.role === 'manager' || desk.bookings && !closed || customerPermissionsFor(args.role, was.list).includes('ids');
+  const opensRegister = args.role === 'manager' || desk.bookings && !closed || customerPermissionsFor(args.role, list).includes('ids');
   const registrationPropertyIds = opensRegister && branches.some(branch => branch.key === RESORT_BRANCH_KEY)
     ? args.registrationPropertyIds ?? old?.registrationPropertyIds ?? [] : [];
   if (registrationPropertyIds.length > MAX_REGISTER_VILLAS || new Set(registrationPropertyIds).size !== registrationPropertyIds.length) {

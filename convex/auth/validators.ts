@@ -87,6 +87,8 @@ export const staffAccessListPeopleResult = v.array(v.object({
   customerAccess: v.optional(customerAccessList),
   /** Their desk switches. Absent for owners, who have everything, and for people without desk access. */
   desk: v.optional(deskSwitches),
+  /** What their customer page list also closes, beside that page (shared/customerPermissions listCloses). */
+  listCloses: v.optional(v.union(v.literal('till'), v.literal('bookings'))),
   /** The stock roles they hold, at any branch. Which branch, and changing them, is in Stock. */
   stockRoles: v.optional(v.array(v.union(v.literal('requester'), v.literal('approver'), v.literal('buyer'), v.literal('receiver'), v.literal('lead')))),
   branchIds,

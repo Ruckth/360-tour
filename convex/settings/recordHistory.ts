@@ -76,7 +76,7 @@ export const list = authenticatedQuery({
   // same rule as the record: "book" and reach (a bill, and every record's rows at once, with "Open any customer").
   const desk = fullDetail && !viewer ? await staffAccess(ctx) : null;
   // Someone who works only at another branch reads those of no guest; what the resort set up reads as it always did.
-  const away = desk?.role && !hasOwnList(desk) && !SET_UP.includes(args.entityType) && !await seesContacts(ctx, desk);
+  const away = desk?.role && !SET_UP.includes(args.entityType) && !await seesContacts(ctx, desk);
   if (desk && (away || hasOwnList(desk))) {
    const open = away ? false : entityId !== undefined && (args.entityType === 'booking' || args.entityType === 'appointment')
     ? await reachesContact(ctx, desk, args.entityType === 'booking' ? 'bookings' : 'appointments', entityId) : !onlyToday(desk) && canCustomer(desk, 'book');

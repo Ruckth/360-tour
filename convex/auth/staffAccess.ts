@@ -5,7 +5,7 @@ import { listAssignedBranches, listBranchesForAccess } from '../branches/model';
 import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
 import { cashierRules } from '../settings/model';
 import { boundStaffGrant, findStaffGrantByEmail, grantCapabilities, resolveStaffAccess, staffAccess, staffInvitationExpiry } from './private/staffAccess';
-import { customerPermissionsFor, deskSwitches, readAccess, type CustomerPermission, type DeskSwitches } from '../shared/customerPermissions';
+import { customerPermissionsFor, deskSwitches, listCloses, readAccess, type CustomerPermission, type DeskSwitches } from '../shared/customerPermissions';
 import { cashierRulesOf } from './private/customerAccess';
 import { linkOnClaim, performsServices, requireResendable } from './private/visitTeam';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
@@ -23,11 +23,11 @@ export const myAccess = publicQuery({
   reason: "Sign-in bootstrap returns caller capabilities or anonymous access.", args: {},
   handler: async (ctx): Promise<Infer<typeof staffAccessMyAccessResult>> => {
   const identity = await ctx.auth.getUserIdentity();
-  const [{ access, branches: assigned, grantId, displayName, limits }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
+  const [{ access, branches: assigned, grantId, displayName }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
   const { email, role, pendingInvitation, companyScope } = access;
   const [currentBranches, marketing, therapist] = await Promise.all([
     companyScope ? listBranchesForAccess(ctx, access) : assigned,
-    marketingAccessForIdentity(ctx, identity, limits ?? null),
+    marketingAccessForIdentity(ctx, identity, role && { role, customerAccess: access.customerAccess }),
     role !== null && access.tokenIdentifier !== null && performsServices(ctx, access.tokenIdentifier),
   ]);
   // Told at sign-in, so a page can hold room for a stock read before it answers; every read still checks the role.
@@ -126,11 +126,10 @@ export const listPeople = staffQuery({
   const status = (row: { tokenIdentifier?: string; updatedAt: number }, expiresAt: number | null) => ({
     claimed: Boolean(row.tokenIdentifier), expiresAt, expired: expiresAt !== null && expiresAt <= now, updatedAt: row.updatedAt,
   });
-  const own = (grant: typeof staff[number] | undefined): { desk?: DeskSwitches; customerAccess?: CustomerPermission[] } => {
+  const own = (grant: typeof staff[number] | undefined): { desk?: DeskSwitches; customerAccess?: CustomerPermission[]; listCloses?: 'till' | 'bookings' } => {
     if (!grant || grant.role === 'owner') return {};
-    const { list, desk } = readAccess(grant.role, grant.customerAccess);
-    // As it counts now: while the visit page is off, a list alone closes no till.
-    return { desk: { ...desk, noTill: !grantCapabilities(grant).checkout }, ...(list ? { customerAccess: list } : {}) };
+    const { list, desk } = readAccess(grant.role, grant.customerAccess), closes = listCloses(grant.role, grant.customerAccess);
+    return { desk: { ...desk, noTill: !grantCapabilities(grant).checkout }, ...(list ? { customerAccess: list } : {}), ...(closes ? { listCloses: closes } : {}) };
   };
   return [...emails].sort().map(email => {
     const grant = staffByEmail.get(email);
@@ -150,7 +149,7 @@ export const listPeople = staffQuery({
 
 /**
  * Invite, change a claimed role, or revoke. Updating an unclaimed invite never renews its deadline.
- * A person's own list stays as it is; `desk` sets No till, Bookings and check-in, and Approve refunds and
+ * A person's own list stays as it is, unless `dropList` takes it away for the role's normal access; `desk` sets No till, Bookings and check-in, and Approve refunds and
  * discounts. Giving Checkout to someone who has, or last had, none needs `confirmTill`: without it the call is refused (`TILL_CHOICE`) and Team asks the owner.
  */
 export const setGrant = staffMutation({
@@ -158,7 +157,7 @@ export const setGrant = staffMutation({
     email: v.string(), role: v.union(staffRole, v.null()), branchIds: v.array(v.id('branches')),
     registrationPropertyIds: v.optional(v.array(v.id('properties'))),
     expectedGrant: v.union(v.null(), v.object({ id: v.id('staffGrants'), revision: v.number() })),
-    desk: v.optional(deskSwitches), confirmTill: v.optional(v.boolean()),
+    desk: v.optional(deskSwitches), dropList: v.optional(v.boolean()), confirmTill: v.optional(v.boolean()),
   },
   returns: v.union(v.id('staffGrants'), v.null()), handler: (ctx, args) => saveStaffGrant(ctx, ctx.staff.email, args),
 });

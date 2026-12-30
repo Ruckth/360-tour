@@ -380,6 +380,19 @@ function PeoplePanel({
     return save(person.email, () => setStaffGrant({ expectedGrant: grantVersion(person.staffGrant), email: person.email, role, branchIds: liveBranchIds(person.branchIds, branchById), desk }), `${name}: “${label}” is ${on ? "on" : "off"}.`);
   }
 
+  /** Their customer page list goes, and with it what it closed. Works while that page is off, when nothing else can change the list. */
+  async function giveNormalAccess(person: Person) {
+    if (!person.staffGrant || person.staffGrant.role === "owner") return false;
+    const { role } = person.staffGrant, name = personLabel(person.email), label = ROLE_LABELS[role].toLowerCase();
+    const opens = person.listCloses === "till" ? `Checkout opens for ${name} again, with bills and payments, and ` : "";
+    if (!(await confirm({
+      title: `Give ${name} the normal ${label} access?`,
+      description: `Their own list for the customer page goes. ${opens}${opens ? "they" : name} can do what other ${label}s can. The switches under Change stay as they are.`,
+      confirmLabel: `Use the normal ${label} access`, cancelLabel: "Keep the list",
+    }))) return false;
+    return save(person.email, () => setStaffGrant({ expectedGrant: grantVersion(person.staffGrant), email: person.email, role, branchIds: liveBranchIds(person.branchIds, branchById), dropList: true, confirmTill: true }), `${name} has the normal ${label} access.`);
+  }
+
   async function setBranches(person: Person, branchIds: Id<"branches">[]) {
     if (!person.staffGrant || person.staffGrant.role === "owner") return false;
     const role = person.staffGrant.role;
@@ -527,6 +540,7 @@ function PeoplePanel({
               message={message?.email === person.email ? message : null}
               onDesk={(role, branchIds) => setDesk(person, role, branchIds)}
               onSwitch={(key, on) => setSwitch(person, key, on)}
+              onNormalAccess={async () => { if (await giveNormalAccess(person)) restoreRoleFocus(person.email); }}
               onBranches={(branchIds) => setBranches(person, branchIds)}
               registrationVillas={person.desk?.bookings && resortBranch && person.branchIds.includes(resortBranch.id) ? villas : undefined}
               onRegistrationVillas={registrationPropertyIds => save(person.email, () => setStaffGrant({
@@ -706,6 +720,7 @@ function PersonRow({
   message,
   onDesk,
   onSwitch,
+  onNormalAccess,
   onBranches,
   registrationVillas,
   onRegistrationVillas,
@@ -724,6 +739,7 @@ function PersonRow({
   saving: boolean;
   message: { text: string; error?: boolean } | null;
   onSwitch: (key: DeskSwitch, on: boolean) => Promise<boolean>;
+  onNormalAccess: () => Promise<void>;
   onDesk: (role: DeskChoice | null, branchIds?: readonly Id<"branches">[]) => Promise<boolean>;
   onBranches: (branchIds: Id<"branches">[]) => Promise<boolean>;
   registrationVillas?: { _id: Id<"properties">; name: string }[];
@@ -845,6 +861,14 @@ function PersonRow({
         </div>
 
       </div>
+      {person.listCloses && grant && grant.role !== "owner" ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px]" data-testid="list-closes">
+          <p className="min-w-0 break-words">This list also closes {person.listCloses === "till" ? "the till and bookings" : "bookings"}.</p>
+          <Button size="sm" variant="outline" className="min-h-11" aria-label={`Use the normal ${ROLE_LABELS[grant.role].toLowerCase()} access for ${name}`} disabled={busy} onClick={() => void onNormalAccess()}>
+            Use the normal {ROLE_LABELS[grant.role].toLowerCase()} access
+          </Button>
+        </div>
+      ) : null}
       {message ? <p role={message.error ? "alert" : "status"} className={cn("min-w-0 break-words text-[13px] [overflow-wrap:anywhere]", message.error ? "text-destructive" : "text-muted-foreground")}>{message.text}</p> : null}
       {retryMarketing && canChangeRoles && !recoveringMarketing && (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => {

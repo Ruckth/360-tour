@@ -21,7 +21,8 @@ export type LinkedAccess = {
   opens: string;
   removable: boolean;
   staffGrant: { id: Id<"staffGrants">; revision: number } | null;
-  marketingGrant: { id: Id<"marketingGrants">; revision: number } | null;
+  /** Under its own email, which can differ from the one they work under. */
+  marketingGrant: { id: Id<"marketingGrants">; revision: number; email: string } | null;
 };
 
 const version = <T,>(grant: { id: T; revision: number } | null) => grant ? { id: grant.id, revision: grant.revision } : null;
@@ -32,18 +33,22 @@ export async function linkedAccess(convex: Pick<ConvexReactClient, "query">, sta
     convex.query(api.services.intake.linkedAccounts, {}),
     convex.query(api.auth.staffAccess.listPeople, {}),
   ]);
-  const email = links.find((link) => link.staffId === staffId)?.email;
-  const person = email ? people.find((row) => row.email === email) : undefined;
-  if (!person?.staffGrant) return null;
-  // A separate Marketing account under the same email is another person's sign-in.
-  const marketing = person.separateMarketingAccount ? null : person.marketingGrant;
-  const desk = person.desk?.noTill ? "their own work" : ROLE_LABELS[person.staffGrant.role];
+  const link = links.find((row) => row.staffId === staffId);
+  const person = link?.email ? people.find((row) => row.email === link.email) : undefined, desk = person?.staffGrant;
+  // The Marketing access of this very sign-in, else an invitation under their email. A separate account under the same email is another person's.
+  const invited = person && !person.separateMarketingAccount ? person.marketingGrant : null;
+  const marketing = link?.marketing ?? (person && invited ? { ...invited, email: person.email } : null);
+  if (!desk && !marketing) return null;
+  const email = person?.email ?? marketing!.email;
   return {
-    email: person.email,
-    opens: [desk, ...(marketing ? [`Marketing ${MARKETING_ROLE_LABELS[marketing.role]}`] : [])].join(" and "),
-    removable: person.role !== "owner",
-    staffGrant: version(person.staffGrant),
-    marketingGrant: version(marketing),
+    email,
+    opens: [
+      ...(desk ? [person.desk?.noTill ? "their own work" : ROLE_LABELS[desk.role]] : []),
+      ...(marketing ? [`Marketing ${MARKETING_ROLE_LABELS[marketing.role]}${marketing.email === email ? "" : ` (${marketing.email})`}`] : []),
+    ].join(" and "),
+    removable: person?.role !== "owner",
+    staffGrant: version(desk ?? null),
+    marketingGrant: marketing ? { id: marketing.id, revision: marketing.revision, email: marketing.email } : null,
   };
 }
 

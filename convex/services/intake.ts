@@ -7,7 +7,7 @@ import type { Doc } from '../_generated/dataModel';
 import { seenOnArg } from '../shared/customerToday';
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { answersTo, appointmentIntake, missingBeforeServiceAnswers, canEditBeforeServiceAnswers, opensQuestion, readsIntake, saveBeforeServiceAnswersRecord } from './private/intake';
-import { erasingProfiles, hasOwnList, reachReader, requireVisitReach } from '../pos/model';
+import { erasingProfiles, reachReader, requireVisitReach } from '../pos/model';
 import { ERASED_NAME, keepBookingChoices } from '../visits/model';
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { refuse } from '../shared/refuse';
@@ -21,7 +21,7 @@ export const bookingFields = adminQuery({
 });
 
 /** What guests answer about their health and wishes stays at the resort: a manager of another branch reads none of it. */
-const readsAnswers = async (ctx: QueryCtx, access: StaffAccess) => readsIntake(access) && (hasOwnList(access) || await worksAtResort(ctx, access));
+const readsAnswers = async (ctx: QueryCtx, access: StaffAccess) => readsIntake(access) && await worksAtResort(ctx, access);
 
 export const appointmentDetails = adminQuery({
 	args: { appointmentId: v.id('appointments'), ...seenOnArg },
@@ -74,13 +74,21 @@ export const setFulfillmentAccount = adminMutation({
 	}
 });
 
-/** Who signs in as which therapist, for the picker in Staff and the Archive question. `email` is null once that account left the team. */
+/**
+ * Who signs in as which therapist, for the picker in Staff and the Archive question. `email` is null once that account
+ * left the team. `marketing`: the Marketing access of the same sign-in, which may be kept under a second email.
+ */
 export const linkedAccounts = staffQuery({
 	capability: 'manageTeam', args: {},
 	handler: async (ctx) => {
 		const links = await ctx.db.query('serviceStaffIdentities').take(501);
 		if (links.length > 500) refuse('refused', 'Too many linked sign-ins to list here. Contact support.');
-		return Promise.all(links.map(async ({ staffId, tokenIdentifier }) => ({ staffId, email: await staffEmailForToken(ctx, tokenIdentifier) })));
+		return Promise.all(links.map(async ({ staffId, tokenIdentifier }) => {
+			const [email, marketing] = await Promise.all([
+				staffEmailForToken(ctx, tokenIdentifier), ctx.db.query('marketingGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', tokenIdentifier)).first(),
+			]);
+			return { staffId, email, ...(marketing ? { marketing: { id: marketing._id, revision: marketing.revision ?? 0, role: marketing.role, email: marketing.email } } : {}) };
+		}));
 	}
 });
 

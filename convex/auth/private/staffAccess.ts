@@ -4,7 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../../_generated/server';
 import { listAssignedBranches, PRIMARY_BRANCH, readBranchByKey } from '../../branches/model';
 import { STAFF_INVITATION_TTL_MS, staffCapabilities, type StaffRole } from '../../shared/staffTypes';
-import { customerPermissionsFor, listInForce, readAccess, withoutTill, type CustomerPermission } from '../../shared/customerPermissions';
+import { customerPermissionsFor, readAccess, withoutTill, type CustomerPermission } from '../../shared/customerPermissions';
 import { refuse } from '../../shared/refuse';
 import { flags } from '../../lib/env';
 
@@ -95,11 +95,11 @@ async function pendingOwnerInvitationForEmail(ctx: QueryCtx, email: string): Pro
 }
 
 /**
- * The one place a grant becomes capabilities. "No till" closes the till always; a customer page list
- * without `money` does so while the visit page is on (listInForce).
+ * The one place a grant becomes capabilities. "No till" and a customer page list without `money` close the
+ * till, whatever the visit page's switch: with the page off, such a list opens nothing.
  */
 function grantAccess(grant: Pick<Doc<'staffGrants'>, 'role' | 'customerAccess'>, role: StaffRole): Pick<StaffAccess, 'capabilities' | 'customerAccess' | 'noTill'> {
-  const list = listInForce(grant.role, grant.customerAccess, flags.customerVisit()), { desk } = readAccess(role, grant.customerAccess);
+  const { list } = readAccess(grant.role, grant.customerAccess), { desk } = readAccess(role, grant.customerAccess);
   const { customerVisit, ...areas } = staffCapabilities(role, list, desk);
   return {
     capabilities: { ...areas, ...(customerVisit && flags.customerVisit() ? { customerVisit } : {}) },
@@ -107,7 +107,7 @@ function grantAccess(grant: Pick<Doc<'staffGrants'>, 'role' | 'customerAccess'>,
   };
 }
 
-/** What a stored grant's own list says, whatever the visit page's switch: Marketing's sums stay closed to a list without `money`. */
+/** What a stored grant says about its customer page list alone, for Marketing: its sums stay closed to a list without `money`. */
 export const staffLimits = (grant: Pick<Doc<'staffGrants'>, 'role' | 'customerAccess'>) => ({ role: grant.role, customerAccess: readAccess(grant.role, grant.customerAccess).list });
 
 /** What a stored grant opens now, for a rule about someone else than the one asking. */
@@ -116,7 +116,7 @@ export const grantCapabilities = (grant: Pick<Doc<'staffGrants'>, 'role' | 'cust
 /** Of branches someone may use: archived ones are not among them. */
 const isResort = (branch: Doc<'branches'>) => branch.key === PRIMARY_BRANCH.key;
 
-type AccessResolution = { access: StaffAccess; branches: Doc<'branches'>[]; accessReads: number; grantId?: Id<'staffGrants'>; displayName?: string | null; limits?: ReturnType<typeof staffLimits> };
+type AccessResolution = { access: StaffAccess; branches: Doc<'branches'>[]; accessReads: number; grantId?: Id<'staffGrants'>; displayName?: string | null };
 
 export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity | null, scope?: 'selectedBranch'): Promise<AccessResolution> {
   const email = identity?.email?.trim().toLowerCase() || null;
@@ -162,7 +162,7 @@ export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity 
     },
     branches,
     accessReads,
-    grantId: grant._id, displayName: grant.displayName, limits: staffLimits(grant),
+    grantId: grant._id, displayName: grant.displayName,
   };
 }
 

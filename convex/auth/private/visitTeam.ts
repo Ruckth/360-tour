@@ -2,7 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
-import { cleanCustomerAccess, customerPermissionsFor, LONE_REFUND, loneRefund, readAccess, roleDesk, storeAccess, withoutTill, type CustomerPermission } from '../../shared/customerPermissions';
+import { cleanCustomerAccess, customerPermissionsFor, LONE_REFUND, loneRefund, readAccess, storeAccess, withoutTill, type CustomerPermission } from '../../shared/customerPermissions';
 import { refuse } from '../../shared/refuse';
 import { RESORT_BRANCH_KEY } from '../../shared/resortBranch';
 import { STAFF_INVITATION_TTL_MS } from '../../shared/staffTypes';
@@ -202,14 +202,13 @@ export async function inviteVisitTeam(ctx: MutationCtx, args: {
 }, actor: string) {
   const email = validStaffEmail(args.email);
   if (await findStaffGrantByEmail(ctx, email)) throw new ConvexError('This person already has access or an open invitation. Change their switches in the table.');
-  const list = cleanCustomerAccess(args.access);
-  if (!list.length) throw new ConvexError('Turn on at least one switch.');
-  if (list.includes('money') || list.includes('refund')) throw new ConvexError('Visit team has no Checkout. Invite people who take payments in Team.');
+  const customerAccess = cleanCustomerAccess(args.access);
+  if (!customerAccess.length) throw new ConvexError('Turn on at least one switch.');
+  if (customerAccess.includes('money') || customerAccess.includes('refund')) throw new ConvexError('Visit team has no Checkout. Invite people who take payments in Team.');
   const branches = await chosenBranches(ctx, args.branchIds);
-  if (args.registrationPropertyIds.length && !list.includes('ids')) throw new ConvexError('Villas need the switch for guest registration.');
+  if (args.registrationPropertyIds.length && !customerAccess.includes('ids')) throw new ConvexError('Villas need the switch for guest registration.');
   const registrationPropertyIds = await chosenVillas(ctx, args.registrationPropertyIds, branches);
   if (args.staffId) await invitedStaff(ctx, args.staffId);
-  const customerAccess = storeAccess('cashier', list, { ...roleDesk('cashier'), noTill: true });
   const now = Date.now(), revision = 1;
   const grantId = await ctx.db.insert('staffGrants', {
     email, role: 'cashier', branchIds: args.branchIds, customerAccess, registrationPropertyIds, ...(args.staffId ? { pendingStaffId: args.staffId } : {}),

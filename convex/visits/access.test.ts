@@ -94,19 +94,17 @@ describe('switches', () => {
     expect(nobody).not.toHaveProperty('customerPermissions');
   });
 
-  it('a list without money closes the till while the page is on; after it is switched off only "No till" does', async () => {
+  it('a list without money closes the till, also after the page is switched off', async () => {
     const world = await visitWorld(modules);
     const careOnly = await world.person('care-only', ['care', 'openAll']);
     const till = () => careOnly.query(api.pos.catalog.stableCatalog, {});
     expect((await myAccess(careOnly)).capabilities).toMatchObject({ checkout: false, customerVisit: true });
     await expect(till()).rejects.toThrow();
-    const noTill = await world.person('no-till', ['care', 'openAll', 'noTill']);
     vi.stubEnv('CUSTOMER_VISIT_ENABLED', '');
-    const opens = async (client: typeof careOnly) => Object.entries((await myAccess(client)).capabilities).filter(([, open]) => open).map(([key]) => key);
-    expect(await opens(careOnly)).toEqual(['checkout']);
-    await till();
-    expect(await opens(noTill)).toEqual([]);
-    await expect(noTill.query(api.pos.catalog.stableCatalog, {})).rejects.toThrow();
+    const { capabilities } = await myAccess(careOnly);
+    expect(Object.entries(capabilities).filter(([, open]) => open)).toEqual([]);
+    expect(capabilities).not.toHaveProperty('customerVisit');
+    await expect(till()).rejects.toThrow();
   });
 });
 

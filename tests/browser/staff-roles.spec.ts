@@ -299,6 +299,32 @@ test.describe("Settings › Team", () => {
     expect(await sent()).toMatchObject({ role: "cashier", desk: { noTill: true, bookings: false, approve: false } });
   });
 
+  test("a list that also closes the till or bookings says so, and one button with one question gives the normal access back", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "?view=settings&tab=team&list=1");
+    const people = page.getByRole("region", { name: "People" }), row = (email: string) => people.getByTestId("team-person").filter({ hasText: email });
+    const mint = row("mint@"), ploy = row("ploy@"), question = page.getByRole("alertdialog");
+    await expect(people.getByTestId("list-closes")).toHaveCount(2);
+    await expect(mint).toContainText("This list also closes the till and bookings.");
+    await expect(ploy).toContainText("This list also closes bookings.");
+    const button = mint.getByRole("button", { name: "Use the normal cashier access for Mint" });
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await button.click();
+    await expect(question).toContainText("Checkout opens for Mint again");
+    await question.getByRole("button", { name: "Keep the list" }).click();
+    await expect(mint.getByTestId("list-closes")).toBeVisible();
+    expect(await page.locator("body").getAttribute("data-submission")).toBeNull();
+    await button.click();
+    await question.getByRole("button", { name: "Use the normal cashier access" }).click();
+    await expect(mint.getByRole("status")).toHaveText("Mint has the normal cashier access.");
+    await expect(mint.getByTestId("list-closes")).toHaveCount(0);
+    expect(JSON.parse((await page.locator("body").getAttribute("data-submission"))!)).toMatchObject({ email: "mint@auraliscove.co", role: "cashier", dropList: true, confirmTill: true });
+    await ploy.getByRole("button", { name: "Use the normal manager access for Ploy" }).click();
+    await question.getByRole("button", { name: "Use the normal manager access" }).click();
+    await expect(people.getByTestId("list-closes")).toHaveCount(0);
+  });
+
   test("cashier rules name who may act, refunds need a manager by default", async ({ page }) => {
     await open(page, "?view=settings&tab=team");
     const rules = page.getByRole("form", { name: "Rules for all cashiers" });

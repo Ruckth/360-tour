@@ -67,12 +67,13 @@ export function withoutTill(role: Role, stored: StoredAccess | undefined): boole
 }
 
 /**
- * The customer page list as it counts now. While the page is off a list doesn't close the till or bookings:
- * only "No till" does that. What it says about whose details they see stays.
+ * What a customer page list takes from someone's desk role, for Team to say: a list means the same with the page
+ * on or off, and while it is off only Team can take it back. Nothing for "No till", which Team set itself.
  */
-export function listInForce(role: Role, stored: StoredAccess | undefined, visitOn: boolean): CustomerPermission[] | undefined {
+export function listCloses(role: Role, stored: StoredAccess | undefined): 'till' | 'bookings' | undefined {
   const { list, desk } = readAccess(role, stored);
-  return !list || visitOn || desk.noTill ? list : cleanCustomerAccess([...list, 'money', 'book']);
+  if (!list || desk.noTill) return undefined;
+  return closesDesk(role, list) ? 'till' : desk.bookings && !list.includes('book') ? 'bookings' : undefined;
 }
 
 /** Managers run the branch: these stay on for them and Settings shows them locked. */

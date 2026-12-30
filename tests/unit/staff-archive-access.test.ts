@@ -86,6 +86,26 @@ describe("archiving a therapist who signs in", () => {
     expect(document.body.textContent).toContain("Mali Example archived, access removed");
   });
 
+  it("also names and ends Marketing access the same sign-in holds under a second email, with or without desk access", async () => {
+    const marketing = { id: "marketing2", revision: 5, role: "viewer", email: "second@example.com" };
+    state.answers["services/intake:linkedAccounts"] = [{ staffId: "staff1", email: EMAIL, marketing }];
+    state.answers["auth/staffAccess:listPeople"] = [{ ...person("cashier"), marketingGrant: null }];
+    await ask("owner");
+    expect(document.body.textContent).toMatch(new RegExp(`${EMAIL} still signs in: Cashier and Marketing .*\\(second@example.com\\)`));
+    await agree();
+    expect(removed().map(([, args]) => args)).toEqual([
+      expect.objectContaining({ email: EMAIL, role: null }), { email: "second@example.com", role: null, expectedGrant: { id: "marketing2", revision: 5 } },
+    ]);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    state.calls = [];
+    state.answers["services/intake:linkedAccounts"] = [{ staffId: "staff1", email: null, marketing }];
+    await ask("owner");
+    expect(document.body.textContent).toContain("second@example.com still signs in: Marketing");
+    await agree();
+    expect(removed()).toHaveLength(1);
+  });
+
   it("leaves the access when it is unticked", async () => {
     await ask("owner");
     await act(async () => tick()!.click());

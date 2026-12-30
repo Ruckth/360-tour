@@ -22,8 +22,8 @@ import type { OrderSource } from './orderLinks';
 
 type Staff = Pick<StaffAccess, 'role' | 'companyScope' | 'capabilities' | 'customerAccess' | 'branchIds' | 'atResort' | 'email'>;
 
-/** Whether this person may read how to reach the resort's guests at all: with their own list by `book`, else by working at the resort. */
-export const seesContacts = async (ctx: QueryCtx, staff: Staff) => hasOwnList(staff) ? canCustomer(staff, 'book') : await worksAtResort(ctx, staff);
+/** Whether this person may read how to reach the resort's guests at all: they work at the resort, and with their own list it has `book`. */
+export const seesContacts = async (ctx: QueryCtx, staff: Staff) => (!hasOwnList(staff) || canCustomer(staff, 'book')) && await worksAtResort(ctx, staff);
 
 /** Appointments or stays of one customer looked at for "today"; far above what one person has in a day. */
 const TODAY_ROWS = 50;
