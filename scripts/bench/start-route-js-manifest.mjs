@@ -5,7 +5,7 @@ export function clientGraphPath(project, entry) {
   return join(project, "output/start-route-js", `client-${basename(entry)}.json`);
 }
 
-const rendererModule = /\/(?:node_modules\/(?:three|@react-three\/(?:fiber|drei))|src\/components\/tour)\//;
+const rendererModule = /\/(?:node_modules\/(?:three|pannellum|@react-three\/(?:fiber|drei))|src\/components\/tour)\//;
 
 /** @param {string} moduleId */
 export function isRendererModule(moduleId) {

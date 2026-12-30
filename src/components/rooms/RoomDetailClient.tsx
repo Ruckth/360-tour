@@ -26,7 +26,7 @@ import type { TourRenderer } from "@/lib/tour/renderer";
 import { useTourOpenTiming } from "@/lib/tour/use-tour-open-timing";
 import { InviteBanner } from "@/components/invite/InviteBanner";
 
-export function RoomDetailClient({ property, renderer = "three" }: {
+export function RoomDetailClient({ property, renderer = "pannellum" }: {
   property: PublicVilla;
   renderer?: TourRenderer;
 }) {
@@ -77,10 +77,12 @@ export function RoomDetailClient({ property, renderer = "three" }: {
   }, [clearChatContext, property.id, property.name, setChatContext]);
 
   const roomPath: AppHref = `/rooms/${property.id}`;
-  const isTrial = renderer === "pannellum";
-  const standardTourHref = localizeHref(withSearch(roomPath, "tour=1"), locale);
-  const tourHref = isTrial ? withSearch(standardTourHref, "tourRenderer=pannellum") : standardTourHref;
-  const closeHref = localizeHref(isTrial ? withSearch(roomPath, "tourRenderer=pannellum") : roomPath, locale);
+  const older = renderer === "three";
+  // Where "Try again" goes if the lighter viewer and then the older one both failed to load.
+  const standardTourHref = localizeHref(withSearch(roomPath, "tour=1&tourRenderer=three"), locale);
+  const tourPath = localizeHref(withSearch(roomPath, "tour=1"), locale);
+  const tourHref = older ? standardTourHref : tourPath;
+  const closeHref = localizeHref(older ? withSearch(roomPath, "tourRenderer=three") : roomPath, locale);
   const preloadViewer = () => preloadTourRenderer(renderer);
 
   function openTour(event: MouseEvent<HTMLButtonElement>) {

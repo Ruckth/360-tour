@@ -8,7 +8,7 @@ const importTourViewer = {
   pannellum: () => import("@/components/tour/PannellumTourViewer"),
 };
 
-export function loadTourViewer(renderer: TourRenderer = "three") {
+export function loadTourViewer(renderer: TourRenderer = "pannellum") {
   markTourBench("viewer_module_start");
   return importTourViewer[renderer]().then((mod) => {
     markTourBench("viewer_module_ready");
@@ -22,5 +22,5 @@ export function preloadTourRenderer(renderer: TourRenderer) {
 }
 
 export function preloadTourViewer() {
-  preloadTourRenderer("three");
+  preloadTourRenderer("pannellum");
 }

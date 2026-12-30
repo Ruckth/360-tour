@@ -432,7 +432,6 @@ try {
   const server = await launch(process.execPath, [".output/server/index.mjs"], frontend, {
     ...env, PORT: String(app), HOST: "127.0.0.1",
     START_VILLA_INVALIDATION_SECRET: "",
-    ...(supplied.START_PANNELLUM_TRIAL === "1" && { START_PANNELLUM_TRIAL: "1" }),
   }, "start.log");
   await until(async () => {
     if (server.exitCode !== null || server.signalCode !== null) {
@@ -447,7 +446,6 @@ try {
   await run(command[0], command.slice(1), root, {
     ...env,
     ...runnerAuthEnv,
-    ...(supplied.START_PANNELLUM_TRIAL === "1" && { START_PANNELLUM_TRIAL: "1" }),
   });
 } finally {
   await finalize();

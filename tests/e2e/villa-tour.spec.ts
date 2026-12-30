@@ -124,7 +124,8 @@ test("a direct tour keeps Escape available without an opener", async ({ page }) 
 
 
 test("an unavailable tour keeps keyboard focus inside its recovery dialog", async ({ page }) => {
-  await page.route(/\/assets\/TourViewer-[^/]+\.js$/, (route) => route.abort());
+  // Neither viewer arrives: the lighter one and the older one it falls back to.
+  await page.route(/\/assets\/(?:Pannellum)?TourViewer-[^/]+\.js$/, (route) => route.abort());
   await page.goto("/rooms/pool-villa?tour=1");
 
   const dialog = page.getByRole("dialog", { name: "Tideglass Pool Residence 360 tour" });

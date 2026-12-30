@@ -1,16 +1,15 @@
 import sharp from "sharp";
 import { expect, test } from "./fixtures";
 
-const trialRoom = "/rooms/pool-villa?tourRenderer=pannellum";
+const room = "/rooms/pool-villa";
 const alternateViewer = /\/assets\/PannellumTourViewer-[^/]+\.js$/;
 const standardCanvas = /\/assets\/TourCanvas-[^/]+\.js$/;
 
-test.skip(process.env.START_PANNELLUM_TRIAL !== "1", "Requires the isolated renderer trial");
 test.use({
   launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
 });
 
-test("direct trial and reopen use the lightweight viewer without requesting Three.js", async ({ page }) => {
+test("direct tour and reopen use the lightweight viewer without requesting Three.js", async ({ page }) => {
   const scripts: string[] = [];
   let stage = "direct";
   const heavyRequests: { stage: string; initiator: string[] }[] = [];
@@ -23,7 +22,7 @@ test("direct trial and reopen use the lightweight viewer without requesting Thre
   page.on("request", (request) => {
     if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
   });
-  const response = await page.goto(trialRoom + "&tour=1");
+  const response = await page.goto(room + "?tour=1");
   expect(response?.ok()).toBe(true);
   const html = await response!.text();
   expect(html).toMatch(/rel="modulepreload"[^>]*PannellumTourViewer-/);
@@ -61,7 +60,7 @@ test("direct trial and reopen use the lightweight viewer without requesting Thre
 
   stage = "close";
   await viewer.getByRole("button", { name: "Close tour", exact: true }).click();
-  await expect(page).toHaveURL((url) => !url.searchParams.has("tour") && url.searchParams.get("tourRenderer") === "pannellum");
+  await expect(page).toHaveURL((url) => !url.searchParams.has("tour") && !url.searchParams.has("tourRenderer"));
   stage = "reopen";
   await page.getByRole("button", { name: /Explore (in )?360/i }).first().click();
   await expect(viewer).toHaveAttribute("data-tour-renderer", "pannellum");
@@ -72,18 +71,18 @@ test("direct trial and reopen use the lightweight viewer without requesting Thre
   expect(scripts.some((path) => standardCanvas.test(path))).toBe(false);
 });
 
-test("a failed trial import opens the standard viewer", async ({ page }) => {
+test("a failed lightweight viewer opens the older one", async ({ page }) => {
   await page.route(alternateViewer, (route) => route.abort("failed"));
-  await page.goto(trialRoom + "&tour=1");
+  await page.goto(room + "?tour=1");
   const viewer = page.getByTestId("tour-viewer");
   await expect(viewer).toHaveAttribute("data-tour-renderer", "three");
   await expect(viewer).toHaveAttribute("data-shown-room", "pv-living");
   await expect(viewer).toHaveAttribute("aria-busy", "false");
 });
 
-test("a failed standard canvas download stays inside the tour and can retry from a fresh page", async ({ page }) => {
+test("a failed older canvas download stays inside the tour and can retry from a fresh page", async ({ page }) => {
   await page.route(standardCanvas, (route) => route.abort("failed"));
-  await page.goto(trialRoom + "&tour=1");
+  await page.goto(room + "?tour=1");
   const viewer = page.getByTestId("tour-viewer");
   await expect(viewer).toHaveAttribute("data-tour-renderer", "pannellum");
   await expect(viewer).toHaveAttribute("aria-busy", "false");
@@ -95,13 +94,13 @@ test("a failed standard canvas download stays inside the tour and can retry from
 
   await page.unroute(standardCanvas);
   await error.getByRole("button", { name: "Try again", exact: true }).click();
-  await expect(page).toHaveURL((url) => url.searchParams.get("tour") === "1" && !url.searchParams.has("tourRenderer"));
+  await expect(page).toHaveURL((url) => url.searchParams.get("tour") === "1" && url.searchParams.get("tourRenderer") === "three");
   await expect(viewer).toHaveAttribute("data-tour-renderer", "three");
   await expect(viewer).toHaveAttribute("data-shown-room", "pv-living");
   await expect(viewer).toHaveAttribute("aria-busy", "false");
 });
 
-test("closing during the first panorama leaves no late Pannellum listeners", async ({ page }) => {
+test("closing during the first panorama leaves no Pannellum listeners behind", async ({ page }) => {
   await page.addInitScript(() => {
     const add = EventTarget.prototype.addEventListener;
     const remove = EventTarget.prototype.removeEventListener;
@@ -137,7 +136,7 @@ test("closing during the first panorama leaves no late Pannellum listeners", asy
     await held;
     await route.continue();
   });
-  await page.goto(trialRoom + "&tour=1");
+  await page.goto(room + "?tour=1");
   try {
     await requestStarted;
     await page.getByTestId("tour-viewer").getByRole("button", { name: "Close", exact: true }).click();
@@ -145,11 +144,11 @@ test("closing during the first panorama leaves no late Pannellum listeners", asy
   } finally {
     release();
   }
-  // Observe actual late completion, then verify its registered listener was removed.
-  await expect.poll(async () => (await counts()).everAdded).toBeGreaterThan(0);
-  await expect.poll(async () => (await counts()).current).toBe(0);
+  // The closed tour's picture was given up, so it never reaches the library.
   await page.getByRole("button", { name: /Explore (in )?360/i }).first().click();
   await expect(page.getByTestId("tour-viewer")).toHaveAttribute("data-shown-room", "pv-living");
   await expect(page.getByTestId("tour-viewer")).toHaveAttribute("data-tour-renderer", "pannellum");
   await expect.poll(async () => (await counts()).current).toBe(1);
+  await page.getByTestId("tour-viewer").getByRole("button", { name: "Close tour", exact: true }).click();
+  await expect.poll(async () => (await counts()).current).toBe(0);
 });

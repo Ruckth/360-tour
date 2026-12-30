@@ -46,7 +46,8 @@ for (const mediaOrigin of ["https://phase4-fixture.convex.cloud", "https://media
         if (/pool-villa-(living|pool)(?:-\d+)?\.webp/.test(new URL(request.url()).pathname)) bundled.push(request.url());
       });
 
-      await owner.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 450_000 });
+      // Publishing needs a price and a photo.
+      await owner.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 450_000, images: ["/pool-villa-veranda-view.webp"] });
       const room = await owner.mutation(admin.createRoom, { propertyId, slug: "pv-living", name: "Edited living area", imagePath: "/pool-villa-living.webp" });
       await owner.mutation(api.catalog.properties.updateRoom, { roomId: room, imagePath: publicImage });
       await owner.mutation(admin.setStatus, { propertyId, status: "active" });
