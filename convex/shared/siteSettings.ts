@@ -14,7 +14,7 @@ export const CHAT_CHANNEL_LABELS = {
 export const CHAT_APPS = ['line', 'whatsapp', 'facebook', 'instagram'] as const;
 export type ChatApp = (typeof CHAT_APPS)[number];
 export const chatAppValidator = v.union(v.literal('line'), v.literal('whatsapp'), v.literal('facebook'), v.literal('instagram'));
-/** Whether the AI answers on each; missing means staff only. */
+/** Whether the AI answers on each; missing means as before: `channelAiOn` in the settings model. */
 export const channelAiValidator = v.object({ line: v.optional(v.boolean()), whatsapp: v.optional(v.boolean()), facebook: v.optional(v.boolean()), instagram: v.optional(v.boolean()) });
 
 export const chatReplyLimitsValidator = v.object({

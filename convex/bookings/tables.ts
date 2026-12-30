@@ -383,6 +383,8 @@ export const bookingsTables = {
 		rangeRefund: v.optional(v.object({
 			amount: v.number(), reason: v.string(), refundedBefore: v.number(),
 			status: v.union(v.literal('pending'), v.literal('failed'), v.literal('succeeded')),
+			/** Staff said not to tell the guest: no receipt when the provider confirms it. */
+			quiet: v.optional(v.boolean()),
 		})),
 		priceStage: v.optional(v.union(v.literal("deposit"), v.literal("balance"))),
 		// Older deposits may have no provable per-payment disclosure.

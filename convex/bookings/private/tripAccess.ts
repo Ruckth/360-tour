@@ -151,8 +151,9 @@ export async function issueTripLink(
 	});
 	const live = [];
 	for (const grant of recent.filter((item) => item.revokedAt === undefined)) {
-		// The contact changed since it was made: it never opens again, also should the old one come back.
-		if (grant.sentTo !== undefined && !await isForContact(ctx, grant, booking)) await ctx.db.patch(grant._id, { revokedAt: now, revokedReason: 'revoked' });
+		// The contact changed since it was made: it never opens again, also should the old one come back. An old link that
+		// doesn't say whom it was for closes at a new one, as it always did.
+		if (!await isForContact(ctx, grant, booking)) await ctx.db.patch(grant._id, { revokedAt: now, revokedReason: grant.sentTo === undefined ? 'replaced' : 'revoked' });
 		else live.push(grant);
 	}
 	for (const oldest of live.slice(MAX_LIVE_LINKS - 1)) await ctx.db.patch(oldest._id, { revokedAt: now, revokedReason: 'replaced', replacedBy: grantId });

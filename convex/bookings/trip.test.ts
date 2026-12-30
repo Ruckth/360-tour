@@ -71,13 +71,23 @@ it('earlier links of a stay keep opening while its email and phone are the same;
 	for (const link of [first, second, third]) expect(await view(link.token)).toEqual(UNAVAILABLE);
 });
 
-it('cancelling the stay ends every link made before; one made for the cancellation opens', async () => {
+it('a cancelled stay keeps its earlier links open: they say it is cancelled and ask for nothing', async () => {
 	const { t, book, issue, view } = await setup();
 	const { bookingId } = await book();
 	const first = (await issue(bookingId))!, receipt = (await issue(bookingId, 'receipt_view'))!;
 	await t.run(async (ctx) => writeBooking(ctx, (await ctx.db.get(bookingId))!, { status: 'cancelled', cancelledAt: now }, { actor: 'test', kind: 'cancelled' }));
-	for (const link of [first, receipt]) expect(await view(link.token)).toEqual(UNAVAILABLE);
-	expect((await view((await issue(bookingId))!.token)).state).not.toBe('unavailable');
+	expect(await view(first.token)).toMatchObject({ state: 'trip', stage: 'cancelled', awaitingPayment: false, money: { total: null, owed: 0 } });
+	expect((await view(receipt.token)).state).toBe('receipts');
+});
+
+it('a link from before links carried their contact closes when a new one is made', async () => {
+	const { t, book, issue, view, patch } = await setup();
+	const { bookingId } = await book();
+	const old = (await issue(bookingId))!;
+	await t.run((ctx) => ctx.db.patch(old.grantId, { sentTo: undefined }));
+	await patch(bookingId, { guestEmail: 'someone-else@example.com' });
+	await issue(bookingId);
+	expect(await view(old.token)).toEqual(UNAVAILABLE);
 });
 
 it(`at most ${MAX_LIVE_LINKS} links of a stay are live, and a staff revoke closes all of them`, async () => {

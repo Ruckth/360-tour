@@ -2,6 +2,7 @@
  * The only file of this domain others import. It stays light: the engine itself uses the models of bookings,
  * services and visits, so nothing here may reach it (import cycles). It starts through `run.step`.
  */
+import { stayMoney } from '../shared/stayMoney';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -125,9 +126,23 @@ export async function stayConfirmation(ctx: Read, bookingId: Id<'bookings'>): Pr
 	return jobs[jobs.length - 1] ?? null;
 }
 
+/** The message that was to speak for other stays never went: theirs are due again, each on its own. */
+export async function reopenStays(ctx: MutationCtx, job: Job, now: number): Promise<void> {
+	for (const id of job.alsoStays ?? []) {
+		const theirs = (await subjectJobs(ctx, 'stay', id)).find((other) => other.reason === 'together' && other.carrier === job._id);
+		if (!theirs) continue;
+		await ctx.db.patch(theirs._id, { state: 'due', reason: undefined, carrier: undefined, due: now, nextAt: now });
+		await scheduleStep(ctx, theirs._id, now, now);
+	}
+	if (job.alsoStays) await ctx.db.patch(job._id, { alsoStays: undefined });
+}
+
 /** Deletes a deleted booking's messages; a step already on its way finds nothing. */
 export async function removeNotifications(ctx: MutationCtx, subjectType: SubjectType, subjectId: string) {
 	if (subjectType === 'stay') await removeGuestLine(ctx, subjectId);
+	// One of them may speak for the guest's other stays and not have reached them yet: those are told on their own.
+	const reached = ['sent', 'delivered', 'read', 'unsure'];
+	for (const job of await subjectJobs(ctx, subjectType, subjectId)) if (!job.tries.some((item) => reached.includes(item.state))) await reopenStays(ctx, job, Date.now());
 	// Staff messages about it are `day` subjects under the same id.
 	for (const job of [...await subjectJobs(ctx, subjectType, subjectId), ...await subjectJobs(ctx, 'day', subjectId)]) {
 		for (const send of await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(10)) await ctx.db.delete(send._id);
@@ -476,8 +491,19 @@ export async function coveredNow(ctx: Read, job: Job, now: number): Promise<Cove
 	return lead ? (await stillRight(ctx, job, now)).filter((item) => sameGuest(item.appointment, lead)) : [];
 }
 
+/** What a confirmation or change says of a stay: villa, dates, guests and money. */
+export function stayAsWritten(stay: Doc<'bookings'>) {
+	const { net, owed } = stayMoney(stay);
+	return [stay.propertyId, stay.checkIn, stay.checkOut, stay.guests, stay.total, net, owed].join(' ');
+}
+
 /** Whether all this message lists is still as it was written. */
 export async function listsRight(ctx: Read, job: Job, now: number): Promise<boolean> {
+	// Staff may have changed the stay without telling the guest: a waiting message must not give the old details.
+	if (job.wrote !== undefined) {
+		const stay = await jobStay(ctx, job);
+		return !stay || job.wrote === stayAsWritten(stay);
+	}
 	const listed = job.covers ? await coveredNow(ctx, job, now) : [];
 	return (job.covers ?? []).every((item) => listed.some(({ id, at }) => id === item.id && at === item.at));
 }

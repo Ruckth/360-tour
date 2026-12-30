@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { asAdmin, createHarness } from '../testing/harness';
+import { asAdmin, createChatHarness, createHarness } from '../testing/harness';
 
 /** A connected chat app answers by itself only after the owner switched that on. */
 beforeEach(() => { vi.useFakeTimers(); });
@@ -53,5 +53,92 @@ describe('the switch of a chat app', () => {
 		expect((await owner.query(api.settings.settings.serverConfig, {})).META_APP_ID).toBe(true);
 		expect(JSON.stringify(await owner.query(api.settings.settings.setupChecklist, {}))).not.toContain('1234567890');
 		expect((await owner.query(api.settings.settings.setupChecklist, {})).metaAppId).toBe(true);
+	});
+});
+
+describe('an app nobody has chosen for', () => {
+	/** A line the AI answered before the release. */
+	const answered = (t: Awaited<ReturnType<typeof world>>['t']) => t.run((ctx) => ctx.db.insert('channelEvents', {
+		channel: 'line', eventKey: 'message:before', eventType: 'message', status: 'replied', replyMode: 'ai', processingStartedAt: Date.now(), createdAt: Date.now(), updatedAt: Date.now(),
+	}));
+	const saved = (t: Awaited<ReturnType<typeof world>>['t']) => t.run(async (ctx) => (await ctx.db.query('siteSettings').first())?.channelAi);
+
+	it('goes on answering where the AI has answered before, menu buttons included, and writes that down', async () => {
+		const { t, owner, write } = await world();
+		const old = await answered(t);
+		expect(await owner.query(api.settings.settings.channelAi, {})).toEqual({ line: true, whatsapp: false, facebook: false, instagram: false });
+		expect((await owner.query(api.settings.settings.setupChecklist, {})).channelsAi.line).toBe(true);
+		const { event } = await write('Is there a gym?');
+		expect(event.status).toBe('received');
+		expect(await saved(t)).toEqual({ line: true });
+		await t.run((ctx) => ctx.db.delete(old));
+		expect((await owner.query(api.settings.settings.channelAi, {})).line).toBe(true);
+	});
+
+	it('is written down by the daily clean-up too, so a quiet app never turns to staff only by itself', async () => {
+		const { t } = await world();
+		await answered(t);
+		await t.mutation(internal.messaging.maintenance.purgeChannelEvents, {});
+		expect(await saved(t)).toEqual({ line: true });
+	});
+
+	it('stays with what the owner chose', async () => {
+		const { t, owner, write } = await world();
+		await answered(t);
+		await owner.mutation(api.settings.settings.setChannelAi, { channel: 'line', ai: false });
+		expect((await write('Is there a gym?')).event.status).toBe('ignored');
+		expect(await saved(t)).toEqual({ line: false });
+	});
+});
+
+describe('“Staff only” chosen while a reply is being written', () => {
+	const realTimeout = setTimeout;
+	let sent: string[], during: (() => Promise<unknown>) | undefined;
+	beforeEach(() => {
+		vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
+		vi.stubEnv('QUIET_MS', '0'); vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fixture-token'); vi.stubEnv('AI_API_KEY', 'fixture-key'); vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
+		sent = []; during = undefined;
+		vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
+			const body = init?.body ? JSON.parse(String(init.body)) as { message?: { text?: string } } : {};
+			if (!String(url).startsWith('https://ai.example.test')) {
+				if (body.message?.text) sent.push(body.message.text);
+				return new Response(body.message ? JSON.stringify({ message_id: `mid.${sent.length}` }) : '{}');
+			}
+			await during?.();
+			return new Response(JSON.stringify({ choices: [{ message: { content: 'The answer [[ANSWERED]]' } }] }));
+		}));
+		vi.spyOn(console, 'info').mockImplementation(() => {});
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+	});
+	afterEach(() => { vi.clearAllTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+	async function chat() {
+		const t = await createChatHarness(convexTest);
+		const owner = await asAdmin(t);
+		await t.mutation(internal.messaging.ingress.accept, { channel: 'facebook', events: [{ eventKey: 'm1', recipient: 'PSID-sample', eventType: 'message', messageText: 'Is there a gym?', eventTimestamp: Date.now() }] });
+		const off = () => owner.mutation(api.settings.settings.setChannelAi, { channel: 'facebook', ai: false });
+		const state = () => t.run(async (ctx) => (await ctx.db.query('conversations').first())!.inboxState);
+		return { t, off, state };
+	}
+
+	it('no line of the AI goes out after it, and the chat waits for staff', async () => {
+		const { t, off, state } = await chat();
+		during = off;
+		for (let elapsed = 0; elapsed < 8_000; elapsed += 100) {
+			vi.advanceTimersByTime(100);
+			await t.finishInProgressScheduledFunctions();
+			await new Promise((resolve) => realTimeout(resolve, 1));
+		}
+		expect(sent).toEqual([]);
+		expect(await state()).toBe('needs_staff');
+	}, 30_000);
+
+	it('a prepared reply waiting for another try is withheld, and the chat waits for staff', async () => {
+		const { t, off, state } = await chat();
+		const event = await t.run(async (ctx) => (await ctx.db.query('channelEvents').first())!);
+		await t.run((ctx) => ctx.db.patch(event._id, { status: 'received', responseText: 'Yes', responseModel: 'test', dispatchState: 'prepared', attempts: 1, nextAttemptAt: undefined }));
+		await off();
+		await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'x' });
+		expect(await state()).toBe('needs_staff');
 	});
 });

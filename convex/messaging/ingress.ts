@@ -14,7 +14,7 @@ import { queueStaffAlert, asksForStaff } from './staffRequests';
 import { adminSearchFields, patchSessionAfterMessages } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
-import { channelAiOn } from '../settings/model';
+import { settleChannelAi } from '../settings/model';
 import { notifyStaff } from '../notifications/model';
 import { quietDelay, signalTypingNow } from './burst';
 import { draftWhileWaiting } from './earlyDraft';
@@ -155,8 +155,8 @@ export const accept = internalMutation({
       const ack = stopped || (!!session && stickerOnly(event) && (likeOnly(event) || !!session.latestGuestMessageId));
       // We asked for their flight in a booking message: the answer is for staff. Everything else they write is the chat's.
       const reply = (channel === 'whatsapp' || channel === 'line') && session && content && !ack ? await replyFromGuest(ctx, event, session, now) : null;
-      // A chat app the owner has not set to “AI answers” is the staff's.
-      const theirs = !await channelAiOn(ctx, channel), asked = answerable && !stopped && !reply?.forStaff, usable = asked && !theirs;
+      // A chat app the AI is off for is the staff's.
+      const theirs = !await settleChannelAi(ctx, channel), asked = answerable && !stopped && !reply?.forStaff, usable = asked && !theirs;
       let userMessageId;
       const explicitCallback =
         (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&

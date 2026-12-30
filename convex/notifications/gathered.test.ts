@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Doc } from '../_generated/dataModel';
 import { at, closeResort, day, openResort, resort } from '../testing/notifications.test-support';
+import { removeNotifications } from './model';
 
 /** One guest with two villas on the same dates: one reminder that names both. Each booking keeps its own record. */
 beforeEach(openResort);
@@ -71,5 +72,55 @@ describe('two villas, one guest, the same dates', () => {
 		const world = await twoVillas({ paymentStatus: 'pending', amountPaid: 0 });
 		await world.until(at(10, '12:00'), [9, 12]);
 		expect((await world.about('arrive')).map(([, state]) => state)).toEqual(['sent', 'sent']);
+	});
+
+	/** The reminder that names both is planned and its email waits for another try. */
+	async function waiting() {
+		const world = await twoVillas();
+		await world.until(at(6, '18:00'));
+		world.provider.does = 'busy';
+		await world.until(at(7, '09:01'), [9]);
+		const lead = (await world.jobs()).find((job) => job.message === 'before' && job.alsoStays)!;
+		expect(lead.subjectId).toBe(world.first);
+		const theirs = (mail: { subject: string; text: string }) => /coming up/.test(mail.subject) && mail.text.includes('Guests: 2');
+		return { ...world, lead, theirs };
+	}
+
+	it('the first one cancelled then: the second is told on its own', async () => {
+		const world = await waiting();
+		await world.cancel(world.first);
+		world.provider.does = 'accept';
+		await world.until(at(8, '12:00'));
+		expect((await world.about('before')).filter(([which]) => which === 'two')).toEqual([['two', 'sent', '']]);
+		expect(world.mails().filter(world.theirs).map((mail) => mail.text.includes('Villa Two'))).toEqual([true]);
+	});
+
+	it('the first one moved then: the second is told on its own, and the first on its new date', async () => {
+		const world = await waiting();
+		await world.edit(world.first, { checkIn: day(12), checkOut: day(15) });
+		world.provider.does = 'accept';
+		await world.until(at(8, '12:00'));
+		expect(world.mails().filter(world.theirs).map((mail) => mail.text.includes('Villa Two'))).toEqual([true]);
+		await world.until(at(9, '12:00'));
+		expect(world.mails().filter(world.theirs).map((mail) => mail.text.includes('Check-in: Sun, Nov 15, 2026'))).toEqual([false, true]);
+		expect(world.mails().filter((mail) => mail.text.includes('Guests: 4'))).toEqual([]);
+	});
+
+	it('the first booking deleted while the email waits: the second is still told', async () => {
+		const world = await waiting();
+		await world.t.run(async (ctx) => { await removeNotifications(ctx, 'stay', world.first); await ctx.db.delete(world.first); });
+		world.provider.does = 'accept';
+		await world.until(at(10, '08:00'));
+		expect((await world.jobs()).filter((job) => job.message === 'before').map((job) => [job.state, job.reason])).toEqual([['sent', undefined]]);
+	});
+
+	it('Stop after a reminder that named both: the daily email repeats neither', async () => {
+		const world = await twoVillas();
+		await world.until(at(7, '09:30'), [9]);
+		expect((await world.jobs()).find((job) => job.message === 'before' && job.alsoStays)?.state).toBe('sent');
+		const before = world.mails().length;
+		await world.stop();
+		await world.until(at(9, '12:00'), [9]);
+		expect(world.mails().slice(before).map((mail) => mail.subject)).toEqual([]);
 	});
 });

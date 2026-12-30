@@ -184,12 +184,15 @@ describe('the My trip link in it', () => {
 		expect([world.texts().length, await world.open(), (await world.states())[1]]).toEqual([2, ['trip', 'unavailable'], 'trip sent whatsapp:delivered email:returned']);
 	});
 
-	it('a stay that was cancelled has every link closed, also after one of its emails comes back', async () => {
+	it('a stay that was cancelled keeps its links; the one in an email that came back closes all the same', async () => {
 		const world = await twoLinks();
 		await world.cancel(world.stay);
-		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
+		expect(await world.open()).toEqual(['trip', 'trip']);
+		// The newest email is the cancellation, with a link of its own: coming back, it takes none of the others along.
 		await world.last();
-		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
+		expect(await world.open()).toEqual(['trip', 'trip']);
+		await world.last('bounced', 1);
+		expect(await world.open()).toEqual(['trip', 'unavailable']);
 	});
 
 	it('nor when somebody closed every link', async () => {

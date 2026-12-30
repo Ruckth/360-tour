@@ -9,10 +9,9 @@ import { configFrom, MESSAGE_KINDS, TELLS, timingRules, type App, type Notificat
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { resortDayOf } from '../../shared/notifications/appointment';
 import { DAY_MS } from '../../shared/time';
-import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
+import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, reopenStays, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
-import { reopenStays } from './stayGather';
 import { aboutJob, contactOf, type About } from './about';
 import { decide, wasReminded } from './appointments';
 import { staffEnded } from './staff/fallback';
@@ -246,7 +245,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		if (!content) {
 			link = await about.link(ctx, job, locale, now);
 			content = await about.content(ctx, gathered, { locale, link: link.tripLink ?? null, config, settings: site, now });
-			await about.sending(ctx, job, now);
+			await about.sending(ctx, gathered, now);
 		}
 		tries.push({ app: move.app, at: now, state: 'sending' });
 		const unable = await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
@@ -283,6 +282,7 @@ export async function rewriteEmail(ctx: MutationCtx, jobId: Id<'notificationJobs
 	const content = await about.content(ctx, job, { locale, link: link.tripLink ?? null, config, settings: await getEffectiveSettings(ctx), now });
 	const envelope = await writeEmail(ctx, recipient, content);
 	if (!envelope) return null;
+	await about.sending(ctx, job, now);
 	if (job.subjectType === 'appointment') await noteTold(ctx, jobId, job.covers ?? [], now, { by: tryIndex });
 	// The first copy may well have arrived: its link is theirs, whatever becomes of this one.
 	await ctx.db.patch(jobId, {

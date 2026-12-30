@@ -142,7 +142,7 @@ export const editBooking = adminMutation({
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
 
-		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds), admin.email);
+		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds, notify), admin.email, notify);
 		if (leaving?.visits?.length) await cancelStayVisits(ctx, booking, leaving.visits, { actor: admin.email, reason: leftWhy, tellGuest: notify });
 
 		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).

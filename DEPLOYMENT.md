@@ -153,7 +153,7 @@ A social chat is no longer flagged for staff 60 s after the guest's line while a
 
 ### Who answers in chat apps
 
-Settings → Channels has one switch for each chat app (LINE, WhatsApp, Messenger, Instagram): **AI answers** or **Staff only**. Not set means **Staff only**, so keys alone never make the AI answer: an owner has to turn it on. Staff only still saves every message in Chats, marks it as waiting for staff and alerts them. The website chat has its own setting and is not affected. LINE sends us no copy of a reply typed in the LINE app, so answer LINE guests from Chats.
+Settings → Channels has one switch for each chat app (LINE, WhatsApp, Messenger, Instagram): **AI answers** or **Staff only**. Until an owner chooses, an app goes on as it was: **AI answers** (menu buttons included) where the AI has already answered a guest there, **Staff only** where it never has, so new keys alone never make the AI answer. The first answer worked out this way is saved, so a quiet app does not change by itself. Staff only still saves every message in Chats and marks it as waiting for staff. The people chosen for “a guest needs help” are alerted only once notifications are started (Settings › Notifications); until then nobody is told, so somebody has to look at Chats. The website chat has its own setting and is not affected. LINE sends us no copy of a reply typed in the LINE app, so answer LINE guests from Chats.
 
 ### How-to guides (`HOW_TO_GUIDES`)
 

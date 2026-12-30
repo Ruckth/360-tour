@@ -6,7 +6,7 @@ import type { StayMessage } from '../../shared/notifications/types';
 import { canonicalPhone } from '../../shared/phone';
 import { DAY_MS } from '../../shared/time';
 import { normalizeEmail } from '../../shared/validation';
-import { scheduleStep, subjectJobs, wasTried } from '../model';
+import { wasTried } from '../model';
 import { isErased } from './erased';
 import { stayTimes, type StaySubject } from './subjects';
 
@@ -62,15 +62,4 @@ export async function alsoStays(ctx: QueryCtx, job: Job, subject: StaySubject): 
 		if (stay && await speaksFor(ctx, job, subject, stay)) stays.push(stay);
 	}
 	return stays;
-}
-
-/** The message that was to speak for other stays never went: theirs are due again, each on its own. */
-export async function reopenStays(ctx: MutationCtx, job: Job, now: number): Promise<void> {
-	for (const id of job.alsoStays ?? []) {
-		const theirs = (await subjectJobs(ctx, 'stay', id)).find((other) => other.reason === 'together' && other.carrier === job._id);
-		if (!theirs) continue;
-		await ctx.db.patch(theirs._id, { state: 'due', reason: undefined, carrier: undefined, due: now, nextAt: now });
-		await scheduleStep(ctx, theirs._id, now, now);
-	}
-	if (job.alsoStays) await ctx.db.patch(job._id, { alsoStays: undefined });
 }

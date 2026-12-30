@@ -5,6 +5,7 @@ import { RotateCw } from "lucide-react";
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { errorText } from "@/shared/format/errors";
 import { useStaffAccess } from "./staff-access";
@@ -107,7 +108,7 @@ export function ChannelsPanel() {
   );
 }
 
-/** Who answers a guest who writes on this app. Staff only until the owner chooses the AI. */
+/** Who answers a guest who writes on this app. Until the owner chooses: the AI where it has answered before, else staff. */
 function WhoAnswers({ channel, ai, appReplies }: { channel: "line" | "whatsapp" | "facebook" | "instagram"; ai: boolean; appReplies?: boolean }) {
   const setChannelAi = useMutation(api.settings.settings.setChannelAi);
   const owner = useStaffAccess().capabilities.manageTeam;
@@ -121,21 +122,23 @@ function WhoAnswers({ channel, ai, appReplies }: { channel: "line" | "whatsapp" 
       setState({ saving: false, error: errorText(error, "Not saved. Try again.") });
     }
   };
-  const note = !owner
-    ? "Only an owner can change this."
-    : channel === "line"
-      ? `Answer LINE guests from Chats: a reply typed in the LINE app ${ai ? "doesn't pause the AI and " : ""}isn't saved here.`
-      : ai && appReplies === false
-        ? "Replies typed in Meta's apps don't pause the AI until META_APP_ID is set."
-        : null;
+  // Behind the ⓘ: what this choice means for the people who have to answer.
+  const notes = [
+    owner ? null : "Only an owner can change this.",
+    ai ? null : "Messages wait in Chats; nobody is alerted until notifications are started.",
+    channel === "line" ? `Answer LINE guests from Chats: a reply typed in the LINE app ${ai ? "doesn't pause the AI and " : ""}isn't saved here.` : null,
+    channel !== "line" && ai && appReplies === false ? "Replies typed in Meta's apps don't pause the AI until META_APP_ID is set." : null,
+  ].filter((note) => note !== null);
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-1">
-      <ToggleGroup variant="segmented" tone="subtle" className="w-full sm:w-72" aria-label={`Who answers on ${sourceLabel(channel)}`}
-        value={ai ? "ai" : "staff"} disabled={!owner || state.saving} onValueChange={(value) => void save(value === "ai")}>
-        <ToggleGroupItem value="ai" className="min-h-11">AI answers</ToggleGroupItem>
-        <ToggleGroupItem value="staff" className="min-h-11">Staff only</ToggleGroupItem>
-      </ToggleGroup>
-      {note ? <p className="break-words text-xs text-muted-foreground">{note}</p> : null}
+      <div className="flex min-w-0 items-center gap-1">
+        <ToggleGroup variant="segmented" tone="subtle" className="min-w-0 flex-1 sm:w-72 sm:flex-none" aria-label={`Who answers on ${sourceLabel(channel)}`}
+          value={ai ? "ai" : "staff"} disabled={!owner || state.saving} onValueChange={(value) => void save(value === "ai")}>
+          <ToggleGroupItem value="ai" className="min-h-11">AI answers</ToggleGroupItem>
+          <ToggleGroupItem value="staff" className="min-h-11">Staff only</ToggleGroupItem>
+        </ToggleGroup>
+        {notes.length ? <InfoTip label={`About who answers on ${sourceLabel(channel)}`}>{notes.join(" ")}</InfoTip> : null}
+      </div>
       {state.error ? <p role="alert" className="break-words text-xs text-destructive">{state.error}</p> : null}
     </div>
   );

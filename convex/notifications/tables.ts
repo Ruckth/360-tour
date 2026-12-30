@@ -62,6 +62,8 @@ export const notificationsTables = {
 		covers: v.optional(v.array(v.object({ id: v.id('appointments'), at: v.number(), who: v.optional(v.array(v.string())) }))),
 		/** A “booking changed” message: the villa, dates and total the guest last heard, so it can say what changed. */
 		was: v.optional(v.object({ propertyId: v.id('properties'), checkIn: v.string(), checkOut: v.string(), total: v.number() })),
+		/** A confirmation or change: the stay as the message was written (`stayAsWritten`), so one still waiting is written again once it differs. */
+		wrote: v.optional(v.string()),
 		/**
 		 * What a guest was told through this job of each appointment, for good: that it is on at this start, or off, and
 		 * with whom when they are told a name (`with`).

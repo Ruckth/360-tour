@@ -7,7 +7,7 @@ import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { Happening } from '../../shared/notifications/rules';
 import type { AppointmentMessage, NotificationConfig, StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
-import { appointmentStay, coveredNow, newsOf, jobAppointment, jobStay, languageOf } from '../model';
+import { appointmentStay, coveredNow, newsOf, jobAppointment, jobStay, languageOf, stayAsWritten } from '../model';
 import { alsoStays, gatherStays } from './stayGather';
 import { appointmentContent } from './appointmentContent';
 import { appointmentHappening, appointmentPerson, gather } from './appointments';
@@ -64,6 +64,7 @@ async function aboutStay(ctx: MutationCtx, stay: Doc<'bookings'>): Promise<About
 		content: async (ctx, job, { locale, link, config, settings, now }) =>
 			stayContent(ctx, job.message as StayMessage, subject, { locale, link, more: job.message === 'confirmed' && moreToCome(subject, config, now), settings, was: job.was, also: await alsoStays(ctx, job, subject) }),
 		sending: async (ctx, job, now) => {
+			if (job.message === 'confirmed' || job.message === 'changed') await ctx.db.patch(job._id, { wrote: stayAsWritten(stay) });
 			if (job.message !== 'before' && job.message !== 'after') return;
 			for (const id of [stay._id, ...job.alsoStays ?? []]) await markLifecycleEmail(ctx, id, job.message, now);
 		},

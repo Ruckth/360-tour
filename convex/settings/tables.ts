@@ -48,7 +48,7 @@ export const settingsTables = {
 		key: v.literal('default'),
 		bookingRules: v.optional(bookingRulesValidator),
 		chatReplyLimits: v.optional(chatReplyLimitsValidator),
-		/** Whether the AI answers on each connected chat app (settings.ts `setChannelAi`); missing means staff only. */
+		/** Whether the AI answers on each connected chat app (settings.ts `setChannelAi`); missing: model.ts `channelAiOn`. */
 		channelAi: v.optional(channelAiValidator),
 		revision: v.optional(v.number()),
 		businessName: v.optional(settingsPublicProfileResult.fields.businessName),
