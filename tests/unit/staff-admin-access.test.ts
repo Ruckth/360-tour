@@ -63,6 +63,8 @@ describe("navigation by staff role", () => {
     const granted = { ...cashier, capabilities: { ...cashier.capabilities, stock: true } };
     expect(hrefs(adminNavFor(granted))).toEqual(["/admin/checkout", "/admin/transfers", "/admin/stock/balances"]);
     expect(adminTillOnly(granted)).toBe(false);
+    // On the phone it takes a free place in the tab bar.
+    expect(adminTabBarFor(adminNavFor(granted)).map((item) => item.href)).toEqual(["/admin/checkout", "/admin/stock/balances"]);
     expect(adminAccessRedirect("/admin/stock/purchasing", null, granted)).toBeNull();
     expect(adminAccessRedirect("/admin/stock/balances", null, cashier)).toBe("/admin/checkout");
   });

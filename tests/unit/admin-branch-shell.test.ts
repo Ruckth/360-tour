@@ -563,3 +563,11 @@ describe('branch-denied record', () => {
     expect(document.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/admin/hotel');
   });
 });
+
+it('tells somebody whose invitation ran out what happened and who renews it', async () => {
+  state.access = { ...staffAccessFor(null, EMAIL), invitationExpired: true };
+  await render();
+  expect(document.body.textContent).toContain('Your invitation expired');
+  expect(document.body.textContent).toContain(`${EMAIL} was invited, and the invitation ran out. Ask the owner to renew it`);
+  expect(page()).toBeNull();
+});

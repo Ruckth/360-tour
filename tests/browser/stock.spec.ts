@@ -74,6 +74,11 @@ for (const [size, viewport] of [["desk", DESKTOP], ["phone", PHONE]] as const) {
   });
 }
 
+test("someone without a stock role reads on Transfers & Lots whom to ask", async ({ page }) => {
+  await open(page, "/admin/stock/expansion", "none");
+  await expect(main(page).getByText("Ask an owner to grant branch stock access.")).toBeVisible();
+});
+
 test.describe("one real write per page", () => {
   test.use({ viewport: DESKTOP });
 

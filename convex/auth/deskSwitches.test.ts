@@ -115,3 +115,29 @@ describe('who signs in as which therapist', () => {
     expect(await world.owner.query(api.services.intake.linkedAccounts, {})).toEqual([{ staffId: world.staffId, email: null }]);
   });
 });
+
+describe('what Team and a sign-in are told', () => {
+  it('shows the stock roles somebody holds, at any branch, until the till is closed to them', async () => {
+    const world = await visitWorld(modules);
+    await world.person('keeper');
+    const { staffGrant } = await inTeam(world, 'keeper');
+    expect((await inTeam(world, 'keeper')).stockRoles).toBeUndefined();
+    await world.t.run(ctx => ctx.db.insert('stockGrants', {
+      branchId: world.branchId, staffGrantId: staffGrant!.id, roles: { requester: false, approver: false, buyer: true, receiver: true, lead: false }, revision: 1, changedBy: 'owner', changedAt: 1,
+    }));
+    expect((await inTeam(world, 'keeper')).stockRoles).toEqual(['buyer', 'receiver']);
+    await set(world, 'keeper', { noTill: true, bookings: false, approve: false });
+    expect((await inTeam(world, 'keeper')).stockRoles).toBeUndefined();
+  });
+
+  it('tells somebody whose invitation ran out that it did, and nobody else', async () => {
+    const world = await visitWorld(modules), invited = { email: 'late@example.com', tokenIdentifier: 'issuer|late', emailVerified: true };
+    await world.owner.mutation(api.auth.staffAccess.setGrant, { email: invited.email, role: 'cashier', branchIds: [world.branchId], expectedGrant: null });
+    const late = world.t.withIdentity(invited);
+    expect(await access(late)).toMatchObject({ role: null, pendingInvitation: { role: 'cashier' } });
+    expect(await access(late)).not.toHaveProperty('invitationExpired');
+    vi.setSystemTime(NOON + 60 * 86_400_000);
+    expect(await access(late)).toMatchObject({ role: null, pendingInvitation: null, invitationExpired: true });
+    expect(await access(world.t.withIdentity({ ...invited, email: 'nobody@example.com', tokenIdentifier: 'issuer|nobody' }))).not.toHaveProperty('invitationExpired');
+  });
+});

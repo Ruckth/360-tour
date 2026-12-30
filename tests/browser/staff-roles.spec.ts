@@ -269,6 +269,11 @@ test.describe("Settings › Team", () => {
     });
   });
 
+  test("a person's stock roles show on their row", async ({ page }) => {
+    await open(page, "?view=settings&tab=team&stockRoles=1");
+    await expect(page.getByTestId("team-person").filter({ hasText: "ploy@" }).getByTestId("team-roles")).toHaveText("Manager · Marketing Viewer · Stock Buyer, Lead");
+  });
+
   test("bookings, approvals and No till are switches on one person, and taking the till is asked first", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, "?view=settings&tab=team");
