@@ -4,11 +4,11 @@ import type { ReactNode } from "react";
 import { StatStrip } from "@/components/ui/stat";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { formatStockCost } from "./purchase-pack";
 import type { ValuationScope } from "./ValuationNeedsCost";
 import { useMonthEndDate } from "./ValuationMonthEnd";
 import type { MonthEnd, ValuationTotals } from "./valuation-totals";
+import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 /**
  * Stock value, margin and net loss for one month (this one: the value now). The margin and loss use the same queries,
@@ -31,8 +31,8 @@ export function ValuationFigures({ scope, valued, stopped, month: past, totals, 
   const endDate = useMonthEndDate();
   const reports = totals.done || totals.rows > 0;
   // Handed back, not thrown: a report that fails leaves its figure empty, and its tab says why.
-  const { data: margin, error: marginError } = useQueryStatus(api.commerce.stockMargins.margins, reports ? { ...scope, from: month, to: month } : "skip");
-  const { data: loss, error: lossError } = useQueryStatus(api.commerce.stockMargins.losses, reports ? { ...scope, month } : "skip");
+  const { data: margin, error: marginError } = useKeptQueryStatus(api.commerce.stockMargins.margins, reports ? { ...scope, from: month, to: month } : "skip");
+  const { data: loss, error: lossError } = useKeptQueryStatus(api.commerce.stockMargins.losses, reports ? { ...scope, month } : "skip");
   const monthName = formatMonthSpan(month, month, locale);
 
   function figure(label: string, data: unknown, whole: boolean, final: boolean, value: () => ReactNode, when?: string, failed?: Error) {

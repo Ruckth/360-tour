@@ -4,9 +4,10 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo } from "react";
 import type { ValuationScope } from "./ValuationNeedsCost";
+import { SUM_PAGE } from "./ask-stock-pages";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
-/** Rows a page of a sum reads, and a page of the month-end list (which also names each item). */
-const SUM_PAGE = 500;
+/** Rows a page of the month-end list reads, which also names each item. */
 const MONTH_END_PAGE = 200;
 
 /**
@@ -22,14 +23,14 @@ function useEveryPage<Query extends PaginatedQueryReference>({ results, status, 
 
 /** Value in transit between branches, for the owner's all-branches view. */
 function useTransit(scope: ValuationScope | null) {
-  const transit = useEveryPage(usePaginatedQuery(api.commerce.stockValuation.transitPage, scope?.allBranches ? { branchId: scope.branchId } : "skip", { initialNumItems: SUM_PAGE }), SUM_PAGE);
+  const transit = useEveryPage(useKeptPaginatedQuery(api.commerce.stockValuation.transitPage, scope?.allBranches ? { branchId: scope.branchId } : "skip", { initialNumItems: SUM_PAGE }), SUM_PAGE);
   if (!scope?.allBranches) return { done: true, value: 0 };
   return { done: transit.done, value: transit.results.reduce((sum, page) => sum + page.value, 0) };
 }
 
 /** Stock value now and the item counts, added up over every item and branch. `rows` is how many are counted so far. */
 export function useValuationTotals(scope: ValuationScope) {
-  const pages = useEveryPage(usePaginatedQuery(api.commerce.stockValuation.totalsPage, scope, { initialNumItems: SUM_PAGE }), SUM_PAGE);
+  const pages = useEveryPage(useKeptPaginatedQuery(api.commerce.stockValuation.totalsPage, scope, { initialNumItems: SUM_PAGE }), SUM_PAGE);
   const transit = useTransit(scope);
   const sum = pages.results.reduce((total, page) => ({
     rows: total.rows + page.rows, value: total.value + page.value, items: total.items + page.items,

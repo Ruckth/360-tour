@@ -26,6 +26,8 @@ import { parseStockError, rejectReasonLabel, STOCK_PAGE_SIZE, SUPPLIER_STATUS_ME
 import { supplierActivityHref } from "./purchasing-location";
 import type { SupplierStatus } from "./stock-types";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { suppliersArgs } from "./ask-stock-pages";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 export type SupplierRow = FunctionReturnType<typeof api.commerce.purchasing.suppliers>["page"][number];
 
@@ -291,9 +293,9 @@ export function SuppliersManagementPanel({
   const [historyTarget, setHistoryTarget] = useState<SupplierRow | null>(null);
   const { notice, show, clear } = useNotice();
 
-  const { results, status, loadMore } = usePaginatedQuery(
+  const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.purchasing.suppliers,
-    { branchId, status: statusFilter, includeActivity: true, ...(debounced ? { search: debounced } : {}) },
+    { ...suppliersArgs(branchId), status: statusFilter, ...(debounced ? { search: debounced } : {}) },
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
