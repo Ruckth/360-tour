@@ -251,3 +251,19 @@ describe('buttons of the appointment and arrival messages', () => {
 		expect(last(world).text).toContain(`Get directions: ${MAPS}`);
 	});
 });
+
+describe('a booking reference to quote on the phone', () => {
+	it('stands in the confirmation of a stay', async () => {
+		const world = await resort({});
+		await world.confirm(await world.book({ confirmationCode: 'CONF-SAMPLE' }));
+		expect(last(world).text).toContain('Booking reference: CONF-SAMPLE');
+	});
+
+	it('and in an appointment’s', async () => {
+		const world = await spa({});
+		const id = await world.desk(2, '14:00');
+		await world.gathered();
+		const { confirmationCode } = (await world.t.run((ctx) => ctx.db.get(id)))!;
+		expect(last(world).text).toContain(`Booking reference: ${confirmationCode}`);
+	});
+});

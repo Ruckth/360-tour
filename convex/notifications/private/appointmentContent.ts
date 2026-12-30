@@ -90,6 +90,8 @@ export async function appointmentContent(
 			[words.day, date], [words.time, time],
 			[words.length, length],
 			...(gone || past ? [] : [[words.extras, addOns], [words.therapist, therapist], [words.price, price > 0 ? formatMoney(price, appointment.currency) : ''], [words.flight, flight.number ?? '']] as [string, string][]),
+			// The code to quote on the phone.
+			...(past ? [] : [[STAY_COPY[locale].reference, appointment.confirmationCode ?? '']] as [string, string][]),
 		];
 		details.push({ type: 'rows', rows: rows.filter(([, value]) => value) });
 	}

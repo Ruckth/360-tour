@@ -15,6 +15,7 @@ export const en: StayCopy = {
 		pickup: 'Your stay includes a free airport pick-up. Would you like it? Reply with your flight number and landing time, and we will arrange it.',
 	},
 	changed: { dates: 'New dates: {checkIn} – {checkOut} (was {wasIn} – {wasOut}).', villa: 'New villa: {villa} (was {was}).', total: 'Total {total}, was {was}.', time: 'New time: {now} (was {was}).', therapist: 'New therapist: {now} (was {was})' },
+	reference: 'Booking reference',
 	directions: 'Get directions',
 	chat: { afterStay: 'How was your stay? Tell us here in this chat, also if something was not right.', afterVisit: 'How do you feel today? Tell us here in this chat, also if something was not right.', help: 'Questions? Send them here in this chat.' },
 	chatFlight: {

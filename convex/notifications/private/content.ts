@@ -13,7 +13,7 @@ import type { StaySubject } from './subjects';
 /** Thailand's own page for its arrival card: free, filled in within 3 days before landing. */
 const ARRIVAL_CARD = 'https://tdac.immigration.go.th';
 
-type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight' | 'money' | 'changed' | 'directions';
+type StayValue = 'name' | 'villa' | 'checkIn' | 'checkOut' | 'checkInTime' | 'checkOutTime' | 'lateCheckOutTime' | 'nights' | 'guests' | 'total' | 'amountPaid' | 'amountDue' | 'payLink' | 'address' | 'contact' | 'arrivalCard' | 'flight' | 'money' | 'changed' | 'directions' | 'reference';
 
 /** What one message says, in one language: written out for email, and fact by fact for apps with approved texts. */
 export type Content = {
@@ -104,7 +104,13 @@ export async function stayContent(
 		after: dates,
 		changed: changed.join(' ') || `${dates} · ${said(checkInLine)}`,
 	};
-	const composed = parts[message]();
+	const composed = parts[message](), reference = stay.confirmationCode ?? '';
+	// The code to quote on the phone, after the facts and before what there is to press.
+	if (reference) {
+		const at = composed.blocks.findIndex((block) => block.type === 'button' || (block.type === 'text' && block.muted));
+		const cut = at < 0 ? composed.blocks.length : at;
+		composed.blocks = [...composed.blocks.slice(0, cut), { type: 'rows', rows: [[own.reference, reference]] }, ...composed.blocks.slice(cut)];
+	}
 	// One button stands out: the first. Any other is quieter.
 	let filled = false;
 	const blocks = composed.blocks.map((block): EmailBlock => {
@@ -118,7 +124,7 @@ export async function stayContent(
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
-			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'), changed: changed.join('\n'), directions: message === 'arrive' ? directions : '',
+			address, contact, arrivalCard: card.length ? ARRIVAL_CARD : '', flight: flight ?? '', money: moneyRows.map(([label, value]) => `${label}: ${value}`).join('\n'), changed: changed.join('\n'), directions: message === 'arrive' ? directions : '', reference,
 		} satisfies Record<StayValue, string>,
 	};
 }

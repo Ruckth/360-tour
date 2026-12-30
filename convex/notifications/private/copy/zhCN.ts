@@ -15,6 +15,7 @@ export const zhCN: StayCopy = {
 		pickup: '您的住宿包含一次免费机场接机。需要吗？请回复您的航班号和降落时间，我们会为您安排。',
 	},
 	changed: { dates: '新日期：{checkIn} – {checkOut}（原为 {wasIn} – {wasOut}）。', villa: '新别墅：{villa}（原为 {was}）。', total: '总价 {total}，原为 {was}。', time: '新时间：{now}（原为 {was}）。', therapist: '新技师：{now}（原为 {was}）' },
+	reference: '预订编号',
 	directions: '查看路线',
 	chat: { afterStay: '这次住得怎么样？请在此聊天中告诉我们，有不满意的地方也请直说。', afterVisit: '今天感觉如何？请在此聊天中告诉我们，有不满意的地方也请直说。', help: '如有疑问，请直接在此聊天中发给我们。' },
 	chatFlight: {

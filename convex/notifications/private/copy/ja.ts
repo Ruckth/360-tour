@@ -15,6 +15,7 @@ export const ja: StayCopy = {
 		pickup: 'ご滞在には無料の空港お迎えが含まれています。ご希望の場合は、便名と到着時刻をご返信ください。こちらで手配いたします。',
 	},
 	changed: { dates: '新しい日程：{checkIn} – {checkOut}（変更前 {wasIn} – {wasOut}）', villa: '新しいヴィラ：{villa}（変更前 {was}）', total: '合計 {total}（変更前 {was}）', time: '新しい時間：{now}（変更前 {was}）', therapist: '新しい担当者：{now}（変更前：{was}）' },
+	reference: '予約番号',
 	directions: '道順を見る',
 	chat: { afterStay: 'ご滞在はいかがでしたか。気になる点も含めて、このチャットでお聞かせください。', afterVisit: '本日のお加減はいかがですか。気になる点も含めて、このチャットでお聞かせください。', help: 'ご質問はこのチャットでお送りください。' },
 	chatFlight: {

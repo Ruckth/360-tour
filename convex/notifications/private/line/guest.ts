@@ -102,6 +102,7 @@ export function lineText(message: Job['message'], content: Content): string {
 	const { locale, subject, blocks, values, link } = content, own = STAY_COPY[locale], lines = [subject, ...(values.changed ? [values.changed] : [])];
 	if (values.checkIn) {
 		lines.push(`${values.villa} · ${values.checkIn} – ${values.checkOut}`);
+		if (values.reference) lines.push(`${own.reference}: ${values.reference}`);
 		const booked = message === 'confirmed' || message === 'changed';
 		if (booked || message === 'before' || message === 'arrive') lines.push(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
 		if (booked || message === 'leave') lines.push(fill(own.leave.lead, { time: values.checkOutTime, date: values.checkOut }));
@@ -129,7 +130,8 @@ function appointmentLines(locale: MessageLanguage, blocks: Content['blocks']): s
 		const at = (label: string) => block.rows.find(([name]) => name === label)?.[1];
 		const day = at(words.day), where = at(words.where);
 		if (day === undefined) return where ? [`${words.where}: ${where}`] : [];
-		return [block.rows[0][1], [day, at(words.time)].filter(Boolean).join(' · ')];
+		const code = at(STAY_COPY[locale].reference);
+		return [block.rows[0][1], [day, at(words.time)].filter(Boolean).join(' · '), ...(code ? [`${STAY_COPY[locale].reference}: ${code}`] : [])];
 	});
 }
 

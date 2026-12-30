@@ -233,7 +233,7 @@ describe('booking messages on LINE', () => {
 		const mine = await stay({ amountPaid: 500_000 });
 		await link(mine.page, 'Ua');
 		await confirm(mine.id);
-		expect(pushes[0].text.split('\n').slice(6, 9)).toEqual(['Paid: ฿5,000', 'Left to pay: ฿25,000', expect.stringMatching(/^https:\/\/resort\.example\/booking\/pay\?.+openExternalBrowser=1$/)]);
+		expect(pushes[0].text.split('\n').slice(7, 10)).toEqual(['Paid: ฿5,000', 'Left to pay: ฿25,000', expect.stringMatching(/^https:\/\/resort\.example\/booking\/pay\?.+openExternalBrowser=1$/)]);
 	});
 
 	it('sends a short message in the guest’s language with the My trip link, once; what LINE accepted is sent, with no email', async () => {
@@ -244,7 +244,7 @@ describe('booking messages on LINE', () => {
 		expect(pushes).toHaveLength(1);
 		expect(pushes[0].to).toBe('Ua');
 		expect(pushes[0].text.split('\n')).toEqual([expect.stringContaining('Villa Sample'), expect.stringMatching(/^Villa Sample · .+ – .+/),
-			'Check-in ist am Fr., 13. Nov. 2026 ab 14:00 Uhr.', 'Check-out ist am Mo., 16. Nov. 2026 bis 11:00 Uhr.', 'Adresse: 1 Sample Road', 'Kontakt: +66 81 000 0000 · stay@example.com', 'Noch zu zahlen: ฿30,000', expect.stringMatching(/^https:\/\/resort\.example\/de\/trip\/.+openExternalBrowser=1$/)]);
+			expect.stringMatching(/^Buchungsnummer: CONF-/), 'Check-in ist am Fr., 13. Nov. 2026 ab 14:00 Uhr.', 'Check-out ist am Mo., 16. Nov. 2026 bis 11:00 Uhr.', 'Adresse: 1 Sample Road', 'Kontakt: +66 81 000 0000 · stay@example.com', 'Noch zu zahlen: ฿30,000', expect.stringMatching(/^https:\/\/resort\.example\/de\/trip\/.+openExternalBrowser=1$/)]);
 		expect(pushes[0].text).not.toMatch(/Emma|\+668|guest@/); // none of the guest's own; the resort's number is written with spaces
 		expect(mails()).toHaveLength(0);
 		await later(world);

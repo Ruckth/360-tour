@@ -15,6 +15,7 @@ export const de: StayCopy = {
 		pickup: 'Zu Ihrem Aufenthalt gehört eine kostenlose Abholung vom Flughafen. Möchten Sie sie nutzen? Antworten Sie mit Flugnummer und Landezeit, dann organisieren wir sie.',
 	},
 	changed: { dates: 'Neue Daten: {checkIn} – {checkOut} (vorher {wasIn} – {wasOut}).', villa: 'Neue Villa: {villa} (vorher {was}).', total: 'Gesamt {total}, vorher {was}.', time: 'Neue Zeit: {now} (vorher {was}).', therapist: 'Neue Therapeutin oder neuer Therapeut: {now} (vorher {was})' },
+	reference: 'Buchungsnummer',
 	directions: 'Route anzeigen',
 	chat: { afterStay: 'Wie war Ihr Aufenthalt? Schreiben Sie es uns hier im Chat, auch wenn etwas nicht gestimmt hat.', afterVisit: 'Wie fühlen Sie sich heute? Schreiben Sie es uns hier im Chat, auch wenn etwas nicht gestimmt hat.', help: 'Fragen? Schreiben Sie sie uns hier im Chat.' },
 	chatFlight: {
