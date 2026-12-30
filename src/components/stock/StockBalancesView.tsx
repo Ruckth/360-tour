@@ -49,6 +49,7 @@ import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
 import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { isItemCode } from "./scan/item-code";
+import { PHONE_LIST } from "./phone-list";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
@@ -541,6 +542,8 @@ export function StockBalancesView() {
           {access.receiver ? (
             <Button
               type="button"
+              // One filled button a view: Low stock's is ordering, Needs recount's is counting.
+              variant={view === "catalog" ? "default" : "ghost"}
               {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", [])}
             >
               <PackageCheck aria-hidden className="size-4" />
@@ -550,7 +553,7 @@ export function StockBalancesView() {
           {access.requester ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", [])}
             >
               <ShoppingCart aria-hidden className="size-4" />
@@ -647,7 +650,7 @@ export function StockBalancesView() {
               </Button>
             ) : null}
             {requests && requestAll.length > 0 && !filled.looking ? (
-              <Button type="button" size="sm" variant={access.directOrder ? "outline" : "default"} className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
+              <Button type="button" size="sm" variant={access.directOrder ? "ghost" : "default"} className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
                 <ShoppingCart aria-hidden className="size-4" />
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
               </Button>
@@ -656,7 +659,7 @@ export function StockBalancesView() {
               {access.receiver && countableVisibleRows.length > 0 ? (
                 <Button
                   type="button"
-                  variant="default"
+                  variant={view === "recount" ? "default" : "ghost"}
                   size="sm"
                   className="min-h-11"
                   {...nearby(StockCountMode)} onClick={() => openBatch("countMode", countableVisibleRows, activeScopeLabel)}
@@ -668,7 +671,7 @@ export function StockBalancesView() {
               <Button
                 type="button"
                 aria-pressed={mobileSelectMode}
-                variant={mobileSelectMode ? "secondary" : "outline"}
+                variant={mobileSelectMode ? "secondary" : "ghost"}
                 size="sm"
                 className="min-h-11"
                 onClick={() => {
@@ -747,7 +750,7 @@ export function StockBalancesView() {
           {view === COMPARE_VIEW ? (
             <StockCompareSection compare={compare} onBackToCatalog={() => replaceFilters("catalog")} />
           ) : (
-          <Card className="@container/balances overflow-hidden">
+          <Card className={cn("@container/balances overflow-hidden", PHONE_LIST)}>
             {(access.receiver || access.lead) && selectedTrackedRows.length > 0 && !allSelectedNeverStocked ? (
               <div className="border-b border-border bg-muted/20 px-4 py-3">
                 <Callout tone="info" role="status" title={access.lead ? "Lot-tracked items use per-lot counting" : t("lotsLead")}>
@@ -827,6 +830,9 @@ export function StockBalancesView() {
                 </EmptyState>
               )
             ) : (
+              <>
+              {/* Phone rows have no column heads: this one says what the numbers are. Each number's button says it too. */}
+              <p aria-hidden className="border-b border-border py-1.5 pr-14 text-right text-xs text-muted-foreground @2xl/balances:hidden">On hand</p>
               <table className="block w-full text-left text-sm @2xl/balances:table">
                 <thead className="admin-eyebrow hidden border-b border-border bg-muted/40 @2xl/balances:table-header-group">
                   <tr>
@@ -871,6 +877,7 @@ export function StockBalancesView() {
                   ))}
                 </tbody>
               </table>
+              </>
             )}
           </Card>
           )}
