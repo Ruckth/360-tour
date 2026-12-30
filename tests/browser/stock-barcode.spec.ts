@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
+import { rowAction } from "./helpers/row-menu";
 
 /*
  * Scanning on a phone screen. A handheld scanner is a keyboard that types fast and ends with Enter, so the fake one is
@@ -195,8 +196,8 @@ async function typeFast(page: Page, code: string) {
 }
 
 const ROW_ACTIONS = [
-  { name: "Count", opens: /count/i, tap: async (page: Page, row: Locator) => row.getByRole("button", { name: "Count", exact: true }).tap({ timeout: 1000 }) },
-  { name: "Write off", opens: /^Write off/, tap: async (page: Page, row: Locator) => row.getByRole("button", { name: "Write off", exact: true }).tap({ timeout: 1000 }) },
+  { name: "⋯ then Count", opens: /count/i, tap: async (page: Page, row: Locator) => rowAction(row, "Count", { timeout: 1000 }) },
+  { name: "⋯ then Write off", opens: /^Write off/, tap: async (page: Page, row: Locator) => rowAction(row, "Write off", { timeout: 1000 }) },
   {
     name: "⋯ then Receive", opens: /receive/i,
     tap: async (page: Page, row: Locator) => {

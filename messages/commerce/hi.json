@@ -2496,7 +2496,7 @@
           "review": "नया इस्तेमाल करें",
           "used": "{days} दिनों में {used, number} इस्तेमाल हुए।",
           "notUsed": "{days} दिनों में इस्तेमाल नहीं हुआ।",
-          "useSuggested": "सुझाव {quantity}, सेट करें"
+          "useSuggested": "{quantity} रखें: {cover} दिन की खपत"
         },
         "count": {
           "title": "स्टॉक गिनें · {branch}",

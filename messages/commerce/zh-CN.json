@@ -2496,7 +2496,7 @@
           "review": "使用新值",
           "used": "{days} 天内用了 {used, number}。",
           "notUsed": "{days} 天内未使用。",
-          "useSuggested": "建议 {quantity}，设为此值"
+          "useSuggested": "设为 {quantity}：{cover} 天用量"
         },
         "count": {
           "title": "盘点库存 · {branch}",

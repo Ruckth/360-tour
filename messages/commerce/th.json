@@ -2496,7 +2496,7 @@
           "review": "ใช้ค่าใหม่",
           "used": "ใช้ไป {used, number} ใน {days} วัน",
           "notUsed": "ไม่ได้ใช้ใน {days} วัน",
-          "useSuggested": "แนะนำ {quantity} ตั้งค่านี้"
+          "useSuggested": "ตั้งเป็น {quantity}: พอใช้ {cover} วัน"
         },
         "count": {
           "title": "นับสต็อก · {branch}",

@@ -2496,7 +2496,7 @@
           "review": "새 값 사용",
           "used": "{days}일 동안 {used, number}개 사용.",
           "notUsed": "{days}일 동안 사용 없음.",
-          "useSuggested": "추천 {quantity}, 설정"
+          "useSuggested": "{quantity}(으)로 설정: {cover}일 사용분"
         },
         "count": {
           "title": "재고 세기 · {branch}",

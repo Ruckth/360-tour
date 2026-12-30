@@ -2496,7 +2496,7 @@
           "review": "Neuen Wert verwenden",
           "used": "{used, number} in {days, plural, one {# Tag} other {# Tagen}} verbraucht.",
           "notUsed": "In {days, plural, one {# Tag} other {# Tagen}} nicht verbraucht.",
-          "useSuggested": "Vorschlag {quantity}, übernehmen"
+          "useSuggested": "Auf {quantity} setzen: reicht {cover, plural, one {# Tag} other {# Tage}}"
         },
         "count": {
           "title": "Bestand zählen · {branch}",

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
+import { moreActions, rowAction } from "./helpers/row-menu";
 
 /* The Stock sheets' code arrives when it is wanted: on a slow or broken connection, on a phone. */
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -45,19 +46,19 @@ test("a job link shows the sheet frame at once, then the count with its first bo
 test("a tap before the code is here opens a frame that closes, and focus goes back to the button", async ({ page }) => {
   await hold(page);
   await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
-  const writeOff = page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" });
-  await writeOff.tap();
+  const item = page.getByRole("row").filter({ hasText: "RET-DIF-100" });
+  await rowAction(item, "Write off");
   const frame = page.getByRole("dialog", { name: "Opening…" });
   await expect(frame).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(writeOff).toBeFocused();
+  await expect(moreActions(item)).toBeFocused();
 });
 
 test("a failed load says so, and the sheet opens once the connection is back", async ({ page }) => {
   await page.route(SHEETS, (route) => route.abort());
   await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
-  await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
+  await rowAction(page.getByRole("row").filter({ hasText: "RET-DIF-100" }), "Write off");
   const failed = page.getByRole("dialog", { name: "This didn't open" });
   await expect(failed).toBeVisible();
   await page.unroute(SHEETS);
@@ -69,7 +70,7 @@ test("a failed load says so, and the sheet opens once the connection is back", a
   if (await reload.isVisible()) {
     await reload.tap();
     await page.locator("[data-signed-in=lead]").waitFor();
-    await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
+    await rowAction(page.getByRole("row").filter({ hasText: "RET-DIF-100" }), "Write off");
   }
   await expect(sheet).toContainText("RET-DIF-100");
 });
@@ -89,7 +90,7 @@ const numbers = (sheet: Locator) => sheet.locator("input[inputmode=numeric], inp
 test("a scan while the code is on its way presses nothing, and the sheet checks for scans once it is up", async ({ page }) => {
   const arrive = await hold(page);
   await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
-  await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
+  await rowAction(page.getByRole("row").filter({ hasText: "RET-DIF-100" }), "Write off");
   const frame = page.getByRole("dialog", { name: "Opening…" });
   // The frame's one button, which a scanner's Enter would press.
   await frame.getByRole("button", { name: "Close" }).focus();
@@ -112,7 +113,7 @@ test("a scan while the code is on its way presses nothing, and the sheet checks 
 test("a scan still coming in as the sheet arrives stays out of its boxes", async ({ page }) => {
   const arrive = await hold(page);
   await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
-  await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
+  await rowAction(page.getByRole("row").filter({ hasText: "RET-DIF-100" }), "Write off");
   await expect(page.getByRole("dialog", { name: "Opening…" })).toBeVisible();
   // What was up at each key, to show the scan began on the frame and ended in the sheet.
   await page.evaluate(() => {
@@ -145,14 +146,14 @@ test.describe("what a page fetches ahead", () => {
   test.describe("with a mouse", () => {
     test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, isMobile: false });
 
-    test("nothing until the pointer reaches a sheet's own button", async ({ page }) => {
+    test("nothing until a row's ⋯ is opened", async ({ page }) => {
       await open(page, "/admin/stock/balances?q=RET-DIF-100", "lead");
-      const writeOff = page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" });
-      await expect(writeOff).toBeVisible();
+      const more = moreActions(page.getByRole("row").filter({ hasText: "RET-DIF-100" }));
+      await expect(more).toBeVisible();
       await page.getByRole("heading", { name: "Balances" }).click();
       await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByText("RET-DIF-100").hover();
       expect(await sheetsAsked(page)).toEqual([]);
-      await writeOff.hover();
+      await more.click();
       await expect.poll(() => sheetsAsked(page)).toEqual(["StockBalanceSheets"]);
     });
   });

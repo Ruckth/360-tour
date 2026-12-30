@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { reorderPointFarOff, suggestReorderPoint, type ItemUse } from "convex/shared/commerce/reorderUse";
+import { COVER_DAYS, reorderPointFarOff, suggestReorderPoint, type ItemUse } from "convex/shared/commerce/reorderUse";
 import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -27,7 +27,7 @@ const FILL = 10;
 const usedText = ({ used, days }: ItemUse) => days === 0 ? "" : used > 0 ? `used ${formatNumber(used)} in ${days} ${days === 1 ? "day" : "days"}` : days >= 7 ? `not used in ${days} days` : "";
 
 /**
- * Low stock › Set levels: every item with one box. A level saves as its box is left, and Next (Enter) goes to the box
+ * Low stock › Set reorder points: every item with one box. A level saves as its box is left, and Next (Enter) goes to the box
  * below, so a whole shelf takes one pass. "Far off" lists the items whose level doesn't fit what they really use.
  */
 export function StockLevelsList({ branchId, onClose }: { branchId: Id<"branches">; onClose: () => void }) {
@@ -63,12 +63,12 @@ export function StockLevelsList({ branchId, onClose }: { branchId: Id<"branches"
   }
 
   return (
-    <section aria-label="Set reorder levels" className="grid gap-3">
+    <section aria-label="Set reorder points" className="grid gap-3">
       {scanGuard.marker}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-serif text-xl font-semibold text-foreground">Reorder levels</h2>
-          <p className="text-sm text-muted-foreground">Low stock lists an item at or below its level.</p>
+          <h2 className="font-serif text-xl font-semibold text-foreground">Reorder points</h2>
+          <p className="text-sm text-muted-foreground">Low stock lists an item at or below this. Suggestions cover {COVER_DAYS} days of use.</p>
         </div>
         <Button type="button" variant="ghost" className="max-sm:min-h-11" onClick={onClose}>Done</Button>
       </div>
@@ -80,7 +80,7 @@ export function StockLevelsList({ branchId, onClose }: { branchId: Id<"branches"
       <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {status === "LoadingFirstPage" || short || (rows.length === 0 && status === "LoadingMore") ? <SkeletonRows label="Loading items" rows={5} />
           : rows.length === 0 ? (
-            <EmptyState compact>{term ? `No items match “${term}”.` : show === "off" ? "Every level fits what its item uses." : "No items yet."}</EmptyState>
+            <EmptyState compact>{term ? `No items match “${term}”.` : show === "off" ? "Every reorder point fits what its item uses." : "No items yet."}</EmptyState>
           ) : (
             <ul ref={list} className="divide-y divide-border">
               {rows.map((row) => <LevelRow key={row.variantId} branchId={branchId} row={row} onKeyDown={goOn} />)}
@@ -111,7 +111,7 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
 
   async function write(value: string, over: number) {
     if (busy.current) return;
-    const parsed = parseWholeQuantity(value, { allowBlank: true, allowZero: true, label: "Level" });
+    const parsed = parseWholeQuantity(value, { allowBlank: true, allowZero: true, label: "Reorder point" });
     if (!parsed.ok) {
       setState({ kind: "error", message: parsed.error });
       return;
@@ -128,7 +128,7 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
       setDraft(null);
       setState({ kind: "saved" });
     } catch (cause) {
-      const { message, payload } = parseStockError(cause, "Couldn’t save this level. Try again.");
+      const { message, payload } = parseStockError(cause, "Couldn’t save this reorder point. Try again.");
       // A colleague's level is shown below with a way to replace it.
       setState(payload?.code === "STALE_REORDER_POINT" ? { kind: "idle" } : { kind: "error", message });
     } finally {

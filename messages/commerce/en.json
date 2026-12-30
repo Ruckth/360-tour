@@ -2496,7 +2496,7 @@
           "review": "Use the new one",
           "used": "Used {used, number} in {days, plural, one {# day} other {# days}}.",
           "notUsed": "Not used in {days, plural, one {# day} other {# days}}.",
-          "useSuggested": "Suggest {quantity}, set it"
+          "useSuggested": "Set {quantity}: {cover, plural, one {# day} other {# days}} of use"
         },
         "count": {
           "title": "Count stock · {branch}",

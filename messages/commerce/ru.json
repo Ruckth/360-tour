@@ -2496,7 +2496,7 @@
           "review": "Взять новую",
           "used": "Израсходовано {used, number} за {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}.",
           "notUsed": "Нет расхода за {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}.",
-          "useSuggested": "Предложение {quantity}, установить"
+          "useSuggested": "Поставить {quantity}: расход за {cover, plural, one {# день} few {# дня} many {# дней} other {# дня}}"
         },
         "count": {
           "title": "Пересчёт · {branch}",

@@ -2496,7 +2496,7 @@
           "review": "新しい値を使う",
           "used": "{days}日間で{used, number}個使用。",
           "notUsed": "{days}日間使用なし。",
-          "useSuggested": "提案 {quantity} に設定"
+          "useSuggested": "{quantity}に設定（{cover}日分）"
         },
         "count": {
           "title": "在庫を数える · {branch}",

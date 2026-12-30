@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
 import { readingTheSheet } from "./helpers/opened-sheet";
+import { moreActions, rowAction } from "./helpers/row-menu";
 
 /* Quick stock tasks on Balances, on a phone, against the app's own server functions (stock-fixture.tsx). */
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -29,12 +30,11 @@ const height = async (target: Locator) => (await target.boundingBox())!.height;
 test("a lead writes off one damaged unit from the row, then undoes it", async ({ page }) => {
   const item = await find(page, "RET-DIF-100");
   await expect(item).toContainText("11 piece");
-  const writeOff = item.getByRole("button", { name: "Write off" });
-  await expect(writeOff).toBeInViewport();
-  for (const target of [writeOff, item.getByRole("button", { name: /Show the last movements/ }), item.getByRole("button", { name: /^More actions/ })]) {
-    expect(await height(target)).toBeGreaterThanOrEqual(44);
-  }
-  await writeOff.tap();
+  await expect(moreActions(item)).toBeInViewport();
+  // The number and the ⋯ beside it: a row has no other button.
+  await expect(item.getByRole("button")).toHaveCount(2);
+  for (const target of await item.getByRole("button").all()) expect(await height(target)).toBeGreaterThanOrEqual(44);
+  await rowAction(item, "Write off");
   const sheet = page.getByRole("dialog", { name: /^Write off/ });
   await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
   await sheet.getByText("Damaged", { exact: true }).tap();
@@ -72,9 +72,12 @@ test("rows hold still once they show: what sits above them is already there", as
   expect(new Set(await page.evaluate(() => (window as unknown as { rowTops: number[] }).rowTops)).size).toBe(1);
 });
 
-test("a double tap on a row's Write off opens the sheet and asks nothing", async ({ page }) => {
+test("a double tap on Write off in a row's ⋯ opens the sheet and asks nothing", async ({ page }) => {
   const item = await find(page, "RET-DIF-100");
-  const box = (await item.getByRole("button", { name: "Write off" }).boundingBox())!;
+  await moreActions(item).tap();
+  const choice = page.getByRole("menuitem", { name: "Write off", exact: true });
+  await expect(choice).toBeInViewport();
+  const box = (await choice.boundingBox())!;
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const sheet = page.getByRole("dialog", { name: /^Write off/ });
   await page.touchscreen.tap(point.x, point.y);
@@ -109,8 +112,8 @@ test("each role's ⋯ menu holds only what it can do", async ({ page }) => {
     await expect(page.getByRole("menuitem").first()).toBeVisible();
     return page.getByRole("menuitem").allInnerTexts();
   };
-  expect(await menuOf("lead")).toEqual(["Reorder point · 40", "Add stock back", "Activity", "Bins"]);
-  expect(await menuOf("receiver")).toEqual(["Receive delivery", "Activity", "Bins"]);
+  expect(await menuOf("lead")).toEqual(["Write off", "Reorder point · 40", "Add stock back", "Activity", "Bins"]);
+  expect(await menuOf("receiver")).toEqual(["Count", "Receive delivery", "Activity", "Bins"]);
   expect(await menuOf("requester")).toEqual(["Transfer", "Request more", "Activity", "Bins"]);
   await page.getByRole("menuitem", { name: "Transfer" }).tap();
   await expect(page.getByRole("dialog", { name: "New branch transfer" })).toContainText("LIN-TWB-WHI");

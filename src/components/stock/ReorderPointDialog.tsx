@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { suggestReorderPoint } from "convex/shared/commerce/reorderUse";
+import { COVER_DAYS, suggestReorderPoint } from "convex/shared/commerce/reorderUse";
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
@@ -107,7 +107,7 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
               <span className="tabular-nums">{t(use.used > 0 ? "used" : "notUsed", { used: use.used, days: use.days })}</span>
               {suggested !== null && suggested !== reviewed.point ? (
                 <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11 pointer-coarse:min-h-11" disabled={saving || stale}
-                  onClick={() => { setText(String(suggested)); void write(suggested); }}>{t("useSuggested", { quantity: formatNumber(suggested) })}</Button>
+                  onClick={() => { setText(String(suggested)); void write(suggested); }}>{t("useSuggested", { quantity: formatNumber(suggested), cover: COVER_DAYS })}</Button>
               ) : null}
             </p>
           ) : null}

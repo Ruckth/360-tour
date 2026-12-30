@@ -16,16 +16,20 @@ const EXAMPLE = "Lemongrass balm\t290\tSpa\t8850123456789\nBeach towel\t450\tLin
 
 /**
  * Products › Paste list: rows copied from a spreadsheet become drafts, which stay off sale until somebody puts them
- * on sale. A row that can't be added says why and is left out; it is fixed in the text above.
+ * on sale. A row that can't be added says why and stays in the list after the others are added, to fix or to leave.
  */
-export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdded }: { branchId: Id<"branches">; onClose: () => void; onCloseAutoFocus: (event: Event) => void; onAdded: (count: number) => void }) {
+export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdded }: { branchId: Id<"branches">; onClose: () => void; onCloseAutoFocus: (event: Event) => void; 
+  /** This many are added; `left` lines are still in the list, which stays open for them. */
+  onAdded: (count: number, left: number) => void;
+}) {
   const add = useMutation(api.commerce.stock.addProductDrafts);
   const categories = useQuery(api.commerce.stock.listCategories, { branchId });
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const settled = useDebounced(text, 250);
-  const rows = useMemo(() => readPastedProducts(settled), [settled]);
+  const list = useMemo(() => readPastedProducts(settled), [settled]);
+  const rows = list.products;
   const readable = rows.filter((row) => !row.problem);
   const taken = readable.slice(0, STOCK_MAX_LINES);
   const known = useQuery(api.commerce.stock.pastedProducts, taken.length
@@ -33,7 +37,7 @@ export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdde
   const checked = rows.map((row) => {
     const place = taken.indexOf(row);
     const answer = place < 0 ? undefined : known?.[place];
-    const problem = row.problem ?? (place < 0 ? `Over ${STOCK_MAX_LINES}: paste it in the next list`
+    const problem = row.problem ?? (place < 0 ? `Goes in after the first ${STOCK_MAX_LINES}`
       : answer?.nameTaken ? "Already in Products" : answer?.barcodeOn ? `Barcode is on ${answer.barcodeOn}` : undefined);
     return { ...row, problem };
   });
@@ -48,14 +52,18 @@ export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdde
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving || checking || !ready.length) return;
-    const list = ready.map(({ name, price, category, barcode }) => ({ name, price, ...(category ? { category } : {}), ...(barcode ? { barcode } : {}) }));
-    const fingerprint = JSON.stringify(list);
+    const drafts = ready.map(({ name, price, category, barcode }) => ({ name, price, ...(category ? { category } : {}), ...(barcode ? { barcode } : {}) }));
+    const fingerprint = JSON.stringify(drafts);
     if (sent.current.list !== fingerprint) sent.current = { list: fingerprint, key: createOperationKey("product-drafts") };
     setSaving(true);
     setError("");
     try {
-      await add({ branchId, operationKey: sent.current.key, rows: list });
-      onAdded(list.length);
+      await add({ branchId, operationKey: sent.current.key, rows: drafts });
+      if (leftOut) {
+        setText(list.without(new Set(ready.map((row) => row.line))));
+        setSaving(false);
+      }
+      onAdded(drafts.length, leftOut);
     } catch (cause) {
       const holder = barcodeHolder(cause);
       setError(holder ? `A barcode in this list is now on ${holder}.` : parseStockError(cause, "Could not add these products. Try again: nothing is added twice.").message);
@@ -70,7 +78,7 @@ export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdde
     </>}>
       <SheetForm onSubmit={submit} onCancel={requestClose} saving={saving} error={error} submitDisabled={checking || !ready.length}
         submitLabel={ready.length ? `Add ${ready.length} ${ready.length === 1 ? "draft" : "drafts"}` : "Add drafts"}
-        footerSummary={leftOut ? <span role="status" className="text-sm">{leftOut} left out</span> : undefined}>
+        footerSummary={leftOut ? <span role="status" className="text-sm">{leftOut} not ready</span> : undefined}>
         <div className="grid gap-1.5">
           <Label htmlFor="paste-products">Product list</Label>
           <Textarea id="paste-products" value={text} onChange={(event) => { setText(event.target.value); setError(""); }} rows={rows.length ? 4 : 8}

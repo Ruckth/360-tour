@@ -2496,7 +2496,7 @@
           "review": "Utiliser le nouveau",
           "used": "{used, number} utilisés en {days, plural, one {# jour} other {# jours}}.",
           "notUsed": "Aucune utilisation en {days, plural, one {# jour} other {# jours}}.",
-          "useSuggested": "Suggestion {quantity}, l’appliquer"
+          "useSuggested": "Mettre {quantity} : {cover, plural, one {# jour} other {# jours}} d’usage"
         },
         "count": {
           "title": "Compter le stock · {branch}",

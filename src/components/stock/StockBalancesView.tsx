@@ -135,7 +135,7 @@ export function StockBalancesView() {
   const search = box.search;
 
   const debouncedSearch = useDebounced(search.trim(), 200);
-  /** Low stock › Set levels: a box beside every item, in place of the lists. */
+  /** Low stock › Set reorder points: a box beside every item, in place of the lists. */
   const [settingLevels, setSettingLevels] = useState(false);
   const [mobileSelectMode, setMobileSelectMode] = useState(false);
   const returnParams = new URLSearchParams();
@@ -668,7 +668,7 @@ export function StockBalancesView() {
             ) : null}
             {access.lead && view === LOW_STOCK_VIEW ? (
               <Button id="set-levels" type="button" size="sm" variant="ghost" className="min-h-11 lg:min-h-9" {...nearby(StockLevelsList)} onClick={() => { selection.clear(); setMobileSelectMode(false); setSettingLevels(true); }}>
-                Set levels
+                Set reorder points
               </Button>
             ) : null}
             <div className={cn("flex flex-wrap items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>

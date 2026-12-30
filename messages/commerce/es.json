@@ -2496,7 +2496,7 @@
           "review": "Usar el nuevo",
           "used": "{used, number} usados en {days, plural, one {# día} other {# días}}.",
           "notUsed": "Sin uso en {days, plural, one {# día} other {# días}}.",
-          "useSuggested": "Sugerido {quantity}, usarlo"
+          "useSuggested": "Poner {quantity}: {cover, plural, one {# día} other {# días}} de uso"
         },
         "count": {
           "title": "Contar stock · {branch}",

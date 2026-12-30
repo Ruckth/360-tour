@@ -149,7 +149,8 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
   const balances = await owner.query(stock.listBalances, { branchId, search: sku, paginationOpts: firstPage });
   expect(balances.page).toEqual(expect.arrayContaining([expect.objectContaining({ variantId, onHand: 5, onOrder: 2 })]));
-  await row.getByRole('link', { name: 'Open lots', exact: true }).click();
+  await row.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menuitem', { name: 'Open lots', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Lots', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(`LOT-${token}`, { exact: true })).toBeVisible();
   const lot = page.getByRole('row').filter({ hasText: `LOT-${token}` });
@@ -191,7 +192,8 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   await expect(row).toBeVisible();
 
   // 1. Writing off more than is on hand says so in the sheet instead of crashing the route
-  await row.getByRole('button', { name: 'Write off', exact: true }).click();
+  await row.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menuitem', { name: 'Write off', exact: true }).click();
   const writeOffDialog = page.getByRole('dialog', { name: /Write off/ });
   await expect(writeOffDialog).toBeVisible();
   const qtyInput = writeOffDialog.getByLabel('Units', { exact: true });

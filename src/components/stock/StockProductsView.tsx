@@ -427,9 +427,11 @@ export function StockProductsView() {
 
       {pasting ? (
         <PasteProductsSheet branchId={branch.id} onCloseAutoFocus={restoreSheetFocus} onClose={() => { sheetClosing.current = true; setPasting(false); }}
-          onAdded={(count) => {
-            sheetClosing.current = true;
-            setPasting(false);
+          onAdded={(count, left) => {
+            if (!left) {
+              sheetClosing.current = true;
+              setPasting(false);
+            }
             setTyped("");
             setTab("draft");
             writePlace("", "draft");
