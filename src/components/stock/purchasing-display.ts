@@ -107,3 +107,11 @@ export function historyRevision(changes: readonly HistoryChange[] | undefined) {
   const revision = changes?.find(change => change.field === "issuedRevision")?.after;
   return typeof revision === "number" ? revision : null;
 }
+
+/** "10 accepted · 6 held": what became of a delivery, leaving out what didn't happen. */
+export const deliveryWords = ({ acceptedUnits, heldUnits, rejectedUnits }: { acceptedUnits: number; heldUnits: number; rejectedUnits: number }) =>
+  [
+    acceptedUnits > 0 ? `${acceptedUnits} accepted` : "",
+    heldUnits > 0 ? `${heldUnits} held` : "",
+    rejectedUnits > 0 ? `${rejectedUnits} rejected` : "",
+  ].filter(Boolean).join(" · ") || "Nothing accepted";

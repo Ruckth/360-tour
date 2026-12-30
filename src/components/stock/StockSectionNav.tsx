@@ -38,8 +38,9 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
 
   return (
     <StockKeyGuard>
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
+    <div className="group/stock flex min-h-0 flex-1 flex-col">
+      {/* Counting on a phone has the screen to itself (CountSheet): its own Back leads to Counts, where these are again. */}
+      <div className="max-sm:group-has-data-counting/stock:hidden xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
         <div className="mx-auto w-full max-w-7xl px-4 pt-2 sm:px-6">
           {/* One row that scrolls sideways on phones, with an edge fade and More pages: seven pages don't fit, and a
               second row would push the page down. Links stay 44 px tall with any pointer; each item is positioned so
@@ -57,7 +58,7 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
         </section>
       ) : (
         <div className="mx-auto w-full max-w-7xl flex-1 px-4 pt-3 pb-5 sm:px-6 sm:pt-5">
-          <div className="mb-3 flex flex-wrap items-center gap-2 empty:hidden">
+          <div className="mb-3 flex flex-wrap items-center gap-2 empty:hidden max-sm:group-has-data-counting/stock:hidden">
             {/* The chip sits outside each page's own error screen: if it fails, it goes, not the page. */}
             <InlineErrorBoundary message="" resetKey={branch.id} renderFallback={() => null}>
               <StockModeChip />

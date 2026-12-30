@@ -136,7 +136,7 @@ function LossesReport({ data, monthName, showBranch, onShowNeedsCost }: { data: 
                   <th scope="col" className={cn(COUNT_COLUMN, "px-3 py-2 text-right")}>{t("movements")}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-border">
                 {data.rows.map((row) => (
                   <tr key={`${row.branchId}:${row.kind}:${row.reasonCode ?? ""}`}>
                     <td className="px-3 py-2">

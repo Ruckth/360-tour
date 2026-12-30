@@ -3,7 +3,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Plus } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
@@ -72,6 +72,8 @@ export function ProductEditorSheet({
   onCloseAutoFocus,
   onSaved,
   onAdded,
+  nextId,
+  onNext,
 }: {
   branchId: Id<"branches">;
   productId?: Id<"products">;
@@ -80,7 +82,12 @@ export function ProductEditorSheet({
   onSaved: (productId: Id<"products">) => void;
   /** A product was created and the sheet stays open for the next one. */
   onAdded?: (productId: Id<"products">) => void;
+  /** The product after this one in the list it was opened from: Save and next opens it here. */
+  nextId?: Id<"products">;
+  onNext?: (productId: Id<"products">) => void;
 }) {
+  // Read ahead, so the next product is there when this one is saved.
+  useQuery(api.commerce.stock.getProduct, nextId ? { branchId, productId: nextId } : "skip");
   const detail = useQuery(api.commerce.stock.getProduct, productId ? { branchId, productId } : "skip");
   const categories = useQuery(api.commerce.stock.listCategories, { branchId });
 
@@ -97,7 +104,7 @@ export function ProductEditorSheet({
 
   return (
     <ProductEditorForm
-      key={productId ?? "new"}
+      key={productId ? "edit" : "new"}
       branchId={branchId}
       detail={detail ?? null}
       categories={categories}
@@ -105,6 +112,7 @@ export function ProductEditorSheet({
       onClose={onClose}
       onSaved={onSaved}
       onAdded={onAdded}
+      onNext={nextId && onNext ? () => onNext(nextId) : undefined}
     />
   );
 }
@@ -117,6 +125,7 @@ function ProductEditorForm({
   onCloseAutoFocus,
   onSaved,
   onAdded,
+  onNext,
 }: {
   branchId: Id<"branches">;
   detail: ProductDetail;
@@ -125,6 +134,7 @@ function ProductEditorForm({
   onCloseAutoFocus: (event: Event) => void;
   onSaved: (productId: Id<"products">) => void;
   onAdded?: (productId: Id<"products">) => void;
+  onNext?: () => void;
 }) {
   const t = useTranslations("Commerce.range");
   const productsT = useTranslations("Commerce.stock.products");
@@ -142,7 +152,8 @@ function ProductEditorForm({
   const confirm = useConfirm();
   // A new product with one variant asks for its name, SKU and price; everything else has a default and sits under More.
   const [moreOpen, setMoreOpen] = useState(false);
-  const [expandedVariants, setExpandedVariants] = useState<Set<string>>(new Set());
+  const [variants, setVariants] = useState<VariantDraft[]>(reviewed.draft.variants);
+  const [expandedVariants, setExpandedVariants] = useState<Set<string>>(() => new Set(detail && variants.length === 1 ? [variants[0].key] : []));
   const submitting = useRef(false);
   function toggleVariant(key: string) {
     setExpandedVariants(current => {
@@ -152,15 +163,39 @@ function ProductEditorForm({
       return next;
     });
   }
-  const [variants, setVariants] = useState<VariantDraft[]>(reviewed.draft.variants);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   /** The name of the product just created, while the sheet waits for the next one. */
   const [added, setAdded] = useState("");
+  /** The name of the product Save and next just saved. */
+  const [passed, setPassed] = useState("");
   const [variantErrors, setVariantErrors] = useState<Record<string, string>>({});
   const [latestChoices, setLatestChoices] = useState<{ revision: number; keys: Set<string> }>();
 
+  // Save and next moved the sheet to another product: the form starts again from that one.
+  const [shownId, setShownId] = useState(detail?.product._id);
+  if (detail && shownId !== detail.product._id) {
+    const draft = productDraft(detail);
+    setShownId(detail.product._id);
+    setReviewed({ revision: detail.product.revision, draft });
+    setName(draft.name);
+    setCategoryId(draft.categoryId);
+    setVatProfile(draft.vatProfile);
+    setVariants(draft.variants);
+    setExpandedVariants(new Set(draft.variants.length === 1 ? [draft.variants[0].key] : []));
+    setVariantErrors({});
+    setLatestChoices(undefined);
+    setError("");
+  }
+  const focusedId = useRef(shownId);
+  useEffect(() => {
+    if (focusedId.current === shownId) return;
+    focusedId.current = shownId;
+    document.getElementById("prod-name")?.focus();
+  }, [shownId]);
+
   const currentDraft: ProductDraft = { name, categoryId, vatProfile, variants };
+  const isDraft = detail?.product.status === "draft";
   const isDirty = JSON.stringify(currentDraft) !== JSON.stringify(reviewed.draft);
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
 
@@ -219,11 +254,17 @@ function ProductEditorForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    void save(false);
+    void save("close");
   }
 
-  async function save(another: boolean) {
+  async function save(then: "close" | "another" | "next") {
     if (submitting.current) return;
+    // Nothing typed here: on to the next one. A draft still goes on sale.
+    if (then === "next" && !isDirty && !isDraft) {
+      setPassed("");
+      onNext?.();
+      return;
+    }
     setError("");
     const nextVariantErrors: Record<string, string> = {};
 
@@ -335,9 +376,13 @@ function ProductEditorForm({
         vatProfile,
         variants: payloadVariants,
       });
-      if (another) {
+      if (then === "another") {
         onAdded?.(id);
         startNext();
+      } else if (then === "next" && onNext) {
+        setPassed(name.trim());
+        setSaving(false);
+        onNext();
       } else onSaved(id);
     } catch (cause) {
       const holder = barcodeHolder(cause);
@@ -404,15 +449,20 @@ function ProductEditorForm({
         onCancel={requestClose}
         saving={saving}
         error={error}
-        submitLabel={detail ? "Save product" : "Create product"}
-        footerSummary={detail ? undefined : (
-          <Button type="button" variant="outline" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save(true)}>
+        submitLabel={isDraft ? "Save and put on sale" : detail ? "Save product" : "Create product"}
+        footerSummary={detail ? onNext && (
+          <Button type="button" variant="ghost" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save("next")}>
+            {isDraft ? "Put on sale and next" : "Save and next"}
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save("another")}>
             Create and add another
           </Button>
         )}
       >
         {scanGuard.marker}
         {added ? <p role="status" className="text-sm font-medium">Created “{added}”. Add the next one.</p> : null}
+        {passed ? <p role="status" className="text-sm font-medium">Saved “{passed}”.</p> : null}
         {review && liveDraft && liveRevision !== undefined ? (
           <Callout tone="warning" title="Review changed fields">
             <p>Revision {reviewed.revision} → {liveRevision}. The review includes new saved values and keeps your draft edits.</p>
@@ -527,10 +577,12 @@ function ProductEditorForm({
                 const label = [row.label || `Variant ${index + 1}`, row.sku].filter(Boolean).join(" · ");
                 const expanded = expandedVariants.has(row.key);
                 const archived = row.status === "archived";
-                const collapsible = Boolean(row.variantId) || archived;
+                // The only variant is simply open: nothing to fold it away from.
+                const alone = variants.length === 1 && !archived;
+                const collapsible = !alone && (Boolean(row.variantId) || archived);
                 const error = variantErrors[row.key];
                 return (
-                  <VariantEditorRows key={row.key} {...{ row, label, expanded, archived, collapsible, error }}
+                  <VariantEditorRows key={row.key} {...{ row, label, expanded, archived, collapsible, alone, error }}
                     canRemove={!row.variantId && variants.length > 1}
                     onToggle={() => toggleVariant(row.key)}
                     index={index}
@@ -571,11 +623,12 @@ function SkuPriceFields({ row, error, onChange }: { row: VariantDraft; error: st
 }
 
 function VariantEditorRows({
-  row, label, expanded, archived, collapsible, error, canRemove, index, onToggle, onChange, onRemove,
+  row, label, expanded, archived, collapsible, alone, error, canRemove, index, onToggle, onChange, onRemove,
 }: {
   row: VariantDraft;
   label: string;
   expanded: boolean;
+  alone: boolean;
   archived: boolean;
   collapsible: boolean;
   error: string | undefined;
@@ -592,14 +645,15 @@ function VariantEditorRows({
         <tr className={cn("block", archived ? "text-muted-foreground sm:table-row" : "sm:hidden")}>
           <td colSpan={5} className="block sm:table-cell">
             <button type="button" aria-expanded={expanded} onClick={onToggle}
-              className="min-h-11 w-full rounded border px-3 text-left text-sm font-medium">
+              className="min-h-11 w-full rounded border border-border px-3 text-left text-sm font-medium">
               {label} · {CATALOGUE_STATUS_META[row.status].label} · {row.rangedPrice ? `${formatMoney(row.rangedPrice.minimum)}–${formatMoney(row.rangedPrice.maximum)}` : row.priceBaht ? `฿${row.priceBaht}` : "No price"}
             </button>
           </td>
         </tr>
       ) : null}
       <tr className={cn(
-        "grid gap-2 rounded-lg border p-3 sm:border-0 sm:p-0",
+        "grid gap-2 sm:border-0 sm:p-0",
+        !alone && "rounded-lg border border-border p-3",
         collapsible && !expanded && "hidden",
         archived ? expanded && "sm:table-row" : "sm:table-row",
       )}>

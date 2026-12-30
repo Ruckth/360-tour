@@ -146,7 +146,7 @@ function MarginsReport({ data, months, everywhere, onShowNeedsCost, isOwner, not
                   <th scope="col" className={cn(COUNT_COLUMN, "px-3 py-2 text-right")}>{t("marginPercent")}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-border">
                 {data.rows.map((row) => (
                   <tr key={row.variantId}>
                     <td className="px-3 py-2">

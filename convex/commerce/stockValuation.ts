@@ -19,6 +19,8 @@ import { stockSearchTerm } from './private/stockCatalog';
 import { stockError, stockQuantity, stockRead, stockText } from './private/stockLedger';
 import { readMovementRows } from './private/stockMargins';
 import { stockPage } from './private/stockOperations';
+import { readIdle } from './private/stockUse';
+import { methodExampleReceipts } from './private/methodExample';
 import {
   fillPendingDeficits, mergeForMethod, readStockValues, readValuationBackfill, receiptLineOf, revalueLayer, rowCost, stillListed,
 } from './private/stockValuation';
@@ -184,11 +186,15 @@ function itemRow(row: Doc<'stockValues'>, { variant, label }: { variant: Doc<'pr
   };
 }
 
-const itemFlag = v.union(v.literal('needsCost'), v.literal('belowZero'));
-const matchesFlag = (flag: 'needsCost' | 'belowZero' | undefined) => (row: Doc<'stockValues'>) =>
-  !flag || (flag === 'needsCost' ? row.needsCost : row.quantity < 0);
+const itemFlag = v.union(v.literal('needsCost'), v.literal('belowZero'), v.literal('idle'));
+/** `idle` starts from what is in stock; whether it was used lately is read per row of the page. */
+const matchesFlag = (flag: 'needsCost' | 'belowZero' | 'idle' | undefined) => (row: Doc<'stockValues'>) =>
+  !flag || (flag === 'needsCost' ? row.needsCost : flag === 'belowZero' ? row.quantity < 0 : row.quantity > 0);
 
-/** The item list: on hand, value and flags per item at the branch (all branches: one row per item and branch). */
+/**
+ * The item list, most value first: on hand, value and flags per item at the branch (all branches: one row per item and
+ * branch). Below zero starts from the lowest value, where those rows are; a search keeps its own order.
+ */
 export const listItems = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...scopeArgs, search: v.optional(v.string()), flag: v.optional(itemFlag), paginationOpts: paginationOptsValidator },
@@ -196,6 +202,7 @@ export const listItems = staffQuery({
     const branchNames = await requireCostReader(ctx, ctx.staff, branchId, allBranches);
     const options = stockPage(paginationOpts);
     const term = stockSearchTerm(search);
+    const order = flag === 'belowZero' ? 'asc' : 'desc';
     let result: PaginationResult<Doc<'stockValues'>>;
     if (term) {
       // Search names and SKUs (any status: archived stock still has value), a page of matching items at a time.
@@ -205,16 +212,30 @@ export const listItems = staffQuery({
       const rows = await Promise.all(variants.page.flatMap(variant => branchIds.map(id => readStockValues(ctx, id, variant._id))));
       result = { ...variants, page: rows.filter(row => row !== null) };
     } else if (flag === 'needsCost' && !allBranches) {
-      result = budgetPage(ctx, await ctx.db.query('stockValues').withIndex('by_branchId_and_needsCost', q =>
-        q.eq('branchId', branchId).eq('needsCost', true)).paginate(options));
+      result = budgetPage(ctx, await ctx.db.query('stockValues').withIndex('by_branchId_and_needsCost_and_value', q =>
+        q.eq('branchId', branchId).eq('needsCost', true)).order('desc').paginate(options));
     } else {
       result = budgetPage(ctx, allBranches
-        ? await ctx.db.query('stockValues').paginate(options)
-        : await ctx.db.query('stockValues').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).paginate(options));
+        ? await ctx.db.query('stockValues').withIndex('by_value').order(order).paginate(options)
+        : await ctx.db.query('stockValues').withIndex('by_branchId_and_value', q => q.eq('branchId', branchId)).order(order).paginate(options));
     }
-    const page = result.page.filter(matchesFlag(flag));
     const variantOf = stockItemReader(ctx);
-    return { ...result, page: await Promise.all(page.map(async row => itemRow(row, await variantOf(row.variantId), branchNames))) };
+    const now = Date.now();
+    const page = await Promise.all(result.page.filter(matchesFlag(flag)).map(async row => {
+      const idle = flag === 'idle' ? await readIdle(ctx, row.branchId, row.variantId, now) : undefined;
+      return idle === null ? null : { ...itemRow(row, await variantOf(row.variantId), branchNames), ...idle };
+    }));
+    return { ...result, page: page.filter(row => row !== null) };
+  },
+});
+
+/** One of this branch's own items for the picture of the two methods; null when no item has come in at two prices. */
+export const methodExample = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: branchIdArg,
+  handler: async (ctx, { branchId }) => {
+    await requireCostReader(ctx, ctx.staff, branchId);
+    return await methodExampleReceipts(ctx, branchId);
   },
 });
 

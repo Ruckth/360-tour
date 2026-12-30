@@ -5,7 +5,7 @@ const VAL = "Commerce.stock.valuation";
 const NEEDS = `${VAL}.needsCost`;
 const SHEET = `${VAL}.sheet`;
 const sheet = { role: "dialog" as const, name: { msg: `${SHEET}.title` } };
-const needsCostTab: Target = { role: "tab", name: { msg: `${VAL}.views.needsCost` } };
+const needsCostTab: Target = { role: "tab", name: { msg: `${VAL}.views.needsCost` }, starts: true };
 const enterBtn: Target = { role: "button", name: { msg: `${NEEDS}.enterFor`, values: { item: "Himalayan bath salt · Fine" } }, shown: { msg: `${NEEDS}.enter` } };
 const priceBox = (per: string): Target => ({ role: "textbox", name: { msg: `${SHEET}.priceLabel`, values: { per } }, within: sheet });
 const invoiceReason: Target = { role: "button", name: { msg: `${SHEET}.reasons.invoice` }, within: sheet };

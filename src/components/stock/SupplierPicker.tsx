@@ -483,7 +483,7 @@ function SupplierRejectionDialog({ branchId, supplier, onClose }: {
               Rejected units across the {summary.receiptsScanned} most recent receipts reviewed.
             </p>
             {summary.byReason.length ? (
-              <dl className="divide-y">
+              <dl className="divide-y divide-border">
                 {summary.byReason.map(({ reason, units }) => (
                   <div key={reason} className="flex justify-between gap-3 py-2">
                     <dt>{rejectReasonLabel(reason) ?? "No reason recorded"}</dt>

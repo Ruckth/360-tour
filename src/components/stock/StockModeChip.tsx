@@ -59,12 +59,12 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
       aria-hidden
       tone={MODE_TONE[mode]}
       label={label}
-      className={cn("text-sm", offline && "opacity-60")}
+      className={cn("min-w-0 shrink whitespace-normal text-left text-sm", offline && "opacity-60")}
     />
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
       {access.canChangeMode ? (
         <button
           type="button"
@@ -72,10 +72,10 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
           aria-haspopup="dialog"
           disabled={offline}
           {...nearby(StockSettingsSheet)} onClick={() => setOpen(true)}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
+          className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
         >
           {badge}
-          <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground", offline && "opacity-60")} />
+          <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", offline && "opacity-60")} />
         </button>
       ) : (
         <TooltipProvider delayDuration={150}>
@@ -90,7 +90,7 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
                 role="img"
                 aria-label={`${sentence} ${t("ownerOnly")}`}
                 aria-describedby={undefined}
-                className="inline-flex min-h-11 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 max-w-full items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {badge}
               </span>

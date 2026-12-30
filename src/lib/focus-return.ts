@@ -12,6 +12,12 @@ const deferred = new WeakMap<Element, { opener: HTMLElement | null }>();
 /** An element focus can go back to: never <body> (as when Safari doesn't focus a clicked button) or a removed one. */
 const focusable = (element: Element | null) => (element instanceof HTMLElement && element !== document.body && element.isConnected ? element : null);
 
+/** What opens a dialog now: what has focus, or for a menu's choice the menu's button, since the choice goes with its menu. */
+export function openerNow(): HTMLElement | null {
+  const active = document.activeElement, menu = active?.closest<HTMLElement>("[data-menu-button]");
+  return focusable(menu ? document.getElementById(menu.dataset.menuButton!) : active);
+}
+
 /**
  * For a closing dialog or sheet: whether focus should stay where it is instead of going back to its
  * opener. It stays when it has already moved on (the dialog is gone, so it is outside it), or while
@@ -47,7 +53,7 @@ export function useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus }: { onOpenAu
     onOpenAutoFocus: (event: Event) => {
       const id = event.currentTarget instanceof Element ? event.currentTarget.id : "";
       const trigger = id ? [...document.querySelectorAll("[aria-controls]")].find((element) => element.getAttribute("aria-controls") === id) ?? null : null;
-      opener.current = focusable(trigger) ?? focusable(document.activeElement);
+      opener.current = focusable(trigger) ?? openerNow();
       onOpenAutoFocus?.(event);
     },
     onCloseAutoFocus: (event: Event) => {

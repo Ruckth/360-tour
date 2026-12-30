@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { openerNow } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
 type Closable = { onClose: () => void; onCloseAutoFocus?: (event: Event) => void };
@@ -47,7 +48,7 @@ export function lazySheet<P extends Closable>(source: () => Promise<unknown>, na
     const [failed, setFailed] = useState(false);
     // What opened the sheet, read before the frame takes focus. The loaded sheet's own focus return would point at the
     // frame, which is gone by then, so the frame case hands focus back itself.
-    const [opener] = useState(() => (loaded || typeof document === "undefined" ? null : document.activeElement as HTMLElement | null));
+    const [opener] = useState(() => (loaded || typeof document === "undefined" ? null : openerNow()));
     useEffect(() => {
       if (ready) return;
       let live = true;

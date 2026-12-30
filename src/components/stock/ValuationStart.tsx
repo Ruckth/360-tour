@@ -1,5 +1,6 @@
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import { useTranslations } from "use-intl";
 import { useState, type FormEvent } from "react";
@@ -10,14 +11,15 @@ import { Card } from "@/components/ui/card";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { CostMethodPicture } from "./CostMethodPicture";
 import { createOperationKey, parseStockError } from "./stock-format";
 
 /**
  * Before valuation starts: what it is, the two methods, and the owner's one-time choice. The method locks for the
  * whole company, so the owner confirms it once more before it is saved. Translated: this is the owner's decision.
  */
-export function ValuationNotStarted({ isOwner, settingsRevision, onStarted }: {
-  isOwner: boolean; settingsRevision: number; onStarted: (message: string) => void;
+export function ValuationNotStarted({ branchId, isOwner, settingsRevision, onStarted }: {
+  branchId: Id<"branches">; isOwner: boolean; settingsRevision: number; onStarted: (message: string) => void;
 }) {
   const t = useTranslations("Commerce.stock.valuation");
   const [open, setOpen] = useState(false);
@@ -34,12 +36,12 @@ export function ValuationNotStarted({ isOwner, settingsRevision, onStarted }: {
       ) : (
         <p className="text-sm text-muted-foreground">{t("ownerStarts")}</p>
       )}
-      {open ? <StartSheet settingsRevision={settingsRevision} onClose={() => setOpen(false)} onStarted={onStarted} /> : null}
+      {open ? <StartSheet branchId={branchId} settingsRevision={settingsRevision} onClose={() => setOpen(false)} onStarted={onStarted} /> : null}
     </Card>
   );
 }
 
-function StartSheet({ settingsRevision, onClose, onStarted }: { settingsRevision: number; onClose: () => void; onStarted: (message: string) => void }) {
+function StartSheet({ branchId, settingsRevision, onClose, onStarted }: { branchId: Id<"branches">; settingsRevision: number; onClose: () => void; onStarted: (message: string) => void }) {
   const t = useTranslations("Commerce.stock.valuation");
   const start = useMutation(api.commerce.stockValuation.start);
   const confirm = useConfirm();
@@ -97,6 +99,7 @@ function StartSheet({ settingsRevision, onClose, onStarted }: { settingsRevision
             <ToggleGroupItem value="fifo" className="min-h-11 text-sm">{t("start.fifoOption")}</ToggleGroupItem>
             <ToggleGroupItem value="average" className="min-h-11 text-sm">{t("methods.average")}</ToggleGroupItem>
           </ToggleGroup>
+          <CostMethodPicture branchId={branchId} method={method} />
           {/* Each help text opens with its method's name, in the reader's language. */}
           <p className="text-sm text-muted-foreground">{t(`methodHelp.${method}`)}</p>
           {method === "fifo" ? <p className="text-sm text-muted-foreground">{t("start.fifoSuggested")}</p> : null}

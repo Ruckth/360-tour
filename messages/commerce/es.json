@@ -1207,7 +1207,9 @@
           "none": "Ningún lote de esta sucursal empieza por «{code}». Revisa las mayúsculas.",
           "more": "Hay más lotes que coinciden. Escribe más del código.",
           "tooMany": "Demasiados lotes comparten «{code}» para buscarlos todos. Escribe más del código o elige el artículo abajo."
-        }
+        },
+        "free": "{count, plural, one {# libre, la casilla lo da de baja} other {# libres, la casilla los da de baja}}",
+        "moveBins": "Mover"
       },
       "mode": {
         "off": "Desactivado",
@@ -1967,7 +1969,8 @@
           "filterLabel": "Filtrar por costo",
           "filters": {
             "all": "Todos los artículos",
-            "belowZero": "Por debajo de cero"
+            "belowZero": "Por debajo de cero",
+            "idle": "Sin uso en 90 días"
           },
           "loading": "Cargando artículos valorados",
           "clear": "Borrar filtros",
@@ -1983,7 +1986,10 @@
             "unitCost": "Costo unitario",
             "value": "Valor",
             "flags": "Avisos"
-          }
+          },
+          "heading": "{count, plural, one {# artículo en stock} other {# artículos en stock}}",
+          "lastUsed": "Último uso {date}",
+          "neverUsed": "No se encontró uso"
         },
         "needsCost": {
           "intro": "Introduce lo que costaron estas unidades. Las vendidas conservan su costo anterior.",
@@ -2082,6 +2088,15 @@
           "total": "Valor total",
           "notFinal": "No definitivo",
           "note": "Nota"
+        },
+        "picture": {
+          "own": "Ejemplo con los dos últimos precios de {item}",
+          "sample": "Ejemplo",
+          "first": "Entrega anterior",
+          "second": "Entrega más reciente",
+          "each": "{count} a {price}",
+          "sell": "Vender {count}: coste usado",
+          "left": "Quedan {count}: valor del stock"
         }
       },
       "costQuality": {
@@ -2478,7 +2493,10 @@
           "stale": "Alguien cambió el punto de pedido",
           "staleNone": "Ahora está vacío.",
           "staleNow": "Ahora es {quantity}.",
-          "review": "Usar el nuevo"
+          "review": "Usar el nuevo",
+          "used": "{used, number} usados en {days, plural, one {# día} other {# días}}.",
+          "notUsed": "Sin uso en {days, plural, one {# día} other {# días}}.",
+          "useSuggested": "Poner {quantity}: {cover, plural, one {# día} other {# días}} de uso"
         },
         "count": {
           "title": "Contar stock · {branch}",

@@ -720,12 +720,14 @@ describe("Stock UI components and workflow regressions", () => {
     const href = `/admin/stock/expansion?${new URLSearchParams({ variantId: "var_1", returnTo: balancesHref })}`;
     mockNav.searchParams = new URLSearchParams("q=OIL-250&countVariantId=var_1");
     await act(async () => root.render(wrap(createElement(StockBalancesView))));
-    const rowActions = [...document.querySelectorAll("td a")].map((link) => [
-      link.textContent?.trim(),
-      link.getAttribute("href"),
-    ]);
-    expect(rowActions).toEqual([["Open lots", href]]);
     expect(mockNav.replace).toHaveBeenCalledExactlyOnceWith(href, { onlyWhileOn: "/admin/stock/balances" });
+    // The row's own way there: first in its menu.
+    const trigger = document.querySelector<HTMLButtonElement>('td [aria-haspopup="menu"]')!;
+    await act(async () => { trigger.focus(); trigger.click(); });
+    const first = document.querySelector<HTMLElement>('[role="menuitem"]')!;
+    expect(first.textContent).toBe("Open lots");
+    await act(async () => first.click());
+    expect(mockNav.push).toHaveBeenCalledWith(href);
 
     mockNav.searchParams = new URL(href, "https://stock.local").searchParams;
     await act(async () => root.render(wrap(createElement(StockExpansionView))));

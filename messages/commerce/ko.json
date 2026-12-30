@@ -1207,7 +1207,9 @@
           "none": "이 지점에는 “{code}”(으)로 시작하는 로트가 없습니다. 대소문자를 확인하세요.",
           "more": "일치하는 로트가 더 있습니다. 코드를 더 입력하세요.",
           "tooMany": "“{code}”(으)로 시작하는 로트가 너무 많아 모두 검색할 수 없습니다. 코드를 더 입력하거나 아래에서 품목을 선택하세요."
-        }
+        },
+        "free": "사용 가능 {count}, 체크하면 폐기됩니다",
+        "moveBins": "이동"
       },
       "mode": {
         "off": "끔",
@@ -1967,7 +1969,8 @@
           "filterLabel": "원가로 필터링",
           "filters": {
             "all": "모든 품목",
-            "belowZero": "마이너스 재고"
+            "belowZero": "마이너스 재고",
+            "idle": "90일 동안 사용 없음"
           },
           "loading": "평가된 품목을 불러오는 중",
           "clear": "필터 지우기",
@@ -1983,7 +1986,10 @@
             "unitCost": "단위 원가",
             "value": "평가액",
             "flags": "표시"
-          }
+          },
+          "heading": "재고 품목 {count, number}개",
+          "lastUsed": "마지막 사용 {date}",
+          "neverUsed": "사용 기록 없음"
         },
         "needsCost": {
           "intro": "이 재고의 원가를 입력하세요. 판매된 재고는 기존 원가를 유지합니다.",
@@ -2082,6 +2088,15 @@
           "total": "총 가액",
           "notFinal": "미확정",
           "note": "비고"
+        },
+        "picture": {
+          "own": "{item}의 최근 두 가격으로 만든 예",
+          "sample": "예",
+          "first": "먼저 들어온 물량",
+          "second": "나중에 들어온 물량",
+          "each": "{count}개, 개당 {price}",
+          "sell": "{count}개 판매: 사용한 원가",
+          "left": "{count}개 남음: 재고 금액"
         }
       },
       "costQuality": {
@@ -2478,7 +2493,10 @@
           "stale": "다른 사람이 재주문점을 바꿨습니다",
           "staleNone": "지금은 비어 있습니다.",
           "staleNow": "지금은 {quantity}입니다.",
-          "review": "새 값 사용"
+          "review": "새 값 사용",
+          "used": "{days}일 동안 {used, number}개 사용.",
+          "notUsed": "{days}일 동안 사용 없음.",
+          "useSuggested": "{quantity}(으)로 설정: {cover}일 사용분"
         },
         "count": {
           "title": "재고 세기 · {branch}",

@@ -1,6 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
 import { Check, MoreHorizontal } from "lucide-react";
-import type { RefObject } from "react";
+import { useId, type RefObject } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { useDialogContainer } from "@/components/ui/use-dialog-container";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,7 @@ export function MoreMenu({ items, buttonRef, label = "More actions", disabled = 
   // Inside a dialog or sheet the menu renders in it, so the dialog's focus trap and outside-click
   // handling treat it as part of the dialog.
   const { container, ref: triggerRef } = useDialogContainer(buttonRef);
+  const id = useId();
   const visible = items.filter((item) => !item.hidden);
   if (visible.length === 0) return null;
   const regular = visible.filter((item) => !item.destructive);
@@ -77,6 +78,7 @@ export function MoreMenu({ items, buttonRef, label = "More actions", disabled = 
     <Menu.Root onOpenChange={(open) => { if (open) onOpen?.(); }}>
       <Menu.Trigger
         ref={triggerRef}
+        id={id}
         aria-label={label}
         disabled={disabled}
         className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-11", className)}
@@ -87,6 +89,8 @@ export function MoreMenu({ items, buttonRef, label = "More actions", disabled = 
         <Menu.Positioner className="z-50 outline-none" align={align} sideOffset={6}>
           <Menu.Popup
             aria-label={label}
+            // What a choice opens gives focus back to the button: the item itself is gone by then (openerNow).
+            data-menu-button={id}
             className="max-h-(--available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none"
           >
             {groups.map((group, index) => {

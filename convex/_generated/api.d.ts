@@ -153,9 +153,11 @@ import type * as commerce_private_defaultBranch from "../commerce/private/defaul
 import type * as commerce_private_draftVat from "../commerce/private/draftVat.js";
 import type * as commerce_private_history from "../commerce/private/history.js";
 import type * as commerce_private_historyView from "../commerce/private/historyView.js";
+import type * as commerce_private_methodExample from "../commerce/private/methodExample.js";
 import type * as commerce_private_orderRevision from "../commerce/private/orderRevision.js";
 import type * as commerce_private_packageContents from "../commerce/private/packageContents.js";
 import type * as commerce_private_paymentAdmission from "../commerce/private/paymentAdmission.js";
+import type * as commerce_private_productDrafts from "../commerce/private/productDrafts.js";
 import type * as commerce_private_purchasingCore from "../commerce/private/purchasingCore.js";
 import type * as commerce_private_purchasingOrders from "../commerce/private/purchasingOrders.js";
 import type * as commerce_private_purchasingReads from "../commerce/private/purchasingReads.js";
@@ -196,6 +198,7 @@ import type * as commerce_private_stockSearch from "../commerce/private/stockSea
 import type * as commerce_private_stockTasks from "../commerce/private/stockTasks.js";
 import type * as commerce_private_stockToday from "../commerce/private/stockToday.js";
 import type * as commerce_private_stockTransfers from "../commerce/private/stockTransfers.js";
+import type * as commerce_private_stockUse from "../commerce/private/stockUse.js";
 import type * as commerce_private_stockValuation from "../commerce/private/stockValuation.js";
 import type * as commerce_private_stockValuationBackfill from "../commerce/private/stockValuationBackfill.js";
 import type * as commerce_private_supplierActivity from "../commerce/private/supplierActivity.js";
@@ -822,6 +825,7 @@ import type * as shared_commerce_orderLimit from "../shared/commerce/orderLimit.
 import type * as shared_commerce_packageParts from "../shared/commerce/packageParts.js";
 import type * as shared_commerce_pricing from "../shared/commerce/pricing.js";
 import type * as shared_commerce_reasons from "../shared/commerce/reasons.js";
+import type * as shared_commerce_reorderUse from "../shared/commerce/reorderUse.js";
 import type * as shared_commerce_returns from "../shared/commerce/returns.js";
 import type * as shared_commerce_settings from "../shared/commerce/settings.js";
 import type * as shared_commerce_skuRepair from "../shared/commerce/skuRepair.js";
@@ -1217,9 +1221,11 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/draftVat": typeof commerce_private_draftVat;
   "commerce/private/history": typeof commerce_private_history;
   "commerce/private/historyView": typeof commerce_private_historyView;
+  "commerce/private/methodExample": typeof commerce_private_methodExample;
   "commerce/private/orderRevision": typeof commerce_private_orderRevision;
   "commerce/private/packageContents": typeof commerce_private_packageContents;
   "commerce/private/paymentAdmission": typeof commerce_private_paymentAdmission;
+  "commerce/private/productDrafts": typeof commerce_private_productDrafts;
   "commerce/private/purchasingCore": typeof commerce_private_purchasingCore;
   "commerce/private/purchasingOrders": typeof commerce_private_purchasingOrders;
   "commerce/private/purchasingReads": typeof commerce_private_purchasingReads;
@@ -1260,6 +1266,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockTasks": typeof commerce_private_stockTasks;
   "commerce/private/stockToday": typeof commerce_private_stockToday;
   "commerce/private/stockTransfers": typeof commerce_private_stockTransfers;
+  "commerce/private/stockUse": typeof commerce_private_stockUse;
   "commerce/private/stockValuation": typeof commerce_private_stockValuation;
   "commerce/private/stockValuationBackfill": typeof commerce_private_stockValuationBackfill;
   "commerce/private/supplierActivity": typeof commerce_private_supplierActivity;
@@ -1886,6 +1893,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/packageParts": typeof shared_commerce_packageParts;
   "shared/commerce/pricing": typeof shared_commerce_pricing;
   "shared/commerce/reasons": typeof shared_commerce_reasons;
+  "shared/commerce/reorderUse": typeof shared_commerce_reorderUse;
   "shared/commerce/returns": typeof shared_commerce_returns;
   "shared/commerce/settings": typeof shared_commerce_settings;
   "shared/commerce/skuRepair": typeof shared_commerce_skuRepair;

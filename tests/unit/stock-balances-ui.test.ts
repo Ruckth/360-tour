@@ -153,6 +153,14 @@ const openCount = (round: { sessionId: string; scopeLabel: string; variantIds: s
 /** Long enough that the next tap isn't the second of a double tap. */
 const pause = () => vi.setSystemTime(Date.now() + 600);
 
+/** What a row's menu offers, in order; the menu is closed again. */
+async function rowMenu(row: Element) {
+  const trigger = row.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+  await act(async () => { trigger.focus(); trigger.click(); });
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent?.trim() ?? "");
+  await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  return items;
+}
 const submitForm = () => act(async () => {
   document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 });
@@ -245,9 +253,9 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     const neverStockedButtons = [...tableRows[0].querySelectorAll("button")].filter((b) => !b.getAttribute("aria-label")?.startsWith("More actions"));
     expect(neverStockedButtons.map((b) => b.textContent?.trim())).toEqual(["Record opening stock"]);
 
-    // S02: Lot-tracked row shows one "Open lots" link and no Adjust link
-    const lotLinks = [...tableRows[1].querySelectorAll("td:last-child a")].map((a) => a.textContent?.trim());
-    expect(lotLinks).toEqual(["Open lots"]);
+    // S02: a lot-tracked row's jobs are one menu, "Open lots" first in it
+    expect(tableRows[1].querySelectorAll("td:last-child a")).toHaveLength(0);
+    expect((await rowMenu(tableRows[1])).filter((item) => /lots|Adjust/.test(item))).toEqual(["Open lots"]);
 
     // S06 + S20: Select never-stocked row -> BulkActionBar shows Receive 1, Request 1, Record opening stock (1); header Receive still opens empty form
     const checkbox = tableRows[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -257,8 +265,10 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(toolbar.textContent).toContain("Request 1");
     expect(toolbar.textContent).toContain("Record opening stock (1)");
 
-    // Count and Write off show without hovering, and Write off only with something on hand
-    expect([...tableRows[2].querySelectorAll("td:last-child button")].map((b) => b.textContent?.trim())).toEqual(["Count", ""]);
+    // An ordinary row has the one menu button beside its number; Write off is in it only with something on hand
+    expect([...tableRows[2].querySelectorAll("td:last-child button")].map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^More actions for /)]);
+    expect(await rowMenu(tableRows[2])).toContain("Count");
+    expect(await rowMenu(tableRows[2])).not.toContain("Write off");
 
     const headerReceive = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Receive")!;
     await act(async () => headerReceive.click());
@@ -1619,7 +1629,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       await load("countVariantId=var_1", { receiver: true }, lots);
       expect(mockNav.replace).not.toHaveBeenCalledWith(expect.stringContaining("/admin/stock/expansion"), expect.anything());
       expect(document.body.textContent).toContain("A stock lead does this lot by lot.");
-      expect(document.querySelector("tbody td:last-child a")?.textContent).toBe("View lots");
+      expect((await rowMenu(document.querySelector("tbody tr")!))).toContain("View lots");
     });
 
     it("opens the expired lots review for a lead, and says who reviews them to others", async () => {

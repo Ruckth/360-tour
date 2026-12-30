@@ -17,6 +17,7 @@ export const RequestEditorSheet = lazySheet(() => import("./PurchasingEditorShee
 export const OrderEditorSheet = lazySheet(() => import("./PurchasingEditorSheets").then((m) => m.OrderEditorSheet));
 export const DeclineHoldSheet = lazySheet(() => import("./PurchasingEditorSheets").then((m) => m.DeclineHoldSheet));
 export const LowStockOrderSheet = lazySheet(() => import("./LowStockOrderSheet").then((m) => m.LowStockOrderSheet));
+export const StockLevelsList = lazySheet(() => import("./StockLevelsList").then((m) => m.StockLevelsList));
 export const ReorderPointDialog = lazySheet(() => import("./ReorderPointDialog").then((m) => m.ReorderPointDialog));
 export const SendForReviewSheet = lazySheet(() => import("./SendForReviewSheet").then((m) => m.SendForReviewSheet));
 type PickerProps = ComponentProps<typeof StockVariantPickerDialog>;
@@ -35,6 +36,7 @@ export const ReturnToSupplierSheet = lazySheet(() => import("./SupplierReceiptAd
 export const ReverseReturnSheet = lazySheet(() => import("./SupplierReceiptAdjustmentSheets").then((m) => m.ReverseReturnSheet));
 export const CreateTransferSheet = lazySheet(() => import("./CreateTransferSheet").then((m) => m.CreateTransferSheet));
 export const ProductEditorSheet = lazySheet(() => import("./ProductEditorSheet").then((m) => m.ProductEditorSheet));
+export const PasteProductsSheet = lazySheet(() => import("./PasteProductsSheet").then((m) => m.PasteProductsSheet));
 export const StartCountSheet = lazySheet(() => import("./StartCountSheet").then((m) => m.StartCountSheet));
 export const StockSettingsSheet = lazySheet(() => import("./StockSettingsSheet").then((m) => m.StockSettingsSheet));
 

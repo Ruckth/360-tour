@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { formatMoney } from "@/shared/format";
+import { cn } from "@/lib/utils";
 import { parseOptionalSatang, parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import type { StockRoles } from "./stock-types";
 
@@ -611,6 +613,48 @@ export function BranchStockAccessSheet({
 
 type PolicyRow = NonNullable<FunctionReturnType<typeof api.commerce.stock.branchPolicy>>;
 
+/** Where a second person comes in, on a line of order totals. Moves with the limit as it is typed. */
+function ApprovalLine({ id, limit }: { id: string; limit: string }) {
+  const parsed = parseOptionalSatang(limit);
+  const point = parsed.ok && parsed.value !== undefined && parsed.value > 0 ? formatMoney(parsed.value) : null;
+  return (
+    <div id={id} className="grid max-w-md gap-1 text-xs">
+      <div aria-hidden className="flex h-2 overflow-hidden rounded-full">
+        <span className={cn("bg-emerald-600 dark:bg-emerald-400", point ? "flex-1" : "w-full")} />
+        {point ? <span className="flex-1 border-l-2 border-background bg-amber-500 dark:bg-amber-400" /> : null}
+      </div>
+      {point ? (
+        <p className="grid grid-cols-2 gap-x-2 text-muted-foreground">
+          <span><strong className="font-medium text-foreground">Up to {point}</strong> · one person orders</span>
+          <span><strong className="font-medium text-foreground">Above {point}</strong> · someone else approves first</span>
+        </p>
+      ) : <p className="text-muted-foreground"><strong className="font-medium text-foreground">Any total</strong> · one person orders</p>}
+    </div>
+  );
+}
+
+/** The ruler shows order lines of 100 and this many more, a little past the highest tolerance. */
+const RULER_ORDER = 100;
+const RULER_END = 130;
+
+/** An order line of 100 with what a receiver may still accept above it. Moves with the tolerance as it is typed. */
+function ToleranceRuler({ id, tolerance }: { id: string; tolerance: string }) {
+  const typed = Number(tolerance.trim() || "0");
+  const pct = Number.isSafeInteger(typed) && typed >= 0 && typed <= 25 ? typed : 0;
+  return (
+    <div id={id} className="grid max-w-md gap-1 text-xs text-muted-foreground">
+      <div aria-hidden className="flex h-2 gap-px overflow-hidden rounded-full">
+        <span className="bg-emerald-600 dark:bg-emerald-400" style={{ flex: "70 1 0%" }} />
+        {pct ? <span className="bg-emerald-600/50 dark:bg-emerald-400/50" style={{ flex: `${pct} 1 0%` }} /> : null}
+        <span className="bg-amber-500 dark:bg-amber-400" style={{ flex: `${RULER_END - RULER_ORDER - pct} 1 0%` }} />
+      </div>
+      <p>
+        Order {RULER_ORDER} · <strong className="font-medium text-foreground">{pct ? `accept up to ${RULER_ORDER + pct}` : `accept ${RULER_ORDER}`}</strong> · more is held for the buyer
+      </p>
+    </div>
+  );
+}
+
 /** Direct order limit (฿; empty = none), over-delivery tolerance (%) and the receiving contact printed on supplier copies. */
 function PurchasingPolicyFields({
   policy, disabled, badge, onSave,
@@ -662,9 +706,7 @@ function PurchasingPolicyFields({
         <Input id="policy-direct-limit" inputMode="decimal" value={limit} disabled={disabled} placeholder="No limit"
           aria-invalid={fieldError ? true : undefined} aria-describedby="policy-direct-limit-help"
           onChange={(event) => setLimit(event.target.value)} className="max-w-48" />
-        <p id="policy-direct-limit-help" className="text-xs text-muted-foreground">
-          Direct orders above this total wait for a different approver before they are issued.
-        </p>
+        <ApprovalLine id="policy-direct-limit-help" limit={limit} />
         {fieldError ? <p role="alert" className="text-xs font-medium text-destructive">{fieldError}</p> : null}
       </div>
       <div className="grid gap-1">
@@ -672,9 +714,7 @@ function PurchasingPolicyFields({
         <Input id="policy-over-receipt-tolerance" inputMode="numeric" value={tolerance} disabled={disabled} placeholder="Off"
           aria-invalid={toleranceError ? true : undefined} aria-describedby="policy-over-receipt-tolerance-help"
           onChange={(event) => setTolerance(event.target.value)} className="max-w-32" />
-        <p id="policy-over-receipt-tolerance-help" className="text-xs text-muted-foreground">
-          Receivers may accept up to this share of a line&apos;s ordered quantity beyond what is due; the order records the over-delivery. Larger excess still goes to held goods.
-        </p>
+        <ToleranceRuler id="policy-over-receipt-tolerance-help" tolerance={tolerance} />
         {toleranceError ? <p role="alert" className="text-xs font-medium text-destructive">{toleranceError}</p> : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

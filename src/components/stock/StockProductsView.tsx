@@ -4,14 +4,14 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowRight, PackagePlus, Plus } from "lucide-react";
-import { useRef, useState } from "react";
-import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { EmptyState, pluralize, SearchBox, SkeletonRows, useDebounced, useSelection } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Callout, EditorSheet, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
-import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Toast, useToast } from "@/components/ui/toast";
@@ -26,12 +26,15 @@ import {
   parseStockError,
   STOCK_PAGE_SIZE,
 } from "./stock-format";
+import { extendQueue, nextInQueue } from "./needs-cost-queue";
+import { PHONE_LIST } from "./phone-list";
+import { ProductsBulkBar } from "./ProductsBulkBar";
 import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
 import { useMayReadStock } from "./use-may-read-stock";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
-import { nearby, ProductEditorSheet } from "./lazy-sheets";
+import { nearby, PasteProductsSheet, ProductEditorSheet, whenOpened } from "./lazy-sheets";
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
@@ -39,7 +42,6 @@ type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
 const PRODUCTS_PATH = "/admin/stock/products";
 
 export function StockProductsView() {
-  const rangeT = useTranslations("Commerce.range");
   const t = useTranslations("Commerce.stock.products");
   const scanT = useTranslations("Commerce.stock.scan");
   const { current: branch } = useAdminBranch();
@@ -78,9 +80,16 @@ export function StockProductsView() {
   }
   function setStatusFilter(tab: CatalogueStatus) {
     setTab(tab);
+    selection.clear();
     writePlace(search, tab);
   }
   const [editingProductId, setEditingProductId] = useState<Id<"products"> | "new" | null>(null);
+  /** The list's order when a product was opened: Save and next follows it, wherever a save moves the rows. */
+  const [order, setOrder] = useState<readonly string[]>([]);
+  const [pasting, setPasting] = useState(false);
+  /** The open list has added drafts. */
+  const pasted = useRef(false);
+  const [selecting, setSelecting] = useState(false);
   const [historyProduct, setHistoryProduct] = useState<ProductRow | null>(null);
   const [savedProductId, setSavedProductId] = useState<Id<"products"> | null>(null);
 
@@ -104,6 +113,14 @@ export function StockProductsView() {
   const archiveProduct = useMutation(api.commerce.stock.archiveProduct);
 
   const restoreProduct = useMutation(api.commerce.stock.restoreProduct);
+  const selection = useSelection(products.map((product) => product._id));
+
+  const listed = products.map((product) => ({ layerId: product._id }));
+  const extended = editingProductId && editingProductId !== "new" ? extendQueue(order, listed) : order;
+  if (extended !== order) setOrder(extended);
+  const next = editingProductId && editingProductId !== "new" ? nextInQueue(extended, listed, editingProductId).next : null;
+  const nextToLoad = editingProductId !== null && editingProductId !== "new" && !next && status === "CanLoadMore";
+  useEffect(() => { if (nextToLoad) loadMore(STOCK_PAGE_SIZE); }, [nextToLoad, loadMore]);
 
   if (!branch) return null;
   if (access === undefined) return <SkeletonRows label="Loading products" rows={5} />;
@@ -132,6 +149,7 @@ export function StockProductsView() {
   function openEditor(id: Id<"products"> | "new", opener: HTMLElement) {
     sheetClosing.current = false;
     sheetOpener.current = opener;
+    setOrder(products.map((product) => product._id));
     setEditingProductId(id);
   }
 
@@ -258,20 +276,40 @@ export function StockProductsView() {
     }
   }
 
+  /** Closes the pasted list; once it added something, its drafts show. The page's address changes only after the sheet is gone, or its text would hold the page. */
+  function closePaste() {
+    sheetClosing.current = true;
+    flushSync(() => setPasting(false));
+    if (!pasted.current) return;
+    pasted.current = false;
+    setTyped("");
+    setTab("draft");
+    writePlace("", "draft");
+    selection.clear();
+  }
+
   return (
     <div ref={screen} className="grid gap-3 sm:gap-4">
       <NoticeBar notice={archiveToast.current && notice?.tone === "success" ? null : notice} onClose={clear} />
       <Toast {...archiveToast} />
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-serif text-xl font-semibold text-foreground">Products</h2>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-serif text-xl font-semibold text-foreground">Products</h2>
         {access.canManageProducts ? (
+          <div className="flex flex-wrap items-center gap-1">
           <Button type="button" {...nearby(ProductEditorSheet)} onClick={event => openEditor("new", event.currentTarget)}>
             <PackagePlus aria-hidden className="size-4" />
             New product
           </Button>
+          <MoreMenu label="More for products" onOpen={whenOpened(PasteProductsSheet)} items={[
+            { label: selecting ? "Done selecting" : "Select products", onSelect: () => { setSelecting(!selecting); selection.clear(); } },
+            { label: "Paste a list", onSelect: () => {
+              sheetClosing.current = false;
+              sheetOpener.current = screen.current?.querySelector<HTMLElement>('[aria-label="More for products"]') ?? null;
+              setPasting(true);
+            } },
+          ]} />
+          </div>
         ) : null}
       </div>
 
@@ -305,7 +343,7 @@ export function StockProductsView() {
         />
       </div>
 
-      <Card {...tabPanelProps("stock-product-status", statusFilter)} className={cn("overflow-hidden", list.frame)}>
+      <Card {...tabPanelProps("stock-product-status", statusFilter)} className={cn("overflow-hidden", PHONE_LIST, list.frame)}>
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading products" rows={5} />
         ) : products.length === 0 ? (
@@ -329,47 +367,38 @@ export function StockProductsView() {
               <tr>
                 <th scope="col">Product</th>
                 <th scope="col">Category</th>
-                <th scope="col">Variants</th>
-                <th scope="col">{rangeT("priceRange")}</th>
-                <th scope="col">VAT</th>
-                <th scope="col" className={list.hideCompact}>Status</th>
-                <th scope="col" className="text-right">Actions</th>
+                <th scope="col" className="text-right">Price</th>
+                <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {products.map((product) => (
-                <tr key={product._id} className={list.rowWithActions}>
-                  <td data-label="Product">
-                    {access.canManageProducts && product.status !== "archived" ? (
-                      <Button type="button" variant="link" className="h-auto min-h-11 min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-start whitespace-normal px-0 text-left leading-tight" {...nearby(ProductEditorSheet)} onClick={event => openEditor(product._id, event.currentTarget)}>
+                <Fragment key={product._id}>
+                <tr className={list.productRow}>
+                  <td>
+                    {selecting ? (
+                      <label className={cn("flex min-h-11 cursor-pointer items-center gap-3 font-medium text-foreground", list.wholeRow)}>
+                        <input type="checkbox" className="size-5 shrink-0 cursor-pointer accent-foreground" checked={selection.isSelected(product._id)} onChange={() => selection.toggle(product._id)} />
+                        <span className="min-w-0 wrap-anywhere">{product.name}</span>
+                      </label>
+                    ) : access.canManageProducts && product.status !== "archived" ? (
+                      <Button type="button" variant="link" className={cn("h-auto min-h-11 min-w-11 justify-start whitespace-normal px-0 text-left leading-tight", list.wholeRow)} {...nearby(ProductEditorSheet)} onClick={event => openEditor(product._id, event.currentTarget)}>
                         {product.name}
                       </Button>
                     ) : <span className="font-medium text-foreground">{product.name}</span>}
                   </td>
-                  <td data-label="Category">
-                    {product.categoryName ?? "—"}
-                  </td>
-                  <td data-label="Variants" className="tabular-nums">
-                    {product.variantCount}
-                    {expandedProduct === product._id && <ProductVariants branchId={branch.id} product={product} />}
-                  </td>
-                  <td data-label={rangeT("priceRange")} className="tabular-nums">
+                  <td className={cn("text-muted-foreground max-sm:text-xs", selecting && "max-sm:indent-8")}>{productFacts(product)}</td>
+                  <td className="text-right tabular-nums">
                     {product.minPrice == null
                       ? "—"
                       : product.maxPrice == null
                         ? formatMoney(product.minPrice)
                         : formatMoneyRange(product.minPrice, product.maxPrice)}
                   </td>
-                  <td data-label="VAT" className="text-xs text-muted-foreground">
-                    {product.vatProfile === "standard" ? "Standard VAT" : "VAT exempt"}
-                  </td>
-                  <td data-label="Status" className={list.hideCompact}>
-                    <StatusBadge {...CATALOGUE_STATUS_META[product.status]} />
-                  </td>
-                  <td className="lg:text-right">
-                    <div id={`stock-product-actions-${product._id}`} className="flex flex-wrap items-center justify-end gap-1">
+                  <td>
+                    {selecting ? null : <div id={`stock-product-actions-${product._id}`} className="flex items-center justify-end">
                       {access.canManageProducts && product.status === "archived" ? (
-                        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={event => void handleRestore(product, event.currentTarget)}>
+                        <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11 pointer-coarse:min-h-11" disabled={pending} aria-label={`Restore ${product.name}`} onClick={event => void handleRestore(product, event.currentTarget)}>
                           Restore
                         </Button>
                       ) : null}
@@ -384,9 +413,13 @@ export function StockProductsView() {
                         { label: "Archive", destructive: true, hidden: !access.canManageProducts || product.status === "archived",
                           disabled: pending, onSelect: () => void handleArchive(product) },
                       ]} />
-                    </div>
+                    </div>}
                   </td>
                 </tr>
+                {expandedProduct === product._id ? (
+                  <tr className={list.fullRow}><td colSpan={4}><ProductVariants branchId={branch.id} product={product} /></td></tr>
+                ) : null}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -395,10 +428,25 @@ export function StockProductsView() {
 
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+          <Button type="button" variant="ghost" className="h-auto max-w-full whitespace-normal py-2 max-sm:min-h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
             Load more products
           </Button>
         </div>
+      ) : null}
+
+      {selecting ? (
+        <ProductsBulkBar branchId={branch.id} branchName={branch.name} status={statusFilter} show={archiveToast.show} fail={(message) => show(message, "danger")}
+          products={products.filter((product) => selection.isSelected(product._id))} allSelected={selection.allSelected} onToggleAll={selection.toggleAll}
+          onDone={() => { selection.clear(); clear(); }} onClose={() => { selection.clear(); setSelecting(false); fallbackFocus()?.focus(); }} />
+      ) : null}
+
+      {pasting ? (
+        <PasteProductsSheet branchId={branch.id} onCloseAutoFocus={restoreSheetFocus} onClose={closePaste}
+          onAdded={(count, left) => {
+            pasted.current = true;
+            if (!left) closePaste();
+            show(`Added ${pluralize(count, "draft")}.`, "success");
+          }} />
       ) : null}
 
       {editingProductId !== null ? (
@@ -408,6 +456,8 @@ export function StockProductsView() {
           onClose={closeEditor}
           onCloseAutoFocus={restoreSheetFocus}
           onAdded={setSavedProductId}
+          nextId={next ? next.layerId as Id<"products"> : undefined}
+          onNext={setEditingProductId}
           onSaved={(productId) => {
             closeEditor();
             setSavedProductId(productId);
@@ -431,13 +481,20 @@ export function StockProductsView() {
   );
 }
 
+/** Second line of a product: its category, and only what differs from an ordinary product. */
+const productFacts = (product: ProductRow) => [
+  product.categoryName ?? "No category",
+  product.variantCount === 1 ? "" : `${product.variantCount} variants`,
+  product.vatProfile === "exempt" ? "VAT exempt" : "",
+].filter(Boolean).join(" · ");
+
 function ProductVariants({ branchId, product }: { branchId: Id<"branches">; product: ProductRow }) {
   const rangeT = useTranslations("Commerce.range");
   const detail = useQuery(api.commerce.stock.getProduct, { branchId, productId: product._id, includeStock: true });
   return (
     <div aria-live="polite">
       {detail === undefined ? <p>Loading variants…</p> : detail?.balances?.length ? (
-        <ul className="mt-2 grid gap-2 text-xs">
+        <ul className="grid gap-2 text-xs sm:grid-cols-2">
           {detail.balances.map(variant => (
             <li key={variant.variantId}>
               <strong>{variant.label}</strong>
@@ -475,12 +532,12 @@ function SavedProductCard({
         <div className="flex flex-wrap gap-2">
           {receiveAvailable ? (
             target ? (
-              <ButtonLink href={`/admin/stock/balances?receiveVariantId=${target._id}`} size="sm">
+              <ButtonLink href={`/admin/stock/balances?receiveVariantId=${target._id}`} size="sm" variant="outline">
                 {active.length > 1 ? "Receive selected variant" : "Open Receive"}
                 <ArrowRight aria-hidden className="size-4" />
               </ButtonLink>
             ) : (
-              <Button type="button" size="sm" disabled>Receive selected variant</Button>
+              <Button type="button" size="sm" variant="outline" disabled>Receive selected variant</Button>
             )
           ) : null}
           <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>Dismiss</Button>

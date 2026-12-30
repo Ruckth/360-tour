@@ -85,7 +85,7 @@ export function ValuationMonthEnd({ end, month, showBranch, oversized, doneAt }:
       </div>
       <Card className="overflow-hidden">
         {result.items.length === 0 ? <EmptyState compact>{t("none", { date })}</EmptyState> : (
-          <ul className="divide-y">
+          <ul className="divide-y divide-border">
             {result.items.slice(0, shown).map((item) => (
               <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-3 py-2">
                 <span className="text-sm font-medium wrap-anywhere">{item.itemLabel}</span>

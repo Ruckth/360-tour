@@ -1207,7 +1207,9 @@
           "none": "この支店に「{code}」で始まるロットはありません。大文字と小文字を確認してください。",
           "more": "ほかにも一致するロットがあります。コードをさらに入力してください。",
           "tooMany": "「{code}」で始まるロットが多すぎて、すべては検索できません。コードをさらに入力するか、下で商品を選んでください。"
-        }
+        },
+        "free": "空き {count}、チェックすると廃棄します",
+        "moveBins": "移動"
       },
       "mode": {
         "off": "オフ",
@@ -1967,7 +1969,8 @@
           "filterLabel": "原価で絞り込む",
           "filters": {
             "all": "すべての品目",
-            "belowZero": "マイナス在庫"
+            "belowZero": "マイナス在庫",
+            "idle": "90日間使用なし"
           },
           "loading": "評価済みの品目を読み込み中",
           "clear": "絞り込みを解除",
@@ -1983,7 +1986,10 @@
             "unitCost": "単価原価",
             "value": "評価額",
             "flags": "フラグ"
-          }
+          },
+          "heading": "在庫のある商品 {count, number} 件",
+          "lastUsed": "最終使用 {date}",
+          "neverUsed": "使用の記録なし"
         },
         "needsCost": {
           "intro": "これらの原価を入力してください。販売済みの分は元の原価のままです。",
@@ -2082,6 +2088,15 @@
           "total": "合計評価額",
           "notFinal": "未確定",
           "note": "備考"
+        },
+        "picture": {
+          "own": "{item} の直近2回の価格による例",
+          "sample": "例",
+          "first": "先に届いた分",
+          "second": "後に届いた分",
+          "each": "{count}個、各 {price}",
+          "sell": "{count}個販売：使った原価",
+          "left": "残り{count}個：在庫金額"
         }
       },
       "costQuality": {
@@ -2478,7 +2493,10 @@
           "stale": "ほかの人が発注点を変更しました",
           "staleNone": "現在は空欄です。",
           "staleNow": "現在は {quantity} です。",
-          "review": "新しい値を使う"
+          "review": "新しい値を使う",
+          "used": "{days}日間で{used, number}個使用。",
+          "notUsed": "{days}日間使用なし。",
+          "useSuggested": "{quantity}に設定（{cover}日分）"
         },
         "count": {
           "title": "在庫を数える · {branch}",

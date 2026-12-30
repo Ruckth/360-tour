@@ -4,7 +4,7 @@ import type { Guide, Target } from "./types";
 const ROW = "Commerce.stock.balances.row";
 const ADJUST = "Commerce.stock.balances.adjust";
 const searchBox: Target = { role: "searchbox", name: "Search catalog by name or SKU" };
-const writeOffBtn: Target = { role: "button", name: { msg: `${ROW}.writeOff` } };
+const writeOffChoice: Target = { role: "menuitem", name: { msg: `${ROW}.writeOff` } };
 const writeOffDialog = { role: "dialog" as const, name: { msg: `${ADJUST}.writeOffTitle`, values: { branch: "Koh Samui" } } };
 const addDialog = { role: "dialog" as const, name: { msg: `${ADJUST}.addTitle`, values: { branch: "Koh Samui" } } };
 const unitsIn = (within: typeof writeOffDialog): Target => ({ role: "textbox", name: { msg: `${ADJUST}.units` }, within });
@@ -26,13 +26,13 @@ export const stockWriteOff: Guide = {
       id: "find",
       do: { en: "Type the item’s name or code to narrow the list.", th: "พิมพ์ชื่อหรือรหัสสินค้าเพื่อหาให้เจอเร็วขึ้น" },
       moves: [{ act: "type", on: searchBox, text: "oil" }],
-      expect: { on: writeOffBtn },
+      expect: { on: moreOnOil },
     },
     {
       id: "open",
-      do: { en: "Press {1} on the item.", th: "กด {1} ที่สินค้านั้น" },
-      why: { en: "No such button? The item is kept by lot: open its lots and correct the lot there.", th: "ถ้าไม่มีปุ่มนี้ แปลว่าเก็บแยกล็อต ให้เปิดดูล็อตของสินค้าแล้วแก้ที่ล็อตนั้น" },
-      moves: [{ act: "tap", on: writeOffBtn }],
+      do: { en: "Open the item’s ⋯ menu, then press {2}.", th: "เปิดเมนู ⋯ ของสินค้า แล้วกด {2}" },
+      why: { en: "Not in the menu? The item is kept by lot: open its lots and correct the lot there.", th: "ถ้าไม่มีในเมนู แปลว่าเก็บแยกล็อต ให้เปิดดูล็อตของสินค้าแล้วแก้ที่ล็อตนั้น" },
+      moves: [{ act: "tap", on: moreOnOil }, { act: "tap", on: writeOffChoice }],
       expect: { on: unitsIn(writeOffDialog) },
     },
     {

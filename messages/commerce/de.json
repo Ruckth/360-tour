@@ -1207,7 +1207,9 @@
           "none": "Keine Charge in dieser Filiale beginnt mit „{code}“. Prüfen Sie Groß- und Kleinschreibung.",
           "more": "Weitere Chargen passen. Geben Sie mehr vom Code ein.",
           "tooMany": "Zu viele Chargen beginnen mit „{code}“, um alle zu durchsuchen. Geben Sie mehr vom Code ein oder wählen Sie unten den Artikel."
-        }
+        },
+        "free": "{count} frei, das Häkchen bucht aus",
+        "moveBins": "Umlagern"
       },
       "mode": {
         "off": "Aus",
@@ -1967,7 +1969,8 @@
           "filterLabel": "Nach Kosten filtern",
           "filters": {
             "all": "Alle Artikel",
-            "belowZero": "Unter null"
+            "belowZero": "Unter null",
+            "idle": "Seit 90 Tagen nicht verbraucht"
           },
           "loading": "Bewertete Artikel werden geladen",
           "clear": "Filter zurücksetzen",
@@ -1983,7 +1986,10 @@
             "unitCost": "Stückkosten",
             "value": "Wert",
             "flags": "Hinweise"
-          }
+          },
+          "heading": "{count, plural, one {# Artikel auf Lager} other {# Artikel auf Lager}}",
+          "lastUsed": "Zuletzt verbraucht {date}",
+          "neverUsed": "Kein Verbrauch gefunden"
         },
         "needsCost": {
           "intro": "Tragen Sie ein, was diese Einheiten gekostet haben. Verkaufte Einheiten behalten ihre alten Kosten.",
@@ -2082,6 +2088,15 @@
           "total": "Gesamtwert",
           "notFinal": "Nicht endgültig",
           "note": "Hinweis"
+        },
+        "picture": {
+          "own": "Beispiel mit den letzten zwei Preisen von {item}",
+          "sample": "Beispiel",
+          "first": "Ältere Lieferung",
+          "second": "Neuere Lieferung",
+          "each": "{count} zu {price}",
+          "sell": "{count} verkaufen: verbrauchte Kosten",
+          "left": "{count} übrig: Lagerwert"
         }
       },
       "costQuality": {
@@ -2478,7 +2493,10 @@
           "stale": "Jemand hat den Meldebestand geändert",
           "staleNone": "Er ist jetzt leer.",
           "staleNow": "Er beträgt jetzt {quantity}.",
-          "review": "Neuen Wert verwenden"
+          "review": "Neuen Wert verwenden",
+          "used": "{used, number} in {days, plural, one {# Tag} other {# Tagen}} verbraucht.",
+          "notUsed": "In {days, plural, one {# Tag} other {# Tagen}} nicht verbraucht.",
+          "useSuggested": "Auf {quantity} setzen: reicht {cover, plural, one {# Tag} other {# Tage}}"
         },
         "count": {
           "title": "Bestand zählen · {branch}",

@@ -100,7 +100,7 @@ const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find((item) => item.textContent?.trim() === label);
 const answer = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((item) => item.textContent?.trim() === label)!;
 const click = (element: HTMLElement) => act(async () => element.click());
-const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent === label)!;
+const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent?.replace(/ [\d,]+$/, "") === label)!;
 async function chooseOption(ariaLabel: string, optionLabel: string) {
   const trigger = document.querySelector<HTMLButtonElement>(`button[role="combobox"][aria-label="${ariaLabel}"]`)!;
   await act(async () => {
@@ -211,9 +211,12 @@ describe("stock valuation view", () => {
     }]);
     await render(createElement(StockValuationView));
     expect(text()).toContain("Locked: FIFO · since 18 Dec 2026 · existing stock valued");
-    expect(text()).toContain("Items in stock");
-    expect(text()).toContain("Items needing a cost");
-    expect(text()).toContain("Items below zero");
+    // What the list holds is over it, how many need a cost is on their tab, and a count of zero isn't said.
+    expect(text()).toContain("1 item in stock");
+    expect(tab("Needs a cost").textContent).toBe("Needs a cost 1");
+    expect(text()).not.toContain("Items below zero");
+    // Each value has its share of the biggest one beside it.
+    expect([...document.querySelectorAll<HTMLElement>("li [data-slot=value-bar] > span")].map((bar) => bar.style.width)).toEqual(["100%", `${2_000 / 142_000 * 100}%`]);
     expect(text()).toContain("฿1,420.00");
     expect(text()).toContain("฿0.47 per ml · ฿473.33 per 1 L bottle");
     expect(text()).toContain("Estimated · 1,000 ml");
@@ -239,11 +242,16 @@ describe("stock valuation view", () => {
     expect(figures()["Stock value"]).toEqual(["Counting…", "500 lines counted so far"]);
     // Nothing of the part counted so far is shown as a total.
     expect(text()).not.toContain("฿1,420.00");
-    expect(text()).toContain("Items in stock…");
+    expect(text()).not.toContain("items in stock");
     mock.statuses.set(name(sv.totalsPage), "Exhausted");
     await render(createElement(StockValuationView));
     expect(figures()["Stock value"]).toEqual(["฿1,420.00", "Not final, some costs are missing or estimated"]);
-    expect(text()).toContain("Items in stock400");
+    expect(text()).toContain("400 items in stock");
+    // More units used than recorded: said, with one tap to those items.
+    setTotals({ rows: 500, value: 142_000, items: 400, belowZero: 2 });
+    await render(createElement(StockValuationView));
+    await click(button("Items below zero 2")!);
+    expect(lastCall(name(sv.listItems))).toEqual({ branchId, flag: "belowZero" });
   });
 
   it("shows December's value on top and item by item, with what it can't know, and keeps the month in the address", async () => {
@@ -558,8 +566,9 @@ describe("stock valuation view", () => {
     expect(tab("Needs a cost").getAttribute("aria-selected")).toBe("true");
   });
 
-  const figures = () => Object.fromEntries([...document.querySelector("[data-slot=stat-strip]")!.querySelectorAll("dl > div")]
-    .map((item) => [item.querySelector("dt")!.textContent, [...item.querySelectorAll("dd")].map((value) => value.textContent)]));
+  const figures = () => Object.fromEntries([...document.querySelector("[data-slot=valuation-figures]")!.children]
+    // The hint's full words: the line may show a shorter one and read the full one out.
+    .map((item) => [item.querySelector("dt")!.textContent, [...item.querySelectorAll("dd")].map((value) => value.title || value.textContent)]));
   const doneBackfill = { state: "done", variantsDone: 3, oversized: 0, stopped: false };
 
   it("puts the stock value and this month's margin and net loss on top of every tab, from the tabs' own queries", async () => {
@@ -630,7 +639,7 @@ describe("stock valuation view", () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { ...doneBackfill, state: "running" } }));
     await render(createElement(StockValuationView));
     expect(figures()["Stock value"]).toEqual(["Counting…"]);
-    expect(text()).toContain("Stock value so far฿1,420.00");
+    expect(text()).toContain("Stock value so far ฿1,420.00");
   });
 
   it("opens the tab, scope and period a link names, and reads anything else as the default", async () => {
@@ -997,7 +1006,7 @@ describe("stock valuation in Thai", () => {
       trigger.focus();
       trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["สินค้าทั้งหมด", "ต้องใส่ต้นทุน", "ติดลบ"]);
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["สินค้าทั้งหมด", "ต้องใส่ต้นทุน", "ติดลบ", "ไม่ได้ใช้ 90 วัน"]);
     expect(englishLeft()).toEqual([]);
   });
 

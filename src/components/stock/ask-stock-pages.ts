@@ -27,7 +27,7 @@ export const askOutgoing = (ask: AskEarly, branchId: Branch) =>
   ask(api.commerce.stockExpansion.listTransfers, firstPage({ branchId, direction: "origin" as const }, STOCK_PAGE_SIZE));
 
 /** Costs: only for `useMayReadCosts`. `items`: the item list shows, with this search and filter. */
-export function askValuation(ask: AskEarly, scope: ValuationScope, items: { search?: string; flag?: "needsCost" | "belowZero" } | null) {
+export function askValuation(ask: AskEarly, scope: ValuationScope, items: { search?: string; flag?: "needsCost" | "belowZero" | "idle" } | null) {
   ask(api.commerce.stockValuation.totalsPage, firstPage(scope, SUM_PAGE));
   if (scope.allBranches) ask(api.commerce.stockValuation.transitPage, firstPage({ branchId: scope.branchId }, SUM_PAGE));
   if (items) ask(api.commerce.stockValuation.listItems, firstPage({ ...scope, ...items }, STOCK_PAGE_SIZE));

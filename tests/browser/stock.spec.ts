@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { StockPerson } from "../support/stock-people";
 import { readingTheSheet } from "./helpers/opened-sheet";
+import { rowAction } from "./helpers/row-menu";
 
 /*
  * Today and every Stock page on the app's own server functions (stock-fixture.tsx): each page loads on a desk screen
@@ -86,7 +87,7 @@ test.describe("one real write per page", () => {
     await open(page, "/admin/stock/balances");
     const row = await balanceRow(page, "reed diffuser", "RET-DIF-100");
     await expect(row).toContainText("11 piece");
-    await row.getByRole("button", { name: "Write off", exact: true }).click();
+    await rowAction(row, "Write off", { press: "click" });
     await page.getByLabel("Units", { exact: true }).fill("2");
     await page.getByText("Damaged", { exact: true }).click();
     await readingTheSheet(page.getByRole("button", { name: "Write off 2" }));
