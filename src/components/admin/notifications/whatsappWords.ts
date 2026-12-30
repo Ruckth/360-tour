@@ -129,7 +129,7 @@ const SETUP: Record<string, [string, string]> = {
   texts_not_known: ["Not ready.", "Meta has not told us yet where the texts stand. Until then the next app is used."],
   texts_not_read: ["Not used for now.", "We could not check our texts with Meta for 2 days, so the next app is used."],
 };
-const READ: Record<WhatsappText["language"], string> = { en: "English", de: "German", fr: "French" };
+const READ: Record<WhatsappText["language"], string> = { en: "English", de: "German", fr: "French", th: "Thai" };
 const either = (words: string[]) => words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words.join("");
 
 type Standing = { code: string | null; on: boolean; paused: boolean; allowed: boolean; language: NotificationConfig["language"]; /** Null for someone who may not see them. */ texts: readonly WhatsappText[] | null };

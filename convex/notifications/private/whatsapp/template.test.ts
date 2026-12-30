@@ -1,3 +1,4 @@
+/// <reference lib="es2022.intl" />
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../../shared/notifications/types';
 import { ALL_TEXTS, approvalRequest, buttonAddress, chooseText, fillText, LIMITS, ourWording, placesOf, sampleValues, sendBody, textName, textsFor, textState } from './template';
@@ -18,7 +19,9 @@ describe('every text keeps to Meta’s rules', () => {
 		const places = placesOf(body);
 		for (const place of places) expect(EXAMPLES[place], place).toBeTruthy();
 		// Enough words around the values: Meta refuses a text that is mostly values.
-		expect(body.replace(/\{\{\w+\}\}/g, '').split(/\s+/).filter((word) => /\p{L}/u.test(word)).length).toBeGreaterThanOrEqual(places.length * 2 + 3);
+		// Counted as words of the language: Thai puts no space between them.
+		const words = [...new Intl.Segmenter(language, { granularity: 'word' }).segment(body.replace(/\{\{\w+\}\}/g, ' '))].filter((part) => part.isWordLike);
+		expect(words.length).toBeGreaterThanOrEqual(places.length * 2 + 3);
 		expect(filled(body, sampleValues(id, language).values).length).toBeLessThan(LIMITS.body * 0.75);
 		expect(FOOTER[language].length).toBeLessThanOrEqual(LIMITS.footer);
 		expect(FOOTER[language]).toContain('STOP');
@@ -33,7 +36,15 @@ describe('every text keeps to Meta’s rules', () => {
 	it('no offers and no mention of email', () => {
 		for (const { body } of cases) expect(body).not.toMatch(/\bfree (?!, and)|discount|offer|% |rabatt|angebot|réduction|promo|e-?mail/i);
 	});
-	it('every guest message has a text, in the three languages; staff messages have none', () => {
+	it('Thai has no arrival card, in words or as a button: whose first language is Thai needs none', () => {
+		for (const id of ['stay_trip', 'stay_trip_ride', 'stay_before', 'stay_before_pickup'] as const) {
+			expect(TEXTS[id].body.th).not.toContain('TDAC');
+			expect(approvalRequest(id, 'th', SITE)!.components.map((part) => part.type)).toEqual(['BODY', 'FOOTER']);
+			expect(approvalRequest(id, 'en', SITE)!.components.map((part) => part.type)).toEqual(['BODY', 'FOOTER', 'BUTTONS']);
+		}
+		expect(fillText('stay_before', 'th', { values: { name: 'Anna', villa: 'Villa Sample', checkInTime: '14:00', checkIn: 'a', checkOut: 'b', arrivalCard: '' }, link: null }, SITE)).not.toHaveProperty('code');
+	});
+	it('every guest message has a text, in the four languages; staff messages have none', () => {
 		const guest = MESSAGES.filter((message) => textsFor(message).length);
 		expect(guest).toEqual(['confirmed', 'pay', 'trip', 'before', 'arrive', 'leave', 'after', 'changed', 'cancelled', 'booked', 'remind', 'thanks', 'moved', 'dropped']);
 		expect(new Set(guest.flatMap(textsFor))).toEqual(new Set(TEXT_IDS));

@@ -120,7 +120,7 @@ export const notificationsTables = {
 	whatsappTexts: defineTable({
 		account: v.string(),
 		name: v.string(),
-		language: v.union(v.literal('en'), v.literal('de'), v.literal('fr')),
+		language: v.union(v.literal('en'), v.literal('de'), v.literal('fr'), v.literal('th')),
 		state: v.union(v.literal('waiting'), v.literal('approved'), v.literal('refused'), v.literal('changed')),
 		/** Meta's reason for a refusal, as a fixed code. */
 		code: v.optional(v.string()),
@@ -141,7 +141,7 @@ export const notificationsTables = {
 		/** Digits, as WhatsApp takes them. */
 		to: v.string(),
 		text: v.string(),
-		language: v.union(v.literal('en'), v.literal('de'), v.literal('fr')),
+		language: v.union(v.literal('en'), v.literal('de'), v.literal('fr'), v.literal('th')),
 		filled: v.optional(v.object({ values: v.record(v.string(), v.string()), suffix: v.optional(v.string()) })),
 		state: v.union(v.literal('queued'), v.literal('sending'), v.literal('accepted'), v.literal('ended')),
 		providerMessageId: v.optional(v.string()),
