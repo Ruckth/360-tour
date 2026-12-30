@@ -8,10 +8,13 @@ import type { OrderId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { comeBack, forgetBill, keepBill, keptBill, subscribeKept } from "@/components/checkout/kept-bill";
+import { ComeBackToBill } from "@/components/checkout/ComeBackToBill";
+import { forgetBill, heldTabKey, keepBill, keptBill, subscribeKept } from "@/components/checkout/kept-bill";
 import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { errorText } from "@/shared/format/errors";
+
+const LOST = "The bill you were on didn’t open. Look for it under Orders before you ring it up again.";
 
 export default function AdminCheckoutPage() {
   // ?timing=1: the staff-only speed readout (p95 per checkout action on this device).
@@ -61,44 +64,50 @@ function CheckoutPage() {
   }, [target, openOrderFor, router, retry]);
   useEffect(() => () => { opened.current = null; }, []);
 
+  // The bill this tab was on didn't come back: said over the new order until another one is opened.
+  const [lost, setLost] = useState(false);
   const onOrderChange = useCallback((orderId: OrderId | null) => {
     // New order, by hand: Checkout starts clean, and stays so.
     if (!orderId) forgetBill();
+    setLost(false);
     router.replace(orderId ? orderPath(orderId) : "/admin/checkout");
   }, [router]);
   // Paying, or opening an order that is already paid, moves on to the receipt in place: the paid
   // order's checkout URL would only redirect again, so Back from the receipt must not land there.
   const onPaid = useCallback((orderId: OrderId) => {
-    forgetBill();
+    forgetBill(orderId);
     router.replace(receiptPath(orderId));
   }, [router]);
 
-  // The bill this tab was on (kept-bill.ts): plain Checkout comes back to it.
+  // The bill this tab was on (kept-bill.ts): plain Checkout comes back to it. Kept once it is known to be unpaid, so a
+  // look at a receipt or a discarded order changes nothing.
   const opensOrder = source.kind === "order" ? (source.id as OrderId) : null;
-  useEffect(() => (opensOrder && userId && sessionId ? keepBill(opensOrder, { userId, sessionId }) : undefined), [opensOrder, userId, sessionId]);
+  const [unpaid, setUnpaid] = useState<OrderId | null>(null);
+  const keeps = opensOrder !== null && opensOrder === unpaid ? opensOrder : null;
+  useEffect(() => (keeps && userId && sessionId ? keepBill(keeps, { userId, sessionId }) : undefined), [keeps, userId, sessionId]);
   // A new sale for one customer is a new order too.
   const forCustomer = source.kind === "customer";
   useEffect(() => { if (forCustomer) forgetBill(); }, [forCustomer]);
-  // Looking up a receipt stays on that, whatever bill was open.
+  // Find receipt stays open over whatever bill was here; the bill is back once it closes.
   const [finding, setFinding] = useState(findReceipt);
   if (findReceipt ? !finding : finding && source.kind !== "new") setFinding(findReceipt);
-  const plain = source.kind === "new" && !findReceipt && !finding;
-  const kept = useSyncExternalStore(subscribeKept, () => (plain && userId && sessionId ? keptBill({ userId, sessionId }) : null), () => null) as OrderId | null;
+  const onFindClosed = useCallback(() => setFinding(false), []);
+  const kept = useSyncExternalStore(subscribeKept, () => (source.kind === "new" && userId && sessionId ? keptBill({ userId, sessionId }) : null), () => null) as OrderId | null;
+  const tabKey = useSyncExternalStore(subscribeKept, heldTabKey, () => null);
   // The bill still on screen here, after a tap on Checkout itself: it never left, so nothing is asked and nothing is lost.
   const [last, setLast] = useState(opensOrder);
   if (source.kind !== "new" && last !== opensOrder) setLast(opensOrder);
   const stays = kept !== null && kept === last;
-  useEffect(() => { if (stays && kept) router.replace(orderPath(kept), { onlyWhileOn: "/admin/checkout" }); }, [stays, kept, router]);
+  const returns = kept !== null && !findReceipt && !finding;
+  useEffect(() => { if (stays && returns) router.replace(orderPath(kept), { onlyWhileOn: "/admin/checkout" }); }, [stays, returns, kept, router]);
+  const onLost = useCallback(() => { setLost(true); forgetBill(); }, []);
   const orderId = opensOrder ?? (stays ? kept : null);
   const linkFailed = openError?.target === target;
-  // While a booking link is still opening its order, the display keeps what it shows (no welcome flash).
+  // While a booking link or the kept bill is still opening, the display keeps what it shows (no welcome flash).
   const shownOrder = (target && !linkFailed) || (kept && !stays) ? undefined : orderId;
   const display = useShowOrderOnDisplay(shownOrder);
 
-  if (kept && !stays) {
-    const { ComeBack, tabKey } = comeBack();
-    return <ComeBack key={kept} orderId={kept} tabKey={tabKey} onNew={forgetBill} />;
-  }
+  if (returns && !stays) return <ComeBackToBill key={kept} orderId={kept} tabKey={tabKey} onGone={forgetBill} onLost={onLost} />;
   return (
     <>
       <BackToCustomer orderId={orderId} />
@@ -109,15 +118,17 @@ function CheckoutPage() {
         orderId={orderId}
         onOrderChange={onOrderChange}
         onPaid={onPaid}
+        onUnpaid={setUnpaid}
         onNoticeRetry={linkFailed ? () => {
           opened.current = null;
           setOpenError(null);
           setRetry((value) => value + 1);
-        } : display.error ? display.retry : undefined}
-        notice={source.kind === "invalid" ? source.reason : linkFailed ? openError.message : (display.error ?? undefined)}
+        } : display.error && !lost ? display.retry : undefined}
+        notice={source.kind === "invalid" ? source.reason : linkFailed ? openError.message : lost && !orderId ? LOST : (display.error ?? undefined)}
         customerDisplay={{ orderId: shownOrder }}
         findReceipt={findReceipt}
         onFindStarted={onFindStarted}
+        onFindClosed={onFindClosed}
         // ?customer=: the new sale's payer, linked by its first item; nothing is written before that.
         pendingPayer={source.kind === "customer" ? { customerId: source.id, onClear: () => router.replace("/admin/checkout") } : undefined}
       />

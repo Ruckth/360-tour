@@ -70,6 +70,10 @@ type CheckoutViewProps = {
   /** Admin search's "Find receipt": Orders opens at the number field, then `onFindStarted` drops the link. */
   findReceipt?: boolean;
   onFindStarted?: () => void;
+  /** That search was closed without opening an order. */
+  onFindClosed?: () => void;
+  /** The order on screen, once the server says it is unpaid; null for any other, and while that isn't known. */
+  onUnpaid?: (orderId: OrderId | null) => void;
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
@@ -91,6 +95,8 @@ function CheckoutContent({
   pendingPayer,
   findReceipt,
   onFindStarted,
+  onFindClosed,
+  onUnpaid,
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string; gifts: string }; refusalCopy?: CommerceCopy }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
@@ -262,6 +268,9 @@ function CheckoutContent({
     }
   }, [settled, view, toReceipt]);
 
+  const unpaid = view?.order.state === "unpaid" ? view.order._id : null;
+  useEffect(() => { onUnpaid?.(unpaid); }, [onUnpaid, unpaid]);
+
   // Rotation closes a clean phone sheet. A dirty editor stays visible until staff agree to
   // discard it; CSS must not hide that sheet (and leave its overlay trapping focus).
   useEffect(() => {
@@ -343,7 +352,7 @@ function CheckoutContent({
     <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <InlineErrorBoundary message="" resetKey={discountNotice.orderId} renderFallback={() => null}><DiscountNoticeTarget orderId={discountNotice.orderId} /></InlineErrorBoundary> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} onFindClosed={onFindClosed} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">

@@ -1,20 +1,24 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminCheckoutPage from "@/components/checkout/AdminCheckoutPage";
-import { forgetBill } from "@/components/checkout/kept-bill";
+import { forgetBill, forgetTab } from "@/components/checkout/kept-bill";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
 
 /*
  * Checkout comes back to the bill this tab was on. The page, the browser's storage and the clock are real; the router,
- * the sign-in and the server's yes or no are set here.
+ * the sign-in and the server's yes or no are set here. `at.states` is each order as the server has it: unpaid unless said.
  */
 
-type View = { orderId: string | null; onOrderChange: (id: string | null) => void; onPaid: (id: string) => void };
+type View = {
+  orderId: string | null; notice?: string; findReceipt?: boolean; onFindStarted: () => void; onFindClosed: () => void;
+  onOrderChange: (id: string | null) => void; onPaid: (id: string) => void; onUnpaid: (id: string | null) => void;
+};
 const at = vi.hoisted(() => ({
   params: new URLSearchParams(), replace: vi.fn(), who: { sessionId: "session-a", userId: "user-a" },
   answer: { status: "success", data: true } as { status: string; data?: boolean }, asked: [] as unknown[], view: null as View | null,
+  states: {} as Record<string, string>, shown: [] as unknown[], screens: [] as string[], tabKey: null as Promise<void> | null,
 }));
 
 vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => at.who }));
@@ -26,20 +30,42 @@ vi.mock("@/shared/convex/use-query-status", () => ({
   useQueryStatus: (_query: unknown, args: unknown) => { if (args === "skip") return { status: "pending" }; at.asked.push(args); return at.answer; },
 }));
 vi.mock("@/components/checkout/checkout-actions", () => { const actions = { openOrderFor: vi.fn(() => new Promise(() => {})) }; return { useCheckoutActions: () => actions }; });
-vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: () => ({ error: null, retry: () => undefined }) }));
-vi.mock("@/components/checkout/CheckoutView", () => ({ CheckoutView: (props: View) => { at.view = props; return createElement("p", null, `Bill ${props.orderId ?? "new"}`); } }));
+vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: (orderId: unknown) => { at.shown.push(orderId); return { error: null, retry: () => undefined }; } }));
+vi.mock("@/components/checkout/CheckoutView", () => ({
+  CheckoutView: (props: View) => {
+    at.view = props;
+    at.screens.push(props.orderId ?? "new");
+    const { orderId, onPaid, onUnpaid } = props;
+    const state = orderId ? at.states[orderId] ?? "unpaid" : null;
+    useEffect(() => { onUnpaid(state === "unpaid" ? orderId : null); if (state === "paid") onPaid(orderId!); }, [state, orderId, onPaid, onUnpaid]);
+    return createElement("p", null, `Bill ${orderId ?? "new"}${props.notice ? ` · ${props.notice}` : ""}`);
+  },
+}));
+vi.mock("@/components/checkout/pay-desk-tab", async (original) => {
+  const real = await original<typeof import("@/components/checkout/pay-desk-tab")>();
+  return { ...real, claimTabKey: async () => { await at.tabKey; return await real.claimTabKey(); } };
+});
 
-const BILL = "k17order0000001";
+const BILL = "k17order0000001", OLD = "k17orderpaid0001";
+const OPENING = "Opening the bill you were on";
 let root: Root;
 const text = () => document.body.textContent ?? "";
-const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(50); });
-const go = async (query = "") => {
+/** Until this holds: what it waits for loads and claims a lock in its own time, whatever the clock here says. */
+const until = async (holds: () => boolean) => {
+  for (let i = 0; i < 200 && !holds(); i++) await act(async () => { await new Promise((resolve) => { setImmediate(resolve); }); });
+  expect(holds(), text()).toBe(true);
+};
+/** Checkout is past asking: a bill, or a new order. */
+const settled = () => until(() => reopened() || text().startsWith("Bill"));
+const start = async (query = "") => {
   at.params = new URLSearchParams(query);
   await act(async () => root.render(createElement(AdminCheckoutPage)));
-  await settle();
 };
+const go = async (query = "") => { await start(query); await settled(); };
 /** Another page of the app: Checkout is gone, this tab and its page stay. */
 const leave = async () => { await act(async () => root.unmount()); root = createRoot(document.body.appendChild(document.createElement("div"))); };
+/** The tab was reloaded: storage stays, and this page has to claim its key again. */
+const reload = async () => { await leave(); forgetTab(); };
 const reopened = () => at.replace.mock.calls.some(([href]) => href === `/admin/checkout?order=${BILL}`);
 
 beforeEach(async () => {
@@ -49,12 +75,16 @@ beforeEach(async () => {
   localStorage.clear();
   localStorage.setItem("checkout.tillId", "till-a");
   resetTabKey();
+  forgetTab();
   forgetBill();
-  Object.assign(at, { who: { sessionId: "session-a", userId: "user-a" }, answer: { status: "success", data: true }, asked: [], view: null });
+  Object.assign(at, { states: {}, shown: [], screens: [], tabKey: null, who: { sessionId: "session-a", userId: "user-a" }, answer: { status: "success", data: true }, asked: [], view: null });
   at.replace.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await go(`order=${BILL}`);
+  await until(() => Boolean(JSON.parse(sessionStorage.getItem("checkout.bill") ?? "{}").tab));
   at.replace.mockReset();
+  at.shown = [];
+  at.screens = [];
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -105,7 +135,8 @@ describe("Checkout after a look at another page", () => {
   ])("starts clean for %s", async (_who, change) => {
     await leave();
     change();
-    await go();
+    await start();
+    await until(() => text() === "Bill new");
     expect(reopened()).toBe(false);
     expect(text()).toBe("Bill new");
   });
@@ -119,12 +150,17 @@ describe("Checkout after a look at another page", () => {
     expect(reopened()).toBe(true);
   });
 
-  it("offers New order while no answer comes", async () => {
+  it("shows nothing to tap while no answer comes, and after some seconds starts clean and says so", async () => {
     at.answer = { status: "pending" };
     await leave();
-    await go();
-    expect(text()).toContain("Opening the bill you were on");
-    await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "New order")!.click());
+    await start();
+    await until(() => at.asked.length > 0);
+    expect(text()).toContain(OPENING);
+    expect(document.querySelector("button")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(text()).toMatch(/^Bill new · .*didn’t open.*Orders/);
+    // Said once: the next order, or a tap on New order, is past it.
+    await act(async () => at.view!.onOrderChange(null));
     expect(text()).toBe("Bill new");
   });
 
@@ -135,15 +171,73 @@ describe("Checkout after a look at another page", () => {
     expect(at.asked).toEqual([]);
   });
 
-  it("leaves a receipt search and a sale for one customer alone", async () => {
-    await leave();
-    await go("find=receipt");
-    await go();
-    expect(reopened()).toBe(false);
+  it("starts clean after a sale for one customer", async () => {
     await leave();
     await go("customer=k17customer001");
     await leave();
     await go();
     expect(reopened()).toBe(false);
+  });
+
+  it("keeps the unpaid bill while old paid, void and discarded orders are looked at", async () => {
+    at.states = { [OLD]: "paid", k17ordervoid0001: "void", k17orderdiscard1: "discarded" };
+    for (const id of Object.keys(at.states)) await go(`order=${id}`);
+    await leave();
+    at.replace.mockReset();
+    await go();
+    expect(reopened()).toBe(true);
+  });
+
+  it("keeps no bill before it is known to be unpaid", async () => {
+    at.states = { [OLD]: "loading" };
+    await go(`order=${OLD}`);
+    expect(JSON.parse(sessionStorage.getItem("checkout.bill")!).orderId).toBe(BILL);
+  });
+
+  it("brings the bill back once Find receipt is closed, from another page and over the bill itself", async () => {
+    for (const from of ["another page", "the bill"]) {
+      if (from === "another page") await leave();
+      else await go(`order=${BILL}`);
+      at.replace.mockReset();
+      at.shown = [];
+      await start("find=receipt");
+      await start();
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(reopened(), from).toBe(false);
+      expect(text()).toBe(from === "the bill" ? `Bill ${BILL}` : "Bill new");
+      expect(at.shown).not.toContain(null);
+      await act(async () => at.view!.onFindClosed());
+      await until(reopened);
+    }
+  });
+
+  it("after a reload shows no new order and no welcome until the bill is there", async () => {
+    let held!: () => void;
+    at.tabKey = new Promise((resolve) => { held = resolve; });
+    await reload();
+    await start();
+    expect(text()).toContain(OPENING);
+    expect(document.querySelector("button")).toBeNull();
+    held();
+    await until(reopened);
+    expect(at.screens).toEqual([]);
+    expect(at.shown.every((id) => id === undefined)).toBe(true);
+  });
+
+  it("starts clean and says so when this tab's key never comes", async () => {
+    at.tabKey = new Promise(() => {});
+    await reload();
+    await start();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(text()).toContain("didn’t open");
+  });
+
+  it("starts clean at once, and says so, when that code does not load", async () => {
+    at.tabKey = Promise.reject(new Error("offline"));
+    at.tabKey.catch(() => {});
+    await reload();
+    await start();
+    await until(() => text().startsWith("Bill new"));
+    expect(text()).toContain("didn’t open");
   });
 });

@@ -57,6 +57,7 @@ export function OrderStrip({
   saleId = 0,
   findReceipt = false,
   onFindStarted,
+  onFindClosed,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -74,6 +75,7 @@ export function OrderStrip({
   /** Open Orders at the number field (admin search's "Find receipt"). */
   findReceipt?: boolean;
   onFindStarted?: () => void;
+  onFindClosed?: () => void;
 }) {
   const actions = useCheckoutActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -244,7 +246,7 @@ export function OrderStrip({
           showTrigger: !phone,
           onCloseAutoFocus: phone ? focusMore : undefined,
         }} /> : null}
-        <Dialog open={panel === "orders"} onOpenChange={(open) => { if (!ordersPending) changePanel(open ? "orders" : null); }}>
+        <Dialog open={panel === "orders"} onOpenChange={(open) => { if (ordersPending) return; changePanel(open ? "orders" : null); if (!open && lookingUp) onFindClosed?.(); }}>
           <DialogTrigger asChild>
             {phone ? (
               <Button variant="outline" size="icon" className="size-11" aria-label="Orders">

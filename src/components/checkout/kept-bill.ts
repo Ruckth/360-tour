@@ -14,18 +14,20 @@ const NOTE_EVERY_MS = 10_000;
 export type Person = { userId: string; sessionId: string };
 type Kept = Person & { orderId: string; till: string | null; tab: string | null; at: number };
 
-// This tab's key, and the panel that asks about a kept bill, load after the page: the products and the order show first.
-type Late = { tab: typeof import("./pay-desk-tab"); ComeBack: typeof import("./ComeBackToBill").default };
-let late: Late | null = null;
-const heldTabKey = () => late?.tab.currentTab() ?? null;
-/** What shows while the server is asked about the bill from keptBill, which is only given once this is here. */
-export const comeBack = () => ({ ComeBack: late!.ComeBack, tabKey: heldTabKey()! });
-async function claimTab() {
-  const [tab, panel] = await Promise.all([import("./pay-desk-tab"), import("./ComeBackToBill")]);
-  late = { tab, ComeBack: panel.default };
-  await tab.claimTabKey();
+// This tab's key loads after the page: the products and the order show first.
+let tabKeys: typeof import("./pay-desk-tab") | null = null;
+/** This tab's key, or null until it is held. */
+export const heldTabKey = () => tabKeys?.currentTab() ?? null;
+/** Claims it; fails when its code does not load (no network). */
+export async function claimTab() {
+  const loaded = await import("./pay-desk-tab");
+  await loaded.claimTabKey();
+  tabKeys = loaded;
+  changed();
 }
-const unclaimed = () => { /* Its code did not load (no network): Checkout starts clean, as before. */ };
+const unclaimed = () => { /* The bill is kept without the key; Checkout says so if it can't bring it back. */ };
+/** Tests only: as a new page of this tab. */
+export function forgetTab() { tabKeys = null; }
 
 const listeners = new Set<() => void>();
 const changed = () => { for (const listener of listeners) listener(); };
@@ -43,29 +45,33 @@ function write(kept: Kept | null) {
   } catch { /* A browser without storage starts clean, as before. */ }
 }
 
-/** The bill to come back to, or null: another person, sign-in, till or tab, or too long ago. */
+/**
+ * The bill to come back to, or null: another person, sign-in, till or tab, or too long ago. Given before this tab's key
+ * is held too, so a reload never shows a new order first; only a key that is held can say this is another tab.
+ */
 export function keptBill({ userId, sessionId }: Person): string | null {
   const kept = read();
   if (!kept || kept.userId !== userId || kept.sessionId !== sessionId || !(Date.now() - kept.at < BILL_IDLE_MS)) return null;
   const till = serverTillId(), tab = heldTabKey();
   // A duplicated tab copies this storage, but holds a key of its own.
-  if ((kept.till && till && kept.till !== till) || !tab || kept.tab !== tab) return null;
+  if ((kept.till && till && kept.till !== till) || (kept.tab && tab && kept.tab !== tab)) return null;
   return kept.orderId;
 }
 
 /** For useSyncExternalStore: the answer can change when this tab's key is claimed or the bill is let go. */
 export function subscribeKept(listener: () => void) {
   listeners.add(listener);
-  claimTab().then(changed, unclaimed);
   return () => { listeners.delete(listener); };
 }
 
-export function forgetBill() {
+/** Lets the bill go, or with an id only that bill: another one stays kept. */
+export function forgetBill(orderId?: string) {
+  if (orderId && read()?.orderId !== orderId) return;
   write(null);
   changed();
 }
 
-/** Keeps this bill while it is on screen, noting each touch; returns how to stop. */
+/** Keeps this unpaid bill while it is on screen, noting each touch; returns how to stop. */
 export function keepBill(orderId: string, person: Person) {
   const note = () => write({ ...person, orderId, till: serverTillId(), tab: heldTabKey(), at: Date.now() });
   const touched = () => {
