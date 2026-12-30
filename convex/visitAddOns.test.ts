@@ -48,7 +48,10 @@ async function setup() {
     await t.run(ctx => ctx.db.patch(id, { status: 'completed' }));
     return (await t.run(ctx => visitLines(ctx, id))).reduce((sum, { line }) => sum + (line?.revenue ?? 0), 0);
   };
-  return { ...world, stones, oil, visit, read, order, till, row, pay, papers, profit };
+  /** The money on the visit's page in the guest's own account. */
+  const guest = t.withIdentity({ tokenIdentifier: 'https://clerk.test|g', subject: 'g', issuer: 'https://clerk.test', email: 'customer@example.com', emailVerified: true });
+  const account = async (id: Id<'appointments'>) => { await guest.mutation(api.pos.guestAccount.claim, {}); return (await guest.query(api.pos.guestAccount.booking, { key: `service:${id}` }))!.money; };
+  return { ...world, account, stones, oil, visit, read, order, till, row, pay, papers, profit };
 }
 type World = Awaited<ReturnType<typeof setup>>;
 
@@ -221,6 +224,7 @@ describe('money back', () => {
     const visit = await s.read(id);
     expect(visit).toMatchObject({ paymentStatus: 'paid', amountPaid: MASSAGE, amountRefunded: 0, addOnsBilled: STONES, addOnsRefunded: STONES });
     expect(visitReceived(visit)).toEqual({ gross: BOTH, refunded: STONES, net: MASSAGE });
+    expect(await s.account(id)).toMatchObject({ total: BOTH, paid: MASSAGE, refunded: STONES, owed: 0 });
     const refund = (await s.papers(orderId)).find(paper => paper.kind === 'refund')!, sale = (await s.papers(orderId)).find(paper => paper.kind === 'payment')!;
     expect(refund.lines.map(line => [line.name, line.amount])).toEqual([['Hot stones', STONES]]);
     expect(await s.profit(id)).toBe(MASSAGE - (sale.totals.vat - refund.totals.vat));
@@ -232,6 +236,7 @@ describe('money back', () => {
     await giveBack(s, orderId, (await s.order(orderId)).lines.filter(line => line.net > 0).map(line => line._id));
     const visit = await s.read(id);
     expect([visit.paymentStatus, visitReceived(visit).net]).toEqual(['refunded', 0]);
+    expect(await s.account(id)).toMatchObject({ paid: 0, refunded: BOTH, owed: 0 });
     const papers = await s.papers(orderId);
     expect(papers.filter(paper => paper.kind === 'refund').reduce((sum, paper) => sum + paper.totals.total, 0)).toBe(BOTH);
     expect(await s.profit(id)).toBe(0);
@@ -242,6 +247,7 @@ describe('money back', () => {
     await s.owner.mutation(commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: 'unreceived-1', reason: 'Nothing received' });
     const visit = await s.read(id);
     expect([visit.paymentStatus, visit.addOnsBilled, visitCost(visit)]).toEqual(['unpaid', undefined, BOTH]);
+    expect(await s.account(id)).toMatchObject({ paid: 0, owed: BOTH });
   });
 });
 

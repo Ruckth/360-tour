@@ -331,7 +331,6 @@ export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typ
 		await refreshOrder(ctx, order._id);
 }
 
-/** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 /** Makes the add-on rows of a visit on this bill what the visit has now: missing ones added, prices followed, others taken off. */
 async function updateAddOnRows(ctx: MutationCtx, admin: StaffActor, line: Line, appointment: Doc<'appointments'>, at: number) {
 	const rows = (await orderLines(ctx, line.orderId)).filter(row => row.addOnAppointmentId === appointment._id);
@@ -359,6 +358,7 @@ async function updateAddOnRows(ctx: MutationCtx, admin: StaffActor, line: Line, 
 	}
 }
 
+/** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeUpdateSourceLine(ctx: MutationCtx, args: Infer<typeof updateSourceLineArgs>, admin: StaffActor) {
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
 		if (!isSourceRow(line)) throw new ConvexError('Only booking, appointment and fee rows follow their source');
