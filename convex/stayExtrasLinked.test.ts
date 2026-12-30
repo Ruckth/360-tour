@@ -204,5 +204,5 @@ it('Today works out the money of today\'s guests before that of those who left i
   await s.t.run(async ctx => { await ctx.db.patch(left, { stayStatus: 'checked_out' }); await ctx.db.patch(here, { stayStatus: 'checked_in' }); });
   const { bookings } = await s.owner.query(api.bookings.admin.listForAdmin, { from: '2026-11-03', to: '2026-11-11', bookingsOnly: true, includeRecordedStays: true });
   // They come in the order they were worked out, so when the reads run out it is the ones who left who stay uncounted.
-  expect(bookings.map(row => row._id).filter(id => [left, here, arriving].includes(id)).at(-1)).toBe(left);
+  expect(bookings.map(row => row._id).filter(id => [left, here, arriving].includes(id)).pop()).toBe(left);
 });

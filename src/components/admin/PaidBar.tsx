@@ -7,7 +7,7 @@ export type PaidPart = { key: string; label: string; amount: number; back: numbe
 const HATCH = "bg-[repeating-linear-gradient(135deg,var(--muted-foreground)_0_1.5px,transparent_1.5px_6px)]";
 
 /** The same way named once with its sum: "Cash ฿3,000 · Card ฿2,400". */
-export function sumByLabel(rows: readonly { label: string; amount: number }[], currency: string) {
+function sumByLabel(rows: readonly { label: string; amount: number }[], currency: string) {
   const sums = new Map<string, number>();
   for (const { label, amount } of rows) if (amount > 0) sums.set(label, (sums.get(label) ?? 0) + amount);
   return [...sums].map(([label, amount]) => `${label} ${formatMoney(amount, currency)}`).join(" · ");

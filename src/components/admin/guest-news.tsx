@@ -26,7 +26,7 @@ export function heardLine(heard: Heard, message: MessageId): string {
 }
 
 /** The line under a move or a cancellation, and the way to say nothing when it only puts a mistake right. */
-export function VisitNewsLine({ heard, message, tell, onTell }: { heard: Heard; message: MessageId; tell: boolean; onTell: (tell: boolean) => void }) {
+function VisitNewsLine({ heard, message, tell, onTell }: { heard: Heard; message: MessageId; tell: boolean; onTell: (tell: boolean) => void }) {
   const skip = heard.canSkip && heard.apps.length > 0;
   return (
     <div className="grid gap-1 text-sm">
