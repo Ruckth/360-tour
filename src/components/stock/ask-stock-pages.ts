@@ -34,17 +34,18 @@ export function askValuation(ask: AskEarly, scope: ValuationScope, items: { sear
 }
 
 /**
- * The lists Purchasing may open on while `stockToday.summary` still says where the work is: this person's queues in the
- * order of `workTab`, and the tab it falls back to.
+ * The lists Purchasing may open on while `stockToday.summary` still says where the work is: the tab it falls back to,
+ * and, once `access` is there, this person's queues in the order of `workTab`.
  */
-export function askPurchasingLists(ask: AskEarly, branchId: Branch, access: StockAccess, fallback: PurchasingTab, today: string) {
+export function askPurchasingLists(ask: AskEarly, branchId: Branch, access: StockAccess | undefined, fallback: PurchasingTab, today: string) {
   const requests = (view: { kind: "approvalQueue" } | { kind: "approved"; fullyOrdered: boolean } | { kind: "mine" }) => ask(api.commerce.purchasing.requests, firstPage({ branchId, view }, STOCK_PAGE_SIZE));
   const orders = (view: { kind: "due"; today: string } | { kind: "phase"; phase: "open" }) => ask(api.commerce.purchasing.orders, firstPage({ branchId, view }, STOCK_PAGE_SIZE));
+  if (fallback === "orders") orders({ kind: "phase", phase: "open" });
+  if (!access) return;
   if (access.approver) requests({ kind: "approvalQueue" });
   if (access.buyer) requests({ kind: "approved", fullyOrdered: false });
   if (access.receiver) orders({ kind: "due", today });
   if (access.approver || access.buyer || fallback === "requests") ask(api.commerce.purchasing.myRequestCountsAt, { branchId });
-  if (fallback === "orders") orders({ kind: "phase", phase: "open" });
   if (fallback === "requests" && !access.approver) requests({ kind: "mine" });
 }
 

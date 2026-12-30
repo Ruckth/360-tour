@@ -138,7 +138,7 @@ export function StockPurchasingHubView() {
   const fallback = remembered?.tab ?? "orders";
   useEffect(() => {
     // Which queue has work is still on its way: its list comes with the answer, not after it.
-    if (askFor && opening && access) askPurchasingLists(askEarly(), askFor, access, fallback, today);
+    if (askFor && opening) askPurchasingLists(askEarly(), askFor, access, fallback, today);
   }, [askEarly, askFor, opening, access, fallback, today]);
   const suppliersFor = tab === "suppliers" && !access ? askFor : undefined;
   useEffect(() => {

@@ -12,12 +12,12 @@ import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { WorstCostFlag } from "./CostQualityFlag";
 import { formatStockCost } from "./purchase-pack";
 import { COUNT_COLUMN, MONEY_COLUMN, REPORT_LIST, REPORT_TABLE, TEXT_COLUMN } from "./report-table";
 import { ADJUST_ADD_REASONS, ADJUST_REMOVE_REASONS, parseStockError, STOCK_ACTIVITY_REASONS } from "./stock-format";
 import type { ValuationScope } from "./ValuationNeedsCost";
-import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 type Losses = Extract<FunctionReturnType<typeof api.commerce.stockMargins.losses>, { started: true }>;
 type LossRow = Losses["rows"][number];
@@ -53,7 +53,7 @@ export function StockLossesView({ scope, month: picked, onShowNeedsCost }: {
   const monthLabel = (value: string) => formatMonthSpan(value, value, locale);
   const current = useResortBusinessDate().slice(0, 7);
   const month = picked ?? current;
-  const { data, error } = useKeptQueryStatus(api.commerce.stockMargins.losses, { ...scope, month });
+  const { data, error } = useQueryStatus(api.commerce.stockMargins.losses, { ...scope, month });
   const failure = useTranslations("Commerce.stock.valuation.figures");
 
   return (

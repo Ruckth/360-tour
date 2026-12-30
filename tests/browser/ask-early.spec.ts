@@ -156,3 +156,14 @@ test("nothing kept or asked ahead for one person is there for the next", async (
   for (const theirs of ["pos/customers:listCustomers", "bookings/admin:listForAdmin", "messaging/adminChat:listSessions"]) expect(await openNow(page)).not.toContain(theirs);
   expect(await refused(page)).toEqual([]);
 });
+
+test("sums every sale changes are not kept after their page closes; the rest of the page is", async ({ page }) => {
+  await open(page, STOCK, "owner", "/admin/stock/valuation");
+  const sums = ["commerce/stockValuation:totalsPage", "commerce/stockMargins:margins", "commerce/stockMargins:losses"];
+  expect(await openNow(page)).toEqual(expect.arrayContaining(sums));
+  await page.evaluate(() => (window as unknown as Fixture).fixtureRouter.push("/admin/stock/purchasing"));
+  await settled(page);
+  const left = await openNow(page);
+  for (const sum of sums) expect(left).not.toContain(sum);
+  expect(left).toEqual(expect.arrayContaining(["commerce/stockValuation:overview", "commerce/stockValuation:listItems"]));
+});

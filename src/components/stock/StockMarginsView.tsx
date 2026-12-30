@@ -15,13 +15,13 @@ import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { WorstCostFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost } from "./purchase-pack";
 import { COUNT_COLUMN, MONEY_COLUMN, REPORT_LIST, REPORT_TABLE } from "./report-table";
 import { parseStockError } from "./stock-format";
 import { useStockWords } from "./stock-words";
 import type { ValuationScope } from "./ValuationNeedsCost";
-import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 type Margins = Extract<FunctionReturnType<typeof api.commerce.stockMargins.margins>, { started: true }>;
 export type Period = "thisMonth" | "lastMonth" | "last3" | "last12";
@@ -54,7 +54,7 @@ export function StockMarginsView({ scope, period, onPeriodChange, onShowNeedsCos
   const locale = useLocale();
   const current = useResortBusinessDate().slice(0, 7);
   const months = periodMonths(period, current);
-  const { data, error } = useKeptQueryStatus(api.commerce.stockMargins.margins, { ...scope, ...months });
+  const { data, error } = useQueryStatus(api.commerce.stockMargins.margins, { ...scope, ...months });
   const failure = useTranslations("Commerce.stock.valuation.figures");
   const span = formatMonthSpan(months.from, months.to, locale);
 

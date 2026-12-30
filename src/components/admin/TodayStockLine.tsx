@@ -14,6 +14,7 @@ import Link from "@/platform/link";
 import { useStaffAccess } from "./staff-access";
 import { useStockBranch } from "./use-stock-branch";
 import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type Summary = FunctionReturnType<typeof api.commerce.stockToday.summary>;
 type Low = FunctionReturnType<typeof api.commerce.stockToday.lowStock>;
@@ -73,8 +74,8 @@ function StockJobs({ branchId, today, storageKey, holdsRole, mayShow }: {
   branchId: Id<"branches">; today: string; storageKey: string; holdsRole: boolean; mayShow: boolean;
 }) {
   const result = useKeptQueryStatus(api.commerce.stockToday.summary, { branchId, today });
-  // Read on its own (every sale changes it). Without a role here the answer is always nothing, so it isn't asked.
-  const low = useKeptQueryStatus(api.commerce.stockToday.lowStock, holdsRole ? { branchId } : "skip");
+  // Read on its own, and not kept: every sale changes it. Without a role here the answer is always nothing, so it isn't asked.
+  const low = useQueryStatus(api.commerce.stockToday.lowStock, holdsRole ? { branchId } : "skip");
   const lowPending = holdsRole && low.status === "pending";
   // Both first: a job arriving late could push a link into "+N more" from under a finger.
   const loading = result.status === "pending" || lowPending;
