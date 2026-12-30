@@ -254,7 +254,8 @@ export async function readMarketingReport(
 }
 
 /**
- * Finance only: the check-in of each stay that moved money in these dates, as the stay stands now. Past its
+ * Finance only: the check-in of each stay that moved money in these dates, as the stay stands now; empty for a
+ * cancelled stay, whose kept money is not waiting for any night. Past its
  * budget the rest stay without one, and the page then shows no split.
  */
 export async function addCheckIns(ctx: QueryCtx, report: Pick<ProjectedReport, 'sales' | 'events'>) {
@@ -265,7 +266,7 @@ export async function addCheckIns(ctx: QueryCtx, report: Pick<ProjectedReport, '
 		if (!id || !budget.range()) return;
 		const booking = await ctx.db.get(id);
 		if (!booking || !budget.document(booking)) return;
-		sale.checkIn = booking.checkIn;
+		sale.checkIn = booking.status === 'cancelled' ? '' : booking.checkIn;
 	}
 }
 

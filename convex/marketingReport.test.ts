@@ -872,14 +872,16 @@ describe('December totals say what they are made of', () => {
 		const stay = (total: number, checkIn: string, checkOut: string) => s.booking({ paymentStatus: 'paid', total, amountPaid: total, checkIn, checkOut, createdAt: paid, paidAt: paid });
 		const january = await stay(3_000_000, '2027-01-05', '2027-01-08');
 		const december = await stay(214_000, '2026-12-12', '2026-12-13');
+		// Cancelled, the money kept: nothing is left to earn in January.
+		const cancelled = await s.booking({ status: 'cancelled', paymentStatus: 'paid', total: 500_000, amountPaid: 500_000, checkIn: '2027-01-20', checkOut: '2027-01-21', createdAt: paid, paidAt: paid });
 		// Refunded on 3 January.
 		await s.t.run(ctx => ctx.db.insert('bookingRefunds', { bookingId: december, amount: 107_000, currency: 'THB', method: 'cash', reason: 'One night', context: 'credit', recordedAt: now, effectiveAt: Date.parse('2027-01-03T03:00:00Z'), recordedBy: email, idempotencyKey: 'late', netBefore: 214_000, netAfter: 107_000 }));
 		const finance = await s.report('cash', '2026-12-01', '2026-12-31');
-		expect(finance.events.reduce((sum, event) => sum + (event.kind === 'payment' ? event.amount : -event.amount), 0)).toBe(3_214_000);
-		expect(Object.fromEntries(finance.sales.map(sale => [sale.id, sale.checkIn]))).toEqual({ [january]: '2027-01-05', [december]: '2026-12-12' });
+		expect(finance.events.reduce((sum, event) => sum + (event.kind === 'payment' ? event.amount : -event.amount), 0)).toBe(3_714_000);
+		expect(Object.fromEntries(finance.sales.map(sale => [sale.id, sale.checkIn]))).toEqual({ [january]: '2027-01-05', [december]: '2026-12-12', [cancelled]: '' });
 		const marketing = await s.report('cohort', '2026-12-01', '2026-12-31');
-		expect(marketing.sales.reduce((sum, sale) => sum + sale.collected - sale.refunded, 0)).toBe(3_107_000);
-		expect(marketing.sales.map(sale => sale.refundedLater ?? 0).sort()).toEqual([0, 107_000]);
+		expect(marketing.sales.reduce((sum, sale) => sum + sale.collected - sale.refunded, 0)).toBe(3_607_000);
+		expect(marketing.sales.map(sale => sale.refundedLater ?? 0).sort()).toEqual([0, 0, 107_000]);
 		// Read with January in range, nothing came after it.
 		expect((await s.report('cohort', '2026-12-01', '2027-01-10')).sales.every(sale => sale.refundedLater === undefined)).toBe(true);
 	});

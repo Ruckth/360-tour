@@ -726,7 +726,7 @@ export function heldForLater(p: Prepared, net: number): HeldMoney | null {
   const after = monthEnd(p.report.to), stays: HeldMoney["stays"] = [];
   for (const { sale, collected, refunded } of p.lines) {
     if (sale.kind !== "stay" || (!collected && !refunded)) continue;
-    if (!sale.checkIn) return null;
+    if (sale.checkIn === undefined) return null;
     if (sale.checkIn > after) stays.push({ id: sale.id, label: sale.label, ref: sale.ref, checkIn: sale.checkIn, amount: collected - refunded });
   }
   if (!stays.length) return null;
