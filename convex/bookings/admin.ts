@@ -183,8 +183,8 @@ export const listForAdmin = adminQuery({
 
 		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx);
 		const withMoney = (list: Doc<'bookings'>[]) => Promise.all(list.map(async booking => {
-			// Its visits, the bill its villa is on, and the bills with extras for it: its own, those naming it, those charging its villa.
-			const room = [1, 2, 3, 4, 5].every(() => budget.range());
+			// Its visits, and the bills with something of it: its own, those naming it, those charging its villa.
+			const room = [1, 2, 3, 4].every(() => budget.range());
 			// Somebody still to arrive: what was sold for them already, their pick-up too, paid or not.
 			const arriving = Boolean(args.bookingsOnly && args.includeRecordedStays && !booking.stayStatus && booking.status === 'confirmed' && booking.checkIn < args.to) && room;
 			const bills = arriving ? await stayBills(ctx, booking, { paid: true }) : undefined;

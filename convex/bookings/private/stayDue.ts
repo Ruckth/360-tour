@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readCommerceSettings } from '../../commerce/model';
-import { goodsOf, openLineCharging, openStayExtras, openVisitCharging, samePerson, stayBills, stayMember, villaDue, visitDue, type StayBills, type StayGoods } from '../../pos/model';
+import { goodsOf, openStayExtras, openVisitCharging, samePerson, stayBills, stayMember, villaDue, visitDue, type StayBills, type StayGoods } from '../../pos/model';
 import { MAX_STAY_APPOINTMENTS, readStayAppointments } from './stayAppointments';
 import { memberShares, membershipsOn } from '../../shared/membership';
 import { lineBalance, roundMoney } from '../../shared/orderMath';
@@ -33,9 +33,10 @@ export async function stayDue(ctx: Ctx, booking: Doc<'bookings'>, { on = memberP
 	const elsewhere = new Set<Id<'appointments'>>();
 	const none = { villa: 0, spa: 0, extras: 0, due: 0, booked: 0, apart: 0, extrasApart: 0, byVisit, elsewhere, unmarked: [] as Visit[], stillBooked: [] as StillBooked[], payer: undefined, goods: { taken: null, apart: [] } as StayGoods, complete: true };
 	if (!stayTakesMoney(booking)) return none;
-	const [found, room, read] = await Promise.all([rows ?? readStayAppointments(ctx, booking._id), stayMoney(booking).owed > 0 ? openLineCharging(ctx, { bookingId: booking._id }) : null, bills ?? stayBills(ctx, booking)]);
+	const [found, read] = await Promise.all([rows ?? readStayAppointments(ctx, booking._id), bills ?? stayBills(ctx, booking)]);
+	const room = stayMoney(booking).owed > 0 ? read.room : null;
 	const villa = villaDue(booking, room);
-	const goods = await openStayExtras(ctx, booking, room?.order ?? null, read);
+	const goods = await openStayExtras(ctx, booking, read);
 	const day = resortDayRange(now), leftAt = stayLeftAt(booking);
 	const open = await Promise.all(found.slice(0, MAX_STAY_APPOINTMENTS)
 		.filter(visit => visit.currency === booking.currency && (visitOwed(visit, day, leftAt) || visitUnmarked(visit, ahead ? Number.POSITIVE_INFINITY : day.end)))

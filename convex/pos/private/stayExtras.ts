@@ -4,6 +4,7 @@ import { lineBalance, lineNet, MAX_ORDER_REFUNDS, orderTitle } from '../../share
 import { refuse } from '../../shared/refuse';
 import { stayTakesMoney } from '../../shared/stayMoney';
 import { samePerson } from './customerIds';
+import { openLineCharging } from './orderLinks';
 import { orderLines } from './orderLines';
 
 /** More bills than this of a stay, or naming it, are not all looked at. */
@@ -53,8 +54,11 @@ export async function stayBills(ctx: Ctx, booking: Doc<'bookings'>, { paid = fal
 		const bill = { order, lines: await orderLines(ctx, order._id) };
 		return await goodsStay(ctx, bill, stay) === booking._id ? [bill] : [];
 	}))).flat();
+	/** The newest row charging its villa on an open bill, as openLineCharging finds it, from the read above. */
+	const line = charges.find(({ orderId }) => orders.get(orderId)?.status === 'draft');
 	return {
 		bills,
+		room: line ? { order: orders.get(line.orderId)!, line } : charges.length > BILLS ? await openLineCharging(ctx, { bookingId: booking._id }) : null,
 		/** Its newest open bill, whoever's extras are on it: Take payment opens it when no bill charges the villa. */
 		linked: own.find((order) => order.status === 'draft' && order.hasItems) ?? null,
 		complete: [own, named, charges].every((rows) => rows.length <= BILLS),
@@ -64,15 +68,14 @@ export async function stayBills(ctx: Ctx, booking: Doc<'bookings'>, { paid = fal
 export type StayBills = Awaited<ReturnType<typeof stayBills>>;
 
 /**
- * The unpaid extras of a stay: `taken` is the bill Take payment opens (`room`, which charges the villa, else the
+ * The unpaid extras of a stay: `taken` is the bill Take payment opens (the one charging the villa, else the
  * stay's own newest one), `apart` the others. A leaf for stayDue.
  */
-export async function openStayExtras(ctx: Ctx, booking: Doc<'bookings'>, room: Doc<'orders'> | null, { bills, linked, complete }: StayBills) {
+export async function openStayExtras(ctx: Ctx, booking: Doc<'bookings'>, { bills, room, linked, complete }: StayBills) {
 	const open = bills.filter(({ order }) => order.status === 'draft' && order.currency === booking.currency);
-	const charging = room ?? open.find(({ lines }) => lines.some((line) => line.bookingId === booking._id))?.order;
 	// A visit of the stay on somebody else's bill links that bill to the stay; Take payment then starts another (openSourceOrder).
 	const others = linked?.implicitSourceLink && linked.customerId && !(booking.customerId && await samePerson(ctx, linked.customerId, booking.customerId));
-	const opens = charging?._id ?? (others ? undefined : linked?._id);
+	const opens = room?.order._id ?? (others ? undefined : linked?._id);
 	return { taken: open.find(({ order }) => order._id === opens) ?? null, apart: open.filter(({ order }) => order._id !== opens), complete };
 }
 
