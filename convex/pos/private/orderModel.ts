@@ -20,6 +20,7 @@ import { addOnRows, insertOrder, linkedOpenOrder, openOrderCharging, ordersForSo
 import { isOpenOrder } from './orderLinks';
 import { unitsKept } from './stayExtras';
 import { assertOrderSize, bookingBalance, bookingChargeTotal, catalogKey, orderTitle, orderTotals } from '../../shared/orderMath';
+import { shownPrice } from '../../shared/pricing';
 import { refuse } from '../../shared/refuse';
 import { realPictures } from '../../shared/pictures';
 import { stayAddOnMaxForProperty, stayAddOnQtyOnOrder, sumStayAddOnQuantities } from '../../shared/stayAddOns';
@@ -835,7 +836,10 @@ export async function catalogItems(ctx: QueryCtx) {
 	// Only baht prices can go on an order (see assertBaht).
 	return {
 		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, ...(s.rangedPrice ? { rangedPrice: s.rangedPrice } : {}), options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
-		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => ({ _id: p._id, name: p.name, tagline: p.tagline, price: p.pricePerNight, ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) })),
+		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => {
+			const { price, fullPrice }: ReturnType<typeof shownPrice> = p.rangedPrice ? { price: p.pricePerNight } : shownPrice(p);
+			return { _id: p._id, name: p.name, tagline: p.tagline, price, ...(fullPrice ? { fullPrice } : {}), ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) };
+		}),
 		stayAddOns: stayAddOns
 			.filter((a) => a.currency === CURRENCY)
 			.sort((a, b) => a.createdAt - b.createdAt)

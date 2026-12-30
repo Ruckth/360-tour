@@ -6,6 +6,7 @@ import type { Infer } from 'convex/values';
 import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
 import { STAY_ADD_ON_CHARGE_UNIT_LABELS, sumStayAddOnQuantities } from '../../shared/stayAddOns';
+import { shownPrice } from '../../shared/pricing';
 import { refuse } from '../../shared/refuse';
 import { assertServicePrice, resolveServiceOption } from '../../services/model';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -92,7 +93,7 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			if (property.rangedPrice) throw new ConvexError('Create a stay booking to review the nightly range and collect its deposit.');
 			assertBaht(property.currency, property.name);
 			await assertNoPackages(ctx, order._id);
-			line = { kind: 'room', propertyId: property._id, name: property.name, detail: 'per night', unitPrice: property.pricePerNight, currency: CURRENCY, qty: 1 };
+			line = { kind: 'room', propertyId: property._id, name: property.name, detail: 'per night', unitPrice: shownPrice(property).price, currency: CURRENCY, qty: 1 };
 		} else if (item.kind === 'stay_addon') {
 			const addOn = await ctx.db.get(item.stayAddOnId);
 			if (!addOn || addOn.status !== 'active') throw new ConvexError('This stay add-on is no longer offered');

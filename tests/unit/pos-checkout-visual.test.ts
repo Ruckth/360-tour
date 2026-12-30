@@ -156,6 +156,8 @@ describe("checkout order rows", () => {
     await click(tile("Thai massage 60"));
     await settle();
     await click(tab("Rooms"));
+    // The direct price, as on the website, beside the full one struck through.
+    expect(tile("Garden Villa").textContent).toContain("฿7,225instead of ฿8,500");
     await click(tile("Garden Villa"));
     await settle();
     await click(tab("Extras"));
@@ -174,8 +176,8 @@ describe("checkout order rows", () => {
     await click(villa.querySelector('button[aria-label="One more night"]'));
     await settle();
     expect(row("Garden Villa").querySelector("output")?.textContent).toBe("2 nights");
-    expect(row("Garden Villa").textContent).toContain("฿8,500 each");
-    expect(row("Garden Villa").textContent).toContain("฿17,000");
+    expect(row("Garden Villa").textContent).toContain("฿7,225 each");
+    expect(row("Garden Villa").textContent).toContain("฿14,450");
 
     await click(row("Coconut water").querySelector('button[aria-label="One more"]'));
     await settle();

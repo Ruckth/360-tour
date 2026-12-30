@@ -4,6 +4,7 @@ export { stayDate };
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { satangToBaht } from '../../shared/money';
+import { chatMoney } from '../../shared/conciergeCopy';
 import { GUEST_EMAIL_COPY } from './guestEmailCopy';
 import { escapeHtml } from '../../lib/email';
 
@@ -29,9 +30,9 @@ export type EmailBlock =
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
-/** Integer satang (minor units) printed the way the guest booking pages print it: "฿12,345", "USD 300". */
+/** Integer satang (minor units) printed the way the pages and receipts print it: "฿12,345", "฿2,594.50", "USD 300". */
 export function formatMoney(amount: number, currency: string) {
-	return `${currency === 'THB' ? '฿' : `${currency} `}${satangToBaht(amount).toLocaleString('en-US')}`;
+	return chatMoney(satangToBaht(amount), currency);
 }
 
 /** Fills `{name}`-style placeholders in one pass, so a value is never read as a pattern or a placeholder. */
