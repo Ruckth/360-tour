@@ -2,7 +2,7 @@ import { IMAGE_TYPES, lighterWidths, MAX_UPLOAD_BYTES } from "convex/shared/imag
 import { inspectFile } from "convex/shared/pictureBytes";
 
 /** A villa photo's long side before upload: enough for a full-screen gallery. */
-export const PHOTO_SIDE = 2560;
+const PHOTO_SIDE = 2560;
 
 /** The picture, turned the right way up by what the camera recorded; null when this browser can't read it. */
 const decode = (file: Blob) => createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
