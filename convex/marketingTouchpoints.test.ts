@@ -275,9 +275,28 @@ describe('marketing touchpoints', () => {
 			await credits(s, REVIEW_WAITING_READ - 1, {});
 			expect(await everywhere(s)).toEqual({ badge: { count: 99, more: true }, today: { count: 99, more: true }, overview: null });
 
-			// Switched on, those manual-review credits have no stage: nothing is in Review.
+			// Switching the programme on leaves them waiting: they have no stage, and are still counted.
 			vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'true');
-			expect(await everywhere(s)).toEqual({ badge: { count: 0, more: false }, today: { count: 0, more: false }, overview: 0 });
+			expect(await everywhere(s)).toEqual({ badge: { count: 99, more: true }, today: { count: 99, more: true }, overview: 99 });
+		});
+
+		it('switched on, a referral captured while off is counted with Review, listed there and decided there', async () => {
+			const s = await setup();
+			await credits(s, 1, staged(s, 'review'));
+			// 40 waiting referrals from before the switch; a decided one and a tracked one stay out.
+			await credits(s, 40, { eligible: false });
+			await credits(s, 1, { state: 'approved' });
+			await credits(s, 1, staged(s, 'tracked'));
+			expect((await everywhere(s)).badge).toEqual({ count: 41, more: false });
+			const listed = await s.owner.query(api.marketing.referralLedger.list, { stage: 'review' });
+			expect(listed.rows).toHaveLength(41);
+			expect(listed.rows.filter(row => row.manual)).toHaveLength(40);
+			const waiting = listed.rows.find(row => row.manual)!;
+			await s.owner.mutation(api.marketing.commands.reviewCredit.reviewCredit, { creditId: waiting._id, decision: 'rejected', reason: 'Guest booked on their own', expectedRevision: waiting.revision });
+			expect((await everywhere(s)).badge).toEqual({ count: 40, more: false });
+			expect((await s.owner.query(api.marketing.referralLedger.list, { stage: 'review' })).rows).toHaveLength(40);
+			// Only Review takes them: the other stages' lists are as before.
+			expect((await s.owner.query(api.marketing.referralLedger.list, { stage: 'tracked' })).rows).toHaveLength(1);
 		});
 	});
 
