@@ -4,8 +4,8 @@ import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, typ
 import { BOOKING_RULE_DEFAULTS, BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, publicBookingRules, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
 import { cardReadiness, guestStripeKey } from '../bookings/model';
-import { getEffectiveSettings, getSiteSettingsRow, readGuestPayments } from './model';
-import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
+import { channelAiOn, getEffectiveSettings, getSiteSettingsRow, readGuestPayments } from './model';
+import { CHAT_APPS, CHAT_CHANNEL_LABELS, CHAT_REPLY_LIMIT_RANGES, chatAppValidator, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
 import { aiOverview } from './aiProviders';
@@ -349,6 +349,32 @@ export const channelHealth = adminQuery({
 	}
 });
 
+/** Which connected chat apps the AI answers on; the others are staff only. */
+export const channelAi = adminQuery({
+	args: {},
+	returns: v.object({ line: v.boolean(), whatsapp: v.boolean(), facebook: v.boolean(), instagram: v.boolean() }),
+	handler: async (ctx) => {
+		const [line, whatsapp, facebook, instagram] = await Promise.all(CHAT_APPS.map((app) => channelAiOn(ctx, app)));
+		return { line, whatsapp, facebook, instagram };
+	}
+});
+
+export const setChannelAi = staffMutation({
+	capability: 'manageTeam',
+	args: { channel: chatAppValidator, ai: v.boolean() },
+	returns: v.null(),
+	handler: async (ctx, { channel, ai }) => {
+		const row = await getSiteSettingsRow(ctx);
+		const fields = { channelAi: { ...row?.channelAi, [channel]: ai }, updatedAt: Date.now(), updatedByEmail: ctx.staff.email };
+		if (row) await ctx.db.patch(row._id, fields);
+		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
+		const snapshot = settingsSnapshot(await getEffectiveSettings(ctx));
+		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: ctx.staff.email, kind: 'updated', before: snapshot, after: snapshot,
+			reason: `${CHAT_CHANNEL_LABELS[channel]}: ${ai ? 'AI answers' : 'Staff only'}` });
+		return null;
+	}
+});
+
 /** Which Convex environment variables are set. Values never leave the server. */
 export const serverConfig = adminQuery({
 	args: {},
@@ -364,7 +390,8 @@ export const serverConfig = adminQuery({
 			OWNER_NOTIFICATION_EMAIL: set('OWNER_NOTIFICATION_EMAIL'),
 			STRIPE_SECRET_KEY: set('STRIPE_SECRET_KEY'),
 			STRIPE_WEBHOOK_SECRET: set('STRIPE_WEBHOOK_SECRET'),
-			MESSAGING_IMAGE_SECRET: set('MESSAGING_IMAGE_SECRET')
+			MESSAGING_IMAGE_SECRET: set('MESSAGING_IMAGE_SECRET'),
+			META_APP_ID: set('META_APP_ID')
 		};
 	}
 });
@@ -394,9 +421,12 @@ export const setupChecklist = adminQuery({
 				.query('channelEvents')
 				.withIndex('by_channel_and_status_and_createdAt', (q) => q.eq('channel', channel).eq('status', 'replied'))
 				.first()) !== null;
-		const channelsReplied = {} as Record<ChannelKey, boolean>;
+		const channelsReplied = {} as Record<ChannelKey, boolean>, channelsAi = {} as Record<ChannelKey, boolean>;
 		for (const channel of Object.keys(CHANNEL_TABLES) as ChannelKey[]) {
-			channelsReplied[channel] = await replied(channel);
+			// Staff only: no reply of the AI to wait for, so a message that came in shows that it works.
+			channelsAi[channel] = await channelAiOn(ctx, channel);
+			channelsReplied[channel] = channelsAi[channel] ? await replied(channel)
+				: (await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', (q) => q.eq('channel', channel)).first()) !== null;
 		}
 		const { guest, planning } = aiOverview();
 		const row = await getSiteSettingsRow(ctx);
@@ -406,6 +436,8 @@ export const setupChecklist = adminQuery({
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),
+			/** Whether replies written in Meta's apps can be told apart from ours, so that they pause the AI. */
+			metaAppId: set('META_APP_ID'),
 			villaReady: active.some((p) => realPictures(p.images).length > 0 && p.pricePerNight > 0),
 			icalSynced: sources.some((s) => s.lastSyncedAt !== undefined && !s.lastSyncError),
 			profileSaved: row !== null,
@@ -413,6 +445,7 @@ export const setupChecklist = adminQuery({
 			reviewsLink: Boolean(row?.googleReviews?.readUrl),
 			mapsLink: Boolean(row?.mapsUrl),
 			channelsReplied,
+			channelsAi,
       channelConfig: Object.fromEntries((['line','facebook','instagram','whatsapp'] as const).map(channel => {
         const prefix = channel.toUpperCase();
         const names = channel === 'line' ? ['LINE_CHANNEL_SECRET','LINE_CHANNEL_ACCESS_TOKEN'] : [`${prefix}_APP_SECRET|META_APP_SECRET`,`${prefix}_VERIFY_TOKEN`,`${prefix}_ACCESS_TOKEN`];

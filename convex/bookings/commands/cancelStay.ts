@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { adminMutation, requireApproval } from '../../auth/model';
-import { assertBookingRevision } from '../../shared/bookingMoney';
+import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney';
 import { cancelStayRecord, refundReplay, type RefundInput } from '../private/stayCorrections';
 import { loadBooking, refundInput } from '../private/stays';
 import { stayMoney } from '../../shared/stayMoney';
@@ -48,6 +48,7 @@ export const cancelStay = adminMutation({
 		const refunds: RefundInput[] = asked.map(row => ({ ...row, replayContext }));
 		if (refunds.length && await refundReplay(ctx, args.bookingId, refunds[0], admin.email)) return { replayed: true };
 		const booking = await loadBooking(ctx, args.bookingId);
+		const tell = resolveNotify(args.notifyGuest, booking);
 		assertBookingRevision(booking, args.expectedRevision);
 		if (booking.status === 'cancelled') refuse('refused', 'This booking is already cancelled.');
 		const money = stayMoney(booking);
@@ -61,11 +62,11 @@ export const cancelStay = adminMutation({
 			for (const payment of payments) {
 				const amount = payment.amount - payment.refunded;
 				if (payment.origin === 'online' && payment.status === 'recorded' && amount > 0) {
-					await requestStayStripeRefund(ctx, payment, amount, 'Ranged stay cancellation requires a full refund');
+					await requestStayStripeRefund(ctx, payment, amount, 'Ranged stay cancellation requires a full refund', tell);
 				}
 			}
 		}
-		const recorded = await requestStripeRows(ctx, booking, refunds);
+		const recorded = await requestStripeRows(ctx, booking, refunds, tell);
 		// Not told of the stay, they are not told of its spa visits either.
 		await cancelStayVisits(ctx, booking, visits, { actor: admin.email, reason: args.reason, tellGuest: args.notifyGuest });
 		await cancelStayRecord(ctx, booking, {

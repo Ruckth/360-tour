@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { confirmTripLink, emailStayEvent, withdrawTripLink } from '../../bookings/model';
+import { emailStayEvent, withdrawTripLink } from '../../bookings/model';
 import { maintenancePaused } from '../../lib/maintenance';
 import { getEffectiveSettings } from '../../settings/model';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
@@ -9,7 +9,7 @@ import { configFrom, MESSAGE_KINDS, TELLS, timingRules, type App, type Notificat
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { resortDayOf } from '../../shared/notifications/appointment';
 import { DAY_MS } from '../../shared/time';
-import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
+import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, reopenStays, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { aboutJob, contactOf, type About } from './about';
@@ -49,13 +49,10 @@ export async function withAnswers(ctx: MutationCtx, job: Job, now: number): Prom
 	return { ...job, tries: job.tries.map((item) => silent(item) ? { ...item, state: 'unsure' as const, code: 'no_answer' } : item) };
 }
 
-/** Ends a job. Its My trip link goes with it: the guest's older one stops only when this one reached them. */
+/** Ends a job. A My trip link nobody can have goes with it. */
 export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'> & Partial<Pick<Job, 'reason' | 'tries' | 'contactAt'>>, now: number) {
 	const link = job.tripGrantId && (end.state === 'sent' || end.state === 'unsure') ? await linkCame(ctx, job._id, end.tries ?? job.tries) : 'no';
-	if (job.tripGrantId) {
-		if (link === 'yes' && end.state === 'sent') await confirmTripLink(ctx, job.tripGrantId, now);
-		else if (link === 'no') await withdrawTripLink(ctx, job.tripGrantId);
-	}
+	if (job.tripGrantId && link === 'no') await withdrawTripLink(ctx, job.tripGrantId);
 	// On the list while it is of use, and for a day at least, so that someone sees it.
 	const listed = end.state === 'failed' || end.contactAt !== undefined ? Math.max(job.last ?? now + LISTED_MS, (end.contactAt ?? now) + DAY_MS) : now;
 	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, restarts: undefined, ...end, nextAt: listed, tripLink: undefined, ...(link === 'no' ? { tripGrantId: undefined } : {}) });
@@ -73,7 +70,7 @@ async function linkCame(ctx: QueryCtx, jobId: Job['_id'], tries: Tries): Promise
 	return came;
 }
 
-/** The email with an ended message's My trip link came back, and no other app gave it: nobody has it, so the one it replaced opens again. */
+/** The email with an ended message's My trip link came back, and no other app gave it: nobody has it, so it goes. */
 async function dropLostLink(ctx: MutationCtx, job: Job): Promise<Job> {
 	if (!job.tripGrantId || job.tripLink || await linkCame(ctx, job._id, job.tries) !== 'no') return job;
 	await withdrawTripLink(ctx, job.tripGrantId);
@@ -101,6 +98,8 @@ export async function stopJob(ctx: MutationCtx, job: Job, reason: string, now: n
 		return;
 	}
 	const came = outcome(job.tries, tells), untold = came === 'failed' && reason === 'stopped' && !job.tries.some((item) => counts(item) && item.state === 'failed');
+	// What it was to say of the guest's other stays never went: each of those gets its own after all.
+	if (came === 'failed' && reason !== 'stopped') await reopenStays(ctx, job, now);
 	if (untold && isEvent(job.message) && !await jobRefusal(ctx, job, now)) await emailStayEvent(ctx, (await jobStay(ctx, job))!._id, job.message);
 	// On the staff list already, and now it is known that it did not arrive: it stays there.
 	if (came === 'failed' && job.contactAt !== undefined && STILL_NEWS.has(reason)) return await endJob(ctx, job, { state: 'failed', tries: job.tries, contactAt: job.contactAt }, now);
@@ -143,7 +142,7 @@ async function contactTime(ctx: QueryCtx, job: Job, now: number): Promise<number
 const isEvent = (message: Job['message']): message is StayEvent => message === 'confirmed' || message === 'changed' || message === 'cancelled';
 
 /** The app and this person's address on it, or a code for why it can't be used. */
-async function openApp(ctx: QueryCtx, app: App, job: Job, person: Person) {
+export async function openApp(ctx: QueryCtx, app: App, job: Job, person: Person) {
 	const adapter = ADAPTERS[app];
 	// A WhatsApp yes is a guest's: staff have none.
 	if (!adapter || (job.audience === 'staff' && app === 'whatsapp')) return { code: 'not_set_up' };
@@ -246,7 +245,7 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 		if (!content) {
 			link = await about.link(ctx, job, locale, now);
 			content = await about.content(ctx, gathered, { locale, link: link.tripLink ?? null, config, settings: site, now });
-			await about.sending(ctx, job, now);
+			await about.sending(ctx, gathered, now);
 		}
 		tries.push({ app: move.app, at: now, state: 'sending' });
 		const unable = await adapter.start(ctx, { ...gathered, ...link, locale, tries: [...tries] }, to, content);
@@ -283,6 +282,7 @@ export async function rewriteEmail(ctx: MutationCtx, jobId: Id<'notificationJobs
 	const content = await about.content(ctx, job, { locale, link: link.tripLink ?? null, config, settings: await getEffectiveSettings(ctx), now });
 	const envelope = await writeEmail(ctx, recipient, content);
 	if (!envelope) return null;
+	await about.sending(ctx, job, now);
 	if (job.subjectType === 'appointment') await noteTold(ctx, jobId, job.covers ?? [], now, { by: tryIndex });
 	// The first copy may well have arrived: its link is theirs, whatever becomes of this one.
 	await ctx.db.patch(jobId, {

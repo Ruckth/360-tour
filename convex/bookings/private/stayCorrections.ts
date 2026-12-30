@@ -97,7 +97,7 @@ export const THAI_QR_STRIPE_REFUND = 'Thai QR refunds are made in Stripe and are
  * refunded total. A cancelled stay refunded in full becomes `refunded`. The caller has checked the
  * revision and replay.
  */
-export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input: RefundInput, actor: string) {
+export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input: RefundInput, actor: string, tell?: boolean) {
 	const key = attemptKey(input.idempotencyKey);
 	const requestFingerprint = refundFingerprint(booking._id, input, actor);
 	if (input.method === 'stripe' && await ctx.db.query('stripeRefundCharges').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).first()) {
@@ -180,7 +180,7 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	}, {
 		actor, kind: 'refund_recorded', reason, effectiveAt,
 		details: { refundId, amount: input.amount, method: input.method, context: money.refundContext, ...(paymentId ? { paymentId } : {}), ...(orderId ? { orderId } : {}) }
-	});
+	}, { tell });
 	// A refund of stay money taken on a receipt comes off that receipt's payer (writeBooking queued the guest).
 	if (orderId) await markOrderValueStale(ctx, await ctx.db.get(orderId));
 	await keepStayRefund(ctx, refundId);
@@ -191,10 +191,10 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 export const MAX_REFUND_ROWS = 10;
 
 /** One refund for each payment that goes back, all or none. */
-export async function recordStayRefunds(ctx: MutationCtx, booking: Booking, refunds: readonly RefundInput[], actor: string) {
+export async function recordStayRefunds(ctx: MutationCtx, booking: Booking, refunds: readonly RefundInput[], actor: string, tell?: boolean) {
 	if (refunds.length > MAX_REFUND_ROWS) refuse('refused', `Give back at most ${MAX_REFUND_ROWS} payments at a time.`);
 	let updated = booking;
-	for (const refund of refunds) updated = (await recordStayRefund(ctx, updated, refund, actor)).booking;
+	for (const refund of refunds) updated = (await recordStayRefund(ctx, updated, refund, actor, tell)).booking;
 	return updated;
 }
 
@@ -238,7 +238,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify, ...(input.noShow ? { noShow: true } : {}) } });
 	if (notify) await queueCancellationEmail(ctx, booking);
 	await releaseBookingDates(ctx, booking);
-	return await recordStayRefunds(ctx, updated, input.refunds ?? [], input.actor);
+	return await recordStayRefunds(ctx, updated, input.refunds ?? [], input.actor, notify);
 }
 
 /** Why a recorded payment can't be cancelled as a mistake, or null. */

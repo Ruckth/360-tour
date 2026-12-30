@@ -3,15 +3,15 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HOUR } from '@convex-dev/rate-limiter';
 import { api, internal } from './_generated/api';
-import { asAdmin, createHarness, guestSession } from './testing/harness';
+import { asAdmin, guestSession, createHarness, createChatHarness } from './testing/harness';
 import { channelLimitConfig, consumeChatAdmission } from './messaging/chatAdmission';
 import { CHAT_REPLY_LIMIT_DEFAULTS } from './shared/siteSettings';
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T06:00:00Z')); });
+beforeEach(async () => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T06:00:00Z')); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('saves separate web and LINE allowances, enforcing them across chats without sharing with WhatsApp', async () => {
-  const t = createHarness(convexTest), admin = await asAdmin(t);
+  const t = await createChatHarness(convexTest), admin = await asAdmin(t);
   await admin.mutation(api.settings.settings.update, { chatReplyLimits: { web: 1, line: 2 }, expectedRevision: 0 });
   const web = await guestSession(t), otherWeb = await guestSession(t);
   const send = (guest: typeof web) => t.mutation(api.messaging.chat.sendMessage, { ...guest, clientMessageId: crypto.randomUUID(), content: 'Hello' });

@@ -306,7 +306,7 @@ const assertNotBegun = (status: string) => {
 /** Moves a coming appointment of this customer. */
 export const moveNext = customerMutation({
   permission: 'book',
-  args: { ...nextChange, start: v.number(), staffId: v.id('staff') },
+  args: { ...nextChange, start: v.number(), staffId: v.id('staff'), tellGuest: v.optional(v.boolean()) },
   returns: nextChanged,
   handler: async (ctx, args): Promise<Infer<typeof nextChanged>> => {
     const { actor, customerIds } = await requireCustomerSubject(ctx, 'book', args.customerId);
@@ -314,7 +314,7 @@ export const moveNext = customerMutation({
     if (appointment.start === args.start && appointment.staffId === args.staffId) return { appointmentRevision: appointment.revision ?? 0 };
     assertNotBegun(appointment.status);
     if (args.start <= Date.now()) refuse('refused', 'That time has already passed. Choose a later time.');
-    await moveAppointment(ctx, { appointmentId: appointment._id, expectedRevision: args.expectedAppointmentRevision, start: args.start, staffId: args.staffId }, actor.email);
+    await moveAppointment(ctx, { appointmentId: appointment._id, expectedRevision: args.expectedAppointmentRevision, start: args.start, staffId: args.staffId, tellGuest: args.tellGuest }, actor.email);
     return { appointmentRevision: (await ctx.db.get(appointment._id))!.revision ?? 0 };
   },
 });
@@ -322,7 +322,7 @@ export const moveNext = customerMutation({
 /** Cancels it, under the same checks. Money already paid stays for the Money tab. */
 export const cancelNext = customerMutation({
   permission: 'book',
-  args: { ...nextChange, reason: v.string() },
+  args: { ...nextChange, reason: v.string(), tellGuest: v.optional(v.boolean()) },
   returns: nextChanged,
   handler: async (ctx, args): Promise<Infer<typeof nextChanged>> => {
     const { actor, customerIds } = await requireCustomerSubject(ctx, 'book', args.customerId);
@@ -330,7 +330,7 @@ export const cancelNext = customerMutation({
     if (appointment.status === 'cancelled') return { appointmentRevision: appointment.revision ?? 0 };
     assertNotBegun(appointment.status);
     assertFresh(appointment, args.expectedAppointmentRevision);
-    await cancelAppointmentRecord(ctx, appointment, { actor: actor.email, reason: args.reason });
+    await cancelAppointmentRecord(ctx, appointment, { actor: actor.email, reason: args.reason, tellGuest: args.tellGuest });
     return { appointmentRevision: (await ctx.db.get(appointment._id))!.revision ?? 0 };
   },
 });

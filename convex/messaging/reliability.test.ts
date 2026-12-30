@@ -3,16 +3,16 @@ import { runTurnHandler } from '../concierge/runTurn';
 import { convexTest } from 'convex-test';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { createHarness, guestSession } from '../testing/harness';
+import { guestSession, createHarness, createChatHarness, aiAnswersChatApps } from '../testing/harness';
 import { LEASE_MS } from './pipeline';
 import { withDurableTool } from './model';
 import { line } from './channels/line';
 import { adapters } from './channels';
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T06:00:00Z')); });
+beforeEach(async () => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T06:00:00Z')); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 async function queued(channel: 'line' | 'facebook' | 'instagram' | 'whatsapp' = 'line') {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   await t.mutation(internal.messaging.ingress.accept, { channel, events: [{ eventKey: 'evt-one', recipient: 'guest', eventType: 'message', messageText: 'Which villa?', replyToken: 'reply-capability', eventTimestamp: Date.now() }] });
   const event = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
   return { t, event };
@@ -128,7 +128,7 @@ it('keeps uncertain or partially accepted WhatsApp sends for reconciliation', as
   expect(transport).toHaveBeenCalledTimes(2);
 });
 it('deduplicates web sends before charging admission and rejects altered replay content', async () => {
-  const t = createHarness(convexTest), guest = await guestSession(t);
+  const t = await createChatHarness(convexTest), guest = await guestSession(t);
   const args = { ...guest, clientMessageId: crypto.randomUUID(), content: 'Please help' };
   const first = await t.mutation(api.messaging.chat.sendMessage, args);
   expect(await t.mutation(api.messaging.chat.sendMessage, args)).toMatchObject({ ...first, duplicate: true });
@@ -140,6 +140,7 @@ it('recovers a real committed booking without replaying the model or booking mut
   vi.stubEnv('SITE_URL', 'https://resort.example');
   const t = createHarness(convexTest);
   await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  await aiAnswersChatApps(t);
   const property = (await t.run(ctx => ctx.db.query('properties').take(10))).find(row => row.status === 'active')!;
   await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: [{ eventKey: 'prepare', eventType: 'message', recipient: '66912345678', messageText: 'Book a villa', eventTimestamp: Date.now() }] });
   const prep = (await t.run(ctx => ctx.db.query('channelEvents').take(10)))[0];

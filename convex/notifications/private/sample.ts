@@ -44,7 +44,7 @@ export async function sampleEmail(ctx: QueryCtx, message: StayMessage | Appointm
 	if ((APPOINTMENT_MESSAGES as readonly string[]).includes(message)) {
 		const sample = await sampleAppointment(ctx, locale, now);
 		if (!sample) return null;
-		content = await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now });
+		content = await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now, link: null });
 	} else {
 		const subject = await sampleStay(ctx, locale, now);
 		if (!subject) return null;
@@ -61,7 +61,7 @@ export async function previewContent(ctx: QueryCtx, message: StayMessage | Appoi
 		content = subject && await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
 	} else {
 		const sample = await sampleAppointment(ctx, locale, now);
-		content = sample && await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now });
+		content = sample && await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now, link: null });
 	}
 	if (!content) return null;
 	const { subject, title, blocks } = content;

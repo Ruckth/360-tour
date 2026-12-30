@@ -312,7 +312,7 @@ export async function applyRecordRefund(ctx: MutationCtx, snapshot: RecordRefund
     providerRefundWaived: roundMoney((booking.providerRefundWaived ?? 0) + delta + linkedAmount),
     ...statusPatch
   }, { actor: 'system:stripe', kind: 'provider_refund', effectiveAt, details: { chargeId: args.chargeId, eventId: args.eventId, cumulativeMinor: args.amountRefunded, amount: delta, applied } },
-  { providerRefund: true });
+  { providerRefund: true, ...(payment?.rangeRefund?.quiet && payment.rangeRefund.status !== 'succeeded' ? { tell: false } : {}) });
   const state = { bookingId: booking._id, chargeId: args.chargeId, paymentIntentId: args.paymentIntentId, amount: args.amount, currency: args.currency.toLowerCase(), cumulative: args.amountRefunded, eventId: args.eventId };
   if (checkpoint) await ctx.db.patch(checkpoint._id, state);
   else await ctx.db.insert('stripeRefundCharges', state);

@@ -5,7 +5,7 @@ import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { ActionCtx } from '../_generated/server';
 import { runTurnHandler, type ConciergeReply } from '../concierge/model';
-import { createHarness } from '../testing/harness';
+import { createHarness, createChatHarness } from '../testing/harness';
 import type { InboundEvent } from './channels/adapter';
 import { consumeChatAdmission } from './chatAdmission';
 import { HOLDING_REPLY_DELAY_MS } from './worker';
@@ -23,7 +23,7 @@ let t: ReturnType<typeof createHarness>;
 let channel: Channel;
 let sends: Array<{ text?: string; typing: boolean; messageId?: string }>;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
   vi.stubEnv('QUIET_MS', String(QUIET));
@@ -40,7 +40,7 @@ beforeEach(() => {
       typing: body.sender_action === 'typing_on' || String(url).endsWith('/loading/start') || !!body.typing_indicator });
     return new Response(body.message ? JSON.stringify({ message_id: `mid.${sends.length}` }) : '{}');
   }));
-  t = createHarness(convexTest);
+  t = await createChatHarness(convexTest);
 });
 afterEach(() => {
   vi.clearAllTimers();
@@ -306,7 +306,7 @@ it('still hands a stuck social turn to staff once its retries end or five minute
   expect(await byKey('m1')).toMatchObject({ status: 'reconciliation', attempts: 4 });
   expect(await session('m1')).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'send_failed', aiPaused: true });
 
-  t = createHarness(convexTest);
+  t = await createChatHarness(convexTest);
   await say('s1', 'Hello?');
   const s1 = await byKey('s1');
   vi.setSystemTime(s1.nextAttemptAt!);
