@@ -15,6 +15,7 @@ import { budgetPage } from '../lib/readBudget';
 import { reorderAlert } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
 import { catalogueFields, recordCatalogueEdit, SKU_REPAIR_ACTOR } from './private/adjustments';
+import { checkProductRows, createProductDrafts } from './private/productDrafts';
 import { clearDuplicateSku } from './private/skuRepair';
 import {
   canReadStockCost, listBranchStockGrants, purchasingPolicyPatch, readPolicyForSave, readStockAccess, requireStockAccess, sellModeOf, writeStockPolicy,
@@ -27,6 +28,7 @@ import { activeStockVariants, byCodeOrder, findStockSku, getProductCategory, nor
 import { lowStockMarked } from './private/stockToday';
 import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { writeReorderPoint } from './private/reorderPoint';
+import { readItemUse } from './private/stockUse';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
 import { stockOperationInputKind, stockOperationLine, stockReportedStatus } from './stockValidators';
 import { PURCHASING_MAX_QUANTITY } from './purchasingTables';
@@ -127,15 +129,16 @@ export const setReorderPoint = staffMutation({
 });
 
 async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant: Doc<'productVariants'>,
-  { balance: loaded, includeReorderPoint, reorderPoint: loadedPoint }: {
-    balance?: Doc<'stockLevels'>; includeReorderPoint?: boolean; reorderPoint?: Doc<'stockReorderPoints'>;
+  { balance: loaded, includeReorderPoint, includeUse, reorderPoint: loadedPoint }: {
+    balance?: Doc<'stockLevels'>; includeReorderPoint?: boolean; includeUse?: boolean; reorderPoint?: Doc<'stockReorderPoints'>;
   } = {},
 ) {
-  const [balance, onOrder, product, reorderPoint] = await Promise.all([
+  const [balance, onOrder, product, reorderPoint, use] = await Promise.all([
     loaded ?? readStockLevel(ctx, branchId, variant._id),
     readIncomingUnits(ctx, branchId, variant._id),
     variant.productName ? null : stockRead(ctx, () => ctx.db.get(variant.productId)),
     loadedPoint ?? (includeReorderPoint ? readReorderPoint(ctx, branchId, variant._id) : null),
+    includeUse ? readItemUse(ctx, branchId, variant._id, Date.now()) : null,
   ]);
   const productStatus = variant.productStatus ?? product?.status ?? 'archived';
   return {
@@ -147,6 +150,7 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
     ...(variant.stockUnit ? { stockUnit: variant.stockUnit } : {}),
     ...(variant.purchasePack ? { purchasePack: variant.purchasePack } : {}),
     lotTracked: variant.lotTracked === true,
+    ...(use ? { use } : {}),
     ...(reorderPoint ? {
       reorderPointRevision: reorderPoint.revision,
       ...(reorderPoint.quantity === undefined ? {} : { reorderPoint: reorderPoint.quantity }),
@@ -169,9 +173,11 @@ export const supplyItems = adminQuery({
 
 export const listBalances = staffQuery({
   capability: 'checkout', scope: selected,
-  args: { ...branchIdArg, ...paged, search: v.optional(v.string()), recountOnly: v.optional(v.boolean()), lowOnly: v.optional(v.boolean()), includeReorderPoint: v.optional(v.boolean()) },
-  handler: async (ctx, { branchId, search, recountOnly, lowOnly, includeReorderPoint, paginationOpts }) => {
-    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+  args: { ...branchIdArg, ...paged, search: v.optional(v.string()), recountOnly: v.optional(v.boolean()), lowOnly: v.optional(v.boolean()), includeReorderPoint: v.optional(v.boolean()),
+    /** Also what each item used lately, for whoever sets its reorder point (a stock lead). */
+    includeUse: v.optional(v.boolean()) },
+  handler: async (ctx, { branchId, search, recountOnly, lowOnly, includeReorderPoint, includeUse, paginationOpts }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, includeUse ? 'lead' : 'read');
     const options = stockPage(paginationOpts);
     const term = stockSearchTerm(search);
     if ((term && (recountOnly || lowOnly)) || (recountOnly && lowOnly)) {
@@ -205,8 +211,19 @@ export const listBalances = staffQuery({
       return { ...result, page: page.filter(row => row !== null) };
     }
     const result = await activeStockVariants(ctx, term, options);
-    const page = await Promise.all(result.page.map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint })));
+    const page = await Promise.all(result.page.map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint, includeUse })));
     return { ...result, page: page.filter(row => row.status === 'active') };
+  },
+});
+
+/** What the branch used of one item lately: the suggestion in its reorder point dialog. */
+export const itemUse = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...branchIdArg, variantId: v.id('productVariants') },
+  returns: v.object({ used: v.number(), days: v.number() }),
+  handler: async (ctx, { branchId, variantId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
+    return await readItemUse(ctx, branchId, variantId, Date.now());
   },
 });
 
@@ -979,14 +996,16 @@ async function changeProductStatus(
   ctx: MutationCtx, actor: StaffActor,
   { branchId, productId, expectedRevision }: { branchId: Id<'branches'>; productId: Id<'products'>; expectedRevision: number },
   status: 'active' | 'archived',
+  /** `draft`: putting pasted drafts on sale. A restore only brings back what was archived. */
+  from: 'archived' | 'draft' = 'archived',
 ): Promise<Id<'products'>> {
   await requireProductEditor(ctx, actor, branchId);
   const product = await stockRead(ctx, () => ctx.db.get(productId));
   if (!product) stockError('STOCK_PRODUCT_NOT_FOUND', 'This product no longer exists.');
   if (product.revision !== expectedRevision) stockError('STALE_STOCK_PRODUCT', 'This product changed. Reload before changing its status.');
   if (product.status === status) return productId;
-  if (status === 'active' && product.status !== 'archived') {
-    stockError('STOCK_PRODUCT_NOT_ARCHIVED', 'Only archived products can be restored.');
+  if (status === 'active' && product.status !== from) {
+    stockError('STOCK_PRODUCT_NOT_ARCHIVED', from === 'draft' ? 'Only drafts can be put on sale here.' : 'Only archived products can be restored.');
   }
   // A barcode another item took while this product was archived would be on two items once it is back.
   if (status === 'active') {
@@ -1034,6 +1053,79 @@ export const restoreProduct = staffMutation({
   capability: 'operations', scope: selected,
   args: { ...branchIdArg, productId: v.id('products'), expectedRevision: v.number() },
   handler: (ctx, args) => changeProductStatus(ctx, ctx.staff, args, 'active'),
+});
+
+/** Products one bulk change takes: each reads and rewrites its own items. The screen sends a longer selection in parts. */
+const BULK_PRODUCTS = 10;
+
+/**
+ * One change to several products: archive, bring back, put drafts on sale, or move to a category. All or none, so a
+ * product somebody changed meanwhile refuses the lot rather than half of it.
+ */
+export const updateProducts = staffMutation({
+  capability: 'operations', scope: selected,
+  args: {
+    ...branchIdArg, products: v.array(v.object({ productId: v.id('products'), expectedRevision: v.number() })),
+    change: v.union(
+      v.object({ kind: v.union(v.literal('archive'), v.literal('restore'), v.literal('sell')) }),
+      v.object({ kind: v.literal('category'), categoryId: v.id('productCategories') }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { branchId, products, change }) => {
+    await requireProductEditor(ctx, ctx.staff, branchId);
+    if (products.length < 1 || products.length > BULK_PRODUCTS || new Set(products.map(row => row.productId)).size !== products.length) {
+      stockError('INVALID_STOCK_LINES', `Choose 1–${BULK_PRODUCTS} different products.`);
+    }
+    if (change.kind === 'category') await getProductCategory(ctx, change.categoryId);
+    for (const row of products) {
+      if (change.kind !== 'category') {
+        await changeProductStatus(ctx, ctx.staff, { branchId, ...row }, change.kind === 'archive' ? 'archived' : 'active', change.kind === 'sell' ? 'draft' : 'archived');
+        continue;
+      }
+      const product = await stockRead(ctx, () => ctx.db.get(row.productId));
+      if (!product) stockError('STOCK_PRODUCT_NOT_FOUND', 'This product no longer exists.');
+      if (product.revision !== row.expectedRevision) stockError('STALE_STOCK_PRODUCT', `“${product.name}” changed. Choose the products again.`);
+      if (product.status === 'archived') stockError('STOCK_PRODUCT_ARCHIVED', 'An archived product cannot be edited.');
+      if (product.categoryId === change.categoryId) continue;
+      const fields = { categoryId: change.categoryId };
+      await recordCatalogueEdit(ctx, ctx.staff.email, { targetType: 'product', targetId: product._id }, product.revision, {
+        ...await catalogueFields(product, fields),
+        apply: async ({ revisionAfter }) => {
+          await ctx.db.patch(product._id, { ...fields, revision: revisionAfter });
+          return [];
+        },
+      });
+    }
+    return null;
+  },
+});
+
+const pastedRow = { name: v.string(), barcode: v.optional(v.string()) };
+
+/** Which rows of a pasted list can't be added as they are: the name or the barcode is already in use. */
+export const pastedProducts = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...branchIdArg, rows: v.array(v.object(pastedRow)) },
+  handler: async (ctx, { branchId, rows }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
+    return await checkProductRows(ctx, rows);
+  },
+});
+
+/** Adds a pasted list as drafts. A resend of the same list after a lost answer adds nothing twice. */
+export const addProductDrafts = staffMutation({
+  capability: 'operations', scope: selected,
+  args: { ...branchIdArg, ...requestKey, rows: v.array(v.object({ ...pastedRow, price: v.number(), category: v.optional(v.string()) })) },
+  returns: v.null(),
+  handler: async (ctx, { operationKey, ...input }) => {
+    await requireProductEditor(ctx, ctx.staff, input.branchId);
+    const key = await stockOperationKey(ctx, ctx.staff, input.branchId, 'productDrafts', operationKey, input);
+    if (key.previous) return null;
+    const [first] = await createProductDrafts(ctx, ctx.staff, input.rows);
+    await key.save('products', first);
+    return null;
+  },
 });
 
 export const clearConflictingSku = internalMutation({

@@ -1207,7 +1207,9 @@
           "none": "Nessun lotto di questa sede inizia con «{code}». Controlla le maiuscole.",
           "more": "Ci sono altri lotti corrispondenti. Scrivi più caratteri del codice.",
           "tooMany": "Troppi lotti condividono «{code}» per cercarli tutti. Scrivi più caratteri del codice o scegli l’articolo qui sotto."
-        }
+        },
+        "free": "{count, plural, one {# libero, la spunta lo scarica} other {# liberi, la spunta li scarica}}",
+        "moveBins": "Sposta"
       },
       "mode": {
         "off": "Disattivato",
@@ -1968,7 +1970,8 @@
           "filterLabel": "Filtra per costo",
           "filters": {
             "all": "Tutti gli articoli",
-            "belowZero": "Sotto zero"
+            "belowZero": "Sotto zero",
+            "idle": "Non usato da 90 giorni"
           },
           "loading": "Caricamento degli articoli valorizzati",
           "clear": "Cancella i filtri",
@@ -1984,7 +1987,10 @@
             "unitCost": "Costo unitario",
             "value": "Valore",
             "flags": "Segnalazioni"
-          }
+          },
+          "heading": "{count, plural, one {# articolo in stock} other {# articoli in stock}}",
+          "lastUsed": "Ultimo uso {date}",
+          "neverUsed": "Nessun uso trovato"
         },
         "needsCost": {
           "intro": "Inserisci quanto sono costate queste unità. Le unità vendute mantengono il vecchio costo.",
@@ -2083,6 +2089,15 @@
           "total": "Valore totale",
           "notFinal": "Non definitivo",
           "note": "Nota"
+        },
+        "picture": {
+          "own": "Esempio con gli ultimi due prezzi di {item}",
+          "sample": "Esempio",
+          "first": "Consegna precedente",
+          "second": "Consegna più recente",
+          "each": "{count} a {price}",
+          "sell": "Vendi {count}: costo usato",
+          "left": "{count} rimasti: valore dello stock"
         }
       },
       "costQuality": {
@@ -2479,7 +2494,10 @@
           "stale": "Qualcuno ha cambiato il punto di riordino",
           "staleNone": "Ora è vuoto.",
           "staleNow": "Ora è {quantity}.",
-          "review": "Usa quello nuovo"
+          "review": "Usa quello nuovo",
+          "used": "{used, number} usati in {days, plural, one {# giorno} other {# giorni}}.",
+          "notUsed": "Nessun uso in {days, plural, one {# giorno} other {# giorni}}.",
+          "useSuggested": "Suggerito {quantity}, impostalo"
         },
         "count": {
           "title": "Conta stock · {branch}",

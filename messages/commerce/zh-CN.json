@@ -1207,7 +1207,9 @@
           "none": "本门店没有以“{code}”开头的批次。请检查大小写。",
           "more": "还有更多匹配的批次。请输入更完整的批号。",
           "tooMany": "以“{code}”开头的批次过多，无法全部查找。请输入更完整的批号，或在下方选择商品。"
-        }
+        },
+        "free": "可用 {count}，勾选后报损",
+        "moveBins": "移动"
       },
       "mode": {
         "off": "关闭",
@@ -1968,7 +1970,8 @@
           "filterLabel": "按成本筛选",
           "filters": {
             "all": "全部商品",
-            "belowZero": "库存为负"
+            "belowZero": "库存为负",
+            "idle": "90 天未使用"
           },
           "loading": "正在加载已计价商品",
           "clear": "清除筛选",
@@ -1984,7 +1987,10 @@
             "unitCost": "单位成本",
             "value": "价值",
             "flags": "标记"
-          }
+          },
+          "heading": "有库存的商品 {count, number} 种",
+          "lastUsed": "上次使用 {date}",
+          "neverUsed": "未找到使用记录"
         },
         "needsCost": {
           "intro": "录入这些库存单位的成本。已售出的保留原成本。",
@@ -2083,6 +2089,15 @@
           "total": "总价值",
           "notFinal": "未确定",
           "note": "备注"
+        },
+        "picture": {
+          "own": "以 {item} 最近两次价格为例",
+          "sample": "示例",
+          "first": "较早到货",
+          "second": "较新到货",
+          "each": "{count} 件，每件 {price}",
+          "sell": "售出 {count} 件：所用成本",
+          "left": "剩余 {count} 件：库存价值"
         }
       },
       "costQuality": {
@@ -2479,7 +2494,10 @@
           "stale": "有人更改了再订货点",
           "staleNone": "现在为空。",
           "staleNow": "现在是 {quantity}。",
-          "review": "使用新值"
+          "review": "使用新值",
+          "used": "{days} 天内用了 {used, number}。",
+          "notUsed": "{days} 天内未使用。",
+          "useSuggested": "建议 {quantity}，设为此值"
         },
         "count": {
           "title": "盘点库存 · {branch}",

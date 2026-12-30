@@ -43,7 +43,9 @@ import type { StockLineDraft } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker";
 
-import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
+import { PHONE_LIST } from "./phone-list";
+import { SplitBar } from "./SplitBar";
+import { ageLabel, deliveryWords, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { useMayReadStock } from "./use-may-read-stock";
 import { ItemFilterPicker, nearby, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet } from "./lazy-sheets";
 
@@ -813,7 +815,7 @@ export function StockPurchasingHubView() {
               )}
             </div>
           )}
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {receiptsLoading || (receiptAhead && !rawSupplier && !receiptExceptions && receiptRows.length === 0) ? (
               <SkeletonRows label="Loading posted receipts" rows={5} />
             ) : receiptRows.length === 0 ? (
@@ -821,34 +823,26 @@ export function StockPurchasingHubView() {
             ) : (
               <ul className="divide-y divide-border">
                 {receiptRows.map((receipt) => (
-                  <li key={receipt._id} className="flex flex-wrap items-start justify-between gap-2 p-4">
-                    <div className="grid gap-1">
-                      <Link className="inline-flex w-fit items-center font-mono font-semibold underline-offset-4 hover:underline pointer-coarse:min-h-11" href={detailHref(`receipts/${receipt._id}`)}>
-                        {receipt.reference}
-                      </Link>
-                      <span className="text-sm">
-                        {receipt.supplier?.name ?? "No supplier"}{receipt.deliveryReference ? ` · ${receipt.deliveryReference}` : ""}
-                      </span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        <span title="Accepted">A {receipt.acceptedUnits}</span>
-                        {" · "}
-                        <span title="Rejected" className={receipt.rejectedUnits > 0 ? "text-destructive" : undefined}>R {receipt.rejectedUnits}</span>
-                        {" · "}
-                        <span title="Held" className={receipt.heldUnits > 0 ? "text-amber-700 dark:text-amber-400" : undefined}>H {receipt.heldUnits}</span>
-                        {receipt.orderId ? (
-                          <>
-                            {" · "}
-                            <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center" href={detailHref(`orders/${receipt.orderId}`)}>
-                              {receipt.orderReference ?? "Order"}
-                            </Link>
-                          </>
-                        ) : null}
-                      </span>
-                    </div>
-                    <div className="grid gap-1 text-xs text-muted-foreground">
-                      <StatusBadge {...RECEIPT_KIND_META[receipt.kind]} />
-                      <span>{staffDateTime(receipt.createdAt)}</span>
-                    </div>
+                  <li key={receipt._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-sm">
+                    <Link className="inline-flex w-fit items-center font-mono font-semibold underline-offset-4 hover:underline pointer-coarse:min-h-11" href={detailHref(`receipts/${receipt._id}`)}>
+                      {receipt.reference}
+                    </Link>
+                    <span className="text-xs text-muted-foreground">{staffDateTime(receipt.createdAt)}</span>
+                    <span className="col-span-2 wrap-anywhere">
+                      {receipt.supplier?.name ?? "No supplier"}{receipt.deliveryReference ? ` · ${receipt.deliveryReference}` : ""}
+                      {receipt.kind !== "direct" ? null : <span className="text-muted-foreground"> · {RECEIPT_KIND_META[receipt.kind].label}</span>}
+                    </span>
+                    <span className="col-span-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      {receipt.rejectedUnits > 0 || receipt.heldUnits > 0 ? (
+                        <SplitBar className="w-20" parts={[{ units: receipt.acceptedUnits, tone: "done" }, { units: receipt.heldUnits, tone: "held" }, { units: receipt.rejectedUnits, tone: "bad" }]} />
+                      ) : null}
+                      <span>{deliveryWords(receipt)}</span>
+                      {receipt.orderId ? (
+                        <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center" href={detailHref(`orders/${receipt.orderId}`)}>
+                          {receipt.orderReference ?? "Order"}
+                        </Link>
+                      ) : null}
+                    </span>
                   </li>
                 ))}
               </ul>

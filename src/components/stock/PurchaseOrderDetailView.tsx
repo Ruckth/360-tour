@@ -30,7 +30,7 @@ import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
-import { latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
+import { deliveryWords, latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { PurchaseOrderPrintDialog, type PrintableOrderRevision } from "./PurchaseOrderPrintView";
 import { awaitsDelivery } from "./PurchasingRowActions";
 import { formatMoney } from "@/shared/format";
@@ -45,6 +45,7 @@ import {
   stockDetailHref,
   stockReturnLabel,
 } from "./stock-format";
+import { SplitBar } from "./SplitBar";
 import { sanitizeStockReturnTo } from "./stock-return";
 import { formatPackQuantity, formatUnitCost, formatUnits, packDraft } from "./purchase-pack";
 import { AmendOrderSheet, CloseRemainderSheet, nearby, OrderEditorSheet, ReasonSheet, ReceiveDeliverySheet, whenOpened } from "./lazy-sheets";
@@ -52,6 +53,28 @@ import { AmendOrderSheet, CloseRemainderSheet, nearby, OrderEditorSheet, ReasonS
 
 type OrderDetailResult = FunctionReturnType<typeof api.commerce.purchasing.order>;
 type OrderRow = OrderDetailResult["order"];
+
+/** One line of the order as a bar: how much of what was ordered is in, and what is still due. Zeros are left out. */
+function LineDelivery({ line }: { line: OrderDetailResult["lines"][number] }) {
+  const ordered = line.ordered - line.cancelled;
+  const rejected = line.rejected ?? 0;
+  const notes = [
+    line.cancelled > 0 ? `${formatUnits(line.cancelled, line)} cancelled` : "",
+    line.corrected > 0 ? `${formatUnits(line.corrected, line)} corrected` : "",
+    line.returned > 0 ? `${formatUnits(line.returned, line)} returned` : "",
+  ].filter(Boolean);
+  return (
+    <div className="grid gap-1">
+      <SplitBar parts={[{ units: Math.max(0, ordered - Math.max(0, line.due)), tone: "done" }, { units: Math.max(0, line.due), tone: "rest" }]} />
+      <span className="flex flex-wrap justify-between gap-x-3 text-sm tabular-nums">
+        <span>{formatUnits(line.accepted, line)} of {formatPackQuantity(ordered, line)}</span>
+        {line.due > 0 ? <span className="font-semibold">{formatPackQuantity(line.due, line)} still due</span> : null}
+      </span>
+      {rejected > 0 ? <span className="text-xs text-destructive">{formatPackQuantity(rejected, line)} rejected on delivery{line.due > 0 ? ", still due unless closed" : ""}</span> : null}
+      {notes.length ? <span className="text-xs text-muted-foreground">{notes.join(" · ")}</span> : null}
+    </div>
+  );
+}
 
 export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
@@ -464,10 +487,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
               <thead className={STOCK_TABLE.head}>
                 <tr>
                   <th scope="col" className={STOCK_TABLE.th}>Item</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Ordered</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Accepted</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Rejected on delivery</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Still due</th>
+                  <th scope="col" className={cn(STOCK_TABLE.th, "w-2/5")}>Received of ordered</th>
                   {permissions.seeCosts ? (
                     <>
                       <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Unit cost</th>
@@ -486,45 +506,21 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                         {line.item.sku ? ` · ${line.item.sku}` : ""}
                       </span>
                     </td>
-                    <td data-label="Ordered" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.ordered - line.cancelled, line)}
-                      {line.cancelled > 0 ? (
-                        <span className="block text-[11px] text-muted-foreground">
-                          ({formatUnits(line.cancelled, line)} cancelled)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td data-label="Accepted" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.accepted, line)}
-                      {line.corrected > 0 || line.returned > 0 ? (
-                        <span className="block text-[11px] text-muted-foreground">
-                          {line.corrected > 0 ? `${formatUnits(line.corrected, line)} corr` : ""}
-                          {line.corrected > 0 && line.returned > 0 ? " · " : ""}
-                          {line.returned > 0 ? `${formatUnits(line.returned, line)} ret` : ""}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td data-label="Rejected on delivery" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.rejected ?? 0, line)}
-                      {(line.rejected ?? 0) > 0 ? (
-                        <span className="block text-[11px] text-muted-foreground">Still due unless closed · see Receipts</span>
-                      ) : null}
-                    </td>
-                    <td data-label="Still due" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.due, line)}
-                    </td>
+                    <td className={STOCK_TABLE.cell}><LineDelivery line={line} /></td>
                     {permissions.seeCosts ? (
                       <>
                         <td data-label="Unit cost" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
                           {line.unitCost !== undefined ? formatUnitCost(line.unitCost, line) : line.priceTbc ? "TBC" : <span className="text-destructive">Price missing</span>}
                         </td>
                         <td data-label="Line value" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right")}>
-                          <span className="block">
-                            Received {line.acceptedValue !== undefined ? formatMoney(line.acceptedValue) : line.accepted > 0 ? "— (valuation pending)" : formatMoney(0)}
-                          </span>
-                          <span className="block text-muted-foreground">
-                            Outstanding {line.unitCost === undefined && line.due > 0 ? "unknown" : formatMoney(purchaseValue(Math.max(0, line.due), line).value)}
-                          </span>
+                          {line.accepted > 0 ? (
+                            <span className="block">Received {line.acceptedValue !== undefined ? formatMoney(line.acceptedValue) : "— (valuation pending)"}</span>
+                          ) : null}
+                          {line.due > 0 ? (
+                            <span className="block text-muted-foreground">
+                              Outstanding {line.unitCost === undefined ? "unknown" : formatMoney(purchaseValue(line.due, line).value)}
+                            </span>
+                          ) : null}
                         </td>
                       </>
                     ) : null}
@@ -585,9 +581,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        Accepted {rec.acceptedUnits}
-                        {rec.rejectedUnits > 0 ? ` · Rejected ${rec.rejectedUnits}` : ""}
-                        {rec.heldUnits > 0 ? ` · Held ${rec.heldUnits}` : ""}
+                        {deliveryWords(rec)}
                         {rec.deliveryReference ? ` · Ref ${rec.deliveryReference}` : ""}
                         {rec.invoiceTotal !== undefined ? ` · Invoice ${formatMoney(rec.invoiceTotal)}` : ""}
                         {" · "}

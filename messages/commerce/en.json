@@ -1207,7 +1207,9 @@
           "none": "No lot at this branch starts with “{code}”. Check the capital letters.",
           "more": "More lots match. Type more of the code.",
           "tooMany": "Too many lots share “{code}” to search them all. Type more of the code, or choose the item below."
-        }
+        },
+        "free": "{count, plural, one {# free, the tick writes it off} other {# free, the tick writes them off}}",
+        "moveBins": "Move"
       },
       "mode": {
         "off": "Off",
@@ -1968,7 +1970,8 @@
           "filterLabel": "Filter by cost",
           "filters": {
             "all": "All items",
-            "belowZero": "Below zero"
+            "belowZero": "Below zero",
+            "idle": "Not used for 90 days"
           },
           "loading": "Loading valued items",
           "clear": "Clear filters",
@@ -1984,7 +1987,10 @@
             "unitCost": "Unit cost",
             "value": "Value",
             "flags": "Flags"
-          }
+          },
+          "heading": "{count, plural, one {# item in stock} other {# items in stock}}",
+          "lastUsed": "Last used {date}",
+          "neverUsed": "No use found"
         },
         "needsCost": {
           "intro": "Enter what these units cost. Sold units keep their old cost.",
@@ -2083,6 +2089,15 @@
           "total": "Total value",
           "notFinal": "Not final",
           "note": "Note"
+        },
+        "picture": {
+          "own": "Example with the last two prices of {item}",
+          "sample": "Example",
+          "first": "Older delivery",
+          "second": "Newer delivery",
+          "each": "{count} at {price}",
+          "sell": "Sell {count}: cost used",
+          "left": "{count} left: stock value"
         }
       },
       "costQuality": {
@@ -2479,7 +2494,10 @@
           "stale": "Someone changed the reorder point",
           "staleNone": "It is now empty.",
           "staleNow": "It is now {quantity}.",
-          "review": "Use the new one"
+          "review": "Use the new one",
+          "used": "Used {used, number} in {days, plural, one {# day} other {# days}}.",
+          "notUsed": "Not used in {days, plural, one {# day} other {# days}}.",
+          "useSuggested": "Suggest {quantity}, set it"
         },
         "count": {
           "title": "Count stock · {branch}",

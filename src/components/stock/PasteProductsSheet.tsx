@@ -1,0 +1,98 @@
+import { useMutation, useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useDebounced } from "@/components/admin/admin-bulk";
+import { EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { Label } from "@/components/ui/label";
+import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
+import { formatMoney } from "@/shared/format";
+import { readPastedProducts } from "./product-paste";
+import { barcodeHolder, createOperationKey, parseStockError, STOCK_MAX_LINES } from "./stock-format";
+import { useStockDirtyGuard } from "./StockFormGuard";
+
+const EXAMPLE = "Lemongrass balm\t290\tSpa\t8850123456789\nBeach towel\t450\tLinen";
+
+/**
+ * Products › Paste list: rows copied from a spreadsheet become drafts, which stay off sale until somebody puts them
+ * on sale. A row that can't be added says why and is left out; it is fixed in the text above.
+ */
+export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdded }: { branchId: Id<"branches">; onClose: () => void; onCloseAutoFocus: (event: Event) => void; onAdded: (count: number) => void }) {
+  const add = useMutation(api.commerce.stock.addProductDrafts);
+  const categories = useQuery(api.commerce.stock.listCategories, { branchId });
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const settled = useDebounced(text, 250);
+  const rows = useMemo(() => readPastedProducts(settled), [settled]);
+  const readable = rows.filter((row) => !row.problem);
+  const taken = readable.slice(0, STOCK_MAX_LINES);
+  const known = useQuery(api.commerce.stock.pastedProducts, taken.length
+    ? { branchId, rows: taken.map(({ name, barcode }) => ({ name, ...(barcode ? { barcode } : {}) })) } : "skip");
+  const checked = rows.map((row) => {
+    const place = taken.indexOf(row);
+    const answer = place < 0 ? undefined : known?.[place];
+    const problem = row.problem ?? (place < 0 ? `Over ${STOCK_MAX_LINES}: paste it in the next list`
+      : answer?.nameTaken ? "Already in Products" : answer?.barcodeOn ? `Barcode is on ${answer.barcodeOn}` : undefined);
+    return { ...row, problem };
+  });
+  const ready = checked.filter((row) => !row.problem);
+  const leftOut = checked.length - ready.length;
+  const checking = settled !== text || (taken.length > 0 && known === undefined) || categories === undefined;
+  const isNew = (category: string) => category !== "" && categories !== undefined && !categories.some((row) => row.name.trim().toLowerCase() === category.toLowerCase());
+  const { requestClose } = useStockDirtyGuard(text.trim() !== "", onClose, saving);
+  // The same list sent again after a lost answer adds nothing twice.
+  const sent = useRef({ list: "", key: "" });
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (saving || checking || !ready.length) return;
+    const list = ready.map(({ name, price, category, barcode }) => ({ name, price, ...(category ? { category } : {}), ...(barcode ? { barcode } : {}) }));
+    const fingerprint = JSON.stringify(list);
+    if (sent.current.list !== fingerprint) sent.current = { list: fingerprint, key: createOperationKey("product-drafts") };
+    setSaving(true);
+    setError("");
+    try {
+      await add({ branchId, operationKey: sent.current.key, rows: list });
+      onAdded(list.length);
+    } catch (cause) {
+      const holder = barcodeHolder(cause);
+      setError(holder ? `A barcode in this list is now on ${holder}.` : parseStockError(cause, "Could not add these products. Try again: nothing is added twice.").message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <EditorSheet open wide onClose={requestClose} onCloseAutoFocus={onCloseAutoFocus} header={<>
+      <SheetTitle>Paste a product list</SheetTitle>
+      <SheetDescription>Copy the rows in your spreadsheet: name, price, category, barcode.</SheetDescription>
+    </>}>
+      <SheetForm onSubmit={submit} onCancel={requestClose} saving={saving} error={error} submitDisabled={checking || !ready.length}
+        submitLabel={ready.length ? `Add ${ready.length} ${ready.length === 1 ? "draft" : "drafts"}` : "Add drafts"}
+        footerSummary={leftOut ? <span role="status" className="text-sm">{leftOut} left out</span> : undefined}>
+        <div className="grid gap-1.5">
+          <Label htmlFor="paste-products">Product list</Label>
+          <Textarea id="paste-products" value={text} onChange={(event) => { setText(event.target.value); setError(""); }} rows={rows.length ? 4 : 8}
+            placeholder={EXAMPLE} spellCheck={false} className="font-mono text-base sm:text-sm" />
+        </div>
+        {checked.length ? (
+          <ul aria-label="Products in this list" className="divide-y divide-border border-y border-border text-sm">
+            {checked.map((row) => (
+              <li key={row.line} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2">
+                <span className={row.problem ? "text-muted-foreground wrap-anywhere" : "font-medium wrap-anywhere"}>{row.name || `Line ${row.line}`}</span>
+                <span className="text-right tabular-nums">{Number.isFinite(row.price) ? formatMoney(row.price) : "—"}</span>
+                {row.problem ? <span className="col-span-2 text-xs font-medium text-destructive">{row.problem}</span> : (
+                  <span className="col-span-2 text-xs text-muted-foreground wrap-anywhere">
+                    {[row.category || "General", isNew(row.category) ? "new category" : "", row.barcode].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {ready.length ? <p className="text-xs text-muted-foreground">Drafts are not on sale yet. Check them under Draft, then put them on sale.</p> : null}
+      </SheetForm>
+    </EditorSheet>
+  );
+}

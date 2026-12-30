@@ -1,6 +1,7 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { suggestReorderPoint } from "convex/shared/commerce/reorderUse";
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
@@ -40,9 +41,11 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
   const unchanged = parsed.ok && next === reviewed.point;
   const live = liveItem ?? item;
   const stale = (live.reorderPointRevision ?? 0) !== reviewed.revision && !saving;
+  const use = useQuery(api.commerce.stock.itemUse, { branchId, variantId: item.variantId });
+  const suggested = use ? suggestReorderPoint(use) : null;
   const { requestClose } = useStockDirtyGuard(text.trim() !== (reviewed.point?.toString() ?? ""), onClose, saving);
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (saving || stale || unchanged) return;
     if (!parsed.ok) {
@@ -50,6 +53,10 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
       document.getElementById("reorder-point")?.focus();
       return;
     }
+    void write(next);
+  }
+
+  async function write(next: number | undefined) {
     setSaving(true);
     setError("");
     const scope = { branchId, variantId: item.variantId };
@@ -95,6 +102,15 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
             <p id="reorder-point-hint" className="text-xs text-muted-foreground">{t("hint")}</p>
             <FieldError id="reorder-point-error">{error || (parsed.ok ? "" : parsed.error)}</FieldError>
           </div>
+          {use && use.days > 0 ? (
+            <p className="flex flex-wrap items-center gap-x-2 text-sm">
+              <span className="tabular-nums">{t(use.used > 0 ? "used" : "notUsed", { used: use.used, days: use.days })}</span>
+              {suggested !== null && suggested !== reviewed.point ? (
+                <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11 pointer-coarse:min-h-11" disabled={saving || stale}
+                  onClick={() => { setText(String(suggested)); void write(suggested); }}>{t("useSuggested", { quantity: formatNumber(suggested) })}</Button>
+              ) : null}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={requestClose}>{t("cancel")}</Button>
             <Button type="submit" disabled={saving || stale || unchanged}>

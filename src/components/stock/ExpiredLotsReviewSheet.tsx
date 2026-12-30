@@ -12,7 +12,8 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDate } from "@/shared/format/dates";
 import { ExpiredLotCode, itemName, lotCodeText, LotsBoundary } from "./ExpiredLotsCard";
-import { createOperationKey, parseStockError } from "./stock-format";
+import { SplitBar, SplitKey } from "./SplitBar";
+import { createOperationKey, parseStockError, stockLotHref } from "./stock-format";
 import { FixExpirySheet } from "./StockLotCorrection";
 import { useOpeningGuard } from "./use-opening-guard";
 
@@ -261,7 +262,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy, onPosted }: {
     );
   } else {
     body = (
-      <ul className="grid gap-3">
+      <ul className="divide-y divide-border">
         {lots.map((lot) => (
           <ReviewLot key={lot.lotId} lot={lot} found={picks[lot.lotId]} onFixDate={lot.unidentified ? undefined : () => setFixing(lot)} onChange={(found) => {
             const next = { ...picks };
@@ -308,6 +309,38 @@ function KeptUnits({ held, inBins }: { held: number; inBins: number }) {
   return <>{[held ? `${t("held")} ${held}` : null, inBins ? `${t("inBins")} ${inBins}` : null].filter(Boolean).join(" · ")}</>;
 }
 
+/**
+ * Where a lot's units are, drawn to scale: free ones, which the tick writes off, and those that stay until something
+ * else is done, each with the way there. A lot that is all free needs no bar.
+ */
+function LotParts({ lot }: { lot: ExpiredLot }) {
+  const t = useTranslations("Commerce.stock.lots");
+  if (!lot.held && !lot.inBins) return <p className="text-sm tabular-nums">{t("onHand")} <strong className="font-semibold">{lot.onHand}</strong></p>;
+  const link = "ml-auto max-sm:min-h-11 pointer-coarse:min-h-11";
+  return (
+    <div className="grid gap-1 text-sm">
+      <SplitBar className="h-2.5" parts={[{ units: lot.writable, tone: "done" }, { units: lot.held, tone: "held" }, { units: lot.inBins, tone: "rest" }]} />
+      <ul className="grid">
+        <li className="flex min-h-8 items-center gap-2"><SplitKey tone="done" />{t("free", { count: lot.writable })}</li>
+        {lot.held ? (
+          <li className="flex flex-wrap items-center gap-x-2">
+            <SplitKey tone="held" /><span className="font-medium">{t("held")} {lot.held}</span>
+            {lot.heldOrderId ? <ButtonLink size="sm" variant="ghost" className={link} href={orderPath(lot.heldOrderId)}>{t("openOrder")}</ButtonLink> : null}
+            <span className="basis-full pl-4.5 text-xs text-muted-foreground">{t("heldNote", { count: lot.held })}</span>
+          </li>
+        ) : null}
+        {lot.inBins ? (
+          <li className="flex flex-wrap items-center gap-x-2">
+            <SplitKey tone="rest" /><span className="font-medium">{t("inBins")} {lot.inBins}</span>
+            <ButtonLink size="sm" variant="ghost" className={link} href={stockLotHref(lot.variantId, "/admin/stock/balances", lot.lotId)}>{t("moveBins")}</ButtonLink>
+            <span className="basis-full pl-4.5 text-xs text-muted-foreground">{t("binNote", { count: lot.inBins })}</span>
+          </li>
+        ) : null}
+      </ul>
+    </div>
+  );
+}
+
 function ReviewLot({ lot, found, onChange, onFixDate }: {
   lot: ExpiredLot;
   found: number | undefined;
@@ -322,7 +355,7 @@ function ReviewLot({ lot, found, onChange, onFixDate }: {
   const missing = lot.writable - shown;
   const days = lot.daysAfterArrival ?? 0;
   return (
-    <li className="grid gap-2 rounded-lg border border-border p-3">
+    <li className="grid gap-2 py-3 first:pt-0">
       <div className="flex items-start gap-3">
         {lot.writable > 0 ? (
           <SelectCheckbox checked={ticked} onChange={() => onChange(ticked ? undefined : lot.writable)}
@@ -342,28 +375,13 @@ function ReviewLot({ lot, found, onChange, onFixDate }: {
           {t("typedWrongHint", { date: staffDate(lot.receivedAt), days: Math.abs(days), direction: days < 0 ? "before" : "after" })}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-          <div><dt className="text-muted-foreground">{t("onHand")}</dt><dd className="font-mono tabular-nums">{lot.onHand}</dd></div>
-          {lot.unchecked ? null : <div><dt className="text-muted-foreground">{t("held")}</dt><dd className="font-mono tabular-nums">{lot.held}</dd></div>}
-          {lot.inBins ? <div><dt className="text-muted-foreground">{t("inBins")}</dt><dd className="font-mono tabular-nums">{lot.inBins}</dd></div> : null}
-        </dl>
-        {/* Fix date sits in the lot's number row: a second answer beside the write-off, one tap away. */}
-        {onFixDate ? (
-          <Button type="button" size="sm" variant="outline" className="ml-auto min-h-11 sm:min-h-9" aria-label={t("fixDateFor", { code })} onClick={onFixDate}>
-            {t("fixDate")}
-          </Button>
-        ) : null}
-      </div>
-      {lot.unchecked ? <Callout tone="warning">{t("unchecked")}</Callout> : null}
-      {lot.held ? (
-        <Callout tone="warning" action={lot.heldOrderId ? (
-          <ButtonLink size="sm" variant="outline" href={orderPath(lot.heldOrderId)}>{t("openOrder")}</ButtonLink>
-        ) : undefined}>
-          {t("heldNote", { count: lot.held })}
-        </Callout>
+      {lot.unchecked ? <Callout tone="warning">{t("unchecked")}</Callout> : <LotParts lot={lot} />}
+      {/* Fix date is a second answer beside the write-off, one tap away. */}
+      {onFixDate ? (
+        <Button type="button" size="sm" variant="ghost" className="-my-1 min-h-11 justify-self-end sm:min-h-9" aria-label={t("fixDateFor", { code })} onClick={onFixDate}>
+          {t("fixDate")}
+        </Button>
       ) : null}
-      {lot.inBins ? <Callout tone="warning">{t("binNote", { count: lot.inBins })}</Callout> : null}
       {ticked ? (
         <div className="grid gap-1">
           <div className="flex items-center gap-2">

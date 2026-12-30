@@ -13,13 +13,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { StatStrip } from "@/components/ui/stat";
+import { InfoTip } from "@/components/ui/info-tip";
 import { shiftMonth } from "convex/shared/calendar";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { formatNumber } from "@/shared/format";
-import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
+import { formatMonthSpan, staffDate, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { CostQualityFlag } from "./CostQualityFlag";
+import { PHONE_LIST } from "./phone-list";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useFullDate, useStockWords, type StockWords } from "./stock-words";
@@ -27,13 +28,13 @@ import { LOSS_MONTHS_SHOWN, StockLossesView } from "./StockLossesView";
 import { PERIODS, StockMarginsView, type Period } from "./StockMarginsView";
 import { ValuationFigures } from "./ValuationFigures";
 import { ValuationMonthEnd } from "./ValuationMonthEnd";
-import { useMonthEnd, useValuationTotals } from "./valuation-totals";
+import { useMonthEnd, useValuationTotals, type ValuationTotals } from "./valuation-totals";
 import { ValuationNeedsCost, type ValuationScope } from "./ValuationNeedsCost";
 import { ValuationNotStarted } from "./ValuationStart";
 
 type Overview = Extract<FunctionReturnType<typeof api.commerce.stockValuation.overview>, { canRead: true }>;
 type ItemRow = FunctionReturnType<typeof api.commerce.stockValuation.listItems>["page"][number];
-type Flag = "all" | "needsCost" | "belowZero";
+type Flag = "all" | "needsCost" | "belowZero" | "idle";
 type View = "items" | "needsCost";
 type Section = "value" | "margins" | "losses";
 
@@ -61,7 +62,7 @@ function useValuationPlace(): [Place, (next: Partial<Place>) => void] {
     period: PERIODS.find((value) => value === params.get("period")) ?? "thisMonth",
     month: month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month < thisMonth && month > shiftMonth(thisMonth, -LOSS_MONTHS_SHOWN) ? month : null,
     search: (params.get("q") ?? "").slice(0, SEARCH_MAX),
-    flag: flag === "needsCost" || flag === "belowZero" ? flag : "all",
+    flag: flag === "needsCost" || flag === "belowZero" || flag === "idle" ? flag : "all",
   };
   return [place, (next) => {
     const to = { ...place, ...next };
@@ -127,7 +128,7 @@ export function StockValuationView() {
       {overview.method ? (
         <StartedValuation overview={overview} branchId={branch.id} branchName={branch.name} notify={show} />
       ) : (
-        <ValuationNotStarted isOwner={overview.isOwner} settingsRevision={overview.settingsRevision} onStarted={(message) => show(message, "success")} />
+        <ValuationNotStarted branchId={branch.id} isOwner={overview.isOwner} settingsRevision={overview.settingsRevision} onStarted={(message) => show(message, "success")} />
       )}
     </div>
   );
@@ -211,39 +212,23 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
         {section === "losses" ? <StockLossesView scope={scope} month={month} onShowNeedsCost={showNeedsCost} /> : null}
         {section === "value" ? (
           <div {...tabPanelProps("valuation-section", "value")} className="grid gap-4">
-            {month ? null : (
-              <StatStrip
-                items={[
-                  // While existing stock is still being valued, what is counted so far; the figure above waits for the rest.
-                  ...(totals.done && !valued ? [{ label: t("stats.valueSoFar"), value: formatStockCost(totals.value) }] : []),
-                  { label: t("stats.items"), value: totals.done ? formatNumber(totals.items) : "…" },
-                  ...(everywhere ? [{ label: t("stats.inTransit"), value: totals.done ? formatStockCost(totals.inTransit) : "…" }] : []),
-                  {
-                    label: t("stats.needsCost"), value: <span className={cn(totals.done && totals.needsCost && "text-amber-700 dark:text-amber-300")}>{totals.done ? formatNumber(totals.needsCost) : "…"}</span>,
-                    info: t("stats.needsCostInfo"), infoLabel: t("stats.aboutNeedsCost"),
-                  },
-                  {
-                    label: t("stats.belowZero"), value: <span className={cn(totals.done && totals.belowZero && "text-red-700 dark:text-red-300")}>{totals.done ? formatNumber(totals.belowZero) : "…"}</span>,
-                    info: t("stats.belowZeroInfo"), infoLabel: t("stats.aboutBelowZero"),
-                  },
-                ]}
-              />
-            )}
-
             <SegmentedTabs
               id="valuation-view"
               label={t("views.label")}
               variant="pill"
               value={view}
               onValueChange={(value) => go({ view: value })}
-              tabs={[{ value: "items" as const, label: t("views.items") }, { value: "needsCost" as const, label: t("views.needsCost") }]}
+              tabs={[{ value: "items" as const, label: t("views.items") }, {
+                value: "needsCost" as const,
+                label: !month && totals.done && totals.needsCost ? <>{t("views.needsCost")} <span className="font-semibold text-amber-700 dark:text-amber-300">{formatNumber(totals.needsCost)}</span></> : t("views.needsCost"),
+              }]}
             />
             {view === "items"
               ? month
                 ? valued
                   ? <ValuationMonthEnd key={JSON.stringify([scope, month])} end={end} month={month} showBranch={everywhere} oversized={backfill?.oversized ?? 0} doneAt={backfill?.doneAt ?? null} />
                   : <Callout tone="info" title={t("backfill.title")}>{t("monthEnd.valuing")}</Callout>
-                : <ItemList key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} search={place.search} flag={place.flag} onFilter={go} />
+                : <ItemList key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} totals={totals} valued={valued} search={place.search} flag={place.flag} onFilter={go} />
               : <ValuationNeedsCost key={JSON.stringify(scope)} scope={scope} showBranch={everywhere} onSaved={(message) => notify(message, "success")} />}
           </div>
         ) : null}
@@ -286,8 +271,8 @@ function BackfillStopped({ variantsDone, isOwner, notify }: { variantsDone: numb
   );
 }
 
-function ItemList({ scope, showBranch, search: kept, flag, onFilter }: {
-  scope: ValuationScope; showBranch: boolean; search: string; flag: Flag; onFilter: (next: { search?: string; flag?: Flag }) => void;
+function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFilter }: {
+  scope: ValuationScope; showBranch: boolean; totals: ValuationTotals; valued: boolean; search: string; flag: Flag; onFilter: (next: { search?: string; flag?: Flag }) => void;
 }) {
   const t = useTranslations("Commerce.stock.valuation");
   const words = useStockWords();
@@ -310,8 +295,25 @@ function ItemList({ scope, showBranch, search: kept, flag, onFilter }: {
     onFilter({ search: "", flag: "all" });
   };
 
+  // The list runs from the highest value down, so the first row is the full bar; a search keeps its own order.
+  const top = Math.max(0, ...results.map((row) => row.value));
+
   return (
     <div {...tabPanelProps("valuation-view", "items")} className="grid gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground">
+        <span className="tabular-nums">{totals.done ? t("items.heading", { count: totals.items }) : t("figures.counting")}</span>
+        {/* While existing stock is still being valued, what is counted so far; the figure above waits for the rest. */}
+        {totals.done && !valued ? <span className="tabular-nums">{t("stats.valueSoFar")} {formatStockCost(totals.value)}</span> : null}
+        {showBranch && totals.done && totals.inTransit ? <span className="tabular-nums">{t("stats.inTransit")} {formatStockCost(totals.inTransit)}</span> : null}
+        {totals.done && totals.belowZero ? (
+          <span className="flex items-center gap-1">
+            <Button type="button" variant="ghost" size="sm" className="px-1 text-red-700 max-sm:min-h-11 pointer-coarse:min-h-11 dark:text-red-300" onClick={() => setFlag("belowZero")}>
+              {t("stats.belowZero")} {formatNumber(totals.belowZero)}
+            </Button>
+            <InfoTip label={t("stats.aboutBelowZero")}>{t("stats.belowZeroInfo")}</InfoTip>
+          </span>
+        ) : null}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox value={search} onChange={setSearch} label={t("items.search")} placeholder={t("items.searchPlaceholder")} maxLength={SEARCH_MAX} className="sm:max-w-72" />
         <Select value={flag} onValueChange={(value) => setFlag(value as Flag)}>
@@ -320,10 +322,11 @@ function ItemList({ scope, showBranch, search: kept, flag, onFilter }: {
             <SelectItem value="all">{t("items.filters.all")}</SelectItem>
             <SelectItem value="needsCost">{t("views.needsCost")}</SelectItem>
             <SelectItem value="belowZero">{t("items.filters.belowZero")}</SelectItem>
+            <SelectItem value="idle">{t("items.filters.idle")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label={t("items.loading")} rows={5} />
         ) : results.length === 0 ? (
@@ -334,14 +337,15 @@ function ItemList({ scope, showBranch, search: kept, flag, onFilter }: {
           <>
             <ul className="divide-y lg:hidden">
               {results.map((row) => (
-                <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-3 py-2">
+                <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-2">
                   <span className="text-sm font-medium wrap-anywhere">{row.itemLabel}</span>
                   <span className="text-right font-mono text-sm font-semibold tabular-nums">{formatStockCost(row.value)}</span>
-                  <span className="col-span-2 text-xs text-muted-foreground wrap-anywhere">
-                    {[showBranch ? row.branchName : null, formatPackQuantity(row.quantity, row, false, words)].filter(Boolean).join(" · ")}
+                  <ValueBar value={row.value} top={top} className="col-span-2" />
+                  <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground wrap-anywhere">
+                    {[showBranch ? row.branchName : null, formatPackQuantity(row.quantity, row, false, words), formatValuationUnitCost(row.value, row.quantity, row, words)].filter(Boolean).join(" · ")}
+                    <IdleNote row={row} />
+                    <CostFlags row={row} words={words} />
                   </span>
-                  <span className="col-span-2 text-xs text-muted-foreground wrap-anywhere">{formatValuationUnitCost(row.value, row.quantity, row, words)}</span>
-                  <span className="col-span-2"><CostFlags row={row} words={words} /></span>
                 </li>
               ))}
             </ul>
@@ -354,7 +358,7 @@ function ItemList({ scope, showBranch, search: kept, flag, onFilter }: {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {results.map((row) => <ItemTableRow key={row.id} row={row} showBranch={showBranch} words={words} />)}
+                {results.map((row) => <ItemTableRow key={row.id} top={top} row={row} showBranch={showBranch} words={words} />)}
               </tbody>
             </table>
           </>
@@ -362,14 +366,31 @@ function ItemList({ scope, showBranch, search: kept, flag, onFilter }: {
       </Card>
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("items.loadMore")}</Button>
+          <Button type="button" variant="ghost" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("items.loadMore")}</Button>
         </div>
       ) : null}
     </div>
   );
 }
 
-function ItemTableRow({ row, showBranch, words }: { row: ItemRow; showBranch: boolean; words: StockWords }) {
+/** An item's share of the biggest value on the list, so the few that hold the money stand out. The number says the same. */
+function ValueBar({ value, top, className }: { value: number; top: number; className?: string }) {
+  if (top <= 0) return null;
+  return (
+    <span aria-hidden data-slot="value-bar" className={cn("block h-1", className)}>
+      <span className="block h-full rounded-full bg-foreground/30" style={{ width: `${Math.max(0, Math.min(1, value / top)) * 100}%` }} />
+    </span>
+  );
+}
+
+/** On "Not used for 90 days": when the item was last used, as far back as is read. */
+function IdleNote({ row }: { row: ItemRow }) {
+  const t = useTranslations("Commerce.stock.valuation.items");
+  if (row.lastUsedAt === undefined) return null;
+  return <span className="font-medium text-foreground">{row.lastUsedAt === null ? t("neverUsed") : t("lastUsed", { date: staffDate(row.lastUsedAt) })}</span>;
+}
+
+function ItemTableRow({ row, top, showBranch, words }: { row: ItemRow; top: number; showBranch: boolean; words: StockWords }) {
   return (
     <tr>
       <td className="px-3 py-2">
@@ -379,8 +400,8 @@ function ItemTableRow({ row, showBranch, words }: { row: ItemRow; showBranch: bo
       {showBranch ? <td className="px-3 py-2 text-xs text-muted-foreground wrap-anywhere">{row.branchName}</td> : null}
       <td className="px-3 py-2 text-xs"><span className="line-clamp-2 wrap-anywhere">{formatPackQuantity(row.quantity, row, false, words)}</span></td>
       <td className="px-3 py-2 text-xs text-muted-foreground"><span className="line-clamp-2 wrap-anywhere">{formatValuationUnitCost(row.value, row.quantity, row, words)}</span></td>
-      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-semibold tabular-nums">{formatStockCost(row.value)}</td>
-      <td className="px-3 py-2"><CostFlags row={row} words={words} /></td>
+      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-semibold tabular-nums">{formatStockCost(row.value)}<ValueBar value={row.value} top={top} className="mt-1 flex justify-end" /></td>
+      <td className="px-3 py-2 text-xs"><IdleNote row={row} /><CostFlags row={row} words={words} /></td>
     </tr>
   );
 }

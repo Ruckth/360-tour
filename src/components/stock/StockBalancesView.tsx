@@ -57,7 +57,7 @@ import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
-import { BranchStockAccessSheet, ExpiredLotsReviewSheet, LowStockOrderSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, LowStockOrderSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockLevelsList, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -134,6 +134,8 @@ export function StockBalancesView() {
   const search = box.search;
 
   const debouncedSearch = useDebounced(search.trim(), 200);
+  /** Low stock › Set levels: a box beside every item, in place of the lists. */
+  const [settingLevels, setSettingLevels] = useState(false);
   const [mobileSelectMode, setMobileSelectMode] = useState(false);
   const returnParams = new URLSearchParams();
   if (view !== "catalog") returnParams.set("view", view);
@@ -488,6 +490,13 @@ export function StockBalancesView() {
     setNextBatchPrompt(createBatchSession(session.kind, rest, session.scopeLabel, session.batchNumber + 1));
   }
 
+  if (settingLevels && access.lead) {
+    return <StockLevelsList key={branch.id} branchId={branch.id} onClose={() => {
+      setSettingLevels(false);
+      requestAnimationFrame(() => document.getElementById("set-levels")?.focus());
+    }} />;
+  }
+
   return (
     <div className={cn("grid gap-3 sm:gap-4", selection.selectedKeys.length > 0 && "max-lg:pb-32")}>
       {scan.marker}
@@ -653,6 +662,11 @@ export function StockBalancesView() {
               <Button type="button" size="sm" variant={access.directOrder ? "ghost" : "default"} className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
                 <ShoppingCart aria-hidden className="size-4" />
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
+              </Button>
+            ) : null}
+            {access.lead && view === LOW_STOCK_VIEW ? (
+              <Button id="set-levels" type="button" size="sm" variant="ghost" className="min-h-11 lg:min-h-9" {...nearby(StockLevelsList)} onClick={() => { selection.clear(); setMobileSelectMode(false); setSettingLevels(true); }}>
+                Set levels
               </Button>
             ) : null}
             <div className={cn("flex flex-wrap items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>

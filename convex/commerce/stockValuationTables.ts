@@ -129,7 +129,10 @@ export const stockValuationTables = {
     revision: v.number(),
   })
     .index('by_branchId_and_variantId', ['branchId', 'variantId'])
-    .index('by_branchId_and_needsCost', ['branchId', 'needsCost']),
+    // The item list, most value first: a branch's, those needing a cost, or every branch's.
+    .index('by_branchId_and_value', ['branchId', 'value'])
+    .index('by_branchId_and_needsCost_and_value', ['branchId', 'needsCost', 'value'])
+    .index('by_value', ['value']),
 
   /** The one-time backfill: items up to `throughCreationTime` (productVariants creation order) are valued. */
   stockValuationBackfill: defineTable({

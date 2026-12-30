@@ -1,7 +1,8 @@
 import { api } from "convex/_generated/api";
 import { useLocale, useTranslations } from "use-intl";
 import type { ReactNode } from "react";
-import { StatStrip } from "@/components/ui/stat";
+import { InfoTip } from "@/components/ui/info-tip";
+import type { StatStripItem } from "@/components/ui/stat";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -59,7 +60,8 @@ export function ValuationFigures({ scope, valued, stopped, month: past, totals, 
   const red = "text-red-700 dark:text-red-300";
 
   return (
-    <StatStrip
+    <FigureRow
+      soft={t("figures.notFinal")} short={t("monthEnd.notFinal")}
       items={[
         { ...valueFigure(), info: t("stats.valueInfo"), infoLabel: t("stats.aboutValue") },
         figure(margins("margin"), margin, Boolean(margin?.started && !margin.valuing && !margin.filling && !margin.stalled && !margin.partial),
@@ -70,5 +72,28 @@ export function ValuationFigures({ scope, valued, stopped, month: past, totals, 
           () => money(Math.abs(net), net > 0 ? red : net < 0 ? "text-emerald-700 dark:text-emerald-300" : undefined), monthName, lossError),
       ]}
     />
+  );
+}
+
+/** The figures side by side with no box round them; one that no longer fits goes to the next line. */
+function FigureRow({ items, soft, short }: { items: readonly StatStripItem[]; soft: string; short: string }) {
+  return (
+    <dl data-slot="valuation-figures" className="flex flex-wrap gap-x-4 gap-y-3">
+      {items.map((item) => (
+        <div key={item.label} className="min-w-fit flex-1 basis-24">
+          <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+            {item.label}
+            {item.info ? <InfoTip label={item.infoLabel}>{item.info}</InfoTip> : null}
+          </dt>
+          <dd className="text-lg font-semibold leading-tight tabular-nums">{item.value}</dd>
+          {item.hint ? (
+            <dd className="w-0 min-w-full text-[11px] text-muted-foreground" title={item.hint}>
+              {/* The full reason is read out and shown on hover; the line itself stays short. */}
+              {item.hint.includes(soft) ? <><span aria-hidden>{item.hint.replace(soft, short)}</span><span className="sr-only">{item.hint}</span></> : item.hint}
+            </dd>
+          ) : null}
+        </div>
+      ))}
+    </dl>
   );
 }
