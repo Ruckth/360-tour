@@ -9,6 +9,7 @@ import { applyGuestEligibility } from './guestLinks';
 import { markOverlapsOf } from './siteStays';
 import { dropSourceRow, markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { appendRecordHistory } from '../../audit/model';
+import { closeStayLinks } from './tripAccess';
 
 /** Fields kept in the booking history. Secrets (access token, checkout URLs) never are. */
 const HISTORY_FIELDS = [
@@ -93,6 +94,8 @@ export async function writeBooking(ctx: MutationCtx, booking: Booking, patch: Bo
 	// However it was cancelled, a stay that will not happen leaves the unpaid bill it is on.
 	if (updated.status === 'cancelled' && booking.status !== 'cancelled') {
 		await dropSourceRow(ctx, { bookingId: booking._id }, entry.actor, updated.noShow ? 'the guest did not arrive' : entry.kind === 'pending_expired' ? 'the hold ran out' : 'cancelled');
+		// Every My trip link sent so far ends with it; the cancellation message brings its own.
+		for (const scope of ['trip_view', 'receipt_view'] as const) await closeStayLinks(ctx, booking._id, scope, Date.now());
 	}
 	// A status change that changes whether the stay can carry an automatic customer link (cancel,
 	// hold expiry, reopen) updates it; confirm and payment recovery don't touch it (guestLinks.ts).

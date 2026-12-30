@@ -7,7 +7,8 @@ import schema from '../schema';
 import { asTestOwner } from '../testing/staff.test-support';
 import { sha256 } from '../shared/displayTokens';
 import { DAY_MS, resortDateTime } from '../shared/time';
-import { issueTripLink, tripWindows, type TripLinkScope } from './private/tripAccess';
+import { issueTripLink, MAX_LIVE_LINKS, tripWindows, type TripLinkScope } from './private/tripAccess';
+import { writeBooking } from './private/money';
 import { tripRecoveryEmail } from './private/tripDelivery';
 import { mergeSiteSettings } from '../shared/siteSettings';
 import { escapeHtml } from '../lib/email';
@@ -50,7 +51,47 @@ async function setup() {
 
 const UNAVAILABLE = { state: 'unavailable' };
 
-it('every link that does not work gets the same answer, and only the newest link of a stay works', async () => {
+it('earlier links of a stay keep opening while its email and phone are the same; a contact change ends all made before it', async () => {
+	const { t, book, issue, view, patch } = await setup();
+	const { bookingId } = await book();
+	const first = (await issue(bookingId))!, second = (await issue(bookingId))!;
+	for (const link of [first, second]) expect(await view(link.token)).toMatchObject({ state: 'trip' });
+	// Linking the stay to a customer profile changes neither.
+	const customerId = await t.run((ctx) => ctx.db.insert('customers', { name: 'Trip Guest', createdBy: 'test', createdAt: now, updatedAt: now }));
+	await patch(bookingId, { customerId });
+	expect(await view(first.token)).toMatchObject({ state: 'trip' });
+	// Written another way, the same number.
+	await patch(bookingId, { guestPhone: '+66 81 234 5678', guestEmail: 'Trip-Guest@Example.com' });
+	expect(await view(first.token)).toMatchObject({ state: 'trip' });
+	await patch(bookingId, { guestEmail: 'someone-else@example.com' });
+	for (const link of [first, second]) expect(await view(link.token)).toEqual(UNAVAILABLE);
+	const third = (await issue(bookingId))!;
+	expect(await view(third.token)).toMatchObject({ state: 'trip' });
+	await patch(bookingId, { guestEmail: guest.guestEmail, guestPhone: '+66812345679' });
+	for (const link of [first, second, third]) expect(await view(link.token)).toEqual(UNAVAILABLE);
+});
+
+it('cancelling the stay ends every link made before; one made for the cancellation opens', async () => {
+	const { t, book, issue, view } = await setup();
+	const { bookingId } = await book();
+	const first = (await issue(bookingId))!, receipt = (await issue(bookingId, 'receipt_view'))!;
+	await t.run(async (ctx) => writeBooking(ctx, (await ctx.db.get(bookingId))!, { status: 'cancelled', cancelledAt: now }, { actor: 'test', kind: 'cancelled' }));
+	for (const link of [first, receipt]) expect(await view(link.token)).toEqual(UNAVAILABLE);
+	expect((await view((await issue(bookingId))!.token)).state).not.toBe('unavailable');
+});
+
+it(`at most ${MAX_LIVE_LINKS} links of a stay are live, and a staff revoke closes all of them`, async () => {
+	const { t, book, issue, view } = await setup();
+	const { bookingId } = await book();
+	const links = [];
+	for (let i = 0; i <= MAX_LIVE_LINKS; i += 1) links.push((await issue(bookingId))!);
+	expect(await view(links[0].token)).toEqual(UNAVAILABLE);
+	for (const link of [links[1], links[MAX_LIVE_LINKS]]) expect(await view(link.token)).toMatchObject({ state: 'trip' });
+	await t.mutation(internal.bookings.trip.revokeTripLinks, { bookingId });
+	for (const link of links) expect(await view(link.token)).toEqual(UNAVAILABLE);
+});
+
+it('every link that does not work gets the same answer', async () => {
 	const { t, book, issue, view } = await setup();
 	const { bookingId } = await book();
 	const first = (await issue(bookingId))!;
@@ -59,7 +100,6 @@ it('every link that does not work gets the same answer, and only the newest link
 
 	const second = (await issue(bookingId))!;
 	expect(second.version).toBe(2);
-	expect(await view(first.token)).toEqual(UNAVAILABLE); // replaced
 	expect(await view(second.token)).toMatchObject({ state: 'trip' });
 
 	for (const token of ['', 'short', `${second.token}x`, second.token.toUpperCase(), 'A'.repeat(43), `${second.token.slice(0, 42)}!`]) {
@@ -69,7 +109,7 @@ it('every link that does not work gets the same answer, and only the newest link
 	// Only the hash is stored.
 	const grants = await t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
 	expect(JSON.stringify(grants)).not.toContain(second.token);
-	expect(grants.map((grant) => [grant.version, grant.revokedReason])).toEqual([[1, 'replaced'], [2, undefined]]);
+	expect(grants.map((grant) => [grant.version, grant.revokedReason])).toEqual([[1, undefined], [2, undefined]]);
 
 	await t.run((ctx) => ctx.db.patch(grants[1]._id, { revokedAt: Date.now(), revokedReason: 'revoked' }));
 	expect(await view(second.token)).toEqual(UNAVAILABLE); // revoked
@@ -337,7 +377,7 @@ it('the operator lever closes one stay\'s links, or every live link, and they an
 	expect(await view(tripB.token)).toEqual(UNAVAILABLE);
 	const grants = await t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
 	expect(grants.map((grant) => grant.revokedReason)).toEqual(['revoked', 'revoked', 'revoked']);
-	// A new link still needs the switch, and replaces nothing that is live.
+	// A new link still needs the switch.
 	expect(await issue(b.bookingId)).toMatchObject({ version: 2 });
 });
 
@@ -443,10 +483,10 @@ it('Find my trip answers the same for any email, and emails a fresh link only to
 	expect(sent.html).toContain(`href="https://resort.example/trip/${tokenIn(sent)}"`);
 	expect(sent.html).not.toMatch(/offer|unsubscribe|discount/i); // transactional only
 
-	// The new link opens the stay; the one it replaced no longer works.
+	// The new link opens the stay, and so does the one the guest already had.
 	expect(await view(tokenIn(sent))).toMatchObject({ state: 'trip', propertyName: 'Pool Villa' });
-	expect(await view(old.token)).toEqual(UNAVAILABLE);
-	expect((await grants(bookingId)).map((grant) => [grant.version, grant.issuedBy, grant.revokedReason])).toEqual([[1, 'test', 'replaced'], [2, 'recovery', undefined]]);
+	expect(await view(old.token)).toMatchObject({ state: 'trip' });
+	expect((await grants(bookingId)).map((grant) => [grant.version, grant.issuedBy, grant.revokedReason])).toEqual([[1, 'test', undefined], [2, 'recovery', undefined]]);
 
 	// One row for the one stay; once sent it holds no secret, and the limits hold no address.
 	const rows = await deliveries();
@@ -599,7 +639,7 @@ it('keys addressHash with TRIP_RECOVERY_HASH_SECRET HMAC rather than unkeyed sha
 	expect(keys[1]).not.toBe(firstKey);
 });
 
-it('the old link keeps working until the provider accepts the email, and every retry sends the same email under the same key', async () => {
+it('an older link keeps working, and every retry sends the same email under the same key', async () => {
 	const mail = stubMail(2);
 	const { book, issue, view, ask, wait, settle, deliveries, tokenIn } = await recovery();
 	const { bookingId } = await book();
@@ -621,7 +661,7 @@ it('the old link keeps working until the provider accepts the email, and every r
 	expect(mail.calls).toHaveLength(3);
 	expect(new Set(mail.calls.map((call) => call.key))).toEqual(new Set([`trip-recovery/${row._id}`]));
 	expect(new Set(mail.calls.map((call) => call.body)).size).toBe(1);
-	expect(await view(old.token)).toEqual(UNAVAILABLE);
+	expect(await view(old.token)).toMatchObject({ state: 'trip' });
 	expect(await view(tokenIn(mail.trips[0]))).toMatchObject({ state: 'trip' });
 });
 
@@ -678,7 +718,7 @@ it('a second request while a send is on its way rides on it, and a stay whose ad
 	await settle();
 	expect(mail.trips).toHaveLength(1);
 	expect((await deliveries()).map((row) => [row.state, row.issue])).toEqual([['sent', undefined], ['failed', 'recipient_changed']]);
-	expect(await view(current.token)).toMatchObject({ state: 'trip' });
+	expect(await view(current.token)).toEqual(UNAVAILABLE);
 });
 
 it('a guest who is being erased is sent no link, and the answer to the request is the same', async () => {
@@ -893,19 +933,19 @@ it('a dispatch that sent nothing does not use up a stay\'s three emails a day', 
 	expect((await deliveries()).slice(-1)[0]).toMatchObject({ state: 'sent' });
 });
 
-it('a recovery email whose link another issuer replaced before it was accepted is not recorded as sent (W2a-2 NIT 4)', async () => {
+it('a recovery email whose link was closed before it was accepted is not recorded as sent (W2a-2 NIT 4)', async () => {
 	const mail = stubMail();
-	const { t, book, issue, ask, wait, settle, deliveries, grants } = await recovery();
+	const { t, book, ask, wait, settle, deliveries, grants } = await recovery();
 	const { bookingId } = await book();
 	await ask('trip-guest@example.com');
 	await wait(); // the dispatch queues the send
 	const [row] = await deliveries();
 	const prepared = (await t.mutation(internal.bookings.tripRecovery.prepareSend, { deliveryId: row._id, attempt: 0 }))!;
-	await issue(bookingId); // another issuer replaces every live link, the in-flight one included
+	await t.mutation(internal.bookings.trip.revokeTripLinks, { bookingId }); // every link closed, the in-flight one included
 	await t.mutation(internal.bookings.tripRecovery.finishSend, { deliveryId: row._id, attempt: prepared.attempt, providerId: 'email-raced' });
 	expect((await deliveries())[0]).toMatchObject({ state: 'failed', issue: 'link_replaced', providerId: 'email-raced' });
 	expect((await deliveries())[0].envelope).toBeUndefined();
-	expect((await grants(bookingId)).filter((grant) => grant.revokedAt === undefined)).toHaveLength(1); // the other issuer's
+	expect((await grants(bookingId)).filter((grant) => grant.revokedAt === undefined)).toHaveLength(0);
 	// It holds no cooldown: the guest can ask again at once and gets a working link.
 	await ask('trip-guest@example.com', { client: 'c0ffee00-0000-4000-8000-000000000009' });
 	await settle();

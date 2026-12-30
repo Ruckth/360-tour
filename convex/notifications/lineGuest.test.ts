@@ -209,7 +209,7 @@ describe('Get updates on LINE', () => {
 		const mine = await stay();
 		await confirm(mine.id);
 		const waiting = await code(mine.page);
-		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test', replace: false }));
+		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test' }));
 		vi.advanceTimersByTime(1000);
 		await world.edit(mine.id, { checkIn: day(10), checkOut: day(13), guestEmail: 'ben@example.com', guestPhone: '+66810000009' });
 		await says('Ua', waiting);
@@ -602,7 +602,7 @@ describe('two profiles of one guest are merged', () => {
 		const [mineFirst, kept, another, anotherKept] = [await customer('Emma'), await customer('Emma Sample'), await customer('Ben'), await customer('Ben Sample')];
 		const mine = kind === 'code link' ? await stay({ customerId: mineFirst }) : await chatStay('Ua', { customerId: mineFirst });
 		if (kind === 'code link') await link(mine.page, 'Ua');
-		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test', replace: false }));
+		const issued = await t.run((ctx) => issueTripLink(ctx, { bookingId: mine.id, scope: 'trip_view', actor: 'test' }));
 		let now = mineFirst;
 		const merge = async (sourceId: Id<'customers'>, destinationId: Id<'customers'>) => {
 			const revision = async (id: Id<'customers'>) => (await t.run((ctx) => ctx.db.get(id)))!.revision ?? 0;

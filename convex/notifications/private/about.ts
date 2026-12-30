@@ -36,7 +36,7 @@ async function tripLink(ctx: MutationCtx, job: Job, stay: Doc<'bookings'>, local
 	const grant = job.tripGrantId && job.tripLink ? await ctx.db.get(job.tripGrantId) : null;
 	if (grant && grant.revokedAt === undefined && await isForContact(ctx, grant, stay)) return { tripGrantId: job.tripGrantId, tripLink: job.tripLink };
 	const base = guestSiteBase();
-	const issued = base ? await issueTripLink(ctx, { bookingId: stay._id, scope: 'trip_view', actor: `system:message:${job.message}`, replace: false }, now) : null;
+	const issued = base ? await issueTripLink(ctx, { bookingId: stay._id, scope: 'trip_view', actor: `system:message:${job.message}` }, now) : null;
 	return { tripGrantId: issued?.grantId, tripLink: base && issued ? tripLinkUrl(base, locale, issued.token) : undefined };
 }
 

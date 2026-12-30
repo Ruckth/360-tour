@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { confirmTripLink, emailStayEvent, withdrawTripLink } from '../../bookings/model';
+import { emailStayEvent, withdrawTripLink } from '../../bookings/model';
 import { maintenancePaused } from '../../lib/maintenance';
 import { getEffectiveSettings } from '../../settings/model';
 import { fromResortClock, resortClock, zoneAhead } from '../../shared/notifications/clock';
@@ -49,13 +49,10 @@ export async function withAnswers(ctx: MutationCtx, job: Job, now: number): Prom
 	return { ...job, tries: job.tries.map((item) => silent(item) ? { ...item, state: 'unsure' as const, code: 'no_answer' } : item) };
 }
 
-/** Ends a job. Its My trip link goes with it: the guest's older one stops only when this one reached them. */
+/** Ends a job. A My trip link nobody can have goes with it. */
 export async function endJob(ctx: MutationCtx, job: Job, end: Pick<Job, 'state'> & Partial<Pick<Job, 'reason' | 'tries' | 'contactAt'>>, now: number) {
 	const link = job.tripGrantId && (end.state === 'sent' || end.state === 'unsure') ? await linkCame(ctx, job._id, end.tries ?? job.tries) : 'no';
-	if (job.tripGrantId) {
-		if (link === 'yes' && end.state === 'sent') await confirmTripLink(ctx, job.tripGrantId, now);
-		else if (link === 'no') await withdrawTripLink(ctx, job.tripGrantId);
-	}
+	if (job.tripGrantId && link === 'no') await withdrawTripLink(ctx, job.tripGrantId);
 	// On the list while it is of use, and for a day at least, so that someone sees it.
 	const listed = end.state === 'failed' || end.contactAt !== undefined ? Math.max(job.last ?? now + LISTED_MS, (end.contactAt ?? now) + DAY_MS) : now;
 	await ctx.db.patch(job._id, { reason: undefined, contactAt: undefined, restarts: undefined, ...end, nextAt: listed, tripLink: undefined, ...(link === 'no' ? { tripGrantId: undefined } : {}) });
@@ -73,7 +70,7 @@ async function linkCame(ctx: QueryCtx, jobId: Job['_id'], tries: Tries): Promise
 	return came;
 }
 
-/** The email with an ended message's My trip link came back, and no other app gave it: nobody has it, so the one it replaced opens again. */
+/** The email with an ended message's My trip link came back, and no other app gave it: nobody has it, so it goes. */
 async function dropLostLink(ctx: MutationCtx, job: Job): Promise<Job> {
 	if (!job.tripGrantId || job.tripLink || await linkCame(ctx, job._id, job.tries) !== 'no') return job;
 	await withdrawTripLink(ctx, job.tripGrantId);

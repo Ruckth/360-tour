@@ -27,9 +27,9 @@ it('a stay from booking to goodbye: each message once, at its time, with a My tr
 	const all = await jobs();
 	expect(all.some((job) => job.tripLink !== undefined)).toBe(false);
 	expect(await read(stay)).toMatchObject({ preArrivalEmailQueuedAt: at(7, '09:00'), reviewEmailQueuedAt: at(15, '10:00') });
-	// Only the newest link opens.
+	// Every message's link opens, whichever the guest taps.
 	const grants = await t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
-	expect(grants.filter((grant) => grant.revokedAt === undefined).map((grant) => grant._id)).toEqual([all[5].tripGrantId]);
+	expect(grants.filter((grant) => grant.revokedAt === undefined).map((grant) => grant._id)).toEqual(all.map((job) => job.tripGrantId));
 });
 
 describe('the right message for when they booked', () => {

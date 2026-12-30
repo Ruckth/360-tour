@@ -96,8 +96,8 @@ describe('a returned email', () => {
 
 describe('the My trip link in it', () => {
 	type Since = (ctx: MutationCtx) => Promise<Partial<Doc<'bookings'>>>;
-	/** The link from the confirmation works, until an email a week before arrival brings a newer one. `since`: what changed on the stay between the two. */
-	async function replaced(settings = emailFirst(), since?: Since, booked: Partial<Doc<'bookings'>> = {}) {
+	/** The confirmation brings a link, and the email a week before arrival another; both open. `since`: what changed on the stay between the two. */
+	async function twoLinks(settings = emailFirst(), since?: Since, booked: Partial<Doc<'bookings'>> = {}) {
 		const world = await whatsappResort({ config: settings }), { t } = world;
 		const stay = await world.book({ whatsappUpdates: yes, ...booked });
 		await world.confirm(stay);
@@ -106,7 +106,8 @@ describe('the My trip link in it', () => {
 		await world.until(at(3, '09:31'), [9]);
 		const links = world.mails().map((mail) => /\/trip\/([\w-]+)/.exec(mail.text)![1]);
 		const open = async () => await Promise.all([...new Set(links)].map(async (token) => (await t.query(api.bookings.trip.view, { token })).state));
-		expect([links.length, await open()]).toEqual([2, ['unavailable', 'trip']]);
+		// A change of contact closes the one made for the old one.
+		expect([links.length, await open()]).toEqual([2, [since ? 'unavailable' : 'trip', 'trip']]);
 		/** News about the last email this guest got, or an earlier one. */
 		const last = async (event: Event = 'bounced', earlier = 0, why: Record<string, unknown> = permanent) => {
 			const rows = (await t.run((ctx) => ctx.db.query('guestEmailDeliveries').collect())).filter((row) => row.kind === 'notification').sort((a, b) => b.sentAt! - a.sentAt!);
@@ -116,8 +117,8 @@ describe('the My trip link in it', () => {
 		return { ...world, stay, links, open, last };
 	}
 
-	it('the older one it had replaced opens again, at once', async () => {
-		const world = await replaced();
+	it('the link in the email that came back is closed; the earlier one opens as before', async () => {
+		const world = await twoLinks();
 		await world.last();
 		// WhatsApp's own text about the trip has no link.
 		expect([world.texts()[1], await world.open()]).toEqual(['3 09:31 stay_trip_pickup_v1 en', ['trip', 'unavailable']]);
@@ -129,10 +130,9 @@ describe('the My trip link in it', () => {
 		['staff corrected the email address since', async () => ({ guestEmail: 'right@example.com' }), { guestEmail: 'stranger@example.com' }],
 		['staff corrected the phone number since', async () => ({ guestPhone: '+66810000009' })],
 		['the stay went to another guest since', async () => ({ guestName: 'Other Guest', guestEmail: 'other@example.com', guestPhone: '+66810000009' })],
-		['the stay went to another customer with the same email and phone', async (ctx) => ({ customerId: await ctx.db.insert('customers', { name: 'Other Guest', createdBy: 'test', createdAt: 1, updatedAt: 1 }) })],
 	];
 	it.each(others)('%s: the older one went to somebody else, so it stays closed', async (_name, since, booked) => {
-		const world = await replaced(emailFirst(), since, booked);
+		const world = await twoLinks(emailFirst(), since, booked);
 		await world.last();
 		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 		// Nor later, when the contact is the old one again.
@@ -140,17 +140,27 @@ describe('the My trip link in it', () => {
 		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 	});
 
-	it('the address is the same and its mailbox was only full: it opens again', async () => {
-		const world = await replaced();
+	it('the stay got a customer profile with the same email and phone: the earlier link still opens', async () => {
+		const world = await twoLinks();
+		await world.t.run(async (ctx) => ctx.db.patch(world.stay, { customerId: await ctx.db.insert('customers', { name: 'Other Guest', createdBy: 'test', createdAt: 1, updatedAt: 1 }) }));
+		expect(await world.open()).toEqual(['trip', 'trip']);
+	});
+
+	it('the address is the same and its mailbox was only full: the earlier link opens', async () => {
+		const world = await twoLinks();
 		await world.last('bounced', 0, temporary);
 		expect(await world.open()).toEqual(['trip', 'unavailable']);
 	});
 
-	it('one made before we noted whom a link went to stays closed; what we note is not readable', async () => {
-		const world = await replaced(), grants = () => world.t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
+	it('one made before we noted whom a link went to, and closed for a newer one then, stays closed; what we note is not readable', async () => {
+		const world = await twoLinks(), grants = () => world.t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
 		for (const grant of await grants()) expect(grant.sentTo).toMatch(/^[0-9a-f]{64}$/);
 		expect(new Set((await grants()).map((grant) => grant.sentTo)).size).toBe(2);
-		await world.t.run(async (ctx) => { for (const grant of await ctx.db.query('tripLinkGrants').collect()) await ctx.db.patch(grant._id, { sentTo: undefined }); });
+		await world.t.run(async (ctx) => {
+			const [older, newer] = await ctx.db.query('tripLinkGrants').collect();
+			await ctx.db.patch(older._id, { sentTo: undefined, revokedAt: Date.now(), revokedReason: 'replaced', replacedBy: newer._id });
+			await ctx.db.patch(newer._id, { sentTo: undefined });
+		});
 		await world.last();
 		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 	});
@@ -168,49 +178,39 @@ describe('the My trip link in it', () => {
 	});
 
 	it('also when WhatsApp had told them before: nothing more goes, and the link works', async () => {
-		const world = await replaced(both());
+		const world = await twoLinks(both());
 		await world.receipt(1, 'delivered');
 		await world.last();
 		expect([world.texts().length, await world.open(), (await world.states())[1]]).toEqual([2, ['trip', 'unavailable'], 'trip sent whatsapp:delivered email:returned']);
 	});
 
-	it('not when another link took over since, nor for a stay that was cancelled', async () => {
-		const world = await replaced();
-		await world.until(at(7, '09:01'), [9]);
-		const later = /\/trip\/([\w-]+)/.exec(world.mails()[2].text)![1];
-		await world.last('bounced', 1);
-		expect([await world.open(), (await world.t.query(api.bookings.trip.view, { token: later })).state]).toEqual([['unavailable', 'unavailable'], 'trip']);
-		// That one comes back too: then the first is the newest they ever got.
+	it('a stay that was cancelled has every link closed, also after one of its emails comes back', async () => {
+		const world = await twoLinks();
+		await world.cancel(world.stay);
+		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 		await world.last();
-		expect(await world.open()).toEqual(['trip', 'unavailable']);
-
-		closeResort(); openResort(); vi.stubEnv('RESEND_INBOUND_WEBHOOK_SECRET', SECRET);
-		const other = await replaced();
-		await other.t.run((ctx) => ctx.db.patch(other.stay, { status: 'cancelled' }));
-		await other.last();
-		expect(await other.open()).toEqual(['unavailable', 'unavailable']);
+		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 	});
 
 	it('nor when somebody closed every link', async () => {
-		const world = await replaced();
+		const world = await twoLinks();
 		await world.t.mutation(internal.bookings.trip.revokeTripLinks, { bookingId: world.stay });
 		await world.last();
 		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 	});
 
-	it.each([['had arrived: its own link works again', 'delivered', ['unavailable', 'trip']], ['had come back too: the link they had before both works again', 'bounced', ['trip', 'unavailable']]] as const)('staff sent it again and only then that copy comes back; the first %s', async (_name, first, links) => {
-		const world = await replaced();
+	it.each([['had arrived: its link and the new copy’s both open', 'delivered', ['trip', 'trip']], ['had come back too: only the link from before both opens', 'bounced', ['trip', 'unavailable']]] as const)('staff sent it again and only then that copy comes back; the first %s', async (_name, first, links) => {
+		const world = await twoLinks();
 		await world.admin.mutation(api.bookings.guestEmailDelivery.resend, { id: await world.last(first) });
 		await world.settle();
-		expect(await world.open()).toEqual(['unavailable', 'unavailable']);
 		await world.last();
 		expect(await world.open()).toEqual(links);
 	});
 
 	it('marked as spam: it arrived, so its link stays', async () => {
-		const world = await replaced();
+		const world = await twoLinks();
 		await world.last('complained');
-		expect(await world.open()).toEqual(['unavailable', 'trip']);
+		expect(await world.open()).toEqual(['trip', 'trip']);
 	});
 });
 
