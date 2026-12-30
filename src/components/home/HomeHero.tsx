@@ -19,6 +19,8 @@ type NetworkInformation = { saveData?: boolean; effectiveType?: string };
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const NARROW_QUERY = "(max-width: 767px)";
+/** No video on a phone, also when it is held sideways. */
+const PHONE_QUERY = `${NARROW_QUERY}, (max-height: 500px) and (pointer: coarse)`;
 
 function HeroPicture({ side, first, className }: { side: keyof typeof HERO_PICTURES; first?: boolean; className?: string }) {
   return (
@@ -80,7 +82,7 @@ export function HomeHero() {
 
   useEffect(() => {
     const query = window.matchMedia?.(REDUCED_MOTION_QUERY);
-    const narrow = window.matchMedia?.(NARROW_QUERY);
+    const narrow = window.matchMedia?.(PHONE_QUERY);
     const apply = () => {
       const preferences = readHeroMediaPreferences(query?.matches ?? false, narrow?.matches ?? false);
       setVideoAllowed(preferences.videoAllowed);

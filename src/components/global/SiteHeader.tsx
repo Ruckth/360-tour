@@ -60,8 +60,8 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Large text puts the buttons on lines of their own. A header that tall would hide the page's title, so it
-  // scrolls away with the page, over only as much of the page's top space as the normal header covers.
+  // Large text puts the buttons on lines of their own. A header that tall would hide too much of the page, so it
+  // scrolls away with it.
   useEffect(() => {
     const bar = nav.current;
     if (!bar || typeof ResizeObserver === "undefined") return;
@@ -74,14 +74,16 @@ export function SiteHeader() {
   return (
     <header
       className={cn(
-        "z-40 flex max-h-dvh flex-col",
-        tall ? "relative -mb-16 shrink-0" : "fixed inset-x-0 top-0 transition-all duration-300",
+        // Pages keep a top space for a header of 4.5rem. This one takes the height it really has, over only that much
+        // of the page, so a long name or large text never lies on the first line. On the home page it lies on the photo.
+        "z-40 -mb-[4.5rem] shrink-0",
+        tall ? "relative" : cn("top-0 transition-colors duration-300", isHome ? "fixed inset-x-0" : "sticky"),
         solid
           ? "border-b border-border bg-background/95 shadow-sm backdrop-blur-md"
           : "bg-transparent",
       )}
     >
-      <nav ref={nav} className="mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-center justify-between px-5 py-3 md:px-8 md:py-4">
+      <nav ref={nav} className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between px-5 py-3 md:px-8 md:py-4">
         <Link
           href={localizeHref("/", locale)}
           // Its words wrap before the buttons beside it go to a line of their own, which only large text makes them.
@@ -90,7 +92,7 @@ export function SiteHeader() {
         >
           <span
             className={cn(
-              // Phones wrap the name: two lines this tight keep the header clear of the page's first line.
+              // Phones wrap the name: tight lines keep the header low.
               "font-serif text-xl font-semibold leading-6 tracking-tight md:text-2xl md:leading-8",
               solid ? "text-foreground" : "text-white",
             )}
@@ -180,7 +182,8 @@ export function SiteHeader() {
       </nav>
 
       {mobileMenuOpen ? (
-        <div className="min-h-0 overflow-y-auto overscroll-contain border-t border-border bg-background/98 backdrop-blur-md lg:hidden">
+        // Over the page, not in it: opening the menu moves nothing. It scrolls in what the screen has left.
+        <div className="absolute inset-x-0 top-full max-h-[calc(100dvh-100%)] overflow-y-auto overscroll-contain border-y border-border bg-background/98 shadow-sm backdrop-blur-md lg:hidden">
           <div className="flex flex-col space-y-1 px-5 py-4">
             {navLinks.map((link) => (
               <Link
