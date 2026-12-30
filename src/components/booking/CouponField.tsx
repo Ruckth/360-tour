@@ -37,6 +37,7 @@ export function CouponField({
   code,
   source,
   phase,
+  priceLater,
   draft,
   open,
   entryError,
@@ -56,6 +57,8 @@ export function CouponField({
   code: string | null;
   source: CouponSource;
   phase: CouponPhase;
+  /** A price-range stay: the code is good, but what it takes off is known when staff set the final price. */
+  priceLater?: boolean;
   draft: string;
   open: boolean;
   /** "Enter a code" after an empty Apply; problems come from `phase`. */
@@ -102,7 +105,7 @@ export function CouponField({
     <section aria-label={t("label")} className="space-y-3">
       {attached && code ? (
         <AttachedCode code={code} source={source} phase={phase} onRemove={onRemove} disabled={disabled}>
-          <PhaseMessage code={code} phase={phase} currency={currency} onRetry={onRetry} onAddNights={onAddNights} onChangeStay={onChangeStay} />
+          <PhaseMessage code={code} phase={phase} priceLater={priceLater} currency={currency} onRetry={onRetry} onAddNights={onAddNights} onChangeStay={onChangeStay} />
         </AttachedCode>
       ) : null}
 
@@ -305,6 +308,7 @@ function Row({ icon, title, body, action }: { icon: ReactNode; title: string; bo
 function PhaseMessage({
   code,
   phase,
+  priceLater,
   currency,
   onRetry,
   onAddNights,
@@ -312,16 +316,19 @@ function PhaseMessage({
 }: {
   code: string;
   phase: CouponPhase;
+  priceLater?: boolean;
   currency: string;
   onRetry: () => void;
   onAddNights?: (nights: number) => void;
   onChangeStay: () => void;
 }) {
   const t = useTranslations("Coupon");
+  const stayT = useTranslations("Booking");
   const copy = useCouponCopy(currency);
   const iconClass = "mt-0.5 size-4 shrink-0";
   switch (phase.kind) {
     case "applied": {
+      if (priceLater) return <Row icon={<CircleCheck aria-hidden className={cn(iconClass, "text-gold-text")} />} title={stayT("stayCouponLater", { code })} />;
       const { result } = phase;
       const body = [result.directDiscount > 0 ? t("appliedBody") : "", result.capped ? t("appliedCapped") : ""].filter(Boolean).join(" ");
       return (
@@ -337,7 +344,7 @@ function PhaseMessage({
         <Row
           icon={<Info aria-hidden className={cn(iconClass, "text-muted-foreground")} />}
           title={t("worseTitle")}
-          body={t("worseBody", {
+          body={priceLater ? undefined : t("worseBody", {
             code,
             coupon: copy.format.money(phase.result.couponDiscount),
             direct: copy.format.money(phase.result.directDiscount),

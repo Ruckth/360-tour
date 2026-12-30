@@ -1,4 +1,5 @@
 import { calculateStayRange } from "convex/shared/stayRange";
+import { shownPrice } from "convex/shared/pricing";
 
 import { useLocale, useTranslations } from "use-intl";
 import { PropertyImage } from "@/components/property/PropertyImage";
@@ -21,9 +22,11 @@ export function VillaSelector({
   const locale = useLocale();
   const t = useTranslations("Booking");
   const villaT = useTranslations("Villa");
+  const pricingT = useTranslations("Pricing");
 
   function renderCard(item: BookingProperty) {
     const range = item.rangedPrice && calculateStayRange(item.rangedPrice, item, 1);
+    const { price, fullPrice } = shownPrice(item);
     const unavailable = !availablePropertyIds.has(item.slug);
     const selected = selectedId === item.slug;
 
@@ -59,8 +62,12 @@ export function VillaSelector({
         <div className="p-3">
           <p className="text-sm font-semibold text-foreground">{item.name}</p>
           <p className="text-xs text-muted-foreground">
-            {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, item.currency, { locale }) : formatMoney(item.pricePerNight, item.currency, { locale })}
+            {!range && fullPrice ? <><span className="sr-only">{pricingT("standardRate")} </span><s>{formatMoney(fullPrice, item.currency, { locale })}</s> </> : null}
+            <span className={cn(!range && fullPrice && "font-semibold text-foreground")}>
+              {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, item.currency, { locale }) : formatMoney(price, item.currency, { locale })}
+            </span>
             {villaT("perNight")}
+            {!range && fullPrice ? <> · {villaT("directRate")}</> : null}
           </p>
         </div>
       </button>

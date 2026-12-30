@@ -1,6 +1,7 @@
 import { Sparkles } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { PriceLines } from "@/components/booking/BookingPriceSummary";
+import { useCouponCopy } from "@/components/booking/coupon-copy";
 import { bookedPriceView } from "@/lib/booking/coupon";
 import type { PublicBooking } from "@/lib/booking/backend-types";
 import { cn } from "@/lib/utils";
@@ -14,8 +15,13 @@ import { formatMoney } from "@/shared/format";
 export function BookedPrice({ booking, showSaving = false, className }: { booking: PublicBooking; showSaving?: boolean; className?: string }) {
   const locale = useLocale();
   const t = useTranslations("Coupon");
+  const copy = useCouponCopy(booking.currency);
   if (booking.subtotal === undefined) return null;
   const view = bookedPriceView(booking);
+  // A price-range stay whose code took nothing off its final price: the guest reads why, as staff do.
+  const { couponCode: code, couponNotUsed: notUsed } = booking.rangeFinal ?? {};
+  const note = !code || !notUsed ? null
+    : notUsed.code === "direct_better" ? t("summaryWorse", { code }) : t("summaryNotUsed", { code, reason: copy.problemText(notUsed) });
   const money = (amount: number) => formatMoney(amount, booking.currency, { locale });
   return (
     <div className={cn("grid gap-3", className)}>
@@ -25,6 +31,7 @@ export function BookedPrice({ booking, showSaving = false, className }: { bookin
           priceLabel={t("stayPrice")}
           subtotal={booking.subtotal}
           lines={view.lines}
+          note={note}
           total={booking.total}
           totalLabel={view.totalLabel === "agreedPrice" ? t("agreedPrice") : undefined}
         />

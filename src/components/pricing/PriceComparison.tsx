@@ -10,7 +10,7 @@ import { BookFacts } from "@/components/booking/BookFacts";
 import { OtaRateComparison, useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
-import { calculateDirectQuote } from "convex/shared/pricing";
+import { shownPrice } from "convex/shared/pricing";
 import { getLocalizedDirectBenefits } from "@/lib/i18n/direct-benefits";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
@@ -42,7 +42,7 @@ export function PriceComparison({
   const currency = comparison?.currency ?? property.currency;
   const rangedPrice = comparison ? comparison.rangedPrice : property.rangedPrice;
   const range = rangedPrice && calculateStayRange(rangedPrice, { currency, directDiscountPercent: discountPercent }, 1);
-  const directRate = calculateDirectQuote({ pricePerNight: pricePerNight, directDiscountPercent: discountPercent, currency: currency }, 1).directTotal;
+  const { price: directRate, fullPrice } = shownPrice({ pricePerNight, directDiscountPercent: discountPercent, currency });
 
   return (
     <aside className="rounded-2xl border border-border bg-card p-5 shadow-lg">
@@ -55,10 +55,10 @@ export function PriceComparison({
             <span className="text-3xl font-bold text-foreground">
               {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, currency, { locale }) : formatMoney(directRate, currency, { locale })}
             </span>
-            {!range && discountPercent > 0 ? (
+            {!range && fullPrice ? (
               <s className="text-sm text-muted-foreground">
                 <span className="sr-only">{pricingT("standardRate")} </span>
-                {formatMoney(pricePerNight, currency, { locale })}
+                {formatMoney(fullPrice, currency, { locale })}
               </s>
             ) : null}
           </p>
@@ -75,8 +75,7 @@ export function PriceComparison({
           className="mt-5"
           rates={comparison.rates}
           currency={comparison.currency}
-          pricePerNight={comparison.pricePerNight}
-          discountPercent={discountPercent}
+          directTotal={directRate}
           showLinks
         />
       ) : null}

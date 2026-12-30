@@ -6,6 +6,7 @@ import { resortTodayIso } from '../shared/time';
 import { evaluateOffer, type CouponProblem, type CouponRules, type OfferInput } from '../shared/offers';
 import { roundMoney } from '../shared/orderMath';
 import { stayMoney } from '../shared/stayMoney';
+import { couponNotUsed } from '../shared/stayRange';
 import { refuse } from '../shared/refuse';
 import { inviteProblem } from './inviteRules';
 
@@ -157,13 +158,13 @@ export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: D
 		subtotal: result.subtotal, discountAmount: result.discount, total: result.total, currency: property.currency,
 		promotion: result.couponStatus === 'applied' ? { ...promotion, discount: result.discount } : undefined
 	};
-	return { coupon, redemption, pricing };
+	return { coupon, redemption, pricing, notUsed: couponNotUsed(result) };
 }
 
 type CouponBookingQuote = NonNullable<Awaited<ReturnType<typeof quoteCouponBooking>>>;
 
 /** Apply the already evaluated plan in the edit transaction; previews never call this. */
-export async function repriceCouponBooking(ctx: MutationCtx, { coupon, redemption, pricing }: CouponBookingQuote): Promise<void> {
+export async function repriceCouponBooking(ctx: MutationCtx, { coupon, redemption, pricing }: Pick<CouponBookingQuote, 'coupon' | 'redemption' | 'pricing'>): Promise<void> {
 	if (!pricing.promotion) {
 		if (redemption.state === 'held') await ctx.db.patch(coupon._id, { held: (coupon.held ?? 0) - 1, heldDiscount: (coupon.heldDiscount ?? 0) - redemption.discount });
 		await ctx.db.patch(redemption._id, { state: redemption.state === 'held' || redemption.state === 'released' ? 'released' : 'reversed', updatedAt: Date.now() });

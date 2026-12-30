@@ -1,7 +1,6 @@
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { OVERDUE_DEPARTURE_DAYS, visitStays } from '../shared/stayCancel';
 import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
-import { promotionCode } from '../marketing/model';
 import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
@@ -560,10 +559,10 @@ export const quoteStayFinal = adminQuery({
 		const booking = await loadBooking(ctx, bookingId);
 		const offer = booking.rangeOffer;
 		if (!offer || !Number.isSafeInteger(rate) || rate < offer.minimum || rate > offer.maximum) return null;
-		const { quote, priorCoupon, coupon, invite, total } = await planStayFinal(ctx, booking, offer, rate);
-		const code = priorCoupon ? priorCoupon.pricing.promotion?.code : coupon ? promotionCode(coupon, invite) : undefined;
+		const { code, notUsed, quote, priorCoupon, discount, total } = await planStayFinal(ctx, booking, offer, rate);
 		const paid = stayMoney(booking).net;
-		return { nights: offer.nights, subtotal: quote.subtotal, discount: quote.subtotal - total, code: code ?? null, total, currency: booking.currency, paid, due: Math.max(0, total - paid), credit: Math.max(0, paid - total) };
+		return { nights: offer.nights, subtotal: quote.subtotal, discount: quote.subtotal - total, total, currency: booking.currency, paid, due: Math.max(0, total - paid), credit: Math.max(0, paid - total),
+			coupon: code ? { code, amount: priorCoupon ? priorCoupon.pricing.promotion?.discount ?? 0 : discount?.discount ?? 0, ...(notUsed ? { notUsed } : {}) } : null };
 	}
 });
 

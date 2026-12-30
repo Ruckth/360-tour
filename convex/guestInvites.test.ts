@@ -415,7 +415,7 @@ describe('friend offers on the coupon path', () => {
 		expect(await check('0811110001')).toBeNull();
 	});
 
-	it('sets a ranged stay\'s final price with the friend offer, or the direct price when the guest can\'t use it', async () => {
+	it('sets a ranged stay\'s final price with the friend offer, and refuses it when the guest can\'t use it', async () => {
 		const s = await setup();
 		const code = await s.inviter();
 		const friend = await rangedStay(s, { name: 'Nok Friend', email: 'nok@example.com', phone: '+66 82 222 3333' }, code);
@@ -424,10 +424,9 @@ describe('friend offers on the coupon path', () => {
 		// The deposit is money taken, so the use counts at once.
 		expect(await s.t.run(ctx => ctx.db.get(friend.promotion!.redemptionId))).toMatchObject({ state: 'consumed', discount: 50_000 });
 
-		// The inviter's own code is left off, like any code that doesn't apply.
-		const own = await rangedStay(s, s.mali, code, { checkIn: '2026-12-05', checkOut: '2026-12-07' });
-		expect(own).toMatchObject({ subtotal: 600_000, discountAmount: 0, total: 600_000 });
-		expect(own.promotion).toBeUndefined();
+		// The inviter's own code is refused when it is typed, as on a villa with one price.
+		await expect(rangedStay(s, s.mali, code, { checkIn: '2026-12-05', checkOut: '2026-12-07' }))
+			.rejects.toMatchObject({ data: expect.objectContaining({ code: 'coupon_unavailable', problem: { code: 'own_invite' } }) });
 	});
 
 	it('quotes the stays friend offer in chat and books it with the invite', async () => {
@@ -590,9 +589,8 @@ describe('either switch off', () => {
 		await refused(desk.apply(await desk.sale(), code), 'not_found');
 		const quote = await chatQuote(s, { name: 'Lek', email: 'lek@example.com', phone: '+66 83 333 4444' }, code);
 		expect(quote).toMatchObject({ total: 900_000, discountAmount: 0, coupon: { code, status: 'invalid', problem: { code: 'not_found' } } });
-		const ranged = await rangedStay(s, { name: 'Pim', email: 'pim@example.com', phone: '+66 84 444 5555' }, code);
-		expect(ranged).toMatchObject({ discountAmount: 0, total: 600_000 });
-		expect(ranged.promotion).toBeUndefined();
+		await expect(rangedStay(s, { name: 'Pim', email: 'pim@example.com', phone: '+66 84 444 5555' }, code))
+			.rejects.toMatchObject({ data: expect.objectContaining({ problem: { code: 'not_found' } }) });
 	});
 });
 

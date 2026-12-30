@@ -40,6 +40,8 @@ import { HeldDates } from "./HeldForGuest";
 import { useAdminBookingDates } from "./useAdminBookingDates";
 import { couponCoversWholeStay, couponUnavailableError } from "@/lib/booking/coupon";
 import { errorText } from "@/shared/format/errors";
+import { cn } from "@/lib/utils";
+import { couponProblemMessage } from "./marketing/marketing-format";
 import { QuoteVerdictBox } from "./marketing/TestQuotePanel";
 import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso, type AdminProperty } from "./admin-bookings-shared";
 import { NotifyGuestField } from "./BookingMoneyFields";
@@ -151,7 +153,7 @@ export function NewBookingDialog({
   // Coupon: priced live with the guest quote (marketing.previewCoupon) for the villa and dates.
   const couponTyped = normalizeCouponCode(couponInput);
   const couponDebounced = normalizeCouponCode(useDebounced(couponInput, 300));
-  const couponLive = Boolean(couponTyped) && !custom && !rangePrice;
+  const couponLive = Boolean(couponTyped) && !custom;
   const couponArgs =
     couponLive && couponDebounced === couponTyped && property && dates.checkIn && dates.checkOut > dates.checkIn
       ? { code: couponTyped, propertySlug: property.slug, checkIn: dates.checkIn, checkOut: dates.checkOut }
@@ -160,7 +162,7 @@ export function NewBookingDialog({
   const couponWaiting = couponLive && Boolean(property && dates.checkIn && dates.checkOut) && (couponDebounced !== couponTyped || coupon.status === "checking");
   const couponInvalid = couponLive && coupon.status === "ready" && coupon.result.couponStatus === "invalid";
   // Only a code the quote applies is sent; when the quote couldn't run (e.g. an archived villa), the server decides.
-  const couponToSend = rangePrice ? couponTyped || undefined : couponLive && (coupon.status === "error" || (coupon.status === "ready" && coupon.result.couponStatus === "applied")) ? couponTyped : undefined;
+  const couponToSend = couponLive && (coupon.status === "error" || (coupon.status === "ready" && coupon.result.couponStatus === "applied")) ? couponTyped : undefined;
   const couponProblem = couponInvalid ? "Clear the coupon code or use one that applies to this stay." : "";
 
   // What the guest pays, as shown before Create: the custom price, the code's quote, or the villa rate.
@@ -423,7 +425,7 @@ export function NewBookingDialog({
             </section>
             <section aria-labelledby="nb-price-title" className="grid gap-4 sm:grid-cols-2 sm:items-start">
               <h3 id="nb-price-title" className="text-base font-semibold sm:col-span-2">Price</h3>
-              {range ? <StayRangeSummary offer={{ ...range, couponCode: couponTyped }} className="text-sm" /> : <div className="grid content-start gap-1.5">
+              {range ? <StayRangeSummary offer={range} className="text-sm" /> : <div className="grid content-start gap-1.5">
                 <Label htmlFor="nb-custom" className="grid cursor-pointer gap-1.5">
                   <span id="nb-custom-label">{approve ? "Custom price" : "Villa price"}</span>
                   <span className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 font-normal">
@@ -493,6 +495,10 @@ export function NewBookingDialog({
                     </p>
                   ) : coupon.status === "error" ? (
                     <p className="text-xs text-muted-foreground">{coupon.message} The code is checked again when you create the booking.</p>
+                  ) : range && coupon.status === "ready" ? (
+                    <p className={cn("text-xs", couponInvalid ? "text-destructive" : "text-muted-foreground")}>
+                      {coupon.result.problem ? `${couponProblemMessage(coupon.result.problem)}.` : coupon.result.couponStatus === "applied" ? `${couponTyped} comes off when you set the final price, if it can still be used.` : "The direct price is better. The code isn’t sent."}
+                    </p>
                   ) : coupon.status === "ready" ? (
                     <QuoteVerdictBox result={coupon.result}>
                       <p className="mt-1 text-xs text-muted-foreground">

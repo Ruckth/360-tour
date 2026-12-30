@@ -26,6 +26,8 @@ import { useStayCheckout } from "./stay-spa";
 import { BookedOnBill } from "./BookedOnBill";
 import { cn } from "@/lib/utils";
 import { BookingPromotionLine } from "./BookingPromotion";
+import { couponProblemMessage } from "./marketing/marketing-format";
+import type { CouponNotUsed } from "convex/shared/stayRange";
 import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
 import { DisabledReason } from "./DisabledReason";
 import { EffectiveTimeFields, MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
@@ -215,6 +217,7 @@ function LoadedBookingFinancials({
             <p key="direct">Direct discount −{formatMoney(line.amount, booking.currency)}</p>
           ),
         )}
+        {booking.rangeFinal?.couponNotUsed && booking.rangeOffer?.couponCode ? <p><RangeCouponLine code={booking.rangeOffer.couponCode} amount={0} notUsed={booking.rangeFinal.couponNotUsed} currency={booking.currency} /></p> : null}
         {booking.rangeFinal ? <p>Pricing condition: {booking.rangeFinal.condition}</p> : null}
         {booking.priceOverride ? <p>Custom price (villa rate {formatMoney(booking.priceOverride.quotedTotal, booking.currency)}): {booking.priceOverride.reason}</p> : null}</>}
       </div>
@@ -392,7 +395,7 @@ function FinalizeStayPrice({ booking }: { booking: BookingDetail }) {
         setSaving(false);
       }
     }}>
-      <StayRangeSummary offer={offer} className="text-sm" />
+      <StayRangeSummary offer={{ ...offer, couponCode: undefined }} className="text-sm" />
       <Label htmlFor="stay-final-rate">Final nightly rate ({offer.currency})</Label>
       <Input id="stay-final-rate" inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} aria-describedby="stay-final-sum" required />
       <FinalPriceLine bookingId={booking._id} rate={parseAmount(rate)} minimum={offer.minimum} maximum={offer.maximum} currency={offer.currency} />
@@ -402,6 +405,12 @@ function FinalizeStayPrice({ booking }: { booking: BookingDetail }) {
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </form>
   );
+}
+
+/** What the guest's code did to a final price: "Code STAY20: −฿2,400", or why it took nothing off. */
+function RangeCouponLine({ code, amount, notUsed, currency }: { code: string; amount: number; notUsed?: CouponNotUsed; currency: string }) {
+  if (!notUsed) return <>Code {code}: −{formatMoney(amount, currency)}</>;
+  return <>Code {code} not applied: {notUsed.code === "direct_better" ? "the direct discount is higher" : couponProblemMessage(notUsed)}</>;
 }
 
 /** The whole sum behind the nightly rate being typed, as the server will save it: "฿10,000 × 3 − ฿3,000 off = ฿27,000 · paid ฿6,000 · due ฿21,000". */
@@ -415,8 +424,9 @@ function FinalPriceLine({ bookingId, rate, minimum, maximum, currency }: { booki
       {rate !== null && !inRange ? <span className="text-destructive">Between {money(minimum)} and {money(maximum)} a night.</span>
         : inRange && result.status === "error" ? <span className="text-destructive">{errorText(result.error, "Couldn’t work out the total.")}</span>
         : sum ? <>
-          {money(rate!)} × {sum.nights} {sum.discount > 0 ? <>− {money(sum.discount)} {sum.code ?? "discount"} </> : null}= <strong className="font-semibold">{money(sum.total)}</strong>
+          {money(rate!)} × {sum.nights} {sum.discount > 0 ? <>− {money(sum.discount)} discount </> : null}= <strong className="font-semibold">{money(sum.total)}</strong>
           {" · "}paid {money(sum.paid)}{" · "}{sum.credit > 0 ? `${money(sum.credit)} to give back` : `due ${money(sum.due)}`}
+          {sum.coupon ? <span className="block text-muted-foreground"><RangeCouponLine code={sum.coupon.code} amount={sum.coupon.amount} notUsed={sum.coupon.notUsed} currency={currency} /></span> : null}
         </> : inRange ? <span className="text-muted-foreground">Working out the total…</span> : null}
     </p>
   );

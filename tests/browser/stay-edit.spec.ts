@@ -143,7 +143,27 @@ test("a guest paying on the website is said, with when the dates are free again"
 test("the final nightly rate shows its whole sum before it is saved", async ({ page }, info) => {
   await open(page, "final");
   await page.getByLabel("Final nightly rate (THB)").fill("10000");
-  await expect(page.locator("#stay-final-sum")).toHaveText("฿10,000 × 4 − ฿4,000 discount = ฿36,000 · paid ฿6,000 · due ฿30,000");
+  await expect(page.locator("#stay-final-sum")).toHaveText("฿10,000 × 4 − ฿4,200 discount = ฿35,800 · paid ฿6,000 · due ฿29,800Code STAY4200: −฿4,200");
   await page.locator("#stay-final-sum").scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("final-rate-phone.png") });
+  // Above ฿10,500 the direct price saves more: the code gives nothing, and staff read why before they save.
+  await page.getByLabel("Final nightly rate (THB)").fill("11000");
+  await expect(page.locator("#stay-final-sum")).toContainText("Code STAY4200 not applied: the direct discount is higher");
+  await noSidewaysScroll(page);
+  await page.screenshot({ path: info.outputPath("final-rate-code-not-applied-phone.png") });
 });
+
+for (const [name, viewport] of [["phone", PHONE], ["computer", COMPUTER]] as const) {
+  test(`extras of the stay are on its sheet and in what it owes (${name})`, async ({ page }, info) => {
+    await open(page, "extras", viewport);
+    const extras = page.getByRole("region", { name: "Extras" });
+    await expect(extras).toContainText("Breakfast × 8");
+    await expect(extras).toContainText("One guest has a nut allergy");
+    await expect(extras).toContainText("30 Jan, 14:30 · XY 208");
+    await expect(extras.getByRole("link", { name: /Not paid · Order #12/ })).toHaveAttribute("href", /order=bill-12/);
+    await expect(page.getByRole("region", { name: "Balance due" })).toContainText("฿1,400");
+    await noSidewaysScroll(page);
+    await extras.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`stay-extras-${name}.png`) });
+  });
+}

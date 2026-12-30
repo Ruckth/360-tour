@@ -217,7 +217,8 @@ export const getById = publicQuery({
 		return { ...toPublicBooking(booking), ...await stayCalendar(ctx, booking), amountPaid: stayMoney(booking).net, ...(booking.stripeCheckoutProcessingAt ? { paymentProcessing: true } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue, holdExpiresAt,
-      rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
+      rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition,
+        ...(booking.rangeFinal.couponNotUsed ? { couponCode: booking.rangeOffer?.couponCode, couponNotUsed: booking.rangeFinal.couponNotUsed } : {}) } : undefined,
       rangeRevision: rangeOffer ? booking.revision ?? 0 : undefined, netPaid: rangeOffer ? stayMoney(booking).net : undefined };
 
 	}

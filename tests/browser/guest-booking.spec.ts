@@ -520,6 +520,46 @@ test.describe("coupon refused at submit on a small phone (390×568)", () => {
   });
 });
 
+test("the comparison card says the total beside it, with the coupon and what it includes", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, "?coupon=SPRING&compare&allIn");
+  await toDetails(page);
+  const card = page.getByRole("region", { name: en.Pricing.compareTitle });
+  await expect(page.getByTestId("price-total").last()).toHaveText("฿12,000");
+  await expect(card).toContainText(`${en.Pricing.directLabel}฿12,000`);
+  await expect(card).toContainText("฿7,000");
+  await expect(page.getByText(en.Booking.includesTax).last()).toBeVisible();
+});
+
+test("the villa picker shows the direct price with the full one struck through", async ({ page }) => {
+  await open(page);
+  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ }).locator("visible=true").first();
+  await expect(villa.locator("s")).toHaveText("฿8,500");
+  await expect(villa).toContainText("฿7,225");
+});
+
+test.describe("a code on a price-range villa", () => {
+  test.use({ viewport: viewports[0] });
+
+  test("is accepted with what happens next, and sent", async ({ page }) => {
+    await open(page, "?ranged&unit=garden-suite&coupon=SPRING");
+    await toDetails(page);
+    await expect(page.getByTestId("coupon-attached")).toContainText(en.Booking.stayCouponLater.replace("{code}", "SPRING"));
+    await expect(page.getByTestId("coupon-attached")).not.toContainText("฿");
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+    expect(JSON.parse((await page.locator("body").getAttribute("data-submission"))!)).toMatchObject({ propertySlug: "garden-suite", couponCode: "SPRING" });
+  });
+
+  test("is refused with the reason when it can't be used", async ({ page }) => {
+    await open(page, "?ranged&unit=garden-suite&coupon=SPRING&couponProblem=expired");
+    await toDetails(page);
+    await expect(page.getByTestId("booking-details")).toContainText("This code ended on");
+    await expect(page.getByTestId("coupon-attached")).toHaveCount(0);
+  });
+});
+
 test("Book in the header keeps the villa of a villa page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/tests/browser/guest-booking.html?header=1&path=/rooms/pool-villa");

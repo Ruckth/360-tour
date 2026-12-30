@@ -1288,12 +1288,27 @@ describe("a stay that changes or leaves", () => {
 
   it("shows the whole sum under the final nightly rate before it is saved", async () => {
     const offer = { dueNow: 600000, minimum: 900000, maximum: 1200000, minimumTotal: 2430000, maximumTotal: 3240000, nights: 3, currency: "THB", version: "v1", directDiscountPercent: 1000 };
-    queries.quoteStayFinal.mockImplementation(({ rate }: { rate: number }) => rate === 1000000 ? { nights: 3, subtotal: 3000000, discount: 300000, code: null, total: 2700000, currency: "THB", paid: 600000, due: 2100000, credit: 0 } : undefined);
+    queries.quoteStayFinal.mockImplementation(({ rate }: { rate: number }) => rate === 1000000 ? { nights: 3, subtotal: 3000000, discount: 300000, total: 2700000, currency: "THB", paid: 600000, due: 2100000, credit: 0, coupon: null } : undefined);
     await open({ ...staying, rangeOffer: offer, reviewableRange: offer, rangedReviewComplete: true, paymentStatus: "pending", money: { ...paidMoney, net: 600000 } } as unknown as BookingDetail);
     await type("stay-final-rate", "10000");
     expect(document.getElementById("stay-final-sum")?.textContent).toBe("฿10,000 × 3 − ฿3,000 discount = ฿27,000 · paid ฿6,000 · due ฿21,000");
     await type("stay-final-rate", "13000");
     expect(document.getElementById("stay-final-sum")?.textContent).toBe("Between ฿9,000 and ฿12,000 a night.");
+  });
+
+  it("says what the guest's code takes off the final price, or why it takes nothing", async () => {
+    const offer = { dueNow: 600000, minimum: 900000, maximum: 1200000, minimumTotal: 2430000, maximumTotal: 3240000, nights: 3, currency: "THB", version: "v1", directDiscountPercent: 1000, couponCode: "STAY20" };
+    const sum = { nights: 3, subtotal: 3000000, discount: 600000, total: 2400000, currency: "THB", paid: 600000, due: 1800000, credit: 0, coupon: { code: "STAY20", amount: 600000 } };
+    queries.quoteStayFinal.mockImplementation(({ rate }: { rate: number }) => rate === 1000000 ? sum : { ...sum, coupon: { code: "STAY20", amount: 0, notUsed: { code: "sold_out" } } });
+    const sheet = { ...staying, rangeOffer: offer, reviewableRange: offer, rangedReviewComplete: true, paymentStatus: "pending", money: { ...paidMoney, net: 600000 } } as unknown as BookingDetail;
+    await open(sheet);
+    await type("stay-final-rate", "10000");
+    expect(document.getElementById("stay-final-sum")?.textContent).toContain("Code STAY20: −฿6,000");
+    await type("stay-final-rate", "11000");
+    expect(document.getElementById("stay-final-sum")?.textContent).toContain("Code STAY20 not applied: This offer has been fully used");
+    // Saved: the reason stays on the sheet.
+    await open({ ...sheet, rangeFinal: { rate: 1100000, condition: "Pool", couponNotUsed: { code: "direct_better" } } } as unknown as BookingDetail);
+    expect(document.body.textContent).toContain("Code STAY20 not applied: the direct discount is higher");
   });
 
   it("says until when the nights are held, and that the guest is paying only while a payment they started is open", async () => {
