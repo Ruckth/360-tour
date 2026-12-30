@@ -47,3 +47,15 @@ test("a customer's quick view asks everything with the tap", async ({ page }) =>
   expect(await later(page, 1)).toEqual([]);
   expect(await refused(page)).toEqual([]);
 });
+
+for (const switches of ["off", "on"]) {
+  test(`Today comes with its links and tiers, the visit page ${switches}`, async ({ page }) => {
+    await open(page, "/admin/today", { switches });
+    const arrivals = page.getByRole("list").filter({ has: page.getByRole("link", { name: switches === "on" ? /^Open visit: / : /^View customer: / }) });
+    await expect(arrivals.first()).toBeVisible();
+    const all = await reads(page);
+    expect(all.filter((read) => read.name === "bookings/guestLinks:arrivalCustomers")).toEqual([{ name: "bookings/guestLinks:arrivalCustomers", wave: 2 }]);
+    expect(await later(page, 2)).toEqual([]);
+    expect(await refused(page)).toEqual([]);
+  });
+}

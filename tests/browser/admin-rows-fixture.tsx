@@ -48,6 +48,7 @@ registerFixtureFunctions({
     "services/admin:listSchedule": () => ({ appointments: [] }),
     "messaging/adminChat:queueCounts": () => ({ waiting: 0, inProgress: 0 }),
     "pos/customerFollowUps:chaseDueCount": () => ({ count: 0, more: false }),
+    "bookings/guestLinks:arrivalCustomers": () => [{ bookingId: "fxbkg000001", customerId: "fxcust000001", tier: "gold" }],
     "bookings/guestLinks:todayCustomerLinks": () => [{ bookingId: "fxbkg000001", customerId: "fxcust000001", tier: "gold" }],
     ...(params.get("scenario") === "today-marketing"
       ? { "marketing/touchpoints:todayLine": () => ({ referralsToDecide: 2, referralsCapped: false, couponsEnding: 1, couponsCapped: false }) }

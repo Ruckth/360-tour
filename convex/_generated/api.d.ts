@@ -75,6 +75,7 @@ import type * as bookings_payments_stripeRefundLedger from "../bookings/payments
 import type * as bookings_payments_stripeSessions from "../bookings/payments/stripeSessions.js";
 import type * as bookings_payments_stripeWebhook from "../bookings/payments/stripeWebhook.js";
 import type * as bookings_private_aiTasks_blockVillaDates from "../bookings/private/aiTasks/blockVillaDates.js";
+import type * as bookings_private_arrivals from "../bookings/private/arrivals.js";
 import type * as bookings_private_availabilityWrites from "../bookings/private/availabilityWrites.js";
 import type * as bookings_private_bookingPhone from "../bookings/private/bookingPhone.js";
 import type * as bookings_private_bookingTerms from "../bookings/private/bookingTerms.js";
@@ -1138,6 +1139,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/payments/stripeSessions": typeof bookings_payments_stripeSessions;
   "bookings/payments/stripeWebhook": typeof bookings_payments_stripeWebhook;
   "bookings/private/aiTasks/blockVillaDates": typeof bookings_private_aiTasks_blockVillaDates;
+  "bookings/private/arrivals": typeof bookings_private_arrivals;
   "bookings/private/availabilityWrites": typeof bookings_private_availabilityWrites;
   "bookings/private/bookingPhone": typeof bookings_private_bookingPhone;
   "bookings/private/bookingTerms": typeof bookings_private_bookingTerms;

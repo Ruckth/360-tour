@@ -1,7 +1,7 @@
 import type { ConvexReactClient } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { DAY_MS, resortMidnight, resortTodayIso } from "convex/shared/time";
+import { DAY_MS, lateArrivalDay, resortMidnight, resortTodayIso } from "convex/shared/time";
 import { deviceKey } from "@/components/checkout/pay-desk";
 import { askStockPage } from "@/components/stock/ask-stock-pages";
 import { rememberedView } from "@/lib/admin/use-calendar-preferences";
@@ -13,6 +13,7 @@ import { hotelDays, hotelView, staffDays, staffView, todayBookingArgs } from "..
 import { answered } from "../customer-visit/load/ask-ahead";
 import { askProfile } from "../customers/ask-profile";
 import { CUSTOMERS_PAGE } from "../customers/customer-filters";
+import { asksForLinks } from "../customers/PageLink";
 
 export type Who = { access: StaffAccessView; branchId: Id<"branches"> | undefined; userId: string | null | undefined; phone: boolean };
 type Client = Pick<ConvexReactClient, "prewarmQuery" | "watchQuery">;
@@ -51,7 +52,11 @@ function askToday(ask: AskEarly, { access, branchId }: Who, idle: boolean) {
     ask(api.bookings.calendar.siteStays.today, {});
   }
   if (capabilities.services) ask(api.services.admin.listSchedule, { from: start, to: start + DAY_MS, appointmentsOnly: true });
-  if (canOpenCustomers(access)) ask(api.pos.customerFollowUps.chaseDueCount, { today });
+  if (canOpenCustomers(access)) {
+    ask(api.pos.customerFollowUps.chaseDueCount, { today });
+    ask(api.bookings.guestLinks.arrivalCustomers, { from: lateArrivalDay(), to: today });
+  }
+  if (asksForLinks(access)) ask(api.visits.pageLink.today, { seenOn: today });
   if (capabilities.checkout) ask(api.pos.commands.returnItems.toPay, {});
   if (branchId && (capabilities.operations || capabilities.stock)) {
     ask(api.commerce.stockToday.summary, { branchId, today });
