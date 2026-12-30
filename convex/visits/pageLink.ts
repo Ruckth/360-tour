@@ -2,7 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { customerQuery, requireCustomerPermission, type CustomerCtx } from '../auth/model';
 import { onlyTyped, seenOnArg } from '../shared/customerToday';
 import { arrivingStays } from '../bookings/model';
-import { customerProfiles, reachReader } from '../pos/model';
+import { customerProfiles, reachReader, withoutErasing } from '../pos/model';
 import { lateArrivalDay, resortTodayIso } from '../shared/time';
 import { visitKey } from '../shared/visitKey';
 import { requireCustomerSubject } from './private/customerSubject';
@@ -52,7 +52,7 @@ const TODAY_LINKS = 4;
 
 /**
  * `target` for the visits Today lists: the first arrivals by name and the next open appointments by time. Asked beside
- * the lists themselves, so a link comes with its row. A visit that is not in the answer is asked about by itself.
+ * the lists themselves, so a link comes with its row. A visit that is not in the answer, as of someone being erased, is asked about by itself.
  */
 export const today = customerQuery({
   permission: 'any',
@@ -62,8 +62,9 @@ export const today = customerQuery({
     if (!await seesToday(ctx, await requireCustomerPermission(ctx, 'any'))) return [];
     const date = resortTodayIso(), now = Date.now();
     const [stays, appointments] = await Promise.all([
-      arrivingStays(ctx, lateArrivalDay(), date),
-      todaysAppointments(ctx).filter(q => q.and(q.neq(q.field('status'), 'completed'), q.gt(q.field('end'), now))).take(TODAY_LINKS),
+      arrivingStays(ctx, lateArrivalDay(), date).then(rows => withoutErasing(ctx, rows, stay => stay.customerId)),
+      todaysAppointments(ctx).filter(q => q.and(q.neq(q.field('status'), 'completed'), q.gt(q.field('end'), now))).take(TODAY_LINKS)
+        .then(rows => withoutErasing(ctx, rows, appointment => appointment.attendeeId)),
     ]);
     const visits = [
       ...stays.sort((a, b) => a.guestName.localeCompare(b.guestName)).slice(0, TODAY_LINKS).map(stay => visitKey({ kind: 'stay', bookingId: stay._id, date })),

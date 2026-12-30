@@ -119,6 +119,9 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
 
   const localEmail = emailChoice && emailChoice.revision === (attempt?.ownerRevision ?? 0) ? emailChoice.value : null;
   const notifyGuest = localEmail ?? attempt?.notifyGuest ?? false;
+  /** The box as it is when a payment is sent: Retry repeats an earlier tap, and the choice may have changed since. */
+  const notifyNow = useRef(notifyGuest);
+  useEffect(() => { notifyNow.current = notifyGuest; });
   useEffect(() => {
     if (!attempt?.mine || localEmail === null) return;
     if ((attempt.notifyGuest ?? false) === localEmail) return;
@@ -308,7 +311,7 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
     const last = outcome === "taken" && isLastPart(paying, leg);
     await run(async () => {
       const part = { ...ref(paying), legKey: leg.key, direction: leg.direction, outcome, ...extra };
-      const sale = last ? await actions.recordAndSettle({ ...part, orderId, stockReview: stockReview.current, notifyGuest }) : (await actions.recordLeg(part), null);
+      const sale = last ? await actions.recordAndSettle({ ...part, orderId, stockReview: stockReview.current, notifyGuest: notifyNow.current }) : (await actions.recordLeg(part), null);
       if (outcome !== "unknown" && leg.method === "cash") {
         try { sessionStorage.removeItem(cashDraftKey(paying, leg)); } catch { /* Storage is optional. */ }
       }
@@ -340,7 +343,7 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
       reviewStock.current = settleAfterReview;
       const answer = sale;
       sale = null;
-      const result = answer ?? await actions.settleAttempt({ ...ref(finishing), orderId, stockReview: review ?? stockReview.current, notifyGuest });
+      const result = answer ?? await actions.settleAttempt({ ...ref(finishing), orderId, stockReview: review ?? stockReview.current, notifyGuest: notifyNow.current });
       if (!mounted.current) return;
       if (result.status === "settled") onPaid(orderId);
       else setProblem({ refusal: result.refusal });

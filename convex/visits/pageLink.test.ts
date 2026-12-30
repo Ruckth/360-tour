@@ -59,6 +59,9 @@ it('answers the visits Today lists in one question, as each link would', async (
   for (const { visit, found } of answer) expect(found).toEqual(await nurse.query(api.visits.pageLink.target, { visit }));
   expect(answer.find(row => row.visit === stays[1])!.found).toBeNull();
   await expect((await world.person('nobody', [])).query(api.visits.pageLink.today, {})).rejects.toThrow();
+  // Someone being erased is not named, not even by the number of their visit.
+  await world.t.run(ctx => ctx.db.patch(world.customerId, { erasingAt: NOON }));
+  expect(await nurse.query(api.visits.pageLink.today, {})).toEqual([]);
   vi.stubEnv('CUSTOMER_VISIT_ENABLED', '');
   await expect(nurse.query(api.visits.pageLink.today, {})).rejects.toThrow();
 });

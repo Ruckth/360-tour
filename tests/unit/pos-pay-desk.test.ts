@@ -1021,6 +1021,23 @@ describe("Hand back and the booking email choice", () => {
     expect((await desk.t.run((ctx) => ctx.db.get(bookingId)))?.confirmationEmailsQueuedAt).toBeDefined();
   }, 30000);
 
+  it.each([[true, false], [false, true]])("sends what the box says at Retry, not at the Confirm that got no answer (%s, then %s)", async (first, then) => {
+    const desk = await createPayDeskBackend();
+    const { orderId, bookingId } = await stayOrder(desk);
+    const { onPaid } = await mount(desk, orderId, "card");
+    if (first) await act(async () => emailBox()!.click());
+    await settle();
+    for (const name of [RECORD_SETTLE, RECORD]) neverArrives(desk, name);
+    await tap("Confirm ฿1,250");
+    expect(lost()).toContain("No answer from the server");
+    await act(async () => emailBox()!.click());
+    await settle();
+    expect(emailBox()?.checked).toBe(then);
+    await tap("Retry");
+    expect(onPaid).toHaveBeenCalledOnce();
+    expect((await desk.t.run((ctx) => ctx.db.get(bookingId)))?.confirmationEmailsQueuedAt !== undefined).toBe(then);
+  }, 30000);
+
   it("hands a checked booking email to the accepting till, which settles with it (astra r3 B2)", async () => {
     const desk = await createPayDeskBackend();
     const tillB = await desk.otherAcknowledgedTill();
