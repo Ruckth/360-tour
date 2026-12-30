@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useConfirm } from "./ConfirmDialog";
 import { IMAGE_ACCEPT, SaveStatus, Section, Thumb, useSaver } from "./property-form";
+import { shrinkPhoto } from "@/lib/pictures/shrink";
+import { errorText } from "@/shared/format/errors";
 
 /** Villa photo gallery: upload or link photos, reorder them, remove them. The first photo is the cover. */
 export function PropertyPhotosEditor({ property, r2Uploads = false }: { property: Doc<"properties">; r2Uploads?: boolean }) {
@@ -51,25 +53,53 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
     setPendingPhotos([]);
   }
 
+  // The smaller file made from each picked one, so trying again finishes the same upload.
+  const smaller = useRef(new WeakMap<File, File>());
+  const decoding = useRef<Promise<unknown>>(Promise.resolve());
+
+  async function send(file: File) {
+    let ready = smaller.current.get(file);
+    if (!ready) {
+      // One picture is opened at a time: a phone can't hold several camera pictures at once.
+      const next = decoding.current.then(() => shrinkPhoto(file));
+      decoding.current = next.catch(() => undefined);
+      smaller.current.set(file, ready = await next);
+    }
+    return (await upload(ready, "photo")).url;
+  }
+
   async function uploadFiles(files: File[]) {
     if (!files.length) return;
     await save.run(async () => {
       if (files.length + images.length > 30) throw new Error("A gallery can contain at most 30 photos.");
       setRetryFiles([]);
-      const urls: string[] = [];
-      try {
-        for (const [index, file] of files.entries()) {
-          setUploading(`Uploading ${index + 1} of ${files.length}…`);
-          urls.push(await upload(file, "photo"));
+      const urls: (string | undefined)[] = [];
+      const failed: { index: number; error: unknown }[] = [];
+      let next = 0, finished = 0;
+      const progress = () => setUploading(`Uploading ${Math.min(finished + 1, files.length)} of ${files.length}…`);
+      // Three at a time; one that fails doesn't stop the others.
+      async function worker() {
+        for (let index = next++; index < files.length; index = next++) {
+          try {
+            urls[index] = await send(files[index]);
+          } catch (error) {
+            failed.push({ index, error });
+          }
+          finished++;
+          progress();
         }
-      } catch (error) {
-        setRetryFiles(files.slice(urls.length));
-        throw error;
-      } finally {
-        setUploading("");
-        // Keep whatever finished, even if a later file failed.
-        if (urls.length) await appendBatch(urls);
       }
+      progress();
+      await Promise.all([worker(), worker(), worker()]);
+      setUploading("");
+      failed.sort((a, b) => a.index - b.index);
+      setRetryFiles(failed.map(({ index }) => files[index]));
+      // Keep whatever finished, in the order picked.
+      const done = urls.filter((url) => url !== undefined);
+      if (done.length) await appendBatch(done);
+      if (!failed.length) return;
+      if (files.length === 1) throw failed[0].error;
+      throw new Error(`${failed.length} of ${files.length} photos didn’t upload. ${errorText(failed[0].error, "Could not upload.")}`);
     });
   }
 
@@ -81,7 +111,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
   return (
     <Section
       title="Photos"
-      description="JPEG, PNG or WebP up to 8 MB. The first photo is the cover on the villa card and page."
+      description="JPEG, PNG or WebP. Large photos are made smaller before they go up. The first photo is the cover on the villa card and page."
       actions={
         <>
           <input

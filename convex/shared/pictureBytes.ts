@@ -2,8 +2,9 @@
  * What the bytes of an upload really are. The name and the declared type are never trusted. A picture is
  * refused when it still carries location data, or anything a phone or camera app may hide it in (XMP,
  * IPTC, PNG text, bytes after the end): the page re-encodes pictures first, which leaves none of these.
+ * The server checks customer files with it; a staff browser asks it whether a small photo may go up as it is.
  */
-import { MAX_IMAGE_SIDE, PDF_TYPE } from '../../shared/customerFiles';
+import { MAX_IMAGE_SIDE, PDF_TYPE } from './customerFiles';
 
 /** `clean`: the bytes to keep instead, when something was left out. */
 export type Inspection =
