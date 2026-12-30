@@ -2,6 +2,8 @@ import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routi
 import type { ShellMessages } from "@/lib/i18n/route-messages";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
+import { isUploadedPhoto, previewPicture } from "@/lib/link-preview";
+import { villaStructuredData, type JsonObject, type ResortFacts } from "@/lib/structured-data";
 import type { TourRenderer } from "@/lib/tour/renderer";
 import { SHARED_ANSWER_HEADER } from "../shared-pages";
 
@@ -89,7 +91,9 @@ export type StartRoomLocaleResolution =
 export type StartHeadMetaTag =
   | { title: string }
   | { name: string; content: string }
-  | { property: string; content: string };
+  | { property: string; content: string }
+  // The router writes this as an escaped JSON-LD script. `name` only tells TypeScript it belongs among meta tags.
+  | { "script:ld+json": JsonObject; name?: never };
 
 export type StartRouteHead = {
   meta: StartHeadMetaTag[];
@@ -258,7 +262,7 @@ function resolveAbsoluteImageUrl(baseUrl: string, image: string | undefined): st
   }
 }
 
-export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, search?: StartRoomSearch): StartRouteHead {
+export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, search?: StartRoomSearch, facts?: ResortFacts): StartRouteHead {
   if (!loaderData) {
     return { meta: [{ title: FALLBACK_RESORT_TITLE }] };
   }
@@ -286,6 +290,11 @@ export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, searc
 
   if (roomMeta.ogImage) {
     meta.push({ name: "twitter:image", content: roomMeta.ogImage });
+  }
+
+  if (facts) {
+    const image = roomMeta.ogImage && isUploadedPhoto(roomMeta.ogImage) ? roomMeta.ogImage : undefined;
+    meta.push({ "script:ld+json": villaStructuredData(loaderData.villa, facts, roomMeta.canonicalUrl, image) });
   }
 
   const requestedRenderer = roomTourRenderer(loaderData.pannellumAvailable, search ?? {});
@@ -401,7 +410,7 @@ export async function loadStartRoomData(
   if (!read.recovery) deps.setResponseHeader(SHARED_ANSWER_HEADER, "villas");
   const { villa } = read.page;
   const baseUrl = deps.siteUrl();
-  const ogImage = resolveAbsoluteImageUrl(baseUrl, villa.images[0]);
+  const ogImage = resolveAbsoluteImageUrl(baseUrl, previewPicture(villa.images));
   const url = new URL(request.url);
   const expectedPath = localizeHref(`/rooms/${encodeURIComponent(slug)}`, locale);
   const [tour, ...duplicate] = url.searchParams.getAll("tour");
@@ -427,7 +436,7 @@ export async function loadStartRoomData(
       slug,
       villa,
       meta: {
-        title: `${villa.name} — ${resort.name}`,
+        title: `${villaCopy.pageTitle.replace("{name}", villa.name)} — ${resort.name}`,
         description: villa.description || resort.description,
         resortName: resort.name,
         canonicalUrl: buildRoomCanonicalUrl(baseUrl, villa.slug ?? villa.id ?? slug, locale),

@@ -3,7 +3,7 @@ import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { CHAT_RETURN_TO_PARAM } from "@/lib/chat/navigation";
-import { experienceItems, type ExperienceItem } from "@/lib/data/experiences";
+import { experienceItems } from "@/lib/data/experiences";
 import {
   formatOptionPrice,
   priceFrom,
@@ -56,7 +56,7 @@ function isValidExperienceOption(option: ServiceOption): boolean {
  * valid live server price (so callers show "Ask us" with no price and no Book action).
  */
 export function resolveExperienceService(
-  item: Pick<ExperienceItem, "serviceSlug">,
+  item: { serviceSlug: string | null },
   servicesBySlug?: ExperienceServicesMap | null,
 ): ResolvedExperienceService | null {
   if (!item.serviceSlug || !servicesBySlug) return null;

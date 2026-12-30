@@ -33,7 +33,7 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => vi.fn(), useConvex: () => ({}) }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useQueries: () => ({}), useMutation: () => vi.fn(), useConvex: () => ({}) }));
 
 const th = getPublicMessages("th");
 const thaiIntl = { locale: "th", messages: th, children: null };

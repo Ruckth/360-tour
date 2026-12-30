@@ -10,7 +10,7 @@ import type { StaffAccessView } from "@/components/admin/admin-access";
 import type { AdminPropertyTab } from "@/components/admin/admin-routes";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { registerFixtureFunctions } from "./convex-mock";
+import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
 import en from "../../messages/en.json";
@@ -24,6 +24,8 @@ import "@/app.css";
  *   status=active|draft              the villa's status (active by default)
  *   theme=dark                       dark app theme
  * With ?layout the villa and its first 360 room have long names.
+ * With ?typing saves are stored, the villa has text to add to and one 360 arrow, and a
+ * `fixture-colleague` event (detail: villa fields, or `{ arrows }`) is a colleague's save.
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
@@ -32,7 +34,7 @@ const status = params.get("status") === "draft" ? "draft" : "active";
 const propertyId = "fxproperty000001" as Id<"properties">;
 const panorama = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="2"%3E%3Crect width="4" height="2" fill="teal"/%3E%3C/svg%3E';
 
-const property: Doc<"properties"> = {
+let property: Doc<"properties"> = {
   _id: propertyId, _creationTime: 0, slug: "pool-villa", name: layoutMode ? LONG.property : "Tideglass Pool Residence",
   tagline: "Private pool above the bay", description: "", pricePerNight: 850000, currency: "THB", maxGuests: 4, bedrooms: 2,
   bathrooms: 2, area: 120, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 1500, status,
@@ -40,7 +42,7 @@ const property: Doc<"properties"> = {
 const room = (n: number, slug: string, name: string): Doc<"tourScenes"> => ({
   _id: `fxroom00000${n}` as Id<"tourScenes">, _creationTime: 0, propertyId, slug, name, imagePath: panorama, hotspots: [],
 });
-const rooms = [room(1, "living-deck", layoutMode ? LONG.title : "Living deck"), room(2, "pool", "Pool")];
+let rooms = [room(1, "living-deck", layoutMode ? LONG.title : "Living deck"), room(2, "pool", "Pool")];
 
 const access: StaffAccessView = {
   email: "narin@auraliscove.co", role: "owner", pendingInvitation: null, companyScope: true, branches: [], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
@@ -50,6 +52,38 @@ const access: StaffAccessView = {
     bookings: true, services: true, customers: true, orders: true, chats: true, properties: true, roster: true, reports: true, marketing: true,
   },
 };
+
+/** What a stored save does to what every screen reads. */
+function store(patch: Partial<Doc<"properties">>) {
+  property = { ...property, ...patch, revision: (property.revision ?? 0) + 1 };
+}
+if (params.has("typing")) {
+  property = { ...property, tagline: "Private pool above the bay", description: "Above the bay.", amenities: ["WiFi"], translations: [{ locale: "th", tagline: "สระส่วนตัว", description: "วิวอ่าว", amenities: ["WiFi"] }] };
+  rooms = [{ ...rooms[0], hotspots: [{ id: "a1", label: "Pool", targetRoomSlug: "pool", position: [0, 0, -10] }] }, rooms[1]];
+  window.addEventListener("fixture-colleague", ((event: CustomEvent<Partial<Doc<"properties">> & { arrows?: Doc<"tourScenes">["hotspots"] }>) => {
+    const { arrows, ...patch } = event.detail;
+    if (arrows) rooms = [{ ...rooms[0], hotspots: arrows }, rooms[1]];
+    store(patch);
+    notifyFixtureStore();
+  }) as EventListener);
+  registerFixtureFunctions({
+    mutations: {
+      "catalog/properties:update": (args) => {
+        const sent = args as Partial<Doc<"properties">> & { propertyId: string; expectedRevision: number };
+        const patch = Object.fromEntries(Object.entries(sent).filter(([key]) => key !== "propertyId" && key !== "expectedRevision")) as Partial<Doc<"properties">>;
+        store({ ...patch, rangedPrice: patch.rangedPrice ?? undefined });
+      },
+      "catalog/adminProperties:setTranslation": (args) => {
+        const { locale, tagline, description, amenities } = args as { locale: string; tagline: string; description: string; amenities: string[] };
+        store({ translations: [{ locale, tagline: tagline.trim(), description: description.trim(), amenities }] });
+      },
+      "catalog/adminProperties:setHotspots": (args) => {
+        const { hotspots } = args as { hotspots: Doc<"tourScenes">["hotspots"] };
+        rooms = [{ ...rooms[0], hotspots }, rooms[1]];
+      },
+    },
+  });
+}
 
 registerFixtureFunctions({
   queries: {

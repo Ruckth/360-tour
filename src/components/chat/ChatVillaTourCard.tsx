@@ -13,7 +13,6 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import type { BookingProperty } from "@/lib/booking/booking";
-import { resort } from "@/lib/data/resort-config";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { useConvex } from 'convex/react';
 
@@ -112,7 +111,6 @@ export function ChatVillaTourCard({ propertySlug }: { propertySlug?: string }) {
                 <PropertyImage
                   src={getChatVillaBackground(item)}
                   images={item.images}
-                  fallbackImages={[resort.heroImage]}
                   alt=""
                   sizes="(min-width: 640px) 16rem, 72vw"
                   className="absolute inset-0 h-full w-full bg-slate-950"

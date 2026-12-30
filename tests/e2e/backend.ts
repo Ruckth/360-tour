@@ -258,8 +258,8 @@ export async function expectServerReplies(page: Page, count: number) {
   const replies = (await serverTranscript(page)).filter(
     (row) => row.role === "assistant",
   );
-  // The chat renders each line of a reply on its own, and a map's address as its site's name.
-  const lines = replies.flatMap((reply) => reply.content.replace(/https:\/\/www\.google\.com\/maps\/search\/\S+/g, "google.com/maps").split("\n"));
+  // The chat renders each line of a reply on its own.
+  const lines = replies.flatMap((reply) => reply.content.split("\n"));
   for (const line of lines.filter(Boolean))
     await expect(
       page.getByTestId("chat-messages").getByText(line, { exact: true }).first(),

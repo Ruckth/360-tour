@@ -24,6 +24,7 @@ export function villaFromDb(row: DbVilla, messages: PublicMessages, localeTag: s
   return localizePropertyLike(
     {
       id: row.slug,
+      _id: row._id,
       slug: row.slug,
       name: row.name,
       tagline: row.tagline,
@@ -41,6 +42,7 @@ export function villaFromDb(row: DbVilla, messages: PublicMessages, localeTag: s
       directDiscountPercent: row.directDiscountPercent,
       translations: row.translations,
       contentEditedAt: row.contentEditedAt,
+      englishEditedAt: row.englishEditedAt,
     },
     messages,
     localeTag,

@@ -23,7 +23,9 @@ import {
   toHotspotPosition,
   type HotspotPosition,
 } from "@/lib/tour-geometry";
+import { mergeHotspots, sameHotspots } from "convex/shared/hotspots";
 import { useConfirm } from "./ConfirmDialog";
+import { ConflictNotice } from "./ConflictNotice";
 import { SaveStatus, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
@@ -63,15 +65,10 @@ export function HotspotEditorDialog({
   const confirm = useConfirm();
   const save = useSaver();
   const targets = rooms.filter((other) => other._id !== room._id);
-  const [initial] = useState<Draft[]>(() =>
-    room.hotspots.map(({ id, label, targetRoomSlug, position }, key) => ({
-      key,
-      id,
-      label,
-      targetRoomSlug,
-      position: asPosition(position),
-    })),
-  );
+  const toDrafts = (hotspots: Room["hotspots"]) =>
+    hotspots.map(({ id, label, targetRoomSlug, position }, key): Draft => ({ key, id, label, targetRoomSlug, position: asPosition(position) }));
+  // The arrows this editor started from; a save is refused if someone else has changed them since.
+  const [{ base, initial }, setOpened] = useState(() => ({ base: room.hotspots, initial: toDrafts(room.hotspots) }));
   const [drafts, setDrafts] = useState(initial);
   const [previousDrafts, setPreviousDrafts] = useState<Draft[] | null>(null);
   const [mode, setMode] = useState<EditingMode>("Look");
@@ -178,6 +175,19 @@ export function HotspotEditorDialog({
     onClose();
   }
 
+  /** Their saved arrows with my unsaved ones on top. */
+  function reload() {
+    const mine = drafts.map((draft) => ({ ...draft, id: draft.id ?? "" }));
+    const merged = mergeHotspots(base, mine, room.hotspots).map((arrow, key): Draft => ({
+      key, id: arrow.id || undefined, label: arrow.label, targetRoomSlug: arrow.targetRoomSlug, position: asPosition([...arrow.position]),
+    }));
+    setOpened({ base: room.hotspots, initial: toDrafts(room.hotspots) });
+    setDrafts(merged);
+    setNextKey(merged.length);
+    setSelectedKey(null);
+    setPreviousDrafts(null);
+  }
+
   async function submit() {
     const invalid = drafts.find((draft) => !draft.label.trim() || !draft.targetRoomSlug);
     if (invalid) {
@@ -191,6 +201,7 @@ export function HotspotEditorDialog({
       setHotspots({
         roomId: room._id,
         hotspots: drafts.map(({ id, label, targetRoomSlug, position }) => ({ id, label, targetRoomSlug, position })),
+        expected: base,
       }),
     );
     if (saved) onClose();
@@ -240,6 +251,7 @@ export function HotspotEditorDialog({
             Save hotspots
           </Button>
         </div>
+        {!save.saving && !sameHotspots(base, room.hotspots) ? <ConflictNotice onReload={reload}>Someone else changed these arrows.</ConflictNotice> : null}
         {phone && !preview ? (
           <div className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5" role="group" aria-label="Hotspot editing mode">
             {(["Look", "Add", "Move"] as const).map((next) => (

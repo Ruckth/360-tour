@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { GOOGLE_MAPS_HOST } from './googleReviews';
 import type { Doc } from '../_generated/dataModel';
 
 export const CHAT_CHANNEL_LABELS = {
@@ -103,6 +104,7 @@ export const SITE_DEFAULTS = {
 	lineId: '@361jhvij',
 	lineUrl: 'https://line.me/R/ti/p/@361jhvij',
 	address: '88/8 Moo 3, Bophut, Koh Samui, Surat Thani 84320',
+	mapsUrl: '',
 	currency: 'THB',
 	timezone: 'Asia/Bangkok',
 	checkInTime: '14:00',
@@ -125,6 +127,7 @@ export const BUSINESS_FIELDS = [
 	'lineId',
 	'lineUrl',
 	'address',
+	'mapsUrl',
 	'currency',
 	'timezone',
 	'checkInTime',
@@ -190,7 +193,8 @@ export function mergeSiteSettings(row: Doc<'siteSettings'> | null): EffectiveSet
 		...business,
 		bookingRules: resolveBookingRules(row),
 		chatReplyLimits: resolveChatReplyLimits(row),
-		demoDefaultFields: BUSINESS_FIELDS.filter(field => row?.[field] === undefined),
+		// The map link has no demo value: unset, it is simply empty.
+		demoDefaultFields: BUSINESS_FIELDS.filter(field => field !== 'mapsUrl' && row?.[field] === undefined),
 		siteMode: row?.siteMode ?? GUEST_SWITCH_DEFAULTS.siteMode,
 		allInRates: row?.allInRates ?? GUEST_SWITCH_DEFAULTS.allInRates,
 		guestFaq: row?.guestFaq === true,
@@ -234,6 +238,21 @@ function timezone(value: string) {
 	}
 }
 
+/**
+ * A link to one place on Google Maps: its Share link, or an address from google.…/maps. A search is
+ * refused, because Google answers it with every hotel near the words.
+ */
+function googleMapsLink(value: string) {
+	const url = URL.parse(value);
+	const place = url && url.protocol === 'https:' && !url.username && !url.password && !url.port && (
+		(url.hostname === 'maps.app.goo.gl' && url.pathname.length > 1)
+		|| (url.hostname === 'goo.gl' && /^\/maps\/./.test(url.pathname))
+		|| (GOOGLE_MAPS_HOST.test(url.hostname) && !url.pathname.startsWith('/maps/search')
+			&& (/^\/maps(\/|$)/.test(url.pathname) || (url.hostname.startsWith('maps.') && url.search !== '')))
+	);
+	return place ? null : 'Use your place’s Google Maps link: in Google Maps, Share › Copy link (maps.app.goo.gl/…).';
+}
+
 const BUSINESS_RULES: Record<BusinessField, Rule> = {
 	businessName: { label: 'Business name', max: 100, required: true },
 	tagline: { label: 'Tagline', max: 200 },
@@ -247,6 +266,7 @@ const BUSINESS_RULES: Record<BusinessField, Rule> = {
 		check: (value) => (/^https:\/\/\S+$/.test(value) ? null : 'Use a full https:// link.')
 	},
 	address: { label: 'Address', max: 300 },
+	mapsUrl: { label: 'Google Maps link', max: 500, check: googleMapsLink },
 	currency: {
 		label: 'Currency',
 		max: 10,

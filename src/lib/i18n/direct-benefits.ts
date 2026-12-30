@@ -1,4 +1,5 @@
 import { DIRECT_LATE_CHECKOUT_LOCAL, directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS } from "convex/shared/guestPolicy";
+import { hasOwnCancellationPolicy } from "convex/shared/siteSettings";
 import { directBenefits, getPricingByPropertyId, type DirectBenefit } from "@/lib/data/pricing";
 import { nonBlank, type PublicMessages } from "@/lib/i18n/public-content";
 
@@ -30,12 +31,12 @@ function localizeBenefits(benefits: readonly DirectBenefit[], messages: PublicMe
 
 /**
  * Direct-booking perks shared by every villa, under the same rules as the Terms and the concierge,
- * then the live cancellation rule: the Settings text, word for word, when given (it applies to every
- * booking, so it is not marked direct-only).
+ * then the live cancellation rule: the owner's Settings text, word for word (it applies to every booking,
+ * so it is not marked direct-only). The example text from the code is nobody's rule and is never listed.
  */
 export function getLocalizedDirectBenefits(messages: PublicMessages, facts: PerkFacts = {}): DirectBenefit[] {
   const perks = localizeBenefits(directBenefits, messages, facts);
-  return facts.cancellationText ? [...perks, { benefit: facts.cancellationText, directOnly: false }] : perks;
+  return facts.cancellationText && hasOwnCancellationPolicy(facts.cancellationText) ? [...perks, { benefit: facts.cancellationText, directOnly: false }] : perks;
 }
 
 export function getLocalizedPricingByPropertyId(propertyId: string, messages: PublicMessages) {

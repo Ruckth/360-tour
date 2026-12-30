@@ -47,6 +47,12 @@
       "tr": "体幹の筋肉",
       "rl": "右脚の筋肉",
       "ll": "左脚の筋肉"
-    }
+    },
+    "helpTitle": "お困りですか？",
+    "chat": "チャットで相談",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "メール",
+    "call": "{phone} に電話"
   }
 }

@@ -27,12 +27,14 @@ function deliveryConfig() {
   }
 }
 
-/** What a committed edit changed on public pages: villas by slug, or the service list. */
-type Invalidation = { slugs: string[]; services?: boolean };
+/** What a committed edit changed on public pages: villas by slug, the service list, or the resort's contacts. */
+type Invalidation = { slugs: string[]; services?: boolean; contacts?: boolean };
+/** A server keeps the contacts it read for up to a minute (contact-facts.ts). */
+const CONTACTS_KEPT_MS = 65_000;
 
-async function schedule(ctx: MutationCtx, change: Invalidation) {
+async function schedule(ctx: MutationCtx, change: Invalidation, delayMs = 0) {
   if (deliveryConfig() === null) return;
-  await ctx.scheduler.runAfter(0, internal.catalog.properties.deliverVillaInvalidation, { ...change, attempt: 0 });
+  await ctx.scheduler.runAfter(delayMs, internal.catalog.properties.deliverVillaInvalidation, { ...change, attempt: 0 });
 }
 
 export function scheduleVillaInvalidation(ctx: MutationCtx, ...slugs: string[]) {
@@ -44,9 +46,18 @@ export function scheduleServicePagesInvalidation(ctx: MutationCtx) {
   return schedule(ctx, { slugs: [], services: true });
 }
 
+/**
+ * After the contacts guests see change: clears every guest page now, and once more when no server can
+ * still be holding the old ones.
+ */
+export async function scheduleContactPagesInvalidation(ctx: MutationCtx) {
+  await schedule(ctx, { slugs: [], contacts: true });
+  await schedule(ctx, { slugs: [], contacts: true }, CONTACTS_KEPT_MS);
+}
+
 export async function deliverVillaCacheInvalidation(
   ctx: ActionCtx,
-  { slugs, services, attempt }: Invalidation & { attempt: number },
+  { slugs, services, contacts, attempt }: Invalidation & { attempt: number },
 ): Promise<void> {
   const config = deliveryConfig();
   if (!config) return;
@@ -59,7 +70,7 @@ export async function deliverVillaCacheInvalidation(
     const response = await fetch(config.endpoint, {
       method: 'POST',
       headers,
-      body: JSON.stringify(services ? { services } : { slugs }),
+      body: JSON.stringify(contacts ? { contacts } : services ? { services } : { slugs }),
       redirect: 'error',
       signal: AbortSignal.timeout(DELIVER_TIMEOUT_MS),
     });
@@ -78,6 +89,7 @@ export async function deliverVillaCacheInvalidation(
   await ctx.scheduler.runAfter(RETRY_DELAYS[attempt], internal.catalog.properties.deliverVillaInvalidation, {
     slugs,
     ...(services ? { services } : {}),
+    ...(contacts ? { contacts } : {}),
     attempt: attempt + 1,
   });
 }

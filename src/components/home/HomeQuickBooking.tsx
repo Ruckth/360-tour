@@ -9,9 +9,11 @@ import { dateToIso } from '@/lib/booking/dates';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
 import { finishGuestPerformanceClock, startGuestPerformanceClock } from "@/lib/marketing/analytics";
 import { HomeSolidBookButton } from "@/components/home/HomeSolidBookButton";
+import { BookFacts } from "@/components/booking/BookFacts";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { ButtonLink } from "@/components/ui/button";
 import { useChatHref } from "@/lib/chat/use-chat-href";
+import { saveStayDates, useStayDates } from "@/lib/booking/stay-dates";
 import { resort } from "@/lib/data/resort-config";
 
 const LazyBookingRangePicker = lazy(() => import("@/components/booking/BookingDatePicker").then((module) => ({ default: module.BookingRangePicker })));
@@ -48,8 +50,7 @@ export function HomeQuickBooking() {
   const chatHref = useChatHref();
   const today = todayIsoResort();
   const bookingHref = localizeHref("/booking", locale);
-  const [checkIn, setCheckIn] = useState("");
-  const [checkOut, setCheckOut] = useState("");
+  const { checkIn, checkOut } = useStayDates();
   const [error, setError] = useState("");
   const pickerRef = useRef<BookingRangePickerHandle | null>(null);
   const bookRef = useRef<HTMLButtonElement>(null);
@@ -113,8 +114,7 @@ export function HomeQuickBooking() {
           checkIn={checkIn}
           checkOut={checkOut}
           onChange={(range) => {
-            setCheckIn(range.checkIn);
-            setCheckOut(range.checkOut);
+            saveStayDates({ checkIn: range.checkIn, checkOut: range.checkOut });
             setError("");
             prefetchBooking();
           }}
@@ -157,6 +157,7 @@ export function HomeQuickBooking() {
           </p>
         ) : null}
       </form>
+      <BookFacts className="mx-auto mt-1 max-w-5xl" />
       <AnalyticsConsentChoice inline className="mx-auto mt-3 max-w-5xl" onDecision={() => bookRef.current?.focus()} />
     </section>
   );

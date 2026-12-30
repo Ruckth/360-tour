@@ -5,6 +5,7 @@ import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from '../shared/siteSettings';
 import { normalizeEmail } from '../shared/validation';
 import { getEffectiveSettings, getSiteSettingsRow, readGuestPayments, resolveGuestPayments, TRANSFER_CHECK_HOURS, type TransferAccount } from './model';
 import { appendRecordHistory } from '../audit/model';
+import { scheduleContactPagesInvalidation } from '../catalog/model';
 
 /**
  * W1a: how guests pay. The owner keeps the resort's bank account here and turns each new way to pay
@@ -176,6 +177,9 @@ export const update = staffMutation({
     if (row) await ctx.db.patch(row._id, { guestPaymentConfig });
     else await ctx.db.insert('siteSettings', { key: 'default', guestPaymentConfig, updatedAt: now, updatedByEmail: ctx.staff.email });
     const after = resolveGuestPayments({ guestPaymentConfig });
+    // Guest pages name the ways to pay under Book.
+    if (before.stayGuestTransfer !== after.stayGuestTransfer || before.stripeHostedPromptPay !== after.stripeHostedPromptPay
+      || args.confirmPromptPayProof) await scheduleContactPagesInvalidation(ctx);
     await appendRecordHistory(ctx, { entityType: 'guestPayments', entityId: 'default', actor: ctx.staff.email, kind: 'updated', before, after });
     return { revision: after.revision };
   },

@@ -93,7 +93,9 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
         routeRules: {
           ...guideStageHeaders,
           "/display": { headers: { "referrer-policy": "no-referrer", "cache-control": "no-store", "x-robots-tag": "noindex" } },
-          "/garden-image.jpg": { redirect: { to: "/garden-image.webp", status: 308 } },
+          // A retired picture: records that still name it show the plain card instead of a broken image.
+          "/garden-image.jpg": { redirect: { to: "/link-card.png", status: 308 } },
+          "/garden-image.webp": { redirect: { to: "/link-card.png", status: 308 } },
           "/videos/hero-left.mp4": { redirect: { to: "/videos/hero-left-v2.mp4", status: 308 } },
           "/videos/hero-right.mp4": { redirect: { to: "/videos/hero-right-v2.mp4", status: 308 } },
           ...Object.fromEntries(["/assets/**", "/videos/**"].map((pattern) =>
