@@ -16,6 +16,7 @@ import type { Href } from "@/platform/href";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { ServiceThumbZoom } from "@/components/admin/ServicePhoto";
+import { ArchiveAccess, linkedAccess, SignInPicker, StaffSignIn, type LinkedAccess } from "@/components/admin/StaffSignIn";
 import { LineLinkPanel } from "@/components/admin/LineLinkPanel";
 import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
 import { useTranslations } from "use-intl";
@@ -78,6 +79,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const [matrixDirty, setMatrixDirty] = useState(false);
   const [bulkTimeOff, setBulkTimeOff] = useState(false);
   const archiveStaff = useMutation(api.services.commands.archiveStaff.archiveStaff);
+  const setStaffGrant = useMutation(api.auth.staffAccess.setGrant);
+  const setMarketingGrant = useMutation(api.marketing.access.setGrant);
   const archiveService = useMutation(api.services.commands.archiveService.archiveService);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
   const updateService = useMutation(api.services.commands.updateService.updateService);
@@ -162,22 +165,39 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
     }
     const theirServices = services!.filter((s) => s.status === "active" && s.staffIds.includes(person._id));
     const orphaned = theirServices.filter((s) => s.staffIds.length === 1);
+    // Whoever manages the team also sees which sign-in they leave behind, and ends it here.
+    const access: LinkedAccess | null = canManageTeam ? await linkedAccess(convex, person._id) : null;
+    let endAccess = access?.removable ?? false;
     const confirmed = await confirm({
       title: `Archive ${person.name}?`,
-      description: [
-        "They can no longer be booked. Past appointments stay on the calendar.",
-        theirServices.length ? `They'll be removed from ${plural(theirServices.length, "service")}.` : "",
-        orphaned.length ? `${orphaned.map((s) => s.name).join(", ")} will have no staff until you assign someone.` : "",
-      ].join(" "),
+      description: <>
+        {[
+          "They can no longer be booked. Past appointments stay on the calendar.",
+          theirServices.length ? `They'll be removed from ${plural(theirServices.length, "service")}.` : "",
+          orphaned.length ? `${orphaned.map((s) => s.name).join(", ")} will have no staff until you assign someone.` : "",
+        ].join(" ")}
+        {access ? <ArchiveAccess access={access} onChange={(next) => { endAccess = next; }} /> : null}
+      </>,
       confirmLabel: "Archive",
       destructive: true,
     });
     if (confirmed) await run(async () => {
       const { archivedAt } = await archiveStaff({ staffId: person._id });
-      archiveNotice.show(`${person.name} archived`, {
+      const undo = {
         label: "Undo",
         run: () => updateStaff({ staffId: person._id, status: "active", expectedArchivedAt: archivedAt }),
-      });
+      };
+      if (!access || !endAccess) return archiveNotice.show(`${person.name} archived`, undo);
+      try {
+        if (access.staffGrant) await setStaffGrant({ email: access.email, role: null, branchIds: [], expectedGrant: access.staffGrant });
+        if (access.marketingGrant) await setMarketingGrant({ email: access.email, role: null, expectedGrant: access.marketingGrant });
+      } catch (err) {
+        archiveNotice.show(`${person.name} archived`, undo);
+        setError(`${person.name} is archived but still has access. ${errorText(err, "Remove it in Settings → Team.")}`);
+        return;
+      }
+      // Undo brings back the therapist, not the sign-in: access is only ever given in Team.
+      archiveNotice.show(`${person.name} archived, access removed`, { ...undo, label: "Undo archive" });
     }, "Could not archive.");
   }
 
@@ -437,46 +457,12 @@ function isSimpleSchedule(staff?: Staff) {
   );
 }
 
-function FulfillmentAccount({ staffId }: { staffId: Id<"staff"> }) {
-  const save = useMutation(api.services.intake.setFulfillmentAccount);
-  const [email, setEmail] = useState("");
-  const [status, setStatus] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function update(next: string | null) {
-    if (saving) return;
-    setStatus("");
-    setSaving(true);
-    try {
-      await save({ staffId, email: next });
-      setStatus(next ? `Linked ${next}` : "Account unlinked.");
-      setEmail("");
-    } catch (err) {
-      setStatus(errorText(err, "Could not update the linked account."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <fieldset className="grid gap-2 rounded-md border p-3" disabled={saving}>
-      <legend className="px-1 text-sm font-medium">Assigned staff access</legend>
-      <Field label="Accepted team account email" htmlFor="st-service-account">
-        <Input id="st-service-account" type="email" value={email} onChange={event => setEmail(event.target.value)} />
-      </Field>
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" disabled={!email.trim()} onClick={() => void update(email.trim())}>Link account</Button>
-        <Button type="button" variant="ghost" onClick={() => void update(null)}>Unlink account</Button>
-      </div>
-      {status ? <p role="status" className="text-sm">{status}</p> : null}
-    </fieldset>
-  );
-}
-
 function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void }) {
   const canManageTeam = useStaffAccess().capabilities.manageTeam;
   const createStaff = useMutation(api.services.commands.createStaff.createStaff);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
+  const linkSignIn = useMutation(api.services.intake.setFulfillmentAccount);
+  const [signIn, setSignIn] = useState("");
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
   // The form edits one shift and one daily break applied to the chosen days.
   const firstShift = staff?.workingHours[0];
@@ -543,6 +529,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
         return staffId;
       };
       const staffId = await photo.save(saveStaff);
+      if (!staff && signIn) await linkSignIn({ staffId, email: signIn });
       if (offFrom) await timeOff(staffId);
       onClose();
     } catch (err) {
@@ -572,12 +559,13 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
             </Field>
           </div>
           {staff && canManageTeam ? <>
-            <FulfillmentAccount staffId={staff._id} />
+            <StaffSignIn staffId={staff._id} name={staff.name} />
             {staff.status === "active" ? <fieldset className="grid min-w-0 gap-2 rounded-md border p-3">
               <legend className="px-1 text-sm font-medium">Work messages on LINE</legend>
               <LineLinkPanel ownerType="staff" ownerId={staff._id} />
             </fieldset> : null}
           </> : null}
+          {!staff && canManageTeam ? <SignInPicker value={signIn} onChange={setSignIn} disabled={saving} /> : null}
           <div className="grid gap-2">
             <p className="text-sm font-medium">{calendarT("calendarColour")}</p>
             <CalendarColorPicker label={calendarT("calendarColour")} name="color" value={color} onChange={(next) => next && setColor(next)} disabled={saving} />
@@ -676,7 +664,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           </fieldset>
           {simpleSchedule && days.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one working day to save.</p> : null}
           {createdId ? (
-            <p className="text-sm text-muted-foreground">Staff member added. Fix the time off and save again, or cancel to skip it.</p>
+            <p className="text-sm text-muted-foreground">Staff member added. Fix what is left and save again, or cancel to skip it.</p>
           ) : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter>
