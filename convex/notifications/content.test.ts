@@ -52,6 +52,11 @@ describe.each(MESSAGE_LANGUAGES)('in %s', (guestLocale) => {
 		expect([late.text.includes('14:00'), late.text.includes(promise), late.values.lateCheckOutTime]).toEqual([true, false, '']);
 	});
 
+	it.each(['confirmed', 'changed'] as const)('the %s message says when the door opens and closes, and where it is', async (message) => {
+		const world = await resort({}), { text } = await email(world, await world.book({ status: 'confirmed', guestLocale: 'en' }), message);
+		for (const line of ['Check-in is from 14:00 on Fri, Nov 13, 2026.', 'Check-out is by 11:00 on Mon, Nov 16, 2026.', 'Your direct booking includes free late check-out until 14:00.', 'Address: 1 Sample Road', 'Contact: +66 81 000 0000 · stay@example.com']) expect(text).toContain(line);
+	});
+
 	/** The words of every email about these stays, sent the way the app sends them today or by the engine. */
 	const words = async (engine: boolean) => {
 		const { t, book, confirm, cancel, edit, settle, mails } = await resort(engine ? {} : undefined);
@@ -106,8 +111,9 @@ describe('for this guest', () => {
 		['from abroad', { guestLocale: 'de' }, true], ['who never chose a language', {}, true], ['whose language is Thai', { guestLocale: 'th' }, false],
 	])('someone %s and the arrival card', async (_name, fields, expected) => {
 		const world = await resort({}), stay = await world.book({ status: 'confirmed', ...THREE, ...fields });
-		for (const message of ['trip', 'before'] as const) expect((await email(world, stay, message)).text.includes(CARD), message).toBe(expected);
-		for (const message of ['confirmed', 'arrive', 'leave', 'after'] as const) expect((await email(world, stay, message)).text, message).not.toContain(CARD);
+		expect((await email(world, stay, 'before')).text.includes(CARD)).toBe(expected);
+		// Only in the message three days ahead: a week ahead it is too early to fill in.
+		for (const message of ['confirmed', 'trip', 'arrive', 'leave', 'after'] as const) expect((await email(world, stay, message)).text, message).not.toContain(CARD);
 	});
 
 	it('a free pick-up is offered from three nights; without a ride nobody is promised a driver', async () => {

@@ -260,6 +260,7 @@
     "paySettled": "Questa prenotazione è già pagata. Non serve nessun altro pagamento.",
     "payHoldExpired": "Il blocco di queste date è terminato. Crea una nuova prenotazione.",
     "payClosed": "Questa prenotazione non può più essere pagata online. Contattaci se hai bisogno di aiuto.",
+    "noOnlinePay": "Il pagamento online non è disponibile al momento. Contattaci e ti aiuteremo a pagare.",
     "viewConfirmation": "Vedi conferma",
     "stayAcceptUpdatedOffer": "Accetta l’offerta aggiornata",
     "stayPriceRange": "Fascia di prezzo del soggiorno: {range}",
@@ -655,7 +656,7 @@
       "holdTitle": "Preventivi, blocco delle date e pagamento",
       "holdQuote": "Un riepilogo del prezzo, nel modulo di prenotazione o nella nostra chat, è un preventivo: non riserva le date.",
       "holdMinutes": "Quando confermi una prenotazione, blocchiamo le date per {minutes} minuti mentre paghi. La pagina della prenotazione mostra l’ora esatta in cui il blocco termina.",
-      "holdPay": "Avviando il pagamento con carta, le date restano bloccate finché quella pagina di pagamento non scade. Se il blocco termina prima del pagamento, le date vengono liberate e puoi prenotare di nuovo.",
+      "holdPay": "Quando apri una pagina di pagamento sicura, le date restano bloccate finché quella pagina non scade. Se il blocco termina prima del pagamento, le date vengono liberate e puoi prenotare di nuovo.",
       "holdConfirmed": "La prenotazione è confermata quando il pagamento è verificato o quando il nostro team la conferma.",
       "arrivalTitle": "Arrivo e partenza",
       "arrivalTimes": "Il check-in è dalle {checkIn} e il check-out entro le {checkOut}, ora del resort (Koh Samui).",
@@ -768,7 +769,7 @@
     "accept": "Consenti"
   },
   "Legal": {
-    "lastUpdated": "Ultimo aggiornamento: 8 dicembre 2026",
+    "lastUpdated": "Ultimo aggiornamento: 30 dicembre 2026",
     "returnHome": "Torna alla home",
     "contactTitle": "Contatti",
     "privacy": {
@@ -1239,7 +1240,7 @@
     "transferHint": "Paga dall'app della tua banca. Confermiamo appena arriva il denaro.",
     "payByCard": "Paga invece con carta",
     "tryAgain": "Riprova",
-    "error": "Non è andato a buon fine. Riprova oppure paga con carta.",
+    "error": "Non è andato a buon fine. Riprova oppure scegli un altro metodo di pagamento.",
     "sentError": "Non siamo riusciti a registrare che hai inviato il bonifico. Riprova. Se hai già inviato il denaro, non pagare di nuovo: tocca «Contatti» qui sotto e comunicaci il tuo riferimento.",
     "anotherWaiting": "Stiamo ancora verificando un altro tuo bonifico. Attendi la nostra risposta prima di inviare altro denaro, oppure contattaci, per esempio se hai già inviato anche questo.",
     "loadError": "Non siamo riusciti a caricare i dati del bonifico. Ricarica la pagina per riprovare.",
@@ -1403,8 +1404,8 @@
     "opening": "Apertura del QR thailandese…",
     "refundNote": "Se questo pagamento viene rimborsato, Stripe ti chiede via email il conto bancario da cui hai pagato e vi invia il denaro.",
     "processing": "Stiamo verificando il tuo pagamento. Questa pagina si aggiorna appena è completato.",
-    "unavailable": "Il QR thailandese non è disponibile per questa prenotazione. Paga con carta o bonifico bancario.",
-    "error": "Impossibile aprire il QR thailandese. Riprova oppure paga con carta o bonifico bancario."
+    "unavailable": "Il QR thailandese non è disponibile per questa prenotazione. Scegli un altro metodo di pagamento.",
+    "error": "Impossibile aprire il QR thailandese. Riprova oppure scegli un altro metodo di pagamento."
   },
   "GoodToKnow": {
     "title": "Buono a sapersi",

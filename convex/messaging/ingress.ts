@@ -10,10 +10,12 @@ import { adapters } from './channels';
 import { findSocialSession, whatsappPhoneOf } from './socialSession';
 import { inboundContent, inboundValidator, likeOnly, socialChannel, stickerOnly, type InboundEvent, type SocialChannel } from './channels/adapter';
 import { recordStaffEcho } from './channelEchoes';
-import { queueStaffAlert } from './staffRequests';
+import { queueStaffAlert, asksForStaff } from './staffRequests';
 import { adminSearchFields, patchSessionAfterMessages } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
+import { settleChannelAi } from '../settings/model';
+import { notifyStaff } from '../notifications/model';
 import { quietDelay, signalTypingNow } from './burst';
 import { draftWhileWaiting } from './earlyDraft';
 import { consumeChatAdmission } from './chatAdmission';
@@ -153,7 +155,8 @@ export const accept = internalMutation({
       const ack = stopped || (!!session && stickerOnly(event) && (likeOnly(event) || !!session.latestGuestMessageId));
       // We asked for their flight in a booking message: the answer is for staff. Everything else they write is the chat's.
       const reply = (channel === 'whatsapp' || channel === 'line') && session && content && !ack ? await replyFromGuest(ctx, event, session, now) : null;
-      const usable = answerable && !stopped && !reply?.forStaff;
+      // A chat app the AI is off for is the staff's.
+      const theirs = !await settleChannelAi(ctx, channel), asked = answerable && !stopped && !reply?.forStaff, usable = asked && !theirs;
       let userMessageId;
       const explicitCallback =
         (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&
@@ -163,8 +166,14 @@ export const accept = internalMutation({
         const timestamp = event.eventTimestamp ?? now;
         userMessageId = ack
           ? await recordGuestAcknowledgement(ctx, sessionId, content, timestamp)
-          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention', reply?.about);
+          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, asked && explicitCallback,
+            usable ? false : event.standby ? 'handoff' : asked || theirs && answerable ? 'staff' : 'attention', reply?.about);
         if (reply?.forStaff) await queueStaffAlert(ctx, sessionId, content, userMessageId);
+        // No AI here, so the people chosen for “a guest needs help” hear when a chat starts to wait (nothing while
+        // notifications are off). Asking for a person is already told by the line above this one.
+        else if (theirs && asked && !ack && event.eventType !== 'follow' && !explicitCallback && !asksForStaff(content) && session?.inboxState !== 'needs_staff') {
+          await notifyStaff(ctx, { type: 'help', conversationId: sessionId });
+        }
       }
       // P1-4: a plain text line waits out the quiet window so a quick burst becomes one turn.
       const quiet = usable ? quietDelay(event) : 0;

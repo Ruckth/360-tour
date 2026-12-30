@@ -142,7 +142,7 @@ export const editBooking = adminMutation({
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
 
-		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds), admin.email);
+		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds, notify), admin.email, notify);
 		if (leaving?.visits?.length) await cancelStayVisits(ctx, booking, leaving.visits, { actor: admin.email, reason: leftWhy, tellGuest: notify });
 
 		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
@@ -150,7 +150,7 @@ export const editBooking = adminMutation({
 			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email, { exact: onlyToday(ctx.operationsAccess) });
 		}
 
-		if (notify && guestFacingChange && !await notifyStay(ctx, booking._id, 'changed') && guest.guestEmail) {
+		if (notify && guestFacingChange && !await notifyStay(ctx, booking._id, 'changed', { before: booking }) && guest.guestEmail) {
 			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
 		}
 	}

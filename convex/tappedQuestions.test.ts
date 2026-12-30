@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import { createHarness, guestSession } from './testing/harness';
+import { guestSession, createHarness, aiAnswersChatApps } from './testing/harness';
 
 let t: ReturnType<typeof createHarness>;
 let aiCalls: number;
@@ -31,6 +31,7 @@ beforeEach(async () => {
   log = vi.spyOn(console, 'info').mockImplementation(() => {});
   t = createHarness(convexTest);
   await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  await aiAnswersChatApps(t);
 });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 

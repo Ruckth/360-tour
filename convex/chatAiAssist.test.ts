@@ -3,7 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { asAdmin, createHarness, guestSession } from './testing/harness';
+import { asAdmin, createHarness, guestSession, aiAnswersChatApps } from './testing/harness';
 import { acceptTestEvent } from './testing/turn.test-support';
 import { staffDraftFor } from './concierge/staffDraft';
 
@@ -165,6 +165,7 @@ describe('B7 withheld replies after a takeover', () => {
     vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'test-token');
     const transport = vi.fn(async () => new Response('{}'));
     vi.stubGlobal('fetch', transport);
+    await aiAnswersChatApps(t);
     const { sessionId, eventId } = await acceptTestEvent(t, 'facebook', { eventKey: `evt-${crypto.randomUUID()}`, eventType: 'message', eventTimestamp: Date.now(), recipient: 'recipient-one', profileName: 'Guest', messageText: 'Is the pool heated?' });
     if (!sessionId) throw new Error('Expected a conversation');
     const claimToken = 'withheld-claim';

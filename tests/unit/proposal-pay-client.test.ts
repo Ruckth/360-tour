@@ -250,3 +250,12 @@ it("asks for agreement again with the new terms when the policy changed after th
   await act(async () => confirmButton().click());
   expect(client.mutation.mock.calls[1][1]).toMatchObject({ token: "new-proposal", acceptedTerms: { version: "2026-11-12.new" } });
 });
+it("355: opens the booked stay's pay page, with its other ways to pay, when card is not offered", async () => {
+  const redirect = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+  client.action.mockRejectedValue(new ConvexError({ code: "card_unavailable", message: "Card is not available for this booking." }));
+  await render();
+  await agree();
+  await act(async () => confirmButton().click());
+  expect(redirect).toHaveBeenCalledWith("/booking/pay?bookingId=booking&token=access");
+  expect(document.body.textContent).not.toContain(en.Booking.paymentCouldNotConfirm);
+});

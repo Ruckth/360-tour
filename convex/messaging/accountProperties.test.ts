@@ -4,7 +4,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import { asAdmin, createHarness } from '../testing/harness';
+import { asAdmin, createChatHarness } from '../testing/harness';
 import { mappedPropertySlug } from './accountProperties';
 import { adapters } from './channels';
 import { computeTwilioSignature } from './channels/sms';
@@ -29,7 +29,7 @@ const villa = (slug: string, status: 'active' | 'draft' = 'active') => ({ slug, 
   maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status });
 
 async function setup() {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   const admin = await asAdmin(t);
   const [north, south] = await t.run(async ctx => [await ctx.db.insert('properties', villa('north')), await ctx.db.insert('properties', villa('south')),
     await ctx.db.insert('properties', villa('hidden', 'draft'))]);

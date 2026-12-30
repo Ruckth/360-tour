@@ -27,7 +27,7 @@ describe('where WhatsApp stands', () => {
 	});
 
 	it('is only called on when sending is on and the owner turned it on', () => {
-		expect(words(null)).toBe('On. For guests who said yes to it and read English, German or French. For everyone else the next app is used.');
+		expect(words(null)).toBe('On. For guests who said yes to it and read English, German, French or Thai. For everyone else the next app is used.');
 		expect(words(null, { allowed: false })).toMatch(/^Ready, but not turned on\./);
 		expect(words(null, { on: false })).toBe('Ready. It starts when you press Start sending.');
 		expect(words(null, { on: false, allowed: false })).toMatch(/^Ready, but not turned on\./);
@@ -40,11 +40,11 @@ describe('where WhatsApp stands', () => {
 
 	it('names only the languages guests can get, and says when texts are missing', () => {
 		const texts = (states: Partial<Record<WhatsappText['language'], WhatsappText['state']>>, first?: WhatsappText['state']) => ALL_TEXTS.map(({ id, language }, index) => text(id, language, index === 0 && first ? first : states[language] ?? 'approved'));
-		expect(words(null, { texts: texts({ en: 'waiting', de: 'refused', fr: 'waiting' }, 'approved') })).toBe('On. For guests who said yes to it and read English. Some texts are still missing. For those, and for everyone else, the next app is used.');
-		expect(words(null, { texts: texts({ de: 'refused' }) })).toContain('read English or French. Some texts are still missing.');
-		expect(words(null, { texts: texts({}, 'changed') })).toContain('read English, German or French. Some texts are still missing.');
+		expect(words(null, { texts: texts({ en: 'waiting', de: 'refused', fr: 'waiting', th: 'waiting' }, 'approved') })).toBe('On. For guests who said yes to it and read English. Some texts are still missing. For those, and for everyone else, the next app is used.');
+		expect(words(null, { texts: texts({ de: 'refused' }) })).toContain('read English, French or Thai. Some texts are still missing.');
+		expect(words(null, { texts: texts({}, 'changed') })).toContain('read English, German, French or Thai. Some texts are still missing.');
 		// Approved once, but the words changed since: none goes.
-		expect(words(null, { texts: texts({ en: 'changed', de: 'changed', fr: 'changed' }) })).toMatch(/^No text can be used\./);
+		expect(words(null, { texts: texts({ en: 'changed', de: 'changed', fr: 'changed', th: 'changed' }) })).toMatch(/^No text can be used\./);
 	});
 
 	it('with "Always English", only the English texts count', () => {

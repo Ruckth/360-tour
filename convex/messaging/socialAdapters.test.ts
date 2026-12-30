@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { createHarness } from '../testing/harness';
+import { createChatHarness } from '../testing/harness';
 import { asTestOwner } from '../testing/staff.test-support';
 import { adapters } from './channels';
 import { startLineLoadingIndicator } from './channels/line';
@@ -56,7 +56,7 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
 
   it('sends Instagram generic template plus permanent desktop-readable text and quick replies', async () => {
     vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-token');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, {
       channel: 'instagram',
       events: [{ eventKey: 'ig-1', recipient: 'ig-user-1', accountId: 'ig-biz-1', eventType: 'message', messageText: 'Show villas' }],
@@ -96,7 +96,7 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
 
   it('does not fall back on non-payload errors (24h window closed) and marks partial acceptance uncertain', async () => {
     vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fb-token');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, {
       channel: 'facebook',
       events: [{ eventKey: 'fb-1', recipient: 'fb-user-1', accountId: 'page-1', eventType: 'message', messageText: 'Hi' }],
@@ -137,7 +137,7 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
     expect(events[4]).toMatchObject({ eventType: 'postback', messageText: undefined });
     expect(events[5]).toMatchObject({ eventType: 'postback', messageText: undefined });
 
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, { channel, events });
     const messages = await t.run(ctx => ctx.db.query('messages').take(10));
     expect(messages.map(m => m.content)).toEqual([
@@ -178,7 +178,7 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
 describe('WhatsApp BSUID, optional phone, account scope and legacy continuity', () => {
   it('stores BSUID separately from phone, sends via recipient field, and shares addressing with staff claim', async () => {
     vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'wa-token');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-wa' });
     const bsuid = 'TH.9876543210987654';
 
@@ -219,7 +219,7 @@ describe('WhatsApp BSUID, optional phone, account scope and legacy continuity', 
   });
 
   it('preserves continuity for legacy phone-keyed conversations without permitting unauthorized merges across BSUIDs or accounts', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const phone = '66812345678';
     // Legacy pre-rollout conversation keyed only by phone number.
     const legacyId = await t.run(ctx => ctx.db.insert('conversations', {
@@ -302,7 +302,7 @@ describe('LINE altText, loading indicator and push quota', () => {
   });
 
   it('fires the LINE loading indicator at most once per admitted claim', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, {
       channel: 'line',
       events: [{ eventKey: 'line-load-1', recipient: 'U-guest-1', sourceType: 'user', eventType: 'message', messageText: 'Hi', replyToken: 'rt-1', eventTimestamp: Date.now() }],
@@ -333,7 +333,7 @@ describe('LINE altText, loading indicator and push quota', () => {
       }
       throw new Error(`Unexpected fixture request to ${url}`);
     }));
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, { channel: 'line', events: [{
       eventKey: 'line-follow-loading', recipient: 'U-guest-1', sourceType: 'user', eventType: 'follow',
       profileName: 'Hana Sato', replyToken: 'fixture-reply-token', eventTimestamp: Date.now(),
@@ -347,7 +347,7 @@ describe('LINE altText, loading indicator and push quota', () => {
 
   it('resends a refused LINE card as plain text, but never after a reply-token error', async () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'fixture-token');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, { channel: 'line', events: [{
       eventKey: 'line-card-refused', recipient: 'U-guest-1', sourceType: 'user', eventType: 'message',
       messageText: 'Show villas', replyToken: 'fixture-reply-token', eventTimestamp: Date.now(),
@@ -404,7 +404,7 @@ describe('LINE altText, loading indicator and push quota', () => {
   });
 
   it('enforces chat-desk authorization on the getPushQuota action', async () => {
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await expect(t.action(api.messaging.channels.line.getPushQuota, {})).rejects.toThrow(/Not authenticated/);
 
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', '');
@@ -421,7 +421,7 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
     const tokensMapKey = isFb ? 'FACEBOOK_ACCESS_TOKENS' : 'INSTAGRAM_ACCESS_TOKENS';
     const host = isFb ? 'graph.facebook.com' : 'graph.instagram.com';
 
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, {
       channel,
       events: [{ eventKey: `${channel}-acct-1`, recipient: 'guest-1', accountId: 'acct-A', eventType: 'message', messageText: 'Hello' }],
@@ -460,7 +460,7 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
   it('reconciles a non-retryable account mismatch immediately on attempt 1 without scheduling retries', async () => {
     vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fb-tok');
     vi.stubEnv('FACEBOOK_PAGE_ID', 'configured-page');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, {
       channel: 'facebook',
       events: [{ eventKey: 'fb-mismatch-worker', recipient: 'guest-1', accountId: 'other-page', eventType: 'message', messageText: 'Hi', eventTimestamp: Date.now() }],
@@ -502,7 +502,7 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
         ],
       }],
     });
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, { channel, events });
     const [session] = await t.run(ctx => ctx.db.query('conversations').take(2));
     const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(2));
@@ -536,7 +536,7 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
   it('uses human-friendly channel names in staff handoff alerts', async () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'line-tok');
     vi.stubEnv('STAFF_LINE_USER_ID', 'U-staff');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const sessionId = await t.run(ctx => ctx.db.insert('conversations', { channel: 'facebook', createdAt: Date.now() }));
     const fetchMock = vi.fn<typeof fetch>(async () => new Response('{}'));
     vi.stubGlobal('fetch', fetchMock);
@@ -585,7 +585,7 @@ describe('LINE multi-resort provider routing', () => {
     // Even if a leftover legacy global secret is present, multi-account mode must never let it authenticate unknown accounts.
     vi.stubEnv('LINE_CHANNEL_SECRET', 'legacy-global-secret');
 
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const postLine = async (payload: object, secret: string) => {
       const raw = JSON.stringify(payload);
       return await t.fetch('/line/webhook', {
@@ -641,7 +641,7 @@ describe('LINE multi-resort provider routing', () => {
   it('uses each destination token for profile lookup, loading indicator, AI reply, and explicit-expiry push fallback while failing closed on unknown or ambiguous accounts', async () => {
     vi.stubEnv('LINE_CHANNEL_SECRETS', JSON.stringify({ [BOT_NORTH]: 'sec-north', [BOT_SOUTH]: 'sec-south' }));
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', JSON.stringify({ [BOT_NORTH]: 'tok-north', [BOT_SOUTH]: 'tok-south' }));
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
 
     const recordCalls: Array<{ url: string; auth: string | null }> = [];
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -730,7 +730,7 @@ describe('LINE multi-resort provider routing', () => {
 
   it('fetches LINE push quota for the selected thread destination and guards legacy/ambiguous threads', async () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', JSON.stringify({ [BOT_NORTH]: 'tok-north', [BOT_SOUTH]: 'tok-south' }));
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-line-multi' });
 
     const [northSession, southSession, legacySession, webSession] = await t.run(async ctx => [
@@ -777,7 +777,7 @@ describe('LINE multi-resort provider routing', () => {
 
   it('returns the LINE destination on adminReply.claim, rejects mismatched/ambiguous threads before claiming, and keeps multi-account staff LINE alerts safe', async () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', JSON.stringify({ [BOT_NORTH]: 'tok-north', [BOT_SOUTH]: 'tok-south' }));
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-line-claim' });
 
     const [northSession, scopedVisitorSession, legacySession, unknownSession] = await t.run(async ctx => [
@@ -869,7 +869,7 @@ describe('Meta P0 quick wins: profile fields/caching, typing signals, providerMe
 
   it('stores visitorUsername without touching visitorContactHandle, caches profile failures for 24h, and never blocks dispatch on a hanging profile fetch', async () => {
     vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-tok');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
 
     // 1. Successful IG profile lookup populates visitorName, visitorUsername, profileCheckedAt, adminSearchText; leaves visitorContactHandle undefined.
     const successFetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -1053,7 +1053,7 @@ describe('Meta P0 quick wins: profile fields/caching, typing signals, providerMe
     // Wired in worker.run: WhatsApp fires read+typing once when newlyAdmitted, aborts lagging signal before dispatch, and persists wamid.
     vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'wa-tok');
     vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'phone-1');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
     const eventsOrder: string[] = [];
     vi.stubGlobal('fetch', vi.fn<typeof fetch>((_input, init) => {
       const body = JSON.parse(String(init?.body ?? '{}'));
@@ -1097,7 +1097,7 @@ describe('Meta P0 quick wins: profile fields/caching, typing signals, providerMe
     vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-tok');
     vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'wa-tok');
     vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'wa-phone-1');
-    const t = createHarness(convexTest);
+    const t = await createChatHarness(convexTest);
 
     // Multipart Instagram send collects every message_id.
     await t.mutation(internal.messaging.ingress.accept, {

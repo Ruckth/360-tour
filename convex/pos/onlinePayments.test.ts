@@ -14,6 +14,9 @@ import { finishPaidOrder, type PaymentActor } from './private/finalizeOrderPayme
 import { issueGuestPayGrant, payTokenHash } from './guestPay';
 import { takePayment } from '../testing/takePayment.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('../bookings/payments/config', async original => ({ ...await original<typeof import('../bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('/convex/**/*.ts');
 const CARD: GuestPayChoice = { method: 'card', providerId: 'stripe', mode: 'hosted' };
 const GIFT = { kind: 'gift' as const, offerVersion: 1, giftOrderKey: 'gift-order-1' };

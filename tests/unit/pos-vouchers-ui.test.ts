@@ -145,9 +145,13 @@ describe("a gift voucher at Checkout", () => {
     const slip = document.querySelector('[data-testid="gift-slip"]')!;
     expect(slip.querySelector('[data-testid="gift-slip-code"]')?.textContent).toBe(code);
     expect(slip.querySelector('[data-testid="gift-slip-business"]')?.textContent).toBe(SITE_DEFAULTS.businessName);
-    for (const words of ["฿1,000", "For Aunt Dao", "Use by 27 Dec 2027"]) expect(slip.textContent).toContain(words);
+    for (const words of ["฿1,000", "For Aunt Dao", "Use by 27 Dec 2027", "Not for room stays"]) expect(slip.textContent).toContain(words);
     // Nothing on the slip leads to a web address.
     expect(slip.innerHTML).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
+    // One close, and the receipt is back: the voucher's sheet was only the way to its slip.
+    await act(async () => slip.querySelector<HTMLButtonElement>('button[aria-label="Close"], [data-slot="dialog-close"]')!.click());
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
 
     const next = await desk.order([{ name: "Massage", price: 1_500_00 }]);
     await bill(next);

@@ -134,6 +134,8 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 			: booking.rangeOffer ? { priceStage: 'balance' } : {})
 	});
 	const bookingIdText = bookingId as string;
+	// The guest started an online payment themselves, so it is always confirmed to them.
+	const notify = input.origin === 'online' ? (input.notifyGuest ?? true) : resolveNotify(input.notifyGuest, booking);
 	const updated = await writeBooking(ctx, booking, {
 		paymentStatus: full ? 'paid' : booking.paymentStatus,
 		status: 'confirmed',
@@ -151,11 +153,9 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		details: {
 			paymentId, origin: input.origin, method: input.method, amount, ...(input.orderId ? { orderId: input.orderId } : {})
 		}
-	});
+	}, { tell: notify });
 
 	await keepStayPayment(ctx, paymentId);
-	// The guest started an online payment themselves, so it is always confirmed to them.
-	const notify = input.origin === 'online' ? (input.notifyGuest ?? true) : resolveNotify(input.notifyGuest, booking);
 	if (notify && !unpriced) await queueBookingEmails(ctx, booking);
 	return { booking: updated, paymentId };
 }

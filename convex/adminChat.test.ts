@@ -10,6 +10,7 @@ import type { Id } from "./_generated/dataModel";
 import { buildAdminSearchText } from './messaging/adminChatMetadata';
 import { inboxProjection } from './messaging/inboxProjection';
 import schema from "./schema";
+import { aiAnswersChatApps } from './testing/harness';
 
 const modules = import.meta.glob("./**/*.ts");
 const adminEmail = "admin@example.com";
@@ -817,6 +818,7 @@ describe("admin chat metadata writes", () => {
 
   it("LINE inbound and reply paths update session metadata", async () => {
     const t = convexTest(schema, modules);
+    await aiAnswersChatApps(t);
 
     const claim = await acceptTestEvent(t, 'line', {
       eventKey: "line-admin-metadata",
@@ -843,6 +845,7 @@ describe("admin chat metadata writes", () => {
 
   it("WhatsApp inbound and reply paths update session metadata", async () => {
     const t = convexTest(schema, modules);
+    await aiAnswersChatApps(t);
 
     const claim = await acceptTestEvent(t, 'whatsapp', {
       eventKey: "whatsapp-admin-metadata",

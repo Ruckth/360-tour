@@ -41,19 +41,19 @@ test.describe("desktop", () => {
     await expect(card(page).getByRole("button", { name: "Check with Meta now" })).toHaveCount(0);
     const send = card(page).getByRole("button", { name: "Send texts to Meta" }), question = page.getByRole("alertdialog");
     await send.click();
-    await expect(question).toContainText("Send 78 texts to Meta?");
+    await expect(question).toContainText("Send 104 texts to Meta?");
     await expect(question).toContainText("Meta checks them, up to 24 hours. Nothing goes to a guest.");
     await question.getByRole("button", { name: "Not now" }).click();
     expect((await server(page)).askedAt).toBeNull();
     await expect(send).toBeFocused();
     await send.click();
-    await question.getByRole("button", { name: "Send 78 texts" }).click();
-    await expect(card(page)).toContainText(/Sending the texts to Meta: \d+ of 78 done\./);
+    await question.getByRole("button", { name: "Send 104 texts" }).click();
+    await expect(card(page)).toContainText(/Sending the texts to Meta: \d+ of 104 done\./);
     // The button is gone, so a second press can't land on another one; the title has the keyboard.
     await expect(send).toHaveCount(0);
     await expect(title(page)).toBeFocused();
     await expect(state(page)).toContainText("Waiting for Meta. Meta checks the texts, up to 24 hours.");
-    await expect(card(page).locator("summary")).toContainText("78 waiting for Meta");
+    await expect(card(page).locator("summary")).toContainText("104 waiting for Meta");
     await expect(send).toHaveCount(0);
 
     // Meta's answer: on demand, with the keyboard still on the button.
@@ -62,7 +62,7 @@ test.describe("desktop", () => {
     await expect(state(page)).toContainText("Ready, but not turned on. Turn it on in General rules, under Apps we may use.");
     await expect(card(page)).toContainText("Checked 4 Jan, 10:00");
     await expect(check).toBeFocused();
-    await expect(card(page).locator("summary")).toContainText("78 approved");
+    await expect(card(page).locator("summary")).toContainText("104 approved");
   });
 
   test("ready: the switch is in General rules and goes with the page's one Save", async ({ page }) => {
@@ -73,7 +73,7 @@ test.describe("desktop", () => {
     // Until it is saved, it is not on.
     await expect(state(page)).toContainText("Ready, but not turned on.");
     await page.getByTestId("settings-save-bar").getByRole("button", { name: "Save", exact: true }).click();
-    await expect(state(page)).toContainText("On. For guests who said yes to it and read English, German or French. For everyone else the next app is used.");
+    await expect(state(page)).toContainText("On. For guests who said yes to it and read English, German, French or Thai. For everyone else the next app is used.");
     await page.getByRole("button", { name: /^Before arrival / }).click();
     await expect(page.getByTestId("result-line")).toHaveText("WhatsApp (if the guest said yes) first. If it does not arrive in 30 minutes, Email. A guest who booked from WhatsApp gets it there first.");
     await expect(page.getByText("This is the email. The WhatsApp text is further down, under WhatsApp.")).toBeVisible();
@@ -81,7 +81,7 @@ test.describe("desktop", () => {
 
   test("a refused and a changed text come first, with the reason in words and Meta's code", async ({ page }) => {
     await open(page, "&state=on&whatsapp=refused");
-    await expect(card(page).locator("summary")).toContainText("1 refused · 1 different at Meta · 76 approved");
+    await expect(card(page).locator("summary")).toContainText("1 refused · 1 different at Meta · 102 approved");
     // Open by itself: there is something to look at.
     const rows = card(page).getByRole("listitem");
     await expect(rows.nth(0)).toContainText("Different at Meta: Français");
@@ -134,10 +134,10 @@ test.describe("desktop", () => {
     const send = card(page).getByRole("button", { name: "Send texts to Meta" });
     await send.click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Send 2 texts" }).click();
-    await expect(card(page)).toContainText(/Sending the texts to Meta: 7[67] of 78 done\./);
+    await expect(card(page)).toContainText(/Sending the texts to Meta: 10[23] of 104 done\./);
     await expect(send).toHaveCount(0);
     await expect(title(page)).toBeFocused();
-    await expect(card(page).locator("summary")).toContainText("2 waiting for Meta · 76 approved");
+    await expect(card(page).locator("summary")).toContainText("2 waiting for Meta · 102 approved");
     await expect(card(page)).not.toContainText("You can send");
 
     // Not taken once more: done, not still sending, and it says when they can go again.
@@ -231,7 +231,7 @@ test.describe("desktop", () => {
     await open(page, "&whatsapp=sitemissing");
     await expect(card(page).locator("summary")).toContainText(/\d+ can't be sent to Meta · \d+ not sent to Meta/);
     await card(page).getByRole("button", { name: "Send texts to Meta" }).click();
-    await expect(page.getByRole("alertdialog")).not.toContainText("Send 78 texts");
+    await expect(page.getByRole("alertdialog")).not.toContainText("Send 104 texts");
   });
 
   test("someone who is not the owner sees where it stands, and no buttons", async ({ page }) => {
@@ -295,7 +295,7 @@ test.describe("desktop", () => {
     await expect(card(page).locator("summary")).toContainText("2 waiting for Meta");
     await kept();
     await card(page).getByRole("button", { name: "Check with Meta now" }).click();
-    await expect(card(page).locator("summary")).toContainText("78 approved");
+    await expect(card(page).locator("summary")).toContainText("104 approved");
     await kept();
     // The list opened by itself for the two texts; it does not close under someone reading, now that nothing is wrong.
     await text(page, "Before check-out Approved").click();

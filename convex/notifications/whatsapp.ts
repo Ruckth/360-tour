@@ -14,7 +14,7 @@ import { sendCode } from './private/whatsapp/codes';
 import { askForTexts, readTemplates, type TextRow } from './private/whatsapp/meta';
 import { claimSend, finishSend, settleSend, type Answer } from './private/whatsapp/sending';
 import { setupRow, whatsappKeys, whatsappSetup } from './private/whatsapp/setup';
-import { ALL_TEXTS, ourWording, sampleValues, sendBody, textByName, textName } from './private/whatsapp/template';
+import { ALL_TEXTS, buttonOf, ourWording, sampleValues, sendBody, textByName, textName } from './private/whatsapp/template';
 import { BUTTONS, FOOTER, TEXTS, type Text } from './private/whatsapp/texts';
 
 /**
@@ -22,7 +22,7 @@ import { BUTTONS, FOOTER, TEXTS, type Text } from './private/whatsapp/texts';
  * both. No argument, answer or log here holds a guest's number or message, and Meta's words become codes.
  */
 const sendArgs = { sendId: v.id('whatsappSends') };
-const language = v.union(v.literal('en'), v.literal('de'), v.literal('fr'));
+const language = v.union(v.literal('en'), v.literal('de'), v.literal('fr'), v.literal('th'));
 
 export const claim = internalMutation({ args: sendArgs, handler: async (ctx, { sendId }) => await claimSend(ctx, sendId) });
 
@@ -171,11 +171,11 @@ export const overview = staffQuery({
 			/** How many the owner's button would send now: those Meta doesn't have, or did not take. */
 			missing: rows.filter(({ saved, wording }) => wording !== null && (!saved || saved.code?.startsWith('meta_'))).length,
 			texts: rows.map(({ id, locale, saved, wording }) => {
-				const text: Text = TEXTS[id], values = sampleValues(id, locale).values, current = saved && saved.wording === wording;
+				const text: Text = TEXTS[id], button = buttonOf(id, locale), values = sampleValues(id, locale).values, current = saved && saved.wording === wording;
 				return {
 					id, language: locale, name: textName(id),
 					state: wording === null ? 'no_site' as const : !saved ? 'not_sent' as const : current ? saved.state : 'changed' as const, code: current ? saved.code ?? null : null,
-					body: text.body[locale].replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values[name]), footer: FOOTER[locale], button: text.button ? BUTTONS[text.button][locale] : null,
+					body: text.body[locale].replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values[name]), footer: FOOTER[locale], button: button ? BUTTONS[button][locale] : null,
 				};
 			}),
 		};

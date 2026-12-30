@@ -15,6 +15,7 @@ import { hotelPanel } from "@/components/admin/admin-routes";
 const allDone = {
   profileSaved: true, villaReady: true, aiProblem: null, email: true, stripe: true, messagingImageSecret: true, icalSynced: true,
   channelsReplied: { line: true, facebook: true, instagram: true, whatsapp: true },
+  channelsAi: { line: false, facebook: false, instagram: false, whatsapp: false }, metaAppId: false,
   ownCancellationPolicy: true, reviewsLink: true, mapsLink: true, paymentMethods: ["card"],
 };
 
@@ -70,5 +71,14 @@ describe("setup checklist", () => {
     await render();
     expect(visibleRows()).toHaveLength(16);
     expect(host.querySelector('[data-testid="setup-checklist-completed"]')).toBeNull();
+  });
+
+  it("asks for META_APP_ID only where the AI answers on an app Meta runs", async () => {
+    facts.value = { ...allDone, channelsAi: { line: true, facebook: false, instagram: false, whatsapp: false } };
+    await render();
+    expect(host.textContent).not.toContain("META_APP_ID");
+    facts.value = { ...allDone, channelsAi: { line: false, facebook: true, instagram: false, whatsapp: false } };
+    await render();
+    expect(visibleRows()).toEqual([expect.stringContaining("Set META_APP_ID in Convex.")]);
   });
 });

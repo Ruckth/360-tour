@@ -1,4 +1,7 @@
 import { Switch } from "@/components/ui/switch";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -8,6 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useNow } from "@/lib/staff-bookings";
 import { resortDateTime, resortTodayIso, resortTime24 } from "convex/shared/time";
 import { MONEY_METHOD_LABELS } from "./admin-bookings-shared";
+import { heardLine } from "./guest-news";
 import { cn } from "@/lib/utils";
 
 /**
@@ -134,32 +138,57 @@ export function MethodPicker<T extends string>({
   );
 }
 
-/** One action-labelled notification choice; defaults and explicit opt-in stay with the caller. */
-export function NotifyGuestField({
-  id,
-  guestEmail,
-  hidden = false,
-  checked,
-  onChange,
-  action,
-}: {
+type StayNews = { bookingId: Id<"bookings">; message: "confirmed" | "changed" | "cancelled"; /** What staff typed and have not saved. */ email?: string; phone?: string };
+type NotifyProps = {
   id: string;
   guestEmail?: string;
   /** The viewer may not see the guest's contact, so whether an email is on file is unknown here. */
   hidden?: boolean;
   checked: boolean;
   onChange: (checked: boolean) => void;
-  /** What the email is about, e.g. "the cancellation". */
+  /** What the message is about, e.g. "the cancellation". */
   action: string;
-}) {
-  if (!guestEmail && !hidden) return <p className="text-xs text-muted-foreground">No guest email on file.</p>;
+  /** For a stay that exists: who would hear of it while booking messages are on. */
+  news?: StayNews;
+  /** Shown when nothing can go and booking messages are off. */
+  none?: ReactNode;
+};
+
+/** One action-labelled notification choice; defaults and explicit opt-in stay with the caller. */
+export function NotifyGuestField({ news, ...props }: NotifyProps) {
+  return news ? <NotifyOfStay news={news} {...props} /> : <EmailGuestField {...props} />;
+}
+
+/** While booking messages are on, the guest may hear of it by another app than email, and the server says which. */
+function NotifyOfStay({ news, ...props }: Omit<NotifyProps, "news"> & { news: StayNews }) {
+  const heard = useQuery(api.notifications.admin.beforeStayChange, news);
+  const { id, guestEmail, checked, onChange, action } = props;
+  if (!heard) return <EmailGuestField {...props} />;
+  if (heard.nothing) return <p className="text-xs text-muted-foreground wrap-anywhere">{heardLine(heard, news.message)}</p>;
+  return (
+    <NotifyChoice id={id} label={`Tell the guest about ${action}`} checked={checked} onChange={onChange}>
+      {checked ? <>{heardLine(heard, news.message)}{heard.apps.includes("email") && guestEmail ? <><br />{guestEmail}</> : null}</> : "Nothing is sent to the guest."}
+    </NotifyChoice>
+  );
+}
+
+function EmailGuestField({ id, guestEmail, hidden = false, checked, onChange, action, none = <p className="text-xs text-muted-foreground">No guest email on file.</p> }: Omit<NotifyProps, "news">) {
+  if (!guestEmail && !hidden) return none;
+  return (
+    <NotifyChoice id={id} label={`Email guest about ${action}`} checked={checked} onChange={onChange}>
+      {guestEmail || "Sent only if an email is on file. You can’t see it."}
+    </NotifyChoice>
+  );
+}
+
+function NotifyChoice({ id, label, checked, onChange, children }: { id: string; label: string; checked: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
   return (
     <div className="grid gap-1">
       <label htmlFor={id} className="flex min-h-12 items-center justify-between gap-3 text-sm">
-        <span>Email guest about {action}</span>
+        <span>{label}</span>
         <Switch id={id} checked={checked} onCheckedChange={onChange} aria-describedby={`${id}-email`} />
       </label>
-      <p id={`${id}-email`} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{guestEmail || "Sent only if an email is on file. You can’t see it."}</p>
+      <p id={`${id}-email`} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{children}</p>
     </div>
   );
 }

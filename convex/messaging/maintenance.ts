@@ -6,6 +6,8 @@ import { internalMutation } from '../auth/model';
 import { flags } from '../lib/env';
 import { maintenancePaused } from '../lib/maintenance';
 import { chatPhoneFields } from './adminChatMetadata';
+import { settleChannelAi } from '../settings/model';
+import { CHAT_APPS } from '../shared/siteSettings';
 
 export const cleanRateLimits = internalMutation({
   args: {},
@@ -86,7 +88,10 @@ function purgeCheck(ctx: MutationCtx, newest: Id<'channelEvents'> | undefined) {
 export const purgeChannelEvents = internalMutation({
   args: { stage: v.optional(v.number()), cursor: v.optional(v.union(v.string(), v.null())), cutoff: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    if (maintenancePaused() || !retentionOn('channelEvents')) return 0;
+    if (maintenancePaused()) return 0;
+    // An app nobody has written to since the release gets its answer written down too, while the old lines are there.
+    if (!args.stage && !args.cursor) for (const app of CHAT_APPS) await settleChannelAi(ctx, app);
+    if (!retentionOn('channelEvents')) return 0;
     const stage = args.stage ?? 0, cutoff = args.cutoff ?? Date.now() - CHANNEL_EVENT_RETENTION_MS;
     const current = EVENT_STAGES[stage];
     if (!current) return 0;

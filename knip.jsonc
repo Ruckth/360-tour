@@ -40,7 +40,14 @@
   // Install-layout pin, never imported: it keeps @clerk/tanstack-react-start and @clerk/react on one shared copy
   // (tests/unit/clerk-shared-dedupe.test.ts explains and enforces it).
   // The Floating UI pin shares the runtime already used by both installed Radix Popper versions.
-  "ignoreDependencies": ["@clerk/shared", "@floating-ui/react-dom"],
+  // The type checker and the type-aware lint start behind the heavy wrapper (scripts/typecheck.mjs, `lint:types`).
+  "ignoreDependencies": [
+    "@clerk/shared",
+    "@floating-ui/react-dom",
+    "@typescript/native",
+    "oxlint",
+    "oxlint-tsgolint"
+  ],
   "ignoreIssues": {
     // Vendored or generated: keep their full public surface.
     "src/components/reui/**": ["exports", "types"],

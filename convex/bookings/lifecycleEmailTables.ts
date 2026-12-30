@@ -44,7 +44,7 @@ export const lifecycleEmailTables = {
 		/** The provider's receipt: when and under which id it accepted the email. */
 		sentAt: v.optional(v.number()),
 		providerId: v.optional(v.string()),
-		/** The My trip link this email carries, issued on the first attempt; it replaces the stay's older link once sent. */
+		/** The My trip link this email carries, issued on the first attempt. */
 		grantId: v.optional(v.id('tripLinkGrants')),
 		/** The prepared message while in flight, so retries send it unchanged. It can hold a secret link, so it is cleared when the row ends. */
 		envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string(), text: v.string(), replyTo: v.optional(v.string()) })),

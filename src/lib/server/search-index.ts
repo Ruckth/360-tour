@@ -19,7 +19,7 @@ export function robotsDocument() {
 }
 
 /** The date the privacy and terms pages state (`Legal.lastUpdated`); change the two together. */
-export const LEGAL_UPDATED = "2026-12-08";
+export const LEGAL_UPDATED = "2026-12-30";
 
 export type SitemapVilla = { slug: string; images: string[]; changedAt: number | null };
 

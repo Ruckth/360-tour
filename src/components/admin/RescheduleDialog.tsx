@@ -8,6 +8,7 @@ import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
 import { NextOpenTime } from "@/components/admin/NewAppointmentDialog";
+import { VisitNews } from "@/components/admin/guest-news";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -84,6 +85,7 @@ export function RescheduleDialog({
   };
 
   const [reason, setReason] = useState("");
+  const [tell, setTell] = useState(true);
   const review = useQuery(api.services.admin.previewAppointmentTime, { appointmentId: original._id, serviceId: original.serviceId, staffId, start });
   const problem = review?.problem ?? (options === undefined
         ? null
@@ -107,7 +109,7 @@ export function RescheduleDialog({
   async function confirm() {
     if (!proposal) return false;
     try {
-      await reschedule({ appointmentId: original._id, expectedRevision: appointmentRevision(original), ...proposal, historicalReason: reason.trim() || undefined });
+      await reschedule({ appointmentId: original._id, expectedRevision: appointmentRevision(original), ...proposal, historicalReason: reason.trim() || undefined, ...(tell ? {} : { tellGuest: false }) });
     } catch (err) {
       if (!onFailed) throw err;
       onFailed(errorText(err, "Could not reschedule the appointment."));
@@ -119,7 +121,6 @@ export function RescheduleDialog({
       title={`Reschedule ${appointmentGuestLabel(original)} — ${serviceName}?`}
       description="Length, price and payment stay as booked."
       rows={scheduleRows({ ...original, staffName: staffName(original.staffId) }, { ...after, staffName: staffName(staffId) })}
-      footnote={<p>The guest isn&apos;t notified automatically.</p>}
       confirmLabel="Confirm reschedule"
       confirmDisabled={!proposal || options === undefined || review === undefined || problem !== null || Boolean(review.needsReason && !reason.trim())}
       onConfirm={confirm}
@@ -208,6 +209,7 @@ export function RescheduleDialog({
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
       {review && "shiftDay" in review && review.shiftDay ? <ShiftHoursLink name={staffName(staffId)} staffId={staffId} date={review.shiftDay} /> : null}
       {!proposal && !problem ? <p className="text-sm text-muted-foreground">Choose a different date, time or staff member.</p> : null}
+      {proposal ? <VisitNews appointmentId={original._id} start={start} staffId={staffId} tell={tell} onTell={setTell} off={<p className="text-sm text-muted-foreground">The guest isn&apos;t notified automatically.</p>} /> : null}
     </ChangeConfirmDialog>
   );
 }

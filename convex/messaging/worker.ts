@@ -21,6 +21,7 @@ import { startLineLoadingIndicator } from './channels/line';
 import { startMetaTypingIndicator } from './channels/metaSignals';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
+import { channelAiOn } from '../settings/model';
 import { recordProviderMessages } from './deliveryStatus';
 import type { ConciergeReply } from '../concierge/model';
 import { payCardFor, type ReplyCard } from '../shared/replyCards';
@@ -49,6 +50,16 @@ function replyWindowOpen(timestamp: number | undefined, window: number, now: num
   return !!timestamp && timestamp <= now + 5 * 60_000 && now - timestamp < window;
 }
 
+/** Staff have the chat: they took it over, or its app was switched to “Staff only” (which may happen mid-turn). */
+const staffHold = async (ctx: QueryCtx, event: Doc<'channelEvents'>, session: Doc<'conversations'>) =>
+  !!session.aiPaused || !await channelAiOn(ctx, event.channel);
+
+/** A chat whose AI line was dropped by the switch waits for staff; a takeover has said so itself. */
+async function waitForStaff(ctx: MutationCtx, sessionId: Id<'conversations'> | undefined) {
+  const session = sessionId ? await ctx.db.get(sessionId) : null;
+  if (session && !await channelAiOn(ctx, session.channel) && session.inboxReason === 'answering') await ctx.db.patch(session._id, { inboxState: 'needs_staff', inboxReason: 'staff_reply' });
+}
+
 /**
  * B7: staff took over after this reply was generated and before any provider request. The reply stays on the
  * staff-only event for reuse; it is never resent automatically. Callers must prove no request was authorized.
@@ -56,6 +67,7 @@ function replyWindowOpen(timestamp: number | undefined, window: number, now: num
 async function withhold(ctx: MutationCtx, event: Doc<'channelEvents'>, patch: Partial<Doc<'channelEvents'>> = {}) {
   await patchChannelEvent(ctx, event._id, { ...patch, status: 'ignored', replyMode: 'ignored', dispatchState: 'withheld', withheldAt: Date.now(),
     deliveryStartedAt: undefined, processedAt: Date.now(), updatedAt: Date.now(), claimToken: undefined, leaseExpiresAt: undefined });
+  await waitForStaff(ctx, event.sessionId);
   await scheduleNext(ctx, event.sessionId);
 }
 
@@ -89,17 +101,20 @@ export const claim = internalMutation({
       await scheduleNext(ctx, event.sessionId);
       return null;
     }
-    if (session?.aiPaused && event.responseText && (event.providerRequests ?? 0) > 0) {
+    // Switched to “Staff only” since the line came in: the same as staff having taken the chat.
+    const held = session ? await staffHold(ctx, event, session) : !await channelAiOn(ctx, event.channel);
+    if (held && event.responseText && (event.providerRequests ?? 0) > 0) {
       await reconcile(ctx, event, 'An earlier provider request for this reply may have been accepted. Check provider history before replying.');
       return null;
     }
-    if (session?.aiPaused && event.responseText) {
+    if (held && event.responseText) {
       await withhold(ctx, event);
       return null;
     }
-    if (!session || session.aiPaused) {
+    if (!session || held) {
       // The whole burst is dropped together, so a resume can never answer older lines without the newest.
       for (const line of [...folded, event]) await patchChannelEvent(ctx, line._id, { status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
+      await waitForStaff(ctx, event.sessionId);
       await scheduleNext(ctx, event.sessionId);
       return null;
     }
@@ -146,7 +161,7 @@ async function holdingReplyTurn(ctx: QueryCtx, eventId: Id<'channelEvents'>, cla
   const event = await currentClaim(ctx, eventId, claimToken).catch(() => null);
   if (!event?.sessionId || event.responseText !== undefined || event.dispatchState !== undefined || event.deliveryStartedAt !== undefined) return null;
   const session = await ctx.db.get(event.sessionId);
-  if (!session || session.aiPaused || session.handoffAcceptedMessageId === event.userMessageId) return null;
+  if (!session || await staffHold(ctx, event, session) || session.handoffAcceptedMessageId === event.userMessageId) return null;
   return { event, session };
 }
 
@@ -206,7 +221,7 @@ export const prepareDispatch = internalMutation({
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
     const prepared = { responseText: args.text, responseModel: args.model, responseCardJson: args.cardJson, responseOutcome: args.outcome,
       responseEvidence: args.evidence, staffDraft: args.staffDraft };
-    if (session?.aiPaused) {
+    if (session && await staffHold(ctx, event, session)) {
       await withhold(ctx, event, prepared);
       return false;
     }
@@ -223,12 +238,13 @@ export const beginDispatch = internalMutation({
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
-    if (session?.aiPaused && event.deliveryStartedAt === undefined && event.dispatchState === 'prepared') {
+    const held = !!session && await staffHold(ctx, event, session);
+    if (held && event.deliveryStartedAt === undefined && event.dispatchState === 'prepared') {
       if ((event.providerRequests ?? 0) > 0) await reconcile(ctx, event, 'An earlier provider request for this reply may have been accepted. Check provider history before replying.');
       else await withhold(ctx, event);
       return false;
     }
-    if (!session || session.aiPaused || event.deliveryStartedAt !== undefined || event.dispatchState !== 'prepared') return false;
+    if (!session || held || event.deliveryStartedAt !== undefined || event.dispatchState !== 'prepared') return false;
     // LINE must attempt reply even when locally old; only a provider expiry rejection permits push.
     if (event.channel !== 'web' && event.channel !== 'line' && !replyWindowOpen(event.eventTimestamp, adapters[event.channel].replyWindowMs, Date.now())) {
       await reconcile(ctx, event, 'The channel reply window expired. Staff must use an approved follow-up.');
@@ -245,13 +261,14 @@ export const authorizeDispatch = internalMutation({
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
-    if (session?.aiPaused && event.dispatchState === 'sending' && event.providerRequests === 0) {
+    const held = !!session && await staffHold(ctx, event, session);
+    if (held && event.dispatchState === 'sending' && event.providerRequests === 0) {
       // Nothing was requested from the provider yet, so this is certainly not delivered.
       await withhold(ctx, event);
       return false;
     }
     // After any authorized request, a refusal leaves the send uncertain; the worker reconciles it.
-    if (!session || session.aiPaused || event.dispatchState !== 'sending') return false;
+    if (!session || held || event.dispatchState !== 'sending') return false;
     await patchChannelEvent(ctx, event._id, { leaseExpiresAt: Date.now() + LEASE_MS,
       ...(event.providerRequests !== undefined ? { providerRequests: event.providerRequests + 1 } : {}) });
     await ctx.scheduler.runAfter(LEASE_MS + 1, internal.messaging.worker.run, { eventId: event._id });

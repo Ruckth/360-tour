@@ -466,6 +466,7 @@ import type * as notifications_private_copy_types from "../notifications/private
 import type * as notifications_private_copy_zhCN from "../notifications/private/copy/zhCN.js";
 import type * as notifications_private_engine from "../notifications/private/engine.js";
 import type * as notifications_private_erased from "../notifications/private/erased.js";
+import type * as notifications_private_forChange from "../notifications/private/forChange.js";
 import type * as notifications_private_handOver from "../notifications/private/handOver.js";
 import type * as notifications_private_line_guest from "../notifications/private/line/guest.js";
 import type * as notifications_private_line_links from "../notifications/private/line/links.js";
@@ -488,6 +489,7 @@ import type * as notifications_private_staff_send from "../notifications/private
 import type * as notifications_private_staff_tomorrow from "../notifications/private/staff/tomorrow.js";
 import type * as notifications_private_staff_webhook from "../notifications/private/staff/webhook.js";
 import type * as notifications_private_staff_work from "../notifications/private/staff/work.js";
+import type * as notifications_private_stayGather from "../notifications/private/stayGather.js";
 import type * as notifications_private_stops from "../notifications/private/stops.js";
 import type * as notifications_private_subjects from "../notifications/private/subjects.js";
 import type * as notifications_private_tick from "../notifications/private/tick.js";
@@ -584,6 +586,7 @@ import type * as pos_paperTables from "../pos/paperTables.js";
 import type * as pos_payDesk from "../pos/payDesk.js";
 import type * as pos_private_approvalModel from "../pos/private/approvalModel.js";
 import type * as pos_private_attemptPreflight from "../pos/private/attemptPreflight.js";
+import type * as pos_private_benefitClaims from "../pos/private/benefitClaims.js";
 import type * as pos_private_benefitUse from "../pos/private/benefitUse.js";
 import type * as pos_private_billOwners from "../pos/private/billOwners.js";
 import type * as pos_private_billPayer from "../pos/private/billPayer.js";
@@ -1523,6 +1526,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/copy/zhCN": typeof notifications_private_copy_zhCN;
   "notifications/private/engine": typeof notifications_private_engine;
   "notifications/private/erased": typeof notifications_private_erased;
+  "notifications/private/forChange": typeof notifications_private_forChange;
   "notifications/private/handOver": typeof notifications_private_handOver;
   "notifications/private/line/guest": typeof notifications_private_line_guest;
   "notifications/private/line/links": typeof notifications_private_line_links;
@@ -1545,6 +1549,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/staff/tomorrow": typeof notifications_private_staff_tomorrow;
   "notifications/private/staff/webhook": typeof notifications_private_staff_webhook;
   "notifications/private/staff/work": typeof notifications_private_staff_work;
+  "notifications/private/stayGather": typeof notifications_private_stayGather;
   "notifications/private/stops": typeof notifications_private_stops;
   "notifications/private/subjects": typeof notifications_private_subjects;
   "notifications/private/tick": typeof notifications_private_tick;
@@ -1641,6 +1646,7 @@ declare const fullApi: ApiFromModules<{
   "pos/payDesk": typeof pos_payDesk;
   "pos/private/approvalModel": typeof pos_private_approvalModel;
   "pos/private/attemptPreflight": typeof pos_private_attemptPreflight;
+  "pos/private/benefitClaims": typeof pos_private_benefitClaims;
   "pos/private/benefitUse": typeof pos_private_benefitUse;
   "pos/private/billOwners": typeof pos_private_billOwners;
   "pos/private/billPayer": typeof pos_private_billPayer;

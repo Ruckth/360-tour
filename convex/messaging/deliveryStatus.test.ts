@@ -2,13 +2,13 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { internal } from '../_generated/api';
-import { createHarness } from '../testing/harness';
+import { createHarness, createChatHarness } from '../testing/harness';
 import { finishWithoutReply } from './inboxState';
 import type { FunctionArgs } from 'convex/server';
 import type { Id } from '../_generated/dataModel';
 import { deliveryUpdates, recordProviderMessages, statusAdvances } from './deliveryStatus';
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-14T06:00:00Z')); });
+beforeEach(async () => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-14T06:00:00Z')); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 async function signature(raw: string) {
@@ -27,7 +27,8 @@ const failed131026 = (id: string) => waStatuses({ id, status: 'failed', errors: 
 const seconds = (ms: number) => String(Math.floor(ms / 1000));
 
 /** One WhatsApp AI reply, accepted by the provider as two messages. */
-async function sentWhatsAppReply(t = createHarness(convexTest), providerMessageIds = ['wamid.A', 'wamid.B']) {
+async function sentWhatsAppReply(made?: ReturnType<typeof createHarness>, providerMessageIds = ['wamid.A', 'wamid.B']) {
+  const t = made ?? await createChatHarness(convexTest);
   await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: [{ eventKey: 'message:in-1', recipient: 'guest', accountId: 'phone', eventType: 'message', messageText: 'Hello', eventTimestamp: Date.now() }] });
   const event = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
   await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'claim' });
@@ -118,7 +119,7 @@ it('surfaces an async WhatsApp failure to staff with its code and title', async 
 });
 
 it.each(['facebook', 'instagram'] as const)('advances %s delivery and read watermarks only forward', async channel => {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   await t.mutation(internal.messaging.ingress.accept, { channel, events: [{ eventKey: 'message:in-1', recipient: 'guest', accountId: 'acct', eventType: 'message', messageText: 'Hello', eventTimestamp: Date.now() }] });
   const { sessionId } = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
   const receipts = (...messaging: object[]) => ({ object: channel === 'facebook' ? 'page' : 'instagram', entry: [{ id: 'acct', messaging }] });
@@ -195,7 +196,7 @@ it('lets failed replace delivered (Meta can send both) but not read', async () =
 });
 
 it('retries a failure that beat its row once, then drops ids that never appear', async () => {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   const retries = async () => (await t.run(ctx => ctx.db.system.query('_scheduled_functions').collect())).filter(row => row.name === 'messaging/deliveryStatus:apply');
   await post(t, 'whatsapp', failed131026('wamid.late'));
   const [scheduled] = await retries();
@@ -212,7 +213,7 @@ it('retries a failure that beat its row once, then drops ids that never appear',
 });
 
 it('keeps the guest’s number and WhatsApp id out of the retry’s arguments', async () => {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   await post(t, 'whatsapp', waStatuses({ id: 'wamid.late', status: 'failed', recipient_id: '66810000001', recipient_user_id: 'TH.sampleuser', errors: [{ code: 131026 }] }));
   const args = JSON.stringify((await t.run(ctx => ctx.db.system.query('_scheduled_functions').collect())).filter(row => row.name === 'messaging/deliveryStatus:apply').map(row => row.args));
   expect(args).toContain('wamid.late');
@@ -237,7 +238,7 @@ it('bounds recorded ids per send', async () => {
 });
 
 it('finds legacy Messenger conversations without an account for watermarks', async () => {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   const sessionId = await t.run(ctx => ctx.db.insert('conversations', { channel: 'facebook', visitorId: 'facebook:guest', channelRecipientId: 'guest', createdAt: Date.now() }));
   const at = Date.now();
   await post(t, 'facebook', { object: 'page', entry: [{ id: 'page', messaging: [{ sender: { id: 'guest' }, recipient: { id: 'page' }, timestamp: at, read: { watermark: at } }] }] });

@@ -296,6 +296,7 @@ registerFixtureFunctions({
       profileSaved: true, villaReady: true, aiProblem: "ANTHROPIC_API_KEY is missing", email: false, stripe: false,
       messagingImageSecret: false, icalSynced: false,
       channelsReplied: { line: false, facebook: false, instagram: false, whatsapp: false },
+      channelsAi: { line: false, facebook: false, instagram: false, whatsapp: false },
       channelConfig: {},
     } : undefined,
     "settings/settings:channelHealth": () => ({

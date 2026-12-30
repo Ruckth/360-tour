@@ -14,6 +14,9 @@ import { ReadBudget } from './lib/readBudget';
 import { takePayment } from './testing/takePayment.test-support';
 import { reportsOn } from './testing/reports.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-09T10:00:00Z');
 const day = 86_400_000;

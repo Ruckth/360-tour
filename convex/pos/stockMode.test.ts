@@ -200,6 +200,22 @@ it('block: a short unprotected line is refused at payment with stock_short and t
   expect(exceptions).toHaveLength(0);
 });
 
+it('says how many the branch can sell only while it blocks, the bill\'s own hold counted as free', async () => {
+  const fx = await fixture(3);
+  const { owner, branchId, variantId } = fx;
+  const { orderId } = await owner.mutation(retail.add, { branchId, variantId, quantity: 2, expectedPrice: 30000, clientKey: 'stock-mode-limits-add-two' });
+  const ask = () => owner.query(retail.sellable, { branchId, orderId, variantIds: [variantId] });
+  for (const mode of ['off', 'warn'] as const) {
+    await setMode(fx, mode);
+    expect(await ask()).toBeNull();
+  }
+  await setMode(fx, 'block');
+  expect((await ask())![0]).toEqual({ variantId, units: 3 });
+  const payment = await payOrder(fx, orderId, 'limits');
+  await payment.arm();
+  expect((await ask())![0]).toEqual({ variantId, units: 3 });
+});
+
 it('block: adding or raising a line past sellable is refused, and reducing is allowed', async () => {
   const fx = await fixture(2);
   const { owner, branchId, variantId } = fx;

@@ -24,6 +24,8 @@ const BY_HAND = /^(Arrow(Up|Down|Left|Right)|Escape|Backspace|Delete|Home|End|Pa
 /** Inputs that Enter presses, rather than submitting the form around them. */
 const PRESSED_BY_ENTER = new Set(["button", "submit", "reset", "image", "file"]);
 
+const takesNumber = (field: HTMLInputElement) => field.type === "number" || field.inputMode === "decimal" || field.inputMode === "numeric";
+
 /**
  * The key rules of the Stock pages and their sheets (React hands a sheet's keys up to here). A barcode scanner is a
  * keyboard that ends a code with Enter or Tab, so:
@@ -32,8 +34,10 @@ const PRESSED_BY_ENTER = new Set(["button", "submit", "reset", "image", "file"])
  *   still doesn't submit it.
  * - Right after a scanner's fast characters, or the rest of a code that stopped, Enter, Tab and Space do nothing on a
  *   button or a link. A person's own presses always work.
+ * `enterSubmits` (Checkout): Enter in a field still submits its form, and so does a code scanned into a text box, such as
+ * a voucher's. Only a code that ran into a number box, an amount or a quantity, submits nothing.
  */
-export function StockKeyGuard({ children }: { children: ReactNode }) {
+export function StockKeyGuard({ children, enterSubmits = false }: { children: ReactNode; enterSubmits?: boolean }) {
   /** The last character, how many have come this fast in a row, and when a scanner's run of them last ended. */
   const typed = useRef(-Infinity);
   const streak = useRef(0);
@@ -103,7 +107,8 @@ export function StockKeyGuard({ children }: { children: ReactNode }) {
     const field = event.target;
     if (event.key !== "Enter" || !(field instanceof HTMLInputElement) || PRESSED_BY_ENTER.has(field.type)) return;
     if (!field.form || field.closest('[role="search"]')) return;
-    if (!field.closest("[data-enter-submits]") || fromScanner(event) || afterCode(event)) event.preventDefault();
+    if (enterSubmits && !takesNumber(field)) return;
+    if (!(enterSubmits || field.closest("[data-enter-submits]")) || fromScanner(event) || afterCode(event)) event.preventDefault();
   }
 
   return (

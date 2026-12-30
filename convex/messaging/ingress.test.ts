@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { createHarness } from '../testing/harness';
+import { createChatHarness } from '../testing/harness';
 import { adapters } from './channels';
 
 beforeEach(() => vi.useFakeTimers());
@@ -20,7 +20,7 @@ const payloads = {
 // With the production quiet window (P1-4) the turn is scheduled for the end of the window instead of at once.
 it.each((['line', 'facebook', 'instagram', 'whatsapp'] as const).flatMap(channel => [[channel, 0], [channel, 2500]] as const))('verifies raw %s bytes, stores one event and schedules work before HTTP acknowledgement (QUIET_MS=%s)', async (channel, quiet) => {
   vi.stubEnv('QUIET_MS', String(quiet));
-  const t = createHarness(convexTest), raw = JSON.stringify(payloads[channel]);
+  const t = await createChatHarness(convexTest), raw = JSON.stringify(payloads[channel]);
   vi.stubEnv(channel === 'line' ? 'LINE_CHANNEL_SECRET' : `${channel.toUpperCase()}_APP_SECRET`, 'test-only');
   const header = channel === 'line' ? 'x-line-signature' : 'x-hub-signature-256';
   const signed = await signature(raw, 'test-only', channel === 'line');
@@ -41,7 +41,7 @@ it.each((['line', 'facebook', 'instagram', 'whatsapp'] as const).flatMap(channel
   expect(await t.run(ctx => ctx.db.query('messages').take(10))).toHaveLength(1);
 });
 it.each(['facebook', 'instagram', 'whatsapp'] as const)('preserves %s GET verification and fails closed without configuration', async channel => {
-  const t = createHarness(convexTest), path = `/${channel}/webhook?hub.mode=subscribe&hub.verify_token=verify&hub.challenge=challenge`;
+  const t = await createChatHarness(convexTest), path = `/${channel}/webhook?hub.mode=subscribe&hub.verify_token=verify&hub.challenge=challenge`;
   expect((await t.fetch(path)).status).toBe(403);
   vi.stubEnv(`${channel.toUpperCase()}_VERIFY_TOKEN`, 'verify');
   expect(await (await t.fetch(path)).text()).toBe('challenge');
@@ -83,7 +83,7 @@ it('returns retryable failure when durable acceptance fails', async () => {
   expect(response.status).toBe(503); expect(calls).toHaveLength(1);
 });
 it('acknowledges signed deliveries it cannot use and keeps the first 100 events of an oversized batch', async () => {
-  const t = createHarness(convexTest);
+  const t = await createChatHarness(convexTest);
   vi.stubEnv('FACEBOOK_APP_SECRET', 'test-only');
   const post = async (payload: unknown) => {
     const raw = JSON.stringify(payload);
