@@ -1,4 +1,5 @@
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
+import { PAY_PLAN_TITLE, payPlanToShow } from "convex/shared/payPlan";
 import { needsServiceDeposit } from "convex/shared/serviceRange";
 import { addOnsForService, appointmentAddOnsMinutes, visitCost } from "convex/shared/serviceAddOns";
 import { useForReach } from "@/components/admin/customers/use-for-today";
@@ -343,6 +344,7 @@ export function AppointmentSheet({
                     })} />
                   ) : null}
                   {addOns.length ? <Detail label="Total">{formatMoney(visitCost(appointment), appointment.currency)}</Detail> : null}
+                  {payPlanToShow(appointment) ? <Detail label={PAY_PLAN_TITLE}>{payPlanToShow(appointment)}</Detail> : null}
                   {suppliesUsed?.length ? (
                     <Detail label="Supplies used"><SuppliesUsedList lines={suppliesUsed} /></Detail>
                   ) : null}

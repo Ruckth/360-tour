@@ -123,6 +123,13 @@ it("lists the supplies a completed visit used, with any shortage", async () => {
   expect(document.body.textContent).not.toContain("Supplies used");
 });
 
+it("says how an unpaid visit will be paid, and stops once it is paid", async () => {
+  await render(sheet({ ...appointment, status: "booked", paymentStatus: "unpaid", payPlan: "at_spa" }));
+  expect([...document.querySelectorAll("dt")].find(term => term.textContent === "How it’s paid")!.nextElementSibling!.textContent).toBe("Pays at the spa");
+  await render(sheet({ ...appointment, payPlan: "at_spa" }));
+  expect(document.body.textContent).not.toContain("How it’s paid");
+});
+
 it("opens the appointment from a service use movement", async () => {
   mocks.queries["commerce/stock:getMovement"] = {
     itemLabel: "Massage oil", kind: "service_use", delta: -20, before: 50, after: 30, actorLabel: "Nok", createdAt: start,

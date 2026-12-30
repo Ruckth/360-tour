@@ -37,7 +37,7 @@ const REASON_MAX = 500;
 /** Fields whose old and new values are kept in the history. */
 const TRACKED = [
 	'attendeeId', 'reportCustomerId', 'staffId', 'serviceId', 'start', 'end', 'blockedUntil', 'price', 'currency',
-	'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus', 'guestName', 'guestPhone', 'guestEmail', 'guestLocale', 'notes',
+	'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus', 'guestName', 'guestPhone', 'guestEmail', 'guestLocale', 'notes', 'payPlan',
 	'staffNameSnapshot', 'serviceNameSnapshot', 'paidAt', 'paidBy', 'depositPaidAt', 'receiptNumber', 'refundedAt', 'cancelledAt', 'cancelledBy', 'cancellationReason'
 ] as const;
 

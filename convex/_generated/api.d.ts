@@ -947,6 +947,7 @@ import type * as shared_paperValidators from "../shared/paperValidators.js";
 import type * as shared_papers from "../shared/papers.js";
 import type * as shared_partnerPayout from "../shared/partnerPayout.js";
 import type * as shared_partnerPortal from "../shared/partnerPortal.js";
+import type * as shared_payPlan from "../shared/payPlan.js";
 import type * as shared_phone from "../shared/phone.js";
 import type * as shared_phoneText from "../shared/phoneText.js";
 import type * as shared_pictureBytes from "../shared/pictureBytes.js";
@@ -2025,6 +2026,7 @@ declare const fullApi: ApiFromModules<{
   "shared/papers": typeof shared_papers;
   "shared/partnerPayout": typeof shared_partnerPayout;
   "shared/partnerPortal": typeof shared_partnerPortal;
+  "shared/payPlan": typeof shared_payPlan;
   "shared/phone": typeof shared_phone;
   "shared/phoneText": typeof shared_phoneText;
   "shared/pictureBytes": typeof shared_pictureBytes;

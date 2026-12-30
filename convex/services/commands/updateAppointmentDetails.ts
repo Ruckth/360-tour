@@ -8,6 +8,7 @@ import { appointmentIntake } from '../private/intake';
 import { addOnsChange, loadAppointment, serviceChange } from '../private/administration';
 import { serviceMinutes } from '../../shared/appointmentWindow';
 import { addOnsChanges, sameAddOnIds } from '../../shared/serviceAddOns';
+import { payPlanProblem, payPlanValidator } from '../../shared/payPlan';
 import { refuse } from '../../shared/refuse';
 import { reachReader } from '../../pos/model';
 import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
@@ -21,7 +22,9 @@ import { phoneChanged } from '../../shared/notifications/details';
 export const updateAppointmentDetails = adminMutation({
 	args: {
 		appointmentId: v.id('appointments'), expectedRevision: v.number(), guestName: v.string(), guestPhone: v.string(),
-		guestEmail: v.optional(v.string()), notes: v.optional(v.string()), guestLocale: v.optional(messageLanguage), serviceId: v.optional(v.id('services')), durationMin: v.optional(v.number()),
+		guestEmail: v.optional(v.string()), notes: v.optional(v.string()), guestLocale: v.optional(messageLanguage),
+		/** How it will be paid; left out, it stays as it is. */
+		payPlan: v.optional(payPlanValidator), serviceId: v.optional(v.id('services')), durationMin: v.optional(v.number()),
 		addOnIds: v.optional(v.array(v.id('serviceAddOns'))),
 		/** The add-ons' minutes and money staff reviewed; refused when they changed since. */
 		expectedAddOns: v.optional(v.object({ minutes: v.number(), price: v.number() })),
@@ -36,6 +39,8 @@ export const updateAppointmentDetails = adminMutation({
 		if (!contact && (args.guestPhone.trim() || args.guestEmail?.trim() || args.notes?.trim())) refuse('refused', CONTACT_HIDDEN);
 		const { guestPhone, guestEmail, notes } = contact ? args : appointment;
 		const details = guestDetails({ guestName: args.guestName, guestPhone, guestEmail, notes }, { requireContact: appointment.source !== 'admin' || Boolean(appointment.chatSessionId) });
+		const unpayable = payPlanProblem(args.payPlan, appointment);
+		if (unpayable) refuse('refused', unpayable);
 		const serviceId = args.serviceId ?? appointment.serviceId;
 		const changingService = serviceId !== appointment.serviceId
 			|| (args.durationMin !== undefined && args.durationMin !== serviceMinutes(appointment));
@@ -61,6 +66,7 @@ export const updateAppointmentDetails = adminMutation({
 		await recordAppointmentChange(ctx, appointment, {
 			...details, ...terms, ...intakePatch,
 			...(args.guestLocale ? { guestLocale: args.guestLocale } : {}),
+			...(args.payPlan ? { payPlan: args.payPlan } : {}),
 			...(yesDropped ? { whatsappUpdates: undefined } : {}),
 		}, {
 			actor: admin.email, kind: changingService ? 'service' : changingAddOns ? 'addons' : 'details',

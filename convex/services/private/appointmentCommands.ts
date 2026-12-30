@@ -46,8 +46,8 @@ export async function createDeskAppointment(ctx: MutationCtx, args: DeskAppointm
 		source: 'admin',
 		serviceId: args.serviceId, durationMin: args.durationMin, addOnIds: args.addOnIds, expectedAddOns: args.expectedAddOns,
 		expectedPrice: args.expectedPrice, expectedRange: args.expectedRange, intakeRevision: args.intakeRevision, intakeAnswers: args.intakeAnswers,
-		start: args.start, staffId: args.staffId, guestName: args.guestName, guestPhone: args.guestPhone, guestEmail: args.guestEmail,
-		bookingId: args.bookingId, chatSessionId: args.chatSessionId, rebookedFromId: args.rebookedFromId,
+		start: args.start, staffId: args.staffId, guestName: args.guestName, guestPhone: args.guestPhone, guestEmail: args.guestEmail, notes: args.notes,
+		bookingId: args.bookingId, payPlan: args.payPlan, chatSessionId: args.chatSessionId, rebookedFromId: args.rebookedFromId,
 		// Booked again: what the guest said before stays, unless staff chose another language. A yes, or one taken away, only goes with the same number.
 		guestLocale: args.guestLocale ?? original?.guestLocale, noticedLocale: original?.noticedLocale, guestTimeZone: original?.guestTimeZone,
 		...(original && !phoneChanged(original.guestPhone, args.guestPhone) ? { whatsappUpdates: original.whatsappUpdates, whatsappRefused: original.whatsappRefused } : {}),

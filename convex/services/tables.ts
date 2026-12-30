@@ -4,6 +4,7 @@ import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRange
 import { defineTable } from 'convex/server';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { notificationBookingFields } from '../shared/notifications/types';
+import { payPlanValidator } from '../shared/payPlan';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { commissionReason } from '../shared/staffPay/commission';
@@ -342,6 +343,8 @@ export const servicesTables = {
 		guestPhoneDigits: v.string(),
 		guestEmailNormalized: v.optional(v.string()),
 		bookingId: v.optional(v.id('bookings')),
+		/** How it will be paid, as said when booking: a plan only (shared/payPlan). Missing means nobody said. */
+		payPlan: v.optional(payPlanValidator),
 		chatSessionId: v.optional(v.id('conversations')),
 		source: v.union(
 			v.literal('web'),

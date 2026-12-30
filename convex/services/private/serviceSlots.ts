@@ -29,6 +29,7 @@ import { requireAppointmentAddOns } from './addOns';
 import { appendRecordHistory } from '../../audit/model';
 import { bedSteps, bedsClosed, bedsShort, type BedRule } from '../../shared/beds';
 import { firstPlace, fitsAt, freeStretches, START_STEP_MS, type Choosing, type Therapist } from '../../shared/places';
+import { payPlanProblem, type PayPlan } from '../../shared/payPlan';
 import { serviceOptions } from '../../shared/serviceOptions';
 import { getEffectiveSettings } from '../../settings/model';
 import { APPOINTMENT_LOOKBACK, appointmentsAround, assertBedsFree, bedsFor, bedTimes, blocksStaffTime, boundedIntegrityRows, SLOT_CONFLICT } from './beds';
@@ -361,7 +362,10 @@ export type AppointmentInput = {
 	guestName: string;
 	guestPhone: string;
 	guestEmail?: string;
+	notes?: string;
 	bookingId?: Id<'bookings'>;
+	/** How it will be paid: a plan only. */
+	payPlan?: PayPlan;
 	/** Derived by the caller from verified self-attendance, never a booking contact. */
 	attendeeId?: Id<'customers'>;
 	chatSessionId?: Id<'conversations'>;
@@ -419,7 +423,9 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (policy?.checkedActor !== undefined && !policy.checkedActor.trim()) refuse('not_authorized', 'Not authorized');
 	const admin = policy && policy.checkedActor === undefined ? await requireAdmin(ctx) : null;
 	assertAppointmentStart(input.start, policy);
-	const { guestName, guestPhone, guestEmail } = guestDetails(input, { requireContact: input.source !== 'admin' || Boolean(input.chatSessionId) });
+	const { guestName, guestPhone, guestEmail, notes } = guestDetails(input, { requireContact: input.source !== 'admin' || Boolean(input.chatSessionId) });
+	const { payPlan } = input, unpayable = payPlanProblem(payPlan, input);
+	if (unpayable) refuse('refused', unpayable);
 	const service = await ctx.db.get(input.serviceId);
 	if (!service) refuse('refused', 'Service unavailable');
 	const option = resolveServiceOption(service, input.durationMin);
@@ -500,7 +506,9 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		...(input.whatsappRefused ? { whatsappRefused: input.whatsappRefused } : {}),
 		guestPhoneDigits: lookup.guestPhoneDigits,
 		...(lookup.guestEmailNormalized ? { guestEmailNormalized: lookup.guestEmailNormalized } : {}),
+		...(notes ? { notes } : {}),
 		...(input.bookingId ? { bookingId: input.bookingId } : {}),
+		...(payPlan ? { payPlan } : {}),
 		...(input.attendeeId ? { attendeeId: input.attendeeId } : {}),
 		...(input.chatSessionId ? { chatSessionId: input.chatSessionId } : {}),
 		...(input.rebookedFromId ? { rebookedFromId: input.rebookedFromId } : {}),
@@ -528,7 +536,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const confirmationCode = demoCode('SVC', appointmentId);
 	await ctx.db.patch(appointmentId, { confirmationCode });
 	if (completed) await syncServiceUse(ctx, { appointmentId, confirmationCode, actor, serviceId: service._id, revision: 0 });
-	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, ...(addOns.length ? { addOns } : {}), guestName, guestPhone, guestEmail: guestEmail ?? null, warnings: review.warnings };
+	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, ...(addOns.length ? { addOns } : {}), guestName, guestPhone, guestEmail: guestEmail ?? null, ...(notes ? { notes } : {}), ...(payPlan ? { payPlan } : {}), warnings: review.warnings };
 	const audit = { appointmentId, at: Date.now(), actor, kind: 'details' as const, currencyBefore: service.currency, currencyAfter: service.currency,
 		...(reason ? { reason } : {}), changes: [
 			{ field: 'created', from: null, to: confirmationCode }, { field: 'staffName', from: null, to: chosen.name }, { field: 'serviceName', from: null, to: service.name },
@@ -539,6 +547,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 			...addOnsChanges([], addOns),
 			...(input.attendeeId ? [{ field: 'attendeeId', from: null, to: input.attendeeId }] : []),
 			{ field: 'guestName', from: null, to: guestName }, { field: 'guestPhone', from: null, to: guestPhone }, { field: 'guestEmail', from: null, to: guestEmail ?? null },
+			...(notes ? [{ field: 'notes', from: null, to: notes }] : []), ...(payPlan ? [{ field: 'payPlan', from: null, to: payPlan }] : []),
 			...review.warnings.map(warning => ({ field: 'warning', from: null, to: warning }))
 		] };
 	await appendRecordHistory(ctx, { appointmentAudit: audit, entityType: 'appointment', entityId: appointmentId, actor, kind: 'created', effectiveAt: input.start, ...(reason ? { reason } : {}), after: { ...snapshot, ...(input.attendeeId ? { attendeeId: input.attendeeId } : {}) } });
