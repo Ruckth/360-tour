@@ -174,6 +174,8 @@ describe("the desk's biggest lists, with a full resort", () => {
     await lost(house.t, house.branchId);
     const report: { totals: { lostUnits: number }; partial: boolean } = await see("a month of losses", house.t, losses, { branchId: house.branchId, month: "2027-03" });
     expect([report.totals.lostUnits, report.partial]).toEqual([60, false]);
+    // The calendar reads each stay once: twenty villas with five stays, a date block, an outside stay and its two nights each, and the villas themselves.
+    expect(used["the month calendar"].documents).toBeLessThanOrEqual(VILLAS * 10 + 5);
     if (process.env.READS) process.stdout.write(`WAITS|${JSON.stringify(used)}\n`);
     expect(Object.entries(LIMITS).filter(([name, limit]) => !(used[name].waits <= limit)).map(([name, limit]) => `${name}: ${used[name].waits} in a row, limit ${limit}`)).toEqual([]);
   });
