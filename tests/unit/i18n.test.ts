@@ -92,7 +92,7 @@ function isAllowedSameAsEnglish(key: string, locale: string) {
     /^ServiceCatalog\.minutes$/, // "min" is the same unit abbreviation in several languages.
     /^Trip\.(stayDates|email|whatsapp|line|methods\.promptpay)$/, // A date range of placeholders, and channel and payment brands.
     /^GuestPay\.(whatsapp|line|email|total|promptpayTitle|qrBadge)$/, // Channel, payment and shared-spelling labels across locales.
-    /^GuestReceipt\.qtyTimes$/, // "{qty} × {price}": placeholders around a multiplication sign.
+    /^GuestReceipt\.(qtyTimes|whatsapp|line|email)$/, // "{qty} × {price}" around a multiplication sign, and channel labels.
   ].some((pattern) => pattern.test(key));
 }
 

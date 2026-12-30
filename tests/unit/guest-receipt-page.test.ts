@@ -157,6 +157,12 @@ describe("guest receipt page", () => {
     expect(page().dataset.state).toBe("unavailable");
     expect(document.querySelector("h1")?.textContent).toBe(en.GuestReceipt.unavailableTitle);
     expect(page().textContent).toContain(en.GuestReceipt.unavailableCopy);
+    // "Ask the front desk" comes with ways to do it, as on a dead pay link.
+    const help = [...document.querySelectorAll<HTMLAnchorElement>('[data-testid="receipt-help-links"] a')].map((link) => link.getAttribute("href"));
+    expect(help).toEqual([
+      "/chat", expect.stringMatching(/^https:\/\/wa\.me\/\d+$/), expect.stringMatching(/^https:\/\/line\.me\//),
+      expect.stringMatching(/^mailto:/), expect.stringMatching(/^tel:\+\d+$/),
+    ]);
     expect(page().textContent).not.toContain(TOKEN);
     expect(state.markOpened).not.toHaveBeenCalled();
   });

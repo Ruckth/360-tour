@@ -2,8 +2,10 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { includedVat, isExemptSaleContent, isLineVatExempt, lineAppliedDeposit, lineDepositSurplus, lineExemptAmount, lineNet, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
-import { assertMoney } from '../../shared/money';
+import { assertMoney, satangToBaht } from '../../shared/money';
+import { feeCap } from '../../shared/appointmentMoney';
 import { receiptVat } from '../../shared/commerce/vat';
+import { splitExternalRefund } from '../../shared/commerce/returns';
 import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { readBudget } from '../../lib/readBudget';
 import { isOpenOrder } from './orderLinks';
@@ -49,12 +51,17 @@ export function feeBlocker(appointment: Doc<'appointments'> | null, kind: FeeKin
 	return null;
 }
 
-/** Rechecked at settlement too: corrected service prices must still cap an existing fee. */
+const baht = (satang: number) => `฿${satangToBaht(satang).toLocaleString('en-US')}`;
+
+/** Rechecked at settlement too: corrected service prices, and a deposit, must still cap an existing fee. */
 export function feePriceBlocker(amount: number, appointment: Doc<'appointments'>): string | null {
-	return appointment.price > 0 && amount > appointment.price ? 'A fee can’t be more than the appointment’s price.' : null;
+	const { deposit, most } = feeCap(appointment);
+	if (most === null || amount <= most) return null;
+	if (!deposit) return 'A fee can’t be more than the appointment’s price.';
+	return most > 0 ? `The deposit of ${baht(deposit)} counts towards the fee, so it can be at most ${baht(most)}.` : 'The deposit covers the whole price, so no fee can be added.';
 }
 
-/** A fee amount: more than zero, whole satang, no more than the appointment's price when it has one. */
+/** A fee amount: more than zero, whole satang, no more than the appointment's price less the deposit kept, when it has a price. */
 export function assertFeeAmount(amount: number, appointment: Doc<'appointments'>) {
 	assertMoney(amount, 'Fee');
 	const blocked = feePriceBlocker(amount, appointment);
@@ -77,6 +84,18 @@ export async function liveFees(ctx: ReadCtx, appointmentId: Id<'appointments'>, 
 		if (order && (isOpenOrder(order) || order.status === 'paid' || (order.status === 'void' && !order.voidUnreceived))) live.push({ line, order });
 	}
 	return live;
+}
+
+/** The no-show fee asked for a stay that still counts, as `liveFees`. Its bill refers to the stay (`tripBookingId`). */
+export async function stayFee(ctx: ReadCtx, bookingId: Id<'bookings'>, exceptOrderId?: Id<'orders'>) {
+	const bills = await ctx.db.query('orders').withIndex('by_tripBookingId_and_status', (q) => q.eq('tripBookingId', bookingId)).take(FEE_SCAN + 1);
+	if (bills.length > FEE_SCAN) throw new ConvexError('This stay has too many bills to check. Contact support.');
+	for (const order of bills) {
+		if (order._id === exceptOrderId || order.status === 'discarded' || order.voidUnreceived) continue;
+		const line = (await orderLines(ctx, order._id)).find((row) => row.fee && !row.feeAppointmentId);
+		if (line) return { order, line };
+	}
+	return null;
 }
 
 /** Why another fee row for the appointment rules this one out, or null. */
@@ -104,6 +123,39 @@ export async function receiptPaidBy(ctx: ReadCtx, order: Doc<'orders'>) {
 	if (payments.some(payment => payment.provider)) return null;
 	const tenders = [...orderPaymentRecord(order, payments).tenders].sort((a, b) => b.amount - a.amount);
 	return tenders[0]?.method ?? null;
+}
+
+/** Refunds of one kind looked at on one receipt; far above any real one. */
+const GIVEN_BACK_ROWS = 100;
+/** Earlier payouts of returned items looked at; the rest only counts in `returnedTotal`. */
+const RETURNED_PAYOUTS = 20;
+
+/**
+ * Money that went back on a receipt so far, by the way it went: for its rows, its visits, its stay and returned items.
+ * `total` is all of it, also what is not listed. A session or a voucher given back is no money of the drawer.
+ */
+export async function receiptGivenBack(ctx: ReadCtx, { _id: orderId, returnedTotal = 0 }: Pick<Doc<'orders'>, '_id' | 'returnedTotal'>) {
+	const [rows, visits, stays, returns] = await Promise.all([
+		readOrderProjection(ctx, () => ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(GIVEN_BACK_ROWS)),
+		readOrderProjection(ctx, () => ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(GIVEN_BACK_ROWS)),
+		readOrderProjection(ctx, () => ctx.db.query('bookingRefunds').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(GIVEN_BACK_ROWS)),
+		readOrderProjection(ctx, () => ctx.db.query('returnPayouts').withIndex('by_orderId_and_businessDate', q => q.eq('orderId', orderId)).take(RETURNED_PAYOUTS)),
+	]);
+	// Returned items write a row's or a visit's refund too: that money is in the return's own payouts.
+	const own = [...[...rows, ...visits].filter(refund => !refund.returnId), ...stays].filter(refund => refund.method !== 'voucher');
+	return { ways: [...returns, ...own].map(({ method, amount }) => ({ method, amount })), total: own.reduce((sum, row) => sum + row.amount, returnedTotal) };
+}
+
+/**
+ * How `amount` of a receipt goes back: the way it was paid, the biggest first, after everything that went back on it
+ * already. Less than `amount`, or nothing, when part was paid online or with a voucher, or isn't recorded.
+ */
+export async function receiptWaysBack(ctx: ReadCtx, order: Doc<'orders'>, amount: number) {
+	const payments = await ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(10);
+	if (payments.some(payment => payment.provider)) return [];
+	const { tenders } = orderPaymentRecord(order, payments);
+	const given = await receiptGivenBack(ctx, order);
+	return splitExternalRefund(amount, tenders, given.ways, given.total);
 }
 
 export function lineGoodwillDiscount(line: Doc<'orderLines'>) {

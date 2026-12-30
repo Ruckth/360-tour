@@ -1,5 +1,6 @@
 import { useAuth } from "@clerk/tanstack-react-start";
 import type { Id } from "convex/_generated/dataModel";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -8,8 +9,9 @@ import type { OrderId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { ComeBackToBill } from "@/components/checkout/ComeBackToBill";
+import { ComeBackToBill, GIVE_UP_MS, OpeningBill } from "@/components/checkout/ComeBackToBill";
 import { forgetBill, heldTabKey, keepBill, keptBill, subscribeKept } from "@/components/checkout/kept-bill";
+import { RefundsToPay } from "@/components/checkout/RefundsToPay";
 import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { errorText } from "@/shared/format/errors";
@@ -98,7 +100,18 @@ function CheckoutPage() {
   const [last, setLast] = useState(opensOrder);
   if (source.kind !== "new" && last !== opensOrder) setLast(opensOrder);
   const stays = kept !== null && kept === last;
-  const returns = kept !== null && !findReceipt && !finding;
+  // So do Refunds to pay and the payout opened from it. Nothing is rung up beneath them, so the bill stays the one kept.
+  const refunds = params.get("refunds") === "1";
+  const [refunding, setRefunding] = useState(false);
+  const closeRefunds = useCallback(() => { if (refunds) closeAddressPanel(router, "/admin/checkout"); }, [refunds, router]);
+  const beneath = kept !== null && !stays && (refunds || refunding);
+  const noList = beneath && !refunding;
+  useEffect(() => {
+    if (!noList) return;
+    const timer = setTimeout(closeRefunds, GIVE_UP_MS);
+    return () => clearTimeout(timer);
+  }, [noList, closeRefunds]);
+  const returns = kept !== null && !findReceipt && !finding && !refunds && !refunding;
   useEffect(() => { if (stays && returns) router.replace(orderPath(kept), { onlyWhileOn: "/admin/checkout" }); }, [stays, returns, kept, router]);
   const onLost = useCallback(() => { setLost(true); forgetBill(); }, []);
   const orderId = opensOrder ?? (stays ? kept : null);
@@ -111,7 +124,9 @@ function CheckoutPage() {
   return (
     <>
       <BackToCustomer orderId={orderId} />
-      <CheckoutView
+      {/* Between sales only: never above an order somebody is ringing up. */}
+      {source.kind === "new" ? <RefundsToPay open={refunds} onClose={closeRefunds} onShown={setRefunding} /> : null}
+      {beneath ? <OpeningBill /> : <CheckoutView
         retail
         ordersFilterScope={ordersFilterScope}
         preferredRetailBranchId={workingBranch?.id}
@@ -131,7 +146,7 @@ function CheckoutPage() {
         onFindClosed={onFindClosed}
         // ?customer=: the new sale's payer, linked by its first item; nothing is written before that.
         pendingPayer={source.kind === "customer" ? { customerId: source.id, onClear: () => router.replace("/admin/checkout") } : undefined}
-      />
+      />}
     </>
   );
 }

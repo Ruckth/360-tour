@@ -47,6 +47,12 @@
       "tr": "몸통 근육",
       "rl": "오른다리 근육",
       "ll": "왼다리 근육"
-    }
+    },
+    "helpTitle": "도움이 필요하신가요?",
+    "chat": "채팅 문의",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "이메일",
+    "call": "{phone} 전화하기"
   }
 }

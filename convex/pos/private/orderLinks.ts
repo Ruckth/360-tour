@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values';
+import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { formatReceiptNumber, orderTitle } from '../../shared/orderMath';
@@ -90,6 +91,16 @@ export async function openLineCharging(ctx: ReadCtx, source: OrderSource, except
 		if (order && isOpenOrder(order)) return { order, line };
 	}
 	return null;
+}
+
+/**
+ * Takes a stay or visit that will not happen off the unpaid bill it is on, in the same transaction. A bill somebody is
+ * paying keeps its rows; the till then asks for the row to be removed before it takes money (sourceIssue).
+ * A nested mutation, because rebuilding a bill reads stays and visits, which call this.
+ */
+export async function dropSourceRow(ctx: MutationCtx, source: OrderSource, actor: string, why: string): Promise<void> {
+	const open = await openLineCharging(ctx, source);
+	if (open && !paymentLocked(open.order)) await ctx.runMutation(internal.pos.sourceRows.drop, { lineId: open.line._id, actor, why });
 }
 
 /** More late and no-show fee rows than this for one appointment are not all looked at. */

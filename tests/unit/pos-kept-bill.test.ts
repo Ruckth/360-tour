@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminCheckoutPage from "@/components/checkout/AdminCheckoutPage";
 import { forgetBill, forgetTab } from "@/components/checkout/kept-bill";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
+// Loaded late by the page; here first, so the test waits for the page and not for the compiler.
+import "@/components/checkout/RefundsToPayList";
 
 /*
  * Checkout comes back to the bill this tab was on. The page, the browser's storage and the clock are real; the router,
@@ -19,6 +21,7 @@ const at = vi.hoisted(() => ({
   params: new URLSearchParams(), replace: vi.fn(), who: { sessionId: "session-a", userId: "user-a" },
   answer: { status: "success", data: true } as { status: string; data?: boolean }, asked: [] as unknown[], view: null as View | null,
   states: {} as Record<string, string>, shown: [] as unknown[], screens: [] as string[], tabKey: null as Promise<void> | null,
+  refunds: { status: "pending" } as { status: string; data?: unknown }, payout: null as { orderId: string; onClose: () => void } | null,
 }));
 
 vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => at.who }));
@@ -27,8 +30,9 @@ vi.mock("@/platform/navigation", () => {
   return { useRouter: () => router, useSearchParams: () => at.params };
 });
 vi.mock("@/shared/convex/use-query-status", () => ({
-  useQueryStatus: (_query: unknown, args: unknown) => { if (args === "skip") return { status: "pending" }; at.asked.push(args); return at.answer; },
+  useQueryStatus: (_query: unknown, args: unknown) => { if (args === "skip") return { status: "pending" }; if (!("orderId" in (args as object))) return at.refunds; at.asked.push(args); return at.answer; },
 }));
+vi.mock("@/components/admin/lazy-return-items", () => ({ LazyReturnItems: (props: { orderId: string; onClose: () => void }) => { at.payout = props; return createElement("p", null, `Payout ${props.orderId}`); } }));
 vi.mock("@/components/checkout/checkout-actions", () => { const actions = { openOrderFor: vi.fn(() => new Promise(() => {})) }; return { useCheckoutActions: () => actions }; });
 vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: (orderId: unknown) => { at.shown.push(orderId); return { error: null, retry: () => undefined }; } }));
 vi.mock("@/components/checkout/CheckoutView", () => ({
@@ -77,7 +81,7 @@ beforeEach(async () => {
   resetTabKey();
   forgetTab();
   forgetBill();
-  Object.assign(at, { states: {}, shown: [], screens: [], tabKey: null, who: { sessionId: "session-a", userId: "user-a" }, answer: { status: "success", data: true }, asked: [], view: null });
+  Object.assign(at, { states: {}, shown: [], screens: [], tabKey: null, who: { sessionId: "session-a", userId: "user-a" }, answer: { status: "success", data: true }, asked: [], view: null, refunds: { status: "pending" }, payout: null });
   at.replace.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await go(`order=${BILL}`);
@@ -209,6 +213,51 @@ describe("Checkout after a look at another page", () => {
       await act(async () => at.view!.onFindClosed());
       await until(reopened);
     }
+  });
+
+  describe("Refunds to pay, opened from Today", () => {
+    const TO_PAY = { status: "success", data: { more: false, rows: [{ returnId: "return-1", orderId: "k17orderreturn01", title: "Order #7", receiptNumber: 7, amount: 240000, methods: [{ method: "cash", amount: 240000 }], dueAt: Date.now() }] } };
+    /** The address without `?refunds=1`, once the page asked for it. */
+    const closed = async () => {
+      await until(() => at.replace.mock.calls.some(([href]) => href === "/admin/checkout"));
+      await start();
+    };
+    beforeEach(async () => { await leave(); at.replace.mockReset(); window.history.replaceState(null, "", "/admin/checkout?refunds=1"); });
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    it("keeps the bill through the list and the payout, starts no new order beneath, and brings the bill back at the end", async () => {
+      at.refunds = TO_PAY;
+      await start("refunds=1");
+      await until(() => text().includes("Soonest first"));
+      await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] li button')][0].click());
+      await closed();
+      await until(() => text().includes("Payout k17orderreturn01"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+      expect(text()).toContain("Payout k17orderreturn01");
+      expect(reopened()).toBe(false);
+      await act(async () => at.payout!.onClose());
+      await until(reopened);
+      expect(at.screens).toEqual([]);
+      expect(at.shown.every((id) => id === undefined)).toBe(true);
+    });
+
+    it("brings the bill back when the list is closed", async () => {
+      at.refunds = TO_PAY;
+      await start("refunds=1");
+      await until(() => text().includes("Soonest first"));
+      expect(reopened()).toBe(false);
+      await act(async () => { document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await closed();
+      await until(reopened);
+    });
+
+    it("brings the bill back when the list doesn't come", async () => {
+      await start("refunds=1");
+      expect(at.screens).toEqual([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      await closed();
+      await until(reopened);
+    });
   });
 
   it("after a reload shows no new order and no welcome until the bill is there", async () => {

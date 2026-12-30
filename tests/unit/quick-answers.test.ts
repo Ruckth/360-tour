@@ -54,9 +54,11 @@ describe('answers to tapped questions', () => {
     expect(ask('times')!.text).toBe('Check-in is from 14:00, and check-out is by 11:00.');
     expect(ask('times', { settings: { ...settings, checkInTime: '15:00' }, villas: [] })!.text).toContain('15:00');
   });
-  it('gives the address with a map link, and nothing when there is no address', () => {
-    const text = ask('directions', { settings: { ...settings, businessName: "Sample's Cove (East)", address: '1 Sample Road' } })!.text;
-    expect(text).toBe('We are at:\n1 Sample Road\nDirections: https://www.google.com/maps/search/?api=1&query=Sample%27s%20Cove%20%28East%29%2C%201%20Sample%20Road');
+  it('gives the address with the Google Maps link from Settings, no made-up one, and nothing without an address', () => {
+    const at = { ...settings, address: '1 Sample Road' };
+    expect(ask('directions', { settings: { ...at, mapsUrl: 'https://maps.app.goo.gl/AbC123' } })!.text).toBe('We are at:\n1 Sample Road\nDirections: https://maps.app.goo.gl/AbC123');
+    // A search by the address lists other hotels, so without the link there is none.
+    expect(ask('directions', { settings: { ...at, mapsUrl: '' } })!.text).toBe('We are at:\n1 Sample Road');
     expect(ask('directions', { settings: { ...settings, address: ' ' } })).toBeNull();
   });
   it('leaves written policies, distances, long lists and missing facts to the concierge', () => {

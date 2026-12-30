@@ -3,8 +3,9 @@ import type { api } from "convex/_generated/api";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { staffDate } from "@/shared/format/dates";
-import { DESK_PAYMENT_METHODS, PAYMENT_ORIGIN_LABELS, REFUND_METHODS, type RefundMethod } from "./admin-bookings-shared";
+import { DESK_PAYMENT_METHODS, MONEY_METHOD_LABELS, PAYMENT_ORIGIN_LABELS, REFUND_METHODS, type RefundMethod } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
+import type { RefundSource } from "./RefundRows";
 
 type Financials = NonNullable<FunctionReturnType<typeof api.bookings.admin.bookingFinancials>>;
 type RefundInput = FunctionArgs<typeof api.bookings.commands.recordRefund.recordRefund>;
@@ -19,18 +20,39 @@ export type BookingRefundSource = {
 export const usualRefundMethod = (payment: { origin?: string; method: string } | undefined): RefundMethod =>
   payment?.origin === "online" ? "stripe" : DESK_PAYMENT_METHODS.find((method) => method === payment?.method) ?? "cash";
 
-/** Each option names the payment date and what is still refundable; a reference is added when those still collide. */
+/** Each option names the payment date and what is still refundable, once for each way a bill was paid; a reference is added when those still collide. */
 export function bookingRefundSources(data: Financials): BookingRefundSource[] {
-  const rows = data.payments.filter(p => p.status === "recorded" && p.refundable > 0).map(p => ({
-    p, base: `${formatMoney(p.amount, p.currency)} · ${PAYMENT_ORIGIN_LABELS[p.origin]}${p.order ? ` (${p.order.title})` : ""} · paid ${staffDate(p.effectiveAt)} · ${formatMoney(p.refundable, p.currency)} refundable`,
-  }));
+  const rows = data.payments.filter(p => p.status === "recorded" && p.refundable > 0).flatMap(p => paidWays(p, p.refundable, p.ways ?? []).map((way, index, { length }) => ({
+    p, way, index, base: `${formatMoney(p.amount, p.currency)} · ${PAYMENT_ORIGIN_LABELS[p.origin]}${p.order ? ` (${p.order.title})` : ""} · paid ${staffDate(p.effectiveAt)} · ${length > 1 ? `${MONEY_METHOD_LABELS[way.method]} ` : ""}${formatMoney(way.amount, p.currency)} refundable`,
+  })));
   const counts = new Map<string, number>();
   for (const { base } of rows) counts.set(base, (counts.get(base) ?? 0) + 1);
-  return rows.map(({ p, base }) => ({
-    value: `payment:${p._id}`,
+  return rows.map(({ p, way, index, base }) => ({
+    value: `payment:${p._id}${index ? `:${index}` : ""}`,
     label: (counts.get(base) ?? 0) > 1 ? `${base} · ${p.method} ref …${p._id.slice(-6)}` : base,
-    left: p.refundable, method: usualRefundMethod(p), reference: { paymentId: p._id },
+    left: way.amount, method: way.method, reference: { paymentId: p._id },
   }));
+}
+
+/** What is left of a payment by the way it was paid: one part, or one for each tender of the bill it was paid on. */
+export function paidWays(payment: { origin?: string; method: string }, left: number, ways: readonly { method: string; amount: number }[]): { method: RefundMethod; amount: number }[] {
+  const parts = ways.map(({ method, amount }) => ({ method: usualRefundMethod({ method }), amount }));
+  const rest = left - parts.reduce((sum, part) => sum + part.amount, 0);
+  if (!parts.length) return [{ method: usualRefundMethod(payment), amount: left }];
+  return rest > 0 ? [{ ...parts[0], amount: parts[0].amount + rest }, ...parts.slice(1)] : parts;
+}
+
+/** A stay's payments as refund rows. A Thai QR payment names no way back: staff say how they gave it. */
+export function stayRefundSources(data: Financials): RefundSource<BookingRefundSource["reference"]>[] {
+  const thaiQr = paidByThaiQr(data), methods = refundMethodsFor(thaiQr);
+  return data.payments.filter((payment) => payment.status === "recorded" && payment.refundable > 0).flatMap((payment) =>
+    paidWays(payment, payment.refundable, payment.ways ?? []).map(({ method, amount }, index) => {
+      const paidBy = payment.tender === "promptpay" ? "Thai QR" : payment.origin === "online" ? "Online" : MONEY_METHOD_LABELS[method];
+      return {
+        key: `payment:${payment._id}${index ? `:${index}` : ""}`, name: `${paidBy} · ${staffDate(payment.effectiveAt)}`, paidBy, left: amount,
+        method: thaiQr && method === "stripe" ? null : method, methods, reference: { paymentId: payment._id },
+      };
+    }));
 }
 
 /** W1a-2: Thai QR money goes back only in Stripe, and Stripe's refund events record it on the stay. */

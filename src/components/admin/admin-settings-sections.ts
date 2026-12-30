@@ -55,7 +55,7 @@ export const SECTIONS: Record<
   },
   business: {
     title: "Business profile",
-    description: "Resort profile used by the AI concierge, guest emails and the admin.",
+    description: "Resort profile used by the website, the AI concierge, guest emails and the admin.",
     fields: () => [
       { name: "businessName", label: "Business name", required: true },
       { name: "tagline", label: "Tagline" },
@@ -65,6 +65,7 @@ export const SECTIONS: Record<
       { name: "lineId", label: "LINE ID", placeholder: "@yourline" },
       { name: "lineUrl", label: "LINE URL", type: "url", placeholder: "https://line.me/R/ti/p/@yourline", wide: true },
       { name: "address", label: "Address", wide: true },
+      { name: "mapsUrl", label: "Google Maps link", type: "url", wide: true, placeholder: "https://maps.app.goo.gl/…", hint: "In Google Maps, open your place › Share › Copy link. Guests get directions only with this link." },
       { name: "currency", label: "Currency", placeholder: "THB", required: true },
       { name: "timezone", label: "Time zone", placeholder: "Asia/Bangkok", required: true },
       { name: "checkInTime", label: "Check-in time", type: "time", required: true },
@@ -73,7 +74,7 @@ export const SECTIONS: Record<
         name: "cancellationPolicy",
         label: "Cancellation policy",
         type: "textarea",
-        hint: "The AI concierge quotes this to guests. Leave blank to not mention a policy.",
+        hint: "Guests read this on the website and hear it from the AI concierge. Leave blank to not mention a policy.",
         wide: true,
       },
     ],

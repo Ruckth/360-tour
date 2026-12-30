@@ -159,7 +159,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
       </span>}
       controls={<>
         {catalog?.sellerEnabled && isSellerLine(line) ? <SoldBy line={line} catalog={catalog} sellers={sellers} run={run} /> : null}
-        {line.fee ? <div className="text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
+        {line.fee ? <div className="text-xs text-muted-foreground"><p>{line.feeAppointmentId ? "Appointment fee · service not given. Appointment status, price and payment are unchanged." : "No-show fee · the guest did not stay. The stay and its payments are unchanged."}</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
         {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
         {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} waitingQty={waitingQty} most={most} onTap={onTap} run={run} /> : null}
         {issue ? (

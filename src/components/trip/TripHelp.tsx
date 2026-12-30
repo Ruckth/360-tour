@@ -1,8 +1,8 @@
 import { Mail, MessageCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useResortContact } from "@/components/global/ResortContact";
 import { localizeHref } from "@/i18n/routing";
-import { buildLineHref, normalizeWhatsAppNumber } from "@/lib/contact-links";
-import { resort } from "@/lib/data/resort-config";
+import { normalizeWhatsAppNumber } from "@/lib/contact-links";
 import { useLocale, useTranslations } from "use-intl";
 import type { TripStay } from "./TripPage";
 
@@ -16,7 +16,8 @@ const external = { target: "_blank", rel: "noopener noreferrer" } as const;
 export function TripHelp({ terms }: { terms?: TripStay["terms"] }) {
   const t = useTranslations("Trip");
   const locale = useLocale();
-  const phone = resort.contactPhone.replace(/[^\d+]/g, "");
+  const contact = useResortContact();
+  const phone = contact.phone.replace(/[^\d+]/g, "");
   return (
     <section aria-labelledby="trip-help" data-testid="trip-help" className="mt-6 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <h2 id="trip-help" className="text-lg font-semibold text-foreground">{t("helpTitle")}</h2>
@@ -26,17 +27,17 @@ export function TripHelp({ terms }: { terms?: TripStay["terms"] }) {
           <a href={localizeHref("/chat", locale)}><MessageCircle aria-hidden className="size-4" />{t("chat")}</a>
         </Button>
         <Button asChild variant="outline" className="min-h-11">
-          <a href={`https://wa.me/${normalizeWhatsAppNumber(resort.whatsapp)}`} {...external}>{t("whatsapp")}</a>
+          <a href={`https://wa.me/${normalizeWhatsAppNumber(contact.whatsapp)}`} {...external}>{t("whatsapp")}</a>
         </Button>
         <Button asChild variant="outline" className="min-h-11">
-          <a href={buildLineHref({ lineUrl: resort.lineUrl })} {...external}>{t("line")}</a>
+          <a href={contact.lineUrl} {...external}>{t("line")}</a>
         </Button>
         <Button asChild variant="outline" className="min-h-11">
-          <a href={`mailto:${resort.contactEmail}`}><Mail aria-hidden className="size-4" />{t("email")}</a>
+          <a href={`mailto:${contact.email}`}><Mail aria-hidden className="size-4" />{t("email")}</a>
         </Button>
       </div>
       <a href={`tel:${phone}`} className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline">
-        <Phone aria-hidden className="size-4" />{t("call", { phone: resort.contactPhone })}
+        <Phone aria-hidden className="size-4" />{t("call", { phone: contact.phone })}
       </a>
       {terms ? (
         <div data-testid="trip-terms" className="mt-4 border-t border-border pt-4 text-sm">

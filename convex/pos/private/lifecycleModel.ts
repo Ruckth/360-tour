@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type StaffActor } from '../../auth/model';
 import { stayAddOnMaxForProperty } from '../../shared/stayAddOns';
-import { liveFees } from './orderLifecycle';
+import { liveFees, stayFee } from './orderLifecycle';
 import { isOpenOrder } from './orderLinks';
 import { linkedOpenOrder, openOrderCharging, type OrderSource } from './orderLinks';
 import { orderTitle } from '../../shared/orderMath';
@@ -94,11 +94,13 @@ export async function restoreConflicts(ctx: ReadCtx, order: Order, lines: Line[]
         message: line.retailRange.sourceLineId ? 'Reopen the paid reservation to review its pickup balance.' : 'The stock hold was released. Review availability and the deposit for a new reservation.' });
       continue;
     }
-		if (!isSourceRow(line)) continue;
+		const stayFeeRow = line.fee && !line.feeAppointmentId && order.tripBookingId;
+		if (!isSourceRow(line) && !stayFeeRow) continue;
 		let other: Order | null = null;
 		if (line.bookingId) other = await openOrderCharging(ctx, { bookingId: line.bookingId }, order._id);
 		else if (line.appointmentId) other = await openOrderCharging(ctx, { appointmentId: line.appointmentId }, order._id);
 		else if (line.feeAppointmentId) other = (await liveFees(ctx, line.feeAppointmentId, order._id)).find((fee) => isOpenOrder(fee.order))?.order ?? null;
+		else if (stayFeeRow) other = (await stayFee(ctx, stayFeeRow, order._id))?.order ?? null;
 		if (other) {
 			const visible = canAccessCheckoutOrderBranch(actor, other) ? { _id: other._id, title: orderTitle(other.orderNumber) } : null;
 			out.push({

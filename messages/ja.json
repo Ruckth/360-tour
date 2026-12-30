@@ -18,7 +18,9 @@
     "book": "予約",
     "language": "言語",
     "services": "サービス",
-    "account": "マイアカウント"
+    "account": "マイアカウント",
+    "copyAddress": "住所をコピー",
+    "addressCopied": "住所をコピーしました"
   },
   "Home": {
     "welcome": "ようこそ",
@@ -28,15 +30,15 @@
     "villasIntro": "3つの個性ある滞在体験。すべてに没入型 360° バーチャルツアーがあります。",
     "experience": "体験",
     "amenitiesTitle": "リゾート設備",
-    "amenitiesIntro": "思い出に残る滞在に必要なものを、すべてのヴィラにご用意しています。",
+    "amenityFrom": "{price}から",
+    "amenityPickup": "{nights}泊以上で到着時の送迎無料",
     "location": "ロケーション",
     "locationCopy": "{resortName} はタイ湾を見渡す丘の上にあり、美しいビーチ、世界級のダイビングスポット、活気あるローカルマーケットまで数分です。敷地に入ると、日常の喧騒は自然と遠ざかります。",
     "beginStay": "滞在を始める",
     "readyTitle": "{resortName} を体験する準備はできましたか？",
     "contactUs": "お問い合わせ",
     "viewVillas": "ヴィラを見る",
-    "openInMaps": "Google マップで開く",
-    "showInteractiveMap": "インタラクティブ地図を表示"
+    "openInMaps": "Google マップで開く"
   },
   "Experiences": {
     "eyebrow": "体験",
@@ -138,7 +140,8 @@
     "loadErrorDetail": "現在このヴィラを読み込めません。もう一度お試しください。",
     "tryAgain": "もう一度試す",
     "pageUnavailableTitle": "ページを一時的に表示できません",
-    "pageUnavailableDetail": "もう一度お試しください。"
+    "pageUnavailableDetail": "もう一度お試しください。",
+    "pageTitle": "{name} — サムイ島のヴィラ"
   },
   "Booking": {
     "confirmAndPay": "確定して支払う",
@@ -463,7 +466,6 @@
     "tagline": "海と静けさが出会う場所",
     "description": "Koh Samui の丘に佇むブティック・ラグジュアリーヴィラ。タイ湾のパノラマビュー、プライベートプール、思い出に変わるゆったりしたサービスをご用意しています.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Koh Samui, Thailand 航拍景观",
     "amenities": {
       "infinityPool": "インフィニティプール",
       "spaWellness": "スパ＆ウェルネス",
@@ -686,6 +688,12 @@
       "none": "ご予約時にキャンセル条件は設定されていませんでした。お支払い前に当館スタッフにお問い合わせください。",
       "unavailable": "このご予約とともに保存されたキャンセル条件はここに表示できません。当館スタッフにお問い合わせください。",
       "noPolicySet": "この予約にはキャンセルポリシーが設定されていません。"
+    },
+    "payBy": "{methods}でお支払い",
+    "payWith": {
+      "card": "カード",
+      "promptpay": "タイQR（PromptPay）",
+      "transfer": "銀行振込"
     }
   },
   "ServiceCatalog": {
@@ -1617,7 +1625,13 @@
     "paperAsk": "正しい書類が必要な場合は、フロントにお申し付けください。",
     "paperShow": "詳細を表示",
     "paperHidden": "内容はタップするまで表示されません。",
-    "paperKeep": "このリンクは1年間有効です。それ以降も保管するにはPDFを保存してください。"
+    "paperKeep": "このリンクは1年間有効です。それ以降も保管するにはPDFを保存してください。",
+    "helpTitle": "お困りですか？",
+    "chat": "チャットで相談",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "メール",
+    "call": "{phone} に電話"
   },
   "Invite": {
     "title": "友だちを招待",

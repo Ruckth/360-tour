@@ -1,15 +1,11 @@
-import { AlertCircle, CheckCircle2, Clock, ExternalLink, HelpCircle, Mail, MessageCircle, Phone, RotateCcw } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, ExternalLink, HelpCircle, RotateCcw } from "lucide-react";
+import { ResortHelpLinks } from "@/components/global/ResortHelpLinks";
 import { Button } from "@/components/ui/button";
-import { localizeHref } from "@/i18n/routing";
-import { buildLineHref, normalizeWhatsAppNumber } from "@/lib/contact-links";
-import { resort } from "@/lib/data/resort-config";
 import { formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import type { PaySheetChoice } from "./PaySheet";
 
 export type PayResultPhase = "processing" | "paid" | "closed_unpaid" | "refund_pending" | "refunded" | "needs_help";
-
-const external = { target: "_blank", rel: "noopener noreferrer" } as const;
 
 const CLOSED_REASON_KEYS = new Set([
   "payment_failed",
@@ -26,29 +22,12 @@ const CLOSED_REASON_KEYS = new Set([
 /** Plain contact links for any blocked, unknown or failed payment (no referrer, new document). */
 export function PayHelpLinks({ className }: { className?: string }) {
   const t = useTranslations("GuestPay");
-  const locale = useLocale();
-  const phone = resort.contactPhone.replace(/[^\d+]/g, "");
   return (
-    <section aria-labelledby="guest-pay-help" data-testid="pay-help-links" className={className ?? "mt-6 rounded-2xl border border-border bg-card p-5"}>
-      <h2 id="guest-pay-help" className="text-base font-semibold text-foreground">{t("helpTitle")}</h2>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Button asChild variant="outline" className="min-h-11">
-          <a href={localizeHref("/chat", locale)}><MessageCircle aria-hidden className="size-4" />{t("chat")}</a>
-        </Button>
-        <Button asChild variant="outline" className="min-h-11">
-          <a href={`https://wa.me/${normalizeWhatsAppNumber(resort.whatsapp)}`} {...external}>{t("whatsapp")}</a>
-        </Button>
-        <Button asChild variant="outline" className="min-h-11">
-          <a href={buildLineHref({ lineUrl: resort.lineUrl })} {...external}>{t("line")}</a>
-        </Button>
-        <Button asChild variant="outline" className="min-h-11">
-          <a href={`mailto:${resort.contactEmail}`}><Mail aria-hidden className="size-4" />{t("email")}</a>
-        </Button>
-      </div>
-      <a href={`tel:${phone}`} className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline">
-        <Phone aria-hidden className="size-4" />{t("call", { phone: resort.contactPhone })}
-      </a>
-    </section>
+    <ResortHelpLinks
+      testId="pay-help-links"
+      className={className}
+      words={(phone) => ({ title: t("helpTitle"), chat: t("chat"), whatsapp: t("whatsapp"), line: t("line"), email: t("email"), call: t("call", { phone }) })}
+    />
   );
 }
 

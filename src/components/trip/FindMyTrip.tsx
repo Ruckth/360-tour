@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
-import { resort } from "@/lib/data/resort-config";
+import { useResortContact } from "@/components/global/ResortContact";
 import { useHydrated } from "@tanstack/react-router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -152,7 +152,8 @@ function AskUs() {
 function ContactButtons({ className }: { className: string }) {
   const t = useTranslations("FindTrip");
   const locale = useLocale();
-  const mail = `mailto:${resort.contactEmail}?subject=${encodeURIComponent(t("askSubject"))}`;
+  const { email } = useResortContact();
+  const mail = `mailto:${email}?subject=${encodeURIComponent(t("askSubject"))}`;
   return (
     <div data-testid="find-trip-contact" className={`grid gap-3 ${className}`}>
       <Button asChild className="min-h-11"><a href={mail}><Mail aria-hidden className="size-4" />{t("email")}</a></Button>

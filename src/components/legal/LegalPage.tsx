@@ -5,7 +5,7 @@ import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, REMEMBER_ME_DAYS } 
 import { localizeHref } from '@/i18n/routing';
 import { usePublicPaymentMethods, useRememberMeOffered } from '@/lib/booking/guest-switches';
 import { useGuestFacts, type GuestFacts } from '@/lib/booking/use-guest-facts';
-import { resort } from '@/lib/data/resort-config';
+import { useResortContact } from '@/components/global/ResortContact';
 import { AnalyticsChoice } from './AnalyticsChoice';
 
 /** `initialFacts`: the guest facts the Terms route read on the server (null when that read failed). */
@@ -18,7 +18,7 @@ export function LegalPage({ kind, initialFacts }: { kind: 'privacy' | 'terms'; i
   // Terms are published only for a known mode: without the facts the page says they are unavailable.
   const demo = facts?.siteMode === 'demo';
   const privacy = kind === 'privacy';
-  const email = resort.contactEmail;
+  const { email } = useResortContact();
   const mail = (chunks: ReactNode) => <a className="underline" href={`mailto:${email}`}>{chunks}</a>;
   const heading = 'mb-2 scroll-mt-24 text-xl font-semibold text-foreground';
   const sections = privacy

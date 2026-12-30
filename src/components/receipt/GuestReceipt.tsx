@@ -5,6 +5,7 @@ import { formatReceiptNumber } from "convex/shared/orderMath";
 import { Ban, Check, FileDown, Link2Off, RotateCcw, Share2 } from "lucide-react";
 import { useEffect } from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { ResortHelpLinks } from "@/components/global/ResortHelpLinks";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCanShare } from "@/hooks/use-can-share";
@@ -188,6 +189,7 @@ function ReceiptLoading() {
 function ReceiptUnavailable() {
   const t = useTranslations("GuestReceipt");
   return (
+    <>
     <section data-testid="guest-receipt-unavailable" className="rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
       <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-gold/10">
         <Link2Off aria-hidden className="size-7 text-gold" />
@@ -195,5 +197,10 @@ function ReceiptUnavailable() {
       <h1 className="mt-5 font-serif text-2xl font-semibold text-foreground">{t("unavailableTitle")}</h1>
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t("unavailableCopy")}</p>
     </section>
+    <ResortHelpLinks
+      testId="receipt-help-links"
+      words={(phone) => ({ title: t("helpTitle"), chat: t("chat"), whatsapp: t("whatsapp"), line: t("line"), email: t("email"), call: t("call", { phone }) })}
+    />
+    </>
   );
 }

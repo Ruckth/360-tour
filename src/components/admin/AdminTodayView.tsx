@@ -13,6 +13,7 @@ import { serviceWithAddOnsLabel } from "@/lib/service-options";
 import Link from "@/platform/link";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { canOpenResortDesk } from "./admin-access";
+import { dueSoon, REFUNDS_TO_PAY_PATH, useRefundsToPay } from "@/components/checkout/refunds-to-pay";
 import { balanceTotals, stayBalance } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
@@ -47,6 +48,13 @@ function Tile({ title, icon: Icon, className, children }: { title: string; icon:
       {children}
     </section>
   );
+}
+
+/** "Refunds to pay: 2 · ฿4,300", only when one is due within two days (or late). */
+function RefundsDueLink({ now }: { now: number }) {
+  const due = dueSoon(useRefundsToPay(true)?.rows ?? [], now);
+  if (!due.length) return null;
+  return <Link href={REFUNDS_TO_PAY_PATH} className="inline-flex min-h-11 items-center text-sm font-semibold tabular-nums underline underline-offset-4">Refunds to pay: {due.length} · {formatMoney(due.reduce((sum, row) => sum + row.amount, 0))}</Link>;
 }
 
 /** One count as a tappable stat: the label stays first so the link reads "Arriving 2". */
@@ -101,6 +109,7 @@ export function AdminTodayView() {
         <p className="text-sm text-muted-foreground">Bangkok business date <time dateTime={today}>{today}</time></p>
         <div className="flex flex-wrap items-center gap-x-4">
           <ChaseDueLink />
+          {canOpenCheckout ? <RefundsDueLink now={now} /> : null}
           {canOpenCheckout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
         </div>
       </div>
@@ -116,6 +125,7 @@ export function AdminTodayView() {
           <Tile title="Hotel" icon={BedDouble} className="col-span-2">
             {stays?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {groups?.notArrived.length ? <div className="col-span-2 grid sm:col-span-4"><CountLink href={hotelTodayHref("notArrived")} label="Did not arrive" count={hotelCount("notArrived")} /></div> : null}
               <CountLink href={hotelTodayHref("arriving")} label="Arriving" count={hotelCount("arriving")} />
               <CountLink href={hotelTodayHref("leaving")} label="Leaving" count={hotelCount("leaving")} />
               <CountLink href={hotelTodayHref("inHouse")} label="In house" count={hotelCount("inHouse")} />

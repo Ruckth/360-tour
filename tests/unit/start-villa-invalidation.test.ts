@@ -64,6 +64,16 @@ it("clears the service pages, and asks for a retry until the pages are confirmed
   }
 });
 
+it("clears every kind of shared page after the contacts change, since each one shows them", async () => {
+  const expire = vi.fn<(slug: string) => Promise<{ status: "confirmed" }>>().mockResolvedValue({ status: "confirmed" });
+  const call = () => handleVillaInvalidation(request('{"contacts":true}', "Bearer " + secret), secret, expire, clear);
+  expect((await call()).status).toBe(204);
+  expect(clear.mock.calls).toEqual([["static"], ["villas"], ["services"], ["settings"]]);
+  expect(expire).not.toHaveBeenCalled();
+  clear.mockResolvedValueOnce({ status: "unconfirmed" });
+  expect((await call()).status).toBe(503);
+});
+
 it("counts a deployment as clearable only with a usable secret", () => {
   expect(acceptsInvalidation({ START_VILLA_INVALIDATION_SECRET: secret })).toBe(true);
   for (const value of [undefined, "", "short"]) expect(acceptsInvalidation({ START_VILLA_INVALIDATION_SECRET: value })).toBe(false);

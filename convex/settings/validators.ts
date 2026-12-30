@@ -34,6 +34,7 @@ export const settingsPublicProfileResult = v.object({
 "lineId": v.string(),
 "lineUrl": v.string(),
 "address": v.string(),
+"mapsUrl": v.string(),
 "currency": v.string(),
 "timezone": v.string(),
 "checkInTime": v.string(),

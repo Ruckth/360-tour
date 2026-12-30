@@ -523,6 +523,8 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 	const soonest = what ? Math.max(now, what.last - 60_000) : Infinity;
 	const waiting = jobs.find((job) => isLook(job) && job.state !== 'held');
 	if (waiting) {
+		// Kept on the message that waits, which then has nothing left to say.
+		if (knew && !knew.on) await ctx.db.patch(waiting._id, { told: [...(waiting.told ?? []), knew] });
 		if (!wait) return;
 		const due = Math.min(now + wait, waiting.createdAt + GATHER_MAX_MS, soonest);
 		await ctx.db.patch(waiting._id, { ...what, due, nextAt: Math.min(due, waiting.nextAt) });
@@ -530,7 +532,7 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 		return;
 	}
 	// Nothing goes: the owner sends no confirmation, and they know of it from booking it; or nothing is new, and only what they knew is kept.
-	const says = what ?? (knew && refusal !== 'erased' ? { message: 'booked' as const, version: String(knew.at), last: knew.at } : null);
+	const says = what ?? (knew && refusal !== 'erased' ? { message: knew.on ? 'booked' as const : 'dropped' as const, version: String(knew.at), last: knew.at } : null);
 	const unsaid = what?.message === 'booked' && row.config.messages.booked?.on === false && !sending && !await toldElse(ctx, { ...own, at: what.last }, now);
 	const silent = !what ? refusal ?? 'too_late' : unsaid ? 'off' : null;
 	if (!says || !hasContact(appointment)) return;
@@ -561,13 +563,17 @@ export async function lookAgain(ctx: MutationCtx, ids: readonly Id<'appointments
 /**
  * An appointment was made, or changed in a way that may be news to its guest (`concernsGuest`): it is looked at after
  * a short wait, with the others of that day. In the transaction that writes it; `before` is how the appointment was
- * until then. False when sending is off.
+ * until then. `quiet`: staff cancelled it and chose not to tell the guest, who counts as knowing. False when sending is off.
  */
-export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'appointments'>, before?: Appointment): Promise<boolean> {
+export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'appointments'>, before?: Appointment, { quiet = false } = {}): Promise<boolean> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return false;
 	const appointment = await ctx.db.get(appointmentId), now = Date.now();
 	if (!appointment) return true;
+	if (quiet && before && appointment.status === 'cancelled') {
+		await lookAt(ctx, row, appointment, now, GATHER_MS, { id: appointmentId, on: false, at: before.start, who: guestMarks(appointment), told: now });
+		return true;
+	}
 	// Booked before sending was on: the first change finds a guest who knows the start it had until now.
 	const first = before && isBooked(before) && !(await subjectJobs(ctx, 'appointment', appointmentId)).some((job) => isAppointmentNews(job.message) && job.createdAt >= row.since)
 		&& (await newsOf(ctx, before, now)).heard === null;

@@ -562,7 +562,7 @@ describe("a refresh and Back on the booking form", () => {
     expect(window.sessionStorage.getItem("booking-draft:v1")).toBeNull();
   });
 
-  it("a new visit from another link takes that link's stay, with the contact typed in this tab", async () => {
+  it("a new visit from another link takes that link's stay and starts with an empty contact", async () => {
     await openBookingLink("villa-101");
     await act(async () => button("pool-villa").click());
     await act(async () => button("continue").click());
@@ -570,7 +570,11 @@ describe("a refresh and Back on the booking form", () => {
     await refresh("villa-101");
     expect(onDetails()).toBe(false);
     await act(async () => button("continue").click());
-    expect(fixture.details).toMatchObject({ name: "Anna Lee" });
+    // On a shared browser this may be somebody else.
+    expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+    await act(async () => button("back").click());
+    fixture.typeDetails = true;
+    await act(async () => button("continue").click());
     await agree();
     await act(async () => button("continueToPay").click());
     expect(fixture.createBooking.mock.calls[0][1]).toMatchObject({ propertySlug: "villa-101" });

@@ -234,8 +234,8 @@ describe("guest search and metadata", () => {
     expect(head.meta[0]).toEqual({ title: messages.SEO.experiencesTitle });
     expect(head.meta).toContainEqual({ name: "description", content: messages.SEO.experiencesDescription });
     expect(head.meta).toContainEqual({ property: "og:site_name", content: "Auralis" });
-    expect(head.meta).toContainEqual({ property: "og:image", content: "https://resort.example/experiences/hero-samui-experiences.png" });
-    expect(head.meta).toContainEqual({ name: "twitter:image", content: "https://resort.example/experiences/hero-samui-experiences.png" });
+    expect(head.meta).toContainEqual({ property: "og:image", content: "https://resort.example/link-card.png" });
+    expect(head.meta).toContainEqual({ name: "twitter:image", content: "https://resort.example/link-card.png" });
 
     const booking = guestHead(matches, (copy) => ({ title: copy.SEO.bookingTitle }));
     expect(booking).toEqual({ meta: [{ title: messages.SEO.bookingTitle }] });
@@ -276,6 +276,20 @@ describe("guest server data", () => {
     expect(result).toEqual({ status: "ok", data: { villas: [villa()] } });
     expect(deps.setResponseStatus).not.toHaveBeenCalled();
     expect(deps.setResponseHeader.mock.calls).toEqual([["x-shared-answer", "villas"]]);
+  });
+
+  it("reads the services behind the amenity prices beside the villas, and keeps no page that lacks them", async () => {
+    const getCatalog = async () => ({ villas: [villa()] });
+    const deps = responseDeps();
+    const services = { "private-yoga": null };
+    expect(await loadStartHomeData("en", { ...deps, getCatalog, getServices: async () => services, isVillaUnavailableError: isUnavailable }))
+      .toEqual({ status: "ok", data: { villas: [villa()], services } });
+    expect(deps.setResponseHeader.mock.calls).toEqual([["x-shared-answer", "villas"]]);
+
+    const failed = responseDeps();
+    expect(await loadStartHomeData("en", { ...failed, getCatalog, getServices: async () => null, isVillaUnavailableError: isUnavailable }))
+      .toEqual({ status: "ok", data: { villas: [villa()] } });
+    expect(failed.setResponseHeader).not.toHaveBeenCalled();
   });
 
   it("never offers saved villas from an outage for sharing", async () => {

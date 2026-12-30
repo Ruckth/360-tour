@@ -55,7 +55,9 @@ import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSour
 import { hasTrackedLink } from "convex/shared/heardFrom";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
-import { bookingEditPrice, reviewedPrice, type BookingEditQuoteState } from "./booking-edit-price";
+import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
+import { useBookingEditQuote } from "./useBookingEditQuote";
+import { canLeaveEarly, LeavingEarlyDialog } from "./LeavingEarlyDialog";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
 import { NotifyGuestField } from "./BookingMoneyFields";
@@ -75,6 +77,7 @@ import {
   balanceText,
   paidForPreview,
   canBookStaySpa,
+  canCancelStay,
   canEditBooking,
   displayDate,
   hotelStatus,
@@ -178,7 +181,7 @@ export function BookingSheet({
   );
 }
 
-type OpenDialog = "edit" | "extraNight" | "cancel" | "reopen" | null;
+type OpenDialog = "edit" | "extraNight" | "leavingEarly" | "cancel" | "reopen" | null;
 
 function BookingDetails({
   booking,
@@ -209,7 +212,7 @@ function BookingDetails({
   // This details instance mounts only after the booking loads. Consume a shortcut once,
   // so later live updates or closing a form never reopen it.
   const [dialog, setDialog] = useState<OpenDialog>(() =>
-    initialAction === "cancel" && canEditBooking(booking) && !booking.checkoutLive ? "cancel" : null,
+    initialAction === "cancel" && canCancelStay(booking) && !booking.checkoutLive ? "cancel" : null,
   );
   const [paymentShortcut] = useState<"pay" | undefined>(() =>
     initialAction === "pay" && canEditBooking(booking) && !booking.checkoutLive ? "pay" : undefined,
@@ -340,7 +343,8 @@ function BookingDetails({
             items={[
               { label: "Copy pay link", onSelect: () => void copyPayLink(), hidden: !booking.accessToken },
               { label: "Copy reference", onSelect: () => void copyReference(), hidden: !booking.confirmationCode },
-              { label: "Cancel stay", onSelect: () => setDialog("cancel"), destructive: true, hidden: !editable, disabled: booking.checkoutLive },
+              { label: "Leaving early", onSelect: () => setDialog("leavingEarly"), hidden: !canLeaveEarly(booking, today), disabled: booking.checkoutLive },
+              { label: "Cancel stay", onSelect: () => setDialog("cancel"), destructive: true, hidden: !canCancelStay(booking), disabled: booking.checkoutLive },
               { label: "Delete booking", onSelect: () => void remove(), destructive: true, hidden: !deletable },
             ]}
           />
@@ -463,7 +467,7 @@ function BookingDetails({
           {booking.createdBy ? <span className="block text-muted-foreground">by {staffLabel(booking.createdBy)}</span> : null}
         </Detail>
         {cancelled && booking.cancelledAt ? (
-          <Detail label="Cancelled">
+          <Detail label={booking.noShow ? "No-show" : "Cancelled"}>
             {staffDateTime(booking.cancelledAt)}
             <span className="block text-muted-foreground">
               {booking.cancelledBy ? `by ${staffLabel(booking.cancelledBy)}` : ""}
@@ -549,7 +553,8 @@ function BookingDetails({
       </Card>}
       </BookingFinancials>
 
-      {dialog === "edit" || dialog === "extraNight" ? <EditBookingDialog booking={booking} properties={properties} extraNight={dialog === "extraNight"} onClose={() => setDialog(null)} /> : null}
+      {dialog === "edit" || dialog === "extraNight" ? <EditBookingDialog booking={booking} properties={properties} checkOut={dialog === "extraNight" ? addDaysIso(booking.checkOut, 1) : undefined} onClose={() => setDialog(null)} /> : null}
+      {dialog === "leavingEarly" ? <LeavingEarlyDialog booking={booking} properties={properties} onClose={() => setDialog(null)} /> : null}
       {dialog === "cancel" ? <CancelStayDialog booking={booking} onClose={() => setDialog(null)} /> : null}
       {dialog === "reopen" ? <ReopenBookingDialog booking={booking} onClose={() => setDialog(null)} /> : null}
     </div>
@@ -559,13 +564,13 @@ function BookingDetails({
 export function EditBookingDialog({
   booking,
   properties,
-  extraNight = false,
+  checkOut = booking.checkOut,
   onClose,
 }: {
   booking: BookingDetail;
   properties: AdminProperty[];
-  /** Opened from "+1 night": one more night is already chosen. */
-  extraNight?: boolean;
+  /** Another check-out day already chosen: "+1 night". */
+  checkOut?: string;
   onClose: () => void;
 }) {
   const editBooking = useMutation(api.bookings.commands.editBooking.editBooking);
@@ -573,7 +578,7 @@ export function EditBookingDialog({
   const [original] = useState(booking);
   const [revision] = useState(booking.revision);
   const [propertyId, setPropertyId] = useState<string>(booking.propertyId);
-  const [opening] = useState({ checkIn: booking.checkIn, checkOut: extraNight ? addDaysIso(booking.checkOut, 1) : booking.checkOut });
+  const [opening] = useState({ checkIn: booking.checkIn, checkOut });
   const [dates, setDates] = useState(opening);
   const [guests, setGuests] = useState(String(booking.guests));
   const [guestName, setGuestName] = useState(booking.guestName);
@@ -851,24 +856,4 @@ export function EditBookingDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-type EditQuoteArgs = {
-  bookingId: Id<"bookings">;
-  propertySlug: string;
-  checkIn: string;
-  checkOut: string;
-  guests: number;
-  clearPriceOverride?: boolean;
-  revision?: number;
-  refreshKey?: string;
-};
-
-/** adminBookings.quoteBookingEdit, live. A refusal (e.g. dates the villa can't take) comes back as an error state, not a throw. */
-export function useBookingEditQuote(args: EditQuoteArgs | null): BookingEditQuoteState {
-  const result = useQueryStatus(api.bookings.admin.quoteBookingEdit, args ?? "skip");
-  if (!args) return { status: "idle" };
-  if (result.status === "pending") return { status: "loading" };
-  if (result.status === "error") return { status: "error", message: errorText(result.error, "Couldn’t price this change.") };
-  return { status: "ready", quote: result.data };
 }

@@ -14,7 +14,7 @@ import { satangToBaht } from './money';
 type QuickAnswer = { text: string; outcome: 'answered' | 'awaiting_guest' };
 type Villa = Pick<Doc<'properties'>, 'slug' | 'name' | 'maxGuests' | 'bedrooms' | 'amenities' | 'pricePerNight' | 'directDiscountPercent' | 'currency' | 'rangedPrice'>;
 type Massage = Pick<Doc<'services'>, 'name' | 'currency'> & { options: Array<Pick<NonNullable<Doc<'services'>['options']>[number], 'durationMin' | 'price' | 'rangedPrice'>> };
-type Settings = Pick<EffectiveSettings, 'address' | 'businessName' | 'whatsapp' | 'lineId' | 'lineUrl' | 'contactPhone' | 'contactEmail' | 'allInRates' | 'checkInTime' | 'checkOutTime' | 'cancellationPolicy' | 'bookingRules' | 'policyRevision'>;
+type Settings = Pick<EffectiveSettings, 'address' | 'mapsUrl' | 'businessName' | 'whatsapp' | 'lineId' | 'lineUrl' | 'contactPhone' | 'contactEmail' | 'allInRates' | 'checkInTime' | 'checkOutTime' | 'cancellationPolicy' | 'bookingRules' | 'policyRevision'>;
 
 /** A longer list reads badly in a chat; the concierge picks from it instead. */
 const MAX_LISTED = 8;
@@ -178,17 +178,14 @@ function serviceRate(option: Massage['options'][number], currency: string) {
   const price = (satang: number) => chatMoney(satangToBaht(satang), currency);
   return option.rangedPrice ? `${price(option.rangedPrice.minimum)}–${price(option.rangedPrice.maximum)}` : price(option.price);
 }
-/** A Google Maps search for the resort's name and address. Brackets and quotes are encoded so the whole address stays one link. */
-const mapLink = (settings: Settings) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${settings.businessName}, ${settings.address.trim()}`)
-  .replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`;
-const startingPrice = (villa: Villa) => villa.rangedPrice?.minimum ?? calculateDirectQuote(villa, 1).directTotal;
-
 /**
  * Questions with no fixed answer, so no records need reading: written policies and distances are quoted from Settings and
  * approved facts, and amenities are saved in English, which the concierge translates for everyone else.
  */
 export const needsConcierge = (question: StaticSuggestionKey, locale: string) =>
   question === 'cancellation' || question === 'location' || (question === 'amenitiesIncluded' && locale !== 'en');
+
+const startingPrice = (villa: Villa) => villa.rangedPrice?.minimum ?? calculateDirectQuote(villa, 1).directTotal;
 
 export function quickAnswer(question: StaticSuggestionKey, input: {
   villas: Villa[]; settings: Settings; locale: string;
@@ -243,7 +240,8 @@ export function quickAnswer(question: StaticSuggestionKey, input: {
         page ? `${copy.allServices}: ${page}` : null));
     }
     case 'times': return answered(copy.times(settings.checkInTime, settings.checkOutTime));
-    case 'directions': return settings.address.trim() ? answered(lines(copy.address, settings.address.trim(), `${copy.route}: ${mapLink(settings)}`)) : null;
+    // Only the link from Settings: a search by the address lists other hotels.
+    case 'directions': return settings.address.trim() ? answered(lines(copy.address, settings.address.trim(), ...(settings.mapsUrl ? [`${copy.route}: ${settings.mapsUrl}`] : []))) : null;
     case 'cancellation': case 'location': return null;
   }
 }

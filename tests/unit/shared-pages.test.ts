@@ -6,6 +6,7 @@ import { clearSharedPages } from "@/start-app/shared-page-cache.server";
 import {
   isSharedPageRequest, SHARED_ANSWER_HEADER, sharedPageEdgeRoutes, sharedResponses, type EdgeRoute, type SharedContent,
 } from "@/start-app/shared-pages";
+import { markShellAnswer } from "@/start-app/guest/shell-data";
 import { setStartEntries } from "./start-entries.fixture";
 
 const clerk = vi.hoisted(() => ({ calls: [] as string[] }));
@@ -92,6 +93,24 @@ describe("caching headers on the final answer", () => {
     isPrivate(await answer("/", "villas", { headers: { "set-cookie": "NEXT_LOCALE=th" } }));
     isPrivate(await answer("/", "villas", { request: { headers: { authorization: "Bearer x" } } }));
     for (const path of ["/?mk=a", "/booking", "/account", "/th/trip/s3cret"]) isPrivate(await answer(path, "static"));
+  });
+
+  it.each([["x-shared-answer-held", "contacts"]])("stays private when the shell holds it back, whatever the page marked", async (name, value) => {
+    for (const mark of ["villas", "static", null]) isPrivate(await answer("/", mark, { headers: { [name]: value } }));
+  });
+
+  it("is held back by a guest shell without current contacts, and marked by one with them on a data call", () => {
+    const sent = (auth: boolean, current: boolean, rpc: boolean) => {
+      const headers: [string, string][] = [];
+      markShellAnswer({ auth }, current, rpc, (name, value) => { headers.push([name, value]); });
+      return headers;
+    };
+    expect(sent(false, false, false)).toEqual([["x-shared-answer-held", "contacts"]]);
+    expect(sent(false, false, true)).toEqual([["x-shared-answer-held", "contacts"]]);
+    expect(sent(false, true, true)).toEqual([[SHARED_ANSWER_HEADER, "settings"]]);
+    // A document is marked by its page; a sign-in page is never shared.
+    expect(sent(false, true, false)).toEqual([]);
+    expect(sent(true, true, true)).toEqual([]);
   });
 
   it("stores a staff shell without the trace tags an error reporter adds per request", async () => {

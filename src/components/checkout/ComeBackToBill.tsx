@@ -8,7 +8,7 @@ import { claimTab } from "./kept-bill";
 import { tillId } from "./pay-desk";
 
 /** Long enough for a slow line, short enough for a guest who is waiting. */
-const GIVE_UP_MS = 5_000;
+export const GIVE_UP_MS = 5_000;
 
 /**
  * Plain Checkout, on a tab that was on a bill: opens it again if it is still open and nobody else is paying it. There is
@@ -33,6 +33,10 @@ export function ComeBackToBill({ orderId, tabKey, onGone, onLost }: { orderId: s
     const timer = setTimeout(onLost, GIVE_UP_MS);
     return () => clearTimeout(timer);
   }, [mayOpen, onGone, onLost, orderId, router]);
+  return <OpeningBill />;
+}
+
+export function OpeningBill() {
   return (
     <p role="status" className="flex flex-1 items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
       <Spinner aria-hidden />Opening the bill you were on…

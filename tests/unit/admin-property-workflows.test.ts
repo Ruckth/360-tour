@@ -71,6 +71,7 @@ import { AdminPropertiesView } from "@/components/admin/AdminPropertiesView";
 import { AdminPropertyEditor } from "@/components/admin/AdminPropertyEditor";
 import { PropertyPhotosEditor } from "@/components/admin/PropertyPhotosEditor";
 import { PropertyRoomsEditor } from "@/components/admin/PropertyRoomsEditor";
+import { RoomHotspotList } from "@/components/admin/RoomHotspotList";
 
 function makeProperty(overrides: Partial<Doc<"properties">> = {}): Doc<"properties"> {
   return {
@@ -233,6 +234,108 @@ describe("Addressable villa editor sections & OTA-to-direct jump (M32, M33)", ()
     expect(otaDraft.closest("[hidden]")).toBeNull();
     expect(otaDraft.value).toBe("2750");
     expect(state.mutations).toEqual([]);
+  });
+});
+
+describe("A colleague saves while the villa form is open (218, 226)", () => {
+  const field = (id: string) => host.querySelector<HTMLInputElement>(`#${id}`)!;
+  const editor = () => render(createElement(AdminPropertyEditor, { propertyId: "prop-1" }));
+  const colleague = async (patch: Partial<Doc<"properties">>) => {
+    state.propertyDetail = { ...state.propertyDetail!, property: { ...state.propertyDetail!.property, revision: 1, ...patch } };
+    await editor();
+  };
+  // Not requestSubmit: happy-dom reads step="0.01" on a round price as a mismatch.
+  const submitDetails = () => act(async () => { field("pr-name").form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const button = (text: string) => [...host.querySelectorAll("button")].find((node) => node.textContent === text);
+
+  it("shows their new price and never sends the old one back", async () => {
+    await editor();
+    await setInput(field("pr-tagline"), "By the sea");
+    await colleague({ pricePerNight: 990000 });
+    expect(field("pr-price").value).toBe("9900");
+    expect(field("pr-tagline").value).toBe("By the sea");
+    await submitDetails();
+    expect(state.mutations).toEqual([["catalog/properties:update", { propertyId: "prop-1", tagline: "By the sea", expectedRevision: 1 }]]);
+  });
+
+  it("asks before replacing a field they also changed, and keeps my edits on reload", async () => {
+    await editor();
+    await setInput(field("pr-tagline"), "Mine");
+    await colleague({ tagline: "Theirs", area: 200 });
+    expect(field("pr-tagline").value).toBe("Mine");
+    expect(field("pr-area").value).toBe("200");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Tagline");
+    await act(async () => button("Reload & keep my edits")!.click());
+    expect(field("pr-tagline").value).toBe("Mine");
+    await submitDetails();
+    expect(state.mutations).toEqual([["catalog/properties:update", { propertyId: "prop-1", tagline: "Mine", expectedRevision: 1 }]]);
+  });
+
+  it("saves one language without touching the English", async () => {
+    state.propertyDetail!.property = makeProperty({ translations: [{ locale: "th", tagline: "เดิม" }] });
+    await editor();
+    await setInput(field("tr-tagline"), "ใหม่");
+    await act(async () => { field("tr-tagline").form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(state.mutations).toEqual([["catalog/adminProperties:setTranslation", {
+      propertyId: "prop-1", locale: "th", tagline: "ใหม่", description: "", amenities: [], expected: { tagline: "เดิม", description: "", amenities: [] },
+    }]]);
+  });
+
+  it("sends nothing when nothing was changed", async () => {
+    await editor();
+    await submitDetails();
+    expect(state.mutations).toEqual([]);
+  });
+});
+
+describe("A colleague moves arrows while mine are unsaved (224)", () => {
+  const room = (hotspots: Doc<"tourScenes">["hotspots"]) => ({ _id: "room-1", slug: "living", name: "Living", hotspots }) as unknown as Doc<"tourScenes">;
+  const other = { _id: "room-2", slug: "pool", name: "Pool", hotspots: [] } as unknown as Doc<"tourScenes">;
+  const arrow = (id: string, label: string) => ({ id, label, targetRoomSlug: "pool", position: [0, 0, -4] });
+  const list = (hotspots: Doc<"tourScenes">["hotspots"]) => render(createElement(RoomHotspotList, { room: room(hotspots), rooms: [room(hotspots), other] }));
+  const labels = () => [...host.querySelectorAll<HTMLInputElement>('input[aria-label="Hotspot label"]')].map((input) => input.value);
+
+  it("keeps theirs and mine, and saves against what it now shows", async () => {
+    await list([arrow("a", "Pool")]);
+    await setInput(host.querySelector<HTMLInputElement>('input[aria-label="Hotspot label"]')!, "Swim");
+    await list([arrow("a", "Pool"), arrow("b", "Deck")]);
+    expect(labels()).toEqual(["Swim"]);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Someone else changed these arrows");
+    await act(async () => [...host.querySelectorAll("button")].find((node) => node.textContent === "Reload & keep my edits")!.click());
+    expect(labels()).toEqual(["Swim", "Deck"]);
+    await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect((state.mutations[0][1] as { expected: unknown }).expected).toEqual([arrow("a", "Pool"), arrow("b", "Deck")]);
+  });
+
+  it("follows their arrows when I have changed none", async () => {
+    await list([arrow("a", "Pool")]);
+    await list([arrow("a", "Terrace")]);
+    expect(labels()).toEqual(["Terrace"]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe("Publishing checklist (170)", () => {
+  const editor = () => render(createElement(AdminPropertyEditor, { propertyId: "prop-1" }));
+  const publish = () => [...host.querySelectorAll("button")].find((node) => node.textContent === "Publish")!;
+
+  it("holds Publish back without a price or a photo and says what else is thin", async () => {
+    state.propertyDetail!.property = makeProperty({ status: "draft", images: [], pricePerNight: 0 });
+    await editor();
+    expect(publish().disabled).toBe(true);
+    const list = host.querySelector('[aria-labelledby="before-publishing"]')!;
+    expect([...list.querySelectorAll("a")].map((row) => row.getAttribute("href"))).toEqual([
+      "/admin/properties/prop-1", "/admin/properties/prop-1?tab=photos", "/admin/properties/prop-1", "/admin/properties/prop-1?tab=tourScenes",
+    ]);
+  });
+
+  it("lets a priced villa with one photo be published, and shows nothing once live", async () => {
+    state.propertyDetail!.property = makeProperty({ status: "draft", images: ["/a.jpg"] });
+    await editor();
+    expect(publish().disabled).toBe(false);
+    state.propertyDetail = { ...state.propertyDetail!, property: makeProperty({ status: "active" }) };
+    await editor();
+    expect(host.querySelector('[aria-labelledby="before-publishing"]')).toBeNull();
   });
 });
 

@@ -3,9 +3,22 @@ import {
   allocateGoodwillDiscount, allocateSalePayments, apportionMoney, assertCommerceCaps, assertExternalCorrection,
   assertStandaloneVoucherPrice, benefitExpiresAt, canSpendVoucher, commerceLineEligibility, COMMERCE_LIMITS,
   DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase, incrementalShare, quotePackageVoucherReturn,
-  quoteSessionReturn, routeReceiptRefund, splitPackagePrice,
+  quoteSessionReturn, routeReceiptRefund, splitExternalRefund, splitPackagePrice,
   type CommerceCapsInput, type CommerceLine, type CommerceTender, type TenderCells,
 } from '../../convex/shared/commerce';
+
+test('a refund goes back the way the bill was paid, less what already went back each way', () => {
+  const back = (amount: number, returned: Array<{ method: 'cash' | 'card' | 'transfer'; amount: number }> = []) =>
+    splitExternalRefund(amount, [{ method: 'card', amount: 2400 }, { method: 'cash', amount: 3000 }], returned, returned.reduce((sum, row) => sum + row.amount, 0));
+  expect(back(5400)).toEqual([{ method: 'cash', amount: 3000 }, { method: 'card', amount: 2400 }]);
+  // Part of it: one payout while the biggest payment still covers it.
+  expect(back(1000)).toEqual([{ method: 'cash', amount: 1000 }]);
+  expect(back(4000)).toEqual([{ method: 'cash', amount: 3000 }, { method: 'card', amount: 1000 }]);
+  expect(back(2400, [{ method: 'cash', amount: 3000 }])).toEqual([{ method: 'card', amount: 2400 }]);
+  // Card money that went back in cash or by transfer leaves less to give back, never more than each way took.
+  expect(back(1900, [{ method: 'cash', amount: 3500 }])).toEqual([{ method: 'card', amount: 1900 }]);
+  expect(back(4400, [{ method: 'transfer', amount: 1000 }])).toEqual([{ method: 'card', amount: 2400 }, { method: 'cash', amount: 2000 }]);
+});
 
 test('sale, package, return and catalogue caps accept the boundary and reject overflow', () => {
   const { sale, product, category } = COMMERCE_LIMITS;

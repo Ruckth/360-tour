@@ -35,7 +35,7 @@ describe('public villa queries', () => {
 		const result = await t.query(api.catalog.publicProperties.list, {});
 		expect(result.hasProperties).toBe(true);
 		expect(result.villas.map((item) => item.slug)).toEqual(['active-villa']);
-		expect(result.villas[0]).toMatchObject({ translations: [], contentEditedAt: null });
+		expect(result.villas[0]).toMatchObject({ translations: [], contentEditedAt: null, englishEditedAt: null });
 		expect(result.villas[0]).not.toHaveProperty('icalExportToken');
 		expect(result.villas[0]).not.toHaveProperty('status');
 	});
@@ -87,7 +87,7 @@ describe('public villa queries', () => {
 	it('marks content as edited only when guest-facing copy changes', async () => {
 		const { t, active } = await setup();
 		const admin = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
-		const editedAt = async () => (await t.run((ctx) => ctx.db.get(active)))?.contentEditedAt;
+		const editedAt = async () => (await t.run((ctx) => ctx.db.get(active)))?.englishEditedAt;
 
 		await admin.mutation(api.catalog.properties.update, { propertyId: active, pricePerNight: 600000, tagline: 'Tagline', amenities: ['WiFi'] });
 		expect(await editedAt()).toBeUndefined();

@@ -20,6 +20,7 @@ import { insertOrder, linkedOpenOrder, openOrderCharging, ordersForSource, type 
 import { isOpenOrder } from './orderLinks';
 import { MAX_ORDER_REFUNDS, assertOrderSize, bookingBalance, bookingChargeTotal, catalogKey, lineNet, orderTitle, orderTotals } from '../../shared/orderMath';
 import { refuse } from '../../shared/refuse';
+import { realPictures } from '../../shared/pictures';
 import { stayAddOnMaxForProperty, stayAddOnQtyOnOrder, sumStayAddOnQuantities } from '../../shared/stayAddOns';
 import { evaluateOrderCoupon, posCouponMessage, type OrderCouponResult, type PosCouponProblem } from '../../shared/posCoupons';
 import { assertVisitReturnAvailable, serviceOptions } from '../../services/model';
@@ -639,9 +640,9 @@ export async function remaining(ctx: ReadCtx, order: Order) {
 	return order.due;
 }
 
-/** A villa's first image, its photo in the catalog; undefined when it has none. */
+/** A villa's first real picture, its photo in the catalog; undefined when it has none. */
 export function villaPhoto(property: Doc<'properties'> | null): string | undefined {
-	return property?.images[0];
+	return property ? realPictures(property.images)[0] : undefined;
 }
 
 /**

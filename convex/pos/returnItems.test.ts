@@ -2,6 +2,7 @@
 import { seedTestBranch } from '../testing/staff.test-support';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
+import { insertFixture } from '../testing/completeFixture.test-support';
 import { writeStockMovement } from '../commerce/model';
 import type { MutationCtx } from '../_generated/server';
 import { captureAffiliateSnapshot, syncAffiliateCredit } from '../marketing/model';
@@ -227,6 +228,93 @@ it('keeps a partially paid return open, verifies an unknown payment, and retries
   expect(await t.run(ctx => ctx.db.query('returnPayouts').collect())).toMatchObject([
     { amount: 30, method: 'card' }, { amount: 70, method: 'transfer' },
   ]);
+});
+
+/** A ฿54 receipt paid ฿30 in cash and ฿24 by card. */
+async function paidTwoWays(ctx: MutationCtx, product = 5400) {
+  const sale = await soldProduct(ctx, product);
+  await ctx.db.delete((await ctx.db.query('orderPayments').first())!._id);
+  await payment(ctx, sale.orderId, { amount: 3000, method: 'cash' });
+  await payment(ctx, sale.orderId, { amount: 2400, method: 'card' });
+  return sale;
+}
+
+it('gives a split bill back the way it was paid, unless a manager changes it', async () => {
+  const { t, owner } = await setup();
+  const { orderId, args } = await t.run(ctx => paidTwoWays(ctx));
+  const split = [{ method: 'cash', amount: 3000 }, { method: 'card', amount: 2400 }];
+  expect(await owner.query(command.preview, args)).toMatchObject({ externals: split, paid: split, destinations: split });
+  const held = await owner.mutation(command.authorize, args);
+  expect(held.instruction).toMatchObject(split[0]);
+  expect(held.claims).toMatchObject([{ ...split[0], state: 'instructed' }, { ...split[1], state: 'owed' }]);
+  const first = await owner.mutation(command.recordPayout, give(held));
+  expect(first.status).toBe('authorized');
+  const second = await owner.mutation(command.arm, { returnId: held.returnId, tillId: 'desk-a', operatorRevision: first.operatorRevision, destinationKey: 'external:2' });
+  await owner.mutation(command.recordPayout, give(second, 'desk-a', 'external:2'));
+  expect((await t.run(ctx => ctx.db.query('returnPayouts').collect())).map(({ method, amount }) => ({ method, amount }))).toEqual(split);
+  expect((await t.run(ctx => ctx.db.get(orderId)))?.returnedTotal).toBe(5400);
+});
+
+it('takes what the stay on the bill gave back on its own page off the split', async () => {
+  const { t, owner } = await setup();
+  const { args } = await t.run(async ctx => {
+    // The robe is ฿34 of the ฿54; the other ฿20 was the stay, given back in cash.
+    const sale = await paidTwoWays(ctx, 3400);
+    const propertyId = await ctx.db.insert('properties', { slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 2000, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 30, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' });
+    const bookingId = await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '0800000000', checkIn: '2026-12-01', checkOut: '2026-12-02', guests: 1, nights: 1, subtotal: 2000, discountAmount: 0, total: 2000, currency: 'THB', paymentStatus: 'refunded', status: 'cancelled', confirmationCode: 'STAY', createdAt: 1 });
+    await ctx.db.insert('bookingRefunds', { bookingId, orderId: sale.orderId, amount: 2000, currency: 'THB', method: 'cash', reason: 'Cancelled', context: 'cancellation', effectiveAt: 1, recordedAt: 1, recordedBy: 'test', idempotencyKey: 'stay-back-0001', requestFingerprint: 'x', netBefore: 2000, netAfter: 0 });
+    return sale;
+  });
+  const split = [{ method: 'card', amount: 2400 }, { method: 'cash', amount: 1000 }];
+  expect(await owner.query(command.preview, args)).toMatchObject({ externals: split, paid: split });
+});
+
+it('lets only a manager change how a payout not started yet goes back', async () => {
+  const { t, cashier, manager } = await setup();
+  const { args } = await t.run(ctx => paidTwoWays(ctx));
+  const { requestId } = await cashier.mutation(command.askManager, args);
+  await manager.mutation(command.decideApproval, { requestId, decision: 'approve' });
+  const held = (await cashier.query(command.get, { orderId: args.orderId, tillId: 'desk-a' }))!;
+  const change = (operatorRevision: number, method?: 'transfer') => ({ returnId: held.returnId, tillId: 'desk-a', operatorRevision, destinationKey: 'external:2', reason: 'Card machine is down', method });
+  await expect(cashier.mutation(command.retry, change(held.operatorRevision, 'transfer'))).rejects.toThrow('RETURN_MANAGER_REQUIRED');
+  const taken = await manager.mutation(command.claim, { returnId: held.returnId, tillId: 'desk-a', operatorRevision: held.operatorRevision, previousOperatorStopped: true, reason: 'Taking over' });
+  // The same way again is no change, so it still needs a payout that failed.
+  await expect(manager.mutation(command.retry, change(taken.operatorRevision))).rejects.toThrow('RETURN_NOT_VERIFIED');
+  const changed = await manager.mutation(command.retry, change(taken.operatorRevision, 'transfer'));
+  expect(changed.claims).toMatchObject([{ method: 'cash', amount: 3000, state: 'owed' }, { method: 'transfer', amount: 2400, state: 'owed', dueAt: held.claims[1].dueAt }]);
+  // Money that may be on its way already is checked first.
+  const armed = await manager.mutation(command.arm, destination(changed));
+  await expect(manager.mutation(command.retry, { ...change(armed.operatorRevision), method: 'cash' })).rejects.toThrow('RETURN_CHECK_PREVIOUS');
+});
+
+it('lists what is still to give back by date, for whoever may pay it out', async () => {
+  const { t, date, owner, cashier, manager } = await setup();
+  const [{ args }, other] = [await t.run(ctx => paidTwoWays(ctx)), await t.run(ctx => soldProduct(ctx))];
+  const { requestId } = await cashier.mutation(command.askManager, args);
+  await manager.mutation(command.decideApproval, { requestId, decision: 'approve' });
+  date.mockReturnValue(now + 40 * day);
+  const later = await owner.mutation(command.authorize, other.args);
+  const { rows } = await owner.query(command.toPay, {});
+  expect(rows).toMatchObject([
+    { orderId: args.orderId, amount: 5400, methods: [{ method: 'cash', amount: 3000 }, { method: 'card', amount: 2400 }] },
+    { orderId: other.orderId, amount: 100, returnId: later.returnId },
+  ]);
+  expect(rows[0].dueAt).toBeLessThan(rows[1].dueAt);
+  // The cashier sees the one they are paying out, not somebody else's.
+  expect((await cashier.query(command.toPay, {})).rows.map(row => row.orderId)).toEqual([args.orderId]);
+  // What was given back is not owed any more, and a finished return is gone.
+  const first = await owner.mutation(command.recordPayout, give(later));
+  expect(first.status).toBe('completed');
+  expect((await owner.query(command.toPay, {})).rows).toHaveLength(1);
+});
+
+it('tells the manager and the cashier the same split', async () => {
+  const { t, cashier, manager } = await setup();
+  const { args } = await t.run(ctx => paidTwoWays(ctx));
+  const { requestId } = await cashier.mutation(command.askManager, args);
+  expect((await cashier.query(api.pos.staffApprovals.myStatus, { requestId }))?.summary?.payouts).toEqual([{ label: 'cash', amount: 3000 }, { label: 'card', amount: 2400 }]);
+  await manager.mutation(command.decideApproval, { requestId, decision: 'approve' });
+  expect((await cashier.query(command.get, { orderId: args.orderId, tillId: 'desk-a' }))?.claims).toMatchObject([{ method: 'cash', amount: 3000 }, { method: 'card', amount: 2400 }]);
 });
 
 it('returns cumulative paid units to zero and consumes a voucher contribution before cash', async () => {

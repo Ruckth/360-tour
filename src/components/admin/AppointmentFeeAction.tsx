@@ -3,6 +3,7 @@ import { parseMoneyInput } from '@/lib/money-input';
 import { useRef, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";
 import { appointmentRevision } from "convex/shared/appointmentWindow";
+import { feeCap } from "convex/shared/appointmentMoney";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
@@ -19,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/shared/format";
 
-type Appointment = Pick<Doc<"appointments">, "_id" | "status" | "paymentStatus" | "price" | "currency" | "revision" | "start" | "confirmationCode">;
+type Appointment = Pick<Doc<"appointments">, "_id" | "status" | "paymentStatus" | "price" | "currency" | "revision" | "start" | "confirmationCode"> & { amountPaid?: number; amountRefunded?: number };
 /** Mount in AppointmentSheet with its actual appointment document. Never uses the ordinary attachment path. */
 export function AppointmentFeeAction({ appointment, onPendingChange }: { appointment: Appointment; onPendingChange?: (pending: boolean) => void }) {
   return <InlineErrorBoundary resetKey={appointment._id} message="Couldn't load appointment fees. Try again."><AppointmentFeeControls key={appointment._id} appointment={appointment} onPendingChange={onPendingChange} /></InlineErrorBoundary>;
@@ -41,10 +42,11 @@ export function AppointmentFeeControls({ appointment, onPendingChange }: { appoi
   const voidView = useQuery(api.pos.orders.getOrder, useForReach(voidFee ? { orderId: voidFee.order._id } : "skip"));
   const active = fees?.find(f => f.order.state === "unpaid" || f.order.state === "paid") ?? (voidFee && voidView && !voidView.paymentRecord.voidUnreceived ? voidFee : undefined);
   const checking = fees === undefined || Boolean(voidFee && voidView === undefined);
-  const changed = appointmentRevision(appointment) !== appointmentRevision(reviewed) || appointment.status !== reviewed.status || appointment.price !== reviewed.price || appointment.paymentStatus !== reviewed.paymentStatus || appointment.currency !== reviewed.currency;
+  const { deposit, most } = feeCap(reviewed);
+  const changed = appointmentRevision(appointment) !== appointmentRevision(reviewed) || appointment.status !== reviewed.status || appointment.price !== reviewed.price || appointment.paymentStatus !== reviewed.paymentStatus || appointment.currency !== reviewed.currency || feeCap(appointment).deposit !== deposit;
   const eligible = (reviewed.status === "no_show" || reviewed.status === "cancelled") && reviewed.paymentStatus === "unpaid" && reviewed.currency === "THB";
   const value = parseMoneyInput(amount);
-  const valid = amount.trim() !== "" && Number.isFinite(value) && value > 0 && Number.isSafeInteger(value) && (reviewed.price <= 0 || value <= reviewed.price) && reason.trim().length > 0;
+  const valid = amount.trim() !== "" && Number.isFinite(value) && value > 0 && Number.isSafeInteger(value) && (most === null || value <= most) && reason.trim().length > 0;
   async function add() {
     if (sending.current || (!attempt && (!valid || changed || !eligible || active))) return;
     // Preserve the reviewed revision and attempt key after a lost response.
@@ -63,8 +65,9 @@ export function AppointmentFeeControls({ appointment, onPendingChange }: { appoi
     {active ? <p className="text-sm">A fee is already {active.order.state !== "unpaid" ? "charged" : "on an unpaid order"}. Open {active.order.title} above to continue; another fee cannot be collected.</p> : null}
     {error && active ? <p role="status" className="text-sm">The response may have been lost. An existing fee is shown above; open its order to continue.</p> : null}
     {!eligible ? <p className="text-sm text-muted-foreground">Fees require an unpaid no-show or cancelled appointment priced in THB. Review payment records for prepaid appointments.</p> : null}
-    {eligible && !result && (!active || (attempt && pending)) ? <>
-      <Label htmlFor={`fee-amount-${appointment._id}`}>Fee amount (THB){reviewed.price > 0 ? ` · maximum ${formatMoney(reviewed.price)}` : ""}</Label>
+    {eligible && deposit > 0 ? <p className="text-sm font-medium tabular-nums">Deposit held {formatMoney(deposit)}{most === 0 ? ". It covers the whole price, so there is no fee to add." : ""}</p> : null}
+    {eligible && most !== 0 && !result && (!active || (attempt && pending)) ? <>
+      <Label htmlFor={`fee-amount-${appointment._id}`}>Fee amount (THB){most ? ` · at most ${formatMoney(most)}` : ""}</Label>
       <Input id={`fee-amount-${appointment._id}`} inputMode="decimal" value={amount} disabled={pending || Boolean(attempt)} onChange={e => setAmount(e.target.value)} />
       <Label htmlFor={`fee-reason-${appointment._id}`}>Reason for fee</Label><Textarea id={`fee-reason-${appointment._id}`} maxLength={500} value={reason} disabled={pending || Boolean(attempt)} onChange={e => setReason(e.target.value)} />
       {changed ? <p role="alert">Appointment changed. Review current details before adding a fee.</p> : null}

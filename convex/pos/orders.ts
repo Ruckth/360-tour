@@ -16,7 +16,7 @@ import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
+import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments, receiptWaysBack } from './private/orderLifecycle';
 import { orderLines, sourceRows } from './private/orderLines';
 import { packageContentVariant } from '../shared/commerce';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
@@ -335,7 +335,11 @@ export const getOrder = staffQuery({
 		const covered = open ? new Set(lines.flatMap(line => line.coverage ? [line.coverage.attendeeId] : [])) : [];
 		const sessionGuests = (await Promise.all([...covered].map(id => read(() => keptProfile(ctx, id)))))
 			.flatMap(guest => guest ? [{ customerId: guest._id, revision: guest.revision ?? 0 }] : []);
-		const paymentRecord = maskedPaymentRecord(orderPaymentRecord(order, payments), credit);
+		const paidWith = orderPaymentRecord(order, payments);
+		// Paid in more than one way: a refund of a row starts on one that still has the money.
+		const refundWays = !commerce && new Set(paidWith.tenders.map(tender => tender.method)).size > 1 && rows.some(row => (row.remainingRefundableSatang ?? 0) > 0)
+			? await receiptWaysBack(ctx, order, order.total) : [];
+		const paymentRecord = maskedPaymentRecord(paidWith, credit);
 		return {
 			order: {
 				...order,
@@ -361,6 +365,8 @@ export const getOrder = staffQuery({
 			/** Staff pay (switch on only): sold rows take a seller (`sellerId`); `sellers` names everyone referenced. */
 			...(sellerEnabled ? { sellerEnabled: true as const, sellers } : {}),
 			...refundSummary,
+			/** What is left of each way it was paid, the most first; only for a receipt paid in several ways that a row can be refunded on. */
+			...(refundWays.length ? { refundWays } : {}),
 			...(commerce ? {
 				commerce: {
 					returnedAmountSatang,

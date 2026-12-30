@@ -25,7 +25,7 @@ export type GoogleReviewLinkKind = 'readUrl' | 'writeUrl';
 const MAX_URL = 500;
 const CODE = '[A-Za-z0-9_-]+';
 /** google.com or a country Google domain, bare or with `www.`/`maps.`. */
-const GOOGLE_MAPS_HOST = /^(www\.|maps\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
+export const GOOGLE_MAPS_HOST = /^(www\.|maps\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
 
 /**
  * The listing and review-form links Google gives an owner, and nothing else on Google:

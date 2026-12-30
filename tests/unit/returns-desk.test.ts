@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrderView, ReturnClaim, ReturnLotOptions } from '@/components/checkout/types';
 import { returnableParts, returnRefusal, rowReturnable } from '@/components/checkout/returnable-parts';
 import {
-  canCancel, chosenParts, coveredByWhole, destinations, freshInstruction, initialChoices, missingCondition, payoutStep, quoteDueAt, skippedTopUpRows,
+  canCancel, chosenParts, coveredByWhole, destinations, freshInstruction, initialChoices, missingCondition, paidBack, payoutStep, quoteDueAt, skippedTopUpRows, splitProblem,
 } from '@/components/checkout/returns-desk';
 import { authorizeLabel, payoutInstruction, returnRefusalText } from '@/components/checkout/returns-desk-copy';
 import { voucherMasks } from '@/components/checkout/checkout-ui';
@@ -273,4 +273,28 @@ it("keeps a skipped top-up in the quote without inventing amounts for other omit
   ]);
   const selected = order.lines.slice(0, 3).map(({ _id }) => ({ lineId: _id }));
   expect(skippedTopUpRows(order, selected, [{ lineId: selected[0].lineId }]).map(({ _id }) => _id)).toEqual(["skipped"]);
+});
+
+describe('a bill paid in more than one way', () => {
+  const preview = { external: { method: 'cash' as const, amount: 540000 }, externals: [{ method: 'cash' as const, amount: 300000 }, { method: 'card' as const, amount: 240000 }], voucherCredits: [] };
+  it('goes back each way it came', () => {
+    expect(authorizeLabel(destinations(preview))).toBe('Authorize ฿3,000 to Cash · ฿2,400 to Card');
+  });
+  it('takes a changed split only when it is exactly what is owed, each way once', () => {
+    expect(splitProblem(preview.externals, 540000)).toBeNull();
+    expect(splitProblem([{ method: 'cash', amount: 540000 }, { method: 'card', amount: 0 }], 540000)).toBeNull();
+    expect(splitProblem([{ method: 'cash', amount: 300000 }, { method: 'card', amount: 200000 }], 540000)).toEqual({ kind: 'sum', left: 40000 });
+    expect(splitProblem([{ method: 'cash', amount: 300000 }, { method: 'card', amount: 300000 }], 540000)).toEqual({ kind: 'sum', left: -60000 });
+    expect(splitProblem([{ method: 'cash', amount: 300000 }, { method: 'cash', amount: 240000 }], 540000)).toEqual({ kind: 'same' });
+    expect(splitProblem([{ method: 'cash', amount: null }], 540000)).toEqual({ kind: 'amount' });
+  });
+  it('draws a changed split on the payments it goes back to, the rest on what is left', () => {
+    const paid = [{ method: 'card' as const, amount: 390000 }, { method: 'cash' as const, amount: 300000 }], external = { method: 'card' as const, amount: 479300 };
+    const back = (externals: { method: 'card' | 'cash' | 'transfer'; amount: number }[]) => Object.fromEntries(paidBack({ paid, external, externals }));
+    expect(back([{ method: 'card', amount: 390000 }, { method: 'cash', amount: 89300 }])).toEqual({ card: 390000, cash: 89300 });
+    expect(back([{ method: 'card', amount: 300000 }, { method: 'cash', amount: 179300 }])).toEqual({ card: 300000, cash: 179300 });
+    // By a way it was not paid, or more than that way took: the bar still adds up to what goes back.
+    expect(back([{ method: 'transfer', amount: 479300 }])).toEqual({ card: 390000, cash: 89300 });
+    expect(back([{ method: 'cash', amount: 479300 }])).toEqual({ card: 179300, cash: 300000 });
+  });
 });
