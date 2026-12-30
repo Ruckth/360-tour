@@ -99,6 +99,11 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
   const [draft, setDraft] = useState<{ text: string; revision: number } | null>(null);
   const [state, setState] = useState<{ kind: "idle" | "saving" | "saved" } | { kind: "error"; message: string }>({ kind: "idle" });
   const busy = useRef(false);
+  /** Typed and left while an earlier number was still being saved: goes next. */
+  const waiting = useRef<string | null>(null);
+  /** The saved level now, also for a number sent from an earlier draw of this row. */
+  const saved = useRef(row.reorderPoint);
+  useEffect(() => { saved.current = row.reorderPoint; }, [row.reorderPoint]);
   const name = row.label === "Standard" ? row.productName : `${row.productName} · ${row.label}`;
   const text = draft?.text ?? row.reorderPoint?.toString() ?? "";
   const changedElsewhere = draft !== null && state.kind !== "saving" && draft.revision !== revision;
@@ -108,22 +113,28 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
   const errorId = `level-error-${row.variantId}`;
 
   async function write(value: string, over: number) {
-    if (busy.current) return;
+    if (busy.current) {
+      waiting.current = value;
+      return;
+    }
     const parsed = parseWholeQuantity(value, { allowBlank: true, allowZero: true, label: "Reorder point" });
     if (!parsed.ok) {
       setState({ kind: "error", message: parsed.error });
       return;
     }
-    if (parsed.value === row.reorderPoint) {
+    if (parsed.value === saved.current) {
       setDraft(null);
       setState({ kind: "idle" });
       return;
     }
     busy.current = true;
     setState({ kind: "saving" });
+    /** The revision a number typed meanwhile goes over: the one just written. */
+    let next = over;
     try {
-      await save({ branchId, variantId: row.variantId, quantity: parsed.value ?? null, expectedRevision: over });
-      setDraft(null);
+      next = await save({ branchId, variantId: row.variantId, quantity: parsed.value ?? null, expectedRevision: over }) ?? over;
+      saved.current = parsed.value;
+      setDraft((current) => !current || current.text === value ? null : { ...current, revision: next });
       setState({ kind: "saved" });
     } catch (cause) {
       const { message, payload } = parseStockError(cause, "Couldn’t save this reorder point. Try again.");
@@ -131,6 +142,9 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
       setState(payload?.code === "STALE_REORDER_POINT" ? { kind: "idle" } : { kind: "error", message });
     } finally {
       busy.current = false;
+      const typed = waiting.current;
+      waiting.current = null;
+      if (typed !== null && typed !== value) void write(typed, next);
     }
   }
 
@@ -154,7 +168,7 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
         </span>
         <Input id={`level-${row.variantId}`} data-level="" inputMode="numeric" enterKeyHint="next" autoComplete="off" placeholder="None" className="h-11 w-20 text-right text-base tabular-nums"
           value={text} aria-invalid={state.kind === "error" || undefined} aria-describedby={state.kind === "error" || changedElsewhere ? errorId : undefined}
-          onChange={(event) => { setDraft({ text: event.target.value, revision: draft?.revision ?? revision }); setState({ kind: "idle" }); }}
+          onChange={(event) => { setDraft({ text: event.target.value, revision: draft?.revision ?? revision }); if (!busy.current) setState({ kind: "idle" }); }}
           onKeyDown={onKeyDown} onBlur={() => { if (draft && !changedElsewhere) void write(draft.text, draft.revision); }} />
       </div>
       {state.kind === "error" ? <p id={errorId} role="alert" className="col-span-2 text-xs font-medium text-destructive">{state.message}</p>

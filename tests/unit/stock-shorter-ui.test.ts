@@ -188,6 +188,38 @@ it("reorder points: one tap takes the suggestion, and a level set elsewhere is n
   expect(setPoint()).toHaveBeenCalledWith({ branchId, variantId: "Cap", quantity: 9, expectedRevision: 2 });
 });
 
+it.each(["30", "5"])("reorder points: a number typed while the last one is being saved goes after it (%s)", async (second) => {
+  await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 })]);
+  let answered: (revision: number) => void = () => {};
+  setPoint().mockImplementationOnce(() => new Promise<number>((done) => { answered = done; }));
+  await fill(box("Balm"), "20");
+  await act(async () => box("Balm").blur());
+  await fill(box("Balm"), second);
+  await act(async () => box("Balm").blur());
+  // Convex shows a write on the page before it answers the call.
+  await openLevels([row("Balm", { reorderPoint: 20, reorderPointRevision: 2 }), row("Cap", { reorderPoint: 18 })]);
+  expect(host.textContent).not.toContain("meanwhile");
+  expect(setPoint()).toHaveBeenCalledOnce();
+  await act(async () => answered(2));
+  expect(setPoint()).toHaveBeenLastCalledWith({ branchId, variantId: "Balm", quantity: Number(second), expectedRevision: 2 });
+  expect(setPoint()).toHaveBeenCalledTimes(2);
+});
+
+it("reorder points: a number still being typed stays in its box when the last one is saved", async () => {
+  await openLevels([row("Balm", { reorderPoint: 5 })]);
+  let answered: (revision: number) => void = () => {};
+  setPoint().mockImplementationOnce(() => new Promise<number>((done) => { answered = done; }));
+  await fill(box("Balm"), "20");
+  await act(async () => box("Balm").blur());
+  await fill(box("Balm"), "3");
+  await openLevels([row("Balm", { reorderPoint: 20, reorderPointRevision: 2 })]);
+  await act(async () => answered(2));
+  expect(box("Balm").value).toBe("3");
+  expect(host.textContent).not.toContain("meanwhile");
+  await act(async () => box("Balm").blur());
+  expect(setPoint()).toHaveBeenLastCalledWith({ branchId, variantId: "Balm", quantity: 3, expectedRevision: 2 });
+});
+
 it("reorder points: “Far from real use” lists the points that don't fit", async () => {
   await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 }), row("Mug", { reorderPoint: 90 }), row("New", { use: { used: 3, days: 2 } }), row("Oil")]);
   await act(async () => [...document.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"], button')].find((item) => item.textContent === "Far from real use")!.click());
