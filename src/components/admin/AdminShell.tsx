@@ -3,9 +3,10 @@ import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Shield } from "lucide-react";
 import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
-import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
 import { AdminApprovalsProvider, AdminApprovalsQueue } from "@/components/admin/AdminApprovals";
+import { AskEarly } from "@/components/admin/early/AskEarly";
 import { AdminMain, SkipToContent } from "@/components/admin/AdminMain";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
@@ -147,9 +148,7 @@ function AdminAccess({ userEmail, children }: { userEmail?: string; children: Re
   if (!allowed) return <NoAccessCard email={access.email ?? userEmail ?? null} changed={hadAccess} expired={access.invitationExpired === true} />;
   return (
     <StaffAccessProvider access={access}>
-      <KeptQueriesProvider off={access.ownList === true}>
-        <AdminFrame userEmail={userEmail}>{children}</AdminFrame>
-      </KeptQueriesProvider>
+      <AdminFrame userEmail={userEmail}>{children}</AdminFrame>
     </StaffAccessProvider>
   );
 }
@@ -200,6 +199,16 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
 }
 
 /**
+ * Pages left in the last two minutes stay ready, for this person with these rights at this branch: a change in any of
+ * them drops all of it at once.
+ */
+function PagesReady({ children }: { children: ReactNode }) {
+  const access = useStaffAccess(), branchId = useAdminBranch().current?.id;
+  const scope = useMemo(() => JSON.stringify([access, branchId]), [access, branchId]);
+  return <KeptQueriesProvider off={access.ownList === true} scope={scope}>{children}</KeptQueriesProvider>;
+}
+
+/**
  * The admin's frame for the signed-in person: navigation and the page, with no top bar. Cashiers
  * get the till alone, with their account in its bar. Approvers get Approvals in the navigation on
  * every page.
@@ -212,9 +221,12 @@ export function AdminFrame(props: { userEmail?: string; children: ReactNode }) {
     <ConfirmProvider>
       <UnsavedChangesBlocker />
       <AdminBranchProvider>
-        <AdminApprovalsProvider>
-          <AdminFrameBody {...props} />
-        </AdminApprovalsProvider>
+        <PagesReady>
+          <AskEarly />
+          <AdminApprovalsProvider>
+            <AdminFrameBody {...props} />
+          </AdminApprovalsProvider>
+        </PagesReady>
       </AdminBranchProvider>
     </ConfirmProvider>
   );
