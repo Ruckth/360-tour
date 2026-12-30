@@ -4,7 +4,7 @@ import { ConvexError, convexToJson, type Infer } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { cashierRulesOf, staffCapabilities, type StaffActor } from '../../auth/model';
+import { cashierRulesOf, grantCapabilities, staffCapabilities, type StaffActor } from '../../auth/model';
 import { listAssignedBranches } from '../../branches/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { cashierRules } from '../../settings/model';
@@ -197,7 +197,7 @@ async function approvalRules(ctx: MutationCtx) {
 /** Shared rule decision for benefit writers, including D14 no-show waivers. */
 export async function cashierAdjustmentRoute(ctx: MutationCtx, actor: StaffActor, rule: CashierRule) {
   if (!actor.capabilities.checkout || !actor.role) refuse('ADJUSTMENT_FORBIDDEN', 'Staff access is required.');
-  return actor.role === 'cashier' && cashierRulesOf(await approvalRules(ctx), actor)[rule] !== 'cashier' ? 'approval' : 'direct';
+  return !actor.capabilities.approve && cashierRulesOf(await approvalRules(ctx), actor)[rule] !== 'cashier' ? 'approval' : 'direct';
 }
 
 function adjustmentPermission(actor: StaffActor, { target, kind }: Pick<AdjustmentCommand, 'target' | 'kind'>): 'direct' | 'approval' | CashierRule {
@@ -206,7 +206,7 @@ function adjustmentPermission(actor: StaffActor, { target, kind }: Pick<Adjustme
     if (actor.role !== 'owner') refuse('ADJUSTMENT_FORBIDDEN', 'This edit requires the owner.');
     return 'direct';
   }
-  if (actor.role !== 'cashier') return 'direct';
+  if (actor.capabilities.approve) return 'direct';
   if (target.targetType === 'voucher' && kind === 'rename') return 'direct';
   if (target.targetType === 'order' && kind === 'amendPayment') return 'paymentFix';
   if (target.targetType === 'voucher' || target.targetType === 'grant') {
@@ -455,7 +455,7 @@ export async function adjust(
   if (direct) return await applyChange(ctx, actor, command, change, requester, fingerprint, ownership);
 
   const grant = await requesterGrant(ctx, requester);
-  if (grant?.role !== 'cashier' || !rules) refuse('ADJUSTMENT_FORBIDDEN', 'Cashier access changed.');
+  if (!grant || grantCapabilities(grant).approve || !rules) refuse('ADJUSTMENT_FORBIDDEN', 'Cashier access changed.');
   if (maskVoucherCodes(command.reasonText ?? '') !== (command.reasonText ?? '') ||
     maskVoucherCodes(command.reasonCode ?? '') !== (command.reasonCode ?? '') ||
     JSON.stringify(convexToJson(command.input)) !== JSON.stringify(convexToJson(maskFields(command.input)))) {
@@ -488,8 +488,8 @@ type InactiveApproval = { status: Exclude<Approval['status'], 'applied' | 'pendi
 export async function executeApprovedAdjustment(
   ctx: MutationCtx, actor: StaffActor, requestId: Approval['_id'], writer: AdjustmentWriter,
 ): Promise<AppliedAdjustment | InactiveApproval> {
-  if (!actor.capabilities.approve || (actor.role !== 'owner' && actor.role !== 'manager')) {
-    refuse('ADJUSTMENT_FORBIDDEN', 'Manager access is required to approve an edit.');
+  if (!actor.capabilities.approve) {
+    refuse('ADJUSTMENT_FORBIDDEN', 'Only someone who approves refunds and discounts can approve this edit. Ask a manager.');
   }
   const request = await measured(ctx, () => ctx.db.get(requestId));
   if (!request || request.kind !== 'adjustment') refuse('ADJUSTMENT_REQUEST_MISSING', 'Edit request not found.');
@@ -525,7 +525,7 @@ export async function executeApprovedAdjustment(
   }
 
   const [rules, grant] = await Promise.all([approvalRules(ctx), requesterGrant(ctx, requesterKey)]);
-  const current = grant?.role === 'cashier' &&
+  const current = grant !== null && !grantCapabilities(grant).approve &&
     await sha256(JSON.stringify(convexToJson(grant))) === request.requesterAccessFingerprint &&
     rules.revision === request.rulesRevision && await sha256(JSON.stringify(convexToJson(rules))) === request.rulesFingerprint;
   const branches = current ? await listAssignedBranches(ctx, grant.branchIds, readBudget(ctx)) : [];
@@ -535,7 +535,7 @@ export async function executeApprovedAdjustment(
     return { status: 'stale' };
   }
   const requester: StaffActor = {
-    role: 'cashier', companyScope: false, branchIds: branches.map(branch => branch._id), capabilities: staffCapabilities('cashier'), pendingInvitation: null,
+    role: grant!.role, companyScope: false, branchIds: branches.map(branch => branch._id), capabilities: { ...staffCapabilities(grant!.role), approve: false }, pendingInvitation: null,
     email: request.requesterEmail, tokenIdentifier: requesterKey,
   };
   adjustmentPermission(requester, command);

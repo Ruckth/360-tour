@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../../_generated/api';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { assertBookingRevision, cleanReason, resolveNotify } from '../../shared/bookingMoney';
 import { stayMoney } from '../../shared/stayMoney';
@@ -30,6 +30,7 @@ import { phoneChanged } from '../../shared/notifications/details';
  * count or price changes when `notifyGuest` resolves true (default: not for past stays).
  */
 export const editBooking = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		propertyId: v.id('properties'),
@@ -62,6 +63,8 @@ export const editBooking = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const booking = await loadBooking(ctx, args.bookingId);
+		// Setting a custom price, and dropping one somebody agreed with the guest.
+		if (args.priceOverride || args.priceOverride === null && booking.priceOverride || args.refunds?.length) requireApproval(ctx.operationsAccess);
 		// A price correction always names the revision it was reviewed against.
 		assertBookingRevision(booking, args.expectedRevision, args.priceOverride !== undefined);
 		assertBookingEditable(booking);
@@ -98,6 +101,8 @@ export const editBooking = adminMutation({
 				refuse('refused', 'Review pending refunds before revising the stay.');
 			}
 		}
+		// Nights given up by a guest in the villa make the stay cheaper, through "Leaving early" or the plain edit.
+		if (shorter && booking.stayStatus === 'checked_in' && (leaving?.total ?? pricing.total ?? booking.total) < booking.total) requireApproval(ctx.operationsAccess);
 		if (args.expectedPrice) assertReviewedPrice(args.expectedPrice, { total: pricing.total ?? booking.total, currency: pricing.currency ?? booking.currency });
 		if (leaving && booking.rangeOffer && args.refunds?.length && args.refunds.reduce((sum, row) => sum + row.amount, 0) > stayMoney(booking).net - leaving.total!) {
 			refuse('refused', 'The refund and what is kept are more than was paid.');

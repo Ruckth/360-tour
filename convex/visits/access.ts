@@ -4,7 +4,7 @@ import type { QueryCtx } from '../_generated/server';
 import { actorOfGrant, authenticatedQuery, customerActor, customerQuery, worksAtResort, readGrantLists, readOtherAccess, requireCustomerFeature, saveGrantList, inviteVisitTeam, staffInvitationExpiry, staffMutation, staffQuery, type CustomerActor, type CustomerCtx } from '../auth/model';
 import { todayCustomers } from '../pos/model';
 import { marketingRole } from '../shared/affiliateTypes';
-import { customerAccessList, customerPermission, customerPermissionsFor, lockedPermissions } from '../shared/customerPermissions';
+import { customerAccessList, customerPermission, customerPermissionsFor, lockedPermissions, readAccess } from '../shared/customerPermissions';
 import { seenOnArg } from '../shared/customerToday';
 import { maskContact } from '../shared/phone';
 import { refuse } from '../shared/refuse';
@@ -74,8 +74,8 @@ export const people = staffQuery({
       return {
         grantId: grant._id, revision: grant.revision ?? 0, name: grant.displayName ?? null, email: grant.email, role: grant.role,
         claimed: Boolean(grant.tokenIdentifier), branchIds: grant.branchIds, expired: expiresAt !== null && expiresAt <= Date.now(),
-        access: grant.role === 'owner' ? null : grant.customerAccess ?? null,
-        permissions: customerPermissionsFor(grant.role, grant.customerAccess), locked: lockedPermissions(grant.role),
+        access: readAccess(grant.role, grant.customerAccess).list ?? null,
+        permissions: customerPermissionsFor(grant.role, readAccess(grant.role, grant.customerAccess).list), locked: lockedPermissions(grant.role),
         registrationPropertyIds: grant.registrationPropertyIds ?? [], staffId: staffOf(grant), other: otherOf(grant),
       };
     });

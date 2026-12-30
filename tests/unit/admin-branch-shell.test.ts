@@ -17,7 +17,8 @@ const EMAIL = 'niran@example.com';
 const state = vi.hoisted(() => ({ pathname: '/admin/stock/balances', search: '', access: undefined as unknown, dirty: false, replace: vi.fn() }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
-  UserButton: () => null,
+  UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
+  useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,
   SignOutButton: ({ children }: { children: ReactNode }) => children,
 }));
@@ -561,4 +562,12 @@ describe('branch-denied record', () => {
     expect(document.querySelector('[role="alert"] h2')?.textContent).toBe('You don’t have access to this branch’s records');
     expect(document.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/admin/hotel');
   });
+});
+
+it('tells somebody whose invitation ran out what happened and who renews it', async () => {
+  state.access = { ...staffAccessFor(null, EMAIL), invitationExpired: true };
+  await render();
+  expect(document.body.textContent).toContain('Your invitation expired');
+  expect(document.body.textContent).toContain(`${EMAIL} was invited, and the invitation ran out. Ask the owner to renew it`);
+  expect(page()).toBeNull();
 });

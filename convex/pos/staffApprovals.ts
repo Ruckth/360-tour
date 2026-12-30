@@ -76,7 +76,7 @@ async function closeBenefitRequest(ctx: MutationCtx, actor: StaffActor, request:
 export const create = staffMutation({
   capability: 'checkout', args: { orderId: v.id('orders'), payload: approvalPayload, reason: v.string() }, handler: async (ctx, args) => {
   const actor = ctx.staff;
-  if (actor.role !== 'cashier') throw new ConvexError('Only cashiers request manager approval.');
+  if (actor.capabilities.approve) throw new ConvexError('You can do this yourself: you approve refunds and discounts.');
   if (args.payload.kind === 'paymentFix' && ['linkPaidLine', 'unlinkPaidLine'].includes(args.payload.action)) await requireCashierAction(ctx, actor, 'paymentFix');
   const reason = cleanReason(args.reason);
   const order = await ctx.db.get(args.orderId);

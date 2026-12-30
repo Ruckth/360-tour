@@ -445,7 +445,7 @@ describe('Final round guards', () => {
 			cursor = result.continueCursor;
 		}
 		expect(order).toEqual([0, 2, 5, -1, -3].map(day => ids.get(day)));
-		await expect(owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10, 'not-a-cursor') })).rejects.toThrow('InvalidCursor');
+		await expect(owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10, 'not-a-cursor') })).rejects.toThrow('The list has changed since. Open it again.');
 	});
 
 	it('says why a merge batch stopped, and finishes once the kept customer is restored', async () => {

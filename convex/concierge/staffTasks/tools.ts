@@ -120,14 +120,14 @@ export const MENU_PAGES: Readonly<Record<string, string>> = Object.fromEntries(S
 export type PageAccess = Pick<StaffActor, 'capabilities' | 'companyScope'>;
 
 /**
- * Whether this person opens a page (shared/staffPages). A cashier's stock role, a Marketing grant, a customer list
+ * Whether this person opens a page (shared/staffPages). A stock role, a Marketing grant, a customer list
  * and work at the resort's own branch are not on the actor, so those pages stay closed here; the browser asks the
  * same rule again with what it knows (useMayOpen).
  */
 export function opensPage({ capabilities: can, companyScope }: PageAccess, href: string): boolean {
   const page = STAFF_PAGES.find(listed => listed.href === href);
   return !!page && opensStaffPage(page, {
-    can: { ...can, marketing: can.manageTeam, staffPay: can.manageTeam && flags.staffPay() }, companyScope, resortDesk: companyScope,
+    can: { ...can, marketing: can.manageTeam, marketingSpend: can.manageTeam, staffPay: can.manageTeam && flags.staffPay() }, companyScope, resortDesk: companyScope,
   });
 }
 

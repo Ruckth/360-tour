@@ -2,12 +2,13 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
 import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { appointmentGuestLabel, isOpenAppointmentStartingIn, useNow } from "@/lib/staff-bookings";
-import { useResortBusinessDate, staffTime } from "@/shared/format/dates";
-import { resortMidnight } from "convex/shared/time";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { appointmentGuestLabel, isOpenAppointmentOn, useNow } from "@/lib/staff-bookings";
+import { useResortBusinessDate, staffDate, staffTime } from "@/shared/format/dates";
+import { LATE_ARRIVAL_MS, resortMidnight } from "convex/shared/time";
 import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { serviceWithAddOnsLabel } from "@/lib/service-options";
 import Link from "@/platform/link";
@@ -17,7 +18,7 @@ import { dueSoon, REFUNDS_TO_PAY_PATH, useRefundsToPay } from "@/components/chec
 import { balanceTotals, stayBalance } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
-import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
+import { dueSince, todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
 import { customerPath } from "./customers/customer-ui";
 import { PageLink } from "./customers/PageLink";
@@ -47,6 +48,28 @@ function Tile({ title, icon: Icon, className, children }: { title: string; icon:
       </h2>
       {children}
     </section>
+  );
+}
+
+/** Asks a failed read again without reloading: skipped for one turn, Convex lets it go and then runs it anew. */
+function useAskAgain() {
+  const [skipped, setSkipped] = useState(false);
+  useEffect(() => {
+    if (!skipped) return;
+    const id = setTimeout(() => setSkipped(false));
+    return () => clearTimeout(id);
+  }, [skipped]);
+  return [skipped, () => setSkipped(true)] as const;
+}
+
+/** Under a tile's counts when they could not be read. */
+function TryAgain({ what, onClick }: { what: string; onClick: () => void }) {
+  return (
+    <Button variant="outline" className="min-h-11 justify-self-start" aria-label={`Try again: ${what}`} onClick={(event: MouseEvent<HTMLButtonElement>) => {
+      // The button goes while it asks: focus stays on the tile.
+      event.currentTarget.closest("section")?.querySelector("a")?.focus();
+      onClick();
+    }}>Try again</Button>
   );
 }
 
@@ -81,18 +104,22 @@ export function AdminTodayView() {
   const canOpenSpa = access.capabilities.services;
   const canOpenCheckout = access.capabilities.checkout;
   const today = useResortBusinessDate();
+  const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const now = useNow();
   const start = resortMidnight(today);
-  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, useForReach(canOpenHotel ? todayBookingArgs(today) : "skip"));
-  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, useForReach(canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip"));
+  const [hotelSkipped, askHotel] = useAskAgain();
+  const [spaSkipped, askSpa] = useAskAgain();
+  const [chatsAsked, setChatsAsked] = useState(0);
+  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, useForReach(canOpenHotel && !hotelSkipped ? todayBookingArgs(today) : "skip"));
+  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, useForReach(canOpenSpa && !spaSkipped ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip"));
   const hotelFailed = stayResult.status === "error";
   const spaFailed = scheduleResult.status === "error";
   const stays = stayResult.data;
   const schedule = scheduleResult.data;
-  const queue = useSafeQueueCounts(canOpenChats);
+  const queue = useSafeQueueCounts(canOpenChats, chatsAsked);
 
-  const groups = stays ? todayGroups(stays.bookings, today) : null;
-  const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentStartingIn(appointment, start, start + DAY_MS));
+  const groups = stays ? todayGroups(stays.bookings, today, lateDay) : null;
+  const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentOn(appointment, start, start + DAY_MS, now));
   const nextAppointments = appointments?.filter(appointment => appointment.end > now).sort((a, b) => a.start - b.start).slice(0, 2) ?? [];
   const nextArrivals = groups?.arriving.slice(0, 2) ?? [];
   // Company-wide staff also get each linked guest's profile (Customers Phase 2).
@@ -106,7 +133,7 @@ export function AdminTodayView() {
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-4 sm:px-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="text-sm text-muted-foreground">Bangkok business date <time dateTime={today}>{today}</time></p>
+        <p className="text-sm text-muted-foreground"><time dateTime={today}>{staffDate(resortMidnight(today), { weekday: true })}</time></p>
         <div className="flex flex-wrap items-center gap-x-4">
           <ChaseDueLink />
           {canOpenCheckout ? <RefundsDueLink now={now} /> : null}
@@ -131,16 +158,19 @@ export function AdminTodayView() {
               <CountLink href={hotelTodayHref("inHouse")} label="In house" count={hotelCount("inHouse")} />
               <CountLink href={hotelTodayHref("balanceDue")} label="Balance due" count={hotelCount("balanceDue")} sum={groups?.balanceDue.length ? balanceTotals(groups.balanceDue).map(({ text }) => text).join(" + ") : undefined} />
             </div>
+            {hotelFailed ? <TryAgain what="Hotel counts" onClick={askHotel} /> : null}
           </Tile>
         ) : null}
         {canOpenChats ? (
           <Tile title="Chats" icon={MessageCircle} className={soloDesk ? "col-span-2" : undefined}>
             <CountLink href="/admin/chats" label={queue === null ? "Open chat queue" : "Needs you"} count={waitingText} />
+            {queue === null ? <TryAgain what="Chats count" onClick={() => setChatsAsked(asked => asked + 1)} /> : null}
           </Tile>
         ) : null}
         {canOpenSpa ? (
           <Tile title="Spa" icon={CalendarClock} className={soloDesk ? "col-span-2" : undefined}>
             <CountLink href={staffCalendarHref({ date: today, openOnly: true })} label="Open appointments" count={spaFailed ? "Count unavailable" : appointments?.length} />
+            {spaFailed ? <TryAgain what="Spa count" onClick={askSpa} /> : null}
           </Tile>
         ) : null}
       </div>
@@ -155,7 +185,9 @@ export function AdminTodayView() {
                     key={stay._id}
                     href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`}
                     title={<span className="block wrap-anywhere">{stay.guestName}</span>}
-                    meta={stayBalance(stay) > 0 ? <span className="text-xs text-muted-foreground">{formatMoney(stayBalance(stay), stay.currency)} due</span> : null}
+                    meta={stay.checkIn < today || stayBalance(stay) > 0 ? <span className="text-xs text-muted-foreground">
+                      {[stay.checkIn < today ? dueSince(stay.checkIn, today) : null, stayBalance(stay) > 0 ? `${formatMoney(stayBalance(stay), stay.currency)} due` : null].filter(Boolean).join(" · ")}
+                    </span> : null}
                     // Beside the name, so it needs no line of its own. Off: the rows are as they were.
                     trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: stay._id, date: today }) }} off={null}>
                       {(href, customerId) => <span className="flex items-center gap-2">
@@ -182,7 +214,7 @@ export function AdminTodayView() {
                     href={staffCalendarHref({ date: today, appointmentId: appointment._id })}
                     title={<span className="block wrap-anywhere">{appointmentGuestLabel(appointment)}</span>}
                     subtitle={serviceWithAddOnsLabel(appointment.serviceNameSnapshot, appointment)}
-                    meta={<span className="tabular-nums">{staffTime(appointment.start)}</span>}
+                    meta={<span className="tabular-nums">{appointment.start < start ? "Since " : ""}{staffTime(appointment.start)}</span>}
                     trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
                       {href => <Link href={href} aria-label={`Open visit: ${appointmentGuestLabel(appointment)}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>}
                     </PageLink> : undefined}

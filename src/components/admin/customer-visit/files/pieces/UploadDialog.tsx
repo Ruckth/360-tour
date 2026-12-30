@@ -14,6 +14,7 @@ import { enqueue } from "../queue";
 import { prepareUpload, useUploadDeps } from "../upload";
 import { ANGLES, areaName, type Angle, type CustomerFile } from "../use-files";
 import { lockedWhile } from "../../locked";
+import { errorText } from "@/shared/format/errors";
 
 export type Kind = Exclude<CustomerFile["kind"], "signature">;
 const CHOICES: { kind: Kind; label: string; need: CustomerPermission; pdf: boolean }[] = [
@@ -63,7 +64,7 @@ export function UploadDialog({ customerId, permissions, files, area: startArea, 
         const name = kind === "photo" ? undefined : file.name.replace(/\.\w+$/, "").slice(0, 120) || undefined;
         ready.push({ customerId, takenAt: takenAt(file), prepared: await prepareUpload(file), purpose: { kind: kind!, area, ...(kind === "photo" && angle ? { angle } : {}), ...(name ? { name } : {}) } });
       } catch (error) {
-        failed.push({ ...entry, problem: error instanceof Error ? error.message : "This file could not be read." });
+        failed.push({ ...entry, problem: errorText(error, "This file could not be read. Take it out, or choose another.") });
       }
     }
     // The ones that could be read go; the others stay here, to take out.

@@ -234,7 +234,7 @@
     "missingConfirmationToken": "Diesem Bestätigungslink fehlt der sichere Zugriffstoken.",
     "bookingNotFound": "Buchung nicht gefunden.",
     "unableToVerify": "Diese Buchung konnte nicht überprüft werden.",
-    "paymentCouldNotConfirm": "Zahlung konnte nicht bestätigt werden.",
+    "paymentCouldNotConfirm": "Zahlung konnte nicht bestätigt werden. Laden Sie diese Seite neu, bevor Sie noch einmal zahlen.",
     "verifyingBooking": "Buchung wird geprüft",
     "bookingConfirmed": "Buchung bestätigt",
     "bookingNotConfirmed": "Buchung nicht bestätigt",
@@ -260,6 +260,7 @@
     "paySettled": "Diese Buchung ist bereits bezahlt. Es ist keine weitere Zahlung nötig.",
     "payHoldExpired": "Die Reservierung dieser Daten ist abgelaufen. Bitte erstellen Sie eine neue Buchung.",
     "payClosed": "Diese Buchung kann nicht mehr online bezahlt werden. Kontaktieren Sie uns, wenn Sie Hilfe brauchen.",
+    "noOnlinePay": "Online-Zahlung ist gerade nicht möglich. Kontaktieren Sie uns, wir helfen Ihnen beim Bezahlen.",
     "viewConfirmation": "Bestätigung ansehen",
     "stayAcceptUpdatedOffer": "Überarbeitetes Angebot annehmen",
     "stayPriceRange": "Preisspanne für den Aufenthalt: {range}",
@@ -581,7 +582,7 @@
     "leadBody": "Erhalten Sie den Direktbuchungslink und eine Erinnerung an die Villa, die Sie gerade erkundet haben.",
     "leadEmailPlaceholder": "you@example.com",
     "invalidEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
-    "saveError": "Diese E-Mail konnte nicht gespeichert werden.",
+    "saveError": "Diese E-Mail konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
     "save": "Speichern",
     "viewerLabel": "360°-Tour von {propertyName}",
     "emailLabel": "E-Mail",
@@ -655,7 +656,7 @@
       "holdTitle": "Angebote, Reservierungen und Zahlung",
       "holdQuote": "Eine Preisübersicht im Buchungsformular oder in unserem Chat ist ein Angebot: Sie reserviert die Daten nicht.",
       "holdMinutes": "Wenn Sie eine Buchung bestätigen, halten wir die Daten {minutes} Minuten lang für Sie frei, während Sie bezahlen. Auf Ihrer Buchungsseite sehen Sie, wann die Reservierung genau endet.",
-      "holdPay": "Sobald Sie die Kartenzahlung starten, bleiben die Daten reserviert, bis diese Zahlungsseite abläuft. Endet die Reservierung vor der Zahlung, werden die Daten freigegeben, und Sie können erneut buchen.",
+      "holdPay": "Sobald Sie eine sichere Zahlungsseite öffnen, bleiben die Daten reserviert, bis diese Seite abläuft. Endet die Reservierung vor der Zahlung, werden die Daten freigegeben, und Sie können erneut buchen.",
       "holdConfirmed": "Ihre Buchung ist bestätigt, sobald Ihre Zahlung geprüft ist oder unser Team sie bestätigt.",
       "arrivalTitle": "Anreise und Abreise",
       "arrivalTimes": "Check-in ab {checkIn} Uhr, Check-out bis {checkOut} Uhr, Ortszeit des Resorts (Koh Samui).",
@@ -768,7 +769,7 @@
     "accept": "Erlauben"
   },
   "Legal": {
-    "lastUpdated": "Zuletzt aktualisiert am 8. Dezember 2026",
+    "lastUpdated": "Zuletzt aktualisiert am 30. Dezember 2026",
     "returnHome": "Zur Startseite",
     "contactTitle": "Kontakt",
     "privacy": {
@@ -1239,7 +1240,7 @@
     "transferHint": "Zahlen Sie per Banking-App. Wir bestätigen, sobald das Geld eingegangen ist.",
     "payByCard": "Stattdessen mit Karte zahlen",
     "tryAgain": "Erneut versuchen",
-    "error": "Das hat nicht geklappt. Versuchen Sie es erneut oder zahlen Sie mit Karte.",
+    "error": "Das hat nicht geklappt. Versuchen Sie es erneut oder wählen Sie eine andere Zahlungsart.",
     "sentError": "Wir konnten nicht speichern, dass Sie überwiesen haben. Versuchen Sie es erneut. Wenn Sie das Geld bereits überwiesen haben, zahlen Sie nicht noch einmal: Tippen Sie unten auf „Kontakt“ und nennen Sie uns Ihre Referenz.",
     "anotherWaiting": "Wir prüfen noch eine andere Überweisung von Ihnen. Bitte warten Sie auf unsere Antwort, bevor Sie mehr überweisen, oder kontaktieren Sie uns, zum Beispiel wenn Sie auch diese schon überwiesen haben.",
     "loadError": "Die Überweisungsdaten konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
@@ -1403,8 +1404,8 @@
     "opening": "Thai-QR wird geöffnet…",
     "refundNote": "Wird diese Zahlung erstattet, fragt Stripe per E-Mail nach dem Bankkonto, von dem Sie bezahlt haben, und überweist das Geld dorthin.",
     "processing": "Wir prüfen Ihre Zahlung. Diese Seite aktualisiert sich, sobald sie abgeschlossen ist.",
-    "unavailable": "Thai-QR ist für diese Buchung nicht verfügbar. Bitte per Karte oder Banküberweisung bezahlen.",
-    "error": "Thai-QR konnte nicht geöffnet werden. Versuchen Sie es erneut oder zahlen Sie per Karte oder Banküberweisung."
+    "unavailable": "Thai-QR ist für diese Buchung nicht verfügbar. Bitte wählen Sie eine andere Zahlungsart.",
+    "error": "Thai-QR konnte nicht geöffnet werden. Versuchen Sie es erneut oder wählen Sie eine andere Zahlungsart."
   },
   "GoodToKnow": {
     "title": "Gut zu wissen",

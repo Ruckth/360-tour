@@ -586,6 +586,7 @@ import type * as pos_paperTables from "../pos/paperTables.js";
 import type * as pos_payDesk from "../pos/payDesk.js";
 import type * as pos_private_approvalModel from "../pos/private/approvalModel.js";
 import type * as pos_private_attemptPreflight from "../pos/private/attemptPreflight.js";
+import type * as pos_private_benefitClaims from "../pos/private/benefitClaims.js";
 import type * as pos_private_benefitUse from "../pos/private/benefitUse.js";
 import type * as pos_private_billOwners from "../pos/private/billOwners.js";
 import type * as pos_private_billPayer from "../pos/private/billPayer.js";
@@ -1645,6 +1646,7 @@ declare const fullApi: ApiFromModules<{
   "pos/payDesk": typeof pos_payDesk;
   "pos/private/approvalModel": typeof pos_private_approvalModel;
   "pos/private/attemptPreflight": typeof pos_private_attemptPreflight;
+  "pos/private/benefitClaims": typeof pos_private_benefitClaims;
   "pos/private/benefitUse": typeof pos_private_benefitUse;
   "pos/private/billOwners": typeof pos_private_billOwners;
   "pos/private/billPayer": typeof pos_private_billPayer;

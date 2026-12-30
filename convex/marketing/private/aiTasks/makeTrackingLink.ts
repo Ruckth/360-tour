@@ -113,16 +113,16 @@ type Step = { link: Doc<'marketingLinks'>; to: Doc<'marketingLinks'>['status'] }
 
 async function reviewUndo(ctx: TaskReadCtx, actor: StaffActor, undo: StaffTaskUndo): Promise<Step> {
   await marketingActorFor(ctx, actor, 'publish');
-  if (undo.type !== 'fields') refuse('invalid_args', 'This undo does not match its change.');
+  if (undo.type !== 'fields') refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   const [target] = undo.targets;
-  if (undo.targets.length !== 1 || target.table !== 'marketingLinks') refuse('invalid_args', 'This undo does not match its change.');
+  if (undo.targets.length !== 1 || target.table !== 'marketingLinks') refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   const link = await ctx.db.get(storedId(ctx, 'marketingLinks', target.id));
   if (!link || link.updatedAt !== target.revisionAfter) refuseChangedSince();
   if (link.status === 'archived') refuse('link_archived', 'Archived links can’t change. Make a new link instead.');
   const created = undo.createdIds?.includes(target.id) === true;
   const before = target.before.status;
   const to = created ? (link.status === 'draft' ? 'archived' : 'draft')
-    : before === 'draft' || before === 'active' || before === 'paused' || before === 'archived' ? before : refuse('invalid_args', 'This undo does not match its change.');
+    : before === 'draft' || before === 'active' || before === 'paused' || before === 'archived' ? before : refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   if (to === 'draft' && link.status !== 'draft' && !await linkBackToDraft(ctx, link, Date.now())) {
     if (link.opens > 0) refuse('link_opened', 'Someone already opened this link, so it stays live. Pause or archive it instead.');
     if (created) refuse('window_closed', UNDO_REFUSAL_MESSAGES.window_closed);

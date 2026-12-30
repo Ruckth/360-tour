@@ -165,6 +165,7 @@ function textList(values: string[], label: string, maxItems: number): string[] {
 }
 
 export const adminList = adminQuery({
+	right: ['operations', 'bookings'],
 	args: {},
 	handler: async (ctx) => {
 		return await ctx.db.query('properties').take(100);

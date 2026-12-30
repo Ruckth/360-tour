@@ -15,8 +15,8 @@ export {
 // The frozen copies behind every receipt and refund paper. Call them in the mutation that records the money, after its own writes.
 export { keepEntryCorrection, keepStayPayment, keepStayRefund, keepVisitPayment, keepVisitRefund } from './private/paperSnapshots';
 export { assertCustomerCanLink, canSeeCustomerStays, canSeeCustomerTags, cappedPage, pageSize, requireCustomerSection, withoutStayCounts, withoutTagNames } from './private/customerAccess';
-export { hasOwnList, withoutMergeDetails } from './private/customerAccess';
-export { erasingProfiles, exactCustomer, hasVisitToday, madeToday, onlyToday, openCustomer, reachesContact, reachReader, refuseCustomer, reachesStay, requireMoveWithinReach, requireReach, requireVisitReach, staysWithoutErasing, todayCustomers, visitTodayUntil, withoutErasing } from './private/customerScope';
+export { hasOwnList, withoutContacts, withoutMergeDetails } from './private/customerAccess';
+export { erasingProfiles, exactCustomer, hasVisitToday, madeToday, onlyToday, openCustomer, reachesContact, reachReader, refuseCustomer, reachesStay, seesContacts, requireMoveWithinReach, requireReach, requireVisitReach, staysWithoutErasing, todayCustomers, visitTodayUntil, withoutErasing } from './private/customerScope';
 export { customerTiers, markBookingPayersStale, markCustomerValueStale, markOrderValueStale } from './private/customerValueQueue';
 export { markChaseStale } from './private/customerChaseQueue';
 export { schedulePointsSource } from './private/loyaltyQueue';

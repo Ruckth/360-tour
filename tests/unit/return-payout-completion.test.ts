@@ -13,8 +13,8 @@ import { ReturnPayout } from "@/components/checkout/ReturnPayout";
  */
 const recordPayout = vi.hoisted(() => vi.fn());
 const retry = vi.hoisted(() => vi.fn());
-const staff = vi.hoisted(() => ({ role: "cashier" }));
-vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ role: staff.role, capabilities: {} }) }));
+const staff = vi.hoisted(() => ({ approve: false }));
+vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ role: "cashier", capabilities: { approve: staff.approve } }) }));
 vi.mock("@/components/checkout/commerce", async (original) => ({
   ...await original<typeof import("@/components/checkout/commerce")>(),
   useReturnActions: () => ({ recordPayout, retry }),
@@ -23,7 +23,7 @@ vi.mock("@/components/checkout/commerce", async (original) => ({
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  recordPayout.mockReset(); retry.mockReset(); staff.role = "cashier";
+  recordPayout.mockReset(); retry.mockReset(); staff.approve = false;
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -91,8 +91,8 @@ const showOwed = () => act(async () => root.render(createElement(ReturnPayout, {
 })));
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === label)!;
 
-it("lets a manager send a payout another way before anybody was told to give it", async () => {
-  staff.role = "manager";
+it("lets someone who approves refunds send a payout another way before anybody was told to give it", async () => {
+  staff.approve = true;
   await showOwed();
   await act(async () => button("Use another method").click()); await act(async () => button("Cash").click());
   // Giving it as before is not on screen beside the change: one next step.

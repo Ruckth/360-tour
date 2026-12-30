@@ -4,6 +4,7 @@ import { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { BackToCustomer } from "@/components/checkout/BackToCustomer";
 import type { OrderId } from "@/components/checkout/types";
 import { orderPath } from "@/components/checkout/checkout-source";
+import { forgetBill } from "@/components/checkout/kept-bill";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { useRouter } from "@/platform/navigation";
@@ -27,7 +28,7 @@ function StartAdminReceiptRoute() {
         <ReceiptView
           orderId={orderId as OrderId}
           // New sale asks before discarding a refund or task draft.
-          onNewSale={() => router.push("/admin/checkout", { ignoreBlocker: true })}
+          onNewSale={() => { forgetBill(); router.push("/admin/checkout", { ignoreBlocker: true }); }}
           onOpenOrder={(id) => router.push(orderPath(id))}
         />,
       )}

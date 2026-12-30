@@ -11,9 +11,12 @@ export function waitingBadge(waiting: number | null | undefined): WaitingBadge |
   return { text, label: `${text} ${waiting === 1 ? "chat needs" : "chats need"} you` };
 }
 
-/** Preserve the common Convex subscription while isolating a failed count from its host view. */
-export function useSafeQueueCounts(enabled = true) {
-  const queue = useQueryStatus(api.messaging.adminChat.queueCounts, enabled ? {} : "skip");
+/**
+ * Preserve the common Convex subscription while isolating a failed count from its host view. `again` asks a
+ * failed count anew: the menu's badge keeps the common subscription, so asking the same way returns its error.
+ */
+export function useSafeQueueCounts(enabled = true, again = 0) {
+  const queue = useQueryStatus(api.messaging.adminChat.queueCounts, enabled ? (again ? { again } : {}) : "skip");
   return queue.status === "error" ? null : queue.data;
 }
 

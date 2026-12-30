@@ -27,8 +27,8 @@ export type ScanStep =
   | { kind: "start"; joins: boolean }
   /** Another character of the run. */
   | { kind: "char" }
-  /** The run is over and was a scan. `joins`: with the held run before it, which is undone too. */
-  | { kind: "scan"; code: string; joins: boolean; byKey: boolean }
+  /** The run is over and was a scan. `joins`: with the held run before it, which is undone too. `steady`: every key came as fast. */
+  | { kind: "scan"; code: string; joins: boolean; byKey: boolean; steady: boolean }
   /**
    * The run is over and was typing. `hold`: unless it turns out to be the front of a scan that stopped. `chars`: what it
    * typed, and `fast`: whether it all came as fast as a scanner sends, should it prove to be part of a code.
@@ -83,7 +83,7 @@ export function createScanReader() {
     const scan = (code: string, joins: boolean): ScanStep => {
       ended = at;
       if (!byKey) front = { chars: code, best: run.best, at: last, scanned: true };
-      return { kind: "scan", code, joins, byKey };
+      return { kind: "scan", code, joins, byKey, steady: run.allFast && !joins };
     };
     const code = run.chars.trim();
     const own = isScan(code, run.best, byKey);

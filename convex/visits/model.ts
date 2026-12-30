@@ -8,5 +8,6 @@ export { heldRecords } from './private/held';
 export { afterRelink, relinkState, toldRule } from './private/relink';
 export { handleCustomerFileGet, handleCustomerFileUpload } from './private/fileHttp';
 export { keepBookingChoices } from './private/care';
+export { ERASED_NAME } from './private/erasure/identity';
 export { calendarGate, recordStart } from './private/gate';
 export { isAirportRide, stayRideRows } from './private/stayRide';

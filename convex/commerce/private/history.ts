@@ -277,7 +277,7 @@ const cutCursor = (cursor: string | null, after: string) => CUT_PREFIX + JSON.st
 function staleCursor(): never {
   throw new ConvexError({
     code: 'STALE_HISTORY_CURSOR',
-    message: 'InvalidCursor: History has changed. Reopen the first page.',
+    message: 'The history has changed since. Open it again.',
     isConvexSystemError: true,
     paginationError: 'InvalidCursor',
   });

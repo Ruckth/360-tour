@@ -187,7 +187,7 @@ for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
     test.use({ viewport });
 
     test("gets the till alone, with the account menu in the till's bar", async ({ page }) => {
-      await open(page, "?role=cashier&path=/admin/checkout");
+      await open(page, "?role=cashier&therapist=1&path=/admin/checkout");
       await expect(heading(page)).toHaveText("Checkout");
       await expect(page.locator("header[data-admin-chrome]")).toHaveCount(0);
       await expect(sections(page)).toHaveCount(0);

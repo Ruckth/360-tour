@@ -160,6 +160,8 @@
       "shareToPhone": "Aufs Handy senden",
       "print": "Drucken",
       "showCodeAtCheckout": "Diesen Code an der Kasse vorzeigen",
+      "notForStays": "Nicht für Zimmeraufenthalte",
+      "slipNeedsManager": "Diesen Beleg konntest du nur am Tag öffnen, an dem der Code erstellt wurde. Bitte einen Manager, ihn zu öffnen.",
       "newCodeFromReturn": "Neuer Gutschein {code} · {amount} · 90 Tage gültig",
       "noExpiry": "Ohne Ablaufdatum",
       "use": "Gutschein einlösen",
@@ -282,6 +284,7 @@
       "notTaken": "Nicht erhalten",
       "short": "Es fehlen {amount}",
       "cashReceived": "Bar erhalten",
+      "scanIgnored": "Barcode ignoriert. Der Betrag ist unverändert.",
       "exact": "Passend",
       "notesHandedOver": "Übergebene Scheine",
       "takePaymentBy": "Zahlung per",
@@ -336,6 +339,11 @@
       "payRestBy": "Rest bezahlen per",
       "saving": "Verkauf wird gespeichert…",
       "savingPayment": "Wird gespeichert…",
+      "addOrChange": "Hinzufügen oder ändern",
+      "notTakenChange": "Nicht erhalten, hinzufügen oder ändern",
+      "moneyArrived": "Ist das Geld angekommen?",
+      "moneyReturned": "Ist das Geld zum Gast zurückgegangen?",
+      "unknownBankHint": "Es bleibt gesperrt, bis jemand das Bankkonto prüft.",
       "reload": "Neu laden",
       "reloadBody": "Diese Kasse ist noch nicht bereit für Zahlungen. Die Bestellung bleibt erhalten.",
       "anotherTill": "eine andere Kasse",
@@ -1044,7 +1052,7 @@
         "nothingLeft": "Nichts mehr zu prüfen",
         "nothingLeftBody": "Sonst ist in {branch} nichts abgelaufen.",
         "emptyTitle": "Nichts ist abgelaufen",
-        "emptyBody": "Chargen erscheinen hier ab Mitternacht ihres Ablaufdatums.",
+        "emptyBody": "Chargen erscheinen hier ab dem Tag nach ihrem Ablaufdatum.",
         "staleTitle": "{product} · {code} hat sich geändert, während Sie hingesehen haben.",
         "staleBody": "Es wurde nichts abgeschrieben.",
         "reload": "Neu laden und erneut prüfen",
@@ -1176,7 +1184,7 @@
           "shelfHint": "Stellen Sie {code} nach vorne ins Regal. Die Kasse verkauft diese Charge als Nächstes."
         },
         "receiving": {
-          "expiresSoon": "Diese Charge läuft in {count, plural, one {# Tag} other {# Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
+          "expiresSoon": "Diese Charge läuft {count, plural, =0 {heute} one {in # Tag} other {in # Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
           "alreadyExpired": "Diese Charge ist bereits abgelaufen. Prüfen Sie das Datum auf der Packung."
         },
         "off": {

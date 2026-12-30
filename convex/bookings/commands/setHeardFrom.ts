@@ -14,6 +14,7 @@ import { loadBooking } from '../private/stays';
  * on another form still saves.
  */
 export const setHeardFrom = adminMutation({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), heardFrom: v.union(heardFromValidator, v.null()) },
 	returns: v.null(),
 	handler: async (ctx, { bookingId, heardFrom }) => {

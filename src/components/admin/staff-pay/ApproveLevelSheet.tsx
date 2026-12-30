@@ -16,6 +16,7 @@ import { metricText } from "@/lib/staff-pay/format";
 import { formatMoney } from "@/shared/format";
 import { formatDate } from "@/shared/format/dates";
 import { LevelMedal } from "./LevelMedal";
+import { errorText } from "@/shared/format/errors";
 
 type PendingQueryResult = FunctionReturnType<typeof api.services.pay.levels.pending>;
 export type PendingPayRequestItem = PendingQueryResult extends infer Result
@@ -28,16 +29,6 @@ const LIST = "divide-y divide-border overflow-hidden rounded-lg border border-bo
 const SALARY_STEP = 50_000; // ฿500 in satang
 const SALARY_MAX = 100_000_000; // ฿1,000,000 in satang
 const DECLINE_CHIPS = ["Keep current plan", "Wait another month", "Discussed with therapist"] as const;
-
-function errorMessage(error: unknown, fallback: string): string {
-  if (error && typeof error === "object" && "data" in error) {
-    const data = (error as { data?: unknown }).data;
-    if (data && typeof data === "object" && "message" in data && typeof (data as { message?: unknown }).message === "string") {
-      return (data as { message: string }).message;
-    }
-  }
-  return error instanceof Error && error.message ? error.message : fallback;
-}
 
 function monthValuesText(values: Record<string, number>, ruleMetrics: readonly MetricId[], conservative = false): string {
   const keys = ruleMetrics.length > 0
@@ -165,7 +156,7 @@ function ApproveLevelSheetBody({
       });
       return true;
     } catch (failure) {
-      setError(errorMessage(failure, "Couldn't approve this request. Try again."));
+      setError(errorText(failure, "Couldn't approve this request. Try again."));
       return false;
     } finally {
       submittingRef.current = false;
@@ -189,7 +180,7 @@ function ApproveLevelSheetBody({
       onOpenChange(false);
       onDeclined(item);
     } catch (failure) {
-      setError(errorMessage(failure, "Couldn't decline this request. Try again."));
+      setError(errorText(failure, "Couldn't decline this request. Try again."));
     } finally {
       submittingRef.current = false;
       setBusy(false);

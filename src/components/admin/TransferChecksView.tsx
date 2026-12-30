@@ -142,7 +142,7 @@ function useReleaseCheck(report: (text: string) => void) {
           ? amountChanged
             ? "The guest is told the stay changed and can pay another way. The stay keeps its dates."
             : "The guest is told the transfer was not found and can pay another way. The stay keeps its dates."
-          : "The guest can still pay by card or open the transfer again. The stay keeps its dates.",
+          : "The guest can still pay another way or open the transfer again. The stay keeps its dates.",
       confirmLabel: sent ? (amountChanged ? "Close" : "Not found") : "Close",
       destructive: cancelsStay,
     });

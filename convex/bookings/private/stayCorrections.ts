@@ -8,7 +8,7 @@ import { keepStayRefund, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
 import { didNotArrive } from '../../shared/stayCancel';
-import { resortTodayIso } from '../../shared/time';
+import { lateArrivalDay } from '../../shared/time';
 import { isSettledOrder } from '../../shared/tenderProjection';
 import { assertMoney } from '../../shared/money';
 import { releaseBookingDates } from './availabilityWrites';
@@ -101,7 +101,7 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	const key = attemptKey(input.idempotencyKey);
 	const requestFingerprint = refundFingerprint(booking._id, input, actor);
 	if (input.method === 'stripe' && await ctx.db.query('stripeRefundCharges').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).first()) {
-		refuse('refused', 'Stripe refunds on this booking are reconciled automatically. Replay the provider event instead of recording the same returned money by hand.');
+		refuse('refused', 'Refund this in Stripe. It appears here by itself.');
 	}
 	if (input.method === 'stripe') {
 		// W1a-2: every Thai QR refund reaches the stay from Stripe's refund events. A hand entry would be
@@ -222,7 +222,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 		return booking;
 	}
 	if (booking.stayStatus) refuse('refused', booking.stayStatus === 'checked_in' ? 'The guest is checked in. Use Leaving early to end the stay sooner.' : 'The guest stayed and checked out, so this stay can’t be cancelled. Change its price to give money back.');
-	if (input.noShow && !didNotArrive(booking, resortTodayIso())) refuse('refused', 'A stay can be marked as a no-show from the day after its check-in day.');
+	if (input.noShow && !didNotArrive(booking, lateArrivalDay())) refuse('refused', 'A stay can be marked as a no-show from the day after its check-in day, from 06:00.');
 	if (checkoutExpiresAt(booking) > Date.now()) {
 		refuse('refused', 'The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}

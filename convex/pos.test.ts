@@ -9,6 +9,9 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { takePayment, type Sale } from './testing/takePayment.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const weekdays = [0, 1, 2, 3, 4, 5, 6];
 /** The linked customer's profile revision as the cashier reviewed it (customers.ts assertCustomerReviewed). */
@@ -899,7 +902,8 @@ describe('order rows', () => {
 		const { t, admin, serviceId, propertyId, bookingId, order } = await setup();
 		await t.run(async (ctx) => {
 			await ctx.db.patch(serviceId, { imageUrl: 'https://example.com/massage.jpg' });
-			await ctx.db.patch(propertyId, { images: ['/pool-villa-pool.webp', '/pool-villa-living.webp'] });
+			// A retired demo picture is never the villa's photo (shared/pictures).
+			await ctx.db.patch(propertyId, { images: ['/garden-image.webp', '/pool-villa-pool.webp', '/pool-villa-living.webp'] });
 		});
 		const catalog = await admin.query(api.pos.catalog.stableCatalog, {});
 		expect(catalog.services[0].imageUrl).toBe('https://example.com/massage.jpg');

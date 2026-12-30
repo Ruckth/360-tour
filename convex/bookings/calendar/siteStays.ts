@@ -34,6 +34,7 @@ function sideShown(side: Taken) {
  * calendars that can't be read, and what was booked, moved or cancelled there.
  */
 export const today = adminQuery({
+	right: 'bookings',
 	args: {},
 	handler: async (ctx) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return { clashes: [], left: [], silent: [], news: [] };
@@ -68,6 +69,7 @@ export const today = adminQuery({
 
 /** One imported stay for the hotel calendar's sheet; null once its calendar no longer has it. */
 export const get = adminQuery({
+	right: 'bookings',
 	args: { stayId: v.id('icalStays') },
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
@@ -78,6 +80,7 @@ export const get = adminQuery({
 
 /** What the guest is called; the other site doesn't tell. Empty takes the name off again. */
 export const setName = adminMutation({
+	right: 'bookings',
 	args: { stayId: v.id('icalStays'), name: v.string() },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
@@ -89,6 +92,7 @@ export const setName = adminMutation({
 
 /** "Done" on lines about what was booked, moved or cancelled elsewhere. */
 export const seen = adminMutation({
+	right: 'bookings',
 	args: { stayIds: v.array(v.id('icalStays')) },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
@@ -99,6 +103,7 @@ export const seen = adminMutation({
 
 /** These overlaps are one guest, or fine for another reason: no more warning about these two until dates change. The nights stay closed. */
 export const allowOverlap = adminMutation({
+	right: 'bookings',
 	args: { stayId: v.id('icalStays'), others: v.array(v.string()) },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
@@ -110,6 +115,7 @@ export const allowOverlap = adminMutation({
 
 /** Opens the nights of these stays by hand. One its calendar still lists stays open until that calendar lists other dates. */
 export const openStays = adminMutation({
+	right: 'bookings',
 	args: { stayIds: v.array(v.id('icalStays')), /** Only stays their calendar dropped. */ onlyLeft: v.boolean() },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
@@ -126,6 +132,7 @@ export const openStays = adminMutation({
 
 /** The guest is there although the calendar dropped the stay: a date block of ours until check-out, so every site hears it. */
 export const guestStays = adminMutation({
+	right: 'bookings',
 	args: { stayId: v.id('icalStays'), reason: v.string() },
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');

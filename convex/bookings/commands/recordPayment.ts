@@ -16,6 +16,7 @@ import { refuse } from '../../shared/refuse';
  * same `idempotencyKey` returns the first result.
  */
 export const recordPayment = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),

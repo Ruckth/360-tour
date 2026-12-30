@@ -16,6 +16,9 @@ import { blockBookingDates } from './private/availabilityWrites';
 import { markOrderTransferSent, startOrderTransfer } from '../pos/private/onlinePayment';
 import { takePayment } from '../testing/takePayment.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./payments/config', async original => ({ ...await original<typeof import('./payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('/convex/**/*.ts');
 const start = Date.parse('2026-11-14T03:00:00Z');
 const HOUR = 3_600_000;
@@ -105,7 +108,7 @@ describe('guest payment settings', () => {
     expect(await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).toEqual({
       transfer: { offered: false, blocker: 'off', check: null }, guestLocale: null,
       // W1a-2: no Stripe keys on this server, so neither card nor Thai QR is offered by Stripe.
-      hosted: { card: false, promptpay: { offered: false, blocker: 'off' }, processing: false },
+      hosted: { card: true, promptpay: { offered: false, blocker: 'off' }, processing: false },
     });
     await expect(begin(bookingId)).rejects.toThrow('not available');
     await expect(t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: 'wrong' })).rejects.toThrow('Booking access denied');

@@ -3,6 +3,20 @@ import type { ActionCtx } from '../../_generated/server';
 import { routeGatewayEvent } from './gatewayHttp';
 import { verifyStripeWebhook } from './stripeGateway';
 import { readEnv } from '../../lib/env';
+import { onLiveSite } from './config';
+
+/** The events that say money arrived. */
+const PAID_EVENTS = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'payment_intent.succeeded', 'charge.succeeded']);
+
+/** A signed test-mode payment moved no money: on the live site it pays for nothing. Its refunds still pass. */
+function testPaymentOnLiveSite(body: string) {
+  try {
+    const event: { livemode?: unknown; type?: unknown } = JSON.parse(body);
+    return event.livemode === false && typeof event.type === 'string' && PAID_EVENTS.has(event.type) && onLiveSite();
+  } catch {
+    return false; // The handler below answers a body it cannot read.
+  }
+}
 
 /** POST /stripe/webhook (routed in convex/http.ts): verifies the signature, then routes the event to orders, stays or services. */
 export async function handleStripeWebhook(ctx: Pick<ActionCtx, 'runMutation' | 'runQuery'>, request: Request): Promise<Response> {
@@ -11,6 +25,10 @@ export async function handleStripeWebhook(ctx: Pick<ActionCtx, 'runMutation' | '
   const body = await request.text();
   const verified = await verifyStripeWebhook(body, request.headers.get('stripe-signature'), secret);
   if (!verified) return new Response('Invalid signature', { status: 400 });
+  if (testPaymentOnLiveSite(body)) {
+    console.warn('Stripe sent a test payment to the live site; nothing was marked paid');
+    return new Response('Test payment ignored');
+  }
   // W1b-2: a guest's online order payment is saved for the gateway drain; stays and services continue below.
   const orderEvent = await routeGatewayEvent(ctx, 'stripe', verified);
   if (orderEvent) return orderEvent;

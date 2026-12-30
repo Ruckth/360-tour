@@ -31,6 +31,11 @@ later sales only: a sold voucher keeps its amount and its days. A new resort sta
 - Not on a bill with a room stay. The button is there, greyed, with the reason.
 - Nothing is taken until the payment is saved. The balance is read again in that same step, so two tills can't spend
   the same money: the second one is told, and the guest is never charged twice.
+- Before Checkout asks a guest for money, it also checks that no other bill's guest is paying with the same voucher or
+  credit right now. If one is, the second till hears it before the card, not after. Nothing is reserved: the other bill
+  counts for ten minutes at most, and Not taken or a cancelled payment frees the voucher at once.
+- A guest's invite reward credit is offered like their other credit, on the bill they are linked to. It is never used by
+  itself.
 - Taking the last item off a bill takes its vouchers off too, so the next guest never pays with them. Splitting a stay's
   bill does the same: both parts belong to the stay.
 - Entering and taking off a code is in the bill's history, with the mask.
@@ -84,6 +89,8 @@ An expired voucher that is brought back gets its lost value as goodwill: it can 
 - Everywhere else it is masked: `GV-••••-Q9XD`. Receipts, history, the customer display, approvals, the guest's account,
   Ask AI, logs, errors and addresses never carry it. `convex/shared/voucherCode` finds and masks codes in free text.
 - The slip names the business (its name in Settings) and the branch. A voucher with nothing left has no slip.
+- The slip and the shared text say the voucher is not for room stays. A cashier who can't open an older slip is told to
+  ask a manager.
 - The slip prints alone, or goes to the phone's share sheet as text. Its QR holds the code only, never a link.
 - Ten failed codes a minute for each staff member, counted on the server, whatever the reason. After that nothing is
   looked up for the rest of the minute.

@@ -50,6 +50,7 @@ const LABELS: Record<string, string> = {
   stayGuestTransfer: "Bank transfer for stays",
   guestOrderPay: "Guests pay bills online",
   guestPayPages: "Private pay pages for bills",
+  stripeHostedCard: "Card for guests",
   stripeHostedPromptPay: "Thai QR through Stripe",
   stripeEmbeddedPromptPay: "Our own Thai QR screen on bills",
   rememberGuestDetails: "Remember guest details",

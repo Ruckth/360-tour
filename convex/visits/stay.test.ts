@@ -62,7 +62,7 @@ describe('handKey', () => {
     const { world, bookingId, customerId } = await arrival();
     await world.t.run(ctx => ctx.db.patch(bookingId, { checkIn: addDays(TODAY, -1) }));
     const visit = `b_${bookingId}_${TODAY}`;
-    await expect(world.owner.mutation(api.visits.stay.handKey, hand(customerId, visit))).rejects.toThrow('Enter a reason');
+    await expect(world.owner.mutation(api.visits.stay.handKey, hand(customerId, visit))).rejects.toThrow('Add a short reason');
     await world.owner.mutation(api.visits.stay.handKey, hand(customerId, visit, { reason: 'Late flight' }));
     expect((await booking(world, bookingId)).stayStatus).toBe('checked_in');
   });
@@ -97,7 +97,7 @@ describe('details', () => {
     await world.t.run(ctx => ctx.db.patch(car, { bookingId, serviceNameSnapshot: 'Airport Transfer' }));
     const details = await world.owner.query(api.visits.stay.details, { visit });
     expect(details.car).toMatchObject({ visit: `a_${car}`, what: 'Airport Transfer', status: 'booked' });
-    expect(details).toMatchObject({ place: 'Villa', needsReason: false, status: 'booked', reference: 'VISIT' });
+    expect(details).toMatchObject({ place: 'Villa', status: 'booked', reference: 'VISIT' });
     expect(JSON.stringify(details)).not.toMatch(/total|10000|price/i);
     // Past the limit, rows are not read: a ride behind 50 others is not found.
     await world.t.run(async ctx => {

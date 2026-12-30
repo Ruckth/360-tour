@@ -5,7 +5,7 @@ import type { Doc, Id } from '../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../convex/_generated/server';
 import { remakeSource } from '../../convex/marketing/private/reportRows';
 import schema from '../../convex/schema';
-import type { CustomerPermission } from '../../convex/shared/customerPermissions';
+import type { StoredAccess } from '../../convex/shared/customerPermissions';
 import { PROFIT_RULES, REPORT_RULES } from '../../convex/shared/reportSources';
 import { resortTodayIso } from '../../convex/shared/time';
 import { PRESET_ACTIVITIES, PRESET_FORMS } from '../../convex/shared/visitActivities';
@@ -283,7 +283,7 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
   });
   let count = 0;
   /** Someone with a list of their own, who also holds every Stock role and a Marketing role: what a list closes stays closed. */
-  const person = async (role: 'owner' | 'manager' | 'cashier' | null, access?: CustomerPermission[], marketing?: Doc<'marketingGrants'>['role']) => {
+  const person = async (role: 'owner' | 'manager' | 'cashier' | null, access?: StoredAccess[number][], marketing?: Doc<'marketingGrants'>['role']) => {
     const name = `person${++count}`, identity = { email: `${name}@example.com`, tokenIdentifier: `issuer|${name}`, emailVerified: true };
     if (role) await t.run(async ctx => {
       const now = { createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' };

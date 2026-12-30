@@ -160,6 +160,8 @@
       "shareToPhone": "Invia al telefono",
       "print": "Stampa",
       "showCodeAtCheckout": "Mostra questo codice alla cassa",
+      "notForStays": "Non valido per i soggiorni in camera",
+      "slipNeedsManager": "Potevi aprire questo biglietto solo il giorno in cui è stato creato il codice. Chiedi a un responsabile di aprirlo.",
       "newCodeFromReturn": "Nuovo buono {code} · {amount} · valido 90 giorni",
       "noExpiry": "Senza scadenza",
       "use": "Usa un buono",
@@ -282,6 +284,7 @@
       "notTaken": "Non incassato",
       "short": "Mancano {amount}",
       "cashReceived": "Contanti ricevuti",
+      "scanIgnored": "Codice a barre ignorato. L’importo non è cambiato.",
       "exact": "Importo esatto",
       "notesHandedOver": "Banconote consegnate",
       "takePaymentBy": "Incassa con",
@@ -336,6 +339,11 @@
       "payRestBy": "Paga il rimanente con",
       "saving": "Salvataggio della vendita…",
       "savingPayment": "Salvataggio…",
+      "addOrChange": "Aggiungi o modifica",
+      "notTakenChange": "Non incassato, aggiungi o modifica",
+      "moneyArrived": "Il denaro è arrivato?",
+      "moneyReturned": "Il denaro è tornato all’ospite?",
+      "unknownBankHint": "Resta bloccato finché qualcuno non controlla la banca.",
       "reload": "Ricarica",
       "reloadBody": "Questa cassa non è riuscita a prepararsi per incassare. L'ordine è conservato.",
       "anotherTill": "un’altra cassa",
@@ -1044,7 +1052,7 @@
         "nothingLeft": "Niente altro da controllare",
         "nothingLeftBody": "Nient'altro è scaduto a {branch}.",
         "emptyTitle": "Non è scaduto nulla",
-        "emptyBody": "I lotti compaiono qui dalla mezzanotte del giorno di scadenza.",
+        "emptyBody": "I lotti compaiono qui dal giorno successivo alla data di scadenza.",
         "staleTitle": "{product} · {code} è cambiato mentre lo guardavi.",
         "staleBody": "Non è stato eliminato nulla.",
         "reload": "Ricarica e controlla di nuovo",
@@ -1176,7 +1184,7 @@
           "shelfHint": "Metti {code} davanti sullo scaffale. La cassa lo venderà per primo."
         },
         "receiving": {
-          "expiresSoon": "Questo lotto scade tra {count, plural, one {# giorno} other {# giorni}}. Controlla la data sulla confezione. Se è corretta, puoi riceverlo comunque.",
+          "expiresSoon": "Questo lotto scade {count, plural, =0 {oggi} one {tra # giorno} other {tra # giorni}}. Controlla la data sulla confezione. Se è corretta, puoi riceverlo comunque.",
           "alreadyExpired": "Questo lotto è già scaduto. Controlla la data sulla confezione."
         },
         "off": {

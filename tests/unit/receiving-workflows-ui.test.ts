@@ -135,14 +135,15 @@ describe("order receipt line builder", () => {
     expect(overReceiptErrors([{ orderLineId: "ol_1", due: 12, allowance: 1 }]).errors.ol_1?.accepted).toContain("12 due + 1 tolerance");
   });
 
-  it("blocks a tracked line whose lot is dated today or earlier, with the translated message", () => {
+  it("blocks a tracked line whose lot is dated before today, with the translated message; today’s lot is still good", () => {
     const tracked = (date: string) => ({
       ...inputs("2"), lotCodeByKey: { ol_1: "L-1" }, lotExpiryByKey: { ol_1: date }, trackedVariantIds: new Set(["variant_1" as Id<"productVariants">]),
     });
-    const today = buildOrderReceiptLines(detail, tracked(resortTodayIso()));
-    expect(today.errors.ol_1?.lotExpiry).toBe("Lot expired (translated)");
-    expect(today.firstInvalidId).toBe("po-lot-exp-ol_1");
-    expect(today.lineInputs).toEqual([]);
+    const yesterday = buildOrderReceiptLines(detail, tracked(resortTodayIso(Date.now() - DAY)));
+    expect(yesterday.errors.ol_1?.lotExpiry).toBe("Lot expired (translated)");
+    expect(yesterday.firstInvalidId).toBe("po-lot-exp-ol_1");
+    expect(yesterday.lineInputs).toEqual([]);
+    expect(buildOrderReceiptLines(detail, tracked(resortTodayIso())).errors.ol_1).toBeUndefined();
     expect(buildOrderReceiptLines(detail, tracked(resortTodayIso(Date.now() + 40 * DAY))).errors.ol_1).toBeUndefined();
   });
 
@@ -297,6 +298,9 @@ describe("receiving sheets and queue", () => {
     expect(document.querySelector("#hold-acc-lot-exp")?.getAttribute("data-year-list")).toBe("true");
     await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot")!, "L-1"));
     await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot-exp")!, resortTodayIso()));
+    expect(text()).toContain("ล็อตนี้จะหมดอายุวันนี้");
+    expect(text()).not.toContain(thai.Commerce.stock.lots.receiving.alreadyExpired);
+    await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot-exp")!, resortTodayIso(Date.now() - DAY)));
     expect(text()).toContain(thai.Commerce.stock.lots.receiving.alreadyExpired);
     await act(async () => button("รับไว้ 4 หน่วย")!.click());
     expect(accept).not.toHaveBeenCalled();

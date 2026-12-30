@@ -39,15 +39,15 @@ export type ApprovalsHandle =
   | { state: "unavailable"; retry: () => void };
 
 /**
- * Staff controls: a Cashier badge for cashiers; for managers and owners, the Approvals button with
+ * Staff controls: a Cashier badge for cashiers; for whoever approves refunds and discounts, the Approvals button with
  * the number waiting, which opens the approvals panel over the current page. With `publish`, the
  * panel has no button of its own: it hands the queue to `publish` for the navigation to show.
  * `linked`: the request a staff message is about; the panel opens on it.
  */
 export function CheckoutStaffControls({ heldGoods = null, requests = null, publish, linked }: { heldGoods?: string | null; requests?: StockRequestsLink | null; publish?: (handle: ApprovalsHandle | null) => void; linked?: string } = {}) {
   const access = useStaffAccess();
-  if (access.role === "cashier") return <Badge variant="outline" data-testid="cashier-badge">Cashier</Badge>;
   if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} requests={requests} publish={publish} linked={linked as ApprovalId | undefined} />;
+  if (access.role === "cashier") return <Badge variant="outline" data-testid="cashier-badge">Cashier</Badge>;
   return null;
 }
 

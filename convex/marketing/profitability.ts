@@ -440,7 +440,7 @@ export const report = marketingQuery({
       throw new ConvexError('Invalid transaction filter.');
     const named = ctx.marketing.capabilities.serviceFinance;
     if ((args.exportRows || args.includeCustomer) && !named)
-      throw new ConvexError('Finance access is required to export.');
+      throw new ConvexError('You can’t export this. Ask the owner for Finance access.');
     if (args.exportRows && !args.preparedViewId)
       throw new ConvexError('Prepare supporting records before exporting.');
     if (!args.preparedViewId) return buildReport(ctx, args, named);

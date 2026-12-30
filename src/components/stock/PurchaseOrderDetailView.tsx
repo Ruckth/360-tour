@@ -22,7 +22,8 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
+import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { closeAddressPanel } from "@/platform/address-panel";
@@ -275,7 +276,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             {order.expectedDate ? (
               <>
                 {" · Expected "}
-                <time dateTime={order.expectedDate}>{order.expectedDate}</time>
+                <time dateTime={order.expectedDate}>{staffDate(resortMidnight(order.expectedDate))}</time>
                 {isOpenIssued ? <span className={cn("ml-1", URGENCY_CLASS[expected.urgency])}>({expected.label})</span> : null}
               </>
             ) : ""}
@@ -580,7 +581,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                         ) : null}
                         <span className={cn("text-xs", rec.lateDays !== null && rec.lateDays > 0 ? "font-medium text-destructive" : "text-muted-foreground")}>
                           {latenessLabel(rec.lateDays)}
-                          {rec.expectedDate ? ` (expected ${rec.expectedDate}, received ${rec.receivedOn})` : ""}
+                          {rec.expectedDate ? ` (expected ${staffDate(resortMidnight(rec.expectedDate))}, received ${staffDate(resortMidnight(rec.receivedOn))})` : ""}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">

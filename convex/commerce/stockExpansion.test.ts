@@ -3,6 +3,8 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import { CHECKOUT_STOCK_HOLD_MS } from '../shared/commerce/caps';
+import { lotExpired } from '../shared/commerce/stock';
+import { resortDateTime, resortMidnight } from '../shared/time';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { allocateStockLots, readStockAvailability } from './private/stockAvailability';
@@ -100,7 +102,7 @@ it('allocates earliest eligible lots and traces their custody and original expir
   await expect(owner.query(api.commerce.stock.selectedBalances, { branchId: originId, variantIds: [variantId] }))
     .resolves.toMatchObject([{ variantId, lotTracked: true, onHand: 0 }]);
   for (const [code, expiresAt, quantity] of [
-    ['expired', now - minute, 2], ['early', now + 100 * minute, 2], ['late', now + 200 * minute, 5],
+    ['expired', now - 86_400_000, 2], ['early', now + 100 * minute, 2], ['late', now + 200 * minute, 5],
   ] as const) {
     await owner.mutation(endpoints.adjustLot, {
       ...scope, requestId: code, change: { kind: 'add', lot: { code, expiresAt } }, reason: 'Verified receipt', quantity,
@@ -168,7 +170,7 @@ it('reserves without changing physical stock, excludes holds from sales, and rel
   const reservationId = await t.run(ctx => reserveStock(ctx, request));
   const another = await t.run(ctx => reserveStock(ctx, { ...request, sourceKey: 'hold-2', quantity: 1 }));
   expect(await t.run(ctx => reserveStock(ctx, request))).toBe(reservationId);
-  await expect(t.run(ctx => reserveStock(ctx, { ...request, sourceKey: 'excess-hold' }))).rejects.toThrow('insufficient sellable stock');
+  await expect(t.run(ctx => reserveStock(ctx, { ...request, sourceKey: 'excess-hold' }))).rejects.toThrow('left to hold');
   await expect(t.run(ctx => writeStockMovement(ctx, {
     ...scope, delta: -2, kind: 'sale', sourceKey: 'walk-in', actor: 'cashier',
   }))).rejects.toThrow('held for another order');
@@ -185,12 +187,14 @@ it('reserves without changing physical stock, excludes holds from sales, and rel
 
 it('keeps a held lot eligible through hold expiry and excludes it from walk-in FEFO allocation', async () => {
   vi.useFakeTimers();
+  // A minute to midnight: the lot printed for today is good for one more minute.
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:59'));
   const { t, owner, branchId, variantId } = await setup();
   const scope = { branchId, variantId };
   const now = Date.now();
   await owner.mutation(endpoints.enableLotTracking, scope);
   for (const [code, expiresAt, quantity] of [
-    ['today', now + minute, 2], ['tomorrow', now + 10 * minute, 3],
+    ['today', resortMidnight('2026-11-20'), 2], ['tomorrow', resortMidnight('2026-11-21'), 3],
   ] as const) {
     await owner.mutation(endpoints.adjustLot, {
       ...scope, requestId: code, reason: 'Verified receipt', quantity, change: { kind: 'add', lot: { code, expiresAt } },
@@ -207,7 +211,7 @@ it('keeps a held lot eligible through hold expiry and excludes it from walk-in F
   expect(await owner.query(endpoints.lotBalances, scope)).toMatchObject({ onHand: 5, sellable: 0, held: 3 });
   await expect(t.run(ctx => writeStockMovement(ctx, {
     ...scope, delta: -1, kind: 'sale', actor: 'cashier', sourceKey: 'walk-in', allowNegative: true,
-  }))).rejects.toThrow('insufficient sellable stock');
+  }))).rejects.toThrow('Not enough of this item left');
   const consumed = await t.run(ctx => consumeStock(ctx, reservationId, 'online-sale', 'portal'));
   expect(await owner.query(endpoints.movementLots, { branchId, movementId: consumed.movementId }))
     .toMatchObject({ allocations: [{ code: 'tomorrow', quantity: 3 }] });
@@ -530,11 +534,13 @@ it('handles lot count ABA, depleted lookup and per-session completion', async ()
 
 it('explains expired stock, secures holds across SKUs and rejects lots expiring inside the checkout hold window', async () => {
   vi.useFakeTimers();
+  // Five to midnight, so today's lot ends inside the ten-minute checkout hold.
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:55'));
   const { t, owner, originId: branchId, destinationId, variantId } = await setup();
   const scope = { branchId, variantId };
   const now = Date.now();
   await owner.mutation(endpoints.enableLotTracking, scope);
-  for (const [code, expiresAt, quantity] of [['expired', now - minute, 2], ['soon', now + 5 * minute, 3], ['later', now + 20 * minute, 5]] as const) {
+  for (const [code, expiresAt, quantity] of [['expired', resortMidnight('2026-11-19'), 2], ['soon', resortMidnight('2026-11-20'), 3], ['later', resortMidnight('2026-11-21'), 5]] as const) {
     const request = { ...scope, requestId: code, reason: 'Receipt', quantity, change: { kind: 'add' as const, lot: { code, expiresAt } } };
     const first = await owner.mutation(endpoints.adjustLot, request);
     expect(await owner.mutation(endpoints.adjustLot, request)).toEqual(first);
@@ -555,7 +561,7 @@ it('explains expired stock, secures holds across SKUs and rejects lots expiring 
   await owner.mutation(endpoints.enableLotTracking, { branchId, variantId: another });
   await owner.mutation(endpoints.adjustLot, {
     branchId, variantId: another, requestId: 'another-sku', reason: 'Receipt', quantity: 5,
-    change: { kind: 'add', lot: { code: 'another-sku', expiresAt: now + 30 * minute } },
+    change: { kind: 'add', lot: { code: 'another-sku', expiresAt: resortMidnight('2026-11-21') } },
   });
   await t.run(ctx => reserveStock(ctx, { ...request, variantId: another, quantity: 2, sourceKey: 'second-hold' }));
   const paginationOpts = { cursor: null, numItems: 10 };
@@ -577,7 +583,7 @@ it('shows on-hand and dispatchable units and names a SKU when dispatch stock is 
   const now = Date.now();
   await t.run(ctx => ctx.db.patch(variantId, { sku: 'LOT-SKU' }));
   await owner.mutation(endpoints.enableLotTracking, scope);
-  for (const [code, expiresAt, quantity] of [['expired', now - minute, 3], ['live', now + 10 * minute, 9]] as const) {
+  for (const [code, expiresAt, quantity] of [['expired', now - 86_400_000, 3], ['live', now + 10 * minute, 9]] as const) {
     await owner.mutation(endpoints.adjustLot, { ...scope, requestId: code, reason: 'Intake', quantity, change: { kind: 'add', lot: { code, expiresAt } } });
   }
   await t.run(ctx => reserveStock(ctx, { ...scope, sourceKey: 'hold-five', expiresAt: now + minute, quantity: 5, actor: 'checkout' }));
@@ -597,7 +603,7 @@ it('separates binned, reserved, expired and sellable lot quantities without over
   const scope = { branchId, variantId };
   const now = Date.now();
   await owner.mutation(endpoints.enableLotTracking, scope);
-  for (const [code, expiresAt, quantity] of [['Expired', now - minute, 4], ['Live', now + 10 * minute, 8]] as const) {
+  for (const [code, expiresAt, quantity] of [['Expired', now - 86_400_000, 4], ['Live', now + 10 * minute, 8]] as const) {
     await owner.mutation(endpoints.adjustLot, { ...scope, requestId: code, reason: 'Intake', quantity, change: { kind: 'add', lot: { code, expiresAt } } });
   }
   await t.run(ctx => reserveStock(ctx, { ...scope, sourceKey: 'held-two', expiresAt: now + minute, quantity: 2, actor: 'checkout' }));
@@ -646,13 +652,14 @@ it('takes the week count from the month rows: at the seven and thirty day edges 
 
 it('counts the expiry tabs within a bound and marks the lot the till sells next', async () => {
   vi.useFakeTimers();
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:55'));
   const { t, owner, receiver, originId: branchId, destinationId, variantId } = await setup();
   const scope = { branchId, variantId };
   const day = 24 * 60 * minute;
   const now = Date.now();
   await owner.mutation(endpoints.enableLotTracking, scope);
   for (const [code, expiresAt, quantity] of [
-    ['placeholder', 1, 1], ['expired', now - minute, 2], ['edge', now + 1, 1], ['minutes', now + 5 * minute, 1],
+    ['placeholder', 1, 1], ['expired', resortMidnight('2026-11-19'), 2], ['edge', resortMidnight('2026-11-20'), 1], ['minutes', resortMidnight('2026-11-20'), 1],
     ['held', now + 2 * day, 3], ['next', now + 3 * day, 4],
     ['later', now + 20 * day, 5], ['far', now + 60 * day, 6],
   ] as const) {
@@ -668,7 +675,7 @@ it('counts the expiry tabs within a bound and marks the lot the till sells next'
   await t.run(ctx => reserveStock(ctx, { ...scope, sourceKey: 'hold-held', quantity: 3, expiresAt: now + 10 * minute, checkout: true, actor: 'till' }));
   const paginationOpts = { cursor: null, numItems: 10 };
 
-  // 'edge' sits 1 ms after now: the lower bound of the 7- and 30-day counts.
+  // 'edge' is today's lot: the lower bound of the 7- and 30-day counts.
   expect(await owner.query(endpoints.branchExpiryCounts, { branchId })).toEqual({ expired: 2, week: 4, month: 5, canCorrect: true });
   const month = await owner.query(endpoints.branchExpiry, { branchId, window: 'month', paginationOpts });
   expect(month.page.map(row => [row.code, row.sellsFirst])).toEqual([
@@ -948,4 +955,44 @@ describe('finding a lot by its code', () => {
     expect(await owner.query(find, { branchId: originId, code: 'L-' })).toEqual({ more: true, lots: [] });
     expect((await owner.query(find, { branchId: originId, code: 'L-9' })).lots).toMatchObject([{ code: 'L-99' }]);
   });
+});
+
+it.each(['2026-12-31', '2027-02-28'])('keeps a lot good through its printed last day (%s), and expired from 00:00 the day after', (day) => {
+  const stored = resortMidnight(day);
+  for (const time of ['00:00', '00:10', '05:59', '06:00', '06:59', '07:00', '23:59']) expect(lotExpired(stored, resortDateTime(day, time))).toBe(false);
+  expect(lotExpired(stored, stored + 86_400_000 - 1)).toBe(false);
+  expect(lotExpired(stored, stored + 86_400_000)).toBe(true);
+});
+
+it('sells and lists a lot through its last day, and as expired the next, without changing the stored date', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(resortDateTime('2026-12-30', '12:00'));
+  const { t, owner, branchId, variantId } = await setup();
+  const scope = { branchId, variantId };
+  await owner.mutation(endpoints.enableLotTracking, scope);
+  await owner.mutation(endpoints.adjustLot, {
+    ...scope, requestId: 'eve', reason: 'Verified receipt', quantity: 4, change: { kind: 'add', lot: { code: 'EVE', expiresAt: resortMidnight('2026-12-31') } },
+  });
+  const balances = () => owner.query(endpoints.lotBalances, scope);
+  const counts = () => owner.query(endpoints.branchExpiryCounts, { branchId });
+  const listed = async (window: 'expired' | 'week') =>
+    (await owner.query(endpoints.branchExpiry, { branchId, window, paginationOpts: { numItems: 25, cursor: null } })).page.map(row => [row.code, row.expired, row.sellsFirst]);
+  const sale = (sourceKey: string) => t.run(ctx => writeStockMovement(ctx, { ...scope, delta: -1, kind: 'sale', actor: 'cashier', sourceKey, allowNegative: true }));
+
+  // 23:30 on the last day: a hold reaching past midnight may not take it, one ending before does.
+  vi.setSystemTime(resortDateTime('2026-12-31', '23:30'));
+  expect(await balances()).toMatchObject({ sellable: 4, expired: 0 });
+  expect(await counts()).toMatchObject({ expired: 0, week: 1 });
+  expect(await listed('expired')).toEqual([]);
+  expect(await listed('week')).toEqual([['EVE', false, true]]);
+  await expect(t.run(ctx => reserveStock(ctx, { ...scope, sourceKey: 'over-midnight', actor: 'portal', quantity: 1, expiresAt: resortDateTime('2027-01-01', '00:10') })))
+    .rejects.toThrow();
+  await sale('eve-sale');
+
+  vi.setSystemTime(resortDateTime('2027-01-01', '00:00'));
+  expect(await balances()).toMatchObject({ onHand: 3, sellable: 0, expired: 3 });
+  expect(await counts()).toMatchObject({ expired: 1, week: 0 });
+  expect(await listed('expired')).toEqual([['EVE', true, false]]);
+  await expect(sale('new-year-sale')).rejects.toThrow('Not enough of this item left');
+  expect((await t.run(ctx => ctx.db.query('stockLots').collect())).map(lot => lot.expiresAt)).toEqual([resortMidnight('2026-12-31')]);
 });

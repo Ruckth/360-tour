@@ -13,7 +13,7 @@ const VisitList = lazyPart(() => import("@/components/admin/customer-visit/list/
   failed: ({ children }, failure) => <><div className="px-4 py-2 sm:px-6"><LoadFailed {...failure} /></div>{children}</>,
 });
 
-type DirectorySearch = { view?: "archived" | "review" | "chase" | ValueView; sort?: DirectorySort; filter?: ChaseFilter; tags?: string; match?: "all"; tier?: string; unpaid?: "1"; birthday?: "1"; consent?: string; qv?: string };
+type DirectorySearch = { view?: "archived" | "review" | "chase" | ValueView; sort?: DirectorySort; filter?: ChaseFilter; tags?: string; match?: "all"; tier?: string; unpaid?: "1"; birthday?: "1" | "next"; consent?: string; qv?: string };
 
 export const Route = createFileRoute("/admin/customers/")({
   // The saved view, sort and filters live in the URL, so Back, refresh and a shared link reopen the same

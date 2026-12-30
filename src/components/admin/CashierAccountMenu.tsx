@@ -1,7 +1,9 @@
 import { Menu } from "@base-ui/react/menu";
 import { CalendarCheck, Landmark, LogOut, Wallet } from "lucide-react";
 import { SignOutButton } from "@clerk/tanstack-react-start";
+import { releaseSession } from "@/lib/react/held-session";
 import Link from "@/platform/link";
+import { MY_SERVICES } from "@/components/admin/admin-access";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useWaitingTransfers } from "@/components/admin/waiting-transfers";
 import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
@@ -14,11 +16,11 @@ const initials = (email: string) =>
 
 /**
  * A till-only cashier's account, in the till's own bar (the admin has no top bar and gives them no
- * navigation): who is signed in, as Cashier, with Guest transfers (a till task, W1a), My services,
- * My pay (when they have it) and Sign out.
+ * navigation): who is signed in, as Cashier, with Guest transfers (a till task, W1a), My services (when
+ * they are a therapist), My pay (when they have it) and Sign out.
  */
 export function CashierAccountMenu() {
-  const email = useStaffAccess().email ?? "Staff";
+  const access = useStaffAccess(), email = access.email ?? "Staff", { therapist } = access;
   const myPay = useMyPayAvailable();
   const transfers = useWaitingTransfers(true);
   return (
@@ -40,16 +42,18 @@ export function CashierAccountMenu() {
               <Landmark aria-hidden className="size-4" /> Guest transfers
               {transfers?.count ? <span className="ml-auto rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{transfers.count}<span className="sr-only"> to check</span></span> : null}
             </Menu.Item>
-            <Menu.Item render={<Link href="/service-fulfillment" />} className={ITEM}>
-              <CalendarCheck aria-hidden className="size-4" /> My services
-            </Menu.Item>
+            {therapist ? (
+              <Menu.Item render={<Link href={MY_SERVICES} />} className={ITEM}>
+                <CalendarCheck aria-hidden className="size-4" /> My services
+              </Menu.Item>
+            ) : null}
             {myPay ? (
               <Menu.Item render={<Link href="/my-pay" />} className={ITEM}>
                 <Wallet aria-hidden className="size-4" /> My pay
               </Menu.Item>
             ) : null}
             <SignOutButton redirectUrl="/admin">
-              <Menu.Item className={ITEM}>
+              <Menu.Item className={ITEM} onClick={releaseSession}>
                 <LogOut aria-hidden className="size-4" /> Sign out
               </Menu.Item>
             </SignOutButton>

@@ -152,7 +152,7 @@ export function MissingInformationPanel({
     try {
       await action();
     } catch (error) {
-      if (rowKey) setRowErrors(current => ({ ...current, [rowKey]: "Couldn’t resolve this question. Try again." + (error instanceof Error ? ` ${error.message}` : "") }));
+      if (rowKey) setRowErrors(current => ({ ...current, [rowKey]: errorText(error, "Couldn’t resolve this question. Try again.") }));
       else setActionError(errorText(error, fallback));
     } finally {
       setPendingAction("");

@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { keepEntryCorrection } from '../../pos/model';
 import { assertBookingRevision, assertNoLiveCheckout, cleanReason } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
@@ -11,6 +11,7 @@ import { loadBooking } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 
 export const cancelPayment = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),
@@ -18,6 +19,7 @@ export const cancelPayment = adminMutation({
 		reason: v.string()
 	},
 	handler: async (ctx, args) => {
+		requireApproval(ctx.operationsAccess);
 		const admin = ctx.admin;
 		const booking = await loadBooking(ctx, args.bookingId);
 		assertBookingRevision(booking, args.expectedRevision);

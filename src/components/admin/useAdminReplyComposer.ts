@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/tanstack-react-start";
+import { useHeldAuth } from "@/lib/react/held-session";
 import type { Id } from "convex/_generated/dataModel";
 import { useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -149,7 +149,7 @@ export type AdminReplyComposer = {
  * another. Drafts are saved for the browser tab (see `DRAFTS_KEY`) instead of guarding navigation.
  */
 export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessageId?: Id<'messages'>, thread?: Thread): AdminReplyComposer {
-  const { getToken, userId } = useAuth();
+  const { getToken, userId } = useHeldAuth();
   const owner = userId ?? "";
   const confirm = useConfirm();
   const entries = useSyncExternalStore(subscribeDrafts, () => draftsOf(owner), () => NO_DRAFTS);

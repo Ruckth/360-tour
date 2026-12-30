@@ -83,6 +83,7 @@ export const forCustomer = deskCustomerQuery({
  * staff are making. Null also for a customer the caller's list doesn't reach.
  */
 export const savedMessageLanguage = adminQuery({
+	right: ['operations', 'bookings'],
 	args: { phone: v.optional(v.string()), email: v.optional(v.string()) },
 	returns: v.union(v.null(), messageLanguage),
 	handler: async (ctx, args) => {

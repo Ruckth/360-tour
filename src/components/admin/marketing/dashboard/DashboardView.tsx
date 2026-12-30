@@ -410,6 +410,8 @@ export function DashboardView({
           <span aria-hidden className={cn("size-1.5 rounded-full", busy ? "motion-safe:animate-pulse bg-amber-500" : "bg-emerald-500")} />
           {busy ? "Updating… · showing previous figures" : `Updated ${staffDateTime(report.asOf)}`}
         </span>
+        {/* The day a sale counts on here, since Profitability and Staff pay can put it in another month. */}
+        <span>{report.basis === "cash" ? "Money by day paid" : "Stays by day booked, other sales by day paid"}</span>
         {report.health.checkedAt !== undefined ? <span title="Compared with the receipts, stays and visits of the last 35 days">Checked {staffDateTime(report.health.checkedAt)}</span> : null}
         {propertyFilter !== "all" ? (
           <>

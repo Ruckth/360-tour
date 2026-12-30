@@ -24,7 +24,7 @@ export function stockSearchFields(
 const PENDING_LIMIT = 50;
 function requireCompleteSkuRange(pending: Doc<'productVariants'>[]) {
   if (pending.length > PENDING_LIMIT) {
-    stockError('PRODUCT_SEARCH_NOT_READY', 'Finish the variant search backfill before searching or assigning SKUs.');
+    stockError('PRODUCT_SEARCH_NOT_READY', 'Item search is still being set up. Try again later.');
   }
 }
 export function pendingStockSkus(ctx: Pick<QueryCtx, 'db'>) {

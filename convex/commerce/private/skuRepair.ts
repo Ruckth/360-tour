@@ -305,7 +305,7 @@ export async function restoreClearedSku(ctx: MutationCtx, actor: SkuActor, undo:
   const check = await checkSkuRestore(ctx, undo);
   if (!check.ok) {
     if (check.reason === 'sku_taken') stockError('DUPLICATE_STOCK_SKU', 'Another variant has this SKU now. Change one of them by hand.');
-    if (check.reason === 'search_not_ready') stockError('PRODUCT_SEARCH_NOT_READY', 'Finish the variant search backfill before putting SKUs back.');
+    if (check.reason === 'search_not_ready') stockError('PRODUCT_SEARCH_NOT_READY', 'Item search is still being set up. Put the codes back later.');
     if (check.reason === 'too_many_holders') stockError('DUPLICATE_STOCK_SKU', 'Too many variants share this SKU to check it safely. Change it on the Products screen.');
     stockError('STALE_STOCK_PRODUCT', 'This product or variant changed after its SKU was cleared. Review it before changing the SKU again.');
   }

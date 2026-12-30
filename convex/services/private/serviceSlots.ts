@@ -16,7 +16,7 @@ import { ensureLinkedOrder } from '../../pos/model';
 import { assertValidEmail } from '../../shared/validation';
 import type { IntakeAnswers } from '../../shared/intakeRules';
 import { resolveAppointmentIntake } from '../../settings/model';
-import { DAY_MS, resortLocalParts } from '../../shared/time';
+import { DAY_MS, resortLocalParts, resortTime24 } from '../../shared/time';
 import type { RangedPrice } from '../../shared/rangedPrice';
 import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, buildServiceRangeOffer, isPendingServiceHold } from '../../shared/serviceRange';
 import { patternForDate, patternsForRange } from './rosterHistory';
@@ -200,6 +200,19 @@ export async function assertStaffFree(
 	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignoreAppointmentId)).length) {
 		refuse('refused', SLOT_CONFLICT);
 	}
+}
+
+/**
+ * A time that runs past the shift it starts in, said so the desk can act: when that shift ends, and the day
+ * whose hours to change. `end` is when the service is over, `until` when its turnaround is. Null otherwise.
+ * A shift to 24:00 goes on into a next day that starts at 00:00.
+ */
+export async function pastShiftEnd(ctx: ReadCtx, staff: Doc<'staff'>, start: number, end: number, until: number) {
+	const days = await scheduleDays(ctx, staff, start, until);
+	const shift = mergeRanges(days.flatMap(({ date, plan }) => planWorking(date, plan))).find(([from, to]) => from <= start && start < to);
+	if (!shift || until <= shift[1]) return null;
+	const turnaround = end <= shift[1] ? `, before the ${Math.round((until - end) / 60_000)} min turnaround is over` : '';
+	return { problem: `${staff.name}’s shift ends at ${resortTime24(shift[1])}${turnaround}.`, shiftDay: resortLocalParts(shift[1]).date };
 }
 
 export type RailBlock = { start: number; end: number; label: string };
@@ -389,7 +402,9 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		const person = input.staffId && !historical && addOnsMin ? candidates[0] : undefined;
 		const base = bookingWindow(input.start, option.durationMin, service.bufferMin);
 		if (person && !(await staffBusyRanges(ctx, person, input.start, base.blockedUntil)).length) refuse('refused', notFreeForExtra(person.name, addOnsMin));
-		refuse('refused', SLOT_CONFLICT);
+		// The desk is told that a shift ends; guests keep the one sentence their pages know.
+		const past = input.source === 'admin' && input.staffId && !historical ? await pastShiftEnd(ctx, candidates[0], input.start, end, blockedUntil) : null;
+		refuse('refused', past?.problem ?? SLOT_CONFLICT);
 	}
 	const review = historical ? await historicalWarnings(ctx, chosen, service, input.start, blockedUntil) : { warnings: [], needsReason: false };
 	const reason = policy?.reason?.trim();

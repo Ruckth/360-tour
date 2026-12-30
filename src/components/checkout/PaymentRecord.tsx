@@ -151,7 +151,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
   const send = useSendApproval();
   const { panel, title } = usePanelFocus<HTMLFormElement>();
   const [refused, setRefused] = useState(false);
-  const ask = access.role === "cashier" && (refused || access.cashierRules.paymentFix === "manager");
+  const ask = !access.capabilities.approve && (refused || access.cashierRules.paymentFix === "manager");
   const [reviewedRecord] = useState(view.paymentRecord);
   const [revision] = useState(view.paymentRecord.correctionRevision);
   const recorded = reviewedRecord.tenders[0]?.method ?? null;
@@ -237,7 +237,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
       const after = attempt.current.tenders ?? [];
       onDone(`Payment corrected${after.length === 1 ? ` · ${TENDER_LABELS[after[0].method].short} ${formatMoney(after[0].amount)}` : ""}`);
     } catch (err) {
-      if (access.role === "cashier" && needsApproval(err)) {
+      if (!access.capabilities.approve && needsApproval(err)) {
         // Nothing was written; the same panel becomes a request.
         attempt.current = null;
         setAttempted(false);
@@ -452,10 +452,10 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
   const access = useStaffAccess();
   const send = useSendApproval();
   const { panel, title } = usePanelFocus<HTMLElement>();
-  const cashier = access.role === "cashier";
+  const asks = !access.capabilities.approve;
   const [refused, setRefused] = useState<Record<VoidChoice, boolean>>({ received: false, unreceived: false });
   const ask = (choice: VoidChoice) =>
-    cashier && (refused[choice] || (choice === "received" ? access.cashierRules.voidPaidSale : access.cashierRules.paymentFix) === "manager");
+    asks && (refused[choice] || (choice === "received" ? access.cashierRules.voidPaidSale : access.cashierRules.paymentFix) === "manager");
   const [revision] = useState(view.paymentRecord.correctionRevision);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<VoidChoice | null>(null);
@@ -508,7 +508,7 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
       onDone(attached ? "Entered by mistake · their balances reopen" : "Entered by mistake · voided, nothing received");
       return true;
     } catch (err) {
-      if (cashier && needsApproval(err)) {
+      if (asks && needsApproval(err)) {
         // Nothing was written; this choice becomes a request.
         if (choice === "unreceived") { unreceived.current = null; setFrozen(false); }
         setRefused((was) => ({ ...was, [choice]: true }));

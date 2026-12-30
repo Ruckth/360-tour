@@ -898,7 +898,7 @@ describe('expired lot review budgets', () => {
         await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
         const lotIds: Id<'stockLots'>[] = [];
         for (let index = 0; index < shape.lots; index++) {
-          const expiresAt = index === 0 ? now - 60_000 : now + (index + 1) * day;
+          const expiresAt = index === 0 ? now - day : now + (index + 1) * day;
           const lotId = await ctx.db.insert('stockLots', { variantId, code: `I${item}-L${index}`, expiresAt, receivedAt: now - 300 * day });
           await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt, onHand: 10, inStock: true, revision: 1 });
           lotIds.push(lotId);

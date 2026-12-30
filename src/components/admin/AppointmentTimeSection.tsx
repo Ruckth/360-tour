@@ -8,11 +8,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { resortMidnight, resortTime24, resortDateTime } from "convex/shared/time";
+import { staffRosterHref } from "@/lib/staff-links";
+import Link from "@/platform/link";
 
 type Slot = { start: number };
 
 /** What is being booked, as findOpenSlots got it: a length only for a service with several, add-ons only when ticked. */
 export type BookingTerms = { serviceId: Id<"services">; durationMin?: number; addOnIds?: Id<"serviceAddOns">[] };
+
+/** Where a shift that ends too early is changed: that day in the roster, in a new tab so the booking is kept. */
+export function ShiftHoursLink({ name, staffId, date }: { name: string; staffId: Id<"staff">; date: string }) {
+  return (
+    <Link href={staffRosterHref({ date, staffId })} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-self-start text-sm font-medium underline underline-offset-4">
+      {name}’s hours that day (new tab)
+    </Link>
+  );
+}
 
 /** A minute of the day as the rail writes it: a day that ends at midnight ends at 24:00. */
 function railTime(date: string, minute: number) {
@@ -85,12 +96,17 @@ export function AppointmentTimeSection({
   const rail = railQuery?.working === true ? railQuery : null;
   // Plain chips never flash before the rail: a chosen therapist waits for both.
   const loading = slots === undefined || (wantsRail && railQuery === undefined);
-  const clash = useQuery(api.services.admin.previewAppointmentTime, rail && terms && staffId && closedStart !== null ? { ...terms, staffId, start: closedStart } : "skip");
+  // The time the desk asked for and doesn't get: kept and closed, or swapped for an open one.
+  const asked = closedStart ?? (start !== null && selectedSlot?.start !== start ? start : null);
+  const clash = useQuery(api.services.admin.previewAppointmentTime, terms && staffId && asked !== null ? { ...terms, staffId, start: asked } : "skip");
   const fix = clash && "fix" in clash ? clash.fix : undefined;
-  const problem = closedStart === null || !rail ? closedStartMessage
+  const pastShift = clash && "shiftDay" in clash && clash.shiftDay ? { problem: clash.problem ?? "", day: clash.shiftDay } : undefined;
+  const problem = pastShift ? pastShift.problem
+    : closedStart === null || !rail ? closedStartMessage
     : fix?.extraMin ? clash?.problem ?? ""
     : struck ? `${resortTime24(closedStart)} doesn't fit ${assignedName ?? "this therapist"}'s day. Pick another time.`
     : closedStartMessage;
+  const notice = closedStart !== null ? problem : pastShift && !selectedSlot ? problem : "";
   const dayMinute = (instant: number) => Math.round((instant - resortMidnight(date)) / 60_000);
 
   const timeChip = (slot: Slot) => {
@@ -172,8 +188,8 @@ export function AppointmentTimeSection({
           )}
         </fieldset>
       )}
-      <p role="status" className={closedStart === null ? "sr-only" : "text-sm text-destructive"}>
-        {closedStart === null ? "" : problem}
+      <p role="status" className={notice ? "text-sm text-destructive" : "sr-only"}>
+        {notice}
       </p>
       {rail && closedStart !== null && fix ? (
         <div className="flex flex-wrap gap-2">
@@ -196,11 +212,11 @@ export function AppointmentTimeSection({
       ) : null}
       {start !== null && selectedSlot && selectedSlot.start !== start ? (
         <p className="text-sm text-destructive">
-          {selectedSlot.start > start
-            ? "That time isn't open. Showing the next open time."
-            : "No open times after that. Showing the first open time."}
+          {pastShift ? `${pastShift.problem} ` : selectedSlot.start > start ? "That time isn't open. " : ""}
+          {selectedSlot.start > start ? "Showing the next open time." : "No open times after that. Showing the first open time."}
         </p>
       ) : null}
+      {pastShift && staffId ? <ShiftHoursLink name={assignedName ?? "Therapist"} staffId={staffId} date={pastShift.day} /> : null}
     </>
   );
 }

@@ -32,6 +32,7 @@ async function villaBlockConflict(ctx: QueryCtx, propertyId: Id<'properties'>, s
 
 /** Preview of addDateBlocks for the same villas and range: which villas can be blocked, without writing. */
 export const previewDateBlocks = adminQuery({
+	right: 'bookings',
 	args: { propertyIds: v.array(v.id('properties')), start: v.string(), end: v.string() },
 	handler: async (ctx, { propertyIds, start, end }) => {
 		const unique = assertBlockRequest(propertyIds, start, end);
@@ -43,6 +44,7 @@ export const previewDateBlocks = adminQuery({
 
 /** One block per villa over the same nights. Villas with a conflict are reported and skipped; the rest are blocked. */
 export const addDateBlocks = adminMutation({
+	right: 'bookings',
 	args: { propertyIds: v.array(v.id('properties')), start: v.string(), end: v.string(), reason: v.string() },
 	handler: async (ctx, { propertyIds, start, end, ...args }) => {
 		const admin = ctx.admin;

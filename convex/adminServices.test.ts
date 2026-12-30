@@ -14,6 +14,9 @@ import { DAY_MS } from './shared/time';
 import { MAX_TIME_OFF_DAYS } from './shared/timeOff';
 import schema from './schema';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const date = '2026-09-25';
 const at = (time: string) => localDateTimeUtc(date, time);
@@ -412,7 +415,7 @@ describe('admin services', () => {
 		});
 		await admin.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, { appointmentId: second.appointmentId });
 		await admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: second.appointmentId, expectedRevision: 1 });
-		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: second.appointmentId, status: 'arrived' })).rejects.toThrow('Invalid appointment status transition');
+		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: second.appointmentId, status: 'arrived' })).rejects.toThrow('That step no longer fits this appointment. Reload it and choose again.');
 	});
 
 	it('moves appointments without changing their length and refuses to archive staff with upcoming appointments', async () => {

@@ -79,7 +79,7 @@ const access: StaffAccessView = {
   ] : params.has("resort") ? [{ id: "resort" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" }] : [], marketingInvitation: null, marketingRole: null,
   cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
-    checkout: true, approve: true, operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
+    checkout: true, approve: params.get("approve") !== "no", operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
     orders: true, chats: true, properties: true, roster: true, reports: true, marketing: scenario === "stay-tracked-link",
   },
 };

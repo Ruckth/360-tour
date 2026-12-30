@@ -56,7 +56,7 @@ import {
   appointmentStatus,
   appointmentStatusColor,
   displayStatus,
-  isOpenAppointmentStartingIn,
+  isOpenAppointmentOn,
   useNow,
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
@@ -275,7 +275,7 @@ function StaffCalendar() {
     () =>
       (data?.appointments ?? []).filter(
         (a) => {
-          if (openDayStart !== undefined) return isOpenAppointmentStartingIn(a, openDayStart, openDayStart + DAY_MS);
+          if (openDayStart !== undefined) return isOpenAppointmentOn(a, openDayStart, openDayStart + DAY_MS, now);
           if (a._id === revealed?._id) return true;
           return !hiddenStaff.has(a.staffId) &&
             (!search.trim() || `${appointmentGuestLabel(a)} ${serviceById.get(a.serviceId)?.name ?? ""} ${staffById.get(a.staffId)?.name ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())) &&
@@ -284,7 +284,7 @@ function StaffCalendar() {
             (showCancelled || a.status !== "cancelled");
         },
       ),
-    [data?.appointments, openDayStart, revealed, hiddenStaff, hiddenServices, hiddenStatuses, showCancelled, search, serviceById, staffById],
+    [data?.appointments, openDayStart, now, revealed, hiddenStaff, hiddenServices, hiddenStatuses, showCancelled, search, serviceById, staffById],
   );
 
   const appointmentsInRange = appointments.filter(a => a.start < range.to && a.end > range.from);

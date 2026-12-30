@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { printOnlyCss } from "@/lib/print-only-css";
 import { staffDateTime } from "@/shared/format/dates";
+import { resortDateLabel } from "convex/shared/time";
 import { formatMoney } from "@/shared/format";
 import { formatPackQuantity, formatTotalUnits, formatUnitCost, formatUnits } from "./purchase-pack";
 import type { StockItemSnapshot, StockSupplierSnapshot } from "./stock-types";
@@ -110,7 +111,7 @@ export function PurchaseOrderPrintDialog({
               ) : (
                 <p className="font-medium text-foreground">Deliver to: {order.branchName}</p>
               )}
-              {order.expectedDate ? <p className="text-muted-foreground">Expected: {order.expectedDate}</p> : null}
+              {order.expectedDate ? <p className="text-muted-foreground">Expected: {resortDateLabel(order.expectedDate)}</p> : null}
               {order.supplierReference ? (
                 <p className="text-muted-foreground">Supplier ref: {order.supplierReference}</p>
               ) : null}

@@ -1,6 +1,6 @@
 import { grantRole, partnerLinkedVia, stockGrantRoles } from './validators';
 import { marketingRole } from '../shared/affiliateTypes';
-import { customerAccessList } from '../shared/customerPermissions';
+import { storedAccessList } from '../shared/customerPermissions';
 import { stockSellMode } from '../shared/commerce/stock';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -11,8 +11,8 @@ export const authTables = {
   email: v.string(), role: grantRole, branchIds: v.array(v.id('branches')), tokenIdentifier: v.optional(v.string()), revision: v.optional(v.number()),
   displayName: v.optional(v.union(v.string(), v.null())),
   registrationPropertyIds: v.optional(v.array(v.id('properties'))),
-  /** Customer visit page switches (shared/customerPermissions). Absent = today's rules, empty = nothing. Kept when the switch is off. */
-  customerAccess: v.optional(customerAccessList),
+  /** This person's switches: customer pages, No till, bookings and approvals (shared/customerPermissions readAccess). Absent = what their role opens. */
+  customerAccess: v.optional(storedAccessList),
   /** The service person (staff) this invitation is for; linked and cleared when it is accepted. */
   pendingStaffId: v.optional(v.id('staff')),
   inviteExpiresAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(), updatedByEmail: v.string()

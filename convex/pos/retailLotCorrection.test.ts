@@ -85,9 +85,9 @@ it('keeps a range deposit hold\'s lot until pickup: an earlier date before picku
   expect((await owner.query(lots.previewLotCorrection, { branchId, lotId })).holds).toEqual([{ expiresAt: pickupBy, quantity: 1 }]);
 
   await expect(correct('before-pickup', midnight(Date.now() + 10 * day))).rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 1 } });
-  // Payment needs the lot to expire after pickup, so the pickup day itself is refused too.
-  await expect(correct('on-pickup', pickupBy)).rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 1 } });
-  await expect(correct('after-pickup', pickupBy + day)).resolves.toMatchObject({ changed: 1 });
+  // Payment needs the lot to be good at pickup: the day before is refused, the pickup day itself is its own last day.
+  await expect(correct('day-before-pickup', pickupBy - day)).rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 1 } });
+  await expect(correct('on-pickup', pickupBy)).resolves.toMatchObject({ changed: 1 });
 
   const payment = await pay(orderId, 10000);
   await payment.arm();

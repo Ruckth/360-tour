@@ -56,7 +56,7 @@ describe("checkout catalog photos", () => {
     expect(tile("Thai massage 60").querySelector("img")).toBeNull();
     expect(tile("Thai massage 60").querySelector("[data-photo-fallback]")).toBeTruthy();
     await click(tab("Rooms"));
-    expect(tile("Garden Villa").querySelector("img")?.getAttribute("src")).toBe("/garden-image.webp");
+    expect(tile("Garden Villa").querySelector("img")?.getAttribute("src")).toBe("/garden-suite-interior.webp");
     expect(tile("Sunrise Suite").querySelector("[data-photo-fallback]")).toBeTruthy();
     // Photos are decorative: the tile is named by its text, never by an image description.
     expect(tile("Garden Villa").querySelector("img")?.getAttribute("alt")).toBe("");

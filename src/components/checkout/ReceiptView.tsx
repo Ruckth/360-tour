@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Check, Plus, Printer, X } from "lucide-react";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { canOpenResortDesk } from "@/components/admin/admin-access";
@@ -37,10 +37,11 @@ import { useBillCommission } from "./CommissionAside";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { isSellerLine } from "convex/shared/staffPay/lines";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
-import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
+import { CASHIER_MISSING, TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
 import { VatWithVisits } from "./VatNotes";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
+import { takeJustPaid } from "./just-paid";
 import { useCommerceAccess } from "./pay-desk-backend";
 import { StockCheckNotice } from "./PayStockBox";
 
@@ -53,6 +54,15 @@ type Paper = "58" | "80";
 /** Paper width is a per-device setting: each till has one printer. */
 export const RECEIPT_PAPER_KEY = "pos-receipt-paper";
 type Task = "correct" | "void";
+
+/** A cashier can't open an earlier day's receipt: they send its link to someone who can. */
+function CopyForManager() {
+  const [said, setSaid] = useState("");
+  return <>
+    <Button variant="outline" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setSaid("Copied. Send it to a manager."), () => setSaid("Couldn’t copy. Read the number to a manager."))}>Copy link for a manager</Button>
+    <p role="status" className="text-sm text-muted-foreground empty:hidden">{said}</p>
+  </>;
+}
 
 const PX_PER_MM = 96 / 25.4;
 /** Extra paper after the receipt, so rounding never spills it onto a second page. */
@@ -123,6 +133,14 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const completedNotice = completedReturn?.orderId === orderId ? completedReturn.message : null;
   const canShare = useCanShare();
   const noticeRef = useRef<HTMLParagraphElement>(null);
+  // Just paid here: the button that took the money is gone, so the focus goes to the heading, which reads out the total
+  // and the change with it.
+  const ids = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shown = Boolean(view);
+  useEffect(() => {
+    if (shown && headingRef.current && takeJustPaid(orderId)) headingRef.current.focus({ preventScroll: true });
+  }, [shown, orderId]);
   // The line whose refund form is open; one at a time.
   const [returningSession, setReturningSession] = useState(false);
   const [refunding, setRefunding] = useState<Id<"orderLines"> | null>(null);
@@ -206,7 +224,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
       );
     }
     return <div className="grid justify-items-center gap-3 p-10 text-center">
-      <p className="text-sm text-muted-foreground">{cashier ? "Not available." : "Receipt not found."}</p>
+      <p className="max-w-sm text-sm text-pretty text-muted-foreground">{cashier ? CASHIER_MISSING : "Receipt not found."}</p>
+      {cashier ? <CopyForManager /> : null}
       <Button variant="outline" onClick={onNewSale}>Back to checkout</Button>
       {access.capabilities.checkout ? <p className="text-sm text-muted-foreground">In checkout, open Orders to search by order or receipt number.</p> : null}
     </div>;
@@ -237,7 +256,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const commissionLines = new Map(commission?.lines.map((row) => [row.lineId as string, row]));
   const waiting = approvals?.some((r) => r.status === "pending") ?? false;
   // A cashier who must ask can't send a second request while one waits.
-  const refundLocked = cashier && access.cashierRules.refund === "manager" && waiting;
+  const refundLocked = !access.capabilities.approve && access.cashierRules.refund === "manager" && waiting;
   const refundsRecorded = hasLineRefunds(view);
   const sessionUsed = lines.some(sessionPaid);
   const sessionRow = lines.find(sessionPaid)?._id ?? null;
@@ -339,7 +358,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
       {/* What this receipt is, and the toolbar, before anything else. */}
       <header className="flex flex-wrap items-end justify-between gap-3 lg:col-span-2 print:hidden">
         <div className="min-w-0">
-          <h2 className="flex flex-wrap items-center gap-2 font-serif text-2xl font-semibold tracking-tight">
+          <h2 ref={headingRef} tabIndex={-1} aria-describedby={`${ids}-total ${ids}-change`} className="flex flex-wrap items-center gap-2 rounded font-serif text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Receipt {receiptNumber}
             {paid && view.fullyRefunded ? (
               <span data-testid="receipt-status" className={cn("rounded-full px-2 py-0.5 text-xs font-medium tracking-normal", TONES.muted.bg, TONES.muted.text)}>Refunded</span>
@@ -347,13 +366,13 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               <span data-testid="receipt-status" className="rounded-full bg-muted px-2 py-0.5 font-sans text-xs font-medium">Partly refunded · {satangMoney(refunded, order.currency)}</span>
             ) : paid ? <span data-testid="receipt-status" className="inline-flex h-6 items-center gap-1 rounded-full bg-emerald-50 px-2.5 font-sans text-[13px] font-medium tracking-normal text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300"><Check aria-hidden className="size-3.5" />Paid</span> : null}
           </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
+          <p id={`${ids}-total`} className="mt-0.5 text-sm text-muted-foreground">
             {order.title} · <span className="font-medium text-foreground font-sans tabular-nums">{formatMoney(totals.total)}</span> · {isVoid ? "Void" : `Paid${paidWith ? ` by ${paidWith}` : ""}`}
             {!isVoid && view.paymentRecord.tendersAmended ? " · corrected" : ""}
           </p>
           {/* On a phone the receipt preview starts folded, so the change to hand back shows here too. */}
           {change && !isVoid ? (
-            <p data-testid="receipt-change" className="mt-1 text-sm text-muted-foreground">
+            <p id={`${ids}-change`} data-testid="receipt-change" className="mt-1 text-sm text-muted-foreground">
               Cash received <span className="font-sans tabular-nums">{formatMoney(cashReceived(payments))}</span> · Change due <span className="font-semibold text-foreground font-sans tabular-nums">{formatMoney(change)}</span>
             </p>
           ) : null}
@@ -388,7 +407,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           )}
         </div>
       </header>
-      {paid && !shownTask && stays.length ? (
+      {paid && !shownTask && stays.length && access.capabilities.bookings ? (
         <div className="grid gap-2 lg:col-span-2 print:hidden">
           <InlineErrorBoundary resetKey={orderId} message="Couldn’t load the stay on this bill.">
             <Suspense fallback={null}>{stays.map((id) => <ReceiptCheckOut key={id} bookingId={id} />)}</Suspense>

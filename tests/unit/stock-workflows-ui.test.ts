@@ -393,7 +393,7 @@ describe("Stock UI components and workflow regressions", () => {
       item: { productName: "Massage Oil", variantLabel, sku },
     });
     mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.order) ? {
-      order: { _id: orderId, branchId: mockBranch.current?.id, revision: 1, reference: "PO-1", status: "draft", supplierId: "supplier_1", supplier: { name: "Palm" }, requestId: "request_1", dueUnits: 12 },
+      order: { _id: orderId, branchId: mockBranch.current?.id, revision: 1, reference: "PO-1", status: "draft", supplierId: "supplier_1", supplier: { name: "Palm" }, requestId: "request_1", dueUnits: 12, expectedDate: "2026-11-04" },
       lines: [line("line_1", "var_1", "250 ml", "OIL-250"), line("line_2", "var_2", "500 ml", "OIL-500")],
       holds: [],
       permissions: { buyer: true },
@@ -404,6 +404,7 @@ describe("Stock UI components and workflow regressions", () => {
     });
     const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label);
     await act(async () => root.render(wrap(createElement(PurchaseOrderDetailView, { orderId }))));
+    expect(document.querySelector('time[datetime="2026-11-04"]')?.textContent).toMatch(/^4 Nov( 2026)?$/);
     await act(async () => button("Issue order")?.click());
     expect(issue).toHaveBeenCalledOnce();
     expect(document.body.textContent).toContain("Requested on this order 6 · Still available 4");

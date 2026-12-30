@@ -7,6 +7,7 @@ import { syncAffiliateCredit } from '../../marketing/model';
 import { assertVisitReturnAvailable } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
 import { paymentEvidence } from '../private/paymentRecovery';
+import { assertBenefitsFree } from '../private/benefitClaims';
 import { preflightAttempt } from '../private/attemptPreflight';
 import { settleOrderTransferCheck } from '../private/onlinePaymentRecovery';
 import { reviewedStock, stockCheck, writeCommercePayment } from '../private/paymentCommerce';
@@ -54,6 +55,8 @@ export const settlePaymentAttempt = staffMutation({
           paymentError('payment_incomplete', 'Finish recording the payment first.');
         }
         const checks = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, false, undefined, tenders.length > 0);
+        // Nothing to collect: a bill whose guest is being charged now keeps the voucher or session it counts on.
+        if (!tenders.length) await assertBenefitsFree(ctx, order._id, checks.sale, now);
         for (const line of checks.cart.lines) if (line.appointmentId) assertVisitReturnAvailable(await checks.cart.appointment(line.appointmentId)); // W2B visit return guard (attempt settlement).
         const { confirmed, reviewed } = stockCheck(checks.sale, args.stockReview, ctx.staff.email, now);
         if (!tenders.length && !confirmed) {

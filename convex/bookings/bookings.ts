@@ -140,7 +140,7 @@ export const create = publicMutation({
     if (key) {
       const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
       if (previous) {
-        if (previous.fingerprint !== fingerprint) throw new ConvexError('This reservation was already submitted with different details.');
+        if (previous.fingerprint !== fingerprint) throw new ConvexError('This booking was already sent with other details. Reload the page and start again.');
         const restored = await recoverGuestStay(ctx, previous);
         if (!restored) throw new ConvexError('This reservation is no longer payable.');
         return restored;
@@ -642,7 +642,7 @@ async function guestBookingsForSession(ctx: QueryCtx | MutationCtx, session: Doc
 }
 
 function bookingReference(booking: Doc<'bookings'>) {
-	return booking.confirmationCode ?? demoCode('CONF', booking._id as string);
+	return booking.confirmationCode ?? demoCode('CONF', booking._id as string, booking.createdAt);
 }
 
 export const listChatGuestBookings = internalQuery({

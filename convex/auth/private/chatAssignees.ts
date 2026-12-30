@@ -2,7 +2,7 @@ import type { PaginationOptions } from 'convex/server';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { PRIMARY_BRANCH, readBranchByKey } from '../../branches/model';
-import { staffCapabilities } from '../../shared/staffTypes';
+import { grantCapabilities } from './staffAccess';
 
 export function eligibleChatAssignee(
   grant: Doc<'staffGrants'> | null,
@@ -10,7 +10,7 @@ export function eligibleChatAssignee(
 ) {
   return (
     !!grant?.tokenIdentifier &&
-    staffCapabilities(grant.role, grant.customerAccess).chats &&
+    grantCapabilities(grant).chats &&
     (grant.role === 'owner' ||
       (grant.role === 'manager' &&
         !!branchId &&

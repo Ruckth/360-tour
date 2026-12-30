@@ -160,6 +160,8 @@
       "shareToPhone": "휴대폰으로 공유",
       "print": "인쇄",
       "showCodeAtCheckout": "결제 시 이 코드를 보여주세요",
+      "notForStays": "객실 숙박에는 사용할 수 없음",
+      "slipNeedsManager": "이 전표는 코드를 만든 당일에만 열 수 있습니다. 매니저에게 열어 달라고 요청하세요.",
       "newCodeFromReturn": "새 상품권 {code} · {amount} · 90일간 유효",
       "noExpiry": "유효기간 없음",
       "use": "상품권 사용",
@@ -282,6 +284,7 @@
       "notTaken": "받지 않음",
       "short": "{amount} 부족",
       "cashReceived": "받은 현금",
+      "scanIgnored": "바코드를 무시했습니다. 금액은 바뀌지 않았습니다.",
       "exact": "딱 맞게",
       "notesHandedOver": "받은 지폐",
       "takePaymentBy": "결제 수단",
@@ -336,6 +339,11 @@
       "payRestBy": "나머지 결제 수단",
       "saving": "판매 저장 중…",
       "savingPayment": "저장 중…",
+      "addOrChange": "추가 또는 변경",
+      "notTakenChange": "받지 않음, 추가 또는 변경",
+      "moneyArrived": "돈이 들어왔나요?",
+      "moneyReturned": "돈이 고객에게 돌아갔나요?",
+      "unknownBankHint": "은행을 확인할 때까지 잠겨 있습니다.",
       "reload": "새로 고침",
       "reloadBody": "이 계산대가 결제를 받을 준비를 하지 못했습니다. 주문은 그대로 유지됩니다.",
       "anotherTill": "다른 계산대",
@@ -1044,7 +1052,7 @@
         "nothingLeft": "더 확인할 것이 없습니다",
         "nothingLeftBody": "{branch}에서 다른 유통기한 지난 로트는 없습니다.",
         "emptyTitle": "유통기한 지난 것이 없습니다",
-        "emptyBody": "로트는 유통기한 당일 자정부터 여기에 표시됩니다.",
+        "emptyBody": "로트는 유통기한 다음 날부터 여기에 표시됩니다.",
         "staleTitle": "{product} · {code} 이(가) 보는 동안 바뀌었습니다.",
         "staleBody": "아무것도 폐기되지 않았습니다.",
         "reload": "새로고침 후 다시 확인",
@@ -1176,7 +1184,7 @@
           "shelfHint": "{code}을(를) 진열대 앞쪽에 두세요. 계산대는 다음에 이 로트부터 판매합니다."
         },
         "receiving": {
-          "expiresSoon": "이 로트는 {count, plural, other {#일}} 후 만료됩니다. 상자의 날짜를 확인하세요. 맞다면 그대로 입고할 수 있습니다.",
+          "expiresSoon": "이 로트는 {count, plural, =0 {오늘} other {#일 후}} 만료됩니다. 상자의 날짜를 확인하세요. 맞다면 그대로 입고할 수 있습니다.",
           "alreadyExpired": "이 로트는 이미 만료되었습니다. 상자의 날짜를 확인하세요."
         },
         "off": {

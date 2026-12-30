@@ -1,6 +1,6 @@
 import { serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { ConvexError, v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, requireApproval } from '../../auth/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
 import { cleanReason } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
@@ -30,6 +30,7 @@ export const finalizeAppointmentRange = adminMutation({
 		const offer = appointment.rangeOffer;
 		const condition = cleanReason(args.condition, 'Applicable pricing condition')!;
 		const discount = args.discount ?? 0;
+		if (discount !== 0) requireApproval(ctx.operationsAccess);
 		if (
 			appointment.rangeFinal
 			&& offer?.version === args.offerVersion

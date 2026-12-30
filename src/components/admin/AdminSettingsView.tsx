@@ -63,7 +63,7 @@ export function AdminSettingsView() {
     <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-5 px-4 py-4 sm:px-6 sm:py-6">
       {readOnly && tab !== "checkoutRules" ? (
         <Alert data-testid="read-only-banner">
-          <AlertDescription><strong className="font-semibold">Read only.</strong> Only owners can change settings.</AlertDescription>
+          <AlertDescription><strong className="font-semibold">View only.</strong> To change a setting, ask the owner.</AlertDescription>
         </Alert>
       ) : null}
       <MobileSectionPicker label="Settings sections" sections={tabs.map(({ id, label, keywords }) => ({ value: id, label, keywords }))} value={tab} onSelect={setTab} />

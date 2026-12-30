@@ -1,19 +1,46 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { MutationCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertMoney } from '../../shared/money';
+import { voucherSpendable } from './benefitUse';
+import { customerProfiles, samePerson } from './customerIds';
+import { readOrderProjection } from './orderLifecycle';
 
 /**
  * An inviter's reward is resort credit that expires, a goodwill-only voucher
  * with source `{ kind: 'referral', creditId }` at the default branch, under the current commerce terms.
- * It has no code: Checkout spends it from the customer's benefits like any voucher (never on a stay,
- * `canSpendVoucher`). The Wallet, the staff profile and the timeline show it as REFERRAL_CREDIT_LABEL.
+ * It has no code: Checkout offers it on its own guest's bill (`rewardsToSpend`, never on a stay,
+ * `canSpendVoucher`) and spends it on nobody else's (`assertOwnReward`). The Wallet, the staff profile and the timeline show it as REFERRAL_CREDIT_LABEL.
  * The referral ledger's issue sweep (marketing/referralLedger.ts) calls these for guest reward lines.
  */
 export const REFERRAL_CREDIT_LABEL = 'Resort credit · from invites';
 
 function refuse(code: string, message: string): never {
 	throw new ConvexError({ code, message });
+}
+
+/** Rewards read for one guest at one branch, the newest first. */
+const REWARDS_READ = 50;
+
+/** An invite reward without a code: its guest's own, wherever it is paid with. One staff gave a code is an ordinary voucher. */
+export const isOwnReward = (voucher: Doc<'vouchers'>) => voucher.source.kind === 'referral' && !voucher.activeCodeId;
+
+/** What a guest can spend of their invite rewards at a branch now, the soonest end first (profiles merged into theirs too). */
+export async function rewardsToSpend(ctx: QueryCtx, customerId: Id<'customers'>, branchId: Id<'branches'>, now: number) {
+	const profiles = await readOrderProjection(ctx, () => customerProfiles(ctx, customerId));
+	const rows = await Promise.all(profiles.map(profile => readOrderProjection(ctx, () => ctx.db.query('vouchers')
+		.withIndex('by_customerId_and_sourceKind_and_branchId', q => q.eq('customerId', profile._id).eq('source.kind', 'referral').eq('branchId', branchId))
+		.order('desc').take(REWARDS_READ))));
+	return rows.flat()
+		.filter(voucher => isOwnReward(voucher) && voucherSpendable(voucher, now) && voucher.paidBalance + voucher.goodwillBalance > 0)
+		.sort((a, b) => (a.effectiveExpiresAt ?? Infinity) - (b.effectiveExpiresAt ?? Infinity));
+}
+
+/** Its id alone never spends a reward (receipts show ids): only the bill of the guest who earned it does. */
+export async function assertOwnReward(ctx: QueryCtx, voucher: Doc<'vouchers'>, payer: Doc<'customers'>) {
+	if (!voucher.customerId || !await samePerson(ctx, voucher.customerId, payer._id)) {
+		refuse('voucher_changed', 'This invite credit belongs to another guest. Take it off this bill.');
+	}
 }
 
 /**

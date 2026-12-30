@@ -13,6 +13,6 @@ export const count = (value: number): CardValue => ({ type: 'count', count: valu
 /** An id the payload stored as text, for its table; refuses one that isn't (a payload never written by this task). */
 export function storedId<T extends TableNames>(ctx: Pick<TaskReadCtx, 'db'>, table: T, id: string): Id<T> {
   const normalized = ctx.db.normalizeId(table, id);
-  if (!normalized) refuse('invalid_args', 'This undo does not match its change.');
+  if (!normalized) refuse('invalid_args', 'This can’t be undone here. Change it back by hand.');
   return normalized;
 }

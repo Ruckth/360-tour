@@ -4,6 +4,7 @@ import { deleteDateBlock } from '../private/dateBlockWrites';
 import { assertDateBlockUnchanged, dateBlockArgs } from '../private/stays';
 
 export const removeDateBlock = adminMutation({
+	right: 'bookings',
 	args: { blockId: v.id('dateBlocks'), expected: v.optional(v.object(dateBlockArgs)) },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;

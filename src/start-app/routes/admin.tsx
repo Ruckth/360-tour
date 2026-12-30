@@ -5,7 +5,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { CommerceMessages } from "@/components/checkout/commerce-messages";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { useAuth } from "@clerk/tanstack-react-start";
+import { useHeldAuth } from "@/lib/react/held-session";
 import type { AbstractIntlMessages } from "use-intl";
 import { loadAdminTexts } from "@/components/admin/admin-texts";
 import { isServerFnRpcRequest } from "../guest/room-route";
@@ -66,7 +66,8 @@ function StartAdminLayoutRoute() {
 }
 
 function AdminSession() {
-  const { isLoaded, isSignedIn, sessionId } = useAuth();
+  // A sign-in that ended by itself still counts here: the page stays, under the sign-in window.
+  const { isLoaded, isSignedIn, sessionId } = useHeldAuth();
   if (!isLoaded || !isSignedIn || !sessionId) return <AdminShell><Outlet /></AdminShell>;
 
   // Keyed: a changed session starts the admin from nothing.

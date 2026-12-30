@@ -20,8 +20,8 @@ export type TermsAcceptance = Infer<typeof termsAcceptanceValidator>;
  * hold minutes and times come from Settings, whose changes are kept in the settings record history; the
  * cancellation text is fingerprinted into each version below.
  */
-export const BOOKING_TERMS_VERSION = '2026-12-08';
-export const BOOKING_TERMS_FINGERPRINT = 'd3b7ff8afedfa';
+export const BOOKING_TERMS_VERSION = '2026-12-30';
+export const BOOKING_TERMS_FINGERPRINT = '173fe62bbc38eb';
 
 /** Stable 53-bit change detector (cyrb53), not a security hash: the stored text is the evidence. */
 export function textFingerprint(text: string) {

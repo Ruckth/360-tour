@@ -32,6 +32,10 @@ const config = [
     rules: { "architecture/ownership": "error", "architecture/raw-html-sink": "error" },
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: { "architecture/raw-error-text": "error" },
+  },
+  {
     files: ["convex/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
     ignores: ["convex/auth/model.ts", "convex/**/*.test.*"],
     rules: {

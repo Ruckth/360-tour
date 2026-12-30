@@ -2,35 +2,34 @@ import { UserButton, useClerk } from "@clerk/tanstack-react-start";
 import { LogOut } from "lucide-react";
 import { useEffect, type ComponentProps } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
+import { releaseSession } from "@/lib/react/held-session";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { unsent as files, useUnsentCount } from "../unsent";
 
 type Props = ComponentProps<typeof UserButton>;
 
 /**
- * The account button of the admin's sidebar. While photos or files are not saved yet, signing out asks
- * first and then empties them; otherwise it is Clerk's own button, unchanged.
+ * The account button of the admin's sidebar: Clerk's, with our own "Sign out". It lets go of the page first (a
+ * sign-in that ends by itself keeps it, see held-session), and while photos or files are not saved yet it asks
+ * and then empties them.
  */
-export function AccountButton(props: Props) {
+export function AccountButton({ appearance, ...props }: Props) {
   const owner = useStaffAccess().email;
   const unsent = useUnsentCount();
   useEffect(() => { if (owner) files.claim(owner); }, [owner]);
-  return unsent ? <Guarded {...props} unsent={unsent} /> : <UserButton {...props} />;
-}
-
-function Guarded({ unsent, appearance, ...props }: Props & { unsent: number }) {
   const confirm = useConfirm();
   const clerk = useClerk();
   async function leave() {
-    const agreed = await confirm({
+    const agreed = !unsent || await confirm({
       title: unsent === 1 ? "1 photo or file is not saved yet" : `${unsent} photos or files are not saved yet`,
       description: "Signing out throws them away.", confirmLabel: "Sign out", destructive: true,
     });
     if (!agreed) return;
-    files.empty();
+    if (unsent) files.empty();
+    releaseSession();
     await clerk.signOut({ redirectUrl: "/admin" });
   }
-  // Clerk's own "Sign out" would not ask, so it is hidden while something waits.
+  // Clerk's own "Sign out" would do neither, so it is hidden.
   const elements = { ...appearance?.elements as Record<string, unknown>, userButtonPopoverActionButton__signOut: { display: "none" }, userButtonPopoverActionButton__signOutAll: { display: "none" } };
   return (
     <UserButton {...props} appearance={{ ...appearance, elements }}>

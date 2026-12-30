@@ -160,6 +160,8 @@
       "shareToPhone": "スマートフォンに送る",
       "print": "印刷",
       "showCodeAtCheckout": "お会計時にこのコードをご提示ください",
+      "notForStays": "宿泊料金には使えません",
+      "slipNeedsManager": "このスリップを開けるのは、コードを発行した当日だけです。マネージャーに開いてもらってください。",
       "newCodeFromReturn": "新しいギフト券 {code} · {amount} · 90日間有効",
       "noExpiry": "有効期限なし",
       "use": "ギフト券を使う",
@@ -282,6 +284,7 @@
       "notTaken": "受領なし",
       "short": "{amount} 不足",
       "cashReceived": "お預かり現金",
+      "scanIgnored": "バーコードは無視されました。金額は変わっていません。",
       "exact": "ちょうど",
       "notesHandedOver": "お預かりした紙幣",
       "takePaymentBy": "支払い方法",
@@ -336,6 +339,11 @@
       "payRestBy": "残りの支払い方法",
       "saving": "販売を保存中…",
       "savingPayment": "保存中…",
+      "addOrChange": "追加・変更",
+      "notTakenChange": "未受領：追加・変更",
+      "moneyArrived": "入金はありましたか？",
+      "moneyReturned": "お客様に返金されましたか？",
+      "unknownBankHint": "銀行を確認するまでロックされたままです。",
       "reload": "再読み込み",
       "reloadBody": "このレジは支払いの準備ができませんでした。注文はそのまま残ります。",
       "anotherTill": "別のレジ",
@@ -1044,7 +1052,7 @@
         "nothingLeft": "確認するものはもうありません",
         "nothingLeftBody": "{branch} では他に期限切れはありません。",
         "emptyTitle": "期限切れはありません",
-        "emptyBody": "ロットは期限日の午前 0 時からここに表示されます。",
+        "emptyBody": "ロットは期限日の翌日からここに表示されます。",
         "staleTitle": "{product} · {code} は確認中に変更されました。",
         "staleBody": "何も廃棄していません。",
         "reload": "再読み込みしてもう一度確認",
@@ -1176,7 +1184,7 @@
           "shelfHint": "{code} を棚の手前に置いてください。レジは次にこのロットから販売します。"
         },
         "receiving": {
-          "expiresSoon": "このロットはあと{count, plural, other {#日}}で期限切れになります。箱の日付を確認してください。正しければ、そのまま入荷できます。",
+          "expiresSoon": "このロットは{count, plural, =0 {今日で期限切れになります} other {あと#日で期限切れになります}}。箱の日付を確認してください。正しければ、そのまま入荷できます。",
           "alreadyExpired": "このロットはすでに期限切れです。箱の日付を確認してください。"
         },
         "off": {

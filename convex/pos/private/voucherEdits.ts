@@ -83,15 +83,15 @@ type Edit = {
 
 export const voucherWriter: AdjustmentWriter = {
   assertScope: async (ctx, actor, { target, kind }) => {
-    if (target.targetType !== 'voucher') refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+    if (target.targetType !== 'voucher') refuse('ADJUSTMENT_UNSUPPORTED', 'This can’t be changed here. Open its receipt and change it there.');
     const voucher = await giftVoucher(ctx, actor, target.targetId);
     // Bringing back lost value is a gift, so it is a manager's own decision, never one a cashier rule can open.
-    if (kind === 'extend' && actor.role === 'cashier' && (voucherEnded(voucher, Date.now()) || voucher.status === 'disabled')) {
+    if (kind === 'extend' && !actor.capabilities.approve && (voucherEnded(voucher, Date.now()) || voucher.status === 'disabled')) {
       refuse('NEEDS_MANAGER', 'Only a manager can bring back an expired voucher.');
     }
   },
   prepare: async (ctx, actor, { target, kind, input }) => {
-    if (target.targetType !== 'voucher') refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+    if (target.targetType !== 'voucher') refuse('ADJUSTMENT_UNSUPPORTED', 'This can’t be changed here. Open its receipt and change it there.');
     const voucher = await giftVoucher(ctx, actor, target.targetId);
     const now = Date.now();
     const held = balances(voucher);

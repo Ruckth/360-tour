@@ -11,7 +11,7 @@ import schema from '../schema';
 import { recordReturnDestination } from '../services/model';
 import { profitLinesOf } from '../marketing/private/profitFacts';
 import { calculateProfit } from '../shared/profitability';
-import { resortTodayIso } from '../shared/time';
+import { resortMidnight, resortTodayIso } from '../shared/time';
 import { projectTender } from '../shared/tenderProjection';
 import { reportsOn } from '../testing/reports.test-support';
 import { termsOf } from './private/paymentCommerce';
@@ -153,7 +153,7 @@ it('confirms a physical lot on the receipt, preserves it through approval, and r
   const { t, owner } = await setup();
   const cashier = t.withIdentity({ tokenIdentifier: 'lot-cashier', email: 'lot-cashier@example.com', emailVerified: true });
   const otherBranch = t.withIdentity({ tokenIdentifier: 'other-cashier', email: 'other-cashier@example.com', emailVerified: true });
-  const expiry = now + 60_000;
+  const expiry = resortMidnight(resortTodayIso(now));
   const { orderId, lineId, branchId, variantId, movementId } = await t.run(async ctx => {
     const branchId = await seedTestBranch(ctx);
     const otherBranchId = await seedTestBranch(ctx, 'phuket');
@@ -217,7 +217,14 @@ it('confirms a physical lot on the receipt, preserves it through approval, and r
   const returnId = decision.returnId;
   expect(await t.run(ctx => ctx.db.get(returnId))).toMatchObject({ status: 'authorized', parts: [selected] });
 
-  vi.spyOn(Date, 'now').mockReturnValue(expiry + 1);
+  // The lot's printed day passes before the payout: its date is now yesterday's.
+  await t.run(async ctx => {
+    for (const table of ['stockLots', 'stockLotBalances'] as const) {
+      for (const row of await ctx.db.query(table).collect()) {
+        if (row.expiresAt === expiry) await ctx.db.patch(row._id, { expiresAt: expiry - day });
+      }
+    }
+  });
   const held = await cashier.query(command.get, { orderId, returnId, tillId });
   if (!held) throw new Error('Expected a pending return.');
   const armed = await cashier.mutation(command.arm, destination(held));

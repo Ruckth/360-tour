@@ -1,5 +1,5 @@
 import { withSearch, type AppHref } from "@/platform/href";
-import { EXPIRY_WINDOW_DAYS, isLowStock } from "convex/shared/commerce/stock";
+import { EXPIRY_WINDOW_DAYS, isLowStock, lotExpired } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
 import { DAY_MS, resortDay, resortMidnight } from "convex/shared/time";
 import type { Tone } from "@/components/admin/status-tones";
@@ -20,13 +20,13 @@ export const STOCK_MAX_LINES = 50;
 export const STOCK_PAGE_SIZE = 25;
 /**
  * Receiving check for a picked lot expiry (YYYY-MM-DD, stored as that day's resort midnight): already expired, which the
- * server refuses, or short dated, which staff may still receive after checking the box.
+ * server refuses, or short dated (0 days: today is its last), which staff may still receive after checking the box.
  */
 export function lotExpiryCheck(date: string, now = Date.now()): { kind: "expired" } | { kind: "short"; days: number } | null {
   if (!date) return null;
   const expiresAt = resortMidnight(date);
   if (!Number.isFinite(expiresAt)) return null;
-  if (expiresAt <= now) return { kind: "expired" };
+  if (lotExpired(expiresAt, now)) return { kind: "expired" };
   const days = Math.round((expiresAt - resortDay(now)) / DAY_MS);
   // Short dated: within the expiry list's 30-day window.
   return days <= EXPIRY_WINDOW_DAYS.month ? { kind: "short", days } : null;

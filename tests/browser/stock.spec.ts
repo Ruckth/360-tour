@@ -47,7 +47,7 @@ async function showIncoming(page: Page) {
 
 /** Every page, how to reach it from `path`, and something only its loaded data can show. */
 const PAGES: { name: string; path: string; go?: (page: Page) => Promise<void>; shows: string | RegExp }[] = [
-  { name: "Today", path: "/admin", shows: /Bangkok business date\s+2026-11-07/ },
+  { name: "Today", path: "/admin", shows: "Sat 7 Nov" },
   { name: "Balances", path: "/admin/stock", shows: "SPA-OIL-LEM" },
   { name: "Counts", path: "/admin/stock/counts", shows: "Review" },
   { name: "Activity", path: "/admin/stock/activity", shows: "Lemongrass soy candle · 180 g" },
@@ -73,6 +73,11 @@ for (const [size, viewport] of [["desk", DESKTOP], ["phone", PHONE]] as const) {
     }
   });
 }
+
+test("someone without a stock role reads on Transfers & Lots whom to ask", async ({ page }) => {
+  await open(page, "/admin/stock/expansion", "none");
+  await expect(main(page).getByText("Ask an owner to grant branch stock access.")).toBeVisible();
+});
 
 test.describe("one real write per page", () => {
   test.use({ viewport: DESKTOP });

@@ -31,7 +31,7 @@ export const linkTarget = (line: OrderLine) => (line.fee || line.net <= 0 || lin
 /** Linking moves paid money (paymentFix): a cashier links only when the rules allow it. */
 export function useCanLink() {
   const access = useStaffAccess();
-  return access.role !== "cashier" || access.cashierRules.paymentFix === "cashier";
+  return access.capabilities.approve || access.cashierRules.paymentFix === "cashier";
 }
 
 /**
@@ -106,7 +106,7 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
   const [selectionEdited, setSelectionEdited] = useState(false);
   const { confirmDiscard } = useUnsavedGuard(selectionEdited || Boolean(query.trim() || reason.trim()) || notifyGuest);
   const candidates = useQuery(api.pos.sourceReads.linkCandidates, useForToday({ orderId: view.order._id, lineId: line._id, query: query.trim() || undefined }));
-  const cashier = useStaffAccess().role === "cashier";
+  const { operations, bookings } = useStaffAccess().capabilities, mayBook = target === "appointment" ? operations : bookings;
   // The only appointment or stay that fits opens straight on its review; Back still shows the list.
   const [autoPicked, setAutoPicked] = useState(false);
   if (!autoPicked && !query && candidates) {
@@ -158,7 +158,7 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
             {candidates?.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No {target === "appointment" ? "unpaid appointments" : "stays"} found.
-                {cashier ? null : (
+                {!mayBook ? null : (
                   <>
                     {" "}
                     <a className="underline" href={target === "appointment" ? adminStaffTabPath("calendar") : "/admin/hotel"} target="_blank" rel="noreferrer">

@@ -9,6 +9,7 @@ import { adminMarketingPath } from "../../admin-routes";
 import { LazyBookingSheet } from "../../lazy-booking-sheet";
 import { AudiencesCard } from "../AudiencesCard";
 import { SalesOnly, useMarketingAccess } from "../MarketingAccess";
+import { realPictures } from "convex/shared/pictures";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 import type { ReportData } from "convex/shared/marketingReport";
@@ -121,7 +122,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
         _id: p._id,
         slug: p.slug,
         name: p.name,
-        ...(p.images[0] ? { imageUrl: p.images[0] } : {}),
+        imageUrl: realPictures(p.images)[0],
         maxGuests: p.maxGuests,
         status: p.status,
         pricePerNight: p.pricePerNight,

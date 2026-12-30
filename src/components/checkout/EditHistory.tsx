@@ -183,7 +183,7 @@ export default function EditHistory({ target, title, onClose, audience: initial 
           <DialogTitle className="[overflow-wrap:anywhere]">{guest ? copy.t("history.guestTitle") : title}</DialogTitle>
           <DialogDescription>{guest ? title : copy.t("buttons.editHistory")}</DialogDescription>
         </DialogHeader>
-        {voucherId && !guest ? <Suspense fallback={<Spinner />}><VoucherPanel voucherId={voucherId} showSlip={showSlip} /></Suspense> : null}
+        {voucherId && !guest ? <Suspense fallback={<Spinner />}><VoucherPanel voucherId={voucherId} showSlip={showSlip} onSlipClosed={onClose} /></Suspense> : null}
         {grantId && !guest ? <Suspense fallback={<Spinner />}><GrantPanel grantId={grantId} /></Suspense> : null}
         <div className="flex flex-wrap gap-2">
           {guest || editable ? null : (

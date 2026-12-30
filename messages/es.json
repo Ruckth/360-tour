@@ -234,7 +234,7 @@
     "missingConfirmationToken": "A este enlace de confirmación le falta su token de acceso seguro.",
     "bookingNotFound": "Reserva no encontrada.",
     "unableToVerify": "No se pudo verificar esta reserva.",
-    "paymentCouldNotConfirm": "No se pudo confirmar el pago.",
+    "paymentCouldNotConfirm": "No se pudo confirmar el pago. Recarga esta página antes de volver a pagar.",
     "verifyingBooking": "Verificando reserva",
     "bookingConfirmed": "Reserva confirmada",
     "bookingNotConfirmed": "Reserva no confirmada",
@@ -260,6 +260,7 @@
     "paySettled": "Esta reserva ya está pagada. No hace falta ningún otro pago.",
     "payHoldExpired": "La retención de estas fechas ha terminado. Crea una nueva reserva.",
     "payClosed": "Esta reserva ya no se puede pagar en línea. Contáctanos si necesitas ayuda.",
+    "noOnlinePay": "El pago en línea no está disponible en este momento. Contáctanos y te ayudaremos a pagar.",
     "viewConfirmation": "Ver confirmación",
     "stayAcceptUpdatedOffer": "Aceptar la oferta actualizada",
     "stayPriceRange": "Rango de precio de la estancia: {range}",
@@ -581,7 +582,7 @@
     "leadBody": "Reciba el enlace de reserva directa y un recordatorio de la villa que acaba de explorar.",
     "leadEmailPlaceholder": "you@example.com",
     "invalidEmail": "Saisissez une adresse e-mail valide.",
-    "saveError": "Impossible d’enregistrer cet e-mail.",
+    "saveError": "Impossible d’enregistrer cet e-mail. Inténtalo de nuevo.",
     "save": "Sauvegarder",
     "viewerLabel": "Recorrido 360° de {propertyName}",
     "emailLabel": "Correo electrónico",
@@ -655,7 +656,7 @@
       "holdTitle": "Presupuestos, bloqueos y pago",
       "holdQuote": "Un resumen de precio, en el formulario de reserva o en nuestro chat, es un presupuesto: no reserva las fechas.",
       "holdMinutes": "Cuando confirmas una reserva, bloqueamos las fechas durante {minutes} minutos mientras pagas. La página de tu reserva muestra la hora exacta en que termina el bloqueo.",
-      "holdPay": "Al iniciar el pago con tarjeta, las fechas siguen bloqueadas hasta que caduca esa página de pago. Si el bloqueo termina antes de que pagues, las fechas se liberan y puedes volver a reservar.",
+      "holdPay": "Cuando abres una página de pago segura, las fechas siguen bloqueadas hasta que caduca esa página. Si el bloqueo termina antes de que pagues, las fechas se liberan y puedes volver a reservar.",
       "holdConfirmed": "Tu reserva queda confirmada cuando se verifica tu pago o nuestro equipo la confirma.",
       "arrivalTitle": "Llegada y salida",
       "arrivalTimes": "La entrada es a partir de las {checkIn} y la salida hasta las {checkOut}, hora del resort (Koh Samui).",
@@ -768,7 +769,7 @@
     "accept": "Permitir"
   },
   "Legal": {
-    "lastUpdated": "Última actualización: 8 de diciembre de 2026",
+    "lastUpdated": "Última actualización: 30 de diciembre de 2026",
     "returnHome": "Volver al inicio",
     "contactTitle": "Contacto",
     "privacy": {
@@ -1239,7 +1240,7 @@
     "transferHint": "Paga desde la app de tu banco. Confirmamos en cuanto llegue el dinero.",
     "payByCard": "Pagar con tarjeta en su lugar",
     "tryAgain": "Intentar de nuevo",
-    "error": "No se pudo completar. Inténtalo de nuevo o paga con tarjeta.",
+    "error": "No se pudo completar. Inténtalo de nuevo o elige otra forma de pago.",
     "sentError": "No pudimos registrar que ya lo enviaste. Inténtalo de nuevo. Si ya enviaste el dinero, no vuelvas a pagar: toca «Contacto» abajo y danos tu referencia.",
     "anotherWaiting": "Todavía estamos comprobando otra transferencia tuya. Espera nuestra respuesta antes de enviar más dinero, o contáctanos, por ejemplo si ya has enviado también esta.",
     "loadError": "No pudimos cargar los datos de la transferencia. Recarga la página para intentarlo de nuevo.",
@@ -1403,8 +1404,8 @@
     "opening": "Abriendo el QR tailandés…",
     "refundNote": "Si se reembolsa este pago, Stripe te pedirá por correo la cuenta bancaria desde la que pagaste y enviará el dinero allí.",
     "processing": "Estamos comprobando tu pago. Esta página se actualizará cuando termine.",
-    "unavailable": "El QR tailandés no está disponible para esta reserva. Paga con tarjeta o por transferencia bancaria.",
-    "error": "No pudimos abrir el QR tailandés. Inténtalo de nuevo o paga con tarjeta o por transferencia bancaria."
+    "unavailable": "El QR tailandés no está disponible para esta reserva. Elige otra forma de pago.",
+    "error": "No pudimos abrir el QR tailandés. Inténtalo de nuevo o elige otra forma de pago."
   },
   "GoodToKnow": {
     "title": "Información útil",

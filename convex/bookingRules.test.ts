@@ -7,6 +7,9 @@ import { api, internal } from './_generated/api';
 import schema from './schema';
 import { BOOKING_RULE_DEFAULTS, publicBookingRules, type BookingRules } from './shared/siteSettings';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5); // Noon in Bangkok.
 const minute = 60_000;
@@ -754,7 +757,7 @@ describe('guest booking recovery', () => {
     expect(await recover(retryCredential)).toEqual({ ...original, quotedTotal: 18500 });
     expect(await recover('y'.repeat(43))).toBeNull();
     expect(await t.mutation(api.bookings.bookings.create, { ...args, quotedTotal: 21000 })).toEqual(original);
-    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('different details');
+    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('already sent with other details');
     expect(await t.run(ctx => ctx.db.query('bookings').take(5))).toHaveLength(1);
     vi.setSystemTime(now + 11 * minute);
     expect(await recover(retryCredential)).toBe('closed');

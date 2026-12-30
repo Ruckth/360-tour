@@ -142,7 +142,7 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		// Paid in full: a deposit taken earlier is part of the total, not on top of it.
 		amountPaid: roundMoney(money.gross + amount),
 		paymentMethod: booking.paymentMethod ?? input.paymentLabel,
-		confirmationCode: booking.confirmationCode ?? demoCode('CONF', bookingIdText),
+		confirmationCode: booking.confirmationCode ?? demoCode('CONF', bookingIdText, booking.createdAt),
 		invoiceNumber: booking.invoiceNumber ?? demoCode('INV', bookingIdText),
 		receiptNumber: unpriced ? undefined : booking.receiptNumber ?? demoCode('REC', bookingIdText)
 	}, {
@@ -271,7 +271,7 @@ export async function confirmStay(ctx: MutationCtx, booking: Doc<'bookings'>, ac
 	const notify = resolveNotify(notifyGuest, booking);
 	await writeBooking(ctx, booking, {
 		status: 'confirmed',
-		confirmationCode: booking.confirmationCode ?? demoCode('CONF', booking._id as string)
+		confirmationCode: booking.confirmationCode ?? demoCode('CONF', booking._id as string, booking.createdAt)
 	}, { actor, kind: 'confirmed', details: { notifiedGuest: notify } });
 	if (notify) await queueBookingEmails(ctx, booking);
 }

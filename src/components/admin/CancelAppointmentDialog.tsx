@@ -55,7 +55,7 @@ export function CancelAppointmentDialog({
   const returnOrder = session?.orderId ?? returnItems;
   // A session, and money paid with a package or voucher on the bill, go back only through Return items.
   const viaReturn = Boolean(session || returnItems);
-  const canGiveBack = viaReturn ? Boolean(returnOrder) && capabilities.checkout : sources.length > 0;
+  const canGiveBack = viaReturn ? Boolean(returnOrder) && capabilities.checkout : sources.length > 0 && capabilities.approve;
   const back = canGiveBack && choice === "back";
   const refunding = back && !viaReturn;
   const listed = refund.parts.reduce((sum, part) => sum + part.amount, 0);
@@ -99,6 +99,7 @@ export function CancelAppointmentDialog({
             <ToggleGroupItem value="back" className="min-h-11 flex-1">{session ? "Give the session back" : viaReturn ? "Return items" : "Record a refund"}</ToggleGroupItem>
           </ToggleGroup>
         ) : null}
+        {!viaReturn && sources.length > 0 && !capabilities.approve ? <p className="text-sm">The payment is kept. Someone who approves refunds can give money back afterwards.</p> : null}
         {refunding ? <RefundRows id="visit-refund" refund={refund} currency={currency} /> : null}
         <ReasonField id="cancel-reason" label={refunding ? "Reason (required)" : "Reason (optional)"} required={refunding} chips={REASONS} maxLength={500} value={reason} onChange={setReason} />
         <VisitNews appointmentId={original._id} start={null} tell={tell} onTell={setTell} off={<p className="text-sm text-muted-foreground">The guest isn&apos;t told automatically.</p>} />

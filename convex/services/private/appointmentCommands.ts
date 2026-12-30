@@ -12,7 +12,7 @@ import { phoneChanged } from '../../shared/notifications/details';
 import { loadAppointment } from './administration';
 import { assertFresh, cleanReason, recordAppointmentChange, recordRebooked } from './appointmentChanges';
 import { setAnswersAside } from './intake';
-import { assertAppointmentStart, assertStaffFree, createAppointmentRecord, historicalWarnings, type AppointmentInput } from './serviceSlots';
+import { assertAppointmentStart, assertStaffFree, createAppointmentRecord, historicalWarnings, pastShiftEnd, type AppointmentInput } from './serviceSlots';
 
 const ORDER_LINE_LIMIT = 50;
 
@@ -121,7 +121,11 @@ export async function moveAppointment(ctx: MutationCtx, args: {
 	} else {
 		// The existing assignment is booked truth even when the template was later archived/reassigned.
 		if (args.staffId !== appointment.staffId && (!service.staffIds.includes(args.staffId) || service.status !== 'active')) refuse('refused', `${staff.name} doesn't perform ${service.name}`);
-		if (blocksTime(appointment)) await assertStaffFree(ctx, staff, window.start, window.blockedUntil, appointment._id);
+		if (blocksTime(appointment)) {
+			const past = await pastShiftEnd(ctx, staff, window.start, window.end, window.blockedUntil);
+			if (past) refuse('refused', past.problem);
+			await assertStaffFree(ctx, staff, window.start, window.blockedUntil, appointment._id);
+		}
 	}
 	await recordAppointmentChange(ctx, appointment, { staffId: args.staffId, staffNameSnapshot: args.staffId === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings, tellGuest: args.tellGuest });
 }

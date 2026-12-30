@@ -160,6 +160,8 @@
       "shareToPhone": "分享到手机",
       "print": "打印",
       "showCodeAtCheckout": "结账时请出示此券码",
+      "notForStays": "不可用于客房住宿",
+      "slipNeedsManager": "您只能在券码生成当天打开此凭条。请让经理打开。",
       "newCodeFromReturn": "新礼券 {code} · {amount} · 90 天有效",
       "noExpiry": "永久有效",
       "use": "使用礼券",
@@ -282,6 +284,7 @@
       "notTaken": "未收到",
       "short": "还差 {amount}",
       "cashReceived": "实收现金",
+      "scanIgnored": "已忽略条形码。金额未更改。",
       "exact": "刚好",
       "notesHandedOver": "客人给的纸币",
       "takePaymentBy": "收款方式",
@@ -336,6 +339,11 @@
       "payRestBy": "余款支付方式",
       "saving": "正在保存销售…",
       "savingPayment": "正在保存…",
+      "addOrChange": "添加或更改",
+      "notTakenChange": "未收款，添加或更改",
+      "moneyArrived": "款项到账了吗？",
+      "moneyReturned": "款项退回给客人了吗？",
+      "unknownBankHint": "在有人核对银行之前会一直锁定。",
       "reload": "重新加载",
       "reloadBody": "这台收银机未能准备好收款。订单会保留。",
       "anotherTill": "其他收银台",
@@ -1044,7 +1052,7 @@
         "nothingLeft": "没有需要检查的了",
         "nothingLeftBody": "{branch} 没有其他过期批次。",
         "emptyTitle": "没有过期商品",
-        "emptyBody": "批次会在过期当天零点起显示在这里。",
+        "emptyBody": "批次会从过期日期的次日起显示在这里。",
         "staleTitle": "{product} · {code} 在您查看时发生了变化。",
         "staleBody": "没有报废任何商品。",
         "reload": "重新加载并再次检查",
@@ -1176,7 +1184,7 @@
           "shelfHint": "请把 {code} 放在货架最前面。收银台接下来会先卖这一批。"
         },
         "receiving": {
-          "expiresSoon": "此批次将在 {count, plural, other {# 天}}后过期。请核对包装盒上的日期。如果无误，仍可收货。",
+          "expiresSoon": "此批次{count, plural, =0 {今天过期} other {将在 # 天后过期}}。请核对包装盒上的日期。如果无误，仍可收货。",
           "alreadyExpired": "此批次已经过期。请核对包装盒上的日期。"
         },
         "off": {
