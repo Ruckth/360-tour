@@ -74,10 +74,12 @@ export async function stayContent(
 	const where: EmailBlock[] = whereRows.length ? [{ type: 'rows', rows: whereRows }] : [];
 	const changed = message === 'changed' && given.was ? await changes(ctx, stay, given.was, locale, facts.villa) : [];
 	if (changed.length) facts.changed = changed.map((line) => ({ type: 'text', text: line }));
-	if (message === 'confirmed' || message === 'changed') facts.underDates = [checkInLine, text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...where];
-	const button = (label: string, href: string): EmailBlock => ({ type: 'button', label, href });
 	// Every stay in the app is a direct booking.
 	const late = directLateCheckout(times.checkOutLocal);
+	// The later check-out a direct booking has, wherever the usual time is said.
+	const lateLine = late ? [text(own.leave.late, { time: late })] : [];
+	if (message === 'confirmed' || message === 'changed') facts.underDates = [checkInLine, text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...lateLine, ...where];
+	const button = (label: string, href: string): EmailBlock => ({ type: 'button', label, href });
 	// By the guest's own language: whose Thai is their first doesn't need a card to come home.
 	const card = person.locale === 'th' ? [] : [text(own.card.text), button(own.card.button, ARRIVAL_CARD)];
 	const flightLine = flight ? [text(own.flight[flight])] : [];
@@ -98,7 +100,7 @@ export async function stayContent(
 			...(directions ? [button(own.directions, directions)] : []),
 		]),
 		receipt: () => written(own.receipt, [text(own.receipt.lead), ...moneyBlock, ...(payLink ? [button(own.pay.button, payLink)] : [])]),
-		leave: () => written(own.leave, [text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...(late ? [text(own.leave.late, { time: late })] : [])]),
+		leave: () => written(own.leave, [text(own.leave.lead, { time: times.checkOutLocal, date: checkOut }), ...lateLine]),
 	};
 	const said = (block: EmailBlock) => block.type === 'text' ? block.text : '';
 	const dates = `${checkIn} – ${checkOut}`;
