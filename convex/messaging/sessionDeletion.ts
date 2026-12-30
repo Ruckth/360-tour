@@ -31,6 +31,8 @@ export async function deleteSessionChildrenBatch(ctx: MutationCtx, sessionId: Id
 		(limit: number) =>
 			ctx.db.query('adminReplyAttempts').withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId)).take(limit),
 		(limit: number) =>
+			ctx.db.query('chatPresence').withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId)).take(limit),
+		(limit: number) =>
 			ctx.db.query('chatBrowserHandoffs').withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId)).take(limit),
 		(limit: number) =>
 			ctx.db

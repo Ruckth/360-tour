@@ -9,6 +9,11 @@ export const ACTIVE_CHAT_WINDOW_MS = 90_000;
  */
 export const PRESENCE_WRITE_THROTTLE_MS = 45_000;
 
+/** The chat with the later of its own and its heartbeat's time (`chatPresence`), as `isChatSessionActive` needs it. */
+export function withLastSeen<T extends { lastSeenAt?: number }>(session: T, heartbeatAt: number | undefined): T {
+	return heartbeatAt !== undefined && heartbeatAt > (session.lastSeenAt ?? 0) ? { ...session, lastSeenAt: heartbeatAt } : session;
+}
+
 export function isChatSessionActive(
 	session: {
 		lastSeenAt?: number;

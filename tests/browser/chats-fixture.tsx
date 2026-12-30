@@ -222,6 +222,7 @@ if (scenario?.startsWith("reply-")) {
 
 registerFixtureFunctions({
   queries: {
+    "messaging/adminChat:lastSeen": stable("lastSeen", () => []),
     "messaging/adminChat:listSessions": stable("list", (args: {
       status: string; adminStatus: string; searchQuery?: string;
       paginationOpts: { cursor: string | null }; retryKey?: string;

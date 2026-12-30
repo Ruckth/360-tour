@@ -28,7 +28,7 @@ import { useSafeQueueCounts } from "./waiting-chats";
 import { CheckCheck, ChevronRight, Filter, Search } from "lucide-react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { isChatSessionActive } from "convex/shared/chatPresence";
+import { isChatSessionActive, withLastSeen } from "convex/shared/chatPresence";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminNav } from "@/components/admin/staff-access";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -98,10 +98,10 @@ function usePresenceClock(intervalMs = PRESENCE_CLOCK_MS) {
   return now;
 }
 
-/** "Live now" follows the local clock, so the queries don't resubscribe on every presence tick. */
-function withLivePresence<T extends AdminSession>(session: T, now: number): T {
-  const isActive = isChatSessionActive(session, now);
-  return session.isActive === isActive ? session : { ...session, isActive };
+/** "Live now" follows the guests' heartbeats and the local clock, so the queries don't resubscribe on every presence tick. */
+function withLivePresence<T extends AdminSession>(session: T, now: number, lastSeen: ReadonlyMap<string, number>): T {
+  const seen = withLastSeen(session, lastSeen.get(session._id)), isActive = isChatSessionActive(seen, now);
+  return seen.isActive === isActive ? seen : { ...seen, isActive };
 }
 
 /** `undefined` until the browser has answered, so neither layout is assumed on first paint. */
@@ -241,6 +241,8 @@ export function ChatsView() {
   ), [invalidMessageDateRange, pageCursors, retryKeys, status, listStatus, listState, emptyFilter, channelFilter, assignment, queryText, parsedMessageStartAt, parsedMessageEndAt, presenceMinute]);
   const listResults = useQueries(listRequests) as Record<string, SessionListResult | Error | undefined>;
   const firstPage = listResults["0"];
+  const heartbeats = useQueryStatus(api.messaging.adminChat.lastSeen, {}).data;
+  const lastSeen = useMemo(() => new Map<string, number>(heartbeats?.map((row) => [row.sessionId, row.lastSeenAt])), [heartbeats]);
   const { sessions, lastPage, failedPage, replacementCursors, loadingOlder } = useMemo(() => {
     const loadedPages: SessionListResult[] = [];
     let failedPage: number | undefined;
@@ -267,7 +269,7 @@ export function ChatsView() {
     const byId = new Map<Id<"conversations">, AdminSession>();
     for (const page of loadedPages) {
       for (const session of page.sessions) {
-        if (!byId.has(session._id)) byId.set(session._id, withLivePresence(session, now));
+        if (!byId.has(session._id)) byId.set(session._id, withLivePresence(session, now, lastSeen));
       }
     }
     return {
@@ -279,7 +281,7 @@ export function ChatsView() {
         replacementCursors !== undefined || loadedPages.length < pageCursors.length
       ),
     };
-  }, [listResults, pageCursors, pageDepth, now]);
+  }, [listResults, pageCursors, pageDepth, now, lastSeen]);
   useEffect(() => {
     if (!replacementCursors) return;
     let live = true;
@@ -341,7 +343,7 @@ export function ChatsView() {
     transcriptMessages.length === 0;
   const selectedSession = useMemo(() => {
     const candidate =
-      (sessionDetail?.session && sessionDetail.session._id === selectedSessionId ? withLivePresence(sessionDetail.session, now) : null) ??
+      (sessionDetail?.session && sessionDetail.session._id === selectedSessionId ? withLivePresence(sessionDetail.session, now, lastSeen) : null) ??
       sessions.find((session) => session._id === selectedSessionId);
     if (!candidate) return null;
     if (unqualifiedDeepLink || queryText || candidate.inboxState) return candidate;
@@ -354,6 +356,7 @@ export function ChatsView() {
     sessions,
     sessionDetail,
     now,
+    lastSeen,
     adminStatus,
     status,
     unqualifiedDeepLink,
