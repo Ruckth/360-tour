@@ -10,7 +10,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { StaffTag } from "@/components/admin/StaffTag";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
+import { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { REASON_CHIPS } from "@/components/ui/reason-chips";
@@ -48,6 +48,9 @@ const RowSession = lazy(() => import("./RowSession"));
 const SellerSheet = lazy(() => import("./SellerSheet").then((module) => ({ default: module.SellerSheet })));
 // Only managers and the owner, with staff pay on, ever need it.
 const CommissionLineEditor = lazy(() => import("./CommissionLineEditor").then((module) => ({ default: module.CommissionLineEditor })));
+
+// Its calendar comes with the first schedule that is opened.
+const DatePicker = lazyPart(() => import("@/components/ui/date-picker"), "DatePicker", { waiting: () => <div className="h-9 w-40 rounded-md border bg-muted/40" /> });
 
 /** A request the cashier is about to send: what it is, its exact payload, and a reason to start from. */
 type Ask = { what: string; payload: ApprovalPayload; reason?: string };
@@ -369,6 +372,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
         type="button"
         aria-expanded={open}
         aria-controls={`${id}-schedule`}
+        onPointerDown={DatePicker.preload}
         onClick={() => setOpen(!open)}
         className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
       >
