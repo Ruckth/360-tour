@@ -316,14 +316,28 @@ const NEXT_SLOT_DAYS = 14;
 
 /**
  * The first future open start after `afterDate` for the same service, length and (optional) staff choice
- * as findOpenSlots, searching at most 14 days; `through` names the last date searched.
+ * as findOpenSlots, searching at most 14 days; `through` names the last date searched. With `appointmentId`,
+ * the appointment being moved keeps its own length, blocks nothing and keeps its therapist as a choice.
  */
 export const findNextOpenSlot = adminQuery({
-	args: { serviceId: v.id('services'), durationMin: v.optional(v.number()), addOnIds: addOnIdsArg, afterDate: v.string(), staffId: v.optional(v.id('staff')) },
+	args: { serviceId: v.id('services'), durationMin: v.optional(v.number()), addOnIds: addOnIdsArg, afterDate: v.string(), staffId: v.optional(v.id('staff')), appointmentId: v.optional(v.id('appointments')) },
 	handler: async (ctx, args) => {
 		const today = resortLocalParts(Date.now()).date;
 		const first = addDays(args.afterDate < today ? today : args.afterDate, args.afterDate < today ? 0 : 1);
 		const through = addDays(first, NEXT_SLOT_DAYS - 1);
+		const search = async (staff: Doc<'staff'>[], occupyMs: number, ignoreId?: Id<'appointments'>) => {
+			for (let date = first; date <= through && staff.length; date = addDays(date, 1)) {
+				const { slots } = await serviceDayAvailability(ctx, staff, localDayRange(date), occupyMs, ignoreId);
+				if (slots.length) return { slot: { date, start: slots[0].start }, from: first, through };
+			}
+			return { slot: null, from: first, through };
+		};
+		if (args.appointmentId) {
+			const moved = await loadAppointment(ctx, args.appointmentId);
+			const person = args.staffId ? await ctx.db.get(args.staffId) : null;
+			const performs = person && (person._id === moved.staffId || (await ctx.db.get(moved.serviceId))?.staffIds.includes(person._id));
+			return await search(performs && person.status === 'active' ? [person] : [], moved.blockedUntil - moved.start, moved._id);
+		}
 		const service = await ctx.db.get(args.serviceId);
 		const option = service ? findServiceOption(service, args.durationMin) : null;
 		if (!service || !option || service.status !== 'active') return { slot: null, from: first, through };
@@ -331,12 +345,7 @@ export const findNextOpenSlot = adminQuery({
 		if (!staff.length) return { slot: null, from: first, through };
 		const addOnsMin = await addOnsMinutesFor(ctx, service, args.addOnIds, option.durationMin);
 		if (addOnsMin === null) return { slot: null, from: first, through };
-		const occupyMs = blockMinutes(option.durationMin + addOnsMin, service.bufferMin) * MINUTE;
-		for (let date = first; date <= through; date = addDays(date, 1)) {
-			const { slots } = await serviceDayAvailability(ctx, staff, localDayRange(date), occupyMs);
-			if (slots.length) return { slot: { date, start: slots[0].start }, from: first, through };
-		}
-		return { slot: null, from: first, through };
+		return await search(staff, blockMinutes(option.durationMin + addOnsMin, service.bufferMin) * MINUTE);
 	}
 });
 
@@ -535,17 +544,24 @@ export const listTimeOffPage = adminQuery({
 	}
 });
 
-/** Open start times for moving this appointment, keeping its length and turnaround; it doesn't block itself. */
+/**
+ * Open start times for moving this appointment, keeping its length and turnaround; it doesn't block itself.
+ * Today and later offer only times from now, with the people who do the service (and whoever holds it).
+ * `past` (Record past work) adds today's passed times and everyone; a day gone by is always past work.
+ */
 export const rescheduleOptions = adminQuery({
-	args: { appointmentId: v.id('appointments'), date: v.string() },
+	args: { appointmentId: v.id('appointments'), date: v.string(), past: v.optional(v.boolean()) },
 	handler: async (ctx, args) => {
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		const service = await ctx.db.get(appointment.serviceId);
-		const historicalDate = args.date <= resortLocalParts(Date.now()).date;
-		const staff = historicalDate ? await boundedStaff(ctx) : service
+		const now = Date.now();
+		const today = resortLocalParts(now).date;
+		const past = args.date < today || (args.date === today && args.past === true);
+		const staff = past ? await boundedStaff(ctx) : service
 			? (await Promise.all([...new Set([...service.staffIds, appointment.staffId])].map(id => ctx.db.get(id)))).filter((person): person is Doc<'staff'> => !!person && (person.status === 'active' || person._id === appointment.staffId)) : [];
 		const starts = await adminStarts(ctx, staff, args.date, appointment.blockedUntil - appointment.start, appointment._id, !blocksTime(appointment));
-		const slots = starts.map(slot => slot.start + appointment.blockedUntil - appointment.start <= Date.now() ? slot : { ...slot, staffIds: slot.staffIds.filter(id => id === appointment.staffId || service?.staffIds.includes(id)) }).filter(slot => slot.staffIds.length);
+		const slots = starts.filter(slot => past || slot.start >= now)
+			.map(slot => slot.start + appointment.blockedUntil - appointment.start <= now ? slot : { ...slot, staffIds: slot.staffIds.filter(id => id === appointment.staffId || service?.staffIds.includes(id)) }).filter(slot => slot.staffIds.length);
 		return { staff: staff.map(({ _id, name }) => ({ _id, name })), slots };
 	}
 });

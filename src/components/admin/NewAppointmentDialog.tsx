@@ -603,7 +603,7 @@ export function NextOpenTime({ args, onChoose }: {
   if (!next.slot) {
     return (
       <span className="w-full text-xs">
-        No open times from {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })} for these choices. Change the date, staff or length.
+        No open times from {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })} for these choices. Change the date{args.appointmentId ? " or staff" : ", staff or length"}.
       </span>
     );
   }
