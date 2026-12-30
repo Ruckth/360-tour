@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
+import { usesBed } from "convex/shared/beds";
 import { addOnLink, hasRangedPrice } from "convex/shared/serviceAddOns";
 import { useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 
@@ -66,6 +68,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   const [category, setCategory] = useState(service?.category ?? "");
   const [description, setDescription] = useState(service?.description ?? "");
   const [bufferMin, setBufferMin] = useState(String(service?.bufferMin ?? 15));
+  const [bed, setBed] = useState(!service || usesBed(service));
   // The version these edits are based on. Save sends only what differs from it; "Reload" moves
   // it to the latest, which fills in every field the admin hasn't changed.
   const [base, setBase] = useState(service);
@@ -113,6 +116,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
       description: description.trim() !== (version.description ?? ""),
       terms: !options.matches(version),
       bufferMin: Number(bufferMin) !== version.bufferMin,
+      usesBed: bed !== usesBed(version),
       staffIds: staffChanged,
     };
   }
@@ -120,7 +124,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   const firstRow = options.rows[0];
   const edited = intakeDirty || photo.changed || supplies.payload !== undefined || (base
     ? Object.values(changedFrom(base)).some(Boolean)
-    : Boolean(name.trim() || category.trim() || description.trim() || bufferMin !== "15" || staffIds.size
+    : Boolean(name.trim() || category.trim() || description.trim() || bufferMin !== "15" || !bed || staffIds.size
       || options.rows.length !== 1 || firstRow?.duration !== "60" || firstRow.price || firstRow.rangedPrice));
   const { confirmDiscard } = useUnsavedGuard(edited);
   const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
@@ -138,6 +142,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
       category: category.trim(),
       description: description.trim(),
       bufferMin: Number(bufferMin),
+      usesBed: bed,
       staffIds: selectedStaffIds,
     };
     // An edit sends only what this admin changed, so a save never undoes someone else's change.
@@ -199,6 +204,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
     if (!changed.description) setDescription(latest.description ?? "");
     if (!changed.terms) options.load(latest);
     if (!changed.bufferMin) setBufferMin(String(latest.bufferMin));
+    if (!changed.usesBed) setBed(usesBed(latest));
     // Apply this admin's assignment changes to the live set, which may have lost archived staff.
     const refreshedStaffIds = new Set(activeAssignments(latest.staffIds));
     for (const id of baseStaffIds) {
@@ -271,6 +277,13 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
               <Label htmlFor="sv-buffer">Turnaround (min)</Label>
               <Input id="sv-buffer" name="bufferMin" type="number" min={0} step={5} value={bufferMin} onChange={(event) => setBufferMin(event.target.value)} required />
             </div>
+            <label className="flex min-h-11 items-center justify-between gap-4">
+              <span className="grid gap-1">
+                <span id="sv-bed" className="text-sm font-medium">Uses a bed</span>
+                <span id="sv-bed-hint" className="text-xs text-muted-foreground">Off for a foot massage, or one in the villa.</span>
+              </span>
+              <Switch checked={bed} onCheckedChange={setBed} aria-labelledby="sv-bed" aria-describedby="sv-bed-hint" />
+            </label>
             {/* A new service shows it once it would take add-ons, so their minutes in the one-day check make sense. */}
             {(service || linkedAddOns.length > 0) && !draftRanged ? (
               <ServiceAddOnsExcerpt linked={linkedAddOns} loading={activeAddOns === undefined} category={draft.category} longestMin={longestMin} bufferMin={draftBufferMin} />

@@ -278,6 +278,23 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
       bookingRules: { chatQuoteValidityMinutes: 25 },
     });
   });
+
+  it("Massages: counts no beds until somebody sets how many, and saves only what was changed", async () => {
+    state.tab = "bookingRules";
+    await render(createElement(StaffAccessProvider, { access: staffAccessFor("owner", "owner@example.com") }, createElement(AdminSettingsView)));
+    const beds = host.querySelector('[role="group"][aria-label="Beds"]')!;
+    const option = (label: string) => [...host.querySelectorAll("label")].find((one) => one.querySelector("input[type=radio]") && one.textContent!.startsWith(label))!.querySelector("input")!;
+    const press = (element: HTMLElement) => act(async () => element.click());
+    expect(beds.querySelector(".sr-only")?.textContent).toBe("No limit");
+    expect([option("Warn only").checked, option("Soonest").checked]).toEqual([true, true]);
+
+    for (let i = 0; i < 3; i++) await press(beds.querySelector<HTMLButtonElement>('[aria-label="One bed more"]')!);
+    await press(option("Warn staff, hide online"));
+    await press(option("Fair turns"));
+    expect(beds.querySelector(".sr-only")?.textContent).toBe("3");
+    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(state.update).toHaveBeenCalledWith({ expectedRevision: 4, bookingRules: { beds: 3, whenBedsFull: "warn_hide_online", firstPlace: "fair_turns" } });
+  });
 });
 
 describe("GuestPaymentsSettings (W1a)", () => {

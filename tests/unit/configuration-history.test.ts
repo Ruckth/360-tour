@@ -255,6 +255,12 @@ it("shows readable booking rule changes in settings history", async () => {
   expect(document.body.textContent).toContain("Minimum nights: 3");
   expect(document.body.textContent).toContain("Unpaid hold (minutes): 60");
 });
+it("says the massage rules in the words of the settings screen", async () => {
+  state.history = [{ ...event, before: { bookingRules: { beds: 0, whenBedsFull: "warn", firstPlace: "soonest" } }, after: { bookingRules: { beds: 6, whenBedsFull: "never", firstPlace: "fill_gaps" } } }];
+  await render(createElement(RecordHistoryPanel, { entityType: "settings", entityId: "default" }));
+  expect(document.body.textContent).toContain("Beds: No limit · When beds are full: Warn only · First place offered: Soonest");
+  expect(document.body.textContent).toContain("Beds: 6 · When beds are full: Don’t allow · First place offered: Fill gaps");
+});
 it("saves booking rules using the settings revision and rejects invalid fields inline", async () => {
   state.tab = "bookingRules";
   await render(createElement(AdminSettingsView));

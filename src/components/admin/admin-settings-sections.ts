@@ -5,11 +5,14 @@ import {
   type EffectiveSettings,
   type SettingsInput,
 } from "convex/shared/siteSettings";
+import type { WhenBedsFull } from "convex/shared/beds";
+import type { FirstPlace } from "convex/shared/places";
+import { FIRST_PLACE_OPTIONS, massageRuleText, WHEN_BEDS_FULL_OPTIONS } from "./massage-rules";
 
 export type FieldDef = {
   name: string;
   label: string;
-  type?: "text" | "email" | "time" | "number" | "url" | "textarea";
+  type?: "text" | "email" | "time" | "number" | "url" | "textarea" | "count" | "choice";
   placeholder?: string;
   hint?: string;
   unit?: string;
@@ -17,6 +20,8 @@ export type FieldDef = {
   required?: boolean;
   min?: number;
   max?: number;
+  /** For a `choice`: every option is shown, with what it does. */
+  options?: readonly { value: string; label: string; hint: string }[];
 };
 
 export type Section = "business" | "ai" | "email" | "bookingRules";
@@ -50,6 +55,9 @@ export const SECTIONS: Record<
       { name: "sameDayCutoff", label: "Same-day booking cutoff", type: "time", hint: "Resort time (Asia/Bangkok). Leave blank for no cutoff." },
       { name: "guestBookingsPerHour", label: "Bookings per guest", type: "number", unit: "an hour", hint: "Per phone number, and per email for villas." },
       { name: "siteBookingsPerHour", label: "Bookings across the site", type: "number", unit: "an hour", hint: "All guests together." },
+      { name: "beds", label: "Beds", type: "count", hint: "A bed is in use until the turnaround is over. Mark a service that needs none in Services.", max: BOOKING_RULE_RANGES.beds[1], wide: true },
+      { name: "whenBedsFull", label: "When beds are full", type: "choice", options: WHEN_BEDS_FULL_OPTIONS, wide: true },
+      { name: "firstPlace", label: "First place offered", type: "choice", options: FIRST_PLACE_OPTIONS, wide: true },
     ],
     values: (s) => Object.fromEntries(Object.entries(s.bookingRules).map(([key, value]) => [key, String(value)])),
   },
@@ -156,6 +164,9 @@ export function toInput(section: Section, values: Record<string, string>, change
     if (!changedOnlyFrom || values.sameDayCutoff !== changedOnlyFrom.sameDayCutoff) {
       bookingRules.sameDayCutoff = values.sameDayCutoff;
     }
+    // Only ever one of the options on the screen; the server checks it again.
+    if (!changedOnlyFrom || values.whenBedsFull !== changedOnlyFrom.whenBedsFull) bookingRules.whenBedsFull = values.whenBedsFull as WhenBedsFull;
+    if (!changedOnlyFrom || values.firstPlace !== changedOnlyFrom.firstPlace) bookingRules.firstPlace = values.firstPlace as FirstPlace;
     return { bookingRules };
   }
   if (section === "ai") {
@@ -183,6 +194,8 @@ export function toInput(section: Section, values: Record<string, string>, change
 export function formatCompareValue(name: string, value: string | undefined): string {
   if (name === "fastReplies") return value === "true" ? "On" : "Off";
   const trimmed = (value ?? "").trim();
+  const rule = massageRuleText(name, trimmed);
+  if (rule) return rule;
   return trimmed ? trimmed : "(blank)";
 }
 
