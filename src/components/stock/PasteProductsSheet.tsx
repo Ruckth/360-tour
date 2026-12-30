@@ -7,11 +7,14 @@ import { EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBi
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMoney } from "@/shared/format";
+import { formatMoney, formatNumber } from "@/shared/format";
 import { readPastedProducts } from "./product-paste";
 import { barcodeHolder, createOperationKey, parseStockError, STOCK_MAX_LINES } from "./stock-format";
 import { useStockDirtyGuard } from "./StockFormGuard";
 
+/** Lines drawn: a list of thousands would only slow the page. */
+const LINES_SHOWN = 200;
+const keyOf = ({ name, barcode }: { name: string; barcode: string }) => `${name.toLowerCase()}\n${barcode}`;
 const EXAMPLE = "Lemongrass balm\t290\tSpa\t8850123456789\nBeach towel\t450\tLinen";
 
 /**
@@ -30,17 +33,19 @@ export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdde
   const settled = useDebounced(text, 250);
   const list = useMemo(() => readPastedProducts(settled), [settled]);
   const rows = list.products;
-  const readable = rows.filter((row) => !row.problem);
-  const taken = readable.slice(0, STOCK_MAX_LINES);
+  /** Lines the shop already has, with what is in the way. The next ones take their place, so a long list goes in part by part. */
+  const [had, setHad] = useState<ReadonlyMap<string, string>>(new Map());
+  const taken = rows.filter((row) => !row.problem && !had.has(keyOf(row))).slice(0, STOCK_MAX_LINES);
   const known = useQuery(api.commerce.stock.pastedProducts, taken.length
     ? { branchId, rows: taken.map(({ name, barcode }) => ({ name, ...(barcode ? { barcode } : {}) })) } : "skip");
-  const checked = rows.map((row) => {
-    const place = taken.indexOf(row);
-    const answer = place < 0 ? undefined : known?.[place];
-    const problem = row.problem ?? (place < 0 ? `Goes in after the first ${STOCK_MAX_LINES}`
-      : answer?.nameTaken ? "Already in Products" : answer?.barcodeOn ? `Barcode is on ${answer.barcodeOn}` : undefined);
-    return { ...row, problem };
+  const found = taken.flatMap((row, index): [string, string][] => {
+    const answer = known?.[index];
+    return answer?.nameTaken ? [[keyOf(row), "Already in Products"]] : answer?.barcodeOn ? [[keyOf(row), `Barcode is on ${answer.barcodeOn}`]] : [];
   });
+  // Not while saving: what is being added is in Products a moment before the answer.
+  if (found.length && !saving) setHad(new Map([...had, ...found]));
+  const now = new Set(taken);
+  const checked = rows.map((row) => ({ ...row, problem: row.problem ?? had.get(keyOf(row)) ?? (now.has(row) ? undefined : `Goes in after the first ${STOCK_MAX_LINES}`) }));
   const ready = checked.filter((row) => !row.problem);
   const leftOut = checked.length - ready.length;
   const checking = settled !== text || (taken.length > 0 && known === undefined) || categories === undefined;
@@ -86,7 +91,7 @@ export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdde
         </div>
         {checked.length ? (
           <ul aria-label="Products in this list" className="divide-y divide-border border-y border-border text-sm">
-            {checked.map((row) => (
+            {checked.slice(0, LINES_SHOWN).map((row) => (
               <li key={row.line} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2">
                 <span className={row.problem ? "text-muted-foreground wrap-anywhere" : "font-medium wrap-anywhere"}>{row.name || `Line ${row.line}`}</span>
                 <span className="text-right tabular-nums">{Number.isFinite(row.price) ? formatMoney(row.price) : "—"}</span>
@@ -97,6 +102,7 @@ export function PasteProductsSheet({ branchId, onClose, onCloseAutoFocus, onAdde
                 )}
               </li>
             ))}
+            {checked.length > LINES_SHOWN ? <li className="py-2 text-muted-foreground">and {formatNumber(checked.length - LINES_SHOWN)} more lines</li> : null}
           </ul>
         ) : null}
         {ready.length ? <p className="text-xs text-muted-foreground">Drafts are not on sale yet. Check them under Draft, then put them on sale.</p> : null}

@@ -40,6 +40,24 @@ describe("a product list pasted from a spreadsheet", () => {
     ]);
   });
 
+  it("asks about a price split by a decimal comma, and leaves other columns of numbers alone", () => {
+    expect(problems("Oil,1290,50\nSoap,290,Spa")).toEqual(["Is the price 1290,50? Write it with a point", ""]);
+    expect(problems("Name,Price,Stock,Category\nOil,90,350,Spa\nSoap,45,12,Spa\nMug,1,290,12,Spa")).toEqual(["", "", "Is the price 1,290? Write it without the comma"]);
+    expect(problems("Name,Price,Category\nMug,1,290")).toEqual(["Is the price 1,290? Write it without the comma"]);
+  });
+
+  it("knows a heading with more words on it, but takes no cost price or price before VAT for the price", () => {
+    for (const heading of ["Price (incl. VAT)", "Price THB", "Retail price", "ราคาขาย (บาท)"]) expect(read(`Product name (EN) *\t${heading}\nBalm\t290`)).toMatchObject([{ name: "Balm", price: 29_000 }]);
+    for (const heading of ["Cost price", "Price excl. VAT", "ราคาทุน"]) expect(problems(`Name\t${heading}\nBalm\t290`)).toEqual(["No price column. Give it the heading “Price”"]);
+  });
+
+  it("reads thousands of lines without holding up the page", () => {
+    const started = performance.now();
+    const rows = read(Array.from({ length: 5_000 }, (_, index) => `Product ${index}\t100\t\t${8_850_000_000_000 + index}`).join("\n") + "\nproduct 7\t1\nLast\t1\t\t08850000000009");
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(rows.slice(-2).map((row) => row.problem)).toEqual(["Twice in this list", "Barcode is twice in this list"]);
+  });
+
   it("gives the text back without the lines that were added, headings kept", () => {
     const text = 'Name\tPrice\nBalm\t290\n"Two\nlines"\t10\nCap\tcheap\nMug\t5';
     const list = readPastedProducts(text);

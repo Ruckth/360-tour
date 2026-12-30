@@ -79,3 +79,53 @@ export function useChangeUndo() {
       }
     });
 }
+
+/**
+ * Undo for one change to many records, sent in parts the server takes whole or not at all. It goes on where it
+ * stopped, so another tap never sends a part twice. In a part that is refused each row is tried alone: the ones
+ * nobody touched still go back, and the last words name the ones that didn't.
+ *
+ * `send` puts one part back and must refuse a row changed since. `isBack`, asked after such a refusal, says whether
+ * the row is back anyway: an earlier try got through without an answer. `group` keeps rows that need different
+ * calls out of one part.
+ */
+export function useManyUndo() {
+  const t = useTranslations("Commerce.stock.undo");
+  return <Row extends { name: string }>(rows: readonly Row[], { size, send, isBack, group }: {
+    size: number;
+    send: (part: readonly Row[]) => Promise<unknown>;
+    isBack: (row: Row) => Promise<boolean>;
+    group?: (row: Row) => string;
+  }): ToastAction => {
+    let left = group ? [...rows].sort((a, b) => group(a).localeCompare(group(b))) : [...rows];
+    /** This many of the next rows go alone. */
+    let alone = 0;
+    const kept: string[] = [];
+    const soFar = () => {
+      const back = rows.length - left.length - kept.length;
+      return back > 0 ? `${back} of ${rows.length} are back. ` : "";
+    };
+    return retryableAction(t("action"), async (final) => {
+      while (left.length) {
+        const part = left.slice(0, alone ? 1 : size).filter((row) => !group || group(row) === group(left[0]));
+        try {
+          await send(part);
+        } catch (cause) {
+          const { message, payload } = parseStockError(cause, t("failed"));
+          if (payload?.code === "STOCK_FORBIDDEN") throw final(soFar() + t("notAllowed"));
+          if (!payload?.code) throw new Error(soFar() + message);
+          if (part.length > 1) {
+            alone = part.length;
+            continue;
+          }
+          const back = await isBack(part[0]).catch(() => { throw new Error(soFar() + t("failed")); });
+          if (!back) kept.push(part[0].name);
+        }
+        left = left.slice(part.length);
+        alone = Math.max(0, alone - part.length);
+      }
+      if (!kept.length) return;
+      throw final(kept.length === rows.length ? t("changedSince") : `${soFar()}Someone changed the rest since: ${kept.join(", ")}.`);
+    });
+  };
+}

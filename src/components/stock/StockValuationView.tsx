@@ -21,6 +21,7 @@ import { formatMonthSpan, staffDate, useResortBusinessDate } from "@/shared/form
 import { cn } from "@/lib/utils";
 import { CostQualityFlag } from "./CostQualityFlag";
 import { PHONE_LIST } from "./phone-list";
+import { useFilledList } from "./use-filled-list";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useFullDate, useStockWords, type StockWords } from "./stock-words";
@@ -304,6 +305,8 @@ function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFil
     { ...scope, ...(term ? { search: term } : {}), ...(flag !== "all" ? { flag } : {}) },
     { initialNumItems: STOCK_PAGE_SIZE },
   );
+  // "Not used for 90 days" is read after paging, so a page can come back short or empty.
+  const filled = useFilledList({ active: flag === "idle", listKey: `${JSON.stringify(scope)}|${term}|${flag}`, count: results.length, status, loadMore });
   const filtered = Boolean(term || flag !== "all");
   const clearFilters = () => {
     setTyped("");
@@ -342,7 +345,7 @@ function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFil
         </Select>
       </div>
       <Card className={cn("overflow-hidden", PHONE_LIST)}>
-        {status === "LoadingFirstPage" ? (
+        {status === "LoadingFirstPage" || (filled.looking && results.length === 0) ? (
           <SkeletonRows label={t("items.loading")} rows={5} />
         ) : results.length === 0 ? (
           <EmptyState compact action={filtered ? <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={clearFilters}>{t("items.clear")}</Button> : undefined}>
@@ -379,9 +382,9 @@ function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFil
           </>
         )}
       </Card>
-      {status === "CanLoadMore" ? (
+      {status === "CanLoadMore" && !filled.looking ? (
         <div className="flex justify-center">
-          <Button type="button" variant="ghost" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("items.loadMore")}</Button>
+          <Button type="button" variant="ghost" className="max-sm:h-11" onClick={() => flag === "idle" ? filled.more() : loadMore(STOCK_PAGE_SIZE)}>{t("items.loadMore")}</Button>
         </div>
       ) : null}
     </div>

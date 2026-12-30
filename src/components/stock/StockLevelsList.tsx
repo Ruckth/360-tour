@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Spinner } from "@/components/ui/spinner";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 import { formatNumber } from "@/shared/format";
 import { PHONE_LIST } from "./phone-list";
@@ -48,6 +49,13 @@ export function StockLevelsList({ branchId, onClose }: { branchId: Id<"branches"
   const short = show === "off" && rows.length < FILL && status === "CanLoadMore";
   useEffect(() => { if (short) loadMore(STOCK_PAGE_SIZE); }, [short, loadMore]);
 
+  /** Stays, on the first box, while a number in one isn't saved and can't be. */
+  function finish() {
+    const stuck = list.current?.querySelector<HTMLInputElement>("input[data-stuck]");
+    if (stuck) stuck.focus();
+    else onClose();
+  }
+
   function goOn(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     event.preventDefault();
@@ -67,7 +75,7 @@ export function StockLevelsList({ branchId, onClose }: { branchId: Id<"branches"
       {scanGuard.marker}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
         <h2 className="font-serif text-xl font-semibold text-foreground">Reorder points</h2>
-        <Button type="button" variant="ghost" className="max-sm:min-h-11" onClick={onClose}>Done</Button>
+        <Button type="button" variant="ghost" className="max-sm:min-h-11" onClick={finish}>Done</Button>
         <p className="col-span-2 text-sm text-muted-foreground">Low stock lists an item at or below this. Suggestions cover {COVER_DAYS} days of use.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
@@ -111,13 +119,29 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
   const suggested = suggestReorderPoint(use);
   const offered = suggested !== null && suggested !== row.reorderPoint && reorderPointFarOff(row.reorderPoint, use) ? suggested : null;
   const errorId = `level-error-${row.variantId}`;
+  const parse = (value: string) => parseWholeQuantity(value, { allowBlank: true, allowZero: true, label: "Reorder point" });
+  /** Only the person can say what this box should hold: leaving the page asks. */
+  const stuck = draft !== null && (state.kind === "error" || changedElsewhere || !parse(draft.text).ok);
+  useUnsavedGuard(stuck);
+  const unsaved = draft !== null && draft.text !== (row.reorderPoint?.toString() ?? "");
+  // Reload or closing the tab: the browser asks, as nothing sent then is sure to arrive.
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+  // Back or a link leaves the box too, but without a blur: the number is saved all the same.
+  const leave = useRef(() => {});
+  useEffect(() => { leave.current = () => { if (draft && !stuck) void write(draft.text, draft.revision); }; });
+  useEffect(() => () => leave.current(), []);
 
   async function write(value: string, over: number) {
     if (busy.current) {
       waiting.current = value;
       return;
     }
-    const parsed = parseWholeQuantity(value, { allowBlank: true, allowZero: true, label: "Reorder point" });
+    const parsed = parse(value);
     if (!parsed.ok) {
       setState({ kind: "error", message: parsed.error });
       return;
@@ -166,7 +190,7 @@ function LevelRow({ branchId, row, onKeyDown }: { branchId: Id<"branches">; row:
         <span className="flex w-5 justify-center" role="status">
           {state.kind === "saving" ? <Spinner label="Saving" className="size-3.5" /> : state.kind === "saved" ? <Check aria-label="Saved" className="size-4 text-emerald-700 dark:text-emerald-300" /> : null}
         </span>
-        <Input id={`level-${row.variantId}`} data-level="" inputMode="numeric" enterKeyHint="next" autoComplete="off" placeholder="None" className="h-11 w-20 text-right text-base tabular-nums"
+        <Input id={`level-${row.variantId}`} data-level="" data-stuck={stuck ? "" : undefined} inputMode="numeric" enterKeyHint="next" autoComplete="off" placeholder="None" className="h-11 w-20 text-right text-base tabular-nums"
           value={text} aria-invalid={state.kind === "error" || undefined} aria-describedby={state.kind === "error" || changedElsewhere ? errorId : undefined}
           onChange={(event) => { setDraft({ text: event.target.value, revision: draft?.revision ?? revision }); if (!busy.current) setState({ kind: "idle" }); }}
           onKeyDown={onKeyDown} onBlur={() => { if (draft && !changedElsewhere) void write(draft.text, draft.revision); }} />

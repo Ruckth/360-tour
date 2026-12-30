@@ -46,6 +46,28 @@ test("reorder points: a lead types down the list with Next, takes a suggestion, 
   await expect(page.getByRole("button", { name: "Set reorder points" })).toBeFocused();
 });
 
+for (const way of ["Back", "Done", "a link"] as const) test(`reorder points: a number typed last is saved when leaving by ${way}`, async ({ page }) => {
+  const item = "Lemongrass massage oil · 250 ml";
+  // One page load throughout: the fixture's data lives as long as the page.
+  const levels = async () => {
+    await page.getByRole("link", { name: "Balances", exact: true }).first().tap();
+    await page.getByRole("tab", { name: /^Low stock/ }).tap();
+    await page.getByRole("button", { name: "Set reorder points" }).tap();
+    await expect(page.getByLabel(item, { exact: true })).toBeVisible();
+  };
+  await open(page, "/admin/stock/products", "lead");
+  await levels();
+  await page.getByLabel(item, { exact: true }).fill("77");
+  if (way === "Back") await page.goBack();
+  else if (way === "Done") await page.getByRole("button", { name: "Done", exact: true }).tap();
+  else await page.getByRole("link", { name: "Products", exact: true }).first().tap();
+  await expect(page.getByRole("region", { name: "Set reorder points" })).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  if (way === "Done") await page.getByRole("button", { name: "Set reorder points" }).tap();
+  else await levels();
+  await expect(page.getByLabel(item, { exact: true })).toHaveValue("77");
+});
+
 for (const as of ["receiver", "requester"] as const) test(`reorder points and product tools are not there for a ${as}`, async ({ page }) => {
   await open(page, "/admin/stock/balances?view=low-stock", as);
   await expect(page.getByRole("row").nth(1)).toBeVisible();
@@ -167,4 +189,17 @@ for (const width of [320, 390]) test(`nothing in the new jobs scrolls sideways a
     await expect(page.getByRole("toolbar", { name: "Actions for selected products" })).toBeVisible();
     expect(await sideways(), `select ${scale}`).toBeLessThanOrEqual(0);
   }
+});
+
+test.describe("on a computer", () => {
+  test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false, isMobile: false });
+  test("a balance row has Count and Write off in it, one click away", async ({ page }) => {
+    await open(page, "/admin/stock/balances?q=RET-DIF-100", "owner");
+    const row = page.getByRole("row").filter({ hasText: "RET-DIF-100" });
+    await expect(row.getByRole("button", { name: "Count", exact: true })).toBeVisible();
+    const height = (await row.boundingBox())!.height;
+    expect(height).toBeLessThan(64);
+    await row.getByRole("button", { name: "Write off", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: /^Write off/ })).toBeVisible();
+  });
 });

@@ -7,12 +7,15 @@ export const COVER_DAYS = 14;
 /** With less history than this, one busy day would read as a habit. */
 const MIN_DAYS = 7;
 
-/** Units used (sold or taken for services and rooms, less what came back) over `days` days. */
-export type ItemUse = { used: number; days: number };
+/**
+ * Units used (sold or taken for services and rooms, less what came back) over `days` days. `busy`: it moves so often
+ * that only its newest movements were read, so `days` is short although the item isn't new.
+ */
+export type ItemUse = { used: number; days: number; busy?: true };
 
 /** The point that covers two weeks of use at the item's own pace, or null when its history says nothing yet. */
-export function suggestReorderPoint({ used, days }: ItemUse): number | null {
-  return days >= MIN_DAYS && used > 0 ? Math.ceil(used / days * COVER_DAYS) : null;
+export function suggestReorderPoint({ used, days, busy }: ItemUse): number | null {
+  return (busy || days >= MIN_DAYS) && used > 0 ? Math.ceil(used / days * COVER_DAYS) : null;
 }
 
 /** A point that is missing while the item is used, or under half or over twice what its use suggests. */

@@ -10,10 +10,10 @@ import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
-import type { useToast } from "@/components/ui/toast";
+import type { ToastAction, useToast } from "@/components/ui/toast";
 import { barcodeHolder, parseStockError } from "./stock-format";
 import type { CatalogueStatus } from "./stock-types";
-import { useChangeUndo } from "./use-stock-undo";
+import { useManyUndo } from "./use-stock-undo";
 
 type Product = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type Change = FunctionArgs<typeof api.commerce.stock.updateProducts>["change"];
@@ -31,7 +31,7 @@ export function ProductsBulkBar({ branchId, branchName, status, products, allSel
 }) {
   const client = useConvex();
   const confirm = useConfirm();
-  const undoChange = useChangeUndo();
+  const undoMany = useManyUndo();
   const update = useMutation(api.commerce.stock.updateProducts);
   const categories = useQuery(api.commerce.stock.listCategories, { branchId });
   const [busy, setBusy] = useState("");
@@ -45,15 +45,29 @@ export function ProductsBulkBar({ branchId, branchName, status, products, allSel
     }
   }
 
-  async function run(label: string, work: (saved: (count: number) => void) => Promise<void>) {
+  /** Puts products back as they were before this bar changed them. */
+  const undoOf = (rows: readonly Product[], back: (row: Product) => Change) => undoMany(rows, {
+    size: PART,
+    group: (row) => JSON.stringify(back(row)),
+    send: (part) => send(part.map((row) => ({ ...row, revision: row.revision + 1 })), back(part[0])),
+    isBack: async (row) => {
+      const now = (await client.query(api.commerce.stock.getProduct, { branchId, productId: row._id }))?.product;
+      return now?.revision === row.revision + 2 && now.status === row.status && now.categoryId === row.categoryId;
+    },
+  });
+
+  /** `work` says after each part how many are saved and how to undo those; a change that stops halfway offers that too. */
+  async function run(label: string, work: (saved: (count: number, undo?: ToastAction) => void) => Promise<void>) {
     if (busy) return;
     setBusy(label);
-    let done = 0;
+    let done = 0, undo: ToastAction | undefined;
     try {
-      await work((count) => { done = count; });
+      await work((count, back) => { done = count; undo = back; });
     } catch (cause) {
       const holder = barcodeHolder(cause);
-      fail(`${done ? `${done} of ${products.length} are done. ` : ""}${holder ? `A barcode of one of them is now on ${holder}.` : parseStockError(cause, "Could not change these products. Try again.").message}`);
+      const words = holder ? `A barcode of one of them is now on ${holder}.` : parseStockError(cause, "Could not change these products. Try again.").message;
+      if (done) show(`${done} of ${products.length} are done. ${words}`, undo, "error");
+      else fail(words);
     } finally {
       setBusy("");
     }
@@ -103,25 +117,28 @@ export function ProductsBulkBar({ branchId, branchName, status, products, allSel
       destructive: true,
     });
     if (!agreed) return;
-    await send(products, { kind: "archive" }, saved);
     // Restore puts a product on sale, so a draft's archive is not offered back that way.
-    const undo = status === "active" ? undoChange(() => send(products.map((row) => ({ ...row, revision: row.revision + 1 })), { kind: "restore" })) : undefined;
+    const undo = (count: number) => status === "active" ? undoOf(products.slice(0, count), () => ({ kind: "restore" })) : undefined;
+    await send(products, { kind: "archive" }, (count) => saved(count, undo(count)));
     onDone();
-    show(`Archived ${pluralize(products.length, "product")}.`, undo);
+    show(`Archived ${pluralize(products.length, "product")}.`, undo(products.length));
   });
 
   const move = (categoryId: Id<"productCategories">, name: string) => run("Moving", async (saved) => {
     const moved = products.filter((row) => row.categoryId !== categoryId);
-    if (moved.length) await send(moved, { kind: "category", categoryId }, saved);
+    const undo = (count: number) => undoOf(moved.slice(0, count), (row) => ({ kind: "category", categoryId: row.categoryId }));
+    if (moved.length) await send(moved, { kind: "category", categoryId }, (count) => saved(count, undo(count)));
     onDone();
-    show(`${pluralize(products.length, "product")} in ${name}.`, moved.length ? undoChange(async () => {
-      for (const from of new Set(moved.map((row) => row.categoryId))) {
-        await send(moved.filter((row) => row.categoryId === from).map((row) => ({ ...row, revision: row.revision + 1 })), { kind: "category", categoryId: from });
-      }
-    }) : undefined);
+    show(`${pluralize(products.length, "product")} in ${name}.`, moved.length ? undo(moved.length) : undefined);
   });
 
   const putBack = (kind: "sell" | "restore") => run("Saving", async (saved) => {
+    // Nothing takes a product off sale again but archiving it, so many at once ask first.
+    if (kind === "sell" && products.length > 1 && !await confirm({
+      title: `Put ${products.length} products on sale?`,
+      description: "They can be sold right away, at the prices in this list.",
+      confirmLabel: `Put ${products.length} on sale`,
+    })) return;
     await send(products, { kind }, saved);
     onDone();
     show(kind === "sell" ? `${pluralize(products.length, "product")} on sale.` : `Restored ${pluralize(products.length, "product")}.`);

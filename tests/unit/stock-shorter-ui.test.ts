@@ -15,6 +15,7 @@ import { PasteProductsSheet } from "@/components/stock/PasteProductsSheet";
 import { ProductsBulkBar } from "@/components/stock/ProductsBulkBar";
 import { ReorderPointDialog } from "@/components/stock/ReorderPointDialog";
 import { StockLevelsList } from "@/components/stock/StockLevelsList";
+import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import type { ComponentProps } from "react";
 
 const branchId = "branch_1" as Id<"branches">;
@@ -134,8 +135,12 @@ it("archiving many: says how far it got when a part fails, and archived drafts g
   update().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new ConvexError({ code: "STALE", message: "Item 11 changed. Look again." }));
   await press("Archive");
   await press("Archive anyway");
-  expect(props.fail.mock.calls[0][0]).toMatch(/^10 of 12 are done\. /);
+  // Said where the person looks, with Undo for the ten.
+  expect(props.show).toHaveBeenCalledWith("10 of 12 are done. Item 11 changed. Look again.", expect.objectContaining({ label: "Undo" }), "error");
   expect(props.onDone).not.toHaveBeenCalled();
+  update().mockReset();
+  await (props.show.mock.calls[0][1] as { run: () => Promise<void> }).run();
+  expect(update().mock.calls.map(([args]) => [args.products.length, args.products[0].expectedRevision, args.change.kind])).toEqual([[10, 4, "restore"]]);
   await act(async () => root.unmount());
   root = createRoot(host);
   update().mockReset();
@@ -145,14 +150,122 @@ it("archiving many: says how far it got when a part fails, and archived drafts g
   expect(drafts.show).toHaveBeenCalledWith("1 product on sale.");
 });
 
+/** The server's rule: a part is taken whole or not at all, and a product at another revision refuses it. */
+function serverOf(rows: ReturnType<typeof products>) {
+  const at = new Map(rows.map((row) => [row._id, { revision: row.revision, status: "active", categoryId: row.categoryId }]));
+  type Part = { products: { productId: string; expectedRevision: number }[]; change: { kind: string; categoryId?: string } };
+  const take = ({ products: part, change }: Part) => {
+    if (part.length > 10 || part.some((row) => at.get(row.productId)!.revision !== row.expectedRevision)) throw new ConvexError({ code: "STALE_STOCK_PRODUCT", message: "This product changed." });
+    for (const row of part) {
+      const now = at.get(row.productId)!;
+      at.set(row.productId, { revision: now.revision + 1, status: change.kind === "archive" ? "archived" : change.kind === "restore" ? "active" : now.status, categoryId: change.categoryId ?? now.categoryId });
+    }
+  };
+  update().mockReset();
+  update().mockImplementation(async (part: Part) => take(part));
+  const others = mock.once.getMockImplementation()!;
+  mock.once.mockImplementation((name: string, args: { productId: string }) => name === getFunctionName(stock.getProduct) ? { product: { _id: args.productId, ...at.get(args.productId) } } : others(name, args));
+  return { at, take, touch: (id: string) => at.set(id, { ...at.get(id)!, revision: at.get(id)!.revision + 1 }) };
+}
+type Undo = { run: () => Promise<void>; retryOnError?: boolean };
+const said = (undo: Undo) => undo.run().then(() => "", (cause: Error) => cause.message);
+
+it("undo of many: a colleague changed one, the others go back, and the words say which didn't", async () => {
+  const rows = products(12).map((row) => ({ ...row, status: "active" }));
+  const props = await openBar(rows);
+  const server = serverOf(rows);
+  await press("Archive");
+  await press("Archive anyway");
+  const undo = props.show.mock.calls[0][1] as Undo;
+  server.touch("prod_11");
+  expect(await said(undo)).toBe("11 of 12 are back. Someone changed the rest since: Item 11.");
+  expect(undo.retryOnError).toBe(false);
+  expect([...server.at.values()].filter((row) => row.status === "active")).toHaveLength(11);
+});
+
+it.each([["never arrived", false], ["got through without an answer", true]])("undo of many: a part that %s is finished by a second tap, and no part goes back twice", async (_, arrived) => {
+  const rows = products(23).map((row) => ({ ...row, status: "active" }));
+  const props = await openBar(rows);
+  const server = serverOf(rows);
+  await press("Archive");
+  await press("Archive anyway");
+  const undo = props.show.mock.calls[0][1] as Undo;
+  let calls = 0;
+  update().mockImplementation(async (part: Parameters<typeof server.take>[0]) => {
+    calls += 1;
+    if (calls !== 2 || arrived) server.take(part);
+    if (calls === 2) throw new Error("no answer");
+  });
+  expect(await said(undo)).toMatch(/^10 of 23 are back\. /);
+  expect(undo.retryOnError).toBe(true);
+  expect(await said(undo)).toBe("");
+  expect([...server.at.values()].map((row) => [row.status, row.revision])).toEqual(rows.map(() => ["active", 5]));
+});
+
+it("putting many drafts on sale asks first, since nothing takes them off again; one goes at once", async () => {
+  await openBar(products(3), "draft");
+  await press("Put on sale");
+  expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain("Put 3 products on sale?");
+  expect(update()).not.toHaveBeenCalled();
+  await press("Put 3 on sale");
+  expect(update().mock.calls.map(([args]) => [args.products.length, args.change.kind])).toEqual([[3, "sell"]]);
+});
+
+it("pasting a whole price list again: the lines the shop has give their place to the next fifty", async () => {
+  mock.answers.set(getFunctionName(stock.listCategories), [{ _id: "cat_1", name: "Spa" }]);
+  mock.answers.set(getFunctionName(stock.pastedProducts), ({ rows }: { rows: { name: string }[] }) => rows.map(({ name }) => ({ nameTaken: Number(name.split(" ")[1]) < 120, barcodeOn: null })));
+  await render(createElement(PasteProductsSheet, { branchId, onClose: vi.fn(), onCloseAutoFocus: vi.fn(), onAdded: vi.fn() }));
+  await fill(document.querySelector<HTMLTextAreaElement>("#paste-products")!, Array.from({ length: 250 }, (_, index) => `Product ${index}\t100`).join("\n"));
+  await settle();
+  expect(button("Add 50 drafts")!.disabled).toBe(false);
+  const lines = [...document.querySelectorAll('ul[aria-label="Products in this list"] li')].map((line) => line.textContent);
+  expect(lines[119]).toBe("Product 119฿100Already in Products");
+  expect(lines[120]).toBe("Product 120฿100General");
+  expect(lines[170]).toBe("Product 170฿100Goes in after the first 50");
+  // Only so many are drawn; the footer counts them all.
+  expect(lines.slice(200)).toEqual(["and 50 more lines"]);
+  expect(document.body.textContent).toContain("200 not ready");
+});
+
 const row = (id: string, over: Record<string, unknown> = {}) => ({ variantId: id, productName: id, label: "Standard", onHand: 4, reorderPointRevision: 1, use: { used: 42, days: 30 }, ...over });
 const setPoint = () => write(getFunctionName(stock.setReorderPoint));
 const box = (id: string) => document.querySelector<HTMLInputElement>(`#level-${id}`)!;
 const enter = (field: HTMLElement) => act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
-async function openLevels(rows: ReturnType<typeof row>[]) {
+async function openLevels(rows: ReturnType<typeof row>[], onClose = vi.fn()) {
   mock.pages.set(getFunctionName(stock.listBalances), rows);
-  await render(createElement(StockLevelsList, { branchId, onClose: vi.fn() }));
+  await render(createElement(StockLevelsList, { branchId, onClose }));
+  return onClose;
 }
+
+it("reorder points: Done stays on a number that can't be saved, and leaving the page asks about it", async () => {
+  const onClose = await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 })]);
+  expect(hasDirtyUnsavedGuard()).toBe(false);
+  await fill(box("Cap"), "1.5");
+  expect(hasDirtyUnsavedGuard()).toBe(true);
+  await act(async () => box("Cap").blur());
+  await press("Done");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(box("Cap"));
+  await fill(box("Cap"), "20");
+  expect(hasDirtyUnsavedGuard()).toBe(false);
+  await act(async () => box("Cap").blur());
+  await press("Done");
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("reorder points: Back with the cursor still in the box saves the number, once", async () => {
+  await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 })]);
+  await fill(box("Balm"), "12");
+  // Reload has no time to save: the browser asks.
+  const reload = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(reload);
+  expect(reload.defaultPrevented).toBe(true);
+  await render(null);
+  expect(setPoint().mock.calls).toEqual([[{ branchId, variantId: "Balm", quantity: 12, expectedRevision: 1 }]]);
+  const later = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(later);
+  expect(later.defaultPrevented).toBe(false);
+});
 
 it("reorder points: Next saves the box and goes to the one below; an unchanged box sends nothing", async () => {
   await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 }), row("Mug", { use: { used: 0, days: 30 } }), row("Oil", { reorderPoint: 3, use: { used: 0, days: 30 } })]);
@@ -221,9 +334,10 @@ it("reorder points: a number still being typed stays in its box when the last on
 });
 
 it("reorder points: “Far from real use” lists the points that don't fit", async () => {
-  await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 }), row("Mug", { reorderPoint: 90 }), row("New", { use: { used: 3, days: 2 } }), row("Oil")]);
+  await openLevels([row("Balm", { reorderPoint: 5 }), row("Cap", { reorderPoint: 18 }), row("Mug", { reorderPoint: 90 }), row("New", { use: { used: 3, days: 2 } }), row("Oil"), row("Water", { reorderPoint: 5, use: { used: 200, days: 5, busy: true } })]);
   await act(async () => [...document.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"], button')].find((item) => item.textContent === "Far from real use")!.click());
-  expect([...host.querySelectorAll("label")].map((label) => label.textContent)).toEqual(["Balm", "Mug", "Oil"]);
+  expect([...host.querySelectorAll("label")].map((label) => label.textContent)).toEqual(["Balm", "Mug", "Oil", "Water"]);
+  expect(button("Set Water to 560")).toBeDefined();
 });
 
 it("the reorder point dialog says the real use and sets the suggestion in one tap", async () => {

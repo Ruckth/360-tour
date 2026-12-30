@@ -616,7 +616,9 @@ type PolicyRow = NonNullable<FunctionReturnType<typeof api.commerce.stock.branch
 /** Where a second person comes in, on a line of order totals. Moves with the limit as it is typed. */
 function ApprovalLine({ id, limit }: { id: string; limit: string }) {
   const parsed = parseOptionalSatang(limit);
-  const point = parsed.ok && parsed.value !== undefined && parsed.value > 0 ? formatMoney(parsed.value) : null;
+  // Nothing true to draw while what is typed is no amount: saving says so.
+  if (!parsed.ok) return <p id={id} className="text-xs text-muted-foreground">Type an amount, or leave it empty for no limit.</p>;
+  const point = parsed.value !== undefined && parsed.value > 0 ? formatMoney(parsed.value) : null;
   return (
     <div id={id} className="grid max-w-md gap-1 text-xs">
       <div aria-hidden className="flex h-2 overflow-hidden rounded-full">

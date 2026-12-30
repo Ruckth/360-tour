@@ -130,7 +130,14 @@ it('takes a very busy item’s pace from its newest movements', async () => {
   const water = await add('Water');
   await move(water.variantId, [['opening', 9_000, 90], ...Array.from({ length: 400 }, (_, index) => ['sale', -2, index / 20] as [Kind, number, number])]);
   // 20 sales of 2 a day: 200 rows reach back 10 days.
-  expect(await lead.query(stock.itemUse, { branchId, variantId: water.variantId })).toEqual({ used: 400, days: 10 });
+  expect(await lead.query(stock.itemUse, { branchId, variantId: water.variantId })).toEqual({ used: 400, days: 10, busy: true });
+  // 40 sales a day reach back only 5 days. That is no new item: it gets its suggestion too.
+  const ice = await add('Ice');
+  await move(ice.variantId, [['opening', 9_000, 90], ...Array.from({ length: 400 }, (_, index) => ['sale', -1, index / 40] as [Kind, number, number])]);
+  const use = await lead.query(stock.itemUse, { branchId, variantId: ice.variantId });
+  expect(use).toEqual({ used: 200, days: 5, busy: true });
+  expect(suggestReorderPoint(use)).toBe(560);
+  expect(reorderPointFarOff(5, use)).toBe(true);
 });
 
 it('lists the value most money first, and what has not been used for 90 days', async () => {
@@ -163,16 +170,19 @@ it('offers an item’s own last two prices for the picture of the two cost metho
   expect(await lead.query(valuation.methodExample, { branchId })).toBeNull();
   const [oil, soap] = [await add('Oil'), await add('Soap')];
   await t.run(async ctx => {
-    const receive = async (variantId: Id<'productVariants'>, name: string, accepted: number, unitCost: number, createdAt: number, pack?: { label: string; size: number }) => {
-      const receiptId = await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${createdAt}`, kind: 'direct', acceptedUnits: accepted, rejectedUnits: 0, heldUnits: 0, hasExceptions: false, lineCount: 1, createdAt, revision: 1, actorKey: 'x', actorLabel: 'x' });
+    const receive = async (variantId: Id<'productVariants'>, name: string, accepted: number, unitCost: number, createdAt: number, pack?: { label: string; size: number }, onto?: Id<'supplierReceipts'>) => {
+      const receiptId = onto ?? await ctx.db.insert('supplierReceipts', { branchId, reference: `GR-${createdAt}`, kind: 'direct', acceptedUnits: accepted, rejectedUnits: 0, heldUnits: 0, hasExceptions: false, lineCount: 1, createdAt, revision: 1, actorKey: 'x', actorLabel: 'x' });
       await ctx.db.insert('supplierReceiptLines', { receiptId, branchId, variantId, item: { productName: name, variantLabel: 'Standard' }, accepted, rejected: 0, corrected: 0, returned: 0, unitCost, ...(pack ? { pack } : {}) });
+      return receiptId;
     };
     await receive(oil.variantId, 'Oil', 12, 60_000, 1, { label: 'Box', size: 6 });
     await receive(soap.variantId, 'Soap', 9, 2_000, 2);
     await receive(oil.variantId, 'Oil', 6, 12_000, 3);
     // Too few to sell three from, and the same price again: neither makes a picture.
     await receive(soap.variantId, 'Soap', 2, 9_000, 4);
-    await receive(soap.variantId, 'Soap', 9, 2_000, 5);
+    // Nor does one delivery with the item on two lines.
+    const together = await receive(soap.variantId, 'Soap', 9, 2_000, 5);
+    await receive(soap.variantId, 'Soap', 9, 2_500, 5, undefined, together);
   });
   expect(await lead.query(valuation.methodExample, { branchId })).toEqual({ item: 'Oil', label: 'Standard', deliveries: [{ units: 12, cost: 10_000 }, { units: 6, cost: 12_000 }] });
   await expect(receiver.query(valuation.methodExample, { branchId })).rejects.toThrow();

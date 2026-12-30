@@ -253,8 +253,8 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     const neverStockedButtons = [...tableRows[0].querySelectorAll("button")].filter((b) => !b.getAttribute("aria-label")?.startsWith("More actions"));
     expect(neverStockedButtons.map((b) => b.textContent?.trim())).toEqual(["Record opening stock"]);
 
-    // S02: a lot-tracked row's jobs are one menu, "Open lots" first in it
-    expect(tableRows[1].querySelectorAll("td:last-child a")).toHaveLength(0);
+    // S02: a lot-tracked row's jobs are one menu, "Open lots" first in it; a wide table has that one in the row too
+    expect([...tableRows[1].querySelectorAll("td:last-child a")].map((link) => link.textContent)).toEqual(["Open lots"]);
     expect((await rowMenu(tableRows[1])).filter((item) => /lots|Adjust/.test(item))).toEqual(["Open lots"]);
 
     // S06 + S20: Select never-stocked row -> BulkActionBar shows Receive 1, Request 1, Record opening stock (1); header Receive still opens empty form
@@ -265,8 +265,10 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(toolbar.textContent).toContain("Request 1");
     expect(toolbar.textContent).toContain("Record opening stock (1)");
 
-    // An ordinary row has the one menu button beside its number; Write off is in it only with something on hand
-    expect([...tableRows[2].querySelectorAll("td:last-child button")].map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^More actions for /)]);
+    // On a phone an ordinary row has the one menu button beside its number, a wide table its everyday jobs too; Write off needs something on hand
+    const jobs = [...tableRows[2].querySelectorAll("td:last-child button")];
+    expect(jobs.map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Count", expect.stringMatching(/^More actions for /)]);
+    expect(jobs.map((b) => b.classList.contains("hidden"))).toEqual([true, false]);
     expect(await rowMenu(tableRows[2])).toContain("Count");
     expect(await rowMenu(tableRows[2])).not.toContain("Write off");
 

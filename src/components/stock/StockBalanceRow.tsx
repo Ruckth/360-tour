@@ -18,6 +18,8 @@ export type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalanc
 
 /** The last two columns of a phone row's second line: beside its status. */
 const BESIDE_STATUS = "-col-start-3 -col-end-1";
+/** A row's everyday jobs stand in the row where it has the width; on a phone they are in ⋯, which has them everywhere. */
+const WIDE_ONLY = "hidden @2xl/balances:inline-flex";
 
 export function StockBalanceRow({
   row,
@@ -197,7 +199,14 @@ export function StockBalanceRow({
               {...nearby(OpeningStockSheet)} onClick={onOpenOpening}>
               Record opening stock
             </Button>
-          ) : null}
+          ) : restock ? null : openLotsFirst ? (
+            <ButtonLink href={stockLotHref(row.variantId, returnTo)} size="sm" variant="ghost" className={cn(WIDE_ONLY, flat)}>{lotsLabel}</ButtonLink>
+          ) : (
+            <>
+              {canCount ? <Button type="button" size="sm" variant="ghost" className={cn(WIDE_ONLY, flat)} {...nearby(StockCountSheet)} onClick={onOpenCount}>{t("count")}</Button> : null}
+              {canWriteOff ? <Button type="button" size="sm" variant="ghost" className={cn(WIDE_ONLY, flat)} {...nearby(StockAdjustSheet)} onClick={() => onOpenAdjust("remove")}>{t("writeOff")}</Button> : null}
+            </>
+          )}
           <MoreMenu
             label={`More actions for ${row.productName} ${row.label}`}
             className={cn("row-start-1 @2xl/balances:size-8 pointer-coarse:size-11", showCheckbox ? "col-start-4" : "col-start-3")}

@@ -220,7 +220,7 @@ export const listBalances = staffQuery({
 export const itemUse = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, variantId: v.id('productVariants') },
-  returns: v.object({ used: v.number(), days: v.number() }),
+  returns: v.object({ used: v.number(), days: v.number(), busy: v.optional(v.literal(true)) }),
   handler: async (ctx, { branchId, variantId }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
     return await readItemUse(ctx, branchId, variantId, Date.now());

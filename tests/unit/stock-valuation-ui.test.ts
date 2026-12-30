@@ -254,6 +254,19 @@ describe("stock valuation view", () => {
     expect(lastCall(name(sv.listItems))).toEqual({ branchId, flag: "belowZero" });
   });
 
+  it("looks through further pages by itself for what wasn't used, instead of showing an empty one", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
+    setTotals({ value: 142_000, items: 400 });
+    url.search = "show=idle";
+    mock.statuses.set(name(sv.listItems), "CanLoadMore");
+    mock.loadMore.mockClear();
+    await render(createElement(StockValuationView));
+    expect(lastCall(name(sv.listItems))).toEqual({ branchId, flag: "idle" });
+    expect(mock.loadMore).toHaveBeenCalled();
+    expect(text()).not.toContain("No matches on this page");
+    expect(button("Load more items")).toBeUndefined();
+  });
+
   it("shows December's value on top and item by item, with what it can't know, and keeps the month in the address", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { ...doneBackfill, oversized: 0, doneAt: started } }));
     setTotals({ value: 999_00, items: 2 });
