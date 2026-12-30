@@ -284,11 +284,11 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
   const [customersOpen, setCustomersOpen] = useState(() => customersMenu());
   const openCustomers = (value: boolean) => { setCustomersOpen(value); customersMenu(value); };
 
-  // What covers the top of an admin page: only the notch's safe area, as the admin has no top bar.
+  // What covers the top of an admin page: the notch's safe area and, without a connection, the line that says so. The admin has no top bar.
   // Set on <html>, since sheets and toasts are portaled outside the frame.
   useEffect(() => {
     const root = document.documentElement.style;
-    root.setProperty("--admin-top", "env(safe-area-inset-top)");
+    root.setProperty("--admin-top", "calc(env(safe-area-inset-top) + var(--strip))");
     return () => {
       root.removeProperty("--admin-top");
     };
@@ -317,7 +317,7 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
       {tillOnly ? null : <SkipToContent />}
       {tillOnly ? null : <AdminSidebar userEmail={userEmail} />}
       {tillOnly ? null : <AdminRail />}
-      <AdminMain className="min-h-0 min-w-0 pt-[env(safe-area-inset-top)]">
+      <AdminMain className="min-h-0 min-w-0 pt-(--admin-top)">
         {/* No top bar: the page heading is for screen readers, and focus moves to it after opening
             another page (AdminMain). Navigation shows where staff are. */}
         <h1 tabIndex={-1} className="sr-only">

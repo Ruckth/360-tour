@@ -47,7 +47,7 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
     <div
       className={cn(
         "mx-auto flex w-full max-w-7xl flex-col px-4 py-4 sm:px-6",
-        tab === "calendar" && "md:h-[calc(100dvh-env(safe-area-inset-top))] md:min-h-[40rem]",
+        tab === "calendar" && "md:h-[calc(100dvh-var(--admin-top))] md:min-h-[40rem]",
       )}
     >
       <div className="mb-4 shrink-0">

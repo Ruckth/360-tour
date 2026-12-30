@@ -73,6 +73,7 @@ export function SiteHeader() {
 
   return (
     <header
+      style={{ top: "var(--strip)" }}
       className={cn(
         "z-40 flex max-h-dvh flex-col",
         tall ? "relative -mb-16 shrink-0" : "fixed inset-x-0 top-0 transition-all duration-300",

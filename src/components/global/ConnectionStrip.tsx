@@ -13,9 +13,9 @@ const never = () => () => {};
 
 /**
  * Says on every page, staff's and guests', that there is no connection: whether a save is still waiting to go, else from
- * when the page is. It lies in the empty edge at the very top, inside the padding pages and sheets have there: nothing
- * moves for it, and a tap goes through it. A part of a page that says so itself marks its line `data-offline-line`,
- * and this one stays away.
+ * when the page is. One row at the very top: headers and admin pages make room for it (`--strip` in app.css), so it lies
+ * on no name or button, and a tap goes through it. A part of a page that says so itself marks its line
+ * `data-offline-line`, and this one stays away.
  */
 export function ConnectionStrip() {
   // On the server there is no line to lose.

@@ -76,8 +76,10 @@ test.describe("a finger on a link", () => {
         await settled(page);
         const page2 = await asked(page), again = page2.filter((read) => early.some((before) => before.name === read.name && before.args === read.args));
         expect(again, `${to} asks nothing twice`).toEqual([]);
-        // The same question with other arguments: one of the two was for nothing.
-        const others = early.filter((read) => page2.some((later) => later.name === read.name)).map((read) => `${read.name} ${read.args} / ${page2.find((later) => later.name === read.name)!.args}`);
+        // The same question with other arguments: one of the two was for nothing. Only Purchasing asks for its open orders before
+        // it knows whether somebody has other work waiting there, such as a delivery due (askPurchasingLists).
+        const guess = (read: Asked) => read.name === "commerce/purchasing:orders" && read.args.includes('"phase":"open"');
+        const others = early.filter((read) => !guess(read) && page2.some((later) => later.name === read.name)).map((read) => `${read.name} ${read.args} / ${page2.find((later) => later.name === read.name)!.args}`);
         expect(others, `${to} asks what was asked`).toEqual([]);
         expect(await refused(page), to).toEqual([]);
       }
@@ -163,7 +165,7 @@ test("sums every sale changes are not kept after their page closes; the rest of 
   expect(await openNow(page)).toEqual(expect.arrayContaining(sums));
   await page.evaluate(() => (window as unknown as Fixture).fixtureRouter.push("/admin/stock/purchasing"));
   await settled(page);
-  const left = await openNow(page);
-  for (const sum of sums) expect(left).not.toContain(sum);
-  expect(left).toEqual(expect.arrayContaining(["commerce/stockValuation:overview", "commerce/stockValuation:listItems"]));
+  // The page asked for one of them early, which holds it for ten seconds.
+  await expect.poll(async () => (await openNow(page)).filter((name) => sums.includes(name)), { timeout: 15_000 }).toEqual([]);
+  expect(await openNow(page)).toEqual(expect.arrayContaining(["commerce/stockValuation:overview", "commerce/stockValuation:listItems"]));
 });

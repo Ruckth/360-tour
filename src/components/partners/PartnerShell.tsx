@@ -257,7 +257,7 @@ function PartnerApp({ locale, onLocaleChange, children }: Props) {
 
   return (
     <div className="min-h-dvh bg-background">
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-md">
+      <header className="sticky top-(--strip) z-30 border-b border-border bg-background/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-2.5 px-4">
           <Brand />
           <span aria-hidden="true" className="ms-auto grid size-8 shrink-0 place-items-center rounded-full bg-navy text-xs font-semibold text-gold">

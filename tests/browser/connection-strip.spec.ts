@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 /*
  * The line at the top that says there is no connection (global/ConnectionStrip), on the real pages: one line, never on a
- * button, and nothing moves for it.
+ * button, and the page makes room for that one row and no more.
  */
 type Fixture = { fixtureLine: (next: { isWebSocketConnected?: boolean; inflightMutations?: number }) => void };
 const line = (page: Page, isWebSocketConnected: boolean, inflightMutations = 0) => page.evaluate((next) => (window as unknown as Fixture).fixtureLine(next), { isWebSocketConnected, inflightMutations });
@@ -28,11 +28,11 @@ const VISIT = "customer-visit.html?switches=off&as=owner&path=", STOCK = "stock.
 const PAGES = [
   ...["today", "checkout", "hotel", "staff/calendar", "chats", "customers", "customers/nicha", "marketing/dashboard"].map((path) => VISIT + encodeURIComponent(`/admin/${path}`)),
   ...["balances", "purchasing", "valuation", "counts"].map((path) => STOCK + encodeURIComponent(`/admin/stock/${path}`)),
-  "guest-booking.html?header", "guest-booking.html?header&locale=th",
+  "guest-booking.html?header", "guest-booking.html?header&lang=th",
 ];
 
-for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["computer", { width: 1280, height: 800 }]] as const) {
-  test(`${size}: one line on every page, on no button, and nothing moves`, async ({ page }) => {
+for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["tablet", { width: 820, height: 1180 }], ["computer", { width: 1280, height: 800 }]] as const) {
+  test(`${size}: one line on every page, on no button, and the page moves by no more than its height`, async ({ page }) => {
     test.setTimeout(240_000);
     await page.setViewportSize(viewport);
     const wrong: string[] = [];
@@ -51,11 +51,13 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["comput
         wrong.push(...(await covered(page)).map((part) => `${address}: ${part}`));
         // One row, whole.
         expect(await strip(page).evaluate((node) => [node.getBoundingClientRect().height <= 24, node.scrollWidth <= node.clientWidth]), address).toEqual([true, true]);
-        expect(await page.evaluate(() => document.documentElement.scrollHeight), address).toBe(height);
+        expect(Math.abs(await page.evaluate(() => document.documentElement.scrollHeight) - height), address).toBeLessThanOrEqual(20);
       }
       if (process.env.STRIP_SHOTS) await page.screenshot({ path: `${process.env.STRIP_SHOTS}/strip-${size}-${address.replace(/.*%2Fadmin%2F|\.html\?/g, "").replace(/\W+/g, "-")}.png` });
       await line(page, true);
       await expect(strip(page)).toHaveCount(0);
+      // The room goes with it.
+      expect(await page.evaluate(() => document.documentElement.scrollHeight), address).toBe(height);
     }
     expect(wrong).toEqual([]);
   });
@@ -63,7 +65,7 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["comput
 
 test("phone: says what waits, in the guest's words, and a tap goes through", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/tests/browser/guest-booking.html?header&locale=th");
+  await page.goto("/tests/browser/guest-booking.html?header&lang=th");
   await line(page, false, 1);
   await expect(strip(page)).toHaveText("ไม่มีการเชื่อมต่อ ยังไม่ได้บันทึก โปรดเปิดหน้านี้ไว้", { timeout: 8_000 });
   expect(await page.evaluate(() => document.elementFromPoint(195, 8)?.closest("[data-connection-strip]") ?? null)).toBeNull();

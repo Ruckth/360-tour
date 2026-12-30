@@ -155,6 +155,11 @@
 @layer base {
 	html {
 		scroll-behavior: smooth;
+		/* What the line that says "No connection" takes at the very top (global/ConnectionStrip); headers and admin pages start below it. */
+		--strip: 0px;
+	}
+	html:has([data-connection-strip]):not(:has([data-offline-line])) {
+		--strip: 1.25rem;
 	}
 	body {
 		background-color: var(--background);
