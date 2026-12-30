@@ -656,8 +656,7 @@
       "holdTitle": "Preventivi, blocco delle date e pagamento",
       "holdQuote": "Un riepilogo del prezzo, nel modulo di prenotazione o nella nostra chat, è un preventivo: non riserva le date.",
       "holdMinutes": "Quando confermi una prenotazione, blocchiamo le date per {minutes} minuti mentre paghi. La pagina della prenotazione mostra l’ora esatta in cui il blocco termina.",
-      "holdPay": "Avviando il pagamento con carta, le date restano bloccate finché quella pagina di pagamento non scade.",
-      "holdEnds": "Se il blocco termina prima del pagamento, le date vengono liberate e puoi prenotare di nuovo.",
+      "holdPay": "Quando apri una pagina di pagamento sicura, le date restano bloccate finché quella pagina non scade. Se il blocco termina prima del pagamento, le date vengono liberate e puoi prenotare di nuovo.",
       "holdConfirmed": "La prenotazione è confermata quando il pagamento è verificato o quando il nostro team la conferma.",
       "arrivalTitle": "Arrivo e partenza",
       "arrivalTimes": "Il check-in è dalle {checkIn} e il check-out entro le {checkOut}, ora del resort (Koh Samui).",
@@ -770,7 +769,7 @@
     "accept": "Consenti"
   },
   "Legal": {
-    "lastUpdated": "Ultimo aggiornamento: 8 dicembre 2026",
+    "lastUpdated": "Ultimo aggiornamento: 30 dicembre 2026",
     "returnHome": "Torna alla home",
     "contactTitle": "Contatti",
     "privacy": {

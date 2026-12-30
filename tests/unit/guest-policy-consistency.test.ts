@@ -27,8 +27,6 @@ import { SITE_DEFAULTS } from "convex/shared/siteSettings";
  */
 
 const live = vi.hoisted(() => ({ facts: undefined as GuestFacts | undefined }));
-// Which ways to pay are on (Settings, publicSwitches): none here.
-vi.mock("@/lib/booking/guest-switches", () => ({ useRememberMeOffered: () => false, usePublicPaymentMethods: () => [] }));
 vi.mock("@/lib/booking/use-guest-facts", () => ({ useGuestFacts: (initial?: GuestFacts | null) => live.facts ?? initial ?? undefined }));
 vi.mock("@/platform/link", async () => {
   const { createElement } = await import("react");

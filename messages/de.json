@@ -656,8 +656,7 @@
       "holdTitle": "Angebote, Reservierungen und Zahlung",
       "holdQuote": "Eine Preisübersicht im Buchungsformular oder in unserem Chat ist ein Angebot: Sie reserviert die Daten nicht.",
       "holdMinutes": "Wenn Sie eine Buchung bestätigen, halten wir die Daten {minutes} Minuten lang für Sie frei, während Sie bezahlen. Auf Ihrer Buchungsseite sehen Sie, wann die Reservierung genau endet.",
-      "holdPay": "Sobald Sie die Kartenzahlung starten, bleiben die Daten reserviert, bis diese Zahlungsseite abläuft.",
-      "holdEnds": "Endet die Reservierung vor der Zahlung, werden die Daten freigegeben, und Sie können erneut buchen.",
+      "holdPay": "Sobald Sie eine sichere Zahlungsseite öffnen, bleiben die Daten reserviert, bis diese Seite abläuft. Endet die Reservierung vor der Zahlung, werden die Daten freigegeben, und Sie können erneut buchen.",
       "holdConfirmed": "Ihre Buchung ist bestätigt, sobald Ihre Zahlung geprüft ist oder unser Team sie bestätigt.",
       "arrivalTitle": "Anreise und Abreise",
       "arrivalTimes": "Check-in ab {checkIn} Uhr, Check-out bis {checkOut} Uhr, Ortszeit des Resorts (Koh Samui).",
@@ -770,7 +769,7 @@
     "accept": "Erlauben"
   },
   "Legal": {
-    "lastUpdated": "Zuletzt aktualisiert am 8. Dezember 2026",
+    "lastUpdated": "Zuletzt aktualisiert am 30. Dezember 2026",
     "returnHome": "Zur Startseite",
     "contactTitle": "Kontakt",
     "privacy": {

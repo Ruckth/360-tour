@@ -19,8 +19,8 @@ vi.mock("@/lib/booking/use-guest-facts", async (importOriginal) => ({
   useGuestFacts: (initial?: Facts | null) => live.facts ?? initial ?? undefined,
 }));
 // The live remember-me switch (Settings, publicSwitches): unanswered (false) unless a test turns it on.
-const switches = vi.hoisted(() => ({ rememberMe: false, methods: [] as string[] }));
-vi.mock("@/lib/booking/guest-switches", () => ({ useRememberMeOffered: () => switches.rememberMe, usePublicPaymentMethods: () => switches.methods }));
+const switches = vi.hoisted(() => ({ rememberMe: false }));
+vi.mock("@/lib/booking/guest-switches", () => ({ useRememberMeOffered: () => switches.rememberMe }));
 const policy = (fields: Partial<Facts["policy"]> = {}): Facts["policy"] => ({ checkInLocal: "14:00", checkOutLocal: "11:00", cancellationText: null, newStayHoldMinutes: 30, policyRevision: 1, ...fields });
 const facts = (fields: Partial<Facts> = {}): Facts => ({ policy: policy(), siteMode: "demo", allInRates: false, ...fields });
 vi.mock("@/platform/link", async () => {
@@ -230,23 +230,6 @@ describe("terms page", () => {
     live.facts = facts({ allInRates: true });
     await legalPage("en", en, "terms");
     expect(text()).toContain("Our direct rates on this site include VAT and service charge.");
-  });
-
-  it.each(LOCALES)("speaks of card payment only while guests are offered card (%s)", async (locale) => {
-    const messages = readMessages(locale);
-    const { holdPay, holdEnds } = messages.GuestPolicy.terms;
-    onTestFinished(() => { switches.methods = []; });
-    live.facts = facts();
-    switches.methods = ["transfer"];
-    await legalPage(locale, messages, "terms");
-    expect(text()).not.toContain(holdPay);
-    expect(text()).toContain(holdEnds);
-    await act(async () => root!.unmount());
-    document.body.innerHTML = "";
-    switches.methods = ["transfer", "card"];
-    await legalPage(locale, messages, "terms");
-    expect(text()).toContain(holdPay);
-    expect(text()).toContain(holdEnds);
   });
 
   it("asks guests to request the terms when Settings has no cancellation text", async () => {
