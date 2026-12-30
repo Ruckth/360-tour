@@ -86,7 +86,8 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
 
   const dirty = typed !== null || picked !== null || Boolean(reason.trim());
   // Cleared on unmount too (e.g. the order is voided on another till while the form is open).
-  useEffect(() => { onDraftChange(dirty); return () => onDraftChange(false); }, [dirty, onDraftChange]);
+  // Before anything else can be pressed: Escape right after typing asks too.
+  useLayoutEffect(() => { onDraftChange(dirty); return () => onDraftChange(false); }, [dirty, onDraftChange]);
   useEffect(() => { onBusyChange(saving); return () => onBusyChange(false); }, [saving, onBusyChange]);
 
   // Reveal the form in the page; the receipt paper stays alongside on wide screens.

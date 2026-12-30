@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { Mail, MessageCircle, Phone } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { chatPath } from "@/components/admin/customers/customer-ui";
 import { useForToday } from "@/components/admin/customers/use-for-today";
@@ -45,7 +45,8 @@ function Edit({ customerId, from, onTyped, onClose }: { customerId: Id<"customer
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const typed = phone.trim() !== (from.phone ?? "") || email.trim() !== (from.email ?? "");
-  useEffect(() => { onTyped(typed); return () => onTyped(false); }, [typed, onTyped]);
+  // Before anything else can be pressed: Escape right after typing asks too.
+  useLayoutEffect(() => { onTyped(typed); return () => onTyped(false); }, [typed, onTyped]);
   async function save() {
     setBusy(true);
     setError("");

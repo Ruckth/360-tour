@@ -519,7 +519,7 @@ describe('unpaid', () => {
 		await s.owner.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId: coupon, code: 'spa-500' });
 		await s.link(coupon);
 		// An appointment on the bill.
-		const start = Date.now() + 3 * 3_600_000;
+		const start = resortMidnight(resortDay(0)) + 12 * 3_600_000; // Today, whatever the time: a booked visit is owed on its own day only.
 		const appointmentId = await s.t.run(async ctx => insertFixture(ctx, 'appointments', {
 			serviceId: s.serviceId, staffId: (await ctx.db.query('staff').first())!._id, start, end: start + 3_600_000, blockedUntil: start + 4_500_000, guestName: 'Mia', guestPhone: '+66 82 000 1111',
 			source: 'admin', status: 'booked', paymentStatus: 'unpaid', price: 120000, currency: 'THB', confirmationCode: 'SVC-1', accessToken: 'tok', createdAt: Date.now(),
@@ -679,7 +679,7 @@ describe('unpaid', () => {
 		const { grantId } = await s.t.run(async ctx => {
 			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null) });
 			const staffId = (await ctx.db.query('staff').first())!._id;
-			const start = Date.now() + 3 * 3_600_000;
+			const start = resortMidnight(resortDay(0)) + 12 * 3_600_000;
 			const appointmentId = await insertFixture(ctx, 'appointments', {
 				serviceId: s.serviceId, staffId, start, end: start + 3_600_000, blockedUntil: start + 4_500_000, guestName: 'Mia', guestPhone: '+66 82 000 1111', attendeeId: s.customerId,
 				source: 'admin', status: 'booked', paymentStatus: 'unpaid', price: 120000, currency: 'THB', confirmationCode: 'SVC-COVER', accessToken: 'tok', createdAt: Date.now(),
