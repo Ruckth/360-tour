@@ -191,9 +191,9 @@ describe('admin calendar', () => {
 		const all = await measure(args);
 		const selected = await measure({ ...args, propertyId });
 		const bookingsOnly = await measure({ ...args, bookingsOnly: true });
-		// For each stay that can owe something its spa, its own bills and the bills that name it, so a balance due leaves nothing out.
-		const owedFor = (stays: number) => Array.from({ length: stays }, () => ['appointments', 'orders', 'orders']).flat();
-		expect(all.tables).toHaveLength(1 + 101 + 3 * 20);
+		// For each stay that can owe something its spa, its own bills, those that name it and those charging its villa, so a balance due leaves nothing out.
+		const owedFor = (stays: number) => Array.from({ length: stays }, () => ['appointments', 'orders', 'orders', 'orderLines']).flat();
+		expect(all.tables).toHaveLength(1 + 101 + 4 * 20);
 		expect(bookingsOnly.tables).toEqual(['staffGrants', 'properties', ...Array<string>(40).fill('bookings'), ...owedFor(20)]);
 		expect(bookingsOnly.data).toEqual({ properties: [], bookings: all.data.bookings, dateBlocks: [], blocks: [], complete: true });
 
@@ -202,7 +202,7 @@ describe('admin calendar', () => {
 		}));
 		const today = await measure({ ...args, bookingsOnly: true, includeRecordedStays: true });
 		// Four ranges a villa and today's money; only then the departures nobody recorded that may still owe.
-		const money = today.tables.slice(82, 82 + 3 * 21);
+		const money = today.tables.slice(82, 82 + 4 * 21);
 		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings'), ...money, ...Array<string>(20).fill('bookings')]);
 		expect(money.sort()).toEqual(owedFor(21).sort());
 		expect(today.data).toMatchObject({ properties: [], dateBlocks: [], blocks: [], complete: true });

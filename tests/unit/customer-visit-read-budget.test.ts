@@ -70,18 +70,18 @@ const onVisit = (w: World) => ({ visit: w.visit });
 const onStay = (w: World) => ({ visit: w.stay });
 const money = (w: World) => ({ customerId: w.customerId, today: w.today });
 
-/** The reads both roles make, each with its own limits. A stay costs one range for its airport ride, as on its page, and two for the bills its extras are on. */
+/** The reads both roles make, each with its own limits. A stay costs one range for its airport ride, as on its page, and three for the bills with something of it: its own, those naming it, those charging its villa. */
 const LIMITS: Record<"owner" | "therapist", Record<string, { big: Limit; busy: Limit }>> = {
   owner: {
     "day.list appointments": { big: [470, 695, 240], busy: [120, 160, 60] },
-    "day.list stays": { big: [175, 239, 165], busy: [47, 86, 39] },
-    "day.next": { big: [625, 800, 405], busy: [160, 214, 96] },
+    "day.list stays": { big: [175, 261, 165], busy: [48, 93, 39] },
+    "day.next": { big: [625, 822, 405], busy: [160, 221, 96] },
     "visit.open by customer": { big: [690, 130, 675], busy: [115, 47, 105] },
   },
   therapist: {
     "day.list appointments": { big: [475, 695, 245], busy: [125, 165, 62] },
-    "day.list stays": { big: [180, 242, 165], busy: [51, 89, 41] },
-    "day.next": { big: [625, 800, 405], busy: [160, 219, 97] },
+    "day.list stays": { big: [180, 264, 165], busy: [51, 96, 41] },
+    "day.next": { big: [625, 822, 405], busy: [160, 226, 97] },
     "visit.open by customer": { big: [690, 130, 675], busy: [120, 50, 110] },
   },
 };
