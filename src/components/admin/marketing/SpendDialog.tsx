@@ -216,7 +216,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
 
         <fieldset className="grid min-w-0 gap-2" aria-describedby={`${id}-dates-error ${id}-dates-hint`}>
           <legend className="mb-2 text-sm font-medium text-foreground">Dates the spend covers</legend>
-          <ToggleGroup variant="segmented" tone="subtle" sizing="grid" value={chip} onValueChange={pickChip} aria-label="Quick dates">
+          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" value={chip} onValueChange={pickChip} aria-label="Quick dates">
             {SPEND_CHIPS.map(({ id: value, label }) => (
               <ToggleGroupItem key={value} value={value} className="px-3">
                 {label}
