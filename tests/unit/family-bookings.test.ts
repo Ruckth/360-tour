@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppointmentSheet } from "@/components/admin/AppointmentSheet";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import { NewBookingDialog } from "@/components/admin/NewBookingDialog";
 import { act } from "../support/checkout-act";
 import { button, settle, submit, tap, twoPeople, type } from "../support/two-people";
 
@@ -16,6 +17,12 @@ vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children
 vi.mock("@/platform/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/navigation")>()),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePageSearchParams: () => new URLSearchParams(), usePathname: () => "/admin",
+}));
+
+// The picker is a popover of photos; here its choices are plain buttons.
+vi.mock("@/components/admin/VillaPicker", () => ({
+  VillaPicker: ({ properties, onChange }: { properties: { _id: string; name: string }[]; onChange: (id: string) => void }) =>
+    createElement("div", { "data-villas": "" }, properties.map((property) => createElement("button", { key: property._id, type: "button", onClick: () => onChange(property._id) }, property.name))),
 }));
 
 const at = (date: string, time: string) => Date.parse(`${date}T${time}:00+07:00`);
@@ -132,4 +139,25 @@ it("greys it, with the reason, when nobody else is free then", async () => {
   await sheet(["Mali"]);
   expect(button("Add another person · 15:00")!.disabled).toBe(true);
   expect(document.body.textContent).toContain("Nobody else is free at that time.");
+});
+
+it("another villa, same dates: offers only the free ones, carries the guest and books nothing by itself", async () => {
+  const insert = (slug: string, name: string) => desk.t.run((ctx) => ctx.db.insert("properties", {
+    slug, name, tagline: "", description: "", currency: "THB", pricePerNight: 100_000, maxGuests: 4,
+    bedrooms: 2, bathrooms: 2, area: 100, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: "active",
+  }));
+  await insert("garden", "Garden Villa");
+  const sea = await insert("sea", "Sea Villa");
+  await desk.t.run((ctx) => ctx.db.insert("availability", { propertyId: sea, date: "2027-02-02", status: "booked", source: "direct" }));
+  const properties = await desk.t.run((ctx) => ctx.db.query("properties").take(5));
+  await desk.render(root, createElement(NewBookingDialog, {
+    properties, prefill: { another: true, checkIn: DAY, checkOut: "2027-02-05", guestName: "Anna", guestPhone: "+66812345678", guestEmail: "anna@example.com" },
+    onClose: vi.fn(), onCreated: vi.fn(), onBlockInstead: vi.fn(),
+  }));
+  await settle();
+  expect(document.querySelector("[data-villas]")!.textContent).toBe("Garden Villa");
+  expect(button("Create booking")?.disabled ?? true).toBe(true);
+  expect(document.querySelector<HTMLInputElement>("#nb-name")!.value).toBe("Anna");
+  expect(document.querySelector<HTMLInputElement>("#nb-email")!.value).toBe("anna@example.com");
+  expect(await desk.t.run((ctx) => ctx.db.query("bookings").take(5))).toEqual([]);
 });

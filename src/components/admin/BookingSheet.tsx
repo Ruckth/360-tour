@@ -114,6 +114,7 @@ export function BookingSheet({
   onClose,
   onCloseAutoFocus,
   onBookSpa,
+  onAnotherVilla,
 }: {
   bookingId: string | null;
   initialAction?: BookingSheetAction;
@@ -121,6 +122,8 @@ export function BookingSheet({
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
   onBookSpa?: (booking: BookingDetail) => void;
+  /** "+ Another villa, same dates": opens New booking with this guest; it books nothing by itself. */
+  onAnotherVilla?: (booking: BookingDetail) => void;
 }) {
   const booking = useQuery(api.bookings.admin.getForAdmin, useForReach(bookingId ? { bookingId } : "skip"));
   // Asked for from the id with the booking, not after it: BookingFinancials reads the same answer below.
@@ -135,6 +138,11 @@ export function BookingSheet({
   const close = async () => { if (await confirmDiscard()) onClose(); };
 
   const { operations } = useStaffAccess().capabilities;
+  async function anotherVilla() {
+    if (!(await confirmDiscard())) return;
+    const latest = currentBooking.current;
+    if (latest && latest._id === bookingId) onAnotherVilla?.(latest);
+  }
   async function bookSpa() {
     if (!(await confirmDiscard())) return;
     const latest = currentBooking.current;
@@ -177,6 +185,7 @@ export function BookingSheet({
             onDirtyChange={setDirty}
             beforeLeave={confirmDiscard}
             onBookSpa={onBookSpa && operations && canBookStaySpa(booking) ? bookSpa : undefined}
+            onAnotherVilla={onAnotherVilla ? anotherVilla : undefined}
           />
         )}
       </SheetContent>
@@ -194,6 +203,7 @@ function BookingDetails({
   onDirtyChange,
   beforeLeave,
   onBookSpa,
+  onAnotherVilla,
 }: {
   booking: BookingDetail;
   initialAction?: BookingSheetAction;
@@ -202,6 +212,7 @@ function BookingDetails({
   onDirtyChange: (dirty: boolean) => void;
   beforeLeave: () => Promise<boolean>;
   onBookSpa?: () => Promise<void>;
+  onAnotherVilla?: () => Promise<void>;
 }) {
   const today = useResortBusinessDate();
   const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
@@ -453,6 +464,11 @@ function BookingDetails({
                 +1 night
               </Button>
             </DisabledReason>
+          ) : null}
+          {onAnotherVilla && !booking.contactHidden && booking.status !== "cancelled" && booking.checkIn >= today ? (
+            <Button size="sm" variant="outline" className="mt-2 flex h-11 max-w-full whitespace-normal" disabled={pending !== null} onClick={() => void onAnotherVilla()}>
+              + Another villa, same dates
+            </Button>
           ) : null}
         </Detail>
         {booking.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : <>

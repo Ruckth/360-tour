@@ -564,6 +564,10 @@ function HotelBookings() {
           closeBooking();
           openStaySpa(booking, booking.propertyName);
         }}
+        onAnotherVilla={({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom }) => {
+          closeBooking();
+          setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, another: true });
+        }}
       />
       {quick ? (
         <BookingQuickActions
