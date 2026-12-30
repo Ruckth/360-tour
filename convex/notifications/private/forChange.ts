@@ -71,19 +71,24 @@ export async function stayHears(ctx: QueryCtx, stay: Doc<'bookings'>, message: '
 	return { apps, soon: false, held: row.paused !== undefined, nothing: apps.length ? null : 'no_app' as const, confirmation: false, canSkip: true };
 }
 
-/** `start`: the time it is moved to; left out, it is cancelled. */
-export async function visitHears(ctx: QueryCtx, appointment: Doc<'appointments'>, start: number | null, now = Date.now()): Promise<Heard | null> {
+/** `start`: the time it is moved to; left out, it is cancelled. `staffId`: who it is then with. */
+export async function visitHears(ctx: QueryCtx, appointment: Doc<'appointments'>, start: number | null, staffId = appointment.staffId, now = Date.now()): Promise<Heard | null> {
 	const row = await settingsRow(ctx);
 	if (!row?.on) return null;
-	const after = start === null ? { ...appointment, status: 'cancelled' as const } : { ...appointment, start, end: start + (appointment.end - appointment.start) };
-	if (start === appointment.start) return NOTHING;
+	const staff = staffId === appointment.staffId ? null : await ctx.db.get(staffId);
+	const after = start === null ? { ...appointment, status: 'cancelled' as const }
+		: { ...appointment, start, end: start + (appointment.end - appointment.start), ...(staff ? { staffId, staffNameSnapshot: staff.name } : {}) };
+	if (start === appointment.start && !staff) return NOTHING;
 	const knew = await knownFromBooking(ctx, row, appointment, now), { news, refusal } = await newsOf(ctx, after, now, { knew });
 	if (!news || refusal || !hasContact(after)) return NOTHING;
 	const config = await readConfig(ctx, row, await getEffectiveSettings(ctx));
 	if (!config.messages[news.message].on) return { ...NOTHING, nothing: 'off' };
 	const stay = await appointmentStay(ctx, after), person = await appointmentPerson(ctx, after, stay);
 	const locale = config.language === 'guest' ? await appointmentLanguage(ctx, after, stay) : 'en' as const;
-	const apps = await firstApps(ctx, asJob({ message: news.message, subjectType: 'appointment', subjectId: after._id, version: String(news.start), locale }), person, config, now);
+	// Only somebody else does it: WhatsApp's approved text names no therapist, so it isn't asked.
+	const therapistOnly = news.message === 'moved' && start === appointment.start;
+	const asked = therapistOnly ? { ...config, allowed: { ...config.allowed, whatsapp: false } } : config;
+	const apps = await firstApps(ctx, asJob({ message: news.message, subjectType: 'appointment', subjectId: after._id, version: String(news.start), locale }), person, asked, now);
 	const canSkip = news.message === 'dropped' || news.message === 'moved' && await knowsItsTime(ctx, row, appointment, now);
 	return { apps, soon: true, held: row.paused !== undefined, nothing: apps.length ? null : 'no_app', confirmation: news.message === 'booked', canSkip };
 }

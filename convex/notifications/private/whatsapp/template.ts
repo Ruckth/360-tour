@@ -105,7 +105,8 @@ export function chooseText(message: MessageId, values: Values, link: string | nu
 		case 'after': return 'stay_after';
 		case 'booked': return ride ? ask ? 'appointment_booked_flight' : 'appointment_booked_ride' : ask ? null : 'appointment_booked';
 		case 'remind': return ride ? ask ? 'appointment_remind_flight' : 'appointment_remind_ride' : ask ? null : 'appointment_remind';
-		case 'moved': return ask ? ride ? 'appointment_moved_flight' : null : 'appointment_moved';
+		// Somebody else does it, at the same time: our approved text names no therapist, so another app says it.
+		case 'moved': return values.onlyTherapist ? null : ask ? ride ? 'appointment_moved_flight' : null : 'appointment_moved';
 		case 'dropped': return 'appointment_dropped';
 		case 'thanks': return 'appointment_thanks';
 		default: return null;

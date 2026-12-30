@@ -4,6 +4,7 @@ import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { at, config, spa } from '../testing/appointments.test-support';
 import { closeResort, day, HOUR, openResort } from '../testing/notifications.test-support';
+import { notifyAppointment } from './model';
 import { ADAPTERS } from './private/apps';
 
 /** The one rule for "booked", "moved" and "cancelled": what this guest last heard, against how the appointment is now. */
@@ -529,5 +530,34 @@ describe('what the audits found', () => {
 		await cancel(id);
 		await wait(8);
 		expect(heard()).toEqual(['moved 11:00', 'cancelled 14:00']);
+	});
+});
+
+describe('a guest who was told who their therapist is', () => {
+	/** Booked in chat, so the confirmation named the therapist; then the desk gives it to somebody else. */
+	async function reassigned(source: 'whatsapp' | 'admin') {
+		const world = await spa({});
+		const id = await world.desk(2, '14:00');
+		await world.t.run((ctx) => ctx.db.patch(id, { source, staffNameSnapshot: 'Mali Sample' }));
+		await world.gathered();
+		const before = world.mails().length;
+		const appointment = (await world.t.run((ctx) => ctx.db.get(id)))!;
+		await world.t.run(async (ctx) => {
+			await ctx.db.patch(id, { staffNameSnapshot: 'Dao Sample', revision: (appointment.revision ?? 0) + 1 });
+			await notifyAppointment(ctx, id, appointment);
+		});
+		await world.gathered();
+		return { world, sent: world.mails().slice(before) };
+	}
+
+	it('hears when somebody else will be there', async () => {
+		const { sent } = await reassigned('whatsapp');
+		expect(sent).toHaveLength(1);
+		expect(sent[0].text).toContain('New therapist: Dao (was Mali)');
+		expect(sent[0].text).not.toContain('New time');
+	});
+
+	it('a guest the desk booked was told no name, so hears nothing of it', async () => {
+		expect((await reassigned('admin')).sent).toEqual([]);
 	});
 });

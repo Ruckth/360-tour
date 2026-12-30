@@ -68,6 +68,11 @@ async function aboutStay(ctx: MutationCtx, stay: Doc<'bookings'>): Promise<About
 	};
 }
 
+const heardOf = async (ctx: MutationCtx, appointment: Doc<'appointments'>, now: number, except: Doc<'notificationJobs'>['_id']) => {
+	const { heard } = await newsOf(ctx, appointment, now, { except });
+	return { was: heard?.start, wasWith: heard?.with };
+};
+
 async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments'>): Promise<About> {
 	const stay = await appointmentStay(ctx, appointment), person = await appointmentPerson(ctx, appointment, stay);
 	return {
@@ -79,7 +84,7 @@ async function aboutAppointment(ctx: MutationCtx, appointment: Doc<'appointments
 			const listed = await Promise.all((await coveredNow(ctx, job, now)).map(async (item) => ({
 				...item.appointment, start: item.at,
 				// When it was, as the guest last heard it: a moved one says so.
-				...(job.message === 'moved' ? { was: (await newsOf(ctx, item.appointment, now, { except: job._id })).heard?.start } : {}),
+				...(job.message === 'moved' ? await heardOf(ctx, item.appointment, now, job._id) : {}),
 			})));
 			return appointmentContent(ctx, job.message as AppointmentMessage, listed, { locale, person, settings, now, link });
 		},

@@ -260,14 +260,14 @@ export const beforeStayChange = adminQuery({
 });
 
 /** `start`: the time it would be moved to; null: cancelled. */
-const visitChange = { appointmentId: v.id('appointments'), start: v.union(v.number(), v.null()) };
+const visitChange = { appointmentId: v.id('appointments'), start: v.union(v.number(), v.null()), staffId: v.optional(v.id('staff')) };
 
 export const beforeVisitChange = adminQuery({
 	args: visitChange,
 	returns: heardValidator,
-	handler: async (ctx, { appointmentId, start }) => {
+	handler: async (ctx, { appointmentId, start, staffId }) => {
 		const appointment = await ctx.db.get(appointmentId);
-		return appointment ? await visitHears(ctx, appointment, start) : null;
+		return appointment ? await visitHears(ctx, appointment, start, staffId) : null;
 	},
 });
 
@@ -276,10 +276,10 @@ export const beforeCustomerVisitChange = customerQuery({
 	permission: 'book',
 	args: { customerId: v.id('customers'), ...visitChange },
 	returns: heardValidator,
-	handler: async (ctx, { customerId, appointmentId, start }) => {
+	handler: async (ctx, { customerId, appointmentId, start, staffId }) => {
 		const { customerIds } = await requireCustomerSubject(ctx, 'book', customerId);
 		const appointment = await ctx.db.get(appointmentId);
-		return appointment?.attendeeId && customerIds.includes(appointment.attendeeId) ? await visitHears(ctx, appointment, start) : null;
+		return appointment?.attendeeId && customerIds.includes(appointment.attendeeId) ? await visitHears(ctx, appointment, start, staffId) : null;
 	},
 });
 

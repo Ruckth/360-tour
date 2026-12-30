@@ -63,13 +63,14 @@ export const notificationsTables = {
 		/** A “booking changed” message: the villa, dates and total the guest last heard, so it can say what changed. */
 		was: v.optional(v.object({ propertyId: v.id('properties'), checkIn: v.string(), checkOut: v.string(), total: v.number() })),
 		/**
-		 * What a guest was told through this job of each appointment, for good: that it is on at this start, or off.
+		 * What a guest was told through this job of each appointment, for good: that it is on at this start, or off, and
+		 * with whom when they are told a name (`with`).
 		 * Written when a try (`by`) starts. Without `by` they know it anyway: they booked it before there was a message to
 		 * say so, or staff told them. `heard`, when that is not all: true, an earlier copy by the same try may have
 		 * arrived, whatever comes of the next; false, no app is asked, and staff still have to tell them.
 		 */
 		told: v.optional(v.array(v.object({
-			id: v.id('appointments'), on: v.boolean(), at: v.number(), who: v.optional(v.array(v.string())), told: v.number(), by: v.optional(v.number()), heard: v.optional(v.boolean()),
+			id: v.id('appointments'), on: v.boolean(), at: v.number(), with: v.optional(v.string()), who: v.optional(v.array(v.string())), told: v.number(), by: v.optional(v.number()), heard: v.optional(v.boolean()),
 		}))),
 		/** Its LINE message asked for their flight; `repliedAt`: when they first wrote after it. */
 		lineAsked: v.optional(v.object({ repliedAt: v.optional(v.number()) })),

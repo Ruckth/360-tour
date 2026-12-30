@@ -183,7 +183,7 @@ export function RescheduleDialog({
       {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="rs-reason">Reason for the historical overlap</Label><Input id="rs-reason" required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></div> : null}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
       {!proposal && !problem ? <p className="text-sm text-muted-foreground">Choose a different date, time or staff member.</p> : null}
-      {proposal ? <VisitNews appointmentId={original._id} start={start} tell={tell} onTell={setTell} off={<p className="text-sm text-muted-foreground">The guest isn&apos;t notified automatically.</p>} /> : null}
+      {proposal ? <VisitNews appointmentId={original._id} start={start} staffId={staffId} tell={tell} onTell={setTell} off={<p className="text-sm text-muted-foreground">The guest isn&apos;t notified automatically.</p>} /> : null}
     </ChangeConfirmDialog>
   );
 }

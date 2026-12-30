@@ -23,6 +23,20 @@ it('says nothing while sending is off', async () => {
 });
 
 describe('a massage', () => {
+	it('somebody else for a guest who was told who it is with: said before saving, and sent', async () => {
+		const { t, desk, admin, gathered, mails, appointmentRevision, staffId, otherStaffId, settle } = await spa({});
+		const id = await desk(2, '14:00');
+		await t.run((ctx) => ctx.db.patch(id, { source: 'whatsapp', staffNameSnapshot: 'Mali Sample' }));
+		await gathered();
+		const change = { appointmentId: id, start: at(2, '14:00') };
+		expect(await admin.query(beforeVisitChange, { ...change, staffId })).toEqual(nothing);
+		expect(await admin.query(beforeVisitChange, { ...change, staffId: otherStaffId })).toEqual(told);
+		await admin.mutation(commands.rescheduleAppointment.rescheduleAppointment, { ...change, staffId: otherStaffId, expectedRevision: await appointmentRevision(id) });
+		await settle();
+		await gathered();
+		expect(mails()[mails().length - 1].text).toContain('New therapist: ');
+	});
+
 	it('cancelling: “Booking cancelled” by email, in a few minutes, exactly as said; before the confirmation went, nothing', async () => {
 		const { desk, admin, cancel, gathered, until, sent } = await spa({});
 		const id = await desk(2, '14:00');

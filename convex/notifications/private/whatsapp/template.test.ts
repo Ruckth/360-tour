@@ -51,6 +51,13 @@ describe('every text keeps to Meta’s rules', () => {
 	});
 });
 
+describe('choosing a text', () => {
+	it('says nothing on WhatsApp when only the therapist changed: no approved text names one', () => {
+		expect(chooseText('moved', { onlyTherapist: 'yes' }, null)).toBeNull();
+		expect(chooseText('moved', { onlyTherapist: '' }, null)).toBe('appointment_moved');
+	});
+});
+
 describe('asking for approval', () => {
 	it('a booking text with named values, examples, the stop line and its button', () => {
 		expect(approvalRequest('stay_confirmed_link', 'de', SITE)).toMatchObject({

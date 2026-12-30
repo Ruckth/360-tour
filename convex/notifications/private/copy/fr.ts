@@ -14,7 +14,7 @@ export const fr: StayCopy = {
 		ride: 'Votre trajet depuis l’aéroport est réservé. Quel est votre numéro de vol, et à quelle heure atterrissez-vous ? Répondez à cet e-mail pour que votre chauffeur le sache.',
 		pickup: 'Votre séjour comprend un accueil gratuit à l’aéroport avec transfert. Le souhaitez-vous ? Répondez avec votre numéro de vol et votre heure d’atterrissage, et nous l’organiserons.',
 	},
-	changed: { dates: 'Nouvelles dates : {checkIn} – {checkOut} (auparavant {wasIn} – {wasOut}).', villa: 'Nouvelle villa : {villa} (auparavant {was}).', total: 'Total {total}, auparavant {was}.', time: 'Nouvel horaire : {now} (auparavant {was}).' },
+	changed: { dates: 'Nouvelles dates : {checkIn} – {checkOut} (auparavant {wasIn} – {wasOut}).', villa: 'Nouvelle villa : {villa} (auparavant {was}).', total: 'Total {total}, auparavant {was}.', time: 'Nouvel horaire : {now} (auparavant {was}).', therapist: 'Nouveau praticien : {now} (auparavant {was})' },
 	directions: 'Itinéraire',
 	chat: { afterStay: 'Comment s’est passé votre séjour ? Dites-le-nous ici dans cette conversation, même si quelque chose n’allait pas.', afterVisit: 'Comment vous sentez-vous aujourd’hui ? Dites-le-nous ici dans cette conversation, même si quelque chose n’allait pas.', help: 'Une question ? Envoyez-la ici dans cette conversation.' },
 	chatFlight: {

@@ -4,6 +4,7 @@ import { formatMoney, fill, GUEST_EMAIL_COPY, stayDate, type EmailBlock } from '
 import { appointmentIntake } from '../../services/model';
 import { addDaysIso } from '../../shared/dates';
 import { serviceMinutes } from '../../shared/appointmentWindow';
+import { namedTherapist } from '../../shared/notifications/appointment';
 import { appointmentStay } from '../model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { AppointmentMessage } from '../../shared/notifications/types';
@@ -20,7 +21,7 @@ import type { Person } from './people';
  * A message about one or several appointments of one day, as they are now. Only what the guest booked: never
  * health answers, notes or staff remarks. Of the booking questions only the flight number is read, for a ride.
  */
-type Appointment = Doc<'appointments'> & { was?: number };
+type Appointment = Doc<'appointments'> & { was?: number; wasWith?: string };
 
 /** The price as agreed: none while a range is open, or when a package covers it. */
 const agreed = (appointment: Appointment) =>
@@ -75,7 +76,8 @@ export async function appointmentContent(
 		flights.push(flight);
 		const addOns = (appointment.addOns ?? []).map((addOn) => addOn.name).join(', ');
 		// Guests who booked in chat were told who it is with; those the desk booked were not.
-		const therapist = appointment.source === 'admin' || isRide ? '' : appointment.staffNameSnapshot.trim().split(/\s+/)[0];
+		const therapist = isRide ? '' : namedTherapist(appointment);
+		if (therapist && appointment.wasWith && appointment.wasWith !== therapist) changed.push(fill(STAY_COPY[locale].changed.therapist, { now: therapist, was: appointment.wasWith }));
 		const price = agreed(appointment);
 		const length = gone || past || isRide ? '' : fill(words.minutes, { n: String(serviceMinutes(appointment) + appointmentAddOnsMinutes(appointment)) });
 		// The same in one line, for an app whose texts have no table.
@@ -109,7 +111,7 @@ export async function appointmentContent(
 		values: {
 			name: person.name, service: facts.map((item) => item.service).join(', '), day: first.day, time: facts.map((item) => item.time).join(', '),
 			address, flight: flights.map((item) => item.number).filter(Boolean).join(', '), askFlight: ask,
-			ride: ride ? 'ride' : '', list: facts.map((item) => item.line).join('; '), changed: changed.join('\n'), directions,
+			ride: ride ? 'ride' : '', onlyTherapist: message === 'moved' && list.every((item) => item.was === item.start) ? 'yes' : '', list: facts.map((item) => item.line).join('; '), changed: changed.join('\n'), directions,
 		},
 	};
 }

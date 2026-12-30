@@ -41,11 +41,11 @@ export function VisitNewsLine({ heard, message, tell, onTell }: { heard: Heard; 
   );
 }
 
-type VisitChange = { appointmentId: Id<"appointments">; /** The time it moves to; null: cancelled. */ start: number | null; tell: boolean; onTell: (tell: boolean) => void };
+type VisitChange = { appointmentId: Id<"appointments">; /** The time it moves to; null: cancelled. */ start: number | null; /** Who it is then with, when staff change that. */ staffId?: Id<"staff">; tell: boolean; onTell: (tell: boolean) => void };
 
 /** `off`: what the screen says while booking messages are switched off. */
-export function VisitNews({ appointmentId, start, tell, onTell, off }: VisitChange & { off: ReactNode }) {
-  const heard = useQuery(api.notifications.admin.beforeVisitChange, { appointmentId, start });
+export function VisitNews({ appointmentId, start, staffId, tell, onTell, off }: VisitChange & { off: ReactNode }) {
+  const heard = useQuery(api.notifications.admin.beforeVisitChange, { appointmentId, start, ...(staffId ? { staffId } : {}) });
   if (heard === undefined) return null;
   return heard ? <VisitNewsLine heard={heard} message={start === null ? "dropped" : "moved"} tell={tell} onTell={onTell} /> : off;
 }

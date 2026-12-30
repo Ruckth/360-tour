@@ -11,7 +11,7 @@ import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileO
 import { chatLanguage, messageLocale } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import {
-	appointmentRefusal, customersApart, GATHER_MAX_MS, GATHER_MS, guestMarks, hasContact, isBooked, newsFor, sameGuest, sharesMark, silentState, type Standing,
+	appointmentRefusal, customersApart, GATHER_MAX_MS, GATHER_MS, guestMarks, hasContact, isBooked, isRideService, namedTherapist, newsFor, sameGuest, sharesMark, silentState, type Standing,
 } from '../shared/notifications/appointment';
 import { outcome, type TryState } from '../shared/notifications/rules';
 import { APPOINTMENT_MESSAGES, MESSAGE_KINDS, STAY_MESSAGES, TELLS, WHATSAPP_WORDING_VERSION, type AppointmentEvent, type AppointmentMessage, type MessageAbout, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
@@ -358,6 +358,17 @@ export async function appointmentBlocker(ctx: Read, message: Exclude<Appointment
 	return appointment.createdAt > appointment.start ? 'over' : appointmentRefusal(message, at, appointment, now);
 }
 
+/** The therapist a guest is told it is with; none for a ride, whose driver no message names. */
+const toldWith = async (ctx: Read, appointment: Appointment) => {
+	const name = namedTherapist(appointment);
+	return name && !isRideService((await ctx.db.get(appointment.serviceId))?.slug, appointment.serviceNameSnapshot) ? name : '';
+};
+/** The same, as a record of what a guest was told keeps it. */
+const toldName = async (ctx: Read, appointment: Appointment | null) => {
+	const name = appointment ? await toldWith(ctx, appointment) : '';
+	return name ? { with: name } : {};
+};
+
 /** An app took it, is being asked to, or may have. */
 const mayBeHeard = (item: Job['tries'][number]) => item.state !== 'failed' && item.state !== 'skipped';
 
@@ -421,16 +432,16 @@ export async function newsOf(ctx: Read, appointment: Appointment, now: number, {
 		...(knew && await isSamePerson(ctx, knew.who ?? [], marks) ? [{ ...knew, heard: true, sending: false }] : []),
 	];
 	const last = told[told.length - 1], known = [...told].reverse().find((item) => item.heard);
-	const heard = known ? { on: known.on, start: known.at } : null;
+	const heard = known ? { on: known.on, start: known.at, with: known.with } : null;
 	const nothing = { news: null, asTold: null, heard, unreached: false, told: last?.told ?? 0, sending: told.some((item) => item.sending) };
 	const refusal = await guestRefusal(ctx, appointment) ?? silentState(appointment);
 	if (refusal) return { ...nothing, refusal };
-	const standing = { on: appointment.status !== 'cancelled', start: appointment.start }, unreached = !heard && !standing.on && last?.on === true;
+	const standing = { on: appointment.status !== 'cancelled', start: appointment.start, with: await toldWith(ctx, appointment) }, unreached = !heard && !standing.on && last?.on === true;
 	const news = newsFor(unreached ? { on: true, start: last.at } : heard, standing);
 	if (!news) return { ...nothing, refusal: heard ? 'unchanged' : 'never_told' };
 	// Written down after it began: nobody has anything to learn from it.
 	if (standing.on && appointment.createdAt > news.start) return { ...nothing, refusal: 'over' };
-	return { ...nothing, news, asTold: newsFor(last ? { on: last.on, start: last.at } : null, standing), unreached, refusal: now > news.start ? 'too_late' : null };
+	return { ...nothing, news, asTold: newsFor(last ? { on: last.on, start: last.at, with: last.with } : null, standing), unreached, refusal: now > news.start ? 'too_late' : null };
 }
 
 type Covered = Cover & { appointment: Appointment };
@@ -500,7 +511,7 @@ export async function noteTold(ctx: MutationCtx, jobId: Id<'notificationJobs'>, 
 	const job = await ctx.db.get(jobId), { by } = how;
 	if (!job || job.message === 'thanks') return;
 	const before = (job.told ?? []).flatMap((item): Told[] => by === undefined || item.by !== by || item.heard ? [item] : mayBeHeard(job.tries[by]) ? [{ ...item, heard: true }] : []);
-	const told = covers.map(({ id, at, who }) => ({ id, on: job.message !== 'dropped', at, ...(who ? { who } : {}), told: now, ...how }));
+	const told = await Promise.all(covers.map(async ({ id, at, who }) => ({ id, on: job.message !== 'dropped', at, ...await toldName(ctx, await ctx.db.get(id)), ...(who ? { who } : {}), told: now, ...how })));
 	await ctx.db.patch(jobId, { told: [...before, ...told] });
 }
 
@@ -514,7 +525,7 @@ export async function noteAttempt(ctx: MutationCtx, jobId: Id<'notificationJobs'
 	const told = await Promise.all(job.told.map(async (item): Promise<Told[]> => {
 		if (item.by !== by || item.heard) return [item];
 		const appointment = again ? await ctx.db.get(item.id) : null;
-		return [...(lost ? [{ ...item, heard: true }] : []), ...(appointment ? [{ ...item, who: guestMarks(appointment), told: now }] : [])];
+		return [...(lost ? [{ ...item, heard: true }] : []), ...(appointment ? [{ ...item, ...await toldName(ctx, appointment), who: guestMarks(appointment), told: now }] : [])];
 	}));
 	await ctx.db.patch(jobId, { told: told.flat() });
 }
@@ -555,7 +566,7 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 	const revision = String(appointment.revision ?? 0), key = jobKey(message, 'appointment', appointment._id, 0, wait ? revision : `${revision}-${jobs.length}`);
 	if (await jobByKey(ctx, key)) return;
 	const stay = await appointmentStay(ctx, appointment), due = Math.min(now + wait, soonest);
-	const told = [...(knew ? [knew] : []), ...(unsaid ? [{ ...own, on: true, at: last, told: now }] : [])];
+	const told = [...(knew ? [knew] : []), ...(unsaid ? [{ ...own, on: true, at: last, ...await toldName(ctx, appointment), told: now }] : [])];
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, version, last, audience: 'guest', subjectType: 'appointment', subjectId: appointment._id,
 		person: personOf({ ...appointment, customerId: appointmentCustomer(appointment, stay) }, `appointment:${appointment._id}`),
@@ -589,7 +600,7 @@ export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'app
 	// Staff said not to tell: the guest counts as knowing. A move only when they know the time it had until now,
 	// else they would never hear of it.
 	if (quiet && before && (off || await knowsItsTime(ctx, row, before, now))) {
-		await lookAt(ctx, row, appointment, now, GATHER_MS, { id: appointmentId, on: !off, at: off ? before.start : appointment.start, who: guestMarks(appointment), told: now }, true);
+		await lookAt(ctx, row, appointment, now, GATHER_MS, { id: appointmentId, on: !off, at: off ? before.start : appointment.start, ...await toldName(ctx, appointment), who: guestMarks(appointment), told: now }, true);
 		return true;
 	}
 	await lookAt(ctx, row, appointment, now, GATHER_MS, before && await knownFromBooking(ctx, row, before, now));
@@ -600,7 +611,7 @@ export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'app
 export async function knownFromBooking(ctx: Read, row: Doc<'notificationSettings'>, before: Appointment, now: number): Promise<Told | undefined> {
 	const told = !isBooked(before) || (await subjectJobs(ctx, 'appointment', before._id)).some((job) => isAppointmentNews(job.message) && job.createdAt >= row.since)
 		|| (await newsOf(ctx, before, now)).heard !== null;
-	return told ? undefined : { id: before._id, on: true, at: before.start, who: guestMarks(before), told: now };
+	return told ? undefined : { id: before._id, on: true, at: before.start, ...await toldName(ctx, before), who: guestMarks(before), told: now };
 }
 
 /** Whether the guest has heard of this appointment as it is: nothing about it is still on its way to them. */
