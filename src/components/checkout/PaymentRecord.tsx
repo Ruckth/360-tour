@@ -27,7 +27,7 @@ import { newAttemptKey } from "./pay-desk";
 import { LazyReturnItemsSheet } from "./ReturnItemsEntry";
 import type { CheckoutActions, Customer, OrderView } from "./types";
 import { useCustomerPage } from "./customer-page";
-import { customerContactText } from "./CustomerForm";
+import { customerContactText } from "./customer-label";
 import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput, TENDER_LABELS } from "./checkout-ui";
 import { useSendApproval } from "./ApprovalRequest";
