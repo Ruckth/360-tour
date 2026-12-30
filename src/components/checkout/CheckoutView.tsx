@@ -34,6 +34,7 @@ import { useWaitingTaps, waitingBill } from "./waiting-items";
 import { useCommerceCopy } from "./commerce-copy";
 import { markJustPaid } from "./just-paid";
 import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 const CheckoutGifts = lazy(() => import("./CheckoutGifts"));
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
@@ -458,8 +459,8 @@ function Backdrop({ src }: { src?: string }) {
 
 /** The till's catalog: items and the "frequent" ranking (pos.catalog, refreshed every 15 minutes); undefined until both load. */
 export function useCatalog(): Catalog | undefined {
-  const items = useQuery(api.pos.catalog.stableCatalog, {});
-  const ranking = useQuery(api.pos.catalog.recentCatalogRanking, {});
+  const items = useKeptQuery(api.pos.catalog.stableCatalog, {});
+  const ranking = useKeptQuery(api.pos.catalog.recentCatalogRanking, {});
   return useMemo(() => (items === undefined || ranking === undefined ? undefined : { ...items, frequent: ranking }), [items, ranking]);
 }
 

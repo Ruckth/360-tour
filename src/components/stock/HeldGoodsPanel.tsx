@@ -1,5 +1,5 @@
 import type { Href } from "@/platform/href";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -26,6 +26,7 @@ import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, parse
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { DeclineHoldSheet, HeldExtraSheet, nearby, OrderEditorSheet, whenOpened } from "./lazy-sheets";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 export type HeldGoodsRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 type HoldStatus = HeldGoodsRow["status"];
@@ -61,7 +62,7 @@ export function HeldGoodsPanel({
   const [recordingPickup, setRecordingPickup] = useState<HeldGoodsRow | null>(null);
   const [now] = useState(() => Date.now());
 
-  const { results, status: queryStatus, loadMore } = usePaginatedQuery(
+  const { results, status: queryStatus, loadMore } = useKeptPaginatedQuery(
     api.commerce.purchasing.holds,
     {
       branchId: branch.id, status,

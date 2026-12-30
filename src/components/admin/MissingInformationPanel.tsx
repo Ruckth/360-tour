@@ -1,6 +1,6 @@
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { MessageSquare, Plus, RotateCcw } from "lucide-react";
 import { MoreMenu } from "@/components/ui/more-menu";
 import Link from "@/platform/link";
@@ -47,6 +47,7 @@ import { STATUS_LABELS, sourceLabel } from "@/components/admin/labels";
 import type { Tone } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
+import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 const UNKNOWN_STATUSES = ["new", "resolved", "ignored"] as const;
 type MissingInfoFilter = (typeof UNKNOWN_STATUSES)[number] | "all";
@@ -96,12 +97,12 @@ export function MissingInformationPanel({
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [factTarget, setFactTarget] = useState<FactFormTarget | null>(null);
 
-  const result = useQuery(api.concierge.knowledge.adminListUnknownGroups, {
+  const result = useKeptQuery(api.concierge.knowledge.adminListUnknownGroups, {
     status,
     search: search || undefined,
   }) as { groups: AdminUnknownGroup[]; truncated: boolean } | undefined;
   // Approved facts are the pool for the "link a fact" picker; paginated so the picker stays bounded.
-  const approvedFacts = usePaginatedQuery(
+  const approvedFacts = useKeptPaginatedQuery(
     api.concierge.businessFacts.adminList,
     { status: "approved" },
     { initialNumItems: 100 },

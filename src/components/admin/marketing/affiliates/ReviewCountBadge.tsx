@@ -1,16 +1,16 @@
 import { api } from "convex/_generated/api";
-import { useQuery } from "convex/react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { EASE_OUT } from "@/components/ui/expandable";
 import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 /**
  * How many referrals wait for a decision (the Overview's "N bookings need a decision"), or null while it
  * loads, when there are none, or when `enabled` is false (the query is skipped).
  */
 export function useNeedsDecision(enabled = true) {
-  const result = useQuery(api.marketing.affiliateOverview.needsDecision, enabled ? {} : "skip");
+  const result = useKeptQuery(api.marketing.affiliateOverview.needsDecision, enabled ? {} : "skip");
   return result?.count ? result : null;
 }
 

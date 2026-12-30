@@ -1,4 +1,4 @@
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -22,6 +22,7 @@ import { extendQueue, nextInQueue } from "./needs-cost-queue";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import { movementReference, parseOptionalSatang, parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useRowDate, useStockWords } from "./stock-words";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 type NeedsCostRow = FunctionReturnType<typeof api.commerce.stockValuation.listNeedsCost>["page"][number];
 export type ValuationScope = { branchId: Id<"branches">; allBranches?: boolean };
@@ -52,7 +53,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
   const words = useStockWords();
   const source = useCostRowSource();
   const rowDate = useRowDate();
-  const { results, status, loadMore } = usePaginatedQuery(
+  const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.stockValuation.listNeedsCost, scope, { initialNumItems: STOCK_PAGE_SIZE },
   );
   const [active, setActive] = useState<NeedsCostRow | null>(null);

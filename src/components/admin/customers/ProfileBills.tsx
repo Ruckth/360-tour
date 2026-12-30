@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CreditCard } from "lucide-react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { billText, type Unbilled, type Unpaid } from "./customer-history";
 import { bookingPath } from "./customer-stays";
 import { TOUCH } from "./customer-ui";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 const FIRST_BILL = { numItems: 1, cursor: null };
 
@@ -26,7 +27,7 @@ const FIRST_BILL = { numItems: 1, cursor: null };
  * is complete; a failed read throws to the nearest boundary, which offers a retry, never a new bill.
  */
 function useHasOpenBills(customerId: CustomerId) {
-  const bills = useQuery(api.pos.customers.customerOpenBills, { customerId, paginationOpts: FIRST_BILL });
+  const bills = useKeptQuery(api.pos.customers.customerOpenBills, { customerId, paginationOpts: FIRST_BILL });
   return bills === undefined ? undefined : bills.page.length > 0 || !bills.isDone;
 }
 

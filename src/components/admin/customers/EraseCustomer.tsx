@@ -16,6 +16,7 @@ import { errorText } from "@/shared/format/errors";
 import { CustomerLedger } from "./CustomerLedger";
 import { customerPath } from "./customer-ui";
 import { ErasureList } from "./ErasureList";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Status = FunctionReturnType<typeof api.visits.erasure.status>;
 type Preview = FunctionReturnType<typeof api.visits.erasure.preview>;
@@ -314,7 +315,7 @@ export function UnfinishedErasures() {
 }
 
 function Unfinished() {
-  const rows = useQuery(api.visits.erasure.unfinished, {});
+  const rows = useKeptQuery(api.visits.erasure.unfinished, {});
   return rows?.length ? (
     <ul className="grid gap-1 px-4 pt-3 sm:px-6">
       {rows.map((row) => <li key={row.customerId} role="alert" className="text-sm text-destructive">

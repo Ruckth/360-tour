@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { lazy, Suspense, useState } from "react";
@@ -20,6 +19,7 @@ import { ChannelsPanel } from "./AdminChannelsPanel";
 import { SettingsForm } from "./AdminSettingsForm";
 import { NotificationsTab } from "./notifications/NotificationsTab";
 import { PanelSpinner } from "./AdminSettingsPanel";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 const TABS = ADMIN_SETTINGS_TABS;
 // Checkout rules carries the commerce copy catalog; only its tab loads it.
@@ -57,7 +57,7 @@ export function AdminSettingsView() {
     router.replace(adminSettingsTabPath(next), { scroll: false, ignoreBlocker: true });
     return true;
   };
-  const settings = useQuery(api.settings.settings.get, {});
+  const settings = useKeptQuery(api.settings.settings.get, {});
 
   return (
     <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-5 px-4 py-4 sm:px-6 sm:py-6">

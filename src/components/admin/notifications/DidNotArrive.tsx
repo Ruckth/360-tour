@@ -1,7 +1,7 @@
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -13,6 +13,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { FailedEmailRow, ResendButton, type FailedEmail } from "./FailedEmail";
 import { useRows } from "./useRows";
 import { APP_NAMES, endWords, reasonWords, tryWords } from "./words";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Problem = FunctionReturnType<typeof api.notifications.admin.problems>["failed" | "unsure"][number];
 
@@ -35,8 +36,8 @@ const sameMessage = (email: FailedEmail, row: Problem) => email.kind === "notifi
  * that can be sent again. Nothing shows until there is something to show.
  */
 export function DidNotArrive() {
-  const problems = useQuery(api.notifications.admin.problems, useForReach({}));
-  const emails = useQuery(api.bookings.guestEmailDelivery.failed, useForReach({}));
+  const problems = useKeptQuery(api.notifications.admin.problems, useForReach({}));
+  const emails = useKeptQuery(api.bookings.guestEmailDelivery.failed, useForReach({}));
   // Stuck ones are still tried, but the guest has not heard yet either.
   const contacts = [...(problems?.failed ?? []), ...(problems?.stuck ?? [])];
   const unsure = problems?.unsure ?? [];

@@ -1,4 +1,4 @@
-import { useConvex, usePaginatedQuery, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useConvex, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
@@ -57,6 +57,7 @@ import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
 import { BranchStockAccessSheet, ExpiredLotsReviewSheet, LowStockOrderSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
+import { useKeepAfterClose, useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -187,11 +188,11 @@ export function StockBalancesView() {
 
   const toast = useToast();
 
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
 
   // Asked alongside `access` for someone whose account names this branch, so the rows don't wait for two answers.
   const mayRead = useMayReadStock(branch?.id, access);
-  const counting = useQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
+  const counting = useKeptQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
   const recountCount = counting?.recountCount ?? 0;
 
   // A count box must take focus inside the tap for a phone to raise its keyboard, so these don't wait for a touch.
@@ -237,11 +238,11 @@ export function StockBalancesView() {
   const undoChange = useChangeUndo();
 
   // The branches this person reads, for All branches: the tab shows only with two or more.
-  const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
+  const compare = useKeptQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
 
   // A draft or an open request is already getting these, though neither counts as On order.
-  const waiting = useQuery(api.commerce.purchasingShortcuts.waitingItems,
+  const waiting = useKeptQuery(api.commerce.purchasingShortcuts.waitingItems,
     branch && access?.directOrder && view === LOW_STOCK_VIEW ? { branchId: branch.id } : "skip");
 
   // Asked with the rows, which wait for both answers: the expired card and the All branches tab sit above them, and
@@ -250,9 +251,10 @@ export function StockBalancesView() {
   const lotsRequest = useMemo((): RequestForQueries => (lotsBranch
     ? { expired: { query: api.commerce.stockLots.expiredLotsReview, args: { branchId: lotsBranch } } } : {}), [lotsBranch]);
   const expiredLots = useQueries(lotsRequest);
+  useKeepAfterClose(api.commerce.stockLots.expiredLotsReview, [lotsBranch ? { branchId: lotsBranch } : "skip"]);
   const aboveRowsLoading = lotsBranch !== null && (expiredLots.expired === undefined || compare === undefined);
 
-  const { results, status, loadMore } = usePaginatedQuery(
+  const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.stock.listBalances,
     branch && mayRead && view !== COMPARE_VIEW
       ? {
