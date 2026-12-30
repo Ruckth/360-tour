@@ -97,8 +97,8 @@ function statItems(report: MonthReport): StatStripItem[] {
   const salaryHint = [`${totals.onSalary} on salary`, totals.rated ? `${totals.rated} on a day or hour rate` : ""].filter(Boolean).join(" · ");
   return [
     {
-      label: "Commission", value: baht(totals.commission), hint: status.state === "open" ? peopleCount(earners) : "Final",
-      info: "On paid lines, after discounts, excluding VAT. Refunds take it back in the month they happen.",
+      label: "Commission", value: baht(totals.commission), hint: `${status.state === "open" ? peopleCount(earners) : "Final"} · by day paid`,
+      info: "On paid lines, after discounts, excluding VAT. A visit paid ahead counts on the day it is done. Refunds take it back in the month they happen.",
     },
     {
       label: "Salaries", value: baht(totals.salaries), hint: salaryHint,

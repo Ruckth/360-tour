@@ -92,7 +92,7 @@ function MyPaySummary() {
       <StatStrip items={[
         { label: "So far", value: baht(month.paySoFar), hint: soFarHint(month),
           info: `Your salary for the month, commission, and any bonus or deduction. Final once ${monthName} is closed by the owner.` },
-        { label: "Commission", value: baht(month.commissionTotal), hint: month.counts.service ? `${month.counts.service} ${UNIT_NOUN.service}` : undefined },
+        { label: "Commission", value: baht(month.commissionTotal), hint: [month.counts.service ? `${month.counts.service} ${UNIT_NOUN.service}` : "", "by day paid"].filter(Boolean).join(" · ") },
         { label: "Last month", value: baht(lastMonth.total), hint: `${monthOnlyLabel(lastMonth.month)}, ${lastMonthHint(lastMonth.status)}` },
       ]} />
       {me.partial ? <p className="text-[13px] text-muted-foreground">Some lines couldn’t be read, so these totals may be low.</p> : null}
