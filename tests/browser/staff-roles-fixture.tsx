@@ -259,15 +259,17 @@ window.fixture = {
 
 type Grant = { id: string; revision: number; role: "manager" | "cashier"; claimed: boolean; expiresAt: number | null; expired: boolean; updatedAt: number };
 type MarketingGrant = { id: string; revision: number; role: "manager" | "marketer" | "finance" | "viewer"; claimed: boolean; expiresAt: number | null; expired: boolean; updatedAt: number };
-type Person = { email: string; role: "owner" | "manager" | "cashier" | null; branchIds: Id<"branches">[]; staffGrant: Grant | null; marketingGrant: MarketingGrant | null };
+type Desk = { noTill: boolean; bookings: boolean; approve: boolean };
+const deskOf = (role: "manager" | "cashier"): Desk => ({ noTill: false, bookings: role === "manager", approve: role === "manager" });
+type Person = { desk?: Desk; stockRoles?: string[]; email: string; role: "owner" | "manager" | "cashier" | null; branchIds: Id<"branches">[]; staffGrant: Grant | null; marketingGrant: MarketingGrant | null };
 const DAY = 86_400_000;
 const now = Date.now();
 const team = {
   people: [
-    { email: "lek@auraliscove.co", role: "cashier", branchIds: [SAMUI_ID], staffGrant: { id: "grant-lek", revision: 1, role: "cashier", claimed: false, expiresAt: now + 12 * DAY, expired: false, updatedAt: now }, marketingGrant: null },
-    { email: "mint@auraliscove.co", role: "cashier", branchIds: [SAMUI_ID], staffGrant: { id: "grant-mint", revision: 1, role: "cashier", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: null },
+    { email: "lek@auraliscove.co", role: "cashier", desk: deskOf("cashier"), branchIds: [SAMUI_ID], staffGrant: { id: "grant-lek", revision: 1, role: "cashier", claimed: false, expiresAt: now + 12 * DAY, expired: false, updatedAt: now }, marketingGrant: null },
+    { email: "mint@auraliscove.co", role: "cashier", desk: deskOf("cashier"), branchIds: [SAMUI_ID], staffGrant: { id: "grant-mint", revision: 1, role: "cashier", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: null },
     { email: "narin@auraliscove.co", role: "owner", branchIds: [], staffGrant: null, marketingGrant: null },
-    { email: "ploy@auraliscove.co", role: "manager", branchIds: [SAMUI_ID], staffGrant: { id: "grant-ploy", revision: 1, role: "manager", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: { id: "mkt-ploy", revision: 1, role: "viewer", claimed: true, expiresAt: null, expired: false, updatedAt: now } },
+    { email: "ploy@auraliscove.co", role: "manager", desk: deskOf("manager"), branchIds: [SAMUI_ID], staffGrant: { id: "grant-ploy", revision: 1, role: "manager", claimed: true, expiresAt: null, expired: false, updatedAt: now }, marketingGrant: { id: "mkt-ploy", revision: 1, role: "viewer", claimed: true, expiresAt: null, expired: false, updatedAt: now } },
     { email: "sun@auraliscove.co", role: null, branchIds: [], staffGrant: null, marketingGrant: { id: "mkt-sun", revision: 1, role: "marketer", claimed: true, expiresAt: null, expired: false, updatedAt: now } },
   ] as Person[],
   rules: { ...rules },
@@ -312,21 +314,21 @@ registerFixtureFunctions({
   mutations: {
     "notifications/lineLinks:create": () => ({ url: "https://line.me/R/oaMessage/%40sample/?LINK%20SAMPLE-CODE", expiresAt: now + DAY }),
     "notifications/lineLinks:unlink": () => { line.linkedAt = null; return null; },
-    "auth/staffAccess:setGrant": ({ email, role: next, branchIds, expectedGrant }: { expectedGrant: Pick<Grant, "id" | "revision"> | null; email: string; role: "manager" | "cashier" | null; branchIds: Id<"branches">[] }) => {
+    "auth/staffAccess:setGrant": ({ email, role: next, branchIds, expectedGrant, desk }: { desk?: Desk; expectedGrant: Pick<Grant, "id" | "revision"> | null; email: string; role: "manager" | "cashier" | null; branchIds: Id<"branches">[] }) => {
       const current = team.people.find((person) => person.email === email);
       if (current?.staffGrant?.id !== expectedGrant?.id || current?.staffGrant?.revision !== expectedGrant?.revision) {
         throw new ConvexError("Desk access changed. Review the current role and branches before trying again.");
       }
       if (next === null) {
-        team.people = team.people.filter((person) => person.email !== email || person.marketingGrant).map((person) => (person.email === email ? { ...person, role: null, branchIds: [], staffGrant: null } : person));
+        team.people = team.people.filter((person) => person.email !== email || person.marketingGrant).map((person) => (person.email === email ? { ...person, role: null, branchIds: [], staffGrant: null, desk: undefined } : person));
         return null;
       }
       // As the server: a desk role needs at least one known, unarchived branch.
       if (!branchIds.length || branchIds.some((id) => id !== SAMUI_ID && id !== PHUKET_ID)) throw new ConvexError("Select existing branches that are not archived.");
       const grant: Grant = current?.staffGrant ? { ...current.staffGrant, revision: current.staffGrant.revision + 1, role: next } : { id: crypto.randomUUID(), revision: 1, role: next, claimed: false, expiresAt: Date.now() + 14 * DAY, expired: false, updatedAt: Date.now() };
       team.people = current
-        ? team.people.map((person) => (person.email === email ? { ...person, role: next, branchIds, staffGrant: grant } : person))
-        : [...team.people, { email, role: next, branchIds, staffGrant: grant, marketingGrant: null }].sort((a, b) => a.email.localeCompare(b.email));
+        ? team.people.map((person) => (person.email === email ? { ...person, role: next, branchIds, staffGrant: grant, desk: desk ?? (person.role === next && person.desk ? person.desk : deskOf(next)) } : person))
+        : [...team.people, { email, role: next, branchIds, staffGrant: grant, marketingGrant: null, desk: desk ?? deskOf(next) }].sort((a, b) => a.email.localeCompare(b.email));
       return grant.id;
     },
     "marketing/access:setGrant": ({ email, role, expectedGrant }: { email: string; role: MarketingGrant["role"] | null; expectedGrant: Pick<MarketingGrant, "id" | "revision"> | null }) => {
@@ -396,7 +398,7 @@ function NavHarness() {
 async function main() {
   const root = createRoot(document.getElementById("root")!);
   if (view === "nav") {
-    root.render(<NavHarness />);
+    root.render(<ConfirmProvider><NavHarness /></ConfirmProvider>);
     return;
   }
   if (view === "settings") {

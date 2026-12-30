@@ -23,6 +23,7 @@ import "@/app.css";
  * Query parameters:
  *   role=owner|manager|cashier   who is signed in (manager by default)
  *   path=/admin/chats            the page: Chats (a reply draft) or /admin/checkout (the till)
+ *   therapist=1                 their sign-in is linked to a therapist: My services shows
  *   scope=other                 give desk roles only a non-resort branch
  *   pending=0|1|2                cashier requests waiting (1 by default): a 15% discount, then ฿100 off
  *   scenario=marketing-search   the owner (marketing admin) types "new" in sidebar search: a coupon, a link
@@ -44,6 +45,7 @@ const operations = role !== "cashier";
 const access: StaffAccessView = {
   email: EMAILS[role], role, pendingInvitation: null, companyScope: role === "owner", branches: role === "owner" ? [] : [deskBranch], marketingInvitation: null,
   marketingRole: scenario === "marketing-search" && role === "owner" ? "admin" : null, cashierRules: DEFAULT_CASHIER_RULES,
+  ...(params.has("therapist") ? { therapist: true as const } : {}),
   capabilities: {
     checkout: true, approve: operations, operations, manageTeam: role === "owner", settings: role === "owner",
     bookings: operations, services: operations, customers: operations, orders: operations, chats: operations,

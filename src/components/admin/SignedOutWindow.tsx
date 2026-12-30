@@ -11,10 +11,13 @@ import { releaseSession } from "@/lib/react/held-session";
  */
 export function SignedOutWindow({ email }: { email?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
     if (!element.open) element.showModal();
+    // Not the first button: an Enter already on its way would close the page and lose what was typed.
+    title.current?.focus();
     const own = (event: Event) => event.stopPropagation();
     const kept = (event: Event) => event.preventDefault();
     const events = ["pointerdown", "mousedown", "touchstart", "focusin", "focusout", "keydown"] as const;
@@ -33,7 +36,7 @@ export function SignedOutWindow({ email }: { email?: string }) {
       className="pointer-events-auto m-auto max-h-dvh w-full max-w-md overflow-y-auto bg-transparent p-4 text-foreground backdrop:bg-background/80 backdrop:backdrop-blur-xl">
       <div className="grid grid-cols-1 justify-items-center gap-4">
         <div className="grid gap-1 text-center">
-          <h1 id="signed-out-title" className="font-serif text-3xl font-semibold">You were signed out</h1>
+          <h1 ref={title} id="signed-out-title" tabIndex={-1} className="outline-none font-serif text-3xl font-semibold">You were signed out</h1>
           <p className="text-sm text-pretty text-muted-foreground [overflow-wrap:anywhere]">{email ? `Sign in as ${email} to go on.` : "Sign in to go on."} What you typed is still here.</p>
         </div>
         {/* A popup, where the sign-in needs another site: leaving this page would lose it. */}

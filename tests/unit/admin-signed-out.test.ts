@@ -74,6 +74,8 @@ it("keeps the page and what was typed when the sign-in ends by itself, past the 
   become("", "");
   await until(() => expect(windowOpen()).not.toBeNull());
   expect(windowOpen()!.textContent).toContain("Sign in as first@example.com to go on. What you typed is still here.");
+  // An Enter already on its way must not press "Close this page instead".
+  expect(document.activeElement?.id).toBe("signed-out-title");
   await pause(5_500);
   expect(note()).toBe(typed);
   expect([typed!.value, document.querySelector("#who")!.textContent]).toEqual(["half a sentence", "first"]);

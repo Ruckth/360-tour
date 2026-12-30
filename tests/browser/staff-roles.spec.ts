@@ -269,6 +269,31 @@ test.describe("Settings › Team", () => {
     });
   });
 
+  test("bookings, approvals and No till are switches on one person, and taking the till is asked first", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "?view=settings&tab=team");
+    const people = page.getByRole("region", { name: "People" });
+    const sent = async () => JSON.parse((await page.locator("body").getAttribute("data-submission"))!) as Record<string, unknown>;
+    const mint = people.getByTestId("team-person").filter({ hasText: "mint@" });
+    await people.getByRole("button", { name: "Change roles for Mint" }).click();
+    const bookings = mint.getByRole("switch", { name: "Bookings and check-in for Mint" }), approve = mint.getByRole("switch", { name: "Approve refunds and discounts for Mint" });
+    await expect(bookings).not.toBeChecked();
+    await expect(approve).not.toBeChecked();
+    await bookings.click();
+    await expect(bookings).toBeChecked();
+    expect(await sent()).toMatchObject({ email: "mint@auraliscove.co", role: "cashier", desk: { noTill: false, bookings: true, approve: false } });
+    await expect(mint.getByTestId("team-roles")).toContainText("Cashier");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await mint.getByRole("combobox", { name: "Desk role for Mint" }).click();
+    await page.getByRole("option", { name: "No till", exact: true }).click();
+    const question = page.getByRole("alertdialog");
+    await expect(question).toContainText("Take Checkout from Mint?");
+    await question.getByRole("button", { name: "Take Checkout" }).click();
+    await expect(mint.getByTestId("team-roles")).toHaveText("No till");
+    expect(await sent()).toMatchObject({ role: "cashier", desk: { noTill: true, bookings: false, approve: false } });
+  });
+
   test("cashier rules name who may act, refunds need a manager by default", async ({ page }) => {
     await open(page, "?view=settings&tab=team");
     const rules = page.getByRole("form", { name: "Rules for all cashiers" });
