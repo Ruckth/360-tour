@@ -26,6 +26,8 @@ export const releaseSession = () => set(null);
 type HeldAuth = Auth & {
   /** The sign-in ended by itself: the page stays, and a sign-in window comes over it. */
   signedOut: boolean;
+  /** Signed out, and the sign-in service is busy: it says neither who is signed in nor that nobody is. */
+  signingIn: boolean;
   /** Another person signed in over a held page. Nothing of the first person may be drawn or sent any more. */
   replaced: boolean;
   hold?: () => () => void;
@@ -35,12 +37,12 @@ const HeldContext = createContext<HeldAuth | null>(null);
 /** Clerk's sign-in, except that a held staff page keeps its person while they are signed out. Without the provider it is Clerk's own. */
 export function useHeldAuth(): HeldAuth {
   const live = useAuth();
-  return useContext(HeldContext) ?? { ...live, signedOut: false, replaced: false };
+  return useContext(HeldContext) ?? { ...live, signedOut: false, signingIn: false, replaced: false };
 }
 /** The same for a component that must also work without Clerk around it. */
 export const useSignedOut = () => {
   const auth = useContext(HeldContext);
-  return { signedOut: auth?.signedOut ?? false, replaced: auth?.replaced ?? false };
+  return { signedOut: auth?.signedOut ?? false, signingIn: auth?.signingIn ?? false, replaced: auth?.replaced ?? false };
 };
 
 /** While mounted (the admin's frame), an ended sign-in keeps this page and what was typed on it. */
@@ -93,10 +95,11 @@ export function HeldSessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<HeldAuth>(() => {
-    const own = { signedOut: false, replaced: false, hold };
-    if (!now || !isLoaded) return { ...live, getToken, ...own };
+    const own = { signedOut: false, signingIn: false, replaced: false, hold };
+    // Clerk says "not loaded" for a moment while it sets a new session. For a page whose sign-in ended that is still signed out.
+    if (!now || !isLoaded && !now.ended) return { ...live, getToken, ...own };
     const same = { userId: now.userId, sessionId: now.sessionId, orgId: now.orgId, orgRole: now.orgRole, sessionClaims: now.sessionClaims };
-    if (!isSignedIn) return { ...live, ...same, isSignedIn: true, getToken, ...own, signedOut: true } as HeldAuth;
+    if (!isLoaded || !isSignedIn) return { ...live, ...same, isLoaded: true, isSignedIn: true, getToken, ...own, signedOut: true, signingIn: !isLoaded } as HeldAuth;
     if (userId === now.userId) return { ...live, ...same, getToken, ...own } as HeldAuth;
     return { ...live, getToken, ...own, replaced: now.ended };
   }, [live, now, isLoaded, isSignedIn, userId, getToken, hold]);

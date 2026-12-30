@@ -3,7 +3,7 @@ import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Shield } from "lucide-react";
 import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
-import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
 import { AdminApprovalsProvider, AdminApprovalsQueue } from "@/components/admin/AdminApprovals";
 import { AdminMain, SkipToContent } from "@/components/admin/AdminMain";
@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 /** Auth gates and navigation for every `/admin/*` page. Pages render only once the admin is connected. */
 export function AdminShell({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, user } = useUser();
-  const { signedOut, replaced } = useSignedOut();
+  const { signedOut, signingIn, replaced } = useSignedOut();
   const handedOver = useHandOver();
   // Who the page belongs to, kept while their sign-in is gone.
   const [last, setLast] = useState<{ id: string; email?: string }>();
@@ -40,7 +40,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // Someone else signed in over it. A reload is the one way to be sure nothing of the first person is left, or sent.
   useEffect(() => { if (replaced) window.location.reload(); }, [replaced]);
 
-  if (!isLoaded || replaced) {
+  // Never over the form a customer is filling in; it comes once the device is back.
+  const covered = signedOut && !handedOver;
+  // Before anything is drawn, and without waiting for the window's own code: app.css hides everything but the window.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-signed-out", covered);
+    return () => document.documentElement.removeAttribute("data-signed-out");
+  }, [covered]);
+  // A sign-in often ends days after the page was opened, when a newer version is out and this file is gone.
+  useEffect(() => { if (isSignedIn) void loadSignedOutWindow().catch(() => undefined); }, [isSignedIn]);
+
+  if (!isLoaded && !signedOut || replaced) {
     return (
       <div className="grid min-h-dvh place-items-center">
         <Spinner label="Loading admin" className="size-6" />
@@ -51,8 +61,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   if (signedOut && last) {
     return <>
       <AdminAccessGate key={last.id} userEmail={last.email}>{children}</AdminAccessGate>
-      {/* Never over the form a customer is filling in; it comes once the device is back. */}
-      {handedOver ? null : <Suspense fallback={null}><SignedOutWindow email={last.email} /></Suspense>}
+      {covered ? <Suspense fallback={null}><SignedOutWindow email={last.email} signingIn={signingIn} /></Suspense> : null}
     </>;
   }
 
@@ -145,7 +154,8 @@ function AdminAccess({ userEmail, children }: { userEmail?: string; children: Re
   );
 }
 
-const SignedOutWindow = lazy(() => import("@/components/admin/SignedOutWindow").then((module) => ({ default: module.SignedOutWindow })));
+const loadSignedOutWindow = () => import("@/components/admin/SignedOutWindow").then((module) => ({ default: module.SignedOutWindow }));
+const SignedOutWindow = lazy(loadSignedOutWindow);
 const TodayStockLine = lazy(() => import("@/components/admin/TodayStockLine").then((module) => ({ default: module.TodayStockLine })));
 function TillStockLine() {
   const today = useResortBusinessDate();
