@@ -288,7 +288,11 @@ function CheckoutContent({
   }
 
   /** While a part waits for its answer, only the answer (or Back) leaves it: not a tap beside the sheet, nor Escape. */
-  const keepWaitingPart = (event: Event) => { if (paymentWaiting.current) event.preventDefault(); };
+  const keepWaitingPart = (event: Event) => {
+    // Back asks with an Escape of its own that was never pressed on anything (panel-root.tsx). It is meant: the payment
+    // stays out, and the bill shows the same instruction when it is opened again.
+    if (paymentWaiting.current && event.target) event.preventDefault();
+  };
 
   const discountAlert = discountNotice ? (
     <div role="alert" className={cn("flex flex-wrap items-center gap-2 border-b px-4 py-3 text-sm", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>

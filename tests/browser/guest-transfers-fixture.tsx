@@ -24,7 +24,8 @@ import "@/app.css";
  * A stay paid by bank transfer, on fixture data. Query parameters:
  *   view=today|transfers|settings|pay   the page (Today by default); the staff pages stand in the admin frame
  *   check=<id>                          Guest transfers opened on that one
- *   guest=ready|reserved|sent|part      pay: before, with the account shown, sent, and answered as part paid
+ *   guest=ready|reserved|sent|part|none pay: before, with the account shown, sent, answered as part paid, and no way to pay online
+ *   card=trial|refused                  settings: card in its test, proven but not confirmed; or a Stripe test key on the live site
  * `fixture-settings-saved` saves another bank name, as a colleague would.
  */
 type Queue = FunctionReturnType<typeof api.bookings.transferChecks.queue>;
@@ -57,6 +58,11 @@ let settings = {
   stripeEmbeddedPromptPay: false, stripeEmbeddedPromptPayTrialEmail: null, stripeEmbeddedPromptPayProof: null,
   readiness: { transfer: "on", card: "off", cardProof: null, testMode: null, promptpay: "off", embeddedPromptpay: "off", promptPayProof: null, newStayHoldMinutes: 60 },
 } as unknown as Settings;
+if (params.get("card") === "trial") settings = {
+  ...settings, stripeHostedCard: true, stripeCardTrialEmail: "owner@example.com",
+  readiness: { ...settings.readiness, card: "trial", cardProof: { paymentIntentId: "pi_sample_test_payment", amountMinor: 100_000, confirmedAt: null } },
+};
+if (params.get("card") === "refused") settings = { ...settings, readiness: { ...settings.readiness, card: "needs_stripe", promptpay: "needs_stripe", testMode: "refused" } };
 window.addEventListener("fixture-settings-saved", () => {
   settings = { ...settings, revision: settings.revision + 1, transferAccount: { ...settings.transferAccount!, bankName: "Another Bank" } };
   notifyFixtureStore();
@@ -77,8 +83,8 @@ const sent = { state: "submitted", submittedAt: now - 5 * MIN };
 let check: object | null = guest === "reserved" ? guestCheck({}) : guest === "sent" ? guestCheck(sent)
   : guest === "part" ? guestCheck({ ...sent, state: "confirmed", receivedMinor: 1_000_000, leftMinor: left }) : null;
 const options = () => ({
-  transfer: { offered: !check || guest === "part", blocker: null, check },
-  hosted: { card: true, promptpay: { offered: !check, blocker: check ? "off" : null }, processing: false }, guestLocale: null,
+  transfer: { offered: guest !== "none" && (!check || guest === "part"), blocker: null, check },
+  hosted: { card: guest !== "none", promptpay: { offered: guest !== "none" && !check, blocker: check ? "off" : null }, processing: false }, guestLocale: null,
 }) as unknown as PayOptions;
 
 const missed = (key: string, requesterEmail: string, ago: number, extra: object) => ({

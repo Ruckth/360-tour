@@ -524,14 +524,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     for (const tender of await tenders.getByRole("button").all()) await expect(tender).toBeDisabled();
     await expect(panel.getByRole("button", { name: "Order", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
-    if (WIDTHS[width].width >= 1024) await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
-    else {
-      // Below 1024 px Escape closes the order sheet, as its Close does. The payment stays out, and the sheet asks about it.
-      await expect(panel).toHaveCount(0);
-      await order(page, taps);
-      await expect(panel.getByTestId("check-previous")).toBeVisible();
-      await expect(panel.getByText("Charge ฿1,200 on the terminal")).toHaveCount(0);
-    }
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
     await expect.poll(() => liveAttempt(page)).toMatchObject({ status: "collecting" });
     await shot(page, "r3-card-held");
     // Nothing was taken: every method opens again, and leaving gives the order back to all tills.
@@ -599,14 +592,15 @@ test.describe("the phone's order sheet", () => {
     expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
   });
 
-  test("Back closes it while the terminal is waited for, and it asks about that payment when opened again", async ({ page }) => {
+  test("Back closes it while the terminal is waited for, and the same instruction shows when it is opened again", async ({ page }) => {
     const sheet = await card(page, "");
     await page.waitForTimeout(150);
     await back(page);
     await expect(sheet).toHaveCount(0);
     expect(page.url()).toContain("/pay-desk.html");
     await order(page, new Taps(page));
-    await expect(sheet.getByTestId("check-previous")).toBeVisible();
+    await expect(sheet.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    await expect(sheet.getByTestId("check-previous")).toHaveCount(0);
     expect(await payments(page)).toEqual([]);
   });
 });
