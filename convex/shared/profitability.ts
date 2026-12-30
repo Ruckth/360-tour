@@ -66,6 +66,8 @@ export const storedProfitLineValidator = v.object({
     commission: v.optional(v.number()),
     // On the delivery itself only.
     costs: v.optional(directCosts), version: v.optional(v.number()), linkable: v.optional(v.boolean()), paid: v.optional(v.boolean()),
+    /** A walk-in massage on a bill: no visit, so there is nothing to open, cost by hand or name a customer on. */
+    till: v.optional(v.boolean()),
   })),
 });
 export type StoredProfitLine = Infer<typeof storedProfitLineValidator>;

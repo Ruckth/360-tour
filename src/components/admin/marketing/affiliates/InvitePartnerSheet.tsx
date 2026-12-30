@@ -3,7 +3,8 @@ import type { Id } from "convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import { PARTNER_LOCALES, PARTNER_TYPES, type PartnerLocale } from "convex/shared/partnerPayout";
 import { Share2, UserPlus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FieldLabel } from "@/components/ui/label";
@@ -12,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { staffDateTime } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { PARTNER_LOCALE_LABELS, PARTNER_TYPE_LABELS, partnerSlug } from "./partner-fields";
 import { CampaignPicker } from "../CampaignPicker";
 import { Callout, CopyButton } from "../MarketingBits";
@@ -87,20 +89,31 @@ export function InvitePartnerSheet({ open, onOpenChange, campaigns, partnerTypes
   /** Opens the full New partner form (no sign-in link); left out when there is none to open. */
   onAddWithoutInvite?: () => void;
 }) {
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(typed && open);
+  /** Every way out of a half-typed invite: asks, then goes. */
+  const leave = async (go: () => void) => {
+    if (!(await confirmDiscard())) return;
+    flushSync(() => setTyped(false));
+    go();
+  };
+  const close = () => void leave(() => onOpenChange(false));
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(next) => { if (next) onOpenChange(true); else close(); }}>
       <SheetContent header={<SheetTitle>Invite a partner</SheetTitle>}>
-        {open ? <InviteForm campaigns={campaigns} partnerTypes={partnerTypes?.length ? partnerTypes : FIXED_TYPES} onCreateCampaign={onCreateCampaign} onInvited={onInvited} onAddWithoutInvite={onAddWithoutInvite} onClose={() => onOpenChange(false)} /> : null}
+        {open ? <InviteForm campaigns={campaigns} partnerTypes={partnerTypes?.length ? partnerTypes : FIXED_TYPES} onCreateCampaign={onCreateCampaign} onInvited={onInvited} onTyped={setTyped}
+          onAddWithoutInvite={onAddWithoutInvite && (() => void leave(onAddWithoutInvite))} onClose={close} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onAddWithoutInvite, onClose }: {
+function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onTyped, onAddWithoutInvite, onClose }: {
   campaigns: CampaignOption[] | undefined;
   partnerTypes: TypeOption[];
   onCreateCampaign?: MarketingActions["saveCampaign"];
   onInvited: () => void;
+  onTyped: (typed: boolean) => void;
   onAddWithoutInvite?: () => void;
   onClose: () => void;
 }) {
@@ -118,6 +131,12 @@ function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onAd
   const [invited, setInvited] = useState<Invited | null>(null);
   // Saved before the link was made: a retry makes the link only, never a second partner.
   const [savedId, setSavedId] = useState<Id<"marketingAffiliates"> | null>(null);
+
+  const typed = savedId === null && !invited && Boolean(name.trim() || contact.trim() || email.trim());
+  useEffect(() => {
+    onTyped(typed);
+    return () => onTyped(false);
+  }, [typed, onTyped]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -38,6 +38,7 @@ import { isPossiblePhoneNumber } from "libphonenumber-js/min";
 import { normalizeGuestPhone } from "convex/shared/phone";
 import { HeldDates } from "./HeldForGuest";
 import { useAdminBookingDates } from "./useAdminBookingDates";
+import { useStayBlockedDates } from "@/lib/booking/use-blocked-dates";
 import { couponCoversWholeStay, couponUnavailableError } from "@/lib/booking/coupon";
 import { errorText } from "@/shared/format/errors";
 import { QuoteVerdictBox } from "./marketing/TestQuotePanel";
@@ -51,7 +52,9 @@ import { HeardFromChips } from "./HeardFromChips";
 export type NewBookingPrefill = {
   propertyId?: string; checkIn?: string; checkOut?: string;
   /** What a chat already knows about the guest. */
-  guestName?: string; guestPhone?: string; guestLocale?: MessageLanguage; heardFrom?: HeardFrom;
+  guestName?: string; guestPhone?: string; guestEmail?: string; guestLocale?: MessageLanguage; heardFrom?: HeardFrom;
+  /** "+ Another villa, same dates": only villas free on those dates are offered, and none is chosen yet. */
+  another?: boolean;
 };
 
 /** Debounced copy of a value, so typing doesn't fire a query per keystroke. */
@@ -87,7 +90,7 @@ export function NewBookingDialog({
   // A prefilled archived villa is kept only for a past stay (the calendar filtered to that villa).
   const prefillCheckIn = prefill?.checkIn ?? "";
   const prefillPast = prefillCheckIn !== "" && prefillCheckIn < serverTodayIso();
-  const initial =
+  const initial = prefill?.another ? undefined :
     properties.find((p) => p._id === prefill?.propertyId && (p.status === "active" || (p.status === "archived" && prefillPast))) ??
     properties.find((p) => p.status === "active");
   const [propertySlug, setPropertySlug] = useState(initial?.slug ?? "");
@@ -97,7 +100,7 @@ export function NewBookingDialog({
   const [prefilled] = useState(() => {
     const phone = prefill?.guestPhone ?? "";
     const e164 = phone ? normalizeGuestPhone(phone) : null;
-    return { guest: { name: prefill?.guestName ?? "", phone: e164 ?? "", email: "" }, phoneToCheck: e164 ? "" : phone, heardFrom: prefill?.heardFrom ?? null };
+    return { guest: { name: prefill?.guestName ?? "", phone: e164 ?? "", email: prefill?.guestEmail ?? "" }, phoneToCheck: e164 ? "" : phone, heardFrom: prefill?.heardFrom ?? null };
   });
   const [guest, setGuest] = useState(prefilled.guest);
   const [guests, setGuests] = useState("2");
@@ -122,14 +125,18 @@ export function NewBookingDialog({
   const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(prefilled.heardFrom);
 
   const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
-  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || Boolean(guest.email) || guests !== "2" || past !== prefillPast || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom;
+  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || guest.email !== prefilled.guest.email || guests !== "2" || past !== prefillPast || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
 
   // A stay that started before today is a record of the past: archived villas may be used for it.
   const historical = Boolean(dates.checkIn) && dates.checkIn < serverTodayIso();
-  const villas = properties.filter((p) => p.status === "active" || (p.status === "archived" && (historical || p.slug === propertySlug)));
+  const client = useConvex();
+  const listed = properties.filter((p) => p.status === "active" || (p.status === "archived" && (historical || p.slug === propertySlug)));
+  const taken = useStayBlockedDates(client, prefill?.another ? listed.map((p) => p._id) : [], dates.checkIn, dates.checkOut);
+  // Another villa for the same party: the ones already taken on those nights are left out.
+  const villas = prefill?.another ? listed.filter((p) => p.slug === propertySlug || (taken !== null && !taken[p._id]?.length)) : listed;
   const property = properties.find((p) => p.slug === propertySlug);
   const rangePrice = property?.rangedPrice;
   const archivedVilla = property?.status === "archived";
@@ -288,6 +295,11 @@ export function NewBookingDialog({
                   }}
                   disabled={saving}
                 />
+                {prefill?.another && !property ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {taken === null ? "Finding villas free on these dates…" : villas.length ? "Only villas free on these dates are listed." : "No villa is free on these dates. Change the dates."}
+                  </p>
+                ) : null}
                 {historical && properties.some((p) => p.status === "archived") ? (
                   <p className="text-xs text-muted-foreground">Past stay: archived villas are listed too, to record where the guest stayed.</p>
                 ) : null}

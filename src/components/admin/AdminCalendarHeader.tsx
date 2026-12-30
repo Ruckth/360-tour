@@ -60,7 +60,8 @@ export function AdminCalendarHeader({
     option === "days" ? i18n.viewNames.days(dayCount) : i18n.viewNames[option];
   const picker = (
     <EventCalendarDatePicker
-      aria-label={`${shortTitle}, ${title}, ${i18n.labels.goToDate.toLowerCase()}`}
+      // In one row nothing on screen names the open view, so the title says it to a screen reader.
+      aria-label={`${shortTitle}, ${title}${oneRow ? `, ${viewName(view)} view` : ""}, ${i18n.labels.goToDate.toLowerCase()}`}
       showToday
       className="h-9 w-auto min-w-0 shrink-0 gap-1 px-1 pointer-coarse:min-h-11"
     >

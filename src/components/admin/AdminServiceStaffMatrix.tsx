@@ -3,6 +3,8 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { useEffect, useState } from "react";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
+import { ConflictNotice, showClash } from "@/components/admin/ConflictNotice";
+import { useLiveDraft } from "@/components/admin/use-live-draft";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -12,9 +14,11 @@ import { cn } from "@/lib/utils";
 type Staff = Doc<"staff">;
 type Service = Doc<"services">;
 
-const sameSet = (a: Set<string>, b: readonly string[]) => a.size === b.length && b.every((id) => a.has(id));
+/** Each service's people, as one field of the form: the order they are stored in doesn't count. */
+type Rows = Record<string, string[]>;
+const peopleKey = (_: string, ids: string[]) => [...ids].sort().join();
 
-/** Services × active staff checkboxes, saved in one batch. Edits are kept as overrides until saved. */
+/** Services × active staff checkboxes, saved in one batch. A row nobody touched here follows what is saved. */
 export function ServiceStaffMatrix({
   services,
   staff,
@@ -25,7 +29,6 @@ export function ServiceStaffMatrix({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const save = useMutation(api.services.commands.setServiceStaffMatrix.setServiceStaffMatrix);
-  const [edits, setEdits] = useState<Map<Id<"services">, Set<string>>>(() => new Map());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -33,16 +36,20 @@ export function ServiceStaffMatrix({
   const activeIds = new Set<string>(staff.map((s) => s._id));
   // Archived staff already left every service; ignore any stale ids.
   const current = (service: Service) => service.staffIds.filter((id) => activeIds.has(id));
-  const assigned = (service: Service) => edits.get(service._id) ?? new Set<string>(current(service));
-  const changed = services.filter((service) => edits.has(service._id) && !sameSet(edits.get(service._id)!, current(service)));
+  const live: Rows = Object.fromEntries(services.map((service) => [service._id, current(service)]));
+  const form = useLiveDraft<Rows>(live, 0, peopleKey);
+  const assigned = (service: Service) => new Set((form.draft[service._id] ?? current(service)).filter((id) => activeIds.has(id)));
+  const changed = services.filter((service) => form.mine.includes(service._id));
+  const clashed = services.filter((service) => form.clash.includes(service._id));
   const empty = services.filter((service) => assigned(service).size === 0);
   const dirty = changed.length > 0;
+  const names = (ids: readonly string[]) => staff.filter((person) => ids.includes(person._id)).map((person) => person.name).join(", ");
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
   function setRow(service: Service, next: Set<string>) {
     setNotice("");
-    setEdits((map) => new Map(map).set(service._id, next));
+    form.set(service._id, [...next]);
   }
 
   function toggleCell(service: Service, staffId: string) {
@@ -58,33 +65,33 @@ export function ServiceStaffMatrix({
 
   function toggleColumn(staffId: string) {
     const all = services.every((service) => assigned(service).has(staffId));
-    setNotice("");
-    setEdits((map) => {
-      const next = new Map(map);
-      for (const service of services) {
-        const row = new Set(assigned(service));
-        if (all) row.delete(staffId);
-        else row.add(staffId);
-        next.set(service._id, row);
-      }
-      return next;
-    });
+    for (const service of services) {
+      const row = assigned(service);
+      if (row.has(staffId) !== all) continue;
+      if (all) row.delete(staffId);
+      else row.add(staffId);
+      setRow(service, row);
+    }
   }
 
   async function submit() {
     setSaving(true);
     setError("");
     try {
-      const { updated } = await save({
-        assignments: changed.map((service) => ({
-          serviceId: service._id,
-          staffIds: [...assigned(service)] as Id<"staff">[],
-        })),
+      let updated = 0;
+      await form.send(Object.fromEntries(changed.map((service) => [service._id, form.draft[service._id]])), async () => {
+        ({ updated } = await save({
+          assignments: changed.map((service) => ({
+            serviceId: service._id,
+            staffIds: [...assigned(service)] as Id<"staff">[],
+            expectedRevision: service.revision ?? 0,
+          })),
+        }));
       });
-      setEdits(new Map());
       setNotice(updated === 1 ? "Saved 1 service." : `Saved ${updated} services.`);
     } catch (err) {
       setError(errorText(err, "Could not save."));
+      showClash();
     } finally {
       setSaving(false);
     }
@@ -105,6 +112,12 @@ export function ServiceStaffMatrix({
 
   return (
     <div>
+      {clashed.length && !saving ? (
+        <ConflictNotice onReload={() => { form.keepMine(); setError(""); }} onTakeTheirs={() => { form.takeTheirs(); setError(""); }}
+          differences={clashed.map((service) => ({ label: service.name, theirs: names(live[service._id]) || "no one", mine: names(form.draft[service._id]) || "no one" }))}>
+          Someone else changed who performs a service you are editing. Choose which to keep.
+        </ConflictNotice>
+      ) : null}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <thead>
@@ -177,10 +190,10 @@ export function ServiceStaffMatrix({
             notice || "Click a name to toggle a whole row or column."
           )}
         </p>
-        <Button size="sm" variant="outline" disabled={!edits.size || saving} onClick={() => setEdits(new Map())}>
+        <Button size="sm" variant="outline" disabled={!(dirty || clashed.length) || saving} onClick={() => { form.reset(); setError(""); }}>
           Reset
         </Button>
-        <Button size="sm" disabled={!dirty || empty.length > 0 || saving} onClick={submit}>
+        <Button size="sm" disabled={!dirty || clashed.length > 0 || empty.length > 0 || saving} onClick={submit}>
           {saving ? <Spinner className="text-current" /> : null}
           Save
         </Button>

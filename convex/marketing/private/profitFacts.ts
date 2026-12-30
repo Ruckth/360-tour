@@ -102,7 +102,7 @@ export async function profitLinesOf(ctx: QueryCtx, from: string, to: string) {
       ...line, day, customerId: customerId ? keptBy(customerId) : null, costBasis: commission === undefined ? visit.basis : 'Commission',
       // A later payment changes no profit, so it is never "awaiting cost".
       cost: delivered ? cost && commission !== undefined ? { ...cost, staff: commission } : cost : cost || !line.revenue ? zeroCosts : null,
-      ...(delivered ? {
+      ...(delivered && !visit.till ? {
         appointmentId: sourceId as Id<'appointments'>, actualVersion: visit.version ?? 0,
         linkable: visit.linkable, currentCustomer: visit.linkable ? customerId ?? null : null,
       } : {}),

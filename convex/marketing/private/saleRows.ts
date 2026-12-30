@@ -6,7 +6,7 @@ import { includedVat, lineAppliedDeposit, lineNet, orderTitle } from '../../shar
 import type { ReportDoc } from '../../shared/reportSources';
 import { saleTypeOfLine } from '../../shared/staffPay/lines';
 import { isExternalRefund, isSettledOrder, orderPaymentRecord, prepaidVatBase, projectOrderSale, projectTender, tenderDay as dayOf } from '../../shared/tenderProjection';
-import { feeLines, type ProfitRow } from './profitRows';
+import { feeLines, walkInLines, type ProfitRow } from './profitRows';
 
 /**
  * One sale as its `reportSales` rows, from its records. The rules of what a sale is, which day it counts on and
@@ -85,7 +85,7 @@ export async function stayRows(ctx: Ctx, id: Id<'bookings'>): Promise<SaleRow[]>
   return booking.currency === 'THB' ? rows : leftOut(rows);
 }
 
-type Bill = { sales: SaleRow[]; gaps: WithoutSystemFields<Doc<'commissionGaps'>>[]; /** Fees on it, for Profitability. */ fees: ProfitRow[]; /** Visits with a refund on this bill: it counts on the visit when the bill itself doesn't. */ visits: Id<'appointments'>[] };
+type Bill = { sales: SaleRow[]; gaps: WithoutSystemFields<Doc<'commissionGaps'>>[]; /** Fees and walk-in massages on it, for Profitability. */ fees: ProfitRow[]; /** Visits with a refund on this bill: it counts on the visit when the bill itself doesn't. */ visits: Id<'appointments'>[] };
 
 const visitsOf = (refunds: readonly ReportDoc<'appointmentRefunds'>[]) => [...new Set(refunds.map(refund => refund.appointmentId))];
 
@@ -111,7 +111,7 @@ export async function billRows(ctx: Ctx, id: Id<'orders'>): Promise<Bill> {
   const gaps = await missingSellers(ctx, bill, lines, refunds);
   if (bill.voidUnreceived) return { ...none, gaps, visits };
 
-  const day = dayOf(at), fees = feeLines(bill, day, lines, refunds);
+  const day = dayOf(at), fees = [...feeLines(bill, day, lines, refunds), ...await walkInLines(ctx, bill, at, lines, refunds)];
   const projection = projectTender({
     payments: (bill.amendedTenders ?? tenders).map(tender => ({ ...tender, date: day })),
     stayPayments: stayPayments.filter(payment => payment.status === 'recorded' && payment.origin === 'pos').map(payment => ({ ...payment, date: day })),

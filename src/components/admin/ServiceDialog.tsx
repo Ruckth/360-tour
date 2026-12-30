@@ -16,6 +16,7 @@ import { CategoryRenameWarning, ServiceAddOnsExcerpt } from "@/components/admin/
 import { ServiceThumb } from "@/components/admin/ServicePhoto";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -116,6 +117,14 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
     };
   }
 
+  const firstRow = options.rows[0];
+  const edited = intakeDirty || photo.changed || supplies.payload !== undefined || (base
+    ? Object.values(changedFrom(base)).some(Boolean)
+    : Boolean(name.trim() || category.trim() || description.trim() || bufferMin !== "15" || staffIds.size
+      || options.rows.length !== 1 || firstRow?.duration !== "60" || firstRow.price || firstRow.rangedPrice));
+  const { confirmDiscard } = useUnsavedGuard(edited);
+  const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (needsStaff || intakeDirty) return;
@@ -206,7 +215,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => { if (!open) void close(); }}>
       {/* Header and actions stay put; the fields scroll between them, so Save is always in reach. */}
       <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg">
         <DialogHeader>
@@ -319,7 +328,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
           ) : null}
           {intakeDirty ? <p className="text-xs text-muted-foreground">Save or cancel guest details before saving the service.</p> : null}
           <DialogFooter className="shrink-0 flex-row justify-end border-t border-border pt-3">
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            <Button type="button" variant="outline" onClick={() => void close()} disabled={busy}>
               Cancel
             </Button>
             <Button ref={saveButton} type="submit" disabled={busy || needsStaff || intakeDirty}>

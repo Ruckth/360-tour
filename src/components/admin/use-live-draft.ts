@@ -47,11 +47,20 @@ export function useLiveDraft<T extends object>(
       draft: { ...current.draft, [key]: value },
       touched: current.touched.includes(key) ? current.touched : [...current.touched, key],
     })),
+    /** Back to what is saved now. */
+    reset: () => setState((current) => ({ ...current, base: live, draft: live, revision, touched: [] })),
     /** Take the latest version under my edits; the next save replaces what the clash listed. */
     keepMine: () => setState((current) => {
       const draft = { ...live };
       for (const key of mine) draft[key] = current.draft[key];
       return { ...current, base: live, draft, revision, touched: mine };
+    }),
+    /** Drop my edits to what the clash listed and keep the rest. */
+    takeTheirs: () => setState((current) => {
+      const kept = mine.filter((key) => !clash.includes(key));
+      const draft = { ...live };
+      for (const key of kept) draft[key] = current.draft[key];
+      return { ...current, base: live, draft, revision, touched: kept };
     }),
     /** Wraps a save of `values` (part of the draft), so they stop counting as unsaved once stored. */
     async send(values: Fields, save: () => Promise<unknown>) {

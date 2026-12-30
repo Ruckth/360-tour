@@ -14,6 +14,8 @@ import { NewAppointmentDialog } from '@/components/admin/NewAppointmentDialog';
  * must belong to the guest named on it, and a typed name is never replaced by a manual stay pick.
  */
 const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn() }));
+// The leave question has its own tests (leave-questions.test.ts); nothing here closes with typed work.
+vi.mock("@/hooks/use-unsaved-guard", () => ({ useUnsavedGuard: () => ({ confirmDiscard: async () => true }) }));
 vi.mock('convex/react', () => ({
   useMutation: () => mocks.create,
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : getFunctionName(ref).endsWith(':listAddOns') ? [] : mocks.query(getFunctionName(ref), args)),

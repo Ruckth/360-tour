@@ -33,7 +33,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { addDaysIso, nightsBetweenIso } from '@/lib/booking/dates';
-import { resortTodayIso } from 'convex/shared/time';
+import { resortTime24, resortTodayIso } from 'convex/shared/time';
 import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/shared/format/dates";
@@ -57,6 +57,8 @@ import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingQuickActions, type QuickAction, type QuickTarget } from "./BookingQuickActions";
 import { RecordPaymentDialog } from "./BookingFinancials";
 import { CancelStayDialog } from "./BookingCorrectionDialogs";
+import { PartyCount, PartyList, PartySpine } from "./PartyList";
+import { partiesOf } from "@/lib/admin/parties";
 import { NewAppointmentDialog, type AppointmentDraft } from "./NewAppointmentDialog";
 import { TodayStrip } from "./TodayStrip";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -238,12 +240,28 @@ function HotelBookings() {
     [orderedVillas, villa, hiddenVillas, villaColors],
   );
 
+  // Villas under one phone number on overlapping nights: one party. Only from numbers this person was sent.
+  const parties = useMemo(() => partiesOf((data?.bookings ?? []).filter((booking) => booking.status !== "cancelled").map((booking) => ({
+    id: booking._id, phone: booking.contactHidden ? "" : booking.guestPhone, from: booking.checkIn, to: booking.checkOut, order: booking.createdAt,
+  }))), [data?.bookings]);
+  const familyOf = (id: string, onOpen: (id: Id<"bookings">) => void) => {
+    const party = parties.get(id);
+    if (!party) return null;
+    const members = party.ids.flatMap((memberId) => {
+      const member = data?.bookings.find((booking) => booking._id === memberId);
+      return member ? [{ id: memberId, name: member.guestName, detail: `${villaName(member.propertyId)} · ${displayDate(member.checkIn)} → ${displayDate(member.checkOut)}`,
+        owes: stayBalance(member) > 0 ? `${formatMoney(stayBalance(member), member.currency)} due` : hotelStatus(statusKey(member)).label }] : [];
+    });
+    return <PartyList party={party} members={members} current={id} onOpen={(memberId) => onOpen(memberId as Id<"bookings">)} />;
+  };
+
   const events = useMemo<CalendarEvent<EventData>[]>(
     () => buildHotelCalendarEvents({ data, villa, showCancelled, checkInTime, checkOutTime, sourceLabel, colorBy: prefs.colorBy, villaColors }).map(event => {
       const item = event.data;
-      return item?.kind === "booking" ? { ...event, title: `${item.booking.guestName}, ${data?.properties.find(p => p._id === item.booking.propertyId)?.name ?? "Villa"}, ${displayDate(item.booking.checkIn)} to ${displayDate(item.booking.checkOut)}, ${hotelStatus(statusKey(item.booking)).label}` } : event;
+      const party = item?.kind === "booking" ? parties.get(item.booking._id) : undefined;
+      return item?.kind === "booking" ? { ...event, title: `${item.booking.guestName}, ${data?.properties.find(p => p._id === item.booking.propertyId)?.name ?? "Villa"}, ${displayDate(item.booking.checkIn)} to ${displayDate(item.booking.checkOut)}, ${hotelStatus(statusKey(item.booking)).label}${party ? `, ${party.index} of ${party.size} under this number` : ""}` } : event;
     }),
-    [data, villa, showCancelled, checkInTime, checkOutTime, prefs.colorBy, villaColors],
+    [data, villa, showCancelled, checkInTime, checkOutTime, prefs.colorBy, villaColors, parties],
   );
   const villaLegend: LegendItem[] | null = prefs.colorBy === "resource"
     ? orderedVillas.filter((p) => villa === "all" || p._id === villa).map((p) => ({ id: p._id, label: p.name, color: villaColors.get(p._id)! }))
@@ -330,7 +348,7 @@ function HotelBookings() {
       <StripeCaptureReviews />
       <StripePaymentIssues />
       <DidNotArrive />
-      <TodayStrip villaName={villaName} onOpen={openQuick} />
+      <TodayStrip villaName={villaName} oneVilla={villa !== "all"} onOpen={openQuick} />
 
       {phone && villa !== "all" ? <Button variant="outline" onClick={() => setVilla("all")} aria-label={`Showing ${villaName(villa)} only. Show all villas`}>{villaName(villa)}<XIcon aria-hidden className="size-4" /></Button> : null}
       {/* On a phone the calendar runs edge to edge, not in a card. */}
@@ -349,10 +367,12 @@ function HotelBookings() {
             const b = item.booking;
             const status = statusKey(b);
             const Icon = status === "paid" ? Check : status === "cancelled" ? Ban : status === "pending" ? CircleDashed : Clock;
-            return <span className={`flex w-full min-w-0 items-start gap-1.5 ${status === "cancelled" ? "line-through" : ""}`}>
+            const party = parties.get(b._id);
+            return <span className={`flex w-full min-w-0 items-start gap-1.5 ${status === "cancelled" ? "line-through" : ""} ${party ? "ps-1" : ""}`}>
+              {party ? <PartySpine party={party} /> : null}
               <Icon aria-hidden className="mt-0.5 size-3 shrink-0" />
               <span className="grid min-w-0 text-xs leading-4">
-                <span className="truncate font-medium">{b.guestName}</span>
+                <span className="flex min-w-0 items-center gap-1"><span className="truncate font-medium">{b.guestName}</span>{party ? <PartyCount party={party} /> : null}</span>
                 <span className="truncate font-normal">{villaName(b.propertyId)}</span>
                 {b.heldUntil ? <span className="truncate font-normal"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
               </span>
@@ -366,9 +386,11 @@ function HotelBookings() {
             const day = isoDate(segment.day);
             const phase = day === b.checkIn ? "Arrives" : day === b.checkOut ? "Leaves" : "In house";
             const status = statusKey(b);
-            return <span className="flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3">
+            const party = parties.get(b._id);
+            return <span className={`flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3 ${party ? "ps-1.5" : ""}`}>
+              {party ? <PartySpine party={party} /> : null}
               <span className="grid min-w-0 gap-0.5 text-left sm:gap-1">
-                <span className="truncate text-[15px] font-medium">{b.guestName}</span>
+                <span className="flex min-w-0 items-center gap-1.5"><span className="truncate text-[15px] font-medium">{b.guestName}</span>{party ? <PartyCount party={party} /> : null}</span>
                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><span className="truncate">{villaName(b.propertyId)}</span><span className="shrink-0">· {phase}</span></span>
                 <span className="text-xs text-muted-foreground">{displayDate(b.checkIn)} → {displayDate(b.checkOut)}</span>
                 {b.heldUntil ? <span className="text-xs font-medium"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
@@ -547,6 +569,7 @@ function HotelBookings() {
       </Card>
 
       <BookingSheet
+        party={familyOf(selected?.id ?? linkedBookingId ?? "", (id) => openDetails(id))}
         bookingId={selected?.id ?? linkedBookingId}
         initialAction={selected?.initialAction}
         properties={properties ?? []}
@@ -562,6 +585,10 @@ function HotelBookings() {
           closeBooking();
           openStaySpa(booking, booking.propertyName);
         }}
+        onAnotherVilla={({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom }) => {
+          closeBooking();
+          setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, another: true });
+        }}
       />
       {quick ? (
         <BookingQuickActions
@@ -572,7 +599,9 @@ function HotelBookings() {
           onOpenDetails={() => openDetails(quick.booking._id)}
           onAction={quickAction}
           onNotice={report}
-        />
+        >
+          {familyOf(quick.booking._id, (id) => { setQuick(null); openDetails(id); })}
+        </BookingQuickActions>
       ) : null}
       {stayDialog?.kind === "pay" ? (
         <RecordPaymentDialog
@@ -592,10 +621,15 @@ function HotelBookings() {
           services={[]}
           staff={[]}
           onClose={() => setSpaDraft(null)}
-          onCreated={(_id, start) => {
-            const name = spaDraft.stay?.guestName ?? "Guest";
+          onCreated={(_id, start, { guestName, someoneElseFree, serviceId, durationMin }) => {
+            const { stay } = spaDraft;
             setSpaDraft(null);
-            toast.show(`${name}: spa booked for ${staffDateTime(start)}, added to the balance due.`);
+            // Offered while another therapist is free then. It opens the form again; nothing is booked by itself.
+            const next = stay && someoneElseFree ? {
+              label: `Add another person · ${resortTime24(start)}`,
+              run: () => setSpaDraft({ date: resortTodayIso(start), start, stay, another: { serviceId, durationMin, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, guestLocale: stay.guestLocale } }),
+            } : undefined;
+            toast.show(`${guestName || "Guest"}: spa booked for ${staffDateTime(start)}, added to the balance due.`, next);
           }}
         />
       ) : null}

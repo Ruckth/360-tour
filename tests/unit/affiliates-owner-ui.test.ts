@@ -783,3 +783,27 @@ it("with the programme switched off, each tab is today's", async () => {
   await show("tab=settings");
   expect(text()).toContain("The affiliate programme is off");
 });
+
+it("Review: a referral captured while the programme was off is decided on its own, with no Undo, and not approved before it is paid", async () => {
+  const manual = (over: Record<string, unknown>) => credit({
+    manual: true, payee: undefined, payeeKind: null, programVersion: null, flags: [], snapshot: { capturedAt: 0, flags: [], affiliateId: anna, candidates: [] },
+    candidates: [{ affiliateId: anna, name: "Anna", slug: "anna", origin: "link", eligible: true }],
+    ...over,
+  });
+  screenData({ lists: { review: [manual({}), manual({ _id: "credit2", ref: "BK-2002", eligible: false, eligibleNet: 0 })] } });
+  await show("tab=review");
+  expect(rowFor("BK-1001").textContent).toContain("Manual review");
+  expect(document.querySelector('input[aria-label="Select BK-1001"]')).toBeNull();
+  await click(button("Checked the booking"));
+  await click(button("Allow credit"));
+  expect(mutation("marketing/commands/reviewCredit:reviewCredit")).toHaveBeenCalledWith({
+    creditId: "credit1", decision: "approved", reason: "Checked the booking", expectedRevision: 4, affiliateId: anna,
+  });
+  expect(toast()).toContain("Credited to Anna");
+  expect(button("Undo")).toBeUndefined();
+  await click(rowFor("BK-2002"));
+  if (rowFor("BK-2002").getAttribute("aria-expanded") !== "true") await click(rowFor("BK-2002"));
+  expect(text()).toContain("Not eligible for approval yet");
+  expect(button("Allow credit")!.disabled).toBe(true);
+  expect(button("No credit")!.disabled).toBe(false);
+});

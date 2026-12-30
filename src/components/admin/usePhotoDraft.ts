@@ -36,6 +36,10 @@ export function usePhotoDraft(originalUrl?: string) {
     remove() {
       setEdit({ kind: "remove", saved: false });
     },
+    /** Forgets the chosen change, so the saved photo shows again. */
+    reset() {
+      setEdit(null);
+    },
     save,
   };
 }

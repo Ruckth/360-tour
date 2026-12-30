@@ -78,7 +78,12 @@ export const dueSince = (checkIn: string, today: string) => checkIn === addDaysI
  * Arriving · Leaving · In house · Balance due, and Did not arrive when there is anyone: one plain line of numbers, no
  * cards. A number lists its guests under it; a guest opens their stay's actions.
  */
-export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => string; onOpen: (booking: AdminBooking, element: Element) => void }) {
+export function TodayStrip({ villaName, oneVilla = false, onOpen }: {
+  villaName: (id: string) => string;
+  /** The calendar below shows one villa: say that these numbers don't. */
+  oneVilla?: boolean;
+  onOpen: (booking: AdminBooking, element: Element) => void;
+}) {
   const today = useResortBusinessDate();
   // Moves on at 06:00, by itself.
   const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
@@ -102,6 +107,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
     <section aria-label="Today" className="grid shrink-0 gap-2">
       {data?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
       <ChaseDueLink className="justify-self-end text-xs" />
+      {oneVilla ? <p className="text-xs text-muted-foreground">Counts and balance due: all villas</p> : null}
       {/* As wide as their words: with large text, or a fifth number on a phone, the line wraps instead of squeezing. */}
       <div className="-mx-2 flex flex-wrap gap-y-1 sm:gap-x-4">
         {GROUPS.filter(({ key }) => key !== "notArrived" || missing).map(({ key, label }) => (

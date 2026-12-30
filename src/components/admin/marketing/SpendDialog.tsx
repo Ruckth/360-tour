@@ -2,6 +2,7 @@ import type { Href } from "@/platform/href";
 import { parseMoneyInput } from "@/lib/money-input";
 import type { Id } from "convex/_generated/dataModel";
 import { reportDayCount, spendInRange, validateSpend, type ReportSpend, type SpendDraft } from "convex/shared/marketingReport";
+import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";
 import { Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import Link from "@/platform/link";
@@ -63,6 +64,9 @@ const VALID = { amount: 1, from: "2000-01-01", to: "2000-01-01" };
 
 function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete, now, reportScope }: SpendDialogProps) {
   const id = useId();
+  const access = useMarketingAccess();
+  // A saved note this person isn't shown has no box: saving keeps it.
+  const noteHidden = Boolean(entry) && !canReadMarketingPersonalData(access);
   const [opener] = useState(() => typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const confirm = useConfirm();
   const [today] = useState(() => resortTodayIso(now ?? Date.now()));
@@ -243,13 +247,13 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
           </FieldHint>
         </fieldset>
 
-        <div className="grid gap-2">
+        {noteHidden ? null : <div className="grid gap-2">
           <Label htmlFor={`${id}-note`}>
             Note <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
           <Textarea id={`${id}-note`} rows={2} value={form.note} onChange={(event) => set("note", event.target.value)} placeholder="Invoice number or what it paid for" {...describe("note")} />
           <FieldError id={`${id}-note-error`}>{shown("note")}</FieldError>
-        </div>
+        </div>}
 
         {reportScope ? <div className="grid gap-1 rounded-lg border p-3 text-xs">
           <p role="status">{allocation === null ? "Enter an amount and dates to estimate report spend." : overlapDays && overlapFrom && overlapTo ? `${formatMoney(allocation)} counts in this report, across ${overlapDays} overlapping days (${formatDateRange(overlapFrom, overlapTo)}).` : "No overlap with this report. ฿0 counts in this range."}</p>

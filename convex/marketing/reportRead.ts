@@ -1,8 +1,9 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id, TableNames } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { MAX_REPORT_DAYS, reportDayCount, reportRangeBounds, type ReportBasis, type ReportData, type ReportMoneyEvent, type ReportSale, type StoredSale } from '../shared/marketingReport';
+import { MAX_REPORT_DAYS, monthEnd, reportDayCount, reportRangeBounds, type HeldPart, type ReportBasis, type ReportData, type ReportMoneyEvent, type ReportSale, type StoredSale } from '../shared/marketingReport';
 import { includedVat } from '../shared/orderMath';
+import { resortTodayIso } from '../shared/time';
 import { ReadBudget, ReadBudgetExceeded } from '../lib/readBudget';
 import { ATTRIBUTION_MODEL, touchFromLink } from '../shared/marketingAttribution';
 import { filled, readState } from './private/reportHealth';
@@ -32,7 +33,7 @@ export type ReportScope = 'full' | 'sales';
  * goodwill, then the sales in one range of their stored rows (`reportSales`, made by
  * marketing/private/saleRows, where the rules of a sale are). An archived link, coupon or campaign that a
  * sale points at comes from a small reserve budget, so they still have names when the main budget ran out.
- * It never reads a bill, stay or visit. Until every one of them has its rows it answers no sales at all;
+ * It never reads a bill, stay or visit (`addHeldMoney` adds what Finance needs beside it). Until every one of them has its rows it answers no sales at all;
  * `reportHealth` says that, and which sales are still to be made again. Callers show it beside the figures.
  * Pass `scope: 'sales'` for callers that only aggregate sales (skipping names, spend, sessions,
  * vouchers, goodwill, conversions and the reserve pass).
@@ -184,6 +185,11 @@ export async function readMarketingReport(
 			// A bill is paid at once, whatever it was paid with.
 			const events: ReportMoneyEvent[] = moves.filter(move => sale.kind !== 'order' || move.kind === 'refund').map(({ kind, day, amount }) => ({ saleId: sourceId, kind, day, amount }));
 			if (sale.kind === 'order' && sale.collected && inRange(createdDay)) events.unshift({ saleId: sourceId, kind: 'payment', day: createdDay, amount: sale.collected });
+			if (basis === 'cohort' && sale.refunded > 0) {
+				// Only the days chosen were read, so what was given back on others came after them.
+				const later = sale.refunded - moves.reduce((sum, move) => sum + (move.kind === 'refund' ? move.amount : 0), 0);
+				if (later > 0) sale.refundedLater = later;
+			}
 			if (basis === 'cash') {
 				const saleActivity = sale.discount > 0 || (sale.saleValue ?? 0) > 0 || (sale.vatBase ?? 0) > 0;
 				const settledSale = (sale.kind !== 'order' || saleActivity) && sale.settlementDay !== undefined && inRange(sale.settlementDay);
@@ -246,6 +252,99 @@ export async function readMarketingReport(
 	}
 	data.tenderByDay = [...tenderDays.values()].filter(row => row.moneyIn || row.moneyOut);
 	return data;
+}
+
+/**
+ * Finance only: the money of these dates that is earned after their last month, on the sale it came in with. A stay is
+ * earned the day it checks in and a visit the day it takes place, as they stand now; cancelled with the money kept, on
+ * the day of the cancellation when that is earlier. `heldRead` says all of it was looked at: past its budget nothing
+ * says so, and the page then shows no split.
+ */
+export async function addHeldMoney(ctx: QueryCtx, report: ProjectedReport, budget = new ReadBudget(3_000, 1_000, 4 * 1024 * 1024)) {
+	const after = monthEnd(report.to), { start, end } = reportRangeBounds(report.from, report.to);
+	const sales = new Map(report.sales.map(sale => [sale.id, sale]));
+	const moved = new Map<string, { in: number; out: number }>();
+	for (const { saleId, kind, amount } of report.events) {
+		const sum = moved.get(saleId) ?? { in: 0, out: 0 };
+		if (kind === 'payment') sum.in += amount; else sum.out += amount;
+		moved.set(saleId, sum);
+	}
+	const hold = (saleId: string, day: string, what: HeldPart['what'], amount: number) => {
+		const sale = sales.get(saleId);
+		if (sale && amount && day > after) (sale.held ??= []).push({ day, what, amount });
+	};
+	const range = () => { if (!budget.range()) throw new ReadBudgetExceeded(); };
+	const read = <T>(row: T) => { if (row && !budget.document(row)) throw new ReadBudgetExceeded(); return row; };
+	const earnedOn = (row: Doc<'bookings'> | Doc<'appointments'>, planned: string, what: HeldPart['what']) => {
+		// Old rows have no day of cancellation: their money is not waiting for anything.
+		const day = row.status !== 'cancelled' ? planned : row.cancelledAt === undefined ? '' : resortTodayIso(row.cancelledAt);
+		return day < planned ? { day, what: 'cancelled' as const } : { day: planned, what };
+	};
+	const visitDay = (visit: Doc<'appointments'>) => earnedOn(visit, resortTodayIso(visit.start), 'appointment');
+	try {
+		// One range has the visits paid for in these dates, whether at the desk or on a bill.
+		const visits = new Map<string, Doc<'appointments'>>(), onBills: Doc<'appointments'>[] = [];
+		range();
+		for await (const visit of ctx.db.query('appointments').withIndex('by_paidAt', q => q.gte('paidAt', start).lt('paidAt', end))) {
+			read(visit);
+			visits.set(visit._id, visit);
+			if (!sales.has(visit._id) && !visit.coverage && visit.currency === 'THB' && visit.amountPaid > 0) onBills.push(visit);
+		}
+		const visitOf = async (id: Id<'appointments'>) => {
+			if (!visits.has(id)) { range(); const visit = read(await ctx.db.get(id)); if (visit) visits.set(id, visit); }
+			return visits.get(id);
+		};
+		for (const sale of report.sales) {
+			const money = moved.get(sale.id);
+			if (!money || sale.kind === 'order') continue;
+			if (sale.kind === 'appointment') {
+				const id = ctx.db.normalizeId('appointments', sale.id), visit = id && await visitOf(id);
+				if (!visit) return;
+				const { day, what } = visitDay(visit);
+				hold(sale.id, day, what, money.in - money.out);
+				continue;
+			}
+			const id = ctx.db.normalizeId('bookings', sale.id);
+			range();
+			const booking = id && read(await ctx.db.get(id));
+			if (!booking) return;
+			const { day, what } = earnedOn(booking, booking.checkIn, 'check_in');
+			hold(sale.id, day, what, money.in - money.out);
+		}
+		// Of a bill only its visits still to come are held, and never more than came in: a voucher brings no money.
+		const left = new Map([...moved].map(([id, money]) => [id, { ...money }]));
+		for (const visit of onBills) {
+			const { day, what } = visitDay(visit);
+			if (day <= after) continue;
+			range(); range();
+			const [lines, link] = await Promise.all([
+				ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', visit._id)).take(20),
+				ctx.db.query('orderLineLinks').withIndex('by_appointmentId_and_status', q => q.eq('appointmentId', visit._id).eq('status', 'active')).first(),
+			]);
+			const orderId = [...lines, ...link ? [link] : []].map(row => read(row).orderId).find(id => left.has(id));
+			const money = orderId && left.get(orderId);
+			if (!orderId || !money) continue;
+			const amount = Math.min(visit.amountPaid, money.in);
+			money.in -= amount;
+			hold(orderId, day, what, amount);
+		}
+		range();
+		for await (const refund of ctx.db.query('appointmentRefunds').withIndex('by_effectiveAt', q => q.gte('effectiveAt', start).lt('effectiveAt', end))) {
+			read(refund);
+			const money = refund.orderId && left.get(refund.orderId);
+			if (!refund.orderId || !money || refund.status === 'pending' || refund.method === 'voucher') continue;
+			const visit = await visitOf(refund.appointmentId);
+			if (!visit) continue;
+			const { day, what } = visitDay(visit);
+			if (day <= after) continue;
+			const amount = Math.min(refund.amount, money.out);
+			money.out -= amount;
+			hold(refund.orderId, day, what, -amount);
+		}
+		report.heldRead = true;
+	} catch (error) {
+		if (!(error instanceof ReadBudgetExceeded)) throw error;
+	}
 }
 
 /**

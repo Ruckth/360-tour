@@ -9,7 +9,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 import { stayMoney } from './shared/stayMoney';
-import { readMarketingReport, readReportSales } from './marketing/reportRead';
+import { addHeldMoney, readMarketingReport, readReportSales } from './marketing/reportRead';
 import { ReadBudget } from './lib/readBudget';
 import { takePayment } from './testing/takePayment.test-support';
 import { reportsOn } from './testing/reports.test-support';
@@ -34,7 +34,7 @@ async function setup(couponAmount = 10000) {
 	const linkId = await admin.mutation(api.marketing.commands.saveLink.saveLink, { campaignId, couponId, slug: 'spa', name: 'Spa card', destination: { kind: 'home' }, entry: 'qr' });
 	await admin.mutation(api.marketing.commands.setLinkStatus.setLinkStatus, { linkId, status: 'active' });
 	const booking = (patch: Partial<Doc<'bookings'>> = {}) => t.run(async ctx => { const id = await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '+66811112222', checkIn: '2026-11-15', checkOut: '2026-11-16', guests: 2, nights: 1, subtotal: 100000, discountAmount: 0, total: 100000, currency: 'THB', paymentStatus: 'pending', status: 'confirmed', createdAt: now, ...patch });
-    if (patch.paymentStatus === 'paid' && patch.amountPaid === undefined) await ctx.db.insert('bookingPayments', { bookingId: id, origin: 'manual', method: 'cash', currency: patch.currency ?? 'THB', amount: patch.total ?? 100000, effectiveAt: patch.paidAt ?? now, recordedAt: now, recordedBy: email, status: 'recorded', refunded: 0 });
+    if (patch.paymentStatus === 'paid' && (patch.amountPaid === undefined || patch.amountPaid === patch.total)) await ctx.db.insert('bookingPayments', { bookingId: id, origin: 'manual', method: 'cash', currency: patch.currency ?? 'THB', amount: patch.total ?? 100000, effectiveAt: patch.paidAt ?? now, recordedAt: now, recordedBy: email, status: 'recorded', refunded: 0 });
     return id; });
 	const order = async (orderId: Id<'orders'>) => (await admin.query(api.pos.orders.getOrder, { orderId }))!;
 	const report = (basis: 'cohort' | 'cash' = 'cohort', from = '2026-11-09', to = from) => admin.query(api.marketing.report.getReport, { from, to, basis });
@@ -862,4 +862,76 @@ it('readReportSales returns the same cohort sales, skips unused scans, and fits 
 	expect(tightFull.truncated).toBe(true);
 	expect(tightLean.truncated).toBe(false);
 	expect(tightLean.sales).toHaveLength(full.sales.length);
+});
+
+describe('December totals say what they are made of', () => {
+	it('tells Finance which money is for a later stay and the refunds made after the period for Marketing', async () => {
+		vi.setSystemTime(Date.parse('2027-01-10T03:00:00Z'));
+		const s = await setup();
+		const paid = Date.parse('2026-12-10T03:00:00Z');
+		const stay = (total: number, checkIn: string, checkOut: string) => s.booking({ paymentStatus: 'paid', total, amountPaid: total, checkIn, checkOut, createdAt: paid, paidAt: paid });
+		const january = await stay(3_000_000, '2027-01-05', '2027-01-08');
+		const december = await stay(214_000, '2026-12-12', '2026-12-13');
+		// Cancelled, the money kept: nothing is left to earn in January.
+		const cancelled = await s.booking({ status: 'cancelled', paymentStatus: 'paid', total: 500_000, amountPaid: 500_000, checkIn: '2027-01-20', checkOut: '2027-01-21', createdAt: paid, paidAt: paid });
+		// Refunded on 3 January.
+		await s.t.run(ctx => ctx.db.insert('bookingRefunds', { bookingId: december, amount: 107_000, currency: 'THB', method: 'cash', reason: 'One night', context: 'credit', recordedAt: now, effectiveAt: Date.parse('2027-01-03T03:00:00Z'), recordedBy: email, idempotencyKey: 'late', netBefore: 214_000, netAfter: 107_000 }));
+		const finance = await s.report('cash', '2026-12-01', '2026-12-31');
+		expect(finance.events.reduce((sum, event) => sum + (event.kind === 'payment' ? event.amount : -event.amount), 0)).toBe(3_714_000);
+		expect(Object.fromEntries(finance.sales.map(sale => [sale.id, sale.held]))).toEqual({ [january]: [{ day: '2027-01-05', what: 'check_in', amount: 3_000_000 }], [december]: undefined, [cancelled]: undefined });
+		const marketing = await s.report('cohort', '2026-12-01', '2026-12-31');
+		expect(marketing.sales.reduce((sum, sale) => sum + sale.collected - sale.refunded, 0)).toBe(3_607_000);
+		expect(marketing.sales.map(sale => sale.refundedLater ?? 0).sort()).toEqual([0, 0, 107_000]);
+		// Read with January in range, nothing came after it.
+		expect((await s.report('cohort', '2026-12-01', '2027-01-10')).sales.every(sale => sale.refundedLater === undefined)).toBe(true);
+	});
+
+	const paid = Date.parse('2026-12-10T03:00:00Z');
+	const at = (date: string, time = '10:00') => Date.parse(`${date}T${time}:00+07:00`);
+	const heldIn = async (s: Awaited<ReturnType<typeof setup>>, from: string, to: string) => {
+		const report = await s.report('cash', from, to);
+		expect(report.heldRead).toBe(true);
+		return Object.fromEntries(report.sales.filter(sale => sale.held).map(sale => [sale.id, sale.held]));
+	};
+
+	it('holds money kept on a cancelled stay until the day it was cancelled', async () => {
+		vi.setSystemTime(Date.parse('2027-02-10T03:00:00Z'));
+		const s = await setup();
+		const stay = (cancelled: string, checkIn: string) => s.booking({ status: 'cancelled', cancelledAt: at(cancelled), paymentStatus: 'paid', total: 500_000, amountPaid: 500_000, checkIn, checkOut: '2027-02-21', createdAt: paid, paidAt: paid });
+		const inJanuary = await stay('2027-01-08', '2027-01-20');
+		await stay('2026-12-20', '2027-01-20');
+		// Cancelled after the night it was for: earned on the check-in.
+		const later = await stay('2027-02-03', '2027-01-20');
+		expect(await heldIn(s, '2026-12-01', '2026-12-31')).toEqual({
+			[inJanuary]: [{ day: '2027-01-08', what: 'cancelled', amount: 500_000 }], [later]: [{ day: '2027-01-20', what: 'check_in', amount: 500_000 }],
+		});
+		// Seen up to January, all of it is earned.
+		expect(await heldIn(s, '2026-12-01', '2027-01-31')).toEqual({});
+	});
+
+	it('holds a prepaid massage until its day, paid at the desk or on a bill with other things', async () => {
+		vi.setSystemTime(paid);
+		const s = await setup();
+		const pay = (appointmentId: Id<'appointments'>) => s.admin.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, { appointmentId, expectedRevision: 0, method: 'cash', idempotencyKey: `desk-${appointmentId}` });
+		const january = await s.appointment(at('2027-01-12'));
+		await pay(january);
+		await pay(await s.appointment(at('2026-12-12')));
+		const onBill = await s.appointment(at('2027-01-14'));
+		const { orderId } = await s.admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId: onBill });
+		await s.admin.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Water', price: 5_000 } });
+		await s.payOrder(orderId, paid);
+		expect(await heldIn(s, '2026-12-01', '2026-12-31')).toEqual({
+			[january]: [{ day: '2027-01-12', what: 'appointment', amount: 50_000 }], [orderId]: [{ day: '2027-01-14', what: 'appointment', amount: 50_000 }],
+		});
+		// Part of the bill's massage given back in December too: that much less is held, and the total still adds up.
+		await s.admin.mutation(api.services.commands.refundAppointment.refundAppointment, { appointmentId: onBill, expectedRevision: 1, amount: 20_000, currency: 'THB', method: 'cash', reason: 'Courtesy', orderId, idempotencyKey: 'held-refund-001' });
+		expect((await heldIn(s, '2026-12-01', '2026-12-31'))[orderId]!.reduce((sum, part) => sum + part.amount, 0)).toBe(30_000);
+		// Past what it may read it says nothing instead of calling the rest earned.
+		const cut = await s.t.run(async ctx => {
+			const report = await readMarketingReport(ctx, { from: '2026-12-01', to: '2026-12-31', basis: 'cash' });
+			await addHeldMoney(ctx, report, new ReadBudget(2));
+			return report.heldRead;
+		});
+		expect(cut).toBeNull();
+	});
 });

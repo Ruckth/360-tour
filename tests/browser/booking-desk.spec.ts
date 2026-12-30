@@ -127,7 +127,7 @@ test("books spa from a searched stay after resolving unsaved notes", async ({ pa
   await bookSpa.click();
   await guard.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(stay).toHaveCount(0);
-  await expect(appointment).toContainText("For Maya Lin · Garden Villa");
+  await expect(appointment).toContainText("On Maya Lin’s stay · Garden Villa");
   await appointment.getByRole("button", { name: /^Hot stone 60/ }).click();
   await appointment.getByRole("button", { name: "15:00", exact: true }).click();
   await appointment.getByRole("button", { name: "Book Hot stone 60 · 15:00" }).click();
@@ -293,8 +293,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     test("hotel toolbar shares navigation; villa, search and cancelled tools stay reachable", async ({ page }) => {
       await openDesk(page);
       const toolbar = page.getByTestId("calendar-toolbar");
+      const today = page.getByRole("region", { name: "Today" });
+      await expect(today).not.toContainText("all villas");
       if (size === "phone") {
         await expect(page.locator('[data-slot="event-calendar-agenda-view"]')).toBeVisible();
+        // Nothing on screen names the open view, so the date title does for a screen reader.
+        await expect(toolbar.getByRole("button", { name: /, List view, go to date$/ })).toBeVisible();
         // One row, and only New booking looks like a button.
         expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(60);
         const outlined = await toolbar.getByRole("button").evaluateAll((els) => els.filter((el) => {
@@ -320,10 +324,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(page.getByRole("menuitemcheckbox", { name: "Show cancelled" })).toHaveAttribute("aria-checked", "true");
       if (size === "phone") {
         await page.getByRole("menuitemcheckbox", { name: "Garden Villa" }).click();
+        await expect(today).toContainText("Counts and balance due: all villas");
         await expect(chip(page, "Maya Lin")).toBeVisible();
         await expect(chip(page, "Anna Schmidt")).toHaveCount(0);
         await page.getByRole("button", { name: /Show all villas/ }).click();
         await expect(chip(page, "Anna Schmidt")).toBeVisible();
+        await expect(today).not.toContainText("all villas");
       }
     });
 
@@ -333,7 +339,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await t.tap(chip(page, "Maya Lin"), "Maya's stay");
       await t.tap(popover(page, "Maya Lin").getByRole("button", { name: "Book spa" }), "Book spa");
       const dialog = page.getByRole("dialog", { name: "Book spa" });
-      await expect(dialog).toContainText("For Maya Lin · Garden Villa");
+      await expect(dialog).toContainText("On Maya Lin’s stay · Garden Villa");
       await expect(dialog.getByLabel(/Guest name|Phone|Email/)).toHaveCount(0);
       await t.tap(dialog.getByRole("button", { name: /^Hot stone 60/ }), "Hot stone 60");
       // Later today is a normal booking: 24-hour chips plus "Other time…", no time box, Auto staff.
@@ -875,3 +881,41 @@ test("resource and agenda appointment shortcuts work independently of the opener
     await expect(page.getByRole("dialog", { name: /Ken Tanaka/ })).toBeVisible();
   }
 });
+
+// Finding 154: the villa view's hour column is pinned over the columns beside it, and no further.
+for (const { width, text } of [{ width: 320, text: 100 }, { width: 390, text: 100 }, { width: 430, text: 100 }, { width: 320, text: 200 }, { width: 430, text: 200 }]) {
+  test(`the villa view's hour column stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
+    try {
+      const page = await context.newPage();
+      const prefs = JSON.stringify({ hotel: { calendar: "hotel", view: "resource", updatedAt: 1 } });
+      await openDesk(page, `?tabbar&prefs=${encodeURIComponent(prefs)}`);
+      await page.locator("[data-slot=event-calendar-resource-view]").waitFor();
+      if (text !== 100) {
+        await page.addStyleTag({ content: `html { font-size: ${text}% !important }` });
+        await page.waitForTimeout(750);
+      }
+      const nav = page.getByRole("navigation", { name: "Admin sections" });
+      const top = (await nav.boundingBox())!.y;
+      // Bring the end of the calendar to the end of the screen, where the bar is.
+      const resource = page.locator("[data-slot=event-calendar-resource-view]");
+      await resource.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
+      const calendar = (await resource.boundingBox())!;
+      expect(calendar.y).toBeLessThan(top);
+      // With large text the calendar really runs under the bar, so this is no pass by being out of reach.
+      // At the usual size it now ends above it.
+      if (text !== 100) expect(calendar.y + calendar.height).toBeGreaterThan(top + 40);
+      const covered = await nav.getByRole("button").or(nav.getByRole("link")).evaluateAll((controls) => controls.flatMap((control) => {
+        const r = control.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].flatMap((across) => [0.2, 0.5, 0.8].map((down) => {
+          const hit = document.elementFromPoint(r.left + r.width * across, r.top + r.height * down);
+          return hit && control.contains(hit) ? null : `${control.textContent}: ${hit?.className}`;
+        })).filter(Boolean);
+      }));
+      expect(covered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
