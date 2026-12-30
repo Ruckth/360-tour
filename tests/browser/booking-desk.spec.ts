@@ -859,3 +859,40 @@ test("resource and agenda appointment shortcuts work independently of the opener
     await expect(page.getByRole("dialog", { name: /Ken Tanaka/ })).toBeVisible();
   }
 });
+
+// Finding 154: the villa view's hour column is pinned over the columns beside it, and no further.
+for (const { width, text } of [{ width: 320, text: 100 }, { width: 390, text: 100 }, { width: 430, text: 100 }, { width: 320, text: 200 }, { width: 430, text: 200 }]) {
+  test(`the villa view's hour column stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
+    try {
+      const page = await context.newPage();
+      const prefs = JSON.stringify({ hotel: { calendar: "hotel", view: "resource", updatedAt: 1 } });
+      await openDesk(page, `?tabbar&prefs=${encodeURIComponent(prefs)}`);
+      await page.locator("[data-slot=event-calendar-resource-view]").waitFor();
+      if (text !== 100) {
+        await page.addStyleTag({ content: `html { font-size: ${text}% !important }` });
+        await page.waitForTimeout(750);
+      }
+      const nav = page.getByRole("navigation", { name: "Admin sections" });
+      const top = (await nav.boundingBox())!.y;
+      // Bring the end of the calendar to the end of the screen, where the bar is.
+      const resource = page.locator("[data-slot=event-calendar-resource-view]");
+      await resource.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
+      // Not a pass by being out of reach: the calendar really runs under the bar here.
+      const calendar = (await resource.boundingBox())!;
+      expect(calendar.y).toBeLessThan(top);
+      expect(calendar.y + calendar.height).toBeGreaterThan(top + 40);
+      const covered = await nav.getByRole("button").or(nav.getByRole("link")).evaluateAll((controls) => controls.flatMap((control) => {
+        const r = control.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].flatMap((across) => [0.2, 0.5, 0.8].map((down) => {
+          const hit = document.elementFromPoint(r.left + r.width * across, r.top + r.height * down);
+          return hit && control.contains(hit) ? null : `${control.textContent}: ${hit?.className}`;
+        })).filter(Boolean);
+      }));
+      expect(covered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}

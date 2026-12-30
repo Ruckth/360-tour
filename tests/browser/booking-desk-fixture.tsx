@@ -16,6 +16,8 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { AdminTabBar } from "@/components/admin/AdminNav";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import type { OrderId } from "@/components/checkout/types";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
@@ -585,7 +587,10 @@ createRoot(document.getElementById("root")!).render(
     <StaffAccessProvider access={access}>
       <ConfirmProvider>
         <UnsavedChangesBlocker />
-        {checkout ? <Desk checkout={checkout} /> : <AdminBranchProvider><StartAdminHotelRoute /></AdminBranchProvider>}
+        {/* `?tabbar` puts the real phone tab bar under the desk, as the admin frame does. */}
+        {!checkout ? <AdminBranchProvider><StartAdminHotelRoute /></AdminBranchProvider>
+          : params.has("tabbar") ? <SidebarProvider className="flex-col"><Desk checkout={checkout} /><AdminTabBar /></SidebarProvider>
+            : <Desk checkout={checkout} />}
       </ConfirmProvider>
     </StaffAccessProvider>
   </IntlProvider>,
