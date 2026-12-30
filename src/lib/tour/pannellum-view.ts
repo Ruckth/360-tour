@@ -42,23 +42,3 @@ export function tourHfov(width: number, height: number) {
   const hfov = 2 * Math.atan(Math.tan(TOUR_VERTICAL_FOV / 2 / DEG) * aspect) * DEG;
   return Math.min(120, Math.max(30, Math.round(hfov * 10) / 10));
 }
-
-/**
- * Pannellum reports every failure as display text. These tokens replace its strings so a
- * missing or unreadable image (retryable) is told apart from an unusable renderer (fallback).
- */
-const FILE_ERROR = "tour-file-error";
-export const PANNELLUM_STRINGS = {
-  fileAccessError: `${FILE_ERROR}:%s`,
-  malformedURLError: FILE_ERROR,
-  noPanoramaError: "tour-renderer-error",
-  genericWebGLError: "tour-renderer-error",
-  noWebGLError: "tour-renderer-error",
-  textureSizeError: "tour-renderer-error:%s:%s",
-  iOS8WebGLError: "tour-renderer-error",
-  unknownError: "tour-renderer-error",
-} as const;
-
-export function pannellumErrorKind(message: unknown): "file" | "renderer" {
-  return typeof message === "string" && message.startsWith(FILE_ERROR) ? "file" : "renderer";
-}

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { INITIAL_VIEW, PANNELLUM_STRINGS, pannellumErrorKind, pannellumView, tourHfov } from "@/lib/tour/pannellum-view";
+import { INITIAL_VIEW, pannellumView, tourHfov } from "@/lib/tour/pannellum-view";
 import { arrowInScene, SPHERE_ROTATION_Y, SPHERE_SCALE } from "@/lib/tour-geometry";
 
 /** Scene direction at which three's SphereGeometry (turned and flipped like RoomSphere) draws image point (u, v). */
@@ -34,12 +34,4 @@ it("keeps the existing 75° vertical field of view as Pannellum's horizontal one
   expect(tourHfov(390, 844)).toBeCloseTo(39, 0);
   expect(tourHfov(3000, 500)).toBe(120);
   expect(tourHfov(0, 0)).toBeCloseTo(75, 0);
-});
-
-it("tells file failures (retryable) from renderer failures (fallback)", () => {
-  expect(pannellumErrorKind(PANNELLUM_STRINGS.fileAccessError.replace("%s", "<a>x</a>"))).toBe("file");
-  expect(pannellumErrorKind(PANNELLUM_STRINGS.malformedURLError)).toBe("file");
-  expect(pannellumErrorKind(PANNELLUM_STRINGS.genericWebGLError)).toBe("renderer");
-  expect(pannellumErrorKind(PANNELLUM_STRINGS.textureSizeError)).toBe("renderer");
-  expect(pannellumErrorKind(undefined)).toBe("renderer");
 });

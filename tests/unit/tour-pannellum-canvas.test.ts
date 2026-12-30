@@ -29,15 +29,18 @@ class FakeViewer {
     container.append(canvas, this.hotspotHost);
     viewers.push(this);
   }
-  get path() { return this.scenes[this.scene].panorama; }
+  /** The file behind the local address the scene was given. */
+  get path() { return this.scenes[this.scene].panorama.replace(/^blob:/, ""); }
   on(type: string, listener: Listener) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
     return this;
   }
   emit(type: string, value?: unknown) { for (const listener of this.listeners.get(type) ?? []) listener(value); }
   addScene(id: string, config: SceneConfig) { this.scenes[id] = config; return this; }
-  loadScene(id: string) {
+  moves: unknown[][] = [];
+  loadScene(id: string, ...view: unknown[]) {
     if (this.loading) return this;
+    this.moves.push(view);
     this.scene = id;
     this.loading = true;
     this.hotspotHost.replaceChildren();
@@ -89,7 +92,7 @@ const spies = () => ({
   onStatusChange: vi.fn(), onDetailStatusChange: vi.fn(), onFallback: vi.fn(),
 });
 let cb: ReturnType<typeof spies>;
-const flush = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
+const flush = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
 
 async function render(next: Record<string, unknown> = {}) {
   props = { ...props, ...next };
@@ -97,12 +100,25 @@ async function render(next: Record<string, unknown> = {}) {
   await flush();
 }
 const status = () => cb.onStatusChange.mock.lastCall;
+const detail = () => cb.onDetailStatusChange.mock.lastCall?.[0];
+const fetched = () => vi.mocked(fetch).mock.calls.map(([path]) => path);
+/** Paths the network refuses. */
+let broken: Set<string>;
+let revoked: string[];
 
 beforeEach(async () => {
   viewers = [];
   (window as { pannellum?: unknown }).pannellum = { viewer: (el: HTMLElement, config: never) => new FakeViewer(el, config) };
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ blob: () => Promise.resolve(new Blob()) })));
+  broken = new Set();
+  revoked = [];
+  vi.stubGlobal("fetch", vi.fn((path: string) => Promise.resolve({
+    ok: !broken.has(path), status: broken.has(path) ? 503 : 200,
+    blob: () => Promise.resolve(Object.assign(new Blob(), { from: path })),
+  })));
+  vi.stubGlobal("createImageBitmap", vi.fn(() => Promise.resolve({ close() {} })));
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => `blob:${(blob as Blob & { from: string }).from}`);
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => { revoked.push(url); });
   cb = spies();
   props = { initialTextureConfirmed: true, rooms, currentRoomId: "living", previousRoomId: null, transitioning: false, ...cb };
   host = document.createElement("div");
@@ -122,7 +138,7 @@ it("loads only the current room's rendition, then reports it drawn with an acces
   expect(last().path).toBe(LIVING);
   expect(last()).toMatchObject({ yaw: -90, pitch: 0 });
   expect(status()).toEqual(["loading", null]);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(fetched()).toEqual([LIVING]);
 
   await act(async () => last().finish());
   expect(status()).toEqual(["ready", "living"]);
@@ -196,22 +212,64 @@ it("loads the latest requested room after a rapid change during a load", async (
   expect(cb.onLoaded).toHaveBeenCalledTimes(1);
 });
 
-it("tries the original after a failed rendition, reports a failed original and retries", async () => {
-  await act(async () => last().fail("tour-file-error:<a>x</a>"));
-  expect(last().path).toBe("/pool-villa-living.webp");
-  expect(cb.onLoadError).toHaveBeenLastCalledWith(false);
+it("tries the original when the rendition does not arrive, without the library ever seeing the failure", async () => {
+  await act(async () => last().finish());
+  broken.add(POOL);
+  await render({ currentRoomId: "pool", previousRoomId: "living", transitioning: true });
+  expect(fetched().slice(-2)).toEqual([POOL, "/pool-villa-pool.webp"]);
+  expect(last().path).toBe("/pool-villa-pool.webp");
+  await act(async () => last().finish());
+  expect(cb.onTransitionComplete).toHaveBeenCalledTimes(1);
+  await render({ previousRoomId: null, transitioning: false });
+  expect(status()).toEqual(["ready", "pool"]);
+  expect(cb.onLoadError).not.toHaveBeenCalledWith(true);
+  expect(cb.onDetailStatusChange).toHaveBeenLastCalledWith(null);
+});
 
-  await act(async () => last().fail("tour-file-error:<a>x</a>"));
-  expect(status()).toEqual(["failed", null]);
+it("keeps the previous room on screen when a room fails, and loads it on retry", async () => {
+  await act(async () => last().finish());
+  broken.add(POOL).add("/pool-villa-pool.webp");
+  await render({ currentRoomId: "pool", previousRoomId: "living", transitioning: true });
+  expect(status()).toEqual(["failed", "living"]);
   expect(cb.onLoadError).toHaveBeenLastCalledWith(true);
-  expect(cb.onFallback).not.toHaveBeenCalled();
+  expect(last().path).toBe(LIVING);
+  expect(last().moves).toEqual([]);
 
   await render({ retrySignal: 1 });
-  expect(last().loading).toBe(true);
+  expect(status()).toEqual(["failed", "living"]);
+  broken.clear();
+  await render({ retrySignal: 2 });
+  expect(last().path).toBe(POOL);
+  await act(async () => last().finish());
+  expect(cb.onTransitionComplete).toHaveBeenCalledTimes(1);
+  await render({ previousRoomId: null, transitioning: false });
+  expect(status()).toEqual(["ready", "pool"]);
+  expect(cb.onLoadError).toHaveBeenLastCalledWith(false);
+  expect(viewers).toHaveLength(1);
+  expect(cb.onFallback).not.toHaveBeenCalled();
+});
+
+it("reports a first room that fails and loads it on retry", async () => {
+  await act(() => root.unmount());
+  root = createRoot(host);
+  viewers = [];
+  broken.add(LIVING).add("/pool-villa-living.webp");
+  await render();
+  expect(viewers).toHaveLength(0);
+  expect(status()).toEqual(["failed", null]);
+  broken.clear();
+  await render({ retrySignal: 1 });
   expect(last().path).toBe(LIVING);
   await act(async () => last().finish());
   expect(status()).toEqual(["ready", "living"]);
-  expect(cb.onLoadError).toHaveBeenLastCalledWith(false);
+});
+
+it("does not hand over a file that does not open", async () => {
+  await act(async () => last().finish());
+  vi.mocked(createImageBitmap).mockRejectedValue(new Error("not a picture"));
+  await render({ currentRoomId: "pool" });
+  expect(status()).toEqual(["failed", "living"]);
+  expect(last().path).toBe(LIVING);
 });
 
 it("falls back to the existing renderer on an unusable WebGL renderer", async () => {
@@ -219,10 +277,27 @@ it("falls back to the existing renderer on an unusable WebGL renderer", async ()
   expect(cb.onFallback).toHaveBeenCalledTimes(1);
 });
 
-it("falls back when the guest asks for full detail", async () => {
+it("shows full detail in place, keeping the view, and offers another try when it fails", async () => {
+  const original = "/pool-villa-living.webp";
   await act(async () => last().finish());
-  await render({ detailRequest: { roomId: "living", originalPath: "/pool-villa-living.webp" } });
-  expect(cb.onFallback).toHaveBeenCalledTimes(1);
+  expect(detail()).toBe("available");
+
+  broken.add(original);
+  await render({ detailRequest: { roomId: "living", originalPath: original } });
+  expect(detail()).toBe("failed");
+  expect(status()).toEqual(["ready", "living"]);
+  expect(last().path).toBe(LIVING);
+
+  broken.clear();
+  await render({ detailRequest: { roomId: "living", originalPath: original } });
+  expect(detail()).toBe("loading");
+  expect(status()).toEqual(["ready", "living"]);
+  expect(last().path).toBe(original);
+  expect(last().moves).toEqual([["same", "same", "same"]]);
+  await act(async () => last().finish());
+  expect(detail()).toBe("ready");
+  expect(viewers).toHaveLength(1);
+  expect(cb.onFallback).not.toHaveBeenCalled();
 });
 
 it("recreates the viewer on the same scene and camera after a restored context", async () => {
@@ -300,14 +375,15 @@ it("falls back when the restored context never finishes loading a panorama", asy
 
 it("prefetches likely next rooms only once the scene accepts input, and destroys the viewer on unmount", async () => {
   await act(async () => last().finish());
-  expect(fetch).not.toHaveBeenCalled();
+  vi.mocked(fetch).mockClear();
   vi.useFakeTimers();
   await render({ prefetchAllowed: true });
   expect(fetch).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTime(60));
-  expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual([POOL, SUITE]);
+  expect(fetched()).toEqual([POOL, SUITE]);
   const viewer = last();
   await act(() => root.unmount());
   expect(viewer.destroyed).toBe(true);
+  expect(revoked).toEqual([`blob:${LIVING}`]);
   root = createRoot(host);
 });

@@ -1,15 +1,15 @@
 import "pannellum/build/pannellum.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { TourCanvas, TourSceneStatus } from "@/components/tour/TourCanvas";
-import type { PanoramaDetailStatus } from "@/components/tour/useTourTextures";
+import type { PanoramaDetailRequest, PanoramaDetailStatus } from "@/components/tour/useTourTextures";
 import type { Room } from "@/lib/data/rooms";
 import { markTourBench, tourBench } from "@/lib/tour/bench";
 import { choosePanoramaWidth, panoramaRendition, TOUR_CANVAS_DPR } from "@/lib/tour/panoramas";
-import { INITIAL_VIEW, PANNELLUM_STRINGS, pannellumErrorKind, pannellumView, tourHfov } from "@/lib/tour/pannellum-view";
+import { INITIAL_VIEW, pannellumView, tourHfov } from "@/lib/tour/pannellum-view";
 import { nextRoomPrefetchOrder } from "@/lib/tour/texture-cache";
 
 export type PannellumTourCanvasProps = ComponentProps<typeof TourCanvas> & {
-  /** The Pannellum renderer cannot continue (no usable WebGL, lost context, unsupported detail): mount the existing renderer. */
+  /** The Pannellum renderer cannot continue (no usable WebGL, lost context): mount the existing renderer. */
   onFallback: () => void;
 };
 
@@ -48,7 +48,8 @@ type Scene = { id: string; roomId: string; originalPath: string; path: string; r
 const CONTEXT_RESTORE_TIMEOUT_MS = 3_000;
 /** Context recoveries per open tour; a device that keeps losing its context gets the existing renderer. */
 const MAX_CONTEXT_RECOVERIES = 2;
-const SCENE_FADE_MS = 180;
+/** The existing renderer's crossfade between rooms. */
+const SCENE_FADE_MS = 400;
 const PREFETCH_LIMIT = 2;
 
 let pannellumScript: Promise<PannellumGlobal> | undefined;
@@ -63,17 +64,29 @@ function loadPannellum(): Promise<PannellumGlobal> {
   return pannellumScript;
 }
 
+/**
+ * Fetches a panorama and checks that it opens, then gives it a local address. Pannellum only ever gets
+ * that address: on a file it cannot load it blanks the whole view, so a failure must be found here.
+ */
+async function loadPicture(path: string, signal: AbortSignal) {
+  const response = await fetch(path, { signal });
+  if (!response.ok) throw new Error(`Panorama answered ${response.status}`);
+  const blob = await response.blob();
+  (await createImageBitmap(blob)).close();
+  return URL.createObjectURL(blob);
+}
+
 function sceneFor(room: Room, path: string): Scene {
   const hotspots = room.hotspots.map(({ id, targetRoomId, label, position }) => [id, targetRoomId, label, ...position]);
   return { id: JSON.stringify([room.id, room.imagePath, path, hotspots]), roomId: room.id, originalPath: room.imagePath, path, room };
 }
 
 /** Pannellum's scene config: the panorama and accessible hotspot buttons to rooms still in the tour. */
-function sceneConfig(scene: Scene, latest: { current: PannellumTourCanvasProps }) {
+function sceneConfig(scene: Scene, picture: string, latest: { current: PannellumTourCanvasProps }) {
   const activeIds = new Set(latest.current.rooms.map((item) => item.id));
   return {
     type: "equirectangular",
-    panorama: scene.path,
+    panorama: picture,
     hotSpots: scene.room.hotspots.filter((hotspot) => activeIds.has(hotspot.targetRoomId)).map((hotspot) => ({
       id: hotspot.id,
       ...pannellumView(hotspot.position),
@@ -125,10 +138,11 @@ function hotspotButton(label: string, onClick: () => void) {
 
 /**
  * Guest panorama renderer on Pannellum, a drop-in for {@link TourCanvas}. It loads only the requested
- * room's rendition (the original when the rendition fails), keeps the last ready room on screen while
- * the next one loads, and reports the same scene status, load, failure and transition callbacks.
- * Anything it cannot do itself — no usable WebGL, a context the browser does not restore in time,
- * repeated context loss, or a full-detail request — calls `onFallback` for the existing renderer.
+ * room's rendition (the original when the rendition fails, or when the guest asks for full detail),
+ * keeps the last ready room on screen while the next one loads or after it fails, and reports the same
+ * scene status, load, failure, detail and transition callbacks. What it cannot do itself — no usable
+ * WebGL, a context the browser does not restore in time, or repeated context loss — calls `onFallback`
+ * for the existing renderer.
  */
 export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanvasProps) {
   const {
@@ -144,43 +158,60 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
   });
   // One entry size per open tour, as in the existing renderer. Pannellum splits wide images across two
   // textures and reports an oversized one as a renderer error, which falls back.
-  const [panoramaWidth] = useState(() =>
-    choosePanoramaWidth(window.innerWidth, Math.min(window.devicePixelRatio || 1, TOUR_CANVAS_DPR[1]), maxTextureSize()));
+  const [{ maxTexture, panoramaWidth }] = useState(() => {
+    const max = maxTextureSize();
+    return { maxTexture: max, panoramaWidth: choosePanoramaWidth(window.innerWidth, Math.min(window.devicePixelRatio || 1, TOUR_CANVAS_DPR[1]), max) };
+  });
 
   const room = rooms.find((item) => item.id === currentRoomId);
   const rendition = room ? panoramaRendition(room.imagePath, panoramaWidth, room.lighter) : null;
   const roomKey = room ? `${room.id}\n${room.imagePath}` : null;
   // A rendition that fails to load is replaced by the original, as in the existing renderer.
   const [originalFor, setOriginalFor] = useState<string | null>(null);
-  const wanted = useMemo(() => {
-    if (!room) return null;
-    const useOriginal = originalFor === `${room.id}\n${room.imagePath}`;
-    return sceneFor(room, useOriginal ? room.imagePath : panoramaRendition(room.imagePath, panoramaWidth, room.lighter).path);
-  }, [originalFor, panoramaWidth, room]);
-  const hasScene = wanted !== null;
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [failedDetail, setFailedDetail] = useState<PanoramaDetailRequest | null>(null);
+  // A new requested room (or a retry) is a new attempt: earlier failures do not carry over.
+  const attempt = `${roomKey}\n${retrySignal}`;
+  const [lastAttempt, setLastAttempt] = useState(attempt);
+  if (attempt !== lastAttempt) {
+    setLastAttempt(attempt);
+    setOriginalFor(null);
+    setFailedKey(null);
+  }
+
+  const canLoadDetail = !!rendition?.originalWidth && Math.min(rendition.originalWidth, maxTexture) > panoramaWidth;
+  const detail = canLoadDetail && room && detailRequest?.roomId === room.id &&
+    detailRequest.originalPath === room.imagePath ? detailRequest : null;
+  const useOriginal = !!room && (originalFor === roomKey || (!!detail && detail !== failedDetail));
+  const wanted = useMemo(() => room
+    ? sceneFor(room, useOriginal ? room.imagePath : panoramaRendition(room.imagePath, panoramaWidth, room.lighter).path)
+    : null, [panoramaWidth, room, useOriginal]);
+  const wantedPath = wanted?.path ?? null;
 
   const [shown, setShown] = useState<Scene | null>(null);
-  const [failedKey, setFailedKey] = useState<string | null>(null);
   const [fading, setFading] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [library, setLibrary] = useState<PannellumGlobal>();
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(() => new Set());
   const [started, setStarted] = useState(false);
-  const mountViewer = !!library && hasScene && (started || initialTextureConfirmed);
+  const mountViewer = !!library && !!wanted && (started || (initialTextureConfirmed && arrived.has(wanted.path)));
   // Once mounted, keep the last confirmed room visible if the catalog connection drops.
   if (mountViewer && !started) setStarted(true);
 
+  /** Fetched and checked panoramas: path → local address. Holds the one on screen and the one wanted. */
+  const pictures = useRef(new Map<string, string>());
   const viewerRef = useRef<PannellumViewer | null>(null);
   const loadingRef = useRef<Scene | null>(null);
   const shownRef = useRef<Scene | null>(null);
   const wantedRef = useRef(wanted);
-  const failedRef = useRef(failedKey);
+  const detailRef = useRef(detail);
   const recoveringRef = useRef(false);
   const waitingForConfirmation = useRef<Scene | null>(null);
   const recoveries = useRef(0);
   const fellBack = useRef(false);
   useLayoutEffect(() => {
     wantedRef.current = wanted;
-    failedRef.current = failedKey;
+    detailRef.current = detail;
   });
 
   const fallback = useCallback(() => {
@@ -190,15 +221,16 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     latest.current.onFallback();
   }, []);
 
-  /** Starts loading the wanted scene when the viewer is idle; Pannellum ignores loadScene mid-load. */
+  /** Shows the wanted scene once its picture is here and the viewer is idle; Pannellum ignores loadScene mid-load. */
   const reconcile = useCallback(() => {
     const viewer = viewerRef.current;
     const next = wantedRef.current;
     if (!viewer || !next || loadingRef.current || recoveringRef.current || !latest.current.initialTextureConfirmed) return;
     if (shownRef.current?.id === next.id) return;
-    if (failedRef.current === `${next.roomId}\n${next.originalPath}`) return;
+    const picture = pictures.current.get(next.path);
+    if (!picture) return;
     loadingRef.current = next;
-    viewer.addScene(next.id, sceneConfig(next, latest));
+    viewer.addScene(next.id, sceneConfig(next, picture, latest));
     viewer.loadScene(next.id, "same", "same", "same");
   }, []);
 
@@ -210,6 +242,53 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     );
     return () => { active = false; };
   }, [fallback]);
+
+  useEffect(() => {
+    const held = pictures.current;
+    return () => {
+      for (const picture of held.values()) URL.revokeObjectURL(picture);
+      held.clear();
+    };
+  }, []);
+
+  // Fetches the wanted panorama. It starts before the library has arrived, and a failure leaves the
+  // room on screen as it is.
+  useEffect(() => {
+    const next = wantedRef.current;
+    if (!next || !initialTextureConfirmed) return;
+    if (pictures.current.has(next.path)) {
+      reconcile();
+      return;
+    }
+    const controller = new AbortController();
+    void loadPicture(next.path, controller.signal).then(
+      (picture) => {
+        if (controller.signal.aborted) {
+          URL.revokeObjectURL(picture);
+          return;
+        }
+        pictures.current.set(next.path, picture);
+        setArrived((paths) => new Set(paths).add(next.path));
+        setFailedKey(null);
+        reconcile();
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        const key = `${next.roomId}\n${next.originalPath}`;
+        const onScreen = shownRef.current;
+        if (next.path !== next.originalPath) {
+          setOriginalFor(key);
+        } else if (detailRef.current && onScreen?.roomId === next.roomId && onScreen.originalPath === next.originalPath) {
+          // Only the sharper picture failed: the room stays, with a "try again" on the detail button.
+          setFailedDetail(detailRef.current);
+        } else {
+          markTourBench("texture_load_failed");
+          setFailedKey(key);
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [initialTextureConfirmed, reconcile, retrySignal, roomKey, wantedPath]);
 
   // Viewer lifecycle: create only after confirmation, and destroy on unmount.
   useEffect(() => {
@@ -238,6 +317,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     }
 
     function create(global: PannellumGlobal, scene: Scene, view: Camera | null) {
+      const picture = pictures.current.get(scene.path);
+      if (!picture) throw new Error("No picture for this scene");
       const hfov = view?.hfov ?? tourHfov(container!.clientWidth, container!.clientHeight);
       loadingRef.current = scene;
       // A late completion belongs to this host only. Pannellum clears its host in destroy().
@@ -262,9 +343,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
           pitch: view?.pitch ?? INITIAL_VIEW.pitch,
           sceneFadeDuration: SCENE_FADE_MS,
           backgroundColor: [0, 0, 0],
-          strings: PANNELLUM_STRINGS,
         },
-        scenes: { [scene.id]: sceneConfig(scene, latest) },
+        scenes: { [scene.id]: sceneConfig(scene, picture, latest) },
       };
       let viewer: PannellumViewer;
       try {
@@ -292,6 +372,12 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
         window.clearTimeout(restoreTimer);
         markTourBench("pannellum_scene_loaded");
         shownRef.current = loaded;
+        // Keep the pictures on screen and wanted next; the browser's cache has the others.
+        for (const [path, held] of pictures.current) {
+          if (path === loaded.path || path === wantedRef.current?.path) continue;
+          URL.revokeObjectURL(held);
+          pictures.current.delete(path);
+        }
         const probe = tourBench();
         if (probe) {
           // The load event precedes the library's first draw. Observe its actual render call,
@@ -326,27 +412,11 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
       viewer.on("scenechangefadedone", () => {
         if (!disposed && viewerRef.current === viewer) setFading(false);
       });
-      viewer.on("error", (message) => {
+      // The picture was fetched and opened already, so what fails here is the renderer itself.
+      viewer.on("error", () => {
         if (!isCurrent() || awaitingContext) return;
-        const failed = loadingRef.current;
         loadingRef.current = null;
-        if (recoveringRef.current || pannellumErrorKind(message) === "renderer" || !failed) {
-          fallback();
-          return;
-        }
-        // Pannellum hides the panorama on any error: nothing stays on screen. The state set
-        // here (original instead of rendition, or a failed room) reconciles the next scene.
-        shownRef.current = null;
-        setShown(null);
-        setFading(false);
-        const key = `${failed.roomId}\n${failed.originalPath}`;
-        if (failed.path !== failed.originalPath) {
-          setOriginalFor(key);
-        } else {
-          markTourBench("texture_load_failed");
-          failedRef.current = key;
-          setFailedKey(key);
-        }
+        fallback();
       });
     }
 
@@ -421,14 +491,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     // One viewer per open tour once a first scene exists; later scenes reconcile into it.
   }, [fallback, library, mountViewer, reconcile]);
 
-  // A new requested room (or a retry) starts a new attempt: earlier failures do not carry over.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new room or retry clears the last failure
-    setFailedKey(null);
-    setOriginalFor(null);
-    failedRef.current = null;
-  }, [roomKey, retrySignal]);
-  useEffect(() => reconcile(), [reconcile, wanted, failedKey, initialTextureConfirmed]);
+  useEffect(() => reconcile(), [reconcile, wanted, initialTextureConfirmed]);
 
   const currentFailed = roomKey !== null && failedKey === roomKey;
   const currentReady = !!shown && !!room && shown.roomId === room.id && shown.originalPath === room.imagePath &&
@@ -444,11 +507,12 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
           : "ready";
   const shownRoomId = shown?.roomId ?? null;
 
-  const canLoadDetail = !!rendition?.originalWidth && rendition.originalWidth > panoramaWidth;
-  const detailWanted = canLoadDetail && !!room && detailRequest?.roomId === room.id &&
-    detailRequest.originalPath === room.imagePath;
-  const detailStatus: PanoramaDetailStatus =
-    currentReady && canLoadDetail && !detailWanted && shown?.path !== shown?.originalPath ? "available" : null;
+  let detailStatus: PanoramaDetailStatus = null;
+  if (currentReady && canLoadDetail) {
+    const sharp = shown.path === shown.originalPath;
+    if (detail) detailStatus = sharp ? "ready" : detail === failedDetail ? "failed" : "loading";
+    else if (!sharp) detailStatus = "available";
+  }
 
   useEffect(() => {
     if (!initialTextureConfirmed || !currentReady || !shown || waitingForConfirmation.current !== shown) return;
@@ -458,8 +522,6 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
   useEffect(() => { onLoadError?.(currentFailed); }, [currentFailed, onLoadError]);
   useEffect(() => { onStatusChange?.(status, shownRoomId); }, [onStatusChange, shownRoomId, status]);
   useEffect(() => { onDetailStatusChange?.(detailStatus); }, [detailStatus, onDetailStatusChange]);
-  // Full detail is the existing renderer's job: it loads the original for this request on mount.
-  useEffect(() => { if (detailWanted) fallback(); }, [detailWanted, fallback]);
   useEffect(() => {
     if (transitioning && currentReady && !fading) onTransitionComplete();
   }, [currentReady, fading, onTransitionComplete, transitioning]);
