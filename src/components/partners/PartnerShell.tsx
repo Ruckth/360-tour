@@ -4,7 +4,7 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { thaiBank } from "convex/shared/partnerPayout";
 import { ChartColumn, Circle, CircleCheck, QrCode, Settings, Users, Wallet } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { Notice } from "@/components/account/AccountParts";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,9 @@ import { cn } from "@/lib/utils";
 import Image from "@/platform/image";
 import Link from "@/platform/link";
 import { usePathname, useSearchParams } from "@/platform/navigation";
+import { useAskAlongside, type AskEarly } from "@/shared/convex/kept-queries";
 import { refusalData } from "@/shared/format/errors";
+import { askPortal } from "./ask-portal";
 import { PayoutForm, TaxForm, type PartnerMe } from "./PartnerSetupForms";
 import { AcceptTerms } from "./PartnerTerms";
 import { forgetPartnerInvite, PARTNER_LOCALES, peekPartnerInvite, rememberPartnerLocale, type PartnerLocale } from "./partner-locale";
@@ -27,7 +29,7 @@ import { forgetPartnerInvite, PARTNER_LOCALES, peekPartnerInvite, rememberPartne
  * sign-in (returning to this page), linking the sign-in to a partner (an invite token kept by the join
  * page, or a verified email or phone the resort has on file), the first-visit checklist (terms, payout,
  * tax), then the header, the side nav (≥ md) or bottom nav (phones) and the page. Every read below the
- * gate is the signed-in partner's own; nothing here names a partner id.
+ * gate is the signed-in partner's own; nothing here names a partner id. All of them are asked at once (ask-portal).
  */
 
 type Props = { locale: PartnerLocale; onLocaleChange: (locale: PartnerLocale) => void; children: ReactNode };
@@ -44,6 +46,10 @@ const NAV = [
 export function PartnerShell({ locale, onLocaleChange, children }: Props) {
   const available = useQuery(api.auth.partners.available, {});
   const { isLoading, isAuthenticated } = useConvexAuth();
+  // Once, for the page the portal opens on: from there each page asks for itself.
+  const [opened] = useState(usePathname());
+  const questions = useCallback((ask: AskEarly) => askPortal(ask, opened), [opened]);
+  useAskAlongside(isAuthenticated && available !== false ? questions : null);
   if (available === undefined || isLoading) return <Loading />;
   if (!available) return <NotAvailable locale={locale} onLocaleChange={onLocaleChange} />;
   if (!isAuthenticated) return <PartnerSignIn locale={locale} onLocaleChange={onLocaleChange} />;

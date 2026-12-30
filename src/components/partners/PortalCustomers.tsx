@@ -8,10 +8,10 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { CUSTOMERS_PAGE as PAGE, FIRST_FILTER } from "./ask-portal";
 import { baht, useServiceText, useShortDate, useStageLabel } from "./portal-format";
 
 const FILTERS: readonly PortalFilter[] = ["all", "waiting", "payable", "paid"];
-const PAGE = 25;
 
 /**
  * The partner's customers, newest first, as the server masked them: a
@@ -19,7 +19,7 @@ const PAGE = 25;
  */
 export function PortalCustomers() {
   const t = useTranslations("Partners.customers");
-  const [filter, setFilter] = useState<PortalFilter>("all");
+  const [filter, setFilter] = useState<PortalFilter>(FIRST_FILTER);
   const { results, status, loadMore } = usePaginatedQuery(api.marketing.portal.customers, { filter }, { initialNumItems: PAGE });
   const serviceText = useServiceText();
   const stageLabel = useStageLabel();
