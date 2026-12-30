@@ -318,13 +318,16 @@ export const generateUploadUrl = adminMutation({
 	}
 });
 
+/** A refused file is deleted only this long after its upload. */
+const FRESH_UPLOAD_MS = 60 * 60_000;
+
 /** What the store recorded about an upload, read before its bytes are: a file far too large is never opened. */
 export const uploadedFile = internalQuery({
 	args: { storageId: v.id('_storage') },
-	returns: v.union(v.null(), v.object({ contentType: v.optional(v.string()), size: v.number() })),
+	returns: v.union(v.null(), v.object({ contentType: v.optional(v.string()), size: v.number(), at: v.number() })),
 	handler: async (ctx, { storageId }) => {
 		const file = await ctx.db.system.get(storageId);
-		return file && { contentType: file.contentType, size: file.size };
+		return file && { contentType: file.contentType, size: file.size, at: file._creationTime };
 	}
 });
 
@@ -332,7 +335,7 @@ export const uploadedFile = internalQuery({
 export const saveUploadedImage = adminAction({
 	args: { storageId: v.id('_storage'), kind: v.union(v.literal('photo'), v.literal('panorama')) },
 	handler: async (ctx, args): Promise<{ url: string; storageId: Id<'_storage'> } | { error: string }> => {
-		const file: { contentType?: string; size: number } | null = await ctx.runQuery(internal.catalog.adminProperties.uploadedFile, { storageId: args.storageId });
+		const file: { contentType?: string; size: number; at: number } | null = await ctx.runQuery(internal.catalog.adminProperties.uploadedFile, { storageId: args.storageId });
 		if (!file) refuse('not_found', 'Upload not found');
 		let problem = uploadProblem(args.kind, file.contentType, file.size);
 		if (!problem) {
@@ -343,7 +346,8 @@ export const saveUploadedImage = adminAction({
 			else if (found?.clean) problem = HIDDEN_DATA_PROBLEM;
 		}
 		if (problem) {
-			await ctx.storage.delete(args.storageId);
+			// Only a new upload: an older file may be a picture guests see.
+			if (file.at > Date.now() - FRESH_UPLOAD_MS) await ctx.storage.delete(args.storageId);
 			return { error: problem };
 		}
 		const url = await ctx.storage.getUrl(args.storageId);

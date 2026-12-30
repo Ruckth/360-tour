@@ -3,7 +3,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -251,6 +251,16 @@ describe('image uploads', () => {
 		expect(await save(placed)).toEqual({ error: expect.stringContaining('where or when it was taken') });
 		expect(await save(disguised)).toEqual({ error: 'Images must be JPEG, PNG or WebP' });
 		expect(await t.run((ctx) => Promise.all([placed, disguised].map((id) => ctx.db.system.get(id))))).toEqual([null, null]);
+	});
+
+	it('refuses an older file without deleting it: guests may be looking at it', async () => {
+		const { t, admin } = await setup();
+		const older = await storeFile(t, 'image/jpeg', 1000, [...JPEG.slice(0, 2), ...PLACE, ...JPEG.slice(2)]);
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 60 * 60_000 });
+		try {
+			expect(await admin.action(api.catalog.adminProperties.saveUploadedImage, { storageId: older, kind: 'photo' })).toHaveProperty('error');
+			expect(await t.run((ctx) => ctx.db.system.get(older))).not.toBeNull();
+		} finally { vi.useRealTimers(); }
 	});
 });
 

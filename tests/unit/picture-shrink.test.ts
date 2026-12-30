@@ -77,6 +77,15 @@ describe("a villa photo before it goes up", () => {
     expect(new Uint8Array(await sent.arrayBuffer())).toEqual(jpeg(2000, 1500));
   });
 
+  it("is drawn again, not refused, when it has a small fault this browser shows all the same", async () => {
+    size = { width: 2000, height: 1500 };
+    const bytes = jpeg(2000, 1500, "gps"), loose = new Uint8Array([...bytes.slice(0, 2), 0, 0, ...bytes.slice(2)]);
+    expect(withoutHiddenData(loose)).toBeNull();
+    const sent = await shrinkPhoto(new File([loose], "a.jpg", { type: "image/jpeg" }));
+    expect(drawn).toEqual([{ width: 2000, height: 1500, type: "image/webp" }]);
+    expect(sent.name).toBe("a.webp");
+  });
+
   it("is made smaller in Chrome 111 too, which refuses to be told how to turn it", async () => {
     knowsOption = false;
     const sent = await shrinkPhoto(new File([jpeg(4032, 3024, "gps")], "a.jpg", { type: "image/jpeg" }));

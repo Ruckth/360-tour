@@ -179,11 +179,21 @@ function onlyWayUp(exif: Uint8Array): number[] | null {
   return turn === 1 ? null : [0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0];
 }
 
+/** The check sum a PNG part ends with. */
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? crc >>> 1 ^ 0xedb88320 : crc >>> 1;
+  }
+  return ~crc >>> 0;
+}
+
 type Parts = Uint8Array[] | null;
 
 function jpegParts(bytes: Uint8Array): Parts {
   const parts = [bytes.subarray(0, 2)];
-  let at = 2, sized = false, drawn = false;
+  let at = 2, sized = false, drawn = false, noted = false;
   while (at + 2 <= bytes.length) {
     if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1];
@@ -202,7 +212,9 @@ function jpegParts(bytes: Uint8Array): Parts {
     }
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) sized = true;
     if (marker === 0xe1) {
-      const kept = name.startsWith('Exif\0\0') ? onlyWayUp(bytes.subarray(at + 4, end)) : null;
+      // Browsers turn a picture by its first Exif block only.
+      const kept = name.startsWith('Exif\0\0') && !noted ? onlyWayUp(bytes.subarray(at + 4, end)) : null;
+      noted ||= name.startsWith('Exif\0\0');
       if (kept) parts.push(Uint8Array.of(0xff, 0xe1, 0, kept.length + 8, 0x45, 0x78, 0x69, 0x66, 0, 0, ...kept));
     } else if (marker !== 0xfe && (marker < 0xe0 || marker > 0xef) || marker === 0xe0 && name.startsWith('JFIF\0') ||
       marker === 0xe2 && name === 'ICC_PROFILE' || marker === 0xee && name.startsWith('Adobe')) {
@@ -220,7 +232,12 @@ function pngParts(bytes: Uint8Array): Parts {
   for (let at = 8; at + 12 <= bytes.length;) {
     const type = ascii(bytes, at + 4, 4), end = at + 12 + view.getUint32(at);
     if (end > bytes.length) return null;
-    if (PNG_KEPT.includes(type) && type !== 'eXIf') parts.push(bytes.subarray(at, end));
+    const kept = type === 'eXIf' ? onlyWayUp(bytes.subarray(at + 8, end - 4)) : null;
+    if (kept) {
+      const part = Uint8Array.of(0, 0, 0, kept.length, 0x65, 0x58, 0x49, 0x66, ...kept, 0, 0, 0, 0);
+      new DataView(part.buffer).setUint32(8 + kept.length, crc32(part.subarray(4, 8 + kept.length)));
+      parts.push(part);
+    } else if (PNG_KEPT.includes(type) && type !== 'eXIf') parts.push(bytes.subarray(at, end));
     if (type === 'IEND') return parts;
     at = end;
   }

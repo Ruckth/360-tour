@@ -71,7 +71,11 @@ export async function shrinkPhoto(file: File, onFullSize?: () => void): Promise<
   try {
     if (picture) {
       const scale = Math.min(1, PHOTO_SIDE / Math.max(picture.width, picture.height));
-      if (scale === 1 && file.size <= MAX_UPLOAD_BYTES.photo && (IMAGE_TYPES as readonly string[]).includes(file.type)) return await cleanPicture(file);
+      if (scale === 1 && file.size <= MAX_UPLOAD_BYTES.photo && (IMAGE_TYPES as readonly string[]).includes(file.type)) {
+        // One with a small fault that this browser shows all the same is drawn again below, not refused.
+        const clean = await cleanPicture(file).catch(() => null);
+        if (clean) return clean;
+      }
       canvas = draw(picture.source, picture.width * scale, picture.height * scale);
       const smaller = await encode(canvas, file.name);
       if (smaller) return smaller;

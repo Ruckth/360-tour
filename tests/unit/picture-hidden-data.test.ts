@@ -32,7 +32,7 @@ describe("a picture without what the camera wrote beside it", () => {
     expect(inspectFile(found.clean!).ok).toBe(true);
   });
 
-  it.each(["jpeg", "webp"] as const)("%s: a picture taken on its side keeps only which way up it is", async (format) => {
+  it.each(["jpeg", "png", "webp"] as const)("%s: a picture taken on its side keeps only which way up it is", async (format) => {
     const file = await camera(format, 6);
     expect(has(file, "Camera maker")).toBe(true);
     const clean = withoutHiddenData(file)!.clean!;
@@ -40,6 +40,14 @@ describe("a picture without what the camera wrote beside it", () => {
     expect(meta.orientation).toBe(6);
     expect(has(clean, "Camera maker")).toBe(false);
     expect(withoutHiddenData(clean)).toEqual({ type: `image/${format}` });
+  });
+
+  it("JPEG: of two notes about which way up it is only the first counts, as in browsers", async () => {
+    const usual = await camera("jpeg"), turned = await camera("jpeg", 6);
+    const note = (file: Uint8Array) => { const at = Buffer.from(file).indexOf("Exif\0\0") - 4; return file.subarray(at, at + 2 + (file[at + 2] << 8 | file[at + 3])); };
+    const both = (first: Uint8Array, second: Uint8Array) => join(usual.subarray(0, 2), note(first), note(second), withoutHiddenData(usual)!.clean!.subarray(2));
+    expect((await sharp(withoutHiddenData(both(turned, usual))!.clean!).metadata()).orientation).toBe(6);
+    expect((await sharp(withoutHiddenData(both(usual, turned))!.clean!).metadata()).orientation).toBeUndefined();
   });
 
   it("JPEG: comments, IPTC, a second picture and bytes after the end go too", async () => {
