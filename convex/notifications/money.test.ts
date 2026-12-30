@@ -201,3 +201,22 @@ describe('the line an inbox shows under the subject', () => {
 		expect(preview(last(world))).toBe('Thu, Nov 5, 2026 14:00 · Thai massage');
 	});
 });
+
+describe('one button stands out in an email', () => {
+	/** The buttons as they appear: what each says, and whether it is the filled one. */
+	const buttons = (mail: { html: string }) => [...mail.html.matchAll(/<a href="[^"]*" style="([^"]*)">([^<]*)<\/a>/g)].map(([, style, label]) => `${label}${style.includes('background: #1f2a44') ? '' : ' (quiet)'}`);
+
+	it('My trip comes first, the government’s arrival card after it', async () => {
+		const world = await resort({});
+		await world.book({ status: 'confirmed', guestLocale: 'en' });
+		await world.until(at(7, '09:01'), [9]);
+		expect(buttons(last(world))).toEqual(['Open My trip', 'Open the arrival card (quiet)']);
+	});
+
+	it('where money is asked for, paying stands out', async () => {
+		const world = await resort({});
+		const stay = await world.book({ amountPaid: 900_000, accessToken: 'pay-token' });
+		await world.confirm(stay);
+		expect(buttons(last(world))).toEqual(['Pay the rest', 'Open My trip (quiet)']);
+	});
+});

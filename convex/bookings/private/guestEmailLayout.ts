@@ -25,7 +25,8 @@ const SERIF = "Georgia, 'Times New Roman', serif";
 export type EmailBlock =
 	| { type: 'text'; text: string; muted?: boolean }
 	| { type: 'rows'; rows: [string, string][]; total?: [string, string] }
-	| { type: 'button'; label: string; href: string };
+	/** `quiet`: an outline, for a second button next to the one that matters. */
+	| { type: 'button'; label: string; href: string; quiet?: boolean };
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
@@ -53,7 +54,7 @@ function block(item: EmailBlock): string {
 		return `<p style="margin: 0 0 16px; line-height: 1.5;${item.muted ? ` color: ${MUTED}; font-size: 14px;` : ''}">${escapeHtml(item.text)}</p>`;
 	}
 	if (item.type === 'button') {
-		return `<p style="margin: 24px 0;"><a href="${escapeHtml(item.href)}" style="display: inline-block; min-height: 44px; line-height: 44px; padding: 0 24px; border-radius: 8px; background: ${NAVY}; color: #ffffff; font-weight: 600; text-decoration: none;">${escapeHtml(item.label)}</a></p>`;
+		return `<p style="margin: 24px 0;"><a href="${escapeHtml(item.href)}" style="display: inline-block; min-height: 44px; line-height: 44px; padding: 0 24px; border-radius: 8px; ${item.quiet ? `border: 1px solid ${NAVY}; color: ${NAVY};` : `background: ${NAVY}; color: #ffffff;`} font-weight: 600; text-decoration: none;">${escapeHtml(item.label)}</a></p>`;
 	}
 	const cell = 'padding: 8px 0; font-size: 14px;';
 	const rows = item.rows.map(([label, value]) =>

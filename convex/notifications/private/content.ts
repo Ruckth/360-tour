@@ -74,7 +74,7 @@ export async function stayContent(
 	// By the guest's own language: whose Thai is their first doesn't need a card to come home.
 	const card = person.locale === 'th' ? [] : [text(own.card.text), button(own.card.button, ARRIVAL_CARD)];
 	const flightLine = flight ? [text(own.flight[flight])] : [];
-	const written = ({ subject: line, title }: { subject: string; title: string }, blocks: EmailBlock[]): EmailParts => ({ subject: say(line), title, blocks: [hi, ...blocks, ...trip, help] });
+	const written = ({ subject: line, title }: { subject: string; title: string }, blocks: EmailBlock[], after: EmailBlock[] = []): EmailParts => ({ subject: say(line), title, blocks: [hi, ...blocks, ...trip, ...after, help] });
 	const parts: Record<StayMessage, () => EmailParts> = {
 		confirmed: () => bookingEmailParts('stay_confirmed', locale, { ...facts, next: more ? own.next : null }),
 		changed: () => bookingEmailParts('booking_update', locale, facts),
@@ -82,7 +82,8 @@ export async function stayContent(
 		after: () => bookingEmailParts('post_stay', locale, facts),
 		pay: () => written(own.pay, [text(own.pay.lead, { amount: money(owes) }), details(true), ...(payLink ? [button(own.pay.button, payLink)] : [])]),
 		trip: () => written(own.trip, [text(own.trip.lead, { date: checkIn }), ...flightLine]),
-		before: () => written(copy.preArrival, [text(copy.preArrival.lead), details(false), checkInLine, ...flightLine, ...card]),
+		// The guest's own page first; the government's card after it.
+		before: () => written(copy.preArrival, [text(copy.preArrival.lead), details(false), checkInLine, ...flightLine], card),
 		arrive: () => written(own.arrive, [
 			text(own.arrive.lead), checkInLine,
 			...where,
@@ -101,8 +102,17 @@ export async function stayContent(
 		after: dates,
 		changed: changed.join(' ') || `${dates} · ${said(checkInLine)}`,
 	};
+	const composed = parts[message]();
+	// One button stands out: the first. Any other is quieter.
+	let filled = false;
+	const blocks = composed.blocks.map((block): EmailBlock => {
+		if (block.type !== 'button') return block;
+		const quiet = filled;
+		filled = true;
+		return quiet ? { ...block, quiet } : block;
+	});
 	return {
-		locale, ...parts[message](), link, preview: previews[message] ?? `${dates} · ${said(checkInLine)}`,
+		locale, ...composed, blocks, link, preview: previews[message] ?? `${dates} · ${said(checkInLine)}`,
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(stay.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',
